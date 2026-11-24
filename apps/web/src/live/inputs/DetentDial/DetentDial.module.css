@@ -1,5 +1,11 @@
 .layout {
-  --knob-size: min(64cqw, 60cqh, 384px);
+  --value-size: clamp(1.5rem, 7cqw, 2.75rem);
+  --readout-height: calc(var(--value-size) + 1.05rem + var(--space-3, 24px));
+  --knob-size: clamp(
+    var(--stage-control),
+    60cqh,
+    min(64cqw, 384px, calc(100cqh - var(--space-6, 48px) - var(--readout-height)))
+  );
   --metal-ridge: #dedee0;
   --metal-flank: #a2a2a6;
   --metal-cut: #717175;
@@ -146,7 +152,7 @@
 }
 
 .value {
-  font-size: clamp(1.5rem, 7cqw, 2.75rem);
+  font-size: var(--value-size);
   font-weight: 500;
   inline-size: 4ch;
   text-align: center;
