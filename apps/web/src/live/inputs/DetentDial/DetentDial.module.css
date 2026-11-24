@@ -9,10 +9,10 @@
   display: grid;
   align-content: center;
   justify-items: center;
-  gap: clamp(8px, 3cqh, 24px);
+  gap: var(--space-2, 16px);
   width: 100%;
   height: 100%;
-  padding-top: calc(var(--knob-size) * 0.2);
+  padding-block-start: var(--space-6, 48px);
   box-sizing: border-box;
   user-select: none;
 }
@@ -46,7 +46,7 @@
   height: clamp(4px, 1.7cqw, 7px);
   transform: translateX(-50%);
   border-radius: 1px;
-  background: var(--stage-hairline);
+  background: color-mix(in srgb, var(--stage-muted) 70%, var(--stage-hairline));
 }
 
 .tick[data-major] {
@@ -60,14 +60,14 @@
 
 .numerals {
   position: absolute;
-  inset: calc(-5% - clamp(18px, 4.5cqw, 24px));
+  inset: calc(-5% - var(--space-3, 24px));
 }
 
 .numeral {
   position: absolute;
   transform: translate(-50%, -50%);
   color: var(--stage-muted);
-  font-size: clamp(0.625rem, 2.8cqw, 0.75rem);
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -78,6 +78,10 @@
   border-radius: 50%;
   background: var(--metal-cut);
   box-shadow: 0 2px 3px var(--contact-shadow), 0 7px 14px -4px var(--contact-shadow);
+}
+
+.knob > * {
+  pointer-events: none;
 }
 
 .knob:focus-visible {
@@ -137,20 +141,22 @@
 .readout {
   display: grid;
   justify-items: center;
-  gap: 4px;
+  gap: var(--space-1, 8px);
   line-height: 1;
 }
 
 .value {
   font-size: clamp(1.5rem, 7cqw, 2.75rem);
   font-weight: 500;
+  inline-size: 4ch;
+  text-align: center;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.04em;
 }
 
 .label {
   color: var(--stage-muted);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   line-height: 1.4;
 }
 
