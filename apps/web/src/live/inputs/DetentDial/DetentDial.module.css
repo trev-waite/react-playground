@@ -195,3 +195,48 @@
     cursor: grabbing;
   }
 }
+
+@media (forced-colors: active) {
+  .knob,
+  .tick,
+  .dot {
+    forced-color-adjust: none;
+  }
+
+  .knob {
+    border: 2px solid CanvasText;
+    background: Canvas;
+    box-shadow: none;
+  }
+
+  .knob:focus-visible {
+    outline-color: Highlight;
+  }
+
+  .knurl,
+  .sheen,
+  .face {
+    display: none;
+  }
+
+  .tick {
+    box-sizing: border-box;
+    width: 3px;
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .tick[data-major] {
+    width: 4px;
+  }
+
+  .tick[data-filled] {
+    background: CanvasText;
+  }
+
+  .dot {
+    border: 1px solid CanvasText;
+    background: Highlight;
+    box-shadow: none;
+  }
+}

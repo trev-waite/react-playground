@@ -8,6 +8,8 @@ const DETENT_CORE = 0.3;
 const SHOULDER = 0.5 - DETENT_CORE;
 const SHOULDER_GAIN = (1 - DETENT_GAIN) / SHOULDER;
 const STOP_LIMIT = 8;
+const STOP_TRAVEL = undoRubberBand(STOP_LIMIT * 0.75);
+const DRAG_MARGIN_PX = 2;
 
 function cogOffset(offset: number): number {
   const distance = Math.abs(offset);
@@ -24,6 +26,10 @@ export function detentAngle(index: number): number {
 
 export function nearestDetent(angle: number): number {
   return clampDetent(Math.round((angle - MIN_ANGLE) / DETENT_STEP));
+}
+
+export function clampDragAngle(raw: number): number {
+  return Math.max(MIN_ANGLE - STOP_TRAVEL, Math.min(MAX_ANGLE + STOP_TRAVEL, raw));
 }
 
 export function drawnAngle(raw: number): number {
@@ -49,8 +55,18 @@ export function rawAngle(drawn: number): number {
 }
 
 export function indicatedDetent(angle: number, previous: number): number {
-  const lower = nearestDetent(angle - HYSTERESIS);
-  const upper = nearestDetent(angle + HYSTERESIS);
+  return retainDetent(angle, previous, HYSTERESIS);
+}
+
+export function dragDetent(raw: number, previous: number, gripRadius: number): number {
+  const arcDegrees = DRAG_MARGIN_PX / gripRadius * (180 / Math.PI);
+  const margin = Math.min(DETENT_STEP * 0.49, Math.max(DETENT_STEP * 0.1, arcDegrees));
+  return retainDetent(raw, previous, margin);
+}
+
+function retainDetent(angle: number, previous: number, margin: number): number {
+  const lower = nearestDetent(angle - margin);
+  const upper = nearestDetent(angle + margin);
   return Math.min(upper, Math.max(previous, lower));
 }
 

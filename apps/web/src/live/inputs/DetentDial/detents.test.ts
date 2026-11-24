@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { DETENT_STEP, MAX_ANGLE, MAX_DETENT, MIN_ANGLE, detentAngle, detentForKey, drawnAngle, indicatedDetent, rawAngle, scalePoint } from "./detents";
+import { DETENT_STEP, MAX_ANGLE, MAX_DETENT, MIN_ANGLE, clampDragAngle, detentAngle, detentForKey, dragDetent, drawnAngle, indicatedDetent, rawAngle, scalePoint } from "./detents";
+import { nearCenter } from "./drag";
 
 test("places 21 detents and their scale uniformly across a 270 degree sweep", () => {
   expect(detentAngle(0)).toBe(-135);
@@ -81,6 +82,46 @@ test("reports every half-step once in either direction and rejects one-pixel wob
       }
       expect(changes).toEqual(Array.from({ length: MAX_DETENT }, (_, index) => start + (index + 1) * direction));
     }
+  }
+});
+
+test("angular grips reject a one-pixel wobble at every detent boundary", () => {
+  for (const radius of [14.01, 35.5, 100]) {
+    expect(nearCenter({ x: radius, y: 0 })).toBe(false);
+    const wobble = Math.atan(1 / radius) * 180 / Math.PI;
+    const step = wobble / 4;
+    for (const direction of [1, -1]) {
+      const first = direction > 0 ? 0 : MAX_DETENT;
+      let current = first;
+      const changes: number[] = [];
+      for (let distance = 0; distance <= 270 + step; distance += step) {
+        const raw = direction * (MIN_ANGLE + Math.min(270, distance));
+        const next = dragDetent(raw, current, radius);
+        if (next === current) continue;
+        current = next;
+        changes.push(next);
+        const midpoint = detentAngle(next - direction / 2);
+        for (const center of [midpoint, raw]) {
+          for (const side of [1, -1, 1, -1]) {
+            current = dragDetent(center + side * wobble, current, radius);
+            expect(current).toBe(next);
+          }
+        }
+      }
+      expect(changes).toEqual(Array.from({ length: MAX_DETENT }, (_, index) => first + (index + 1) * direction));
+    }
+  }
+});
+
+test("keeps both end stops responsive after a long outward drag", () => {
+  for (const end of [MIN_ANGLE, MAX_ANGLE]) {
+    const outward = Math.sign(end);
+    let raw = end;
+    for (let move = 0; move < 120; move++) raw = clampDragAngle(raw + outward * 30);
+    const overshoot = (drawnAngle(raw) - end) * outward;
+    expect(overshoot).toBeCloseTo(6);
+    const reversed = clampDragAngle(raw - outward * 30);
+    expect((drawnAngle(raw) - drawnAngle(reversed)) * outward).toBeGreaterThan(0.9);
   }
 });
 
