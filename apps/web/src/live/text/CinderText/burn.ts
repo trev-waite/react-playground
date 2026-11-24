@@ -16,7 +16,7 @@ const RIM_START = -1.5;
 export function burnRamp(dark: boolean, still: boolean) {
   const ink = dark ? DARK_INK : LIGHT_INK;
   const char = dark ? [88, 49, 30] as const : [42, 26, 18] as const;
-  const coldEdge = dark ? [156, 102, 70] as const : [123, 81, 52] as const;
+  const coldEdge = dark ? [241, 147, 70] as const : [187, 78, 28] as const;
   const stops: ColorStop[] = [
     [RIM_START, ...ink, 255],
     ...(still ? [[0.7, ...coldEdge, 255] satisfies ColorStop] : [
@@ -117,6 +117,10 @@ export type BurnField = {
   seed: number;
 };
 
+export function risingDistance(x: number, y: number): number {
+  return Math.sqrt((x * 1.24) ** 2 + (y * (y < 0 ? 0.73 : 1.49)) ** 2);
+}
+
 export function makeBurnField(
   width: number,
   height: number,
@@ -138,9 +142,9 @@ export function makeBurnField(
   for (let i = 0; i < pixels.length; i++) {
     const x = pixels[i]! % width;
     const y = (pixels[i]! / width) | 0;
-    const distance = Math.sqrt((x - x0) ** 2 + (y - y0) ** 2);
+    const distance = risingDistance(x - x0, y - y0);
     const noise = burnNoise(x * frequency, y * frequency, seed);
-    const uneven = distance + (noise - base) * Math.min(distance * 1.3, extent * 0.53);
+    const uneven = distance + (noise - base) * Math.min(distance * 1.3, extent * 0.43);
     times[i] = uneven;
     const fibre = valueNoise(x * 0.21, y * 0.29, seed ^ 5821);
     grains[i] = Math.round(255 * (0.72 * fibre + 0.28 * lattice(x, y, seed ^ 387)));

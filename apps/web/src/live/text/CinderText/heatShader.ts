@@ -35,7 +35,7 @@ fn heatColor(phase: f32) -> vec3f {
 
 fn heatAt(p: vec2f, box: vec4f, front: vec4f, grain: vec4f) -> vec4f {
   let dpr = params.dpr;
-  if (any(p < box.xy - 14.0 * dpr) || any(p >= box.zw + 14.0 * dpr)) { return vec4f(0.0); }
+  if (any(p < box.xy - 19.0 * dpr) || any(p >= box.zw + 19.0 * dpr)) { return vec4f(0.0); }
 
   let local = (p - front.xy) / dpr;
   let time = params.time;
@@ -43,9 +43,9 @@ fn heatAt(p: vec2f, box: vec4f, front: vec4f, grain: vec4f) -> vec4f {
   let shape = local / max(18.0, grain.y) * 3.7 + vec2f(seed, seed * 0.618);
   let warp = vec2f(valueNoise(shape * 0.82 + 11.7), valueNoise(shape * 0.93 + 93.1)) - 0.5;
   let cells = fbm(shape + warp * 0.87);
-  let distance = length(local);
+  let distance = length(vec2f(local.x * 1.24, local.y * select(1.49, 0.73, local.y < 0.0)));
   let warped = distance + (cells - 0.44) * min(distance * 0.34, grain.y * 0.21);
-  let turbulence = valueNoise(local / 8.1 + vec2f(seed * 2.8 - time * 5.1, time * 8.4));
+  let turbulence = valueNoise(local / vec2f(8.1, 10.5) + vec2f(seed * 2.8 - time * 4.1, time * 10.4));
   let ripples = valueNoise(local / 3.9 + vec2f(time * 4.0, seed + time * 10.2));
   let wick = smoothstep(0.0, 9.0, distance);
   let phase = front.z - warped + (turbulence * 3.0 + ripples * 1.35 - 2.15) * wick;
@@ -55,37 +55,42 @@ fn heatAt(p: vec2f, box: vec4f, front: vec4f, grain: vec4f) -> vec4f {
     let coverage = ink(p, box);
     return vec4f(rawInk * coverage, coverage);
   }
-  if (phase > 25.0) { return vec4f(0.0); }
+  if (phase > 16.0) { return vec4f(0.0); }
 
-  let fibre = valueNoise(local * vec2f(0.24, 0.16) + seed * 3.13);
-  let crack = valueNoise(vec2f(local.x * 0.59 + local.y * 0.16, local.y * 0.22) + seed);
-  let charTail = phase + (fibre - 0.5) * 5.0 + (crack - 0.5) * 2.6;
-  let curled = smoothstep(7.0, 20.0, phase) * vec2f(1.8 * (fibre - 0.5), 3.15 * crack);
-  let haze = vec2f(turbulence - 0.52, ripples - 0.55) * (1.7 * exp(-abs(phase + 1.4) * 0.32));
+  let fibre = valueNoise(local / vec2f(3.8, 3.2) + seed * 3.13);
+  let crack = valueNoise(vec2f(local.x * 0.54 + local.y * 0.19, local.y * 0.53) + seed);
+  let charTail = phase + (fibre - 0.5) * 2.6 + (crack - 0.5) * 2.2;
+  let fold = smoothstep(3.3, 8.8, phase);
+  let curled = fold * vec2f((fibre - 0.5) * 2.4, 0.35 + crack * 0.95);
+  let haze = vec2f(turbulence - 0.52, ripples - 0.55) * (1.3 * exp(-abs(phase + 1.4) * 0.32));
   let coverage = ink(p + (curled + haze) * dpr, box);
-  let chip = mix(1.0, smoothstep(0.24, 0.55, crack), smoothstep(10.0, 17.0, phase));
-  let erosion = (1.0 - smoothstep(13.3, 21.1, charTail)) * chip;
-  let ashBrown = mix(vec3f(0.20, 0.116, 0.07), vec3f(0.32, 0.175, 0.103), params.dark);
-  let coal = mix(rawInk, ashBrown, smoothstep(-3.1, 0.0, phase));
-  let crust = mix(vec3f(0.36, 0.25, 0.164), vec3f(0.53, 0.34, 0.23), params.dark);
-  let scorched = mix(coal, crust, smoothstep(7.2, 15.8, phase) * (0.46 + fibre * 0.52));
-  let frontLight = smoothstep(-1.8, -0.12, phase) * (1.0 - smoothstep(4.2, 9.5, phase));
-  let heatPhase = phase + 0.5 - turbulence * 0.9;
+  let chip = mix(1.0, smoothstep(0.24, 0.49, crack), smoothstep(6.8, 9.7, phase));
+  let erosion = (1.0 - smoothstep(8.4, 12.4, charTail)) * chip;
+  let ashBrown = mix(vec3f(0.17, 0.093, 0.052), vec3f(0.24, 0.128, 0.065), params.dark);
+  let coal = mix(rawInk, ashBrown, smoothstep(-2.7, 0.0, phase));
+  let crust = mix(vec3f(0.46, 0.29, 0.16), vec3f(0.66, 0.39, 0.20), params.dark);
+  let scorched = mix(coal, crust, smoothstep(4.5, 8.5, phase) * (0.42 + fibre * 0.54));
+  let frontLight = smoothstep(-1.9, -0.22, phase) * (1.0 - smoothstep(1.5, 5.6, phase));
+  let heatPhase = phase + 0.4 - turbulence * 1.12;
   let solid = mix(scorched, heatColor(heatPhase), frontLight);
   let alpha = coverage * erosion * fade;
 
   var glow = 0.0;
-  if (phase > -12.0 && phase < 15.0) {
-    let dx = vec2f(2.7 * dpr, 0.0);
-    let dy = vec2f(0.0, 2.7 * dpr);
-    let near = (ink(p + dx, box) + ink(p - dx, box) + ink(p + dy, box) + ink(p - dy, box)) * 0.25;
-    let diagonal = (ink(p + dx + dy, box) + ink(p + dx - dy, box) + ink(p - dx + dy, box) + ink(p - dx - dy, box)) * 0.25;
-    let spread = max(coverage * 0.21, near * 0.80 + diagonal * 0.30);
-    let radiance = (phase - 0.9) / (4.2 + turbulence * 1.6);
-    glow = spread * exp(-radiance * radiance) * (0.33 + 0.25 * turbulence) * fade;
+  if (phase > -13.0 && phase < 10.0) {
+    let w = (turbulence - 0.5) * 1.8;
+    let near = ink(p + vec2f(w, 2.5) * dpr, box);
+    let rising = ink(p + vec2f(w * 1.75, 5.8) * dpr, box) * 0.25;
+    let shoulders = (ink(p + vec2f(-3.2, 2.4) * dpr, box) + ink(p + vec2f(3.2, 2.4) * dpr, box)) * 0.25;
+    let wide = (ink(p + vec2f(-5.9, 3.9) * dpr, box) + ink(p + vec2f(5.9, 3.9) * dpr, box)) * 0.12;
+    let inner = (ink(p + vec2f(-1.8, -0.9) * dpr, box) + ink(p + vec2f(1.8, -0.9) * dpr, box)) * 0.14;
+    let spread = max(coverage * 0.27, near * 0.44 + rising + shoulders + wide + inner);
+    let radiance = (phase + 2.5) / (4.8 + turbulence * 2.4);
+    let plume = (0.54 + 0.63 * turbulence) * (0.80 + ripples * 0.34);
+    glow = min(0.79, spread * exp(-radiance * radiance) * plume) * fade;
   }
 
-  let ambient = mix(vec3f(0.93, 0.31, 0.09), vec3f(1.0, 0.54, 0.18), clamp(turbulence, 0.0, 1.0));
+  let amber = mix(vec3f(1.0, 0.61, 0.13), vec3f(1.0, 0.42, 0.075), params.dark);
+  let ambient = mix(amber, vec3f(1.0, 0.74, 0.27), turbulence * 0.55);
   return vec4f(solid * alpha + ambient * glow * (1.0 - alpha), alpha + glow * (1.0 - alpha));
 }
 

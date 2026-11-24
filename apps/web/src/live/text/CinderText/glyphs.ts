@@ -18,6 +18,7 @@ export type Raster = GlyphPlace & {
   py: number;
   wick: BurnOrigin;
   blur?: { canvas: HTMLCanvasElement; pad: number };
+  scorch?: { canvas: HTMLCanvasElement; pad: number };
 };
 
 export function glyphLayout(ctx: CanvasRenderingContext2D, width: number, height: number) {
@@ -96,6 +97,21 @@ export function softenedInk(glyph: Raster, dpr: number, dark: boolean) {
   return glyph.blur;
 }
 
+export function scorchInk(glyph: Raster, dpr: number) {
+  if (glyph.scorch) return glyph.scorch;
+  const canvas = document.createElement("canvas");
+  const pad = Math.ceil(14 * dpr);
+  canvas.width = glyph.ink.width + pad * 2;
+  canvas.height = glyph.ink.height + pad * 2;
+  const ctx = canvas.getContext("2d")!;
+  ctx.shadowBlur = 8 * dpr;
+  ctx.shadowColor = "#a55216";
+  ctx.shadowOffsetX = canvas.width;
+  ctx.drawImage(glyph.ink, pad - canvas.width, pad - dpr);
+  glyph.scorch = { canvas, pad };
+  return glyph.scorch;
+}
+
 export function inkAt(glyph: Raster, x: number, y: number): number {
   const column = Math.floor(x - glyph.px);
   const row = Math.floor(y - glyph.py);
@@ -125,7 +141,7 @@ export function shedAsh(
   previous: number,
   shed: (x: number, y: number) => void,
 ) {
-  const stride = Math.max(1, Math.floor(glyph.pixels.length / 70));
+  const stride = Math.max(1, Math.floor(glyph.pixels.length / 51));
   const width = glyph.ink.width;
   let emitted = 0;
   for (let i = Math.floor(Math.random() * stride); i < glyph.pixels.length && emitted < 2; i += stride) {
@@ -151,14 +167,12 @@ export function paintBurn(
   const width = glyph.ink.width;
   let glowing = false;
   rgba.fill(0);
-  if (!still) {
-    heat.fill(0);
-    heatFlicker(layer.flicker, elapsed, seed);
-  }
+  heat.fill(0);
+  if (!still) heatFlicker(layer.flicker, elapsed, seed);
   for (let i = 0; i < pixels.length; i++) {
     const pixel = pixels[i]!;
     const opacity = glyph.alpha[pixel]!;
-    if (elapsed >= goneAt[i]!) continue;
+    if (!still && elapsed >= goneAt[i]!) continue;
     let phase = (elapsed - times[i]!) * speed;
     let destination = pixel * 4;
     if (phase >= CHAR_DISTANCE) {
@@ -166,18 +180,19 @@ export function paintBurn(
       phase = charPhase(phase, grain);
       const curl = charTravel(phase, grain);
       const side = Math.round(curl * (grain < 0.55 ? -2 : 2));
-      const lift = Math.round(curl * 4);
-      destination = (pixel + side - width * lift) * 4;
+      const lift = Math.round(curl * 1.6);
+      if (still) phase = Math.min(phase, 8.1);
+      else destination = (pixel + side - width * lift) * 4;
       if (rgba[destination + 3]) continue;
-    } else if (!still && phase > -2.2) {
-      phase = hotPhase(phase, layer.flicker[heatCells[i]!]!);
+    } else if (phase > -2.2) {
+      if (!still) phase = hotPhase(phase, layer.flicker[heatCells[i]!]!);
       const intensity = Math.max(0, 1 - Math.abs(phase - 0.95) / 3.5);
       if (intensity > 0) {
         const mini = ((((pixel / width) | 0) >> 1) * layer.halo.width + ((pixel % width) >> 1)) * 4;
         heat[mini] = 255;
         heat[mini + 1] = 116;
         heat[mini + 2] = 41;
-        heat[mini + 3] = Math.max(heat[mini + 3]!, opacity * intensity * 0.55);
+        heat[mini + 3] = Math.max(heat[mini + 3]!, opacity * intensity * (still ? 0.24 : 0.67));
         glowing = true;
       }
     }

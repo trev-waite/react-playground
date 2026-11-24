@@ -1,7 +1,7 @@
-const CAPACITY = 260;
+const CAPACITY = 140;
 const WIND_RADIUS = 76;
-const SHADES = ["#382e27", "#61554a", "#827467", "#a09384"];
-const DARK_SHADES = ["#776555", "#978677", "#b5a291", "#d0beab"];
+const SHADES = ["#382a21", "#4e3d31", "#6d594a", "#877567"];
+const DARK_SHADES = ["#71533f", "#8e715d", "#af9580", "#cab09b"];
 
 export type Wind = { x: number; y: number; vx: number; vy: number; at: number };
 
@@ -23,6 +23,7 @@ export function createAsh() {
   const life = new Float32Array(CAPACITY);
   const age = new Float32Array(CAPACITY);
   const size = new Float32Array(CAPACITY);
+  const spark = new Uint8Array(CAPACITY);
   const flakes = Array.from({ length: 4 }, (_, i) => {
     const flake = new Path2D();
     flake.moveTo(-0.51, 0.11 - i * 0.03);
@@ -39,22 +40,41 @@ export function createAsh() {
   fold.closePath();
   let next = 0;
 
-  function shed(startX: number, startY: number) {
+  function emit(startX: number, startY: number, isSpark: boolean) {
     for (let n = 0; n < CAPACITY; n++) {
       const i = (next + n) % CAPACITY;
       if (life[i]) continue;
       x[i] = startX;
       y[i] = startY;
-      vx[i] = (Math.random() - 0.44) * 32;
-      vy[i] = -15 - Math.random() * 37;
+      spark[i] = Number(isSpark);
+      vx[i] = (Math.random() - 0.44) * (isSpark ? 55 : 30);
+      vy[i] = isSpark ? -72 - Math.random() * 55 : -25 - Math.random() * 34;
       turn[i] = Math.random() * Math.PI;
       spin[i] = (Math.random() - 0.5) * 7;
-      life[i] = 1200 + Math.random() * 1000;
+      life[i] = isSpark ? 170 + Math.random() * 210 : 1200 + Math.random() * 850;
       age[i] = 0;
-      size[i] = 1.5 + Math.random() ** 2 * 2.5;
+      size[i] = isSpark ? 1.0 + Math.random() * 0.9 : 2.9 + Math.random() ** 1.5 * 3.0;
       next = (i + 1) % CAPACITY;
       return;
     }
+  }
+
+  function shed(startX: number, startY: number) {
+    emit(startX, startY, false);
+    if (Math.random() < 0.31) emit(startX, startY, true);
+  }
+
+  function paintStill(ctx: CanvasRenderingContext2D, dpr: number, dark: boolean, x: number, y: number) {
+    const samples = [[-5, -4, 2.9], [-9, -9, 2.1], [-3, -13, 1.4]] as const;
+    for (const [index, [dx, dy, size]] of samples.entries()) {
+      const scale = size * dpr;
+      ctx.setTransform(scale, -scale * 0.3, scale * 0.3, scale, x + dx * dpr, y + dy * dpr);
+      ctx.fillStyle = index === 0 ? "#c7793b" : (dark ? "#ac8d75" : "#735b49");
+      ctx.globalAlpha = 0.74 - index * 0.13;
+      ctx.fill(flakes[index]!);
+    }
+    ctx.resetTransform();
+    ctx.globalAlpha = 1;
   }
 
   function resize(scaleX: number, scaleY: number) {
@@ -80,17 +100,24 @@ export function createAsh() {
       const curl = now * 0.002 + i * 0.91;
       const weight = wind ? windWeight((x[i]! - wind.x) ** 2 + (y[i]! - wind.y) ** 2, now - wind.at) : 0;
       vx[i] = vx[i]! * (1 - dt * 0.7) + (18 * Math.cos(y[i]! * 0.06 + curl) + (wind?.vx ?? 0) * weight * 3) * dt;
-      vy[i] = vy[i]! + (-6 + 9 * Math.sin(x[i]! * 0.06 + curl) + (wind?.vy ?? 0) * weight * 3) * dt;
+      vy[i] = vy[i]! * (1 - dt * 0.7) + (-9 + 9 * Math.sin(x[i]! * 0.06 + curl) + (wind?.vy ?? 0) * weight * 3) * dt;
       x[i] = x[i]! + vx[i]! * dt;
       y[i] = y[i]! + vy[i]! * dt;
       turn[i] = turn[i]! + spin[i]! * dt;
       const scale = size[i]! * dpr;
+      if (spark[i]) {
+        ctx.setTransform(dpr, 0, 0, dpr, x[i]! * dpr, y[i]! * dpr);
+        ctx.globalAlpha = opacity * 0.91;
+        ctx.fillStyle = age[i]! < 80 ? "#ffc571" : "#ef711d";
+        ctx.fillRect(-size[i]! * 0.35, -size[i]! * 0.65, size[i]! * 0.7, size[i]! * 1.3);
+        continue;
+      }
       const cos = Math.cos(turn[i]!) * scale;
       const sin = Math.sin(turn[i]!) * scale;
       const facing = Math.cos(turn[i]! * 1.7 + i);
-      const thickness = 0.2 + Math.abs(facing) * 0.8;
-      ctx.setTransform(cos, sin, -sin * thickness, cos * thickness, x[i]! * dpr, y[i]! * dpr);
-      ctx.globalAlpha = opacity * 0.72;
+      const width = (facing < 0 ? -1 : 1) * (0.22 + Math.abs(facing) * 0.78);
+      ctx.setTransform(cos * width, sin * width, -sin, cos, x[i]! * dpr, y[i]! * dpr);
+      ctx.globalAlpha = opacity * 0.82;
       ctx.fillStyle = colors[(i + (facing > 0 ? 1 : 0)) % colors.length]!;
       ctx.fill(flakes[i % flakes.length]!);
       if (facing > 0 && size[i]! > 2.4) {
@@ -98,11 +125,11 @@ export function createAsh() {
         ctx.fillStyle = dark ? "#eee2cf" : "#c4ad96";
         ctx.fill(fold);
       }
-      if (i % 8 === 0 && age[i]! < 210) {
+      if (i % 3 !== 1 && age[i]! < 210) {
         ctx.globalAlpha = (1 - age[i]! / 210) * 0.95;
         ctx.fillStyle = age[i]! < 80 ? "#ffb347" : "#e0561b";
         ctx.beginPath();
-        ctx.ellipse(0.05, -0.12, 0.28, 0.13, 0, 0, Math.PI * 2);
+        ctx.ellipse(0.03, -0.17, 0.33, 0.13, -0.16, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -111,5 +138,5 @@ export function createAsh() {
     return active;
   }
 
-  return { shed, resize, paint, clear: () => life.fill(0) };
+  return { shed, resize, paint, paintStill, clear: () => life.fill(0) };
 }

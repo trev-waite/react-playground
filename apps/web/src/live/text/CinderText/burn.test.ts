@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { burnDuration, burnNoise, burnRamp, CHAR_DISTANCE, charPhase, charTravel, GONE_DISTANCE, heatFlicker, hotPhase, makeBurnField, rampOffset } from "./burn";
+import { burnDuration, burnNoise, burnRamp, CHAR_DISTANCE, charPhase, charTravel, GONE_DISTANCE, heatFlicker, hotPhase, makeBurnField, rampOffset, risingDistance } from "./burn";
 
 test("the hot edge cools through amber and char into transparency in both directions", () => {
   for (const dark of [false, true]) {
@@ -21,7 +21,8 @@ test("the hot edge cools through amber and char into transparency in both direct
     }
     const still = burnRamp(dark, true);
     const edge = rampOffset(0.75);
-    expect(still[edge]).toBeLessThan(170);
+    expect(still[edge]).toBeLessThan(250);
+    expect(still[edge]! - still[edge + 1]!).toBeGreaterThan(50);
     expect(still[rampOffset(GONE_DISTANCE) + 3]).toBe(0);
   }
 });
@@ -89,4 +90,15 @@ test("heat flickers locally and char curls into a faster crumble without reversi
   expect(charPhase(10, 0.8)).toBeGreaterThan(charPhase(10, 0.2));
   expect(charTravel(CHAR_DISTANCE, 0.8)).toBe(0);
   expect(charTravel(GONE_DISTANCE, 0.8)).toBeCloseTo(0.8, 4);
+});
+
+test("the same elapsed heat reaches farther upward than sideways or downward", () => {
+  for (const direction of [1, -1]) {
+    for (let index = 1; index <= 90; index++) {
+      const distance = direction === 1 ? index : 91 - index;
+      expect(risingDistance(0, -distance)).toBeLessThan(risingDistance(distance, 0));
+      expect(risingDistance(distance, 0)).toBeLessThan(risingDistance(0, distance));
+      expect(risingDistance(distance, 0)).toBe(risingDistance(-distance, 0));
+    }
+  }
 });
