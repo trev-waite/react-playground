@@ -1,20 +1,16 @@
-export type ElementSnapshot = { close(): void };
-
 export type DrawableContext = CanvasRenderingContext2D & {
   drawElementImage(
-    source: HTMLElement | ElementSnapshot,
+    source: HTMLElement,
     x: number,
     y: number,
     width: number,
     height: number,
-    options?: { preserveElementGeometry: boolean },
   ): void;
 };
 
 export type DrawableCanvas = HTMLCanvasElement & {
   onpaint: (() => void) | null;
   requestPaint(): void;
-  captureElementImage?(element: HTMLElement): ElementSnapshot;
   clearElementGeometry?(element: HTMLElement): void;
 };
 

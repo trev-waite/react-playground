@@ -12,41 +12,63 @@ type Crack = {
   released: number | null;
 };
 
-function bakeShards(snapshot: HTMLCanvasElement, rect: Rect, impact: Point, seed: number, fallDistance: number) {
+function pixelBounds(rect: Rect, scale: Point): Rect {
+  const x = Math.floor(rect.x * scale.x);
+  const y = Math.floor(rect.y * scale.y);
+  return {
+    x,
+    y,
+    width: Math.ceil((rect.x + rect.width) * scale.x) - x,
+    height: Math.ceil((rect.y + rect.height) * scale.y) - y,
+  };
+}
+
+type NoticeRaster = { canvas: HTMLCanvasElement; origin: Point };
+
+function bakeShards(snapshot: NoticeRaster, rect: Rect, impact: Point, seed: number, fallDistance: number, scale: Point) {
   const random = seededRandom(seed + 1);
-  const scaleX = snapshot.width / rect.width;
-  const scaleY = snapshot.height / rect.height;
 
   return fractureCells(rect, impact, seed).map(({ vertices }) => {
-    const left = Math.min(...vertices.map(p => p.x));
-    const top = Math.min(...vertices.map(p => p.y));
-    const width = Math.max(...vertices.map(p => p.x)) - left;
-    const height = Math.max(...vertices.map(p => p.y)) - top;
-    const center = { x: left + width / 2, y: top + height / 2 };
+    const x = Math.min(...vertices.map(point => point.x));
+    const y = Math.min(...vertices.map(point => point.y));
+    const width = Math.max(...vertices.map(point => point.x)) - x;
+    const height = Math.max(...vertices.map(point => point.y)) - y;
+    const pixels = pixelBounds({ x: rect.x + x, y: rect.y + y, width, height }, scale);
+    const drawWidth = pixels.width / scale.x;
+    const drawHeight = pixels.height / scale.y;
+    const center = {
+      x: pixels.x / scale.x - rect.x + drawWidth / 2,
+      y: pixels.y / scale.y - rect.y + drawHeight / 2,
+    };
     const tile = document.createElement("canvas");
-    tile.width = Math.max(1, Math.ceil(width * scaleX));
-    tile.height = Math.max(1, Math.ceil(height * scaleY));
+    tile.width = pixels.width;
+    tile.height = pixels.height;
     const ctx = tile.getContext("2d")!;
-    ctx.setTransform(scaleX, 0, 0, scaleY, -left * scaleX, -top * scaleY);
 
     const path = new Path2D();
-    path.moveTo(vertices[0]!.x, vertices[0]!.y);
-    for (const point of vertices.slice(1)) path.lineTo(point.x, point.y);
+    for (const [index, point] of vertices.entries()) {
+      const localX = (rect.x + point.x) * scale.x - pixels.x;
+      const localY = (rect.y + point.y) * scale.y - pixels.y;
+      if (index === 0) path.moveTo(localX, localY);
+      else path.lineTo(localX, localY);
+    }
     path.closePath();
     ctx.clip(path);
-    ctx.drawImage(snapshot, 0, 0, rect.width, rect.height);
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = "rgba(65, 85, 95, 0.22)";
+    ctx.drawImage(snapshot.canvas, snapshot.origin.x - pixels.x, snapshot.origin.y - pixels.y);
+    ctx.globalCompositeOperation = "source-atop";
+    const density = Math.min(scale.x, scale.y);
+    ctx.lineWidth = 2 * density;
+    ctx.strokeStyle = "rgba(71, 111, 127, 0.34)";
     ctx.stroke(path);
-    ctx.lineWidth = 0.7;
-    ctx.strokeStyle = "rgba(228, 250, 255, 0.55)";
+    ctx.lineWidth = density;
+    ctx.strokeStyle = "rgba(228, 249, 255, 0.48)";
     ctx.stroke(path);
 
     return {
       tile,
       center,
-      width: tile.width / scaleX,
-      height: tile.height / scaleY,
+      width: drawWidth,
+      height: drawHeight,
       trajectory: launchShard(center, impact, fallDistance - center.y + Math.hypot(width, height) / 2, random),
     };
   });
@@ -224,31 +246,18 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     };
   }
 
-  function snapshot(rect: Rect) {
+  function snapshot(rect: Rect): NoticeRaster | undefined {
+    const pixels = pixelBounds(rect, scale);
     const raster = document.createElement("canvas");
-    raster.width = Math.max(1, Math.round(rect.width * scale.x));
-    raster.height = Math.max(1, Math.round(rect.height * scale.y));
-    const dest = raster.getContext("2d")!;
+    raster.width = pixels.width;
+    raster.height = pixels.height;
 
     clear();
-    const redrawSheet = () => tryDrawablePaint(drawSheet);
-    const captured = tryDrawablePaint(() => {
-      const image = canvas.captureElementImage?.(drawing);
-      if (!image) throw new DOMException("Element snapshots unavailable", "InvalidStateError");
-      try {
-        ctx.drawElementImage(image, (stage.width - sheet.width) / 2, (stage.height - sheet.height) / 2, sheet.width, sheet.height, {
-          preserveElementGeometry: true,
-        });
-      } finally {
-        image.close();
-      }
-    });
-    if (!captured && !redrawSheet()) return;
-    dest.drawImage(
-      canvas, rect.x * scale.x, rect.y * scale.y, rect.width * scale.x, rect.height * scale.y,
-      0, 0, raster.width, raster.height,
-    );
-    return raster;
+    if (!tryDrawablePaint(drawSheet)) return;
+
+    const dest = raster.getContext("2d")!;
+    dest.drawImage(canvas, pixels.x, pixels.y, pixels.width, pixels.height, 0, 0, pixels.width, pixels.height);
+    return { canvas: raster, origin: { x: pixels.x, y: pixels.y } };
   }
 
   function stop() {
@@ -287,7 +296,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
         report(false);
         return false;
       }
-      const shards = bakeShards(raster, rect, pointInPanel(panel, rect, point), seed, stage.height - rect.y);
+      const shards = bakeShards(raster, rect, pointInPanel(panel, rect, point), seed, stage.height - rect.y, scale);
       const offset = { x: rect.x - stage.width / 2, y: rect.y - stage.height / 2 };
       while (batches.length && batches.reduce((count, batch) => count + batch.shards.length, shards.length) > MAX_SHARDS) {
         batches.shift();
@@ -295,7 +304,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       batches.push({ started, offset, shards });
       hideNotice = true;
       canvas.clearElementGeometry?.(drawing);
-      paint(performance.now());
+      paint(started);
       loop.wake();
       return true;
     },
