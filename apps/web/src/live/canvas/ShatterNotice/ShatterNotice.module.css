@@ -1,0 +1,202 @@
+.root {
+  --shatter-paper: light-dark(#eef1f3, #0e1215);
+  --shatter-panel: light-dark(#ffffff, #182028);
+  --shatter-line: light-dark(#d5dbe0, #2a343d);
+  --shatter-ink: light-dark(#0f1a24, #e8edf1);
+  --shatter-muted: light-dark(#4a5560, #a3adb6);
+  --shatter-teal: light-dark(#0f766e, #2dd4bf);
+  --shatter-on-teal: light-dark(#ffffff, #0e1215);
+  --shatter-gap: var(--space-1, 8px);
+  --shatter-inset: var(--space-2, 16px);
+  --shatter-spring: var(--spring-panel-easing, cubic-bezier(0.18, 0.73, 0.28, 1));
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  width: 100%;
+  height: 100%;
+  min-height: 224px;
+  overflow: hidden;
+  border-radius: var(--shatter-gap);
+  color: var(--shatter-ink);
+  background: var(--shatter-paper);
+  font: 400 0.8125rem / 1.45 var(--stage-ui-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.root[data-shatter-mode="checking"] .canvas {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sheet {
+  box-sizing: border-box;
+  width: min(100%, 384px);
+  padding: var(--space-3, 24px) var(--shatter-inset);
+}
+
+.notice {
+  display: grid;
+  gap: var(--shatter-gap);
+  box-sizing: border-box;
+  padding: calc(var(--shatter-inset) - 1px);
+  padding-block-end: calc(var(--shatter-gap) - 1px);
+  border: 1px solid var(--shatter-line);
+  border-radius: 14px;
+  background: var(--shatter-panel);
+  box-shadow: 0 4px 12px light-dark(#0f1a2414, #00000038);
+  -webkit-touch-callout: none;
+}
+
+.message {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--shatter-gap);
+}
+
+.glyph {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--shatter-teal);
+  background: light-dark(#e7f3f0, #1a3938);
+}
+
+.content {
+  padding-top: 2px;
+}
+
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--shatter-gap);
+}
+
+.title {
+  margin: 0;
+  text-wrap: balance;
+  font: 600 0.875rem / 1.2 var(--stage-ui-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+
+.time {
+  color: var(--shatter-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.body {
+  min-height: 1.45em;
+  margin: var(--shatter-gap) 0 0;
+  color: var(--shatter-muted);
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--shatter-gap);
+}
+
+.action {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: var(--stage-control, 44px);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--shatter-muted);
+  background: transparent;
+  font: 600 0.8125rem / 1.2 var(--stage-ui-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.action span {
+  display: grid;
+  place-items: center;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  transition: transform 120ms var(--shatter-spring);
+}
+
+.action:active span {
+  transform: scale(0.97);
+}
+
+.action:focus-visible {
+  outline: 2px solid var(--shatter-teal);
+  outline-offset: 1px;
+}
+
+.primary span {
+  color: var(--shatter-on-teal);
+  background: var(--shatter-teal);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .action:hover span {
+    background: light-dark(#eef3f4, #252f37);
+  }
+
+  .primary:hover span {
+    background: light-dark(#095e57, #66e3d2);
+  }
+}
+
+.notice[data-entering] {
+  animation: arrival 245ms var(--shatter-spring) both;
+}
+
+.root[data-shatter-mode="dom"] .notice[data-exiting] {
+  animation: departure 240ms var(--shatter-spring) both;
+}
+
+@keyframes arrival {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+
+@keyframes departure {
+  to {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice[data-entering] {
+    animation: fade var(--reduced-motion-duration, 160ms) var(--reduced-motion-easing, ease-out) both;
+  }
+
+  .action:active span {
+    transform: none;
+  }
+
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+}
