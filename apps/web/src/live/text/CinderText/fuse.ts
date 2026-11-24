@@ -1,0 +1,44 @@
+import type { BurnOrigin } from "./burn";
+
+export const HOLD_MS = 2400;
+export const EMPTY_MS = 900;
+export const MAX_FRONTS = 3;
+
+export type Front = {
+  index: number;
+  start: number;
+  duration: number;
+  handoff: number;
+  origin: BurnOrigin;
+};
+
+export function addFront(fronts: readonly Front[], front: Front): readonly Front[] {
+  if (fronts.length >= MAX_FRONTS || fronts.some(active => active.index === front.index)) return fronts;
+  return [...fronts, front];
+}
+
+export function nextFuseLetter(available: readonly boolean[], from: number): number {
+  const period = available.length - 1;
+  const start = from === period ? -1 : from;
+  for (let step = 1; step <= period; step++) {
+    const index = (start + step) % period;
+    if (available[index]) return index;
+  }
+  return available[period] ? period : -1;
+}
+
+export function sparkDuration(distance: number): number {
+  return Math.max(60, Math.min(120, 60 + distance * 0.5));
+}
+
+export function sparkPoint(from: BurnOrigin, to: BurnOrigin, t: number): BurnOrigin {
+  const distance = Math.abs(to.x - from.x);
+  return {
+    x: from.x + (to.x - from.x) * t,
+    y: from.y + (to.y - from.y) * t - Math.min(18, 3 + distance * 0.11) * 4 * t * (1 - t),
+  };
+}
+
+export function riseProgress(t: number): number {
+  return 1 - (1 - Math.min(1, Math.max(0, t))) ** 4;
+}

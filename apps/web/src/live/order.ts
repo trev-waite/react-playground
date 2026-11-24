@@ -31,4 +31,5 @@ export const cardOrder: readonly string[] = [
   "shaders/FocusPull",
   "text/FoundPoem",
   "shaders/RakingLight",
+  "text/CinderText",
 ];
