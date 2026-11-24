@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { crackPose, HEAL_MS, HOLD_MS, launchShard, shardPose } from "./shards";
+import { crackPose, HEAL_MS, HOLD_MS, launchShard, shardEdgeOpacity, shardPose } from "./shards";
 import { seededRandom } from "./voronoi";
 
 test("shards launch outward, tumble continuously, fall clear and fade in the final quarter", () => {
@@ -38,4 +38,30 @@ test("releasing a hold freezes the fracture reach and heals at the release point
       expect(frame.opacity).toBeCloseTo(Math.max(0, 1 - elapsed / HEAL_MS));
     }
   }
+});
+
+test("the first 50 ms separate pieces near the impact and drag spends the sideways burst", () => {
+  const impact = { x: 0, y: 0 };
+  for (let seed = 0; seed < 24; seed++) {
+    const near = launchShard({ x: 20, y: 0 }, impact, 260, seededRandom(seed));
+    const far = launchShard({ x: 180, y: 0 }, impact, 260, seededRandom(seed));
+    expect(shardPose(near, 0.05).x).toBeGreaterThan(17);
+    expect(shardPose(near, 0.05).x).toBeGreaterThan(1.8 * shardPose(far, 0.05).x);
+    for (let time = 0.02; time <= 0.9; time += 0.02) {
+      const before = shardPose(near, time - 0.02).x;
+      const current = shardPose(near, time).x;
+      const after = shardPose(near, time + 0.02).x;
+      expect(after).toBeGreaterThan(current);
+      expect(after - current).toBeLessThan(current - before);
+    }
+  }
+});
+
+test("a shard fades as its projected edges approach the stage boundary", () => {
+  const offsets = Array.from({ length: 40 }, (_, i) => i * 2 - 16);
+  for (const offset of [...offsets, ...offsets.toReversed()]) {
+    expect(shardEdgeOpacity(offset, 50)).toBeCloseTo(Math.min(1, Math.max(0, offset / 32)));
+    expect(shardEdgeOpacity(50, offset)).toBeCloseTo(Math.min(1, Math.max(0, offset / 16)));
+  }
+  expect(shardEdgeOpacity(8, 12)).toBeCloseTo(0.25);
 });

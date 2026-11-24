@@ -2,7 +2,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState, type MouseEvent as R
 import { bindHold } from "./hold";
 import { noticeAt } from "./notices";
 import { attachScene } from "./scene";
-import { NEXT_NOTICE_MS } from "./shards";
+import { FALLBACK_NEXT_NOTICE_MS, SHATTER_NEXT_NOTICE_MS } from "./shards";
 import styles from "./ShatterNotice.module.css";
 import type { Point } from "./voronoi";
 
@@ -89,9 +89,9 @@ export function ShatterNotice() {
       advance();
       return;
     }
-    scene.current?.break(panel, point, index);
+    const shattering = scene.current?.break(panel, point, index);
     setExiting(true);
-    advanceTimer.current = setTimeout(advance, NEXT_NOTICE_MS);
+    advanceTimer.current = setTimeout(advance, shattering ? SHATTER_NEXT_NOTICE_MS : FALLBACK_NEXT_NOTICE_MS);
   }
 
   function onDismiss(event: ReactMouseEvent<HTMLButtonElement>) {

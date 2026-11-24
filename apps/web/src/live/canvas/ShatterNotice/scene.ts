@@ -1,5 +1,5 @@
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { crackPose, launchShard, MAX_SHARDS, shardPose } from "./shards";
+import { crackPose, launchShard, MAX_SHARDS, shardEdgeOpacity, shardPose } from "./shards";
 import { hasDrawingMethods, tryDrawablePaint, type DrawableCanvas, type DrawableContext } from "./support";
 import { fractureCells, fractureEdges, seededRandom, type Point, type Size } from "./voronoi";
 
@@ -116,11 +116,18 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       for (const shard of shards) {
         const { x, y, angle, scaleX, opacity } = shardPose(shard.trajectory, (now - started) / 1000);
         if (opacity === 0) continue;
+        const left = stage.width / 2 + offset.x + shard.center.x + x;
+        const top = stage.height / 2 + offset.y + shard.center.y + y;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const bottom = top + (Math.abs(sin * scaleX) * shard.width + Math.abs(cos) * shard.height) / 2;
+        const halfWidth = (Math.abs(cos * scaleX) * shard.width + Math.abs(sin) * shard.height) / 2;
+        const sideClearance = Math.min(left, stage.width - left) - halfWidth;
+        const alpha = opacity * shardEdgeOpacity(stage.height - bottom, sideClearance);
+        if (alpha === 0) continue;
         ctx.save();
-        ctx.translate(stage.width / 2 + offset.x + shard.center.x + x, stage.height / 2 + offset.y + shard.center.y + y);
-        ctx.rotate(angle);
-        ctx.scale(scaleX, 1);
-        ctx.globalAlpha = opacity;
+        ctx.transform(cos * scaleX, sin * scaleX, -sin, cos, left, top);
+        ctx.globalAlpha = alpha;
         ctx.drawImage(shard.tile, -shard.width / 2, -shard.height / 2, shard.width, shard.height);
         ctx.restore();
       }
@@ -136,22 +143,21 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     ctx.drawElementImage(drawing, (stage.width - sheet.width) / 2, (stage.height - sheet.height) / 2, sheet.width, sheet.height);
   }
 
-  function paint() {
+  function paint(now: number) {
     if (!enabled || !stage.width || !stage.height || !sheet.height) return;
-    const now = performance.now();
     clear();
-    drawShards(now);
     if (!hideNotice) {
       const painted = tryDrawablePaint(drawSheet);
       if (!decided || !painted) report(painted);
       if (painted) drawCracks(now);
     }
+    drawShards(now);
   }
 
   const loop = visibleLoop(canvas, now => {
     batches = batches.filter(batch => batch.shards.some(shard => now - batch.started < shard.trajectory.lifetime * 1000));
     if (crack && crackPose(crack.started, crack.released, now).opacity === 0) crack = null;
-    canvas.requestPaint();
+    paint(now);
     return batches.length > 0 || crack !== null;
   }, {
     onVisibleChange(visible) {
@@ -199,7 +205,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     }
   });
   visibility.observe(canvas);
-  canvas.onpaint = paint;
+  canvas.onpaint = () => paint(performance.now());
   canvas.requestPaint();
 
   function panelRect(panel: HTMLElement): Rect {
@@ -272,6 +278,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     },
     break(panel: HTMLElement, point: Point, seed: number) {
       if (!enabled || !decided) return false;
+      const started = performance.now();
       crack = null;
       const rect = panelRect(panel);
       if (!rect.width || !rect.height) return false;
@@ -285,10 +292,10 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       while (batches.length && batches.reduce((count, batch) => count + batch.shards.length, shards.length) > MAX_SHARDS) {
         batches.shift();
       }
-      batches.push({ started: performance.now(), offset, shards });
+      batches.push({ started, offset, shards });
       hideNotice = true;
       canvas.clearElementGeometry?.(drawing);
-      canvas.requestPaint();
+      paint(performance.now());
       loop.wake();
       return true;
     },
