@@ -157,7 +157,7 @@
   transform: translate(-50%, -50%);
   border-radius: 50%;
   background: var(--stage-accent);
-  box-shadow: 0 0 0 1px #232426, inset 0 1px 0 #fff5;
+  box-shadow: 0 0 0 1.5px #232426, inset 0 1px 0 #fff5;
 }
 
 .readout {

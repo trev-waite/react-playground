@@ -2,6 +2,7 @@ type Point = { x: number; y: number };
 
 export const CENTER_RADIUS = 14;
 const PIXELS_PER_DEGREE = 2.5;
+const MAX_SAMPLE_ROTATION = 90;
 const SPEED_WINDOW_MS = 35;
 const MIN_FLING_SPEED = 35;
 
@@ -9,10 +10,20 @@ export function nearCenter({ x, y }: Point): boolean {
   return Math.hypot(x, y) <= CENTER_RADIUS;
 }
 
+function crossesCenter(from: Point, to: Point): boolean {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const lengthSquared = dx * dx + dy * dy;
+  if (lengthSquared === 0) return nearCenter(from);
+  const nearest = Math.max(0, Math.min(1, -(from.x * dx + from.y * dy) / lengthSquared));
+  return nearCenter({ x: from.x + dx * nearest, y: from.y + dy * nearest });
+}
+
 export function dragDelta(from: Point, to: Point, vertical: boolean): number {
-  if (vertical || nearCenter(from) || nearCenter(to)) return (from.y - to.y) / PIXELS_PER_DEGREE;
-  const angle = Math.atan2(to.y, to.x) - Math.atan2(from.y, from.x);
-  return ((angle * 180 / Math.PI + 540) % 360) - 180;
+  if (vertical || crossesCenter(from, to)) return (from.y - to.y) / PIXELS_PER_DEGREE;
+  const angle = (Math.atan2(to.y, to.x) - Math.atan2(from.y, from.x)) * 180 / Math.PI;
+  const delta = ((angle + 540) % 360) - 180;
+  return Math.max(-MAX_SAMPLE_ROTATION, Math.min(MAX_SAMPLE_ROTATION, delta));
 }
 
 export function dragSpeed(previous: number, delta: number, elapsedMs: number): number {

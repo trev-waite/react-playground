@@ -3,6 +3,8 @@ import { detentAngle, detentForKey, dragPose, gripAt, nearestDetent, rawAngle, t
 import { CENTER_RADIUS, dragDelta, dragSpeed, nearCenter, releaseSpeed } from "./drag";
 import { flingFrom, sampleMotion, springTo, type DialMotion } from "./motion";
 
+const SAME_GRIP_PX = 0.05;
+
 type DialParts = {
   knob: HTMLElement;
   rim: HTMLElement;
@@ -113,16 +115,10 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     loop.wake();
   }
 
-  function locateCenter(current?: Drag) {
+  function locateCenter() {
     const rect = knob.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-    if (current) {
-      current.x += x - centerX;
-      current.y += y - centerY;
-    }
-    centerX = x;
-    centerY = y;
+    centerX = rect.left + rect.width / 2;
+    centerY = rect.top + rect.height / 2;
     centerDirty = false;
   }
 
@@ -145,10 +141,16 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   }
 
   function move(current: Drag, x: number, y: number, time: number) {
-    if (centerDirty) locateCenter(current);
+    const previousCenterX = centerX;
+    const previousCenterY = centerY;
+    if (centerDirty) locateCenter();
+    const shiftX = centerX - previousCenterX;
+    const shiftY = centerY - previousCenterY;
+    const followsCenter = !current.vertical && (shiftX !== 0 || shiftY !== 0)
+      && Math.hypot(x - current.x - shiftX, y - current.y - shiftY) < SAME_GRIP_PX;
     const from = { x: current.x - centerX, y: current.y - centerY };
     const to = { x: x - centerX, y: y - centerY };
-    const delta = dragDelta(from, to, current.vertical);
+    const delta = followsCenter ? 0 : dragDelta(from, to, current.vertical);
     const interval = Math.max(1, time - current.time);
     const previous = current.pose;
     current.x = x;
@@ -166,9 +168,12 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     if (current?.device === "pointer" && knob.hasPointerCapture(current.id)) knob.releasePointerCapture(current.id);
   }
 
-  function release(current: Drag, time: number, cancelled = false) {
+  function release(current: Drag, time: number, end?: { clientX: number; clientY: number }) {
+    if (end && (end.clientX !== current.x || end.clientY !== current.y)) {
+      move(current, end.clientX, end.clientY, time);
+    }
     const { pose } = current;
-    const velocity = cancelled || reduced.matches ? 0 : releaseSpeed(current.speed, time - current.time);
+    const velocity = !end || reduced.matches ? 0 : releaseSpeed(current.speed, time - current.time);
     stopDrag();
     presentDrag(pose);
     if (velocity === 0) {
@@ -189,7 +194,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   }, options);
   function endPointer(event: PointerEvent) {
     if (drag?.device !== "pointer" || drag.id !== event.pointerId) return;
-    release(drag, event.timeStamp, event.type !== "pointerup");
+    release(drag, event.timeStamp, event.type === "pointerup" ? event : undefined);
   }
   knob.addEventListener("pointerup", endPointer, options);
   knob.addEventListener("pointercancel", endPointer, options);
@@ -208,8 +213,10 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     if (touch) move(drag, touch.clientX, touch.clientY, event.timeStamp);
   }, touchOptions);
   function endTouch(event: TouchEvent) {
-    if (drag?.device !== "touch" || !touchWithId(event.changedTouches, drag.id)) return;
-    release(drag, event.timeStamp, event.type === "touchcancel");
+    if (drag?.device !== "touch") return;
+    const touch = touchWithId(event.changedTouches, drag.id);
+    if (!touch) return;
+    release(drag, event.timeStamp, event.type === "touchend" ? touch : undefined);
   }
   knob.addEventListener("touchend", endTouch, options);
   knob.addEventListener("touchcancel", endTouch, options);

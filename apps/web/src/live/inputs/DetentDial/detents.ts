@@ -80,8 +80,10 @@ export function dragPose(previous: DragPose, delta: number, gripRadius: number):
     return { raw: raw + limited - phase, phase: limited, angle: drawnAngle(limited), detent };
   }
   const anchor = detentAngle(detent);
-  const edgeFade = Math.cos((phase - anchor) * Math.PI / DETENT_STEP);
-  const sensed = phase + (raw - phase) * SLACK_FEEDBACK * edgeFade;
+  const slack = raw - phase;
+  const stopDistance = slack < 0 ? phase - MIN_ANGLE : MAX_ANGLE - phase;
+  const edgeFade = Math.min(Math.cos((phase - anchor) * Math.PI / DETENT_STEP), 2 * stopDistance / DETENT_STEP);
+  const sensed = phase + slack * SLACK_FEEDBACK * edgeFade;
   return { raw, phase, angle: dragCog(sensed, anchor), detent };
 }
 

@@ -15,6 +15,29 @@ test("uses vertical movement at the center and through a center-origin drag", ()
   expect(dragDelta({ x: 0, y: -20 }, { x: 60, y: -45 }, true)).toBe(10);
 });
 
+test("uses vertical travel when a single sample crosses the center disk", () => {
+  const left = { x: -20, y: 0 };
+  const right = { x: 20, y: 0 };
+  expect(dragDelta(left, right, false)).toBe(0);
+  expect(dragDelta(right, left, false)).toBe(0);
+  const below = { x: -20, y: 20 };
+  const above = { x: 20, y: -20 };
+  expect(dragDelta(below, above, false)).toBe(16);
+  expect(dragDelta(above, below, false)).toBe(-16);
+});
+
+test("keeps near-misses angular and caps large angular samples at ninety degrees", () => {
+  const left = { x: -8, y: 14.01 };
+  const right = { x: 8, y: 14.01 };
+  const expected = 2 * Math.atan(8 / 14.01) * 180 / Math.PI;
+  expect(dragDelta(left, right, false)).toBeCloseTo(-expected);
+  expect(dragDelta(right, left, false)).toBeCloseTo(expected);
+  const farLeft = { ...left, x: -55 };
+  const farRight = { ...right, x: 55 };
+  expect(dragDelta(farLeft, farRight, false)).toBe(-90);
+  expect(dragDelta(farRight, farLeft, false)).toBe(90);
+});
+
 test("tracks release intent, reacting immediately to reversal and decaying during a hold", () => {
   const forward = dragSpeed(0, 10, 20);
   expect(forward).toBeGreaterThan(100);

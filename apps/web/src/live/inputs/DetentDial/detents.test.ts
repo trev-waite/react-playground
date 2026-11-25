@@ -135,6 +135,26 @@ test("taking hold at any angle preserves the drawn position", () => {
   }
 });
 
+test("enters and leaves both rubber bands continuously and monotonically", () => {
+  const step = 0.025;
+  for (const radius of [14.01, 20, 35.5, 175]) {
+    for (const outward of [1, -1]) {
+      let pose = gripAt(120 * outward);
+      for (const direction of [outward, -outward]) {
+        for (let i = 0; i < 1200; i++) {
+          const next = dragPose(pose, step * direction, radius);
+          const travel = (next.angle - pose.angle) * direction;
+          expect(travel).toBeGreaterThanOrEqual(-1e-8);
+          expect(travel).toBeLessThanOrEqual(1.5 * step);
+          pose = next;
+        }
+        if (direction === outward) expect(pose.angle * outward).toBeGreaterThan(MAX_ANGLE);
+        else expect(pose.angle * outward).toBeLessThan(MAX_ANGLE);
+      }
+    }
+  }
+});
+
 test("keeps both end stops responsive after a long outward drag", () => {
   for (const end of [MIN_ANGLE, MAX_ANGLE]) {
     const outward = Math.sign(end);
