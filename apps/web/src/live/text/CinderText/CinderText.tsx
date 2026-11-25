@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { useGpu } from "@/gpu";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { QUOTE, CREDIT } from "./layout";
@@ -7,17 +7,20 @@ import { startCinder } from "./scene";
 import styles from "./CinderText.module.css";
 
 export function CinderText() {
+  const action = useId();
   const interaction = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const heat = useRef<HTMLCanvasElement>(null);
+  const credit = useRef<HTMLSpanElement>(null);
   const scene = useRef<ReturnType<typeof startCinder>>(undefined);
   const opened = useRef(false);
 
   useLayoutEffect(() => {
     const target = interaction.current;
     const surface = canvas.current;
-    if (!target || !surface) return;
-    const running = startCinder(target, surface);
+    const caption = credit.current;
+    if (!target || !surface || !caption) return;
+    const running = startCinder(target, surface, caption);
     scene.current = running;
     if (opened.current) running?.open();
     return () => {
@@ -36,17 +39,19 @@ export function CinderText() {
       opened.current = true;
       scene.current?.open();
     }}>
+      <span id={action} hidden>Ignites the next letter or restores the quote.</span>
       <button
         type="button"
         ref={interaction}
         className={styles.interaction}
         aria-label={`${QUOTE} ${CREDIT}`}
+        aria-describedby={action}
       >
         <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
         <canvas ref={heat} className={`${styles.canvas} ${styles.heat}`} aria-hidden="true" />
-        <span className={styles.frontispiece} role="img" aria-label={`${QUOTE} ${CREDIT}`}>
+        <span className={styles.frontispiece}>
           <span className={styles.quote}>{QUOTE}</span>
-          <span className={styles.credit}>Mikhail Bulgakov, <cite>The Master and Margarita</cite></span>
+          <span ref={credit} className={styles.credit}>Mikhail Bulgakov, <cite>The Master and Margarita</cite></span>
         </span>
       </button>
     </Stage>

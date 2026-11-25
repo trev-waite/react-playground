@@ -26,3 +26,13 @@ test("the same glyphs fit centered in one or two left-aligned lines across card 
     }
   }
 });
+
+test("enlarged credit stays below the quote in a short stage", () => {
+  for (const width of [280, 322, 410, 520]) {
+    for (let creditHeight = 20; creditHeight <= 220; creditHeight += 5) {
+      const area = layoutQuote(width, 320, measure, creditHeight, 16);
+      expect(area.inkBottom + 16 + creditHeight + 8).toBeLessThanOrEqual(320.001);
+      expect(Math.min(...area.glyphs.map(glyph => glyph.top))).toBeGreaterThanOrEqual(7.999);
+    }
+  }
+});

@@ -20,17 +20,28 @@ export type GlyphPlace = {
   advance: number;
 };
 
-export function layoutQuote(width: number, height: number, measure: (text: string) => GlyphMetrics) {
+export function layoutQuote(
+  width: number,
+  height: number,
+  measure: (text: string) => GlyphMetrics,
+  creditHeight = 0,
+  creditGap = 16,
+) {
   const lines = width < 400 ? ["Manuscripts", "don't burn."] : [QUOTE];
   const lineWidth = (line: string) => measure(line).advance;
   const gutter = Math.min(32, width * 0.06);
   const longest = Math.max(...lines.map(lineWidth));
   const size = Math.min(120, (width - 2 * gutter) / longest, (height - 48) / (1.18 * lines.length));
-  const fontSize = Math.max(1, size);
+  const ascent = Math.max(...lines.map(line => measure(line).ascent));
+  const descent = Math.max(...lines.map(line => measure(line).descent));
+  const inkHeight = (lines.length - 1) * 1.1 + ascent + descent;
+  const creditLimit = height - creditHeight - creditGap - 8;
+  const fontSize = Math.max(1, Math.min(size, (creditLimit - 8) / inkHeight));
   const lineHeight = fontSize * 1.1;
   const opticalOffset = lines.length === 1 ? Math.min(20, height * 0.038) - 6 : -16;
-  const firstBaseline = (height - (lines.length - 1) * lineHeight) / 2 + fontSize * 0.2 + opticalOffset;
-  const left = (width - longest * fontSize) / 2;
+  const baseline = (height - (lines.length - 1) * lineHeight) / 2 + fontSize * 0.2 + opticalOffset;
+  const firstBaseline = Math.max(8 + ascent * fontSize, Math.min(baseline, creditLimit - (lines.length - 1) * lineHeight - descent * fontSize));
+  const left = (width - longest * Math.max(1, size)) / 2;
   const glyphs = lines.flatMap((line, row) => {
     const baseline = firstBaseline + row * lineHeight;
     let x = left;

@@ -18,10 +18,15 @@ export type Raster = GlyphPlace & {
   py: number;
   wick: BurnOrigin;
   blur?: { canvas: HTMLCanvasElement; pad: number };
-  scorch?: { canvas: HTMLCanvasElement; pad: number };
 };
 
-export function glyphLayout(ctx: CanvasRenderingContext2D, width: number, height: number) {
+export function glyphLayout(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  creditHeight: number,
+  creditGap: number,
+) {
   ctx.font = `${SAMPLE_SIZE}px ${CINDER_FONT}`;
   const measures = new Map<string, TextMetrics>();
   return layoutQuote(width, height, text => {
@@ -37,7 +42,7 @@ export function glyphLayout(ctx: CanvasRenderingContext2D, width: number, height
       ascent: metric.actualBoundingBoxAscent / SAMPLE_SIZE,
       descent: metric.actualBoundingBoxDescent / SAMPLE_SIZE,
     };
-  });
+  }, creditHeight, creditGap);
 }
 
 export function rasterize(glyph: GlyphPlace, fontSize: number, dpr: number, dark: boolean): Raster {
@@ -95,21 +100,6 @@ export function softenedInk(glyph: Raster, dpr: number, dark: boolean) {
   ctx.drawImage(glyph.ink, pad - canvas.width, pad);
   glyph.blur = { canvas, pad };
   return glyph.blur;
-}
-
-export function scorchInk(glyph: Raster, dpr: number) {
-  if (glyph.scorch) return glyph.scorch;
-  const canvas = document.createElement("canvas");
-  const pad = Math.ceil(14 * dpr);
-  canvas.width = glyph.ink.width + pad * 2;
-  canvas.height = glyph.ink.height + pad * 2;
-  const ctx = canvas.getContext("2d")!;
-  ctx.shadowBlur = 8 * dpr;
-  ctx.shadowColor = "#a55216";
-  ctx.shadowOffsetX = canvas.width;
-  ctx.drawImage(glyph.ink, pad - canvas.width, pad - dpr);
-  glyph.scorch = { canvas, pad };
-  return glyph.scorch;
 }
 
 export function inkAt(glyph: Raster, x: number, y: number): number {
@@ -172,7 +162,11 @@ export function paintBurn(
   for (let i = 0; i < pixels.length; i++) {
     const pixel = pixels[i]!;
     const opacity = glyph.alpha[pixel]!;
-    if (!still && elapsed >= goneAt[i]!) continue;
+    const beyondChar = elapsed - goneAt[i]!;
+    if (beyondChar >= 0) {
+      const atSerif = Math.floor(pixel / width) > glyph.ink.height * 0.92 && grains[i]! > 110;
+      if (!still || (atSerif && beyondChar > 22)) continue;
+    }
     let phase = (elapsed - times[i]!) * speed;
     let destination = pixel * 4;
     if (phase >= CHAR_DISTANCE) {
@@ -184,15 +178,20 @@ export function paintBurn(
       if (still) phase = Math.min(phase, 8.1);
       else destination = (pixel + side - width * lift) * 4;
       if (rgba[destination + 3]) continue;
-    } else if (phase > -2.2) {
-      if (!still) phase = hotPhase(phase, layer.flicker[heatCells[i]!]!);
-      const intensity = Math.max(0, 1 - Math.abs(phase - 0.95) / 3.5);
+    } else if (phase > -4.5) {
+      const grain = grains[i]! / 255;
+      if (!still) {
+        phase = hotPhase(phase, layer.flicker[heatCells[i]!]! * (0.9 + grain * 0.58));
+        const shoulder = Math.max(0, 1 - Math.abs(phase - 0.9) / 5.3);
+        phase -= shoulder * (0.3 + phase * (0.27 + 0.22 * grain));
+      }
+      const intensity = Math.max(0, 1 - Math.abs(phase - 0.8) / (3.9 + grain * 1.65));
       if (intensity > 0) {
         const mini = ((((pixel / width) | 0) >> 1) * layer.halo.width + ((pixel % width) >> 1)) * 4;
         heat[mini] = 255;
         heat[mini + 1] = 116;
         heat[mini + 2] = 41;
-        heat[mini + 3] = Math.max(heat[mini + 3]!, opacity * intensity * (still ? 0.24 : 0.67));
+        heat[mini + 3] = Math.max(heat[mini + 3]!, opacity * intensity ** 1.45 * (still ? 0.29 : 0.76));
         glowing = true;
       }
     }

@@ -77,14 +77,18 @@
 .credit {
   margin: var(--space-2, 1rem) 0 0;
   color: var(--stage-muted);
-  font: 400 clamp(0.8125rem, 1.2cqw, 0.875rem) / 1.5 var(--stage-ui-font);
+  font: 400 0.875rem / 1.5 var(--stage-ui-font);
+}
+
+[data-layout="pages"] .credit {
+  font-size: calc(0.875rem / var(--preview-scale, 1));
 }
 
 [data-ready] .credit {
   position: absolute;
   inset-block-start: var(--cinder-credit-top);
   inset-inline-start: var(--cinder-left);
-  inset-inline-end: var(--cinder-left);
+  inset-inline-end: min(6cqw, 32px);
   margin: 0;
 }
 

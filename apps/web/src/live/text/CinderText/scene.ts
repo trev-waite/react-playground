@@ -4,17 +4,17 @@ import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 import { createAsh, type Wind } from "./ash";
 import { burnDuration, burnRamp, makeBurnField, type BurnOrigin } from "./burn";
 import { addFront, EMPTY_MS, HOLD_MS, MAX_FRONTS, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
-import { burnLayer, glyphLayout, inkAt, paintBurn, rasterize, recolor, scorchInk, shedAsh, softenedInk, type BurnLayer, type Raster } from "./glyphs";
+import { burnLayer, glyphLayout, inkAt, paintBurn, rasterize, recolor, shedAsh, softenedInk, type BurnLayer, type Raster } from "./glyphs";
 import type { HeatRenderer, HeatFront } from "./gpuHeat";
 import { hitGlyph, QUOTE } from "./layout";
+import { scorchBrush, scorchMarks, scorchOpacity, SCORCH_MS, type ScorchMark } from "./scorch";
 import { loadCinderFont } from "./typeface";
 
 const COUNT = QUOTE.replaceAll(" ", "").length;
 const INK_DELAYS = cascadeDelays(COUNT, { staggerMs: 52 });
 const INK_MS = INK_DELAYS[COUNT - 1]! + MOTION.enterMs;
 const STILL_LETTER = 0;
-const STILL_PROGRESS = 0.28;
-const SCORCH_MS = 1050;
+const STILL_PROGRESS = 0.34;
 
 type Spark = { from: number; to: number; start: number; duration: number };
 
@@ -42,7 +42,7 @@ function localOrigin(glyph: Raster, x: number, y: number, dpr: number): BurnOrig
   };
 }
 
-export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement) {
+export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement, credit: HTMLSpanElement) {
   const context = canvas.getContext("2d");
   if (!context) return;
   const ctx = context;
@@ -50,7 +50,8 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   let reduced = motion.matches;
   const ash = createAsh();
   const gone = Array<boolean>(COUNT).fill(false);
-  const scorchedAt = new Float64Array(COUNT).fill(-Infinity);
+  const scorching = new Map<number, { start: number; duration: number; marks: ScorchMark[] }>();
+  const soot = scorchBrush();
   const layers = new Map<number, BurnLayer>();
   let glyphs: Raster[] = [];
   let fronts: readonly Front[] = [];
@@ -58,6 +59,8 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   let lead = -1;
   let leadDue = 0;
   let size = { width: 0, height: 0 };
+  let creditHeight = 0;
+  let creditGap = 0;
   let dpr = 1;
   let largestArea = 1;
   let dark = false;
@@ -75,7 +78,6 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   let lastFrame = 0;
   let wind: Wind | undefined;
   let ashMoves = false;
-  let paperWarming = false;
   let renderHeat: HeatRenderer | undefined;
 
   function sceneTime(now: number) {
@@ -95,6 +97,8 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     const duration = burnDuration(glyphs[index]!.area, largestArea);
     const start = time - progress * duration;
     const { field } = buildLayer(index, origin, duration);
+    const glyph = glyphs[index]!;
+    scorching.set(index, { start, duration, marks: scorchMarks(glyph.pixels, glyph.ink.width, glyph.ink.height, field) });
     fronts = addFront(fronts, { index, origin, start, duration, handoff: field.handoff });
     if (index >= lead || index === spark?.to) {
       lead = index;
@@ -127,7 +131,6 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     for (const front of fronts) {
       if (now - front.start < front.duration) continue;
       gone[front.index] = true;
-      scorchedAt[front.index] = now;
       layers.delete(front.index);
     }
     if (fronts.some(front => gone[front.index])) fronts = fronts.filter(front => !gone[front.index]);
@@ -197,16 +200,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   function draw(now: number, delta = 0) {
     const heatOnGpu = sendHeat(now);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    paperWarming = false;
-    for (const [index, glyph] of glyphs.entries()) {
-      const age = now - scorchedAt[index]!;
-      if (age >= SCORCH_MS) continue;
-      paperWarming = true;
-      const tint = scorchInk(glyph, dpr);
-      ctx.globalAlpha = (dark ? 0.23 : 0.17) * (1 - age / SCORCH_MS) ** 1.6;
-      ctx.drawImage(tint.canvas, glyph.px - tint.pad, glyph.py - tint.pad);
-    }
-    ctx.globalAlpha = 1;
+    drawScorch(now);
     for (const [index, glyph] of glyphs.entries()) {
       if (gone[index]) continue;
       const rise = letterRise(index, now);
@@ -240,13 +234,38 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     ashMoves = ash.paint(ctx, dpr, dark, now, delta, wind);
   }
 
+  function drawScorch(now: number) {
+    if (!scorching.size) return;
+    const strength = dark ? 0.20 : 0.14;
+    for (const [index, { start, duration, marks }] of scorching) {
+      const elapsed = now - start;
+      if (elapsed >= duration + SCORCH_MS) {
+        scorching.delete(index);
+        continue;
+      }
+      const glyph = glyphs[index]!;
+      for (const mark of marks) {
+        const opacity = scorchOpacity(elapsed - mark.at);
+        if (!opacity) continue;
+        const x = glyph.px + mark.x * glyph.ink.width;
+        const y = glyph.py + mark.y * glyph.ink.height;
+        const radius = mark.radius * dpr;
+        ctx.setTransform(1, mark.tilt * 0.28, mark.tilt * 0.37, 1, x, y);
+        ctx.globalAlpha = opacity * strength;
+        ctx.drawImage(soot, -radius, -radius * 0.77, 2 * radius, 1.54 * radius);
+      }
+    }
+    ctx.resetTransform();
+    ctx.globalAlpha = 1;
+  }
+
   function drawBurn(glyph: Raster, layer: BurnLayer, rise: number, elapsed: number, still: boolean) {
     const hot = paintBurn(glyph, layer, ramp, elapsed, still);
     if (hot) {
       ctx.globalAlpha = rise * (still ? 0.45 : 0.85);
-      ctx.shadowBlur = 6 * dpr;
-      ctx.shadowColor = "#e67829d6";
-      ctx.shadowOffsetY = -2.8 * dpr;
+      ctx.shadowBlur = 7 * dpr;
+      ctx.shadowColor = dark ? "#f88930ed" : "#eea13bbf";
+      ctx.shadowOffsetY = -3.4 * dpr;
       const y = glyph.py + MOTION.riseDistance * dpr * (1 - rise);
       ctx.drawImage(layer.halo, glyph.px, y, glyph.ink.width, glyph.ink.height);
       ctx.shadowColor = "transparent";
@@ -264,7 +283,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     lastFrame = now;
     advance(now);
     draw(now, delta);
-    if (fronts.length || spark || ashMoves || paperWarming || now < inkStart + INK_MS) return true;
+    if (fronts.length || spark || ashMoves || scorching.size || now < inkStart + INK_MS) return true;
     return Math.min(holdUntil, emptyUntil) - now;
   }
 
@@ -294,7 +313,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     inkStart = -Infinity;
     ash.clear();
     gone.fill(false);
-    scorchedAt.fill(-Infinity);
+    scorching.clear();
     frozen = STILL_LETTER;
     if (glyphs.length) {
       const glyph = glyphs[frozen]!;
@@ -322,14 +341,20 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   function resize(width: number, height: number) {
     if (!fontReady || width < 1 || height < 1) return;
     const dprNext = Math.min(devicePixelRatio || 1, 2);
-    if (glyphs.length && size.width === width && size.height === height && dprNext === dpr) return;
+    const creditHeightNext = credit.offsetHeight;
+    const token = getComputedStyle(target).getPropertyValue("--space-2");
+    const creditGapNext = Number.parseFloat(token) || Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+    if (glyphs.length && size.width === width && size.height === height && dprNext === dpr &&
+      creditHeightNext === creditHeight && creditGapNext === creditGap) return;
+    creditHeight = creditHeightNext;
+    creditGap = creditGapNext;
     if (size.width && size.height) ash.resize(width / size.width, height / size.height);
     size = { width, height };
     dpr = dprNext;
     wind = undefined;
     canvas.width = Math.max(1, Math.round(size.width * dpr));
     canvas.height = Math.max(1, Math.round(size.height * dpr));
-    const layout = glyphLayout(ctx, size.width, size.height);
+    const layout = glyphLayout(ctx, size.width, size.height, creditHeight, creditGap);
     glyphs = layout.glyphs.map(glyph => rasterize(glyph, layout.fontSize, dpr, dark));
     largestArea = Math.max(...glyphs.map(glyph => glyph.area));
     target.style.setProperty("--cinder-left", `${layout.left}px`);
@@ -461,11 +486,9 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     target.removeAttribute("data-ink-hover");
   }
 
-  const observer = new ResizeObserver(entries => {
-    const box = entries[0]?.contentRect;
-    if (box) resize(box.width, box.height);
-  });
+  const observer = new ResizeObserver(() => resize(canvas.clientWidth, canvas.clientHeight));
   observer.observe(canvas);
+  observer.observe(credit);
   const stopTone = watchTone(target, next => {
     if (dark === next) return;
     dark = next;
