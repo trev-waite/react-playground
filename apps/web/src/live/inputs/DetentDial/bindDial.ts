@@ -1,6 +1,6 @@
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { clampDragAngle, detentAngle, detentForKey, dragDetent, drawnAngle, indicatedDetent, nearestDetent, rawAngle } from "./detents";
-import { dragDelta, dragSpeed, nearCenter, releaseSpeed } from "./drag";
+import { DETENT_STEP, clampDragAngle, detentAngle, detentForKey, dragPose, nearestDetent, rawAngle, rawGripAngle } from "./detents";
+import { CENTER_RADIUS, dragDelta, dragSpeed, nearCenter, releaseSpeed } from "./drag";
 import { flingFrom, sampleMotion, springTo, type DialMotion } from "./motion";
 
 type DialParts = {
@@ -42,6 +42,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   let speed = 0;
   let centerX = 0;
   let centerY = 0;
+  let centerDirty = false;
 
   function mark(next: number) {
     if (next === detent) return;
@@ -64,22 +65,23 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     index.style.transform = transform;
   }
 
-  function draggedDetent(current: Drag) {
-    const radius = current.vertical ? Infinity : Math.hypot(current.x - centerX, current.y - centerY);
-    return dragDetent(current.raw, detent, radius);
+  function gripRadius(current: Drag) {
+    if (current.vertical) return Infinity;
+    const radius = Math.hypot(current.x - centerX, current.y - centerY);
+    return Math.max(CENTER_RADIUS, radius);
   }
 
   const loop = visibleLoop(knob, (_, delta) => {
     if (drag) {
-      const angle = drawnAngle(drag.raw);
-      mark(draggedDetent(drag));
+      const { detent: next, angle } = dragPose(drag.raw, detent, gripRadius(drag));
+      mark(next);
       rotate(reduced.matches ? detentAngle(detent) : angle);
     } else if (motion) {
       elapsed += delta / 1000;
       const sample = sampleMotion(motion, elapsed);
       speed = sample.velocity;
       rotate(sample.angle);
-      if (motion.cogged) mark(indicatedDetent(sample.angle, detent));
+      if (motion.cogged) mark(nearestDetent(sample.angle));
       if (sample.done) {
         mark(nearestDetent(motion.target));
         motion = undefined;
@@ -106,26 +108,38 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     loop.wake();
   }
 
-  function locateCenter() {
-    if (!drag) return;
+  function locateCenter(current?: Drag) {
     const rect = knob.getBoundingClientRect();
-    centerX = rect.left + rect.width / 2;
-    centerY = rect.top + rect.height / 2;
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    if (current) {
+      current.x += x - centerX;
+      current.y += y - centerY;
+    }
+    centerX = x;
+    centerY = y;
+    centerDirty = false;
+  }
+
+  function invalidateCenter() {
+    if (drag) centerDirty = true;
   }
 
   function begin(id: number, device: Drag["device"], x: number, y: number, time: number) {
     motion = undefined;
     speed = 0;
-    drag = { id, device, x, y, time, vertical: false, raw: rawAngle(shown), speed: 0 };
     locateCenter();
-    drag.vertical = nearCenter({ x: x - centerX, y: y - centerY });
-    mark(draggedDetent(drag));
+    const vertical = nearCenter({ x: x - centerX, y: y - centerY });
+    drag = { id, device, x, y, time, vertical, raw: 0, speed: 0 };
+    if (Math.abs(shown - detentAngle(detent)) > DETENT_STEP / 2) mark(nearestDetent(shown));
+    drag.raw = rawGripAngle(shown, detent, gripRadius(drag));
     if (device === "touch") knob.focus({ preventScroll: true });
     knob.setAttribute("data-dragging", "");
     knob.setAttribute("data-moving", "");
   }
 
   function move(current: Drag, x: number, y: number, time: number) {
+    if (centerDirty) locateCenter(current);
     const from = { x: current.x - centerX, y: current.y - centerY };
     const to = { x: x - centerX, y: y - centerY };
     const delta = dragDelta(from, to, current.vertical);
@@ -147,13 +161,14 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   }
 
   function release(current: Drag, time: number, cancelled = false) {
+    const next = reduced.matches ? dragPose(current.raw, detent, gripRadius(current)).detent : detent;
+    const velocity = cancelled || reduced.matches ? 0 : releaseSpeed(current.speed, time - current.time);
     stopDrag();
-    if (reduced.matches) {
-      const next = draggedDetent(current);
+    if (velocity === 0) {
       animate(springTo(shown, detentAngle(next)));
       return;
     }
-    animate(flingFrom(current.raw, cancelled ? 0 : releaseSpeed(current.speed, time - current.time)));
+    animate(flingFrom(rawAngle(shown), velocity));
   }
 
   knob.addEventListener("pointerdown", event => {
@@ -207,17 +222,19 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   reduced.addEventListener("change", () => {
     if (drag) {
       if (reduced.matches) {
-        mark(draggedDetent(drag));
+        mark(dragPose(drag.raw, detent, gripRadius(drag)).detent);
         rotate(detentAngle(detent));
       }
-      drag.raw = rawAngle(shown);
+      drag.raw = rawGripAngle(shown, detent, gripRadius(drag));
       drag.speed = 0;
     } else if (reduced.matches && motion) {
       animate(springTo(shown, motion.target));
     }
   }, options);
 
-  const resize = new ResizeObserver(locateCenter);
+  window.addEventListener("resize", invalidateCenter, options);
+  window.addEventListener("scroll", invalidateCenter, { ...options, capture: true, passive: true });
+  const resize = new ResizeObserver(invalidateCenter);
   resize.observe(knob);
   loop.wake();
   return () => {

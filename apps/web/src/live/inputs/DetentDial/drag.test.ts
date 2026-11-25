@@ -21,5 +21,6 @@ test("tracks release intent, reacting immediately to reversal and decaying durin
   expect(forward).toBeLessThan(500);
   expect(dragSpeed(forward, -0.1, 10)).toBeLessThan(0);
   expect(releaseSpeed(forward, 0)).toBe(forward);
-  expect(releaseSpeed(forward, 200)).toBeLessThan(1);
+  expect(releaseSpeed(forward, 220)).toBe(0);
+  expect(releaseSpeed(6000, 220)).toBe(0);
 });

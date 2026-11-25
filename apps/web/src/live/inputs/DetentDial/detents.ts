@@ -9,7 +9,7 @@ const SHOULDER = 0.5 - DETENT_CORE;
 const SHOULDER_GAIN = (1 - DETENT_GAIN) / SHOULDER;
 const STOP_LIMIT = 8;
 const STOP_TRAVEL = undoRubberBand(STOP_LIMIT * 0.75);
-const DRAG_MARGIN_PX = 2;
+const DRAG_HALF_BAND_PX = 1.25;
 
 function cogOffset(offset: number): number {
   const distance = Math.abs(offset);
@@ -17,8 +17,6 @@ function cogOffset(offset: number): number {
   const shoulder = (progress - Math.sin(Math.PI * progress) / Math.PI) * SHOULDER / 2;
   return Math.sign(offset) * (distance * DETENT_GAIN + SHOULDER_GAIN * shoulder);
 }
-
-const HYSTERESIS = DETENT_STEP * (0.5 - cogOffset(0.4));
 
 export function detentAngle(index: number): number {
   return MIN_ANGLE + index * DETENT_STEP;
@@ -54,14 +52,26 @@ export function rawAngle(drawn: number): number {
   return (low + high) / 2;
 }
 
-export function indicatedDetent(angle: number, previous: number): number {
-  return retainDetent(angle, previous, HYSTERESIS);
+function dragMargin(gripRadius: number): number {
+  const arcDegrees = DRAG_HALF_BAND_PX / gripRadius * (180 / Math.PI);
+  return Math.min(DETENT_STEP * 0.49, Math.max(DETENT_STEP * 0.1, arcDegrees));
 }
 
-export function dragDetent(raw: number, previous: number, gripRadius: number): number {
-  const arcDegrees = DRAG_MARGIN_PX / gripRadius * (180 / Math.PI);
-  const margin = Math.min(DETENT_STEP * 0.49, Math.max(DETENT_STEP * 0.1, arcDegrees));
-  return retainDetent(raw, previous, margin);
+export function dragPose(raw: number, previous: number, gripRadius: number): { detent: number; angle: number } {
+  const margin = dragMargin(gripRadius);
+  const detent = retainDetent(raw, previous, margin);
+  if (raw < MIN_ANGLE || raw > MAX_ANGLE) return { detent, angle: drawnAngle(raw) };
+  const anchor = detentAngle(detent);
+  const offset = (raw - anchor) / (DETENT_STEP - 2 * margin);
+  const angle = anchor + DETENT_STEP * cogOffset(Math.max(-0.5, Math.min(0.5, offset)));
+  return { detent, angle };
+}
+
+export function rawGripAngle(drawn: number, detent: number, gripRadius: number): number {
+  const raw = rawAngle(drawn);
+  if (drawn < MIN_ANGLE || drawn > MAX_ANGLE) return raw;
+  const anchor = detentAngle(detent);
+  return anchor + (raw - anchor) * (1 - 2 * dragMargin(gripRadius) / DETENT_STEP);
 }
 
 function retainDetent(angle: number, previous: number, margin: number): number {

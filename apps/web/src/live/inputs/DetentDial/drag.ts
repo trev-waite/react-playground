@@ -1,8 +1,9 @@
 type Point = { x: number; y: number };
 
-const CENTER_RADIUS = 14;
+export const CENTER_RADIUS = 14;
 const PIXELS_PER_DEGREE = 2.5;
 const SPEED_WINDOW_MS = 35;
+const MIN_FLING_SPEED = 35;
 
 export function nearCenter({ x, y }: Point): boolean {
   return Math.hypot(x, y) <= CENTER_RADIUS;
@@ -21,5 +22,6 @@ export function dragSpeed(previous: number, delta: number, elapsedMs: number): n
 }
 
 export function releaseSpeed(speed: number, idleMs: number): number {
-  return speed * Math.exp(-idleMs / SPEED_WINDOW_MS);
+  const remaining = speed * Math.exp(-idleMs / SPEED_WINDOW_MS);
+  return Math.abs(remaining) >= MIN_FLING_SPEED ? remaining : 0;
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DETENT_STEP, MAX_ANGLE, MAX_DETENT, MIN_ANGLE, clampDragAngle, detentAngle, detentForKey, dragDetent, drawnAngle, indicatedDetent, rawAngle, scalePoint } from "./detents";
+import { DETENT_STEP, MAX_ANGLE, MAX_DETENT, MIN_ANGLE, clampDragAngle, detentAngle, detentForKey, dragPose, drawnAngle, nearestDetent, rawAngle, rawGripAngle, scalePoint } from "./detents";
 import { nearCenter } from "./drag";
 
 test("places 21 detents and their scale uniformly across a 270 degree sweep", () => {
@@ -54,38 +54,7 @@ test("progressively resists at either stop and approaches eight degrees of overs
   }
 });
 
-test("reports every half-step once in either direction and rejects one-pixel wobbles", () => {
-  const radius = 65;
-  const wobble = Math.atan(1 / radius) * 180 / Math.PI;
-  for (const pixelStep of [0.25, 1]) {
-    const angularStep = pixelStep * 180 / (Math.PI * radius);
-    for (const direction of [1, -1]) {
-      const start = direction === 1 ? 0 : MAX_DETENT;
-      let current = start;
-      const changes: number[] = [];
-      for (let raw = MIN_ANGLE; raw < MAX_ANGLE + angularStep; raw += angularStep) {
-        const angle = drawnAngle(raw * direction);
-        const next = indicatedDetent(angle, current);
-        if (next !== current) {
-          changes.push(next);
-          current = next;
-          const boundary = direction === 1 ? next - 0.5 : next + 0.5;
-          const crossing = detentAngle(boundary + direction * 0.1);
-          for (const center of [detentAngle(boundary), crossing, raw * direction]) {
-            for (let repetition = 0; repetition < 4; repetition++) {
-              current = indicatedDetent(drawnAngle(center + direction * wobble), current);
-              current = indicatedDetent(drawnAngle(center - direction * wobble), current);
-              expect(current).toBe(next);
-            }
-          }
-        }
-      }
-      expect(changes).toEqual(Array.from({ length: MAX_DETENT }, (_, index) => start + (index + 1) * direction));
-    }
-  }
-});
-
-test("angular grips reject a one-pixel wobble at every detent boundary", () => {
+test("keeps the index in the committed detent sector through a sweep and one-pixel wobbles", () => {
   for (const radius of [14.01, 35.5, 100]) {
     expect(nearCenter({ x: radius, y: 0 })).toBe(false);
     const wobble = Math.atan(1 / radius) * 180 / Math.PI;
@@ -96,19 +65,49 @@ test("angular grips reject a one-pixel wobble at every detent boundary", () => {
       const changes: number[] = [];
       for (let distance = 0; distance <= 270 + step; distance += step) {
         const raw = direction * (MIN_ANGLE + Math.min(270, distance));
-        const next = dragDetent(raw, current, radius);
+        const { detent: next, angle } = dragPose(raw, current, radius);
+        expect(Math.abs(angle - detentAngle(next))).toBeLessThanOrEqual(DETENT_STEP / 2);
         if (next === current) continue;
         current = next;
         changes.push(next);
         const midpoint = detentAngle(next - direction / 2);
         for (const center of [midpoint, raw]) {
           for (const side of [1, -1, 1, -1]) {
-            current = dragDetent(center + side * wobble, current, radius);
+            const pose = dragPose(center + side * wobble, current, radius);
+            current = pose.detent;
             expect(current).toBe(next);
+            expect(Math.abs(pose.angle - detentAngle(current))).toBeLessThanOrEqual(DETENT_STEP / 2);
           }
         }
       }
       expect(changes).toEqual(Array.from({ length: MAX_DETENT }, (_, index) => first + (index + 1) * direction));
+    }
+  }
+});
+
+test("draws continuously and monotonically through detent changes at any grip radius", () => {
+  for (const radius of [14.01, 35.5, 100]) {
+    for (const direction of [1, -1]) {
+      let detent = direction === 1 ? 0 : MAX_DETENT;
+      let lastAngle = MIN_ANGLE * direction;
+      for (let i = 1; i <= 10800; i++) {
+        const pose = dragPose((MIN_ANGLE + i * 0.025) * direction, detent, radius);
+        const travel = (pose.angle - lastAngle) * direction;
+        if (travel < -1e-8 || travel > 0.4) throw new Error(`Sudden travel of ${travel}° at radius ${radius}`);
+        detent = pose.detent;
+        lastAngle = pose.angle;
+      }
+    }
+  }
+});
+
+test("taking hold at any angle preserves the drawn position", () => {
+  for (const radius of [14.01, 35.5, 100]) {
+    for (let angle = -141; angle <= 141; angle += 0.25) {
+      const detent = nearestDetent(angle);
+      const pose = dragPose(rawGripAngle(angle, detent, radius), detent, radius);
+      expect(pose.detent).toBe(detent);
+      expect(pose.angle).toBeCloseTo(angle, 6);
     }
   }
 });
