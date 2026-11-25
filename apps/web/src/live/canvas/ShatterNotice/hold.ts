@@ -1,6 +1,12 @@
 import { HOLD_MS } from "./shards";
 import type { Point } from "./voronoi";
 
+const HOLD_SLOP = 9;
+
+export function leftHoldSlop(origin: Point, point: Point): boolean {
+  return Math.hypot(point.x - origin.x, point.y - origin.y) > HOLD_SLOP;
+}
+
 export function bindHold(
   root: HTMLElement,
   media: MediaQueryList,
@@ -34,8 +40,7 @@ export function bindHold(
 
   function move(id: number, touch: boolean, point: Point) {
     if (active?.id !== id || active.touch !== touch) return;
-    const distance = Math.hypot(point.x - active.point.x, point.y - active.point.y);
-    if (distance > (touch ? 0 : 9)) cancel();
+    if (leftHoldSlop(active.point, point)) cancel();
   }
 
   const point = (event: MouseEvent | Touch) => ({ x: event.clientX, y: event.clientY });

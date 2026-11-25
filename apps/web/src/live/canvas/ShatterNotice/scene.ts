@@ -80,7 +80,7 @@ type Batch = {
   shards: ReturnType<typeof bakeShards>;
 };
 
-export function attachScene(node: HTMLCanvasElement, onSupport: (supported: boolean) => void) {
+export function attachScene(node: HTMLCanvasElement, onSupport: (supported: boolean) => void, cancelHold: () => void) {
   const context = node.getContext("2d");
   if (!hasDrawingMethods(node, context)) {
     onSupport(false);
@@ -184,6 +184,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
   }, {
     onVisibleChange(visible) {
       if (!visible) {
+        if (crack) cancelHold();
         crack = null;
         batches = [];
         loop.sleep();
@@ -196,6 +197,10 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
   loop.sleep();
 
   const resize = new ResizeObserver(entries => {
+    if (crack) {
+      cancelHold();
+      crack = null;
+    }
     for (const { target, contentRect, borderBoxSize } of entries) {
       if (target === canvas) stage = { width: contentRect.width, height: contentRect.height };
       else {

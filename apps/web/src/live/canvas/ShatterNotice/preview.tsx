@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Shatter Notice",
-  description: "A live notification drawn into a canvas with HTML-in-Canvas. Hold the notice to see it crack, or dismiss it to send the pieces tumbling. In browsers without the API, the notice fades.",
+  description: "Hold to crack a live notification, or dismiss it to shatter it. Browsers without HTML-in-Canvas get a quiet fade.",
   size: "small",
   reset: "replay",
   surface: {

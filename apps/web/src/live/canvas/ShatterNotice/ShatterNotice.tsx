@@ -8,6 +8,7 @@ import type { Point } from "./voronoi";
 
 type NoticeViewProps = {
   notice: ReturnType<typeof noticeAt>;
+  canHold: boolean;
   entering: boolean;
   exiting: boolean;
   restored: boolean;
@@ -15,7 +16,7 @@ type NoticeViewProps = {
   onDismiss: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 };
 
-function NoticeView({ notice, entering, exiting, restored, onUndo, onDismiss }: NoticeViewProps) {
+function NoticeView({ notice, canHold, entering, exiting, restored, onUndo, onDismiss }: NoticeViewProps) {
   const [before, after] = notice.emphasis ? notice.body.split(notice.emphasis) : [notice.body];
   const body = <>{before}{notice.emphasis && <em>{notice.emphasis}</em>}{after}</>;
   return (
@@ -26,7 +27,7 @@ function NoticeView({ notice, entering, exiting, restored, onUndo, onDismiss }: 
       data-exiting={exiting ? "" : undefined}
       inert={exiting}
     >
-      <div className={styles.message} data-shatter-hold={notice.showSupport ? undefined : ""}>
+      <div className={styles.message} data-shatter-hold={canHold ? "" : undefined}>
         <svg className={styles.glyph} aria-hidden="true" viewBox="0 0 24 24" fill="none">
           <path d="M7 8.5h10m-10 3.5h10m-10 3.5h6" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
         </svg>
@@ -119,9 +120,9 @@ export function ShatterNotice() {
     const liveCanvas = canvas.current;
     if (!node || !liveCanvas) return;
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const drawing = attachScene(liveCanvas, setSupported);
+    const hold = bindHold(node, media, beginHold, () => scene.current?.release(), finishHold);
+    const drawing = attachScene(liveCanvas, setSupported, hold.cancel);
     scene.current = drawing;
-    const hold = bindHold(node, media, beginHold, () => drawing?.release(), finishHold);
     const onMotionChange = () => {
       if (!media.matches) return;
       hold.cancel();
@@ -149,7 +150,7 @@ export function ShatterNotice() {
   }, [index]);
 
   const view = (
-    <NoticeView key={index} notice={notice} entering={index > 0} exiting={exiting} restored={restored} onUndo={undo} onDismiss={onDismiss} />
+    <NoticeView key={index} notice={notice} canHold={supported === true} entering={index > 0} exiting={exiting} restored={restored} onUndo={undo} onDismiss={onDismiss} />
   );
   return (
     <div className={styles.root} ref={root} data-shatter-mode={supported === null ? "checking" : supported ? "canvas" : "dom"}>
