@@ -90,6 +90,24 @@ export function heatFlicker(offsets: Float32Array, elapsed: number, seed: number
   }
 }
 
+export function rimFlicker(offsets: Float32Array, x: number, y: number): number {
+  const horizontal = x * 0.18;
+  const vertical = y * 0.24;
+  const ix = Math.floor(horizontal);
+  const iy = Math.floor(vertical);
+  const u = smooth(horizontal - ix);
+  const v = smooth(vertical - iy);
+  const cell = ix * 17 + iy * 29;
+  const mask = FLICKER_CELLS - 1;
+  const a = offsets[cell & mask]!;
+  const b = offsets[(cell + 17) & mask]!;
+  const c = offsets[(cell + 29) & mask]!;
+  const d = offsets[(cell + 46) & mask]!;
+  const upper = a + (b - a) * u;
+  const lower = c + (d - c) * u;
+  return upper + (lower - upper) * v;
+}
+
 export function hotPhase(distance: number, flicker: number): number {
   const weight = Math.max(0, 1 - Math.abs(distance - 0.8) / 3.8);
   return distance + flicker * weight;
@@ -111,7 +129,6 @@ export type BurnField = {
   times: Float32Array;
   goneAt: Float32Array;
   grains: Uint8Array;
-  heatCells: Uint8Array;
   speed: number;
   handoff: number;
   seed: number;
@@ -132,7 +149,6 @@ export function makeBurnField(
   const times = new Float32Array(pixels.length);
   const goneAt = new Float32Array(pixels.length);
   const grains = new Uint8Array(pixels.length);
-  const heatCells = new Uint8Array(pixels.length);
   const extent = Math.max(width, height);
   const frequency = 3.5 / extent;
   const x0 = origin.x * (width - 1);
@@ -148,7 +164,6 @@ export function makeBurnField(
     times[i] = uneven;
     const fibre = valueNoise(x * 0.21, y * 0.29, seed ^ 5821);
     grains[i] = Math.round(255 * (0.72 * fibre + 0.28 * lattice(x, y, seed ^ 387)));
-    heatCells[i] = ((x >> 2) * 17 + (y >> 2) * 29) & (FLICKER_CELLS - 1);
     furthest = Math.max(furthest, uneven);
   }
 
@@ -163,7 +178,7 @@ export function makeBurnField(
   let consumed = 0;
   let bin = 0;
   while (consumed < pixels.length * 0.85) consumed += histogram[bin++]!;
-  return { times, goneAt, grains, heatCells, speed, handoff: duration * bin / 100, seed };
+  return { times, goneAt, grains, speed, handoff: duration * bin / 100, seed };
 }
 
 export function burnDuration(inkArea: number, largestArea: number): number {

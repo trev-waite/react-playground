@@ -3,7 +3,7 @@ import { watchTone } from "@/live/kit/Stage/tone";
 import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 import { createAsh, type Wind } from "./ash";
 import { burnDuration, burnRamp, makeBurnField, type BurnOrigin } from "./burn";
-import { addFront, EMPTY_MS, HOLD_MS, MAX_FRONTS, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
+import { addFront, canLightDirectly, EMPTY_MS, HOLD_MS, MAX_FRONTS, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
 import { burnLayer, glyphLayout, inkAt, paintBurn, rasterize, recolor, shedAsh, softenedInk, type BurnLayer, type Raster } from "./glyphs";
 import type { HeatRenderer, HeatFront } from "./gpuHeat";
 import { hitGlyph, QUOTE } from "./layout";
@@ -158,10 +158,6 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     if (!fronts.length && gone.every(Boolean) && !Number.isFinite(emptyUntil)) emptyUntil = now + EMPTY_MS;
   }
 
-  function shed(x: number, y: number) {
-    ash.shed(x / dpr, y / dpr);
-  }
-
   function drawGlyph(glyph: Raster, surface: HTMLCanvasElement, rise: number) {
     if (rise === 1) {
       ctx.drawImage(surface, glyph.px, glyph.py);
@@ -212,7 +208,9 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       }
       const front = fronts.find(active => active.index === index);
       const elapsed = front ? now - front.start : STILL_PROGRESS * burnDuration(glyph.area, largestArea);
-      if (front && delta) shedAsh(glyph, layer, elapsed, elapsed - delta, shed);
+      if (front && delta) {
+        shedAsh(glyph, layer, elapsed, elapsed - delta, (x, y) => ash.shed(index, glyph, x / dpr, y / dpr));
+      }
       if (!heatOnGpu?.has(glyph)) drawBurn(glyph, layer, rise, elapsed, !front);
       if (front && elapsed < 120) {
         const point = wickPoint(glyph, front.origin);
@@ -348,7 +346,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       creditHeightNext === creditHeight && creditGapNext === creditGap) return;
     creditHeight = creditHeightNext;
     creditGap = creditGapNext;
-    if (size.width && size.height) ash.resize(width / size.width, height / size.height);
+    const before = glyphs;
     size = { width, height };
     dpr = dprNext;
     wind = undefined;
@@ -356,6 +354,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     canvas.height = Math.max(1, Math.round(size.height * dpr));
     const layout = glyphLayout(ctx, size.width, size.height, creditHeight, creditGap);
     glyphs = layout.glyphs.map(glyph => rasterize(glyph, layout.fontSize, dpr, dark));
+    if (before.length) ash.resize(before, glyphs);
     largestArea = Math.max(...glyphs.map(glyph => glyph.area));
     target.style.setProperty("--cinder-left", `${layout.left}px`);
     target.style.setProperty("--cinder-credit-top", `calc(${layout.inkBottom}px + var(--space-2, 1rem))`);
@@ -396,7 +395,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       }
     } else {
       const next = point ? hit : available(now).indexOf(true);
-      if (next < 0 || letterRise(next, now) === 0) return;
+      if (!canLightDirectly(next, gone) || letterRise(next, now) === 0) return;
       const glyph = glyphs[next]!;
       const origin = point ? localOrigin(glyph, point.x, point.y, dpr) : glyph.wick;
       if (!ignite(next, now, origin)) return;
@@ -417,19 +416,20 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   }
 
   let touch: { start: Touch; moved: boolean } | undefined;
-  let handledPress: { x: number; y: number; time: number } | undefined;
+  let handledPress = false;
 
-  function press(x: number, y: number, time: number) {
-    handledPress = { x, y, time };
+  function press(x: number, y: number) {
+    handledPress = true;
     activate(sceneTime(performance.now()), localPoint(x, y));
   }
 
   function onPointerDown(event: PointerEvent) {
-    if (event.button === 0 && event.pointerType !== "touch") press(event.clientX, event.clientY, event.timeStamp);
+    handledPress = false;
+    if (event.button === 0 && event.pointerType !== "touch") press(event.clientX, event.clientY);
   }
 
   function onTouchStart(event: TouchEvent) {
-    handledPress = undefined;
+    handledPress = false;
     const start = event.touches.length === 1 ? event.touches[0] : undefined;
     touch = start ? { start, moved: false } : undefined;
   }
@@ -447,22 +447,25 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     const end = Array.from(event.changedTouches).find(candidate => candidate.identifier === gesture?.start.identifier);
     if (!gesture || !end) return;
     if (gesture.moved || Math.hypot(end.clientX - gesture.start.clientX, end.clientY - gesture.start.clientY) > 10) {
-      handledPress = { x: end.clientX, y: end.clientY, time: event.timeStamp };
+      handledPress = true;
       return;
     }
-    press(end.clientX, end.clientY, event.timeStamp);
+    press(end.clientX, end.clientY);
   }
 
   function onTouchCancel() {
     touch = undefined;
-    handledPress = undefined;
+    handledPress = false;
   }
 
   function onActivate(event: MouseEvent) {
-    const duplicate = handledPress && event.detail && event.timeStamp - handledPress.time < 500 &&
-      Math.hypot(event.clientX - handledPress.x, event.clientY - handledPress.y) < 3;
-    if (!duplicate) activate(sceneTime(performance.now()), event.detail ? localPoint(event.clientX, event.clientY) : undefined);
-    handledPress = undefined;
+    if (event.detail === 0) {
+      activate(sceneTime(performance.now()));
+      return;
+    }
+    const duplicate = handledPress;
+    handledPress = false;
+    if (!duplicate) activate(sceneTime(performance.now()), localPoint(event.clientX, event.clientY));
   }
 
   function onMove(event: PointerEvent) {
@@ -470,7 +473,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     const point = localPoint(event.clientX, event.clientY);
     if (event.pointerType === "mouse") {
       const index = glyphAt(point);
-      target.toggleAttribute("data-ink-hover", index >= 0 && !gone[index] && !layers.has(index));
+      target.toggleAttribute("data-ink-hover", canLightDirectly(index, gone) && !layers.has(index));
     }
     if (!ashMoves || reduced) return;
     const now = sceneTime(performance.now());

@@ -1,7 +1,11 @@
+import type { GlyphPlace } from "./layout";
+
 const CAPACITY = 140;
 const WIND_RADIUS = 76;
 const SHADES = ["#382a21", "#4e3d31", "#6d594a", "#877567"];
 const DARK_SHADES = ["#71533f", "#8e715d", "#af9580", "#cab09b"];
+
+type GlyphBounds = Pick<GlyphPlace, "left" | "top" | "right" | "bottom">;
 
 export type Wind = { x: number; y: number; vx: number; vy: number; at: number };
 
@@ -11,6 +15,13 @@ export function windWeight(distanceSquared: number, age: number): number {
 
 export function ashOpacity(age: number, life: number): number {
   return Math.max(0, Math.min(1, 1 - age / life)) ** 1.45;
+}
+
+export function ashAnchorShift(from: GlyphBounds, to: GlyphBounds, u: number, v: number) {
+  return {
+    x: (to.left - from.left) * (1 - u) + (to.right - from.right) * u,
+    y: (to.top - from.top) * (1 - v) + (to.bottom - from.bottom) * v,
+  };
 }
 
 export function createAsh() {
@@ -24,6 +35,9 @@ export function createAsh() {
   const age = new Float32Array(CAPACITY);
   const size = new Float32Array(CAPACITY);
   const spark = new Uint8Array(CAPACITY);
+  const source = new Uint8Array(CAPACITY);
+  const anchorX = new Float32Array(CAPACITY);
+  const anchorY = new Float32Array(CAPACITY);
   const flakes = Array.from({ length: 4 }, (_, i) => {
     const flake = new Path2D();
     flake.moveTo(-0.51, 0.11 - i * 0.03);
@@ -40,10 +54,13 @@ export function createAsh() {
   fold.closePath();
   let next = 0;
 
-  function emit(startX: number, startY: number, isSpark: boolean) {
+  function emit(index: number, startX: number, startY: number, u: number, v: number, isSpark: boolean) {
     for (let n = 0; n < CAPACITY; n++) {
       const i = (next + n) % CAPACITY;
       if (life[i]) continue;
+      source[i] = index;
+      anchorX[i] = u;
+      anchorY[i] = v;
       x[i] = startX;
       y[i] = startY;
       spark[i] = Number(isSpark);
@@ -59,9 +76,11 @@ export function createAsh() {
     }
   }
 
-  function shed(startX: number, startY: number) {
-    emit(startX, startY, false);
-    if (Math.random() < 0.31) emit(startX, startY, true);
+  function shed(index: number, bounds: GlyphBounds, startX: number, startY: number) {
+    const u = (startX - bounds.left) / Math.max(1, bounds.right - bounds.left);
+    const v = (startY - bounds.top) / Math.max(1, bounds.bottom - bounds.top);
+    emit(index, startX, startY, u, v, false);
+    if (Math.random() < 0.31) emit(index, startX, startY, u, v, true);
   }
 
   function paintStill(ctx: CanvasRenderingContext2D, dpr: number, dark: boolean, x: number, y: number) {
@@ -77,10 +96,14 @@ export function createAsh() {
     ctx.globalAlpha = 1;
   }
 
-  function resize(scaleX: number, scaleY: number) {
+  function resize(before: readonly GlyphBounds[], after: readonly GlyphBounds[]) {
     for (let i = 0; i < CAPACITY; i++) {
-      x[i] = x[i]! * scaleX;
-      y[i] = y[i]! * scaleY;
+      if (!life[i]) continue;
+      const from = before[source[i]!]!;
+      const to = after[source[i]!]!;
+      const shift = ashAnchorShift(from, to, anchorX[i]!, anchorY[i]!);
+      x[i] = x[i]! + shift.x;
+      y[i] = y[i]! + shift.y;
     }
   }
 

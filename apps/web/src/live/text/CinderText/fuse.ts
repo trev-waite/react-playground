@@ -27,6 +27,12 @@ export function nextFuseLetter(available: readonly boolean[], from: number): num
   return available[period] ? period : -1;
 }
 
+export function canLightDirectly(index: number, gone: readonly boolean[]): boolean {
+  if (gone[index] !== false) return false;
+  const period = gone.length - 1;
+  return index < period || gone.slice(0, period).every(Boolean);
+}
+
 export function sparkDuration(distance: number): number {
   return Math.max(60, Math.min(120, 60 + distance * 0.5));
 }

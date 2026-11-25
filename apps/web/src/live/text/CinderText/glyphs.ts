@@ -1,6 +1,6 @@
 import { MOTION } from "@/live/kit/Stage/choreography";
 import {
-  CHAR_DISTANCE, FLICKER_CELLS, charPhase, charTravel, heatFlicker, hotPhase, inkColor, rampOffset,
+  CHAR_DISTANCE, FLICKER_CELLS, charPhase, charTravel, heatFlicker, hotPhase, inkColor, rampOffset, rimFlicker,
   type BurnField, type BurnOrigin,
 } from "./burn";
 import { layoutQuote, type GlyphPlace } from "./layout";
@@ -150,7 +150,7 @@ export function paintBurn(
   elapsed: number,
   still = false,
 ) {
-  const { times, goneAt, grains, heatCells, speed, seed } = layer.field;
+  const { times, goneAt, grains, speed, seed } = layer.field;
   const rgba = layer.image.data;
   const heat = layer.heat.data;
   const pixels = glyph.pixels;
@@ -180,14 +180,16 @@ export function paintBurn(
       if (rgba[destination + 3]) continue;
     } else if (phase > -4.5) {
       const grain = grains[i]! / 255;
+      const x = pixel % width;
+      const y = (pixel / width) | 0;
       if (!still) {
-        phase = hotPhase(phase, layer.flicker[heatCells[i]!]! * (0.9 + grain * 0.58));
+        phase = hotPhase(phase, rimFlicker(layer.flicker, x, y) * (0.9 + grain * 0.58));
         const shoulder = Math.max(0, 1 - Math.abs(phase - 0.9) / 5.3);
         phase -= shoulder * (0.3 + phase * (0.27 + 0.22 * grain));
       }
       const intensity = Math.max(0, 1 - Math.abs(phase - 0.8) / (3.9 + grain * 1.65));
       if (intensity > 0) {
-        const mini = ((((pixel / width) | 0) >> 1) * layer.halo.width + ((pixel % width) >> 1)) * 4;
+        const mini = ((y >> 1) * layer.halo.width + (x >> 1)) * 4;
         heat[mini] = 255;
         heat[mini + 1] = 116;
         heat[mini + 2] = 41;

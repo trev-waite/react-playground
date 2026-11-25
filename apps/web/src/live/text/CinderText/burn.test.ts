@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { burnDuration, burnNoise, burnRamp, CHAR_DISTANCE, charPhase, charTravel, GONE_DISTANCE, heatFlicker, hotPhase, makeBurnField, rampOffset, risingDistance } from "./burn";
+import { burnDuration, burnNoise, burnRamp, CHAR_DISTANCE, charPhase, charTravel, FLICKER_CELLS, GONE_DISTANCE, heatFlicker, hotPhase, makeBurnField, rampOffset, rimFlicker, risingDistance } from "./burn";
 
 test("the hot edge cools through amber and char into transparency in both directions", () => {
   for (const dark of [false, true]) {
@@ -101,4 +101,19 @@ test("the same elapsed heat reaches farther upward than sideways or downward", (
       expect(risingDistance(distance, 0)).toBe(risingDistance(-distance, 0));
     }
   }
+});
+
+test("the hottest band flickers continuously across its noise grid", () => {
+  const heat = new Float32Array(FLICKER_CELLS);
+  heatFlicker(heat, 140, 887);
+  const initial = rimFlicker(heat, 1.5, 3.5);
+  for (let i = 0; i < 20; i++) {
+    const x = i / 0.18;
+    const y = i / 0.24;
+    expect(Math.abs(rimFlicker(heat, x - 0.001, 3.5) - rimFlicker(heat, x + 0.001, 3.5))).toBeLessThan(0.001);
+    expect(Math.abs(rimFlicker(heat, 1.5, y - 0.001) - rimFlicker(heat, 1.5, y + 0.001))).toBeLessThan(0.001);
+  }
+  expect(Math.abs(initial - rimFlicker(heat, 8.5, 3.5))).toBeGreaterThan(0.05);
+  heatFlicker(heat, 220, 887);
+  expect(Math.abs(initial - rimFlicker(heat, 1.5, 3.5))).toBeGreaterThan(0.05);
 });
