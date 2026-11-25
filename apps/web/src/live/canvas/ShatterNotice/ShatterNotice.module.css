@@ -93,10 +93,20 @@
 }
 
 .body {
+  position: relative;
   min-height: 1.45em;
   margin: var(--shatter-gap) 0 0;
   color: var(--shatter-muted);
   overflow-wrap: anywhere;
+}
+
+.body[data-restored] > :first-child {
+  visibility: hidden;
+}
+
+.confirmation {
+  position: absolute;
+  inset: 0;
 }
 
 .actions {

@@ -74,10 +74,12 @@ function bakeShards(snapshot: NoticeRaster, rect: Rect, impact: Point, seed: num
   });
 }
 
+type Shard = ReturnType<typeof bakeShards>[number];
+
 type Batch = {
   started: number;
   offset: Point;
-  shards: ReturnType<typeof bakeShards>;
+  shards: Shard[];
 };
 
 export function attachScene(node: HTMLCanvasElement, onSupport: (supported: boolean) => void, cancelHold: () => void) {
@@ -92,7 +94,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
   const drawing = canvas.firstElementChild as HTMLElement;
   let stage: Size = { width: 0, height: 0 };
   let sheet: Size = { width: 0, height: 0 };
-  let crack: Crack | null = null;
+  let cracks: Crack[] = [];
   let batches: Batch[] = [];
   let scale: Point = { x: 1, y: 1 };
   let decided = false;
@@ -108,8 +110,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     onSupport(supported);
   }
 
-  function drawCracks(now: number) {
-    if (!crack) return;
+  function drawCrack(crack: Crack, now: number) {
     const { growth, opacity } = crackPose(crack.started, crack.released, now);
     ctx.save();
     ctx.translate(crack.rect.x, crack.rect.y);
@@ -133,19 +134,41 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     ctx.restore();
   }
 
+  function placeShard(shard: Shard, origin: Point, seconds: number) {
+    const { x, y, angle, scaleX, opacity } = shardPose(shard.trajectory, seconds);
+    const left = origin.x + shard.center.x + x;
+    const top = origin.y + shard.center.y + y;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const bottom = top + (Math.abs(sin * scaleX) * shard.width + Math.abs(cos) * shard.height) / 2;
+    const halfWidth = (Math.abs(cos * scaleX) * shard.width + Math.abs(sin) * shard.height) / 2;
+    const sideClearance = Math.min(left, stage.width - left) - halfWidth;
+    const alpha = opacity * shardEdgeOpacity(stage.height - bottom, sideClearance);
+    return { left, top, cos, sin, scaleX, alpha };
+  }
+
+  function batchOrigin(offset: Point): Point {
+    return { x: stage.width / 2 + offset.x, y: stage.height / 2 + offset.y };
+  }
+
+  function keepOutgoingShards(now: number, limit: number) {
+    const outgoing = batches.flatMap(({ started, offset, shards }) => {
+      const origin = batchOrigin(offset);
+      const seconds = (now - started) / 1000;
+      return shards.map(shard => ({ shard, alpha: placeShard(shard, origin, seconds).alpha }));
+    });
+    outgoing.sort((a, b) => b.alpha - a.alpha);
+    const kept = new Set(outgoing.slice(0, limit).filter(piece => piece.alpha > 0).map(piece => piece.shard));
+    for (const batch of batches) batch.shards = batch.shards.filter(shard => kept.has(shard));
+    batches = batches.filter(batch => batch.shards.length > 0);
+  }
+
   function drawShards(now: number) {
     for (const { started, offset, shards } of batches) {
+      const origin = batchOrigin(offset);
+      const seconds = (now - started) / 1000;
       for (const shard of shards) {
-        const { x, y, angle, scaleX, opacity } = shardPose(shard.trajectory, (now - started) / 1000);
-        if (opacity === 0) continue;
-        const left = stage.width / 2 + offset.x + shard.center.x + x;
-        const top = stage.height / 2 + offset.y + shard.center.y + y;
-        const cos = Math.cos(angle);
-        const sin = Math.sin(angle);
-        const bottom = top + (Math.abs(sin * scaleX) * shard.width + Math.abs(cos) * shard.height) / 2;
-        const halfWidth = (Math.abs(cos * scaleX) * shard.width + Math.abs(sin) * shard.height) / 2;
-        const sideClearance = Math.min(left, stage.width - left) - halfWidth;
-        const alpha = opacity * shardEdgeOpacity(stage.height - bottom, sideClearance);
+        const { left, top, cos, sin, scaleX, alpha } = placeShard(shard, origin, seconds);
         if (alpha === 0) continue;
         ctx.save();
         ctx.transform(cos * scaleX, sin * scaleX, -sin, cos, left, top);
@@ -171,21 +194,21 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     if (!hideNotice) {
       const painted = tryDrawablePaint(drawSheet);
       if (!decided || !painted) report(painted);
-      if (painted) drawCracks(now);
+      if (painted) for (const crack of cracks) drawCrack(crack, now);
     }
     drawShards(now);
   }
 
   const loop = visibleLoop(canvas, now => {
     batches = batches.filter(batch => batch.shards.some(shard => now - batch.started < shard.trajectory.lifetime * 1000));
-    if (crack && crackPose(crack.started, crack.released, now).opacity === 0) crack = null;
+    cracks = cracks.filter(crack => crackPose(crack.started, crack.released, now).opacity > 0);
     paint(now);
-    return batches.length > 0 || crack !== null;
+    return batches.length > 0 || cracks.length > 0;
   }, {
     onVisibleChange(visible) {
       if (!visible) {
-        if (crack) cancelHold();
-        crack = null;
+        if (cracks.length > 0) cancelHold();
+        cracks = [];
         batches = [];
         loop.sleep();
         canvas.requestPaint();
@@ -197,9 +220,9 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
   loop.sleep();
 
   const resize = new ResizeObserver(entries => {
-    if (crack) {
+    if (cracks.length > 0) {
       cancelHold();
-      crack = null;
+      cracks = [];
     }
     for (const { target, contentRect, borderBoxSize } of entries) {
       if (target === canvas) stage = { width: contentRect.width, height: contentRect.height };
@@ -278,22 +301,23 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       if (!enabled || !decided) return;
       const rect = panelRect(panel);
       const impact = pointInPanel(panel, rect, point);
-      crack = {
+      cracks = [...cracks.slice(-1), {
         edges: fractureEdges(rect, impact, seed),
         rect,
         radius: Math.hypot(Math.max(impact.x, rect.width - impact.x), Math.max(impact.y, rect.height - impact.y)),
         started: performance.now(),
         released: null,
-      };
+      }];
       loop.wake();
     },
     release() {
+      const crack = cracks.at(-1);
       if (crack?.released === null) crack.released = performance.now();
     },
     break(panel: HTMLElement, point: Point, seed: number) {
       if (!enabled || !decided) return false;
       const started = performance.now();
-      crack = null;
+      cracks = [];
       const rect = panelRect(panel);
       if (!rect.width || !rect.height) return false;
       const raster = snapshot(rect);
@@ -303,9 +327,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       }
       const shards = bakeShards(raster, rect, pointInPanel(panel, rect, point), seed, stage.height - rect.y, scale);
       const offset = { x: rect.x - stage.width / 2, y: rect.y - stage.height / 2 };
-      while (batches.length && batches.reduce((count, batch) => count + batch.shards.length, shards.length) > MAX_SHARDS) {
-        batches.shift();
-      }
+      if (batches.length > 0) keepOutgoingShards(started, MAX_SHARDS - shards.length);
       batches.push({ started, offset, shards });
       hideNotice = true;
       canvas.clearElementGeometry?.(drawing);
@@ -318,7 +340,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       canvas.requestPaint();
     },
     settle() {
-      crack = null;
+      cracks = [];
       batches = [];
       loop.sleep();
       canvas.requestPaint();

@@ -4,7 +4,7 @@ export const HOLD_MS = 400;
 export const HEAL_MS = 155;
 export const FALLBACK_NEXT_NOTICE_MS = 250;
 export const SHATTER_NEXT_NOTICE_MS = 640;
-export const MAX_SHARDS = 60;
+export const MAX_SHARDS = 28;
 
 const BURST_DRAG = 5.5;
 const BOTTOM_FADE = 32;
