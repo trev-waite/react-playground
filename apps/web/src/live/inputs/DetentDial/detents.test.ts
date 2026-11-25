@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { DETENT_STEP, MAX_ANGLE, MAX_DETENT, MIN_ANGLE, clampDragAngle, detentAngle, detentForKey, dragPose, drawnAngle, nearestDetent, rawAngle, rawGripAngle, scalePoint } from "./detents";
+import { DETENT_STEP, MAX_ANGLE, MAX_DETENT, MIN_ANGLE, detentAngle, detentForKey, dragPose, drawnAngle, gripAt, nearestDetent, rawAngle, scalePoint } from "./detents";
 import { nearCenter } from "./drag";
 
 test("places 21 detents and their scale uniformly across a 270 degree sweep", () => {
@@ -61,42 +61,64 @@ test("keeps the index in the committed detent sector through a sweep and one-pix
     const step = wobble / 4;
     for (const direction of [1, -1]) {
       const first = direction > 0 ? 0 : MAX_DETENT;
-      let current = first;
+      let pose = gripAt(MIN_ANGLE * direction);
+      let pointer = pose.raw;
       const changes: number[] = [];
+      function move(to: number) {
+        pose = dragPose(pose, to - pointer, radius);
+        pointer = to;
+        expect(Math.abs(pose.angle - detentAngle(pose.detent))).toBeLessThanOrEqual(DETENT_STEP / 2 + 1e-9);
+      }
       for (let distance = 0; distance <= 270 + step; distance += step) {
         const raw = direction * (MIN_ANGLE + Math.min(270, distance));
-        const { detent: next, angle } = dragPose(raw, current, radius);
-        expect(Math.abs(angle - detentAngle(next))).toBeLessThanOrEqual(DETENT_STEP / 2);
-        if (next === current) continue;
-        current = next;
+        const previous = pose.detent;
+        move(raw);
+        const next = pose.detent;
+        if (next === previous) continue;
         changes.push(next);
         const midpoint = detentAngle(next - direction / 2);
         for (const center of [midpoint, raw]) {
           for (const side of [1, -1, 1, -1]) {
-            const pose = dragPose(center + side * wobble, current, radius);
-            current = pose.detent;
-            expect(current).toBe(next);
-            expect(Math.abs(pose.angle - detentAngle(current))).toBeLessThanOrEqual(DETENT_STEP / 2);
+            move(center + side * wobble);
+            expect(pose.detent).toBe(next);
           }
         }
+        move(raw);
       }
       expect(changes).toEqual(Array.from({ length: MAX_DETENT }, (_, index) => first + (index + 1) * direction));
     }
   }
 });
 
-test("draws continuously and monotonically through detent changes at any grip radius", () => {
-  for (const radius of [14.01, 35.5, 100]) {
+test("limits gain to 1.5 and keeps moving throughout a straight sweep", () => {
+  const step = 0.025;
+  for (const radius of [14.01, 14.5, 20, 35.5, 175]) {
     for (const direction of [1, -1]) {
-      let detent = direction === 1 ? 0 : MAX_DETENT;
-      let lastAngle = MIN_ANGLE * direction;
+      let pose = gripAt(MIN_ANGLE * direction);
+      let stillTravel = 0;
       for (let i = 1; i <= 10800; i++) {
-        const pose = dragPose((MIN_ANGLE + i * 0.025) * direction, detent, radius);
-        const travel = (pose.angle - lastAngle) * direction;
-        if (travel < -1e-8 || travel > 0.4) throw new Error(`Sudden travel of ${travel}° at radius ${radius}`);
-        detent = pose.detent;
-        lastAngle = pose.angle;
+        const next = dragPose(pose, step * direction, radius);
+        const gain = (next.angle - pose.angle) * direction / step;
+        if (gain < -1e-8 || gain > 1.5) throw new Error(`Gain ${gain} at radius ${radius}`);
+        stillTravel = gain < 0.001 ? stillTravel + step : 0;
+        if (stillTravel > 0.5) throw new Error(`Stalled for ${stillTravel}° at radius ${radius}`);
+        pose = next;
       }
+    }
+  }
+});
+
+test("changing grip radius preserves the gain limit", () => {
+  const step = 0.025;
+  for (const direction of [1, -1]) {
+    let pose = gripAt(0);
+    for (let i = 0; i < 1000; i++) {
+      const radius = i < 200 || i % 2 === 0 ? 14.5 : 175;
+      const next = dragPose(pose, step * direction, radius);
+      const gain = (next.angle - pose.angle) * direction / step;
+      expect(gain).toBeGreaterThanOrEqual(0);
+      expect(gain).toBeLessThanOrEqual(1.5);
+      pose = next;
     }
   }
 });
@@ -104,10 +126,11 @@ test("draws continuously and monotonically through detent changes at any grip ra
 test("taking hold at any angle preserves the drawn position", () => {
   for (const radius of [14.01, 35.5, 100]) {
     for (let angle = -141; angle <= 141; angle += 0.25) {
-      const detent = nearestDetent(angle);
-      const pose = dragPose(rawGripAngle(angle, detent, radius), detent, radius);
-      expect(pose.detent).toBe(detent);
-      expect(pose.angle).toBeCloseTo(angle, 6);
+      const grip = gripAt(angle);
+      const pose = dragPose(grip, 0.0001, radius);
+      expect(grip.detent).toBe(nearestDetent(angle));
+      expect(grip.angle).toBe(angle);
+      expect(Math.abs(pose.angle - angle)).toBeLessThan(0.001);
     }
   }
 });
@@ -115,12 +138,12 @@ test("taking hold at any angle preserves the drawn position", () => {
 test("keeps both end stops responsive after a long outward drag", () => {
   for (const end of [MIN_ANGLE, MAX_ANGLE]) {
     const outward = Math.sign(end);
-    let raw = end;
-    for (let move = 0; move < 120; move++) raw = clampDragAngle(raw + outward * 30);
-    const overshoot = (drawnAngle(raw) - end) * outward;
+    let pose = gripAt(end);
+    for (let move = 0; move < 120; move++) pose = dragPose(pose, outward * 30, 100);
+    const overshoot = (pose.angle - end) * outward;
     expect(overshoot).toBeCloseTo(6);
-    const reversed = clampDragAngle(raw - outward * 30);
-    expect((drawnAngle(raw) - drawnAngle(reversed)) * outward).toBeGreaterThan(0.9);
+    const reversed = dragPose(pose, -outward * 30, 100);
+    expect((pose.angle - reversed.angle) * outward).toBeGreaterThan(0.9);
   }
 });
 
