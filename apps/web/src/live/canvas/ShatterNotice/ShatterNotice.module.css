@@ -8,7 +8,6 @@
   --shatter-on-teal: light-dark(#ffffff, #0e1215);
   --shatter-gap: var(--space-1, 8px);
   --shatter-inset: var(--space-2, 16px);
-  --shatter-arrival-offset: 12px;
   --shatter-spring: var(--spring-panel-easing, cubic-bezier(0.18, 0.73, 0.28, 1));
   position: relative;
   display: grid;
@@ -164,8 +163,12 @@
   }
 }
 
-.root[data-shatter-mode="canvas"] .notice[data-entering] {
+.root[data-shatter-mode="canvas"] .notice[data-entering="rise"] {
   animation: arrival 245ms var(--shatter-spring) both;
+}
+
+.root[data-shatter-mode="canvas"] .notice[data-entering="fade"] {
+  animation: fade var(--reduced-motion-duration, 160ms) var(--reduced-motion-easing, ease-out) both;
 }
 
 .root[data-shatter-mode="dom"] .notice {
@@ -174,15 +177,26 @@
     transform 245ms var(--shatter-spring);
 }
 
+.root[data-shatter-mode="dom"] .notice[data-entering="fade"]:not([data-exiting]) {
+  transition: opacity var(--reduced-motion-duration, 160ms) var(--reduced-motion-easing, ease-out);
+}
+
+.root[data-shatter-mode="dom"] .notice[data-settled-entrance]:not([data-exiting]) {
+  transition: none;
+}
+
 .root[data-shatter-mode="dom"] .notice[data-exiting] {
   opacity: 0;
   transform: translateY(8px);
 }
 
 @starting-style {
-  .root[data-shatter-mode="dom"] .notice[data-entering]:not([data-exiting]) {
+  .root[data-shatter-mode="dom"] .notice:is([data-entering="rise"], [data-entering="fade"]):not([data-exiting]) {
     opacity: 0;
-    transform: translateY(var(--shatter-arrival-offset));
+  }
+
+  .root[data-shatter-mode="dom"] .notice[data-entering="rise"]:not([data-exiting]) {
+    transform: translateY(12px);
   }
 }
 
@@ -202,26 +216,14 @@
   white-space: nowrap;
 }
 
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .root {
-    --shatter-arrival-offset: 0px;
-  }
-
-  .root[data-shatter-mode="dom"] .notice {
-    transition: opacity var(--reduced-motion-duration, 160ms) var(--reduced-motion-easing, ease-out);
-  }
-
-  .root[data-shatter-mode="canvas"] .notice[data-entering] {
-    animation: fade var(--reduced-motion-duration, 160ms) var(--reduced-motion-easing, ease-out) both;
-  }
-
   .action:active span {
     transform: none;
-  }
-
-  @keyframes fade {
-    from {
-      opacity: 0;
-    }
   }
 }

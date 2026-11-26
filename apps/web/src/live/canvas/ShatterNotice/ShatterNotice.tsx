@@ -17,12 +17,26 @@ type NoticeViewProps = {
 };
 
 function NoticeView({ notice, canHold, entering, exiting, restored, onUndo, onDismiss }: NoticeViewProps) {
-  const [arriving, setArriving] = useState(entering);
+  const [entrance, setEntrance] = useState<"rise" | "fade" | "settled" | null>(() => {
+    if (!entering) return null;
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "fade" : "rise";
+  });
+  const arriving = entrance === "rise" || entrance === "fade";
   useEffect(() => {
     if (!arriving) return;
-    const timer = setTimeout(() => setArriving(false), 300);
+    const timer = setTimeout(() => setEntrance(null), 300);
     return () => clearTimeout(timer);
   }, [arriving]);
+  useEffect(() => {
+    if (entrance !== "rise") return;
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const settle = () => {
+      if (media.matches) setEntrance("settled");
+    };
+    media.addEventListener("change", settle);
+    settle();
+    return () => media.removeEventListener("change", settle);
+  }, [entrance]);
 
   const [before, after] = notice.emphasis ? notice.body.split(notice.emphasis) : [notice.body];
   const body = <>{before}{notice.emphasis && <em>{notice.emphasis}</em>}{after}</>;
@@ -30,12 +44,13 @@ function NoticeView({ notice, canHold, entering, exiting, restored, onUndo, onDi
     <div
       className={styles.notice}
       data-shatter-panel=""
-      data-entering={arriving ? "" : undefined}
+      data-entering={arriving ? entrance : undefined}
+      data-settled-entrance={entrance === "settled" ? "" : undefined}
       onAnimationEnd={event => {
-        if (event.target === event.currentTarget) setArriving(false);
+        if (event.target === event.currentTarget) setEntrance(null);
       }}
       onTransitionEnd={event => {
-        if (event.target === event.currentTarget && event.propertyName === "opacity") setArriving(false);
+        if (event.target === event.currentTarget && event.propertyName === "opacity") setEntrance(null);
       }}
       data-exiting={exiting ? "" : undefined}
       inert={exiting}
@@ -80,6 +95,7 @@ const drawableContent = { content: "drawable" };
 export function ShatterNotice() {
   const [supported, setSupported] = useState<boolean | null>(null);
   const [index, setIndex] = useState(0);
+  const [skipEntrance, setSkipEntrance] = useState(false);
   const [exiting, setExiting] = useState(false);
   const [restored, setRestored] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -91,10 +107,11 @@ export function ShatterNotice() {
   const focusFirstAction = useRef(false);
   const notice = noticeAt(index, supported);
 
-  function advance() {
+  function advance(earlyTab = false) {
     clearTimeout(advanceTimer.current);
     advanceTimer.current = undefined;
     setExiting(false);
+    setSkipEntrance(earlyTab);
     setRestored(false);
     setIndex(current => current + 1);
   }
@@ -110,9 +127,10 @@ export function ShatterNotice() {
       advance();
       return;
     }
-    const shattering = scene.current?.break(panel, point, index);
+    const shatterDelay = scene.current?.break(panel, point, index);
     setExiting(true);
-    advanceTimer.current = setTimeout(advance, shattering ? SHATTER_NEXT_NOTICE_MS : FALLBACK_NEXT_NOTICE_MS);
+    const delay = shatterDelay === undefined ? FALLBACK_NEXT_NOTICE_MS : SHATTER_NEXT_NOTICE_MS + shatterDelay;
+    advanceTimer.current = setTimeout(advance, delay);
   }
 
   function onDismiss(event: ReactMouseEvent<HTMLButtonElement>) {
@@ -130,6 +148,7 @@ export function ShatterNotice() {
 
   const beginHold = useEffectEvent((panel: HTMLElement, point: Point) => scene.current?.hold(panel, point, index));
   const finishHold = useEffectEvent((panel: HTMLElement, point: Point) => dismiss(panel, point, false));
+  const advanceForTab = useEffectEvent(() => advance(true));
   const reduceMotion = useEffectEvent(() => {
     scene.current?.settle();
     if (advanceTimer.current !== undefined) advance();
@@ -144,6 +163,7 @@ export function ShatterNotice() {
       if (event.key !== "Tab" || event.shiftKey || advanceTimer.current === undefined) return;
       event.preventDefault();
       focusFirstAction.current = true;
+      advanceForTab();
     };
     holder.addEventListener("keydown", queueTab);
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -176,7 +196,7 @@ export function ShatterNotice() {
   }, [index]);
 
   const view = (
-    <NoticeView key={index} notice={notice} canHold={supported === true} entering={index > 0} exiting={exiting} restored={restored} onUndo={undo} onDismiss={onDismiss} />
+    <NoticeView key={index} notice={notice} canHold={supported === true} entering={index > 0 && !skipEntrance} exiting={exiting} restored={restored} onUndo={undo} onDismiss={onDismiss} />
   );
   return (
     <div className={styles.root} ref={root} data-shatter-mode={supported === null ? "checking" : supported ? "canvas" : "dom"}>

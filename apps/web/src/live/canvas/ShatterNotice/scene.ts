@@ -1,7 +1,7 @@
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { crackPose, launchShard, MAX_SHARDS, shardEdgeOpacity, shardPose } from "./shards";
+import { crackPose, HOLD_MS, launchShard, MAX_SHARDS, shardEdgeOpacity, shardPose } from "./shards";
 import { hasDrawingMethods, tryDrawablePaint, type DrawableCanvas, type DrawableContext } from "./support";
-import { fractureCells, fractureEdges, seededRandom, type Point, type Size } from "./voronoi";
+import { fractureCells, fractureEdges, seededRandom, SHARDS_PER_BREAK, type Point, type Size } from "./voronoi";
 
 type Rect = Point & Size;
 type Crack = {
@@ -82,6 +82,19 @@ type Batch = {
   shards: Shard[];
 };
 
+const OUTGOING_FADE_MS = 120;
+
+type PendingBreak = {
+  rect: Rect;
+  impact: Point;
+  seed: number;
+  requestedAt: number;
+  delay: number;
+  fading: Set<Shard>;
+  burst?: Batch;
+  keepNotice?: boolean;
+};
+
 export function attachScene(node: HTMLCanvasElement, onSupport: (supported: boolean) => void, cancelHold: () => void) {
   const context = node.getContext("2d");
   if (!hasDrawingMethods(node, context)) {
@@ -96,6 +109,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
   let sheet: Size = { width: 0, height: 0 };
   let cracks: Crack[] = [];
   let batches: Batch[] = [];
+  let pending: PendingBreak | undefined;
   let scale: Point = { x: 1, y: 1 };
   let decided = false;
   let enabled = true;
@@ -114,6 +128,9 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     const { growth, opacity } = crackPose(crack.started, crack.released, now);
     ctx.save();
     ctx.translate(crack.rect.x, crack.rect.y);
+    ctx.beginPath();
+    ctx.roundRect(0, 0, crack.rect.width, crack.rect.height, 14);
+    ctx.clip();
     ctx.globalAlpha = opacity;
     ctx.beginPath();
     for (const { from, to, distance } of crack.edges) {
@@ -151,19 +168,65 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     return { x: stage.width / 2 + offset.x, y: stage.height / 2 + offset.y };
   }
 
-  function keepOutgoingShards(now: number, limit: number) {
+  function outgoingPlan(now: number) {
     const outgoing = batches.flatMap(({ started, offset, shards }) => {
       const origin = batchOrigin(offset);
       const seconds = (now - started) / 1000;
       return shards.map(shard => ({ shard, alpha: placeShard(shard, origin, seconds).alpha }));
     });
     outgoing.sort((a, b) => b.alpha - a.alpha);
-    const kept = new Set(outgoing.slice(0, limit).filter(piece => piece.alpha > 0).map(piece => piece.shard));
-    for (const batch of batches) batch.shards = batch.shards.filter(shard => kept.has(shard));
+    const overflow = outgoing.slice(MAX_SHARDS - SHARDS_PER_BREAK);
+    return {
+      delay: overflow.some(piece => piece.alpha > 0) ? OUTGOING_FADE_MS : 0,
+      fading: new Set(overflow.map(piece => piece.shard)),
+    };
+  }
+
+  function prepareBreak(now: number) {
+    if (!pending) return;
+    const { rect, impact, seed, requestedAt, delay, fading, keepNotice } = pending;
+    if (!pending.burst) {
+      const raster = snapshot(rect);
+      if (!raster) {
+        pending = undefined;
+        report(false);
+        return;
+      }
+      const shards = bakeShards(raster, rect, impact, seed, stage.height - rect.y, scale);
+      pending.burst = {
+        started: now,
+        offset: { x: rect.x - stage.width / 2, y: rect.y - stage.height / 2 },
+        shards,
+      };
+      if (delay > 0) {
+        cracks = [{
+          edges: fractureEdges(rect, impact, seed),
+          rect,
+          radius: Math.hypot(rect.width, rect.height),
+          started: now - HOLD_MS,
+          released: null,
+        }];
+      }
+    }
+
+    if (now < requestedAt + delay) return;
+    for (const batch of batches) {
+      const origin = batchOrigin(batch.offset);
+      const seconds = (now - batch.started) / 1000;
+      batch.shards = batch.shards.filter(shard => !fading.has(shard) && placeShard(shard, origin, seconds).alpha > 0);
+    }
     batches = batches.filter(batch => batch.shards.length > 0);
+    batches.push({ ...pending.burst, started: now });
+    pending = undefined;
+    if (!keepNotice) {
+      cracks = [];
+      hideNotice = true;
+      canvas.clearElementGeometry?.(drawing);
+    }
   }
 
   function drawShards(now: number) {
+    const outgoingOpacity = pending ? Math.max(0, 1 - (now - pending.requestedAt) / OUTGOING_FADE_MS) : 1;
     for (const { started, offset, shards } of batches) {
       const origin = batchOrigin(offset);
       const seconds = (now - started) / 1000;
@@ -172,7 +235,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
         if (alpha === 0) continue;
         ctx.save();
         ctx.transform(cos * scaleX, sin * scaleX, -sin, cos, left, top);
-        ctx.globalAlpha = alpha;
+        ctx.globalAlpha = pending?.fading.has(shard) ? alpha * outgoingOpacity : alpha;
         ctx.drawImage(shard.tile, -shard.width / 2, -shard.height / 2, shard.width, shard.height);
         ctx.restore();
       }
@@ -190,6 +253,8 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
 
   function paint(now: number) {
     if (!enabled || !stage.width || !stage.height || !sheet.height) return;
+    prepareBreak(now);
+    if (!enabled) return;
     clear();
     if (!hideNotice) {
       const painted = tryDrawablePaint(drawSheet);
@@ -202,14 +267,16 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
   const loop = visibleLoop(canvas, now => {
     batches = batches.filter(batch => batch.shards.some(shard => now - batch.started < shard.trajectory.lifetime * 1000));
     cracks = cracks.filter(crack => crackPose(crack.started, crack.released, now).opacity > 0);
-    paint(now);
-    return batches.length > 0 || cracks.length > 0;
+    canvas.requestPaint();
+    return pending !== undefined || batches.length > 0 || cracks.length > 0;
   }, {
     onVisibleChange(visible) {
       if (!visible) {
         if (cracks.length > 0) cancelHold();
         cracks = [];
         batches = [];
+        if (pending && !pending.keepNotice) hideNotice = true;
+        pending = undefined;
         loop.sleep();
         canvas.requestPaint();
       } else {
@@ -255,7 +322,15 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     }
   });
   visibility.observe(canvas);
-  canvas.onpaint = () => paint(performance.now());
+  let lastPaintFrame: number | null = null;
+  canvas.onpaint = () => {
+    const frame = document.timeline.currentTime;
+    if (typeof frame === "number") {
+      if (frame === lastPaintFrame) return;
+      lastPaintFrame = frame;
+    }
+    paint(performance.now());
+  };
   canvas.requestPaint();
 
   function panelRect(panel: HTMLElement): Rect {
@@ -315,33 +390,28 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       if (crack?.released === null) crack.released = performance.now();
     },
     break(panel: HTMLElement, point: Point, seed: number) {
-      if (!enabled || !decided) return false;
-      const started = performance.now();
-      cracks = [];
+      if (!enabled || !decided) return;
       const rect = panelRect(panel);
-      if (!rect.width || !rect.height) return false;
-      const raster = snapshot(rect);
-      if (!raster) {
-        report(false);
-        return false;
-      }
-      const shards = bakeShards(raster, rect, pointInPanel(panel, rect, point), seed, stage.height - rect.y, scale);
-      const offset = { x: rect.x - stage.width / 2, y: rect.y - stage.height / 2 };
-      if (batches.length > 0) keepOutgoingShards(started, MAX_SHARDS - shards.length);
-      batches.push({ started, offset, shards });
-      hideNotice = true;
-      canvas.clearElementGeometry?.(drawing);
-      paint(started);
+      if (!rect.width || !rect.height) return;
+      const requestedAt = performance.now();
+      const { delay, fading } = outgoingPlan(requestedAt);
+      pending = { rect, impact: pointInPanel(panel, rect, point), seed, requestedAt, delay, fading };
+      cracks = [];
+      canvas.requestPaint();
       loop.wake();
-      return true;
+      return delay;
     },
     show() {
       hideNotice = false;
+      if (pending?.burst) pending.keepNotice = true;
+      else pending = undefined;
+      cracks = [];
       canvas.requestPaint();
     },
     settle() {
       cracks = [];
       batches = [];
+      pending = undefined;
       loop.sleep();
       canvas.requestPaint();
     },
