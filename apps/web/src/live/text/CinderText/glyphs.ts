@@ -3,11 +3,14 @@ import {
   CHAR_DISTANCE, FLICKER_CELLS, charProgress, heatFlicker, hotPhase, inkColor, rampOffset, rimFlicker,
   type BurnField, type BurnOrigin,
 } from "./burn";
+import type { createAsh } from "./ash";
+import { emptyDamage, includeDamage, resetDamage } from "./damage";
 import { layoutQuote, type GlyphPlace } from "./layout";
 import { CINDER_FONT } from "./typeface";
 
 const SAMPLE_SIZE = 100;
 const PAD = 4;
+const measures = new Map<string, TextMetrics>();
 
 export type Raster = GlyphPlace & {
   ink: HTMLCanvasElement;
@@ -27,11 +30,10 @@ export function glyphLayout(
   creditHeight: number,
   creditGap: number,
 ) {
-  ctx.font = `${SAMPLE_SIZE}px ${CINDER_FONT}`;
-  const measures = new Map<string, TextMetrics>();
   return layoutQuote(width, height, text => {
     let metric = measures.get(text);
     if (!metric) {
+      ctx.font = `${SAMPLE_SIZE}px ${CINDER_FONT}`;
       metric = ctx.measureText(text);
       measures.set(text, metric);
     }
@@ -51,31 +53,44 @@ export function rasterize(glyph: GlyphPlace, fontSize: number, dpr: number, dark
   const py = Math.floor(glyph.top * dpr) - PAD;
   ink.width = Math.max(1, Math.ceil(glyph.right * dpr) - px + PAD);
   ink.height = Math.max(1, Math.ceil(glyph.bottom * dpr) - py + PAD);
-  const ctx = ink.getContext("2d")!;
+  const ctx = ink.getContext("2d", { willReadFrequently: true })!;
   ctx.font = `${fontSize * dpr}px ${CINDER_FONT}`;
   ctx.fillStyle = inkColor(dark);
   ctx.fillText(glyph.letter, glyph.x * dpr - px, glyph.baseline * dpr - py);
-  const rgba = ctx.getImageData(0, 0, ink.width, ink.height).data;
-  const alpha = new Uint8Array(ink.width * ink.height);
-  const occupied: number[] = [];
-  let area = 0;
-  let wickScore = Infinity;
-  let wick = { x: 0, y: 1 };
-  for (let i = 0; i < alpha.length; i++) {
-    const opacity = rgba[i * 4 + 3]!;
-    if (!opacity) continue;
-    alpha[i] = opacity;
-    occupied.push(i);
-    area += opacity / 255;
-    if (opacity < 128) continue;
-    const x = (i % ink.width) / (ink.width - 1);
-    const y = ((i / ink.width) | 0) / (ink.height - 1);
-    const score = x * x + (1 - y) ** 2;
-    if (score >= wickScore) continue;
-    wickScore = score;
-    wick = { x, y };
+  let mask: Pick<Raster, "alpha" | "pixels" | "area" | "wick"> | undefined;
+  function sampleInk() {
+    if (mask) return mask;
+    const rgba = ctx.getImageData(0, 0, ink.width, ink.height).data;
+    const alpha = new Uint8Array(ink.width * ink.height);
+    const occupied: number[] = [];
+    let area = 0;
+    let wickScore = Infinity;
+    const wick = { x: 0, y: 1 };
+    for (let i = 0; i < alpha.length; i++) {
+      const opacity = rgba[i * 4 + 3]!;
+      if (!opacity) continue;
+      alpha[i] = opacity;
+      occupied.push(i);
+      area += opacity / 255;
+      if (opacity < 128) continue;
+      const x = (i % ink.width) / (ink.width - 1);
+      const y = ((i / ink.width) | 0) / (ink.height - 1);
+      const score = x * x + (1 - y) ** 2;
+      if (score >= wickScore) continue;
+      wickScore = score;
+      wick.x = x;
+      wick.y = y;
+    }
+    mask = { alpha, pixels: Uint32Array.from(occupied), area, wick };
+    return mask;
   }
-  return { ...glyph, ink, alpha, pixels: Uint32Array.from(occupied), area, px, py, wick };
+  return {
+    ...glyph, ink, px, py,
+    get alpha() { return sampleInk().alpha; },
+    get pixels() { return sampleInk().pixels; },
+    get area() { return sampleInk().area; },
+    get wick() { return sampleInk().wick; },
+  };
 }
 
 export function recolor(glyph: Raster, dark: boolean) {
@@ -119,7 +134,7 @@ export function burnLayer(glyph: Raster, field: BurnField) {
   halo.height = Math.ceil(canvas.height / 2);
   const haloCtx = halo.getContext("2d")!;
   const heat = haloCtx.createImageData(halo.width, halo.height);
-  return { canvas, ctx, image: ctx.createImageData(canvas.width, canvas.height), field, halo, haloCtx, heat, flicker: new Float32Array(FLICKER_CELLS) };
+  return { canvas, ctx, image: ctx.createImageData(canvas.width, canvas.height), field, halo, haloCtx, haloDamage: emptyDamage(), heat, flicker: new Float32Array(FLICKER_CELLS) };
 }
 
 export type BurnLayer = ReturnType<typeof burnLayer>;
@@ -129,16 +144,19 @@ export function shedAsh(
   layer: BurnLayer,
   elapsed: number,
   previous: number,
-  shed: (x: number, y: number) => void,
+  shed: ReturnType<typeof createAsh>["shed"],
+  index: number,
+  dpr: number,
 ) {
-  const stride = Math.max(1, Math.floor(glyph.pixels.length / 51));
+  const { pixels, alpha } = glyph;
+  const stride = Math.max(1, Math.floor(pixels.length / 51));
   const width = glyph.ink.width;
   let emitted = 0;
-  for (let i = Math.floor(Math.random() * stride); i < glyph.pixels.length && emitted < 2; i += stride) {
+  for (let i = Math.floor(Math.random() * stride); i < pixels.length && emitted < 2; i += stride) {
     const expiry = layer.field.goneAt[i]!;
-    const pixel = glyph.pixels[i]!;
-    if (expiry > elapsed || expiry <= previous || glyph.alpha[pixel]! < 110) continue;
-    shed(glyph.px + pixel % width, glyph.py + ((pixel / width) | 0));
+    const pixel = pixels[i]!;
+    if (expiry > elapsed || expiry <= previous || alpha[pixel]! < 110) continue;
+    shed(index, glyph, (glyph.px + pixel % width) / dpr, (glyph.py + ((pixel / width) | 0)) / dpr);
     emitted++;
   }
 }
@@ -153,15 +171,16 @@ export function paintBurn(
   const { times, goneAt, grains, speed, seed } = layer.field;
   const rgba = layer.image.data;
   const heat = layer.heat.data;
-  const pixels = glyph.pixels;
+  const { pixels, alpha } = glyph;
   const width = glyph.ink.width;
-  let glowing = false;
+  const { haloDamage, halo } = layer;
+  resetDamage(haloDamage);
   rgba.fill(0);
   heat.fill(0);
   if (!still) heatFlicker(layer.flicker, elapsed, seed);
   for (let i = 0; i < pixels.length; i++) {
     const pixel = pixels[i]!;
-    const opacity = glyph.alpha[pixel]!;
+    const opacity = alpha[pixel]!;
     const arrival = times[i]!;
     const expiry = goneAt[i]!;
     if (elapsed >= expiry) continue;
@@ -182,12 +201,14 @@ export function paintBurn(
       }
       const intensity = Math.max(0, 1 - Math.abs(phase - 0.8) / (3.9 + grain * 1.65));
       if (intensity > 0) {
-        const mini = ((y >> 1) * layer.halo.width + (x >> 1)) * 4;
+        const column = x >> 1;
+        const row = y >> 1;
+        const mini = (row * halo.width + column) * 4;
         heat[mini] = 255;
         heat[mini + 1] = 116;
         heat[mini + 2] = 41;
         heat[mini + 3] = Math.max(heat[mini + 3]!, opacity * intensity ** 1.45 * (still ? 0.29 : 0.76));
-        glowing = true;
+        includeDamage(haloDamage, column, row, column + 1, row + 1);
       }
     }
     const offset = rampOffset(phase);
@@ -198,6 +219,12 @@ export function paintBurn(
     rgba[destination + 3] = opacity * opacityScale;
   }
   layer.ctx.putImageData(layer.image, 0, 0);
-  if (glowing) layer.haloCtx.putImageData(layer.heat, 0, 0);
-  return glowing;
+  if (haloDamage.left === Infinity) return false;
+  haloDamage.left = Math.max(0, haloDamage.left - 2);
+  haloDamage.top = Math.max(0, haloDamage.top - 2);
+  haloDamage.right = Math.min(halo.width, haloDamage.right + 2);
+  haloDamage.bottom = Math.min(halo.height, haloDamage.bottom + 2);
+  layer.haloCtx.putImageData(layer.heat, 0, 0, haloDamage.left, haloDamage.top,
+    haloDamage.right - haloDamage.left, haloDamage.bottom - haloDamage.top);
+  return true;
 }

@@ -1,3 +1,4 @@
+import { includeDamage, type Damage } from "./damage";
 import type { GlyphPlace } from "./layout";
 
 const CAPACITY = 140;
@@ -32,6 +33,7 @@ export function createAsh() {
   const turn = new Float32Array(CAPACITY);
   const spin = new Float32Array(CAPACITY);
   const life = new Float32Array(CAPACITY);
+  const alpha = new Float32Array(CAPACITY);
   const age = new Float32Array(CAPACITY);
   const size = new Float32Array(CAPACITY);
   const spark = new Uint8Array(CAPACITY);
@@ -52,6 +54,8 @@ export function createAsh() {
   fold.quadraticCurveTo(-0.1, -0.35, 0.45, -0.2);
   fold.quadraticCurveTo(0.04, -0.1, -0.12, 0.03);
   fold.closePath();
+  const glint = new Path2D();
+  glint.ellipse(0.03, -0.17, 0.33, 0.13, -0.16, 0, Math.PI * 2);
   let next = 0;
 
   function emit(index: number, startX: number, startY: number, u: number, v: number, isSpark: boolean) {
@@ -107,9 +111,8 @@ export function createAsh() {
     }
   }
 
-  function paint(ctx: CanvasRenderingContext2D, dpr: number, dark: boolean, now: number, delta: number, wind?: Wind) {
+  function advance(rect: Damage, dpr: number, now: number, delta: number, wind?: Wind) {
     const dt = delta / 1000;
-    const colors = dark ? DARK_SHADES : SHADES;
     let active = false;
     for (let i = 0; i < CAPACITY; i++) {
       if (!life[i]) continue;
@@ -127,6 +130,20 @@ export function createAsh() {
       x[i] = x[i]! + vx[i]! * dt;
       y[i] = y[i]! + vy[i]! * dt;
       turn[i] = turn[i]! + spin[i]! * dt;
+      alpha[i] = opacity;
+      const px = x[i]! * dpr;
+      const py = y[i]! * dpr;
+      const radius = size[i]! * dpr + 1;
+      includeDamage(rect, px - radius, py - radius, px + radius, py + radius);
+    }
+    return active;
+  }
+
+  function paint(ctx: CanvasRenderingContext2D, dpr: number, dark: boolean) {
+    const colors = dark ? DARK_SHADES : SHADES;
+    for (let i = 0; i < CAPACITY; i++) {
+      if (!life[i]) continue;
+      const opacity = alpha[i]!;
       const scale = size[i]! * dpr;
       if (spark[i]) {
         ctx.setTransform(dpr, 0, 0, dpr, x[i]! * dpr, y[i]! * dpr);
@@ -151,15 +168,12 @@ export function createAsh() {
       if (i % 3 !== 1 && age[i]! < 210) {
         ctx.globalAlpha = (1 - age[i]! / 210) * 0.95;
         ctx.fillStyle = age[i]! < 80 ? "#ffb347" : "#e0561b";
-        ctx.beginPath();
-        ctx.ellipse(0.03, -0.17, 0.33, 0.13, -0.16, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fill(glint);
       }
     }
     ctx.resetTransform();
     ctx.globalAlpha = 1;
-    return active;
   }
 
-  return { shed, resize, paint, paintStill, clear: () => life.fill(0) };
+  return { shed, resize, advance, paint, paintStill, clear: () => life.fill(0) };
 }

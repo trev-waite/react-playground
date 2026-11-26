@@ -83,13 +83,15 @@ test("the GPU texture preserves the CPU's per-pixel ignition and crumble times",
   const height = 4;
   const pixels = new Uint32Array([1, 6, 11, 12, 17, 18]);
   const field = makeBurnField(width, height, pixels, { x: 0.3, y: 1 }, 520, 321);
-  const packed = packBurnTimes(width, height, pixels, field);
+  const alpha = Uint8Array.from({ length: width * height }, (_, i) => 51 + i * 7);
+  const packed = packBurnTimes(width, height, pixels, alpha, field);
   for (let pixel = 0; pixel < width * height; pixel++) {
     const index = pixels.indexOf(pixel);
-    const expiry = packed[2 * pixel + 1]!;
-    const arrival = packed[2 * pixel]!;
+    const expiry = packed[4 * pixel + 1]!;
+    const arrival = packed[4 * pixel]!;
     expect(arrival).toBe(index < 0 ? 0 : field.times[index]!);
     expect(expiry).toBe(index < 0 ? 0 : field.goneAt[index]!);
+    expect(packed[4 * pixel + 2]).toBeCloseTo(index < 0 ? 0 : alpha[pixel]! / 255);
     if (index < 0) continue;
     const charStart = arrival + CHAR_DISTANCE / field.speed;
     const at = (fraction: number) => charProgress(charStart + fraction * (expiry - charStart), arrival, expiry, field.speed);

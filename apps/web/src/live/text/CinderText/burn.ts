@@ -130,12 +130,14 @@ export type BurnField = {
   seed: number;
 };
 
-export function packBurnTimes(width: number, height: number, pixels: Uint32Array, { times, goneAt }: BurnField) {
-  const data = new Float32Array(width * height * 2);
+export function packBurnTimes(width: number, height: number, pixels: Uint32Array, alpha: Uint8Array, { times, goneAt }: BurnField) {
+  const data = new Float32Array(width * height * 4);
   for (let i = 0; i < pixels.length; i++) {
-    const offset = pixels[i]! * 2;
+    const pixel = pixels[i]!;
+    const offset = pixel * 4;
     data[offset] = times[i]!;
     data[offset + 1] = goneAt[i]!;
+    data[offset + 2] = alpha[pixel]! / 255;
   }
   return data;
 }
@@ -160,12 +162,30 @@ export function makeBurnField(
   const x0 = origin.x * (width - 1);
   const y0 = origin.y * (height - 1);
   const base = burnNoise(x0 * frequency, y0 * frequency, seed);
+  const step = Math.max(1, Math.min(4, Math.floor(extent / 30)));
+  const columns = Math.ceil(width / step) + 1;
+  const rows = Math.ceil(height / step) + 1;
+  const noiseGrid = new Float32Array(columns * rows);
+  for (let row = 0; row < rows; row++) {
+    for (let column = 0; column < columns; column++) {
+      noiseGrid[row * columns + column] = burnNoise(column * step * frequency, row * step * frequency, seed);
+    }
+  }
   let furthest = 0;
   for (let i = 0; i < pixels.length; i++) {
     const x = pixels[i]! % width;
     const y = (pixels[i]! / width) | 0;
     const distance = risingDistance(x - x0, y - y0);
-    const noise = burnNoise(x * frequency, y * frequency, seed);
+    const col = Math.floor(x / step);
+    const row = Math.floor(y / step);
+    const u = x / step - col;
+    const v = y / step - row;
+    const cell = row * columns + col;
+    const a = noiseGrid[cell]!;
+    const b = noiseGrid[cell + columns]!;
+    const upper = a + (noiseGrid[cell + 1]! - a) * u;
+    const lower = b + (noiseGrid[cell + columns + 1]! - b) * u;
+    const noise = upper + (lower - upper) * v;
     const uneven = distance + (noise - base) * Math.min(distance * 1.3, extent * 0.43);
     times[i] = uneven;
     const fibre = valueNoise(x * 0.21, y * 0.29, seed ^ 5821);

@@ -1,9 +1,10 @@
-import { effect, sampler } from "vgpu";
+import { effect } from "vgpu";
 import { pausableLoop, type GpuSession, type PausableLoop } from "@/gpu";
 import { packBurnTimes, type BurnField } from "./burn";
+import { emptyDamage, includeDamage, resetDamage } from "./damage";
 import { MAX_FRONTS } from "./fuse";
 import type { Raster } from "./glyphs";
-import { HEAT_SHADER } from "./heatShader";
+import { HEAT_MARGIN, HEAT_SHADER } from "./heatShader";
 
 export type HeatFront = {
   glyph: Raster;
@@ -27,131 +28,161 @@ export function runHeat(
   { gpu, surface, canvas }: GpuSession,
   connect: (renderer?: HeatRenderer) => void,
 ) {
-  const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT;
-  let mask = gpu.gpu.createTexture({ label: "Cinder ink", size: [1, 1], format: "rgba8unorm", usage });
   const timingTexture = (width: number, height: number) => gpu.gpu.createTexture({
-    label: "Cinder burn arrivals and expiries",
+    label: "Cinder ink and burn times",
     size: [width, height],
-    format: "rg32float",
+    format: "rgba32float",
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
   });
   let timing = timingTexture(1, 1);
+  let retired: GPUTexture | undefined;
   let slotWidth = 0;
-  const uploaded: (BurnField | undefined)[] = [];
+  const uploaded: (BurnField | undefined)[] = Array(MAX_FRONTS);
   let glyphs: readonly Raster[] | undefined;
-  let retired: GPUTexture[] = [];
   let pending: HeatFrame | undefined;
   let loop: PausableLoop | undefined;
   let stopped = false;
   let primed = false;
-  let hadFlame = false;
+  let needsFrame = false;
   const displayed = new Set<Raster>();
   const uniformSlots = () => Array.from({ length: MAX_FRONTS }, () => [0, 0, 0, 0]);
   const bounds = uniformSlots();
   const fronts = uniformSlots();
-  const linear = sampler(gpu, { minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
+  const params = { resolution: [1, 1], pointer: [0, 0], time: 0, dpr: 1, dark: 0, count: 0, bounds, fronts };
+  const uniforms = { params };
+  const scissor: [number, number, number, number] = [0, 0, 1, 1];
+  const pass = { target: surface, scissor };
+  const damage = emptyDamage();
   const paint = effect(gpu, HEAT_SHADER, {
     label: "Cinder Text heat and char",
-    set: {
-      glyphMask: mask,
-      glyphSampler: linear,
-      burnTimes: timing,
-      params: { resolution: [1, 1], pointer: [0, 0], time: 0, dpr: 1, dark: 0, count: 0, bounds, fronts },
-    },
+    set: { burnTimes: timing, params },
   });
 
-  function updateMask(next: HeatFrame) {
-    const atlas = document.createElement("canvas");
-    atlas.width = next.width;
-    atlas.height = next.height;
-    const draw = atlas.getContext("2d")!;
-    for (const glyph of next.glyphs) draw.drawImage(glyph.ink, glyph.px, glyph.py);
-    const texture = gpu.gpu.createTexture({
-      label: "Cinder ink mask",
-      size: [next.width, next.height],
-      format: "rgba8unorm",
-      usage,
-    });
-    gpu.gpu.queue.copyExternalImageToTexture({ source: atlas }, { texture }, { width: next.width, height: next.height });
-    retired = [mask, timing];
-    mask = texture;
-    slotWidth = Math.max(...next.glyphs.map(glyph => glyph.ink.width));
-    timing = timingTexture(slotWidth * MAX_FRONTS, Math.max(...next.glyphs.map(glyph => glyph.ink.height)));
-    uploaded.length = 0;
-    paint.set({ glyphMask: mask, burnTimes: timing });
+  function prepareTexture(next: HeatFrame) {
+    slotWidth = 1;
+    let height = 1;
+    for (let i = 0; i < next.glyphs.length; i++) {
+      const ink = next.glyphs[i]!.ink;
+      slotWidth = Math.max(slotWidth, ink.width);
+      height = Math.max(height, ink.height);
+    }
+    retired = timing;
+    timing = timingTexture(slotWidth * MAX_FRONTS, height);
+    uploaded.fill(undefined);
+    paint.set({ burnTimes: timing });
     glyphs = next.glyphs;
   }
 
-  function uploadTimes(index: number, { glyph, field }: HeatFront) {
-    if (uploaded[index] === field) return;
+  function uploadTimes({ glyph, field }: HeatFront, active: readonly HeatFront[]) {
+    const used = uploaded.indexOf(field);
+    if (used >= 0) return used;
+    let slot = 0;
+    for (; slot < MAX_FRONTS; slot++) {
+      const cached = uploaded[slot];
+      if (!cached) break;
+      let i = 0;
+      while (i < active.length && active[i]!.field !== cached) i++;
+      if (i === active.length) break;
+    }
     const { width, height } = glyph.ink;
     gpu.gpu.queue.writeTexture(
-      { texture: timing, origin: [index * slotWidth, 0] },
-      packBurnTimes(width, height, glyph.pixels, field),
-      { bytesPerRow: width * 8 },
+      { texture: timing, origin: [slot * slotWidth, 0] },
+      packBurnTimes(width, height, glyph.pixels, glyph.alpha, field),
+      { bytesPerRow: width * 16 },
       { width, height },
     );
-    uploaded[index] = field;
+    uploaded[slot] = field;
+    return slot;
+  }
+
+  function idle() {
+    if (displayed.size) {
+      delete canvas.dataset.heat;
+      displayed.clear();
+    }
+    loop?.stop();
+    loop = undefined;
   }
 
   function wake() {
     if (loop || stopped) return;
     loop = pausableLoop(gpu, canvas, frame => {
-      for (const texture of retired) texture.destroy();
-      retired = [];
+      retired?.destroy();
+      retired = undefined;
       const next = pending;
-      if (next && next.fronts.length) {
-        if (glyphs !== next.glyphs) updateMask(next);
-        for (const [index, front] of next.fronts.entries()) {
-          const { glyph, field, elapsed } = front;
-          uploadTimes(index, front);
-          bounds[index] = [glyph.px, glyph.py, glyph.px + glyph.ink.width, glyph.py + glyph.ink.height];
-          fronts[index] = [elapsed, field.speed, index * slotWidth, (field.seed % 1009) * 0.13];
-        }
-        paint.set({ params: {
-          resolution: [next.width, next.height],
-          time: next.now / 1000, dpr: next.dpr, dark: Number(next.dark), count: next.fronts.length, bounds, fronts,
-        } });
-        frame.pass(surface, paint);
+      if (!next || !next.fronts.length) {
+        if (!primed) frame.pass(pass, paint);
         primed = true;
-        hadFlame = true;
-        displayed.clear();
-        for (const front of next.fronts) displayed.add(front.glyph);
-        canvas.dataset.heat = "";
-      } else {
-        if (!primed || hadFlame) {
-          paint.set({ params: { count: 0 } });
-          frame.pass(surface, paint);
-        }
-        hadFlame = false;
-        delete canvas.dataset.heat;
-        primed = true;
-        loop?.stop();
-        loop = undefined;
+        idle();
+        return;
       }
+      if (!needsFrame || canvas.width !== next.width || canvas.height !== next.height) return;
+      needsFrame = false;
+      if (glyphs !== next.glyphs) prepareTexture(next);
+      resetDamage(damage);
+      const pad = Math.ceil(HEAT_MARGIN * next.dpr);
+      for (let i = 0; i < next.fronts.length; i++) {
+        const front = next.fronts[i]!;
+        const { glyph, field, elapsed } = front;
+        const slot = uploadTimes(front, next.fronts);
+        const box = bounds[i]!;
+        box[0] = glyph.px;
+        box[1] = glyph.py;
+        box[2] = glyph.px + glyph.ink.width;
+        box[3] = glyph.py + glyph.ink.height;
+        includeDamage(damage, box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad);
+        const values = fronts[i]!;
+        values[0] = elapsed;
+        values[1] = field.speed;
+        values[2] = slot * slotWidth;
+        values[3] = (field.seed % 1009) * 0.13;
+      }
+      scissor[0] = Math.max(0, damage.left);
+      scissor[1] = Math.max(0, damage.top);
+      scissor[2] = Math.min(next.width, damage.right) - scissor[0];
+      scissor[3] = Math.min(next.height, damage.bottom) - scissor[1];
+      if (scissor[2] <= 0 || scissor[3] <= 0) {
+        idle();
+        return;
+      }
+      params.resolution[0] = next.width;
+      params.resolution[1] = next.height;
+      params.time = next.now / 1000;
+      params.dpr = next.dpr;
+      params.dark = Number(next.dark);
+      params.count = next.fronts.length;
+      paint.set(uniforms);
+      frame.pass(pass, paint);
+      primed = true;
+      if (!displayed.size) canvas.dataset.heat = "";
+      displayed.clear();
+      for (let i = 0; i < next.fronts.length; i++) displayed.add(next.fronts[i]!.glyph);
     });
   }
 
   const render: HeatRenderer = next => {
     if (stopped) return;
     pending = next;
-    if (!next.fronts.length || glyphs !== next.glyphs) {
+    needsFrame = true;
+    if (!next.fronts.length) {
+      if (primed) idle();
+      return;
+    }
+    if (glyphs !== next.glyphs && displayed.size) {
       delete canvas.dataset.heat;
       displayed.clear();
     }
-    if (next.fronts.length || hadFlame) wake();
+    wake();
     return displayed;
   };
 
   function stop() {
     if (stopped) return;
     stopped = true;
-    delete canvas.dataset.heat;
+    idle();
     connect();
-    loop?.stop();
     unsubscribeError();
-    for (const texture of retired) texture.destroy();
-    mask.destroy();
+    retired?.destroy();
     timing.destroy();
   }
 

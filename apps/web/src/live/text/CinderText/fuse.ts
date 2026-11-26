@@ -16,9 +16,10 @@ export type Front = {
   origin: BurnOrigin;
 };
 
-export function addFront(fronts: readonly Front[], front: Front): readonly Front[] {
-  if (fronts.length >= MAX_FRONTS || fronts.some(active => active.index === front.index)) return fronts;
-  return [...fronts, front];
+export function addFront(fronts: Front[], front: Front): void {
+  if (fronts.length >= MAX_FRONTS) return;
+  for (let i = 0; i < fronts.length; i++) if (fronts[i]!.index === front.index) return;
+  fronts.push(front);
 }
 
 export function nextFuseLetter(available: readonly boolean[], from: number): number {
@@ -41,12 +42,11 @@ export function sparkDuration(distance: number): number {
   return Math.max(60, Math.min(120, 60 + distance * 0.5));
 }
 
-export function sparkPoint(from: BurnOrigin, to: BurnOrigin, t: number): BurnOrigin {
+export function sparkPoint(from: BurnOrigin, to: BurnOrigin, t: number, point: BurnOrigin = { x: 0, y: 0 }): BurnOrigin {
   const distance = Math.abs(to.x - from.x);
-  return {
-    x: from.x + (to.x - from.x) * t,
-    y: from.y + (to.y - from.y) * t - Math.min(18, 3 + distance * 0.11) * 4 * t * (1 - t),
-  };
+  point.x = from.x + (to.x - from.x) * t;
+  point.y = from.y + (to.y - from.y) * t - Math.min(18, 3 + distance * 0.11) * 4 * t * (1 - t);
+  return point;
 }
 
 export function riseProgress(t: number): number {

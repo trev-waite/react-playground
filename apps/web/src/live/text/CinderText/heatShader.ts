@@ -2,6 +2,8 @@ import { WGSL_HASH, WGSL_NOISE } from "@/gpu";
 import { CHAR_DISTANCE } from "./burn";
 import { MAX_FRONTS } from "./fuse";
 
+export const HEAT_MARGIN = 9;
+
 export const HEAT_SHADER = WGSL_HASH + WGSL_NOISE + /* wgsl */ `
 struct HeatParams {
   resolution: vec2f,
@@ -15,14 +17,7 @@ struct HeatParams {
 }
 
 @group(0) @binding(0) var<uniform> params: HeatParams;
-@group(0) @binding(1) var glyphMask: texture_2d<f32>;
-@group(0) @binding(2) var glyphSampler: sampler;
-@group(0) @binding(3) var burnTimes: texture_2d<f32>;
-
-fn ink(p: vec2f, box: vec4f) -> f32 {
-  if (any(p < box.xy) || any(p >= box.zw)) { return 0.0; }
-  return textureSampleLevel(glyphMask, glyphSampler, p / params.resolution, 0.0).a;
-}
+@group(0) @binding(1) var burnTimes: texture_2d<f32>;
 
 fn heatColor(phase: f32) -> vec3f {
   let cream = vec3f(1.0, 0.963, 0.851);
@@ -34,9 +29,9 @@ fn heatColor(phase: f32) -> vec3f {
   return mix(fire, red, smoothstep(4.3, 7.5, phase));
 }
 
-fn timingsAt(p: vec2f, box: vec4f, front: vec4f) -> vec2f {
-  if (any(p < box.xy) || any(p >= box.zw)) { return vec2f(0.0); }
-  return textureLoad(burnTimes, vec2i(p - box.xy) + vec2i(i32(front.z), 0), 0).rg;
+fn timingsAt(p: vec2f, box: vec4f, front: vec4f) -> vec3f {
+  if (any(p < box.xy) || any(p >= box.zw)) { return vec3f(0.0); }
+  return textureLoad(burnTimes, vec2i(p - box.xy) + vec2i(i32(front.z), 0), 0).rgb;
 }
 
 fn radiation(p: vec2f, box: vec4f, front: vec4f, width: f32) -> f32 {
@@ -45,12 +40,12 @@ fn radiation(p: vec2f, box: vec4f, front: vec4f, width: f32) -> f32 {
   let phase = (front.x - timing.x) * front.y;
   if (phase < -12.0 || phase > 8.0) { return 0.0; }
   let falloff = (phase + 0.75) / width;
-  return ink(p, box) * exp(-falloff * falloff);
+  return timing.z * exp(-falloff * falloff);
 }
 
 fn heatAt(p: vec2f, box: vec4f, front: vec4f) -> vec4f {
   let dpr = params.dpr;
-  if (any(p < box.xy - 9.0 * dpr) || any(p >= box.zw + 9.0 * dpr)) { return vec4f(0.0); }
+  if (any(p < box.xy - ${HEAT_MARGIN}.0 * dpr) || any(p >= box.zw + ${HEAT_MARGIN}.0 * dpr)) { return vec4f(0.0); }
 
   let local = (p - box.xy) / dpr;
   let timing = timingsAt(p, box, front);
@@ -62,7 +57,7 @@ fn heatAt(p: vec2f, box: vec4f, front: vec4f) -> vec4f {
   if (timing.y > 0.0 && front.x < timing.y) {
     let charStart = timing.x + ${CHAR_DISTANCE} / front.y;
     let crumble = clamp((front.x - charStart) / (timing.y - charStart), 0.0, 1.0);
-    alpha = textureLoad(glyphMask, vec2i(p), 0).a * (1.0 - crumble * crumble);
+    alpha = timing.z * (1.0 - crumble * crumble);
     if (phase < -17.0) { return vec4f(rawInk * alpha, alpha); }
   }
 

@@ -9,11 +9,15 @@ test("the fuse counts a long frame gap as at most 50 ms", () => {
 
 test("the oldest three fronts survive repeated ignition from either end", () => {
   for (const order of [[0, 1, 2, 3, 4], [4, 3, 2, 1, 0]]) {
-    let fronts: readonly Front[] = [];
-    for (const index of order) fronts = addFront(addFront(fronts, makeFront(index)), makeFront(index));
+    const fronts: Front[] = [];
+    for (const index of order) {
+      addFront(fronts, makeFront(index));
+      addFront(fronts, makeFront(index));
+    }
     expect(fronts.map(front => front.index)).toEqual(order.slice(0, 3));
     const room = fronts.slice(1);
-    expect(addFront(room, makeFront(order[3]!)).map(front => front.index)).toEqual(order.slice(1, 4));
+    addFront(room, makeFront(order[3]!));
+    expect(room.map(front => front.index)).toEqual(order.slice(1, 4));
   }
 });
 
