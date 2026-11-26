@@ -1,5 +1,5 @@
 export type BurnOrigin = { x: number; y: number };
-type ColorStop = [distance: number, red: number, green: number, blue: number, alpha: number];
+type ColorStop = [distance: number, red: number, green: number, blue: number];
 
 export const CHAR_DISTANCE = 5.8;
 export const GONE_DISTANCE = 14;
@@ -18,19 +18,18 @@ export function burnRamp(dark: boolean, still: boolean) {
   const char = dark ? [88, 49, 30] as const : [42, 26, 18] as const;
   const coldEdge = dark ? [241, 147, 70] as const : [187, 78, 28] as const;
   const stops: ColorStop[] = [
-    [RIM_START, ...ink, 255],
-    ...(still ? [[0.7, ...coldEdge, 255] satisfies ColorStop] : [
-      [-0.15, 255, 244, 214, 255],
-      [0.65, 255, 179, 71, 255],
-      [2.8, 224, 86, 27, 255],
-      [4.9, 122, 29, 12, 255],
+    [RIM_START, ...ink],
+    ...(still ? [[0.7, ...coldEdge] satisfies ColorStop] : [
+      [-0.15, 255, 244, 214],
+      [0.65, 255, 179, 71],
+      [2.8, 224, 86, 27],
+      [4.9, 122, 29, 12],
     ] satisfies ColorStop[]),
-    [CHAR_DISTANCE, ...char, 255],
-    [9.2, ...char, 211],
-    [GONE_DISTANCE, ...char, 0],
+    [CHAR_DISTANCE, ...char],
+    [GONE_DISTANCE, ...char],
   ];
   const count = (GONE_DISTANCE - RIM_START) * RAMP_STEPS;
-  const ramp = new Uint8ClampedArray((count + 1) * 4);
+  const ramp = new Uint8ClampedArray((count + 1) * 3);
   let segment = 0;
   for (let step = 0; step <= count; step++) {
     const distance = RIM_START + step / RAMP_STEPS;
@@ -39,13 +38,13 @@ export function burnRamp(dark: boolean, still: boolean) {
     const to = stops[segment + 1]!;
     const t = (distance - from[0]) / (to[0] - from[0]);
     for (let channel = 1; channel < from.length; channel++)
-      ramp[step * 4 + channel - 1] = from[channel]! + (to[channel]! - from[channel]!) * t;
+      ramp[step * 3 + channel - 1] = from[channel]! + (to[channel]! - from[channel]!) * t;
   }
   return ramp;
 }
 
 export function rampOffset(distance: number): number {
-  return Math.round(Math.max(0, Math.min(GONE_DISTANCE - RIM_START, distance - RIM_START)) * RAMP_STEPS) * 4;
+  return Math.round(Math.max(0, Math.min(GONE_DISTANCE - RIM_START, distance - RIM_START)) * RAMP_STEPS) * 3;
 }
 
 function lattice(x: number, y: number, seed: number): number {
@@ -113,12 +112,9 @@ export function hotPhase(distance: number, flicker: number): number {
   return distance + flicker * weight;
 }
 
-export function charPhase(distance: number, grain: number): number {
-  return CHAR_DISTANCE + (distance - CHAR_DISTANCE) * (1 + 0.72 * grain);
-}
-
-export function charTravel(phase: number, grain: number): number {
-  return Math.max(0, Math.min(1, (phase - CHAR_DISTANCE) / (GONE_DISTANCE - CHAR_DISTANCE))) * grain;
+export function charProgress(elapsed: number, arrival: number, expiry: number, speed: number): number {
+  const charStart = arrival + CHAR_DISTANCE / speed;
+  return Math.max(0, Math.min(1, (elapsed - charStart) / (expiry - charStart)));
 }
 
 function crumbleAt(grain: number): number {
@@ -133,6 +129,16 @@ export type BurnField = {
   handoff: number;
   seed: number;
 };
+
+export function packBurnTimes(width: number, height: number, pixels: Uint32Array, { times, goneAt }: BurnField) {
+  const data = new Float32Array(width * height * 2);
+  for (let i = 0; i < pixels.length; i++) {
+    const offset = pixels[i]! * 2;
+    data[offset] = times[i]!;
+    data[offset + 1] = goneAt[i]!;
+  }
+  return data;
+}
 
 export function risingDistance(x: number, y: number): number {
   return Math.sqrt((x * 1.24) ** 2 + (y * (y < 0 ? 0.73 : 1.49)) ** 2);

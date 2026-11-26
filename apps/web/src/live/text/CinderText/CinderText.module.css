@@ -36,6 +36,18 @@
   outline-offset: -3px;
 }
 
+.interaction[data-touch-ember]::after {
+  content: "";
+  position: absolute;
+  left: var(--cinder-touch-x);
+  top: var(--cinder-touch-y);
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, #ffcf71a8 5%, #f181393b 38%, #e0561b00 70%);
+  pointer-events: none;
+}
+
 .canvas {
   position: absolute;
   inset: 0;

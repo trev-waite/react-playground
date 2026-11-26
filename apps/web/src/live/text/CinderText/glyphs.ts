@@ -1,6 +1,6 @@
 import { MOTION } from "@/live/kit/Stage/choreography";
 import {
-  CHAR_DISTANCE, FLICKER_CELLS, charPhase, charTravel, heatFlicker, hotPhase, inkColor, rampOffset, rimFlicker,
+  CHAR_DISTANCE, FLICKER_CELLS, charProgress, heatFlicker, hotPhase, inkColor, rampOffset, rimFlicker,
   type BurnField, type BurnOrigin,
 } from "./burn";
 import { layoutQuote, type GlyphPlace } from "./layout";
@@ -162,22 +162,15 @@ export function paintBurn(
   for (let i = 0; i < pixels.length; i++) {
     const pixel = pixels[i]!;
     const opacity = glyph.alpha[pixel]!;
-    const beyondChar = elapsed - goneAt[i]!;
-    if (beyondChar >= 0) {
-      const atSerif = Math.floor(pixel / width) > glyph.ink.height * 0.92 && grains[i]! > 110;
-      if (!still || (atSerif && beyondChar > 22)) continue;
-    }
-    let phase = (elapsed - times[i]!) * speed;
-    let destination = pixel * 4;
+    const arrival = times[i]!;
+    const expiry = goneAt[i]!;
+    if (elapsed >= expiry) continue;
+    let phase = (elapsed - arrival) * speed;
+    let opacityScale = 1;
     if (phase >= CHAR_DISTANCE) {
-      const grain = grains[i]! / 255;
-      phase = charPhase(phase, grain);
-      const curl = charTravel(phase, grain);
-      const side = Math.round(curl * (grain < 0.55 ? -2 : 2));
-      const lift = Math.round(curl * 1.6);
-      if (still) phase = Math.min(phase, 8.1);
-      else destination = (pixel + side - width * lift) * 4;
-      if (rgba[destination + 3]) continue;
+      const char = charProgress(elapsed, arrival, expiry, speed);
+      opacityScale = 1 - char * char;
+      phase += (grains[i]! / 255 - 0.5) * 2.4;
     } else if (phase > -4.5) {
       const grain = grains[i]! / 255;
       const x = pixel % width;
@@ -198,10 +191,11 @@ export function paintBurn(
       }
     }
     const offset = rampOffset(phase);
+    const destination = pixel * 4;
     rgba[destination] = ramp[offset]!;
     rgba[destination + 1] = ramp[offset + 1]!;
     rgba[destination + 2] = ramp[offset + 2]!;
-    rgba[destination + 3] = ramp[offset + 3]! * opacity / 255;
+    rgba[destination + 3] = opacity * opacityScale;
   }
   layer.ctx.putImageData(layer.image, 0, 0);
   if (glowing) layer.haloCtx.putImageData(layer.heat, 0, 0);

@@ -1,21 +1,18 @@
 import { expect, test } from "bun:test";
-import { burnDuration, burnNoise, burnRamp, CHAR_DISTANCE, charPhase, charTravel, FLICKER_CELLS, GONE_DISTANCE, heatFlicker, hotPhase, makeBurnField, rampOffset, rimFlicker, risingDistance } from "./burn";
+import { burnDuration, burnNoise, burnRamp, CHAR_DISTANCE, charProgress, FLICKER_CELLS, GONE_DISTANCE, heatFlicker, hotPhase, makeBurnField, packBurnTimes, rampOffset, rimFlicker, risingDistance } from "./burn";
 
-test("the hot edge cools through amber and char into transparency in both directions", () => {
+test("the hot edge cools through amber into char in both themes", () => {
   for (const dark of [false, true]) {
     const ramp = burnRamp(dark, false);
-    const sample = (phase: number) => Array.from(ramp.slice(rampOffset(phase), rampOffset(phase) + 4));
-    expect(sample(-3)).toEqual(dark ? [236, 228, 214, 255] : [33, 27, 22, 255]);
-    expect(sample(-0.125).slice(0, 3).every(channel => channel > 200)).toBe(true);
+    const sample = (phase: number) => Array.from(ramp.slice(rampOffset(phase), rampOffset(phase) + 3));
+    expect(sample(-3)).toEqual(dark ? [236, 228, 214] : [33, 27, 22]);
+    expect(sample(-0.125).every(channel => channel > 200)).toBe(true);
     expect(sample(1)[1]).toBeGreaterThan(sample(3)[1]!);
     expect(sample(3)[0]).toBeGreaterThan(sample(7)[0]!);
-    expect(sample(7)[3]).toBeGreaterThan(sample(11)[3]!);
-    expect(sample(14)[3]).toBe(0);
     for (const direction of [1, -1]) {
       for (let i = 0; i < 160; i++) {
         const a = sample(direction === 1 ? -2 + i / 10 : 14 - i / 10);
         const b = sample(direction === 1 ? -2 + (i + 1) / 10 : 14 - (i + 1) / 10);
-        expect((a[3]! - b[3]!) * direction).toBeGreaterThanOrEqual(0);
         expect(Math.max(...a.map((value, channel) => Math.abs(value - b[channel]!)))).toBeLessThan(34);
       }
     }
@@ -23,7 +20,6 @@ test("the hot edge cools through amber and char into transparency in both direct
     const edge = rampOffset(0.75);
     expect(still[edge]).toBeLessThan(250);
     expect(still[edge]! - still[edge + 1]!).toBeGreaterThan(50);
-    expect(still[rampOffset(GONE_DISTANCE) + 3]).toBe(0);
   }
 });
 
@@ -65,7 +61,7 @@ test("the narrowest marks finish before the largest letters", () => {
   expect(burnDuration(100, 100)).toBe(520);
 });
 
-test("heat flickers locally and char curls into a faster crumble without reversing", () => {
+test("heat flickers locally without changing the extent of the hot rim", () => {
   const offsets = new Float32Array(64);
   const nearby = new Float32Array(64);
   for (const direction of [1, -1]) {
@@ -78,18 +74,32 @@ test("heat flickers locally and char curls into a faster crumble without reversi
       expect(hotPhase(-4, offsets[3]!)).toBe(-4);
       expect(hotPhase(CHAR_DISTANCE, offsets[3]!)).toBe(CHAR_DISTANCE);
       expect(Math.abs(hotPhase(0.8, offsets[3]!) - 0.8)).toBeLessThanOrEqual(1.45);
-      const phase = CHAR_DISTANCE + (direction === 1 ? index : 120 - index) / 21;
-      for (const grain of [0.15, 0.45, 0.8]) {
-        const char = charPhase(phase, grain);
-        const next = charPhase(phase + direction / 21, grain);
-        expect((next - char) * direction).toBeGreaterThan(0);
-        expect((charTravel(next, grain) - charTravel(char, grain)) * direction).toBeGreaterThanOrEqual(0);
-      }
     }
   }
-  expect(charPhase(10, 0.8)).toBeGreaterThan(charPhase(10, 0.2));
-  expect(charTravel(CHAR_DISTANCE, 0.8)).toBe(0);
-  expect(charTravel(GONE_DISTANCE, 0.8)).toBeCloseTo(0.8, 4);
+});
+
+test("the GPU texture preserves the CPU's per-pixel ignition and crumble times", () => {
+  const width = 5;
+  const height = 4;
+  const pixels = new Uint32Array([1, 6, 11, 12, 17, 18]);
+  const field = makeBurnField(width, height, pixels, { x: 0.3, y: 1 }, 520, 321);
+  const packed = packBurnTimes(width, height, pixels, field);
+  for (let pixel = 0; pixel < width * height; pixel++) {
+    const index = pixels.indexOf(pixel);
+    const expiry = packed[2 * pixel + 1]!;
+    const arrival = packed[2 * pixel]!;
+    expect(arrival).toBe(index < 0 ? 0 : field.times[index]!);
+    expect(expiry).toBe(index < 0 ? 0 : field.goneAt[index]!);
+    if (index < 0) continue;
+    const charStart = arrival + CHAR_DISTANCE / field.speed;
+    const at = (fraction: number) => charProgress(charStart + fraction * (expiry - charStart), arrival, expiry, field.speed);
+    expect(at(-0.2)).toBe(0);
+    expect(at(0)).toBe(0);
+    expect(at(0.25)).toBeCloseTo(0.25);
+    expect(at(0.75)).toBeCloseTo(0.75);
+    expect(at(1)).toBe(1);
+    expect(at(1.2)).toBe(1);
+  }
 });
 
 test("the same elapsed heat reaches farther upward than sideways or downward", () => {

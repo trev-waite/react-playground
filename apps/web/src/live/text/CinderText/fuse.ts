@@ -4,6 +4,10 @@ export const HOLD_MS = 2400;
 export const EMPTY_MS = 900;
 export const MAX_FRONTS = 3;
 
+export function fuseFrameDelta(elapsed: number): number {
+  return Math.min(50, Math.max(0, elapsed));
+}
+
 export type Front = {
   index: number;
   start: number;

@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
-import { addFront, canLightDirectly, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
+import { addFront, canLightDirectly, fuseFrameDelta, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
 
 const makeFront = (index: number): Front => ({ index, start: 0, duration: 460, handoff: 385, origin: { x: 0, y: 1 } });
+
+test("the fuse counts a long frame gap as at most 50 ms", () => {
+  expect([-4, 0, 16.7, 33.4, 50, 2300].map(fuseFrameDelta)).toEqual([0, 0, 16.7, 33.4, 50, 50]);
+});
 
 test("the oldest three fronts survive repeated ignition from either end", () => {
   for (const order of [[0, 1, 2, 3, 4], [4, 3, 2, 1, 0]]) {

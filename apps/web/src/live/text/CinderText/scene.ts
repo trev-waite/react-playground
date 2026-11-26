@@ -3,7 +3,7 @@ import { watchTone } from "@/live/kit/Stage/tone";
 import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 import { createAsh, type Wind } from "./ash";
 import { burnDuration, burnRamp, makeBurnField, type BurnOrigin } from "./burn";
-import { addFront, canLightDirectly, EMPTY_MS, HOLD_MS, MAX_FRONTS, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
+import { addFront, canLightDirectly, EMPTY_MS, fuseFrameDelta, HOLD_MS, MAX_FRONTS, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
 import { burnLayer, glyphLayout, inkAt, paintBurn, rasterize, recolor, shedAsh, softenedInk, type BurnLayer, type Raster } from "./glyphs";
 import type { HeatRenderer, HeatFront } from "./gpuHeat";
 import { hitGlyph, QUOTE } from "./layout";
@@ -14,7 +14,8 @@ const COUNT = QUOTE.replaceAll(" ", "").length;
 const INK_DELAYS = cascadeDelays(COUNT, { staggerMs: 52 });
 const INK_MS = INK_DELAYS[COUNT - 1]! + MOTION.enterMs;
 const STILL_LETTER = 0;
-const STILL_PROGRESS = 0.34;
+const STILL_PROGRESS = 0.52;
+const IDLE_STEP_MS = 32;
 
 type Spark = { from: number; to: number; start: number; duration: number };
 
@@ -73,16 +74,13 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   let emptyUntil = Infinity;
   let inkStart = -Infinity;
   let frozen = -1;
-  let timeSeen = 0;
-  let visibleAt: number | undefined;
-  let lastFrame = 0;
+  let now = 0;
+  let resetFrame = true;
+  let pageFrozen = false;
   let wind: Wind | undefined;
+  let windInputAt = 0;
   let ashMoves = false;
   let renderHeat: HeatRenderer | undefined;
-
-  function sceneTime(now: number) {
-    return timeSeen + (visibleAt === undefined ? 0 : Math.max(0, now - visibleAt));
-  }
 
   function buildLayer(index: number, origin: BurnOrigin, duration: number) {
     const glyph = glyphs[index]!;
@@ -181,14 +179,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       if (letterRise(front.index, now) < 1) continue;
       const glyph = glyphs[front.index]!;
       const layer = layers.get(front.index)!;
-      const origin = wickPoint(glyph, front.origin);
-      const elapsed = now - front.start;
-      const progress = elapsed / front.duration;
-      visible.push({
-        glyph, ...origin, progress,
-        travelled: elapsed * layer.field.speed / dpr + progress * 6,
-        seed: (layer.field.seed % 1009) * 0.13,
-      });
+      visible.push({ glyph, field: layer.field, elapsed: now - front.start });
     }
     return renderHeat({ glyphs, fronts: visible, width: canvas.width, height: canvas.height, dpr, dark, now });
   }
@@ -274,31 +265,56 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     drawGlyph(glyph, layer.canvas, rise);
   }
 
-  function tick(real: number): FrameRequest {
-    if (!glyphs.length || !open || reduced) return;
-    const now = sceneTime(real);
-    const delta = Math.min(36, Math.max(0, now - lastFrame));
-    lastFrame = now;
+  function moving() {
+    return fronts.length > 0 || Boolean(spark) || ashMoves || scorching.size > 0 || now < inkStart + INK_MS;
+  }
+
+  function tick(_stamp: number, elapsed: number): FrameRequest {
+    if (!glyphs.length || !open || reduced || pageFrozen || document.hidden) return;
+    const wasMoving = moving();
+    const delta = resetFrame ? 0 : fuseFrameDelta(elapsed);
+    resetFrame = false;
+    now += delta;
     advance(now);
-    draw(now, delta);
-    if (fronts.length || spark || ashMoves || scorching.size || now < inkStart + INK_MS) return true;
-    return Math.min(holdUntil, emptyUntil) - now;
+    if (wasMoving || moving()) draw(now, delta);
+    if (moving()) return true;
+    const wait = Math.min(holdUntil, emptyUntil) - now;
+    if (Number.isFinite(wait)) return Math.min(IDLE_STEP_MS, wait);
   }
 
   const loop = visibleLoop(canvas, tick, {
     initiallyVisible: false,
     onVisibleChange(visible) {
-      const now = performance.now();
-      timeSeen = sceneTime(now);
-      visibleAt = visible ? now : undefined;
-      lastFrame = timeSeen;
+      resetFrame = true;
       wind = undefined;
+      if (!visible) clearTouch();
     },
   });
 
+  function syncPageActivity() {
+    resetFrame = true;
+    wind = undefined;
+    if (pageFrozen || document.hidden) {
+      clearTouch();
+      loop.sleep();
+    } else {
+      loop.wake();
+    }
+  }
+
+  function freezePage() {
+    pageFrozen = true;
+    syncPageActivity();
+  }
+
+  function resumePage() {
+    pageFrozen = false;
+    syncPageActivity();
+  }
+
   function redraw() {
-    draw(sceneTime(performance.now()));
-    loop.wake();
+    draw(now);
+    if (!pageFrozen && !document.hidden) loop.wake();
   }
 
   function stillFrame() {
@@ -332,7 +348,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     reduced = event.matches;
     ramp = burnRamp(dark, reduced);
     if (reduced) stillFrame();
-    else if (glyphs.length) resumeFromStill(sceneTime(performance.now()));
+    else if (glyphs.length) resumeFromStill(now);
     if (glyphs.length) redraw();
   }
 
@@ -369,8 +385,8 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
 
   function startHold() {
     if (open && fontReady && !reduced && lead < 0 && !Number.isFinite(holdUntil))
-      holdUntil = sceneTime(performance.now()) + HOLD_MS;
-    loop.wake();
+      holdUntil = now + HOLD_MS;
+    if (!pageFrozen && !document.hidden) loop.wake();
   }
 
   function glyphAt(point: BurnOrigin) {
@@ -412,7 +428,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     event.stopPropagation();
-    if (!event.repeat) activate(sceneTime(performance.now()));
+    if (!event.repeat) activate(now);
   }
 
   let touch: { start: Touch; moved: boolean } | undefined;
@@ -420,7 +436,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
 
   function press(x: number, y: number) {
     handledPress = true;
-    activate(sceneTime(performance.now()), localPoint(x, y));
+    activate(now, localPoint(x, y));
   }
 
   function onPointerDown(event: PointerEvent) {
@@ -429,9 +445,19 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   }
 
   function onTouchStart(event: TouchEvent) {
+    clearTouch();
     handledPress = false;
     const start = event.touches.length === 1 ? event.touches[0] : undefined;
-    touch = start ? { start, moved: false } : undefined;
+    if (!start) return;
+    touch = { start, moved: false };
+    const point = localPoint(start.clientX, start.clientY);
+    const index = glyphAt(point);
+    if (!canLightDirectly(index, gone) || (!reduced && (layers.has(index) || letterRise(index, now) === 0))) return;
+    const glyph = glyphs[index]!;
+    const contact = wickPoint(glyph, localOrigin(glyph, point.x, point.y, dpr));
+    target.style.setProperty("--cinder-touch-x", `${contact.x / dpr}px`);
+    target.style.setProperty("--cinder-touch-y", `${contact.y / dpr}px`);
+    target.setAttribute("data-touch-ember", "");
   }
 
   function onTouchMove(event: TouchEvent) {
@@ -439,11 +465,12 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     const point = event.touches[0];
     touch.moved = event.touches.length !== 1 || !point || point.identifier !== touch.start.identifier ||
       Math.hypot(point.clientX - touch.start.clientX, point.clientY - touch.start.clientY) > 10;
+    if (touch.moved) target.removeAttribute("data-touch-ember");
   }
 
   function onTouchEnd(event: TouchEvent) {
     const gesture = touch;
-    touch = undefined;
+    clearTouch();
     const end = Array.from(event.changedTouches).find(candidate => candidate.identifier === gesture?.start.identifier);
     if (!gesture || !end) return;
     if (gesture.moved || Math.hypot(end.clientX - gesture.start.clientX, end.clientY - gesture.start.clientY) > 10) {
@@ -453,19 +480,24 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     press(end.clientX, end.clientY);
   }
 
-  function onTouchCancel() {
+  function clearTouch() {
     touch = undefined;
+    target.removeAttribute("data-touch-ember");
+  }
+
+  function onTouchCancel() {
+    clearTouch();
     handledPress = false;
   }
 
   function onActivate(event: MouseEvent) {
     if (event.detail === 0) {
-      activate(sceneTime(performance.now()));
+      activate(now);
       return;
     }
     const duplicate = handledPress;
     handledPress = false;
-    if (!duplicate) activate(sceneTime(performance.now()), localPoint(event.clientX, event.clientY));
+    if (!duplicate) activate(now, localPoint(event.clientX, event.clientY));
   }
 
   function onMove(event: PointerEvent) {
@@ -476,12 +508,12 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       target.toggleAttribute("data-ink-hover", canLightDirectly(index, gone) && !layers.has(index));
     }
     if (!ashMoves || reduced) return;
-    const now = sceneTime(performance.now());
-    const elapsed = wind ? now - wind.at : 0;
+    const elapsed = wind ? event.timeStamp - windInputAt : 0;
     const speed = wind && elapsed > 0 && elapsed < 180 ? Math.min(1000 / elapsed, 62) : 0;
     const vx = wind ? Math.max(-500, Math.min(500, (point.x - wind.x) * speed)) : 0;
     const vy = wind ? Math.max(-500, Math.min(500, (point.y - wind.y) * speed)) : 0;
     wind = { ...point, vx, vy, at: now };
+    windInputAt = event.timeStamp;
   }
 
   function onLeave() {
@@ -508,10 +540,13 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   }
   void loadCinderFont().then(ready, ready);
   motion.addEventListener("change", changeMotion);
+  document.addEventListener("visibilitychange", syncPageActivity);
+  document.addEventListener("freeze", freezePage);
+  document.addEventListener("resume", resumePage);
   if (reduced) stillFrame();
   target.addEventListener("keydown", onKey);
   target.addEventListener("click", onActivate);
-  target.addEventListener("touchstart", onTouchStart, { passive: false });
+  target.addEventListener("touchstart", onTouchStart, { passive: true });
   target.addEventListener("touchmove", onTouchMove, { passive: true });
   target.addEventListener("touchend", onTouchEnd);
   target.addEventListener("touchcancel", onTouchCancel);
@@ -534,6 +569,9 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       observer.disconnect();
       stopTone();
       motion.removeEventListener("change", changeMotion);
+      document.removeEventListener("visibilitychange", syncPageActivity);
+      document.removeEventListener("freeze", freezePage);
+      document.removeEventListener("resume", resumePage);
       target.removeEventListener("keydown", onKey);
       target.removeEventListener("click", onActivate);
       target.removeEventListener("touchstart", onTouchStart);
@@ -543,6 +581,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       target.removeEventListener("pointerdown", onPointerDown);
       target.removeEventListener("pointermove", onMove);
       target.removeEventListener("pointerleave", onLeave);
+      clearTouch();
       target.removeAttribute("data-ink-hover");
       delete target.dataset.ready;
     },
