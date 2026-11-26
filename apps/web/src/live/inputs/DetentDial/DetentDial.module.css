@@ -91,6 +91,7 @@
 }
 
 .knob:focus-visible {
+  outline-color: var(--stage-ink);
   outline-offset: 3px;
 }
 

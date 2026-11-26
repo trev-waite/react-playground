@@ -37,8 +37,8 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   const touchOptions = { ...options, passive: false };
-  let announcedDetent = initialDetent;
-  let displayedDetent = initialDetent;
+  let committedDetent = initialDetent;
+  let filledDetent = initialDetent;
   let shown = detentAngle(initialDetent);
   let drag: Drag | undefined;
   let motion: DialMotion | undefined;
@@ -49,12 +49,14 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   let centerY = 0;
   let centerDirty = false;
 
-  function announce(next: number) {
-    if (next === announcedDetent) return;
-    announcedDetent = next;
+  function commitDetent(next: number) {
+    if (next === committedDetent) return;
+    committedDetent = next;
     const value = next / 2;
+    const text = value.toFixed(1);
     knob.setAttribute("aria-valuenow", String(value));
-    knob.setAttribute("aria-valuetext", value.toFixed(1));
+    knob.setAttribute("aria-valuetext", text);
+    readout.textContent = text;
   }
 
   function present(angle: number, next = nearestDetent(angle)) {
@@ -64,16 +66,15 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
       rim.style.transform = transform;
       index.style.setProperty("--index-angle", `${angle}deg`);
     }
-    if (next === displayedDetent) return;
-    for (let i = Math.min(displayedDetent, next) + 1; i <= Math.max(displayedDetent, next); i++) {
+    if (next === filledDetent) return;
+    for (let i = Math.min(filledDetent, next) + 1; i <= Math.max(filledDetent, next); i++) {
       ticks[i]?.toggleAttribute("data-filled", i <= next);
     }
-    displayedDetent = next;
-    readout.textContent = (next / 2).toFixed(1);
+    filledDetent = next;
   }
 
   function presentDrag(pose: DragPose) {
-    announce(pose.detent);
+    commitDetent(pose.detent);
     present(reduced.matches ? detentAngle(pose.detent) : pose.angle, pose.detent);
   }
 
@@ -84,14 +85,14 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   }
 
   const loop = visibleLoop(knob, (now, delta) => {
-    if (drag) {
+    if (drag && !drag.tap) {
       presentDrag(drag.pose);
     } else if (motion) {
       elapsed += Math.min(delta, Math.max(0, now - motionStartedAt)) / 1000;
       const sample = sampleMotion(motion, elapsed);
       speed = sample.velocity;
       present(sample.angle);
-      if (motion.cogged || sample.done) announce(displayedDetent);
+      if (motion.cogged || sample.done) commitDetent(filledDetent);
       if (sample.done) {
         motion = undefined;
         knob.removeAttribute("data-moving");
@@ -109,7 +110,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
       motion = undefined;
       speed = 0;
       present(next.target);
-      announce(displayedDetent);
+      commitDetent(filledDetent);
       knob.removeAttribute("data-moving");
       loop.sleep();
       return;
@@ -135,16 +136,17 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     locateCenter();
     const vertical = nearCenter({ x: x - centerX, y: y - centerY });
     const pose = gripAt(shown);
-    drag = { id, device, x, y, time, vertical, pose, tap: { x, y, detent: pose.detent }, speed: 0 };
-    announce(pose.detent);
-    present(shown, pose.detent);
+    drag = { id, device, x, y, time, vertical, pose, tap: { x, y, detent: committedDetent }, speed: 0 };
     if (device === "touch") knob.focus({ preventScroll: true });
     knob.setAttribute("data-dragging", "");
     knob.setAttribute("data-moving", "");
   }
 
   function move(current: Drag, x: number, y: number, time: number) {
-    if (current.tap && !withinTapDistance(current.tap, x, y)) current.tap = undefined;
+    if (current.tap) {
+      if (withinTapDistance(current.tap, x, y)) return;
+      current.tap = undefined;
+    }
     const previousCenterX = centerX;
     const previousCenterY = centerY;
     if (centerDirty) locateCenter();
@@ -173,17 +175,19 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   }
 
   function release(current: Drag, time: number, end?: { clientX: number; clientY: number }) {
-    if (end && current.tap && withinTapDistance(current.tap, end.clientX, end.clientY)) {
-      if (centerDirty) locateCenter();
-      const point = { x: end.clientX - centerX, y: end.clientY - centerY };
-      const next = (current.vertical ? undefined : tapDetent(point)) ?? current.tap.detent;
-      stopDrag();
-      announce(next);
-      animate(springTo(shown, detentAngle(next)));
-      return;
-    }
     if (end && (end.clientX !== current.x || end.clientY !== current.y)) {
       move(current, end.clientX, end.clientY, time);
+    }
+    if (current.tap) {
+      let next = current.tap.detent;
+      if (end && !current.vertical) {
+        if (centerDirty) locateCenter();
+        next = tapDetent({ x: end.clientX - centerX, y: end.clientY - centerY }) ?? next;
+      }
+      stopDrag();
+      commitDetent(next);
+      animate(springTo(shown, detentAngle(next)));
+      return;
     }
     const { pose } = current;
     const velocity = !end || reduced.matches ? 0 : releaseSpeed(current.speed, time - current.time);
@@ -236,18 +240,18 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
 
   knob.addEventListener("keydown", event => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const next = detentForKey(event.key, announcedDetent);
+    const next = detentForKey(event.key, committedDetent);
     if (next === undefined) return;
     event.preventDefault();
-    if (!drag && next === announcedDetent && (!motion || motion.target === detentAngle(next))) return;
+    if (!drag && next === committedDetent && (!motion || motion.target === detentAngle(next))) return;
     stopDrag();
     const carriedSpeed = motion && !motion.cogged ? speed : 0;
-    announce(next);
+    commitDetent(next);
     animate(springTo(shown, detentAngle(next), carriedSpeed));
   }, options);
 
   reduced.addEventListener("change", () => {
-    if (drag) {
+    if (drag && !drag.tap) {
       presentDrag(drag.pose);
       drag.pose = gripAt(shown);
       drag.speed = 0;
