@@ -52,7 +52,7 @@ export function DetentDial() {
             <div className={styles.knurl} />
             <div className={styles.sheen} />
             <div className={styles.face} />
-            <div className={styles.index}><span className={styles.dot} /></div>
+            <div className={styles.index} />
           </div>
         </div>
         <div className={styles.readout} aria-hidden="true">
