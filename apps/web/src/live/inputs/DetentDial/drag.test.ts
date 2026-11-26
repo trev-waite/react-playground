@@ -1,5 +1,27 @@
 import { expect, test } from "bun:test";
-import { dragDelta, dragSpeed, nearCenter, releaseSpeed } from "./drag";
+import { dragDelta, dragSpeed, nearCenter, releaseSpeed, tapDetent, withinTapDistance } from "./drag";
+
+test("treats movement under six viewport pixels as a tap", () => {
+  const start = { x: 40, y: 60 };
+  expect(withinTapDistance(start, 43, 64)).toBe(true);
+  expect(withinTapDistance(start, 46, 60)).toBe(false);
+  expect(withinTapDistance(start, 45, 65)).toBe(false);
+});
+
+test("rounds taps to detents and clamps the unswept arc to the nearer stop", () => {
+  const tap = (angle: number) => {
+    const radians = angle * Math.PI / 180;
+    return tapDetent({ x: 80 * Math.sin(radians), y: -80 * Math.cos(radians) });
+  };
+  expect(tap(0)).toBe(10);
+  expect(tap(33)).toBe(12);
+  expect(tap(-34)).toBe(7);
+  expect(tap(-136)).toBe(0);
+  expect(tap(136)).toBe(20);
+  expect(tap(-179)).toBe(0);
+  expect(tap(179)).toBe(20);
+  expect(tapDetent({ x: 0, y: 14 })).toBeUndefined();
+});
 
 test("unwraps both directions through the atan2 seam", () => {
   const from = { x: -100, y: 0.5 };

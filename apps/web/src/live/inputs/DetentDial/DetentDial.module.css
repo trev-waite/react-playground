@@ -98,7 +98,9 @@
   touch-action: none;
 }
 
-.knob[data-moving] :is(.knurl, .index) {
+.knob[data-moving] .knurl,
+.knob[data-moving] .index::before,
+.knob[data-moving] .index::after {
   will-change: transform;
 }
 
@@ -148,17 +150,33 @@
   box-shadow: inset 0 1px 2px #0007, inset 0 -1px 1px #fff4, 0 0 0 1px #0006;
 }
 
-.index::before {
+.index {
+  --index-angle: 0deg;
+  --groove-top: 8.5;
+  --groove-length: 24;
+}
+
+.index::before,
+.index::after {
   content: "";
   position: absolute;
   left: 50%;
-  top: 8.5%;
+  top: calc(var(--groove-top) * 1%);
   width: clamp(4px, 2cqw, 8px);
-  height: 24%;
-  transform: translateX(-50%);
+  height: calc(var(--groove-length) * 1%);
+  transform: translateX(-50%) rotate(var(--index-angle));
+  transform-origin: center calc((50 - var(--groove-top)) / var(--groove-length) * 100%);
   border-radius: 2px;
+}
+
+.index::before {
+  translate: 0.55px 0.75px;
+  background: #fffa;
+}
+
+.index::after {
   background: #08090be8;
-  box-shadow: inset 0 0 0 1px #0007, 0 0 0 1px #fff4;
+  box-shadow: inset 0 0 0 1px #000a;
 }
 
 .readout {
@@ -215,7 +233,8 @@
 
   .knurl,
   .sheen,
-  .face {
+  .face,
+  .index::before {
     display: none;
   }
 
@@ -234,7 +253,7 @@
     background: CanvasText;
   }
 
-  .index::before {
+  .index::after {
     background: CanvasText;
     box-shadow: none;
   }

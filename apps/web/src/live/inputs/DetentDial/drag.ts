@@ -1,6 +1,9 @@
+import { nearestDetent } from "./detents";
+
 type Point = { x: number; y: number };
 
 export const CENTER_RADIUS = 14;
+const TAP_DISTANCE = 6;
 const PIXELS_PER_DEGREE = 2.5;
 const MAX_SAMPLE_ROTATION = 90;
 const SPEED_WINDOW_MS = 35;
@@ -8,6 +11,15 @@ const MIN_FLING_SPEED = 35;
 
 export function nearCenter({ x, y }: Point): boolean {
   return Math.hypot(x, y) <= CENTER_RADIUS;
+}
+
+export function withinTapDistance(origin: Point, x: number, y: number): boolean {
+  return Math.hypot(x - origin.x, y - origin.y) < TAP_DISTANCE;
+}
+
+export function tapDetent(point: Point): number | undefined {
+  if (nearCenter(point)) return;
+  return nearestDetent(Math.atan2(point.x, -point.y) * 180 / Math.PI);
 }
 
 function crossesCenter(from: Point, to: Point): boolean {

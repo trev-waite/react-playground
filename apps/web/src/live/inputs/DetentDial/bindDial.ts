@@ -1,6 +1,6 @@
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { detentAngle, detentForKey, dragPose, gripAt, nearestDetent, rawAngle, type DragPose } from "./detents";
-import { CENTER_RADIUS, dragDelta, dragSpeed, nearCenter, releaseSpeed } from "./drag";
+import { CENTER_RADIUS, dragDelta, dragSpeed, nearCenter, releaseSpeed, tapDetent, withinTapDistance } from "./drag";
 import { flingFrom, sampleMotion, springTo, type DialMotion } from "./motion";
 
 const SAME_GRIP_PX = 0.05;
@@ -20,6 +20,7 @@ type Drag = {
   x: number;
   y: number;
   vertical: boolean;
+  tap?: { x: number; y: number; detent: number };
   speed: number;
   time: number;
 };
@@ -41,6 +42,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   let shown = detentAngle(initialDetent);
   let drag: Drag | undefined;
   let motion: DialMotion | undefined;
+  let motionStartedAt = 0;
   let elapsed = 0;
   let speed = 0;
   let centerX = 0;
@@ -60,7 +62,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
       shown = angle;
       const transform = `rotate(${angle}deg)`;
       rim.style.transform = transform;
-      index.style.transform = transform;
+      index.style.setProperty("--index-angle", `${angle}deg`);
     }
     if (next === displayedDetent) return;
     for (let i = Math.min(displayedDetent, next) + 1; i <= Math.max(displayedDetent, next); i++) {
@@ -81,11 +83,11 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     return Math.max(CENTER_RADIUS, radius);
   }
 
-  const loop = visibleLoop(knob, (_, delta) => {
+  const loop = visibleLoop(knob, (now, delta) => {
     if (drag) {
       presentDrag(drag.pose);
     } else if (motion) {
-      elapsed += delta / 1000;
+      elapsed += Math.min(delta, Math.max(0, now - motionStartedAt)) / 1000;
       const sample = sampleMotion(motion, elapsed);
       speed = sample.velocity;
       present(sample.angle);
@@ -100,6 +102,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
 
   function animate(next: DialMotion) {
     elapsed = 0;
+    motionStartedAt = performance.now();
     speed = next.coastTime ? next.velocity : next.springVelocity;
     motion = next;
     if (reduced.matches || next.target === shown && next.start === next.target) {
@@ -132,7 +135,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     locateCenter();
     const vertical = nearCenter({ x: x - centerX, y: y - centerY });
     const pose = gripAt(shown);
-    drag = { id, device, x, y, time, vertical, pose, speed: 0 };
+    drag = { id, device, x, y, time, vertical, pose, tap: { x, y, detent: pose.detent }, speed: 0 };
     announce(pose.detent);
     present(shown, pose.detent);
     if (device === "touch") knob.focus({ preventScroll: true });
@@ -141,6 +144,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   }
 
   function move(current: Drag, x: number, y: number, time: number) {
+    if (current.tap && !withinTapDistance(current.tap, x, y)) current.tap = undefined;
     const previousCenterX = centerX;
     const previousCenterY = centerY;
     if (centerDirty) locateCenter();
@@ -169,6 +173,15 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   }
 
   function release(current: Drag, time: number, end?: { clientX: number; clientY: number }) {
+    if (end && current.tap && withinTapDistance(current.tap, end.clientX, end.clientY)) {
+      if (centerDirty) locateCenter();
+      const point = { x: end.clientX - centerX, y: end.clientY - centerY };
+      const next = (current.vertical ? undefined : tapDetent(point)) ?? current.tap.detent;
+      stopDrag();
+      announce(next);
+      animate(springTo(shown, detentAngle(next)));
+      return;
+    }
     if (end && (end.clientX !== current.x || end.clientY !== current.y)) {
       move(current, end.clientX, end.clientY, time);
     }
