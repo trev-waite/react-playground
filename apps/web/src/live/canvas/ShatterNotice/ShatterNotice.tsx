@@ -1,5 +1,4 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import stageStyles from "@/live/kit/Stage/Stage.module.css";
 import { bindHold } from "./hold";
 import { noticeAt } from "./notices";
 import { attachScene } from "./scene";
@@ -45,6 +44,7 @@ function NoticeView({ notice, canHold, entering, exiting, restored, onUndo, onDi
     <div
       className={styles.notice}
       data-shatter-panel=""
+      data-support-notice={notice.showSupport ? "" : undefined}
       data-entering={arriving ? entrance : undefined}
       data-settled-entrance={entrance === "settled" ? "" : undefined}
       onAnimationEnd={event => {
@@ -58,7 +58,7 @@ function NoticeView({ notice, canHold, entering, exiting, restored, onUndo, onDi
     >
       <div className={styles.message} data-shatter-hold={canHold ? "" : undefined}>
         <div className={styles.heading}>
-          <h2 className={`${stageStyles.display} ${styles.title}`}>{notice.title}</h2>
+          <h2 className={styles.title}>{notice.title}</h2>
           <span className={styles.time}>{notice.time}</span>
         </div>
         <p className={styles.body} data-restored={restored ? "" : undefined}>
@@ -132,8 +132,12 @@ export function ShatterNotice() {
   function onDismiss(event: ReactMouseEvent<HTMLButtonElement>) {
     const panel = event.currentTarget.closest<HTMLElement>("[data-shatter-panel]");
     if (!panel) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    dismiss(panel, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, event.detail === 0);
+    if (event.detail > 0) {
+      dismiss(panel, { x: event.clientX, y: event.clientY }, false);
+    } else {
+      const rect = event.currentTarget.getBoundingClientRect();
+      dismiss(panel, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, true);
+    }
   }
 
   function undo() {
@@ -195,7 +199,7 @@ export function ShatterNotice() {
     <NoticeView key={index} notice={notice} canHold={supported === true} entering={index > 0 && !skipEntrance} exiting={exiting} restored={restored} onUndo={undo} onDismiss={onDismiss} />
   );
   return (
-    <div className={`${stageStyles.root} ${styles.root}`} ref={root} data-shatter-mode={supported === null ? "checking" : supported ? "canvas" : "dom"}>
+    <div className={styles.root} ref={root} data-shatter-mode={supported === null ? "checking" : supported ? "canvas" : "dom"}>
       <div ref={focusHolder} className={styles.announcement} role="group" aria-label="Notifications" tabIndex={-1} />
       {supported !== true && <div className={styles.sheet} inert={supported === null}>{view}</div>}
       {supported !== false && (

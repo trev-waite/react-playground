@@ -27,8 +27,13 @@ type NoticeRaster = { canvas: HTMLCanvasElement; origin: Point };
 
 function bakeShards(snapshot: NoticeRaster, rect: Rect, impact: Point, seed: number, fallDistance: number, scale: Point) {
   const random = seededRandom(seed + 1);
+  const atlas = document.createElement("canvas");
+  atlas.width = snapshot.canvas.width;
+  let left = 0;
+  let top = 0;
+  let rowHeight = 0;
 
-  return fractureCells(rect, impact, seed).map(({ vertices }) => {
+  const pieces = fractureCells(rect, impact, seed).map(({ vertices }) => {
     const x = Math.min(...vertices.map(point => point.x));
     const y = Math.min(...vertices.map(point => point.y));
     const width = Math.max(...vertices.map(point => point.x)) - x;
@@ -40,45 +45,61 @@ function bakeShards(snapshot: NoticeRaster, rect: Rect, impact: Point, seed: num
       x: pixels.x / scale.x - rect.x + drawWidth / 2,
       y: pixels.y / scale.y - rect.y + drawHeight / 2,
     };
-    const tile = document.createElement("canvas");
-    tile.width = pixels.width;
-    tile.height = pixels.height;
-    const ctx = tile.getContext("2d")!;
-
-    const path = new Path2D();
-    for (const [index, point] of vertices.entries()) {
-      const localX = (rect.x + point.x) * scale.x - pixels.x;
-      const localY = (rect.y + point.y) * scale.y - pixels.y;
-      if (index === 0) path.moveTo(localX, localY);
-      else path.lineTo(localX, localY);
+    if (left + pixels.width > atlas.width) {
+      left = 0;
+      top += rowHeight + 1;
+      rowHeight = 0;
     }
-    path.closePath();
-    ctx.clip(path);
-    ctx.drawImage(snapshot.canvas, snapshot.origin.x - pixels.x, snapshot.origin.y - pixels.y);
-    ctx.globalCompositeOperation = "source-atop";
-    const density = Math.min(scale.x, scale.y);
-    ctx.lineWidth = 2 * density;
-    ctx.strokeStyle = "rgba(71, 111, 127, 0.34)";
-    ctx.stroke(path);
-    ctx.lineWidth = density;
-    ctx.strokeStyle = "rgba(228, 249, 255, 0.48)";
-    ctx.stroke(path);
+    const source = { ...pixels, x: left, y: top };
+    left += pixels.width + 1;
+    rowHeight = Math.max(rowHeight, pixels.height);
 
-    return {
-      tile,
+    const shard = {
+      source,
       center,
       width: drawWidth,
       height: drawHeight,
       trajectory: launchShard(center, impact, fallDistance - center.y + Math.hypot(width, height) / 2, random),
     };
+    return { shard, vertices, pixels };
   });
+
+  atlas.height = top + rowHeight;
+  const ctx = atlas.getContext("2d")!;
+  const density = Math.min(scale.x, scale.y);
+  for (const { shard: { source }, vertices, pixels } of pieces) {
+    const offsetX = source.x - pixels.x;
+    const offsetY = source.y - pixels.y;
+    const path = new Path2D();
+    for (const [index, point] of vertices.entries()) {
+      const x = (rect.x + point.x) * scale.x + offsetX;
+      const y = (rect.y + point.y) * scale.y + offsetY;
+      if (index === 0) path.moveTo(x, y);
+      else path.lineTo(x, y);
+    }
+    path.closePath();
+    ctx.save();
+    ctx.clip(path);
+    ctx.drawImage(snapshot.canvas, snapshot.origin.x + offsetX, snapshot.origin.y + offsetY);
+    ctx.globalCompositeOperation = "source-atop";
+    ctx.lineWidth = 2 * density;
+    ctx.strokeStyle = "rgba(71, 111, 127, 0.44)";
+    ctx.stroke(path);
+    ctx.lineWidth = density;
+    ctx.strokeStyle = "rgba(228, 249, 255, 0.48)";
+    ctx.stroke(path);
+    ctx.restore();
+  }
+
+  return { atlas, shards: pieces.map(piece => piece.shard) };
 }
 
-type Shard = ReturnType<typeof bakeShards>[number];
+type Shard = ReturnType<typeof bakeShards>["shards"][number];
 
 type Batch = {
   started: number;
   offset: Point;
+  atlas: HTMLCanvasElement;
   shards: Shard[];
 };
 
@@ -192,11 +213,10 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
         report(false);
         return;
       }
-      const shards = bakeShards(raster, rect, impact, seed, stage.height - rect.y, scale);
       pending.burst = {
         started: now,
         offset: { x: rect.x - stage.width / 2, y: rect.y - stage.height / 2 },
-        shards,
+        ...bakeShards(raster, rect, impact, seed, stage.height - rect.y, scale),
       };
       if (delay > 0) {
         cracks = [{
@@ -227,7 +247,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
 
   function drawShards(now: number) {
     const outgoingOpacity = pending ? Math.max(0, 1 - (now - pending.requestedAt) / OUTGOING_FADE_MS) : 1;
-    for (const { started, offset, shards } of batches) {
+    for (const { started, offset, atlas, shards } of batches) {
       const origin = batchOrigin(offset);
       const seconds = (now - started) / 1000;
       for (const shard of shards) {
@@ -236,7 +256,8 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
         ctx.save();
         ctx.transform(cos * scaleX, sin * scaleX, -sin, cos, left, top);
         ctx.globalAlpha = pending?.fading.has(shard) ? alpha * outgoingOpacity : alpha;
-        ctx.drawImage(shard.tile, -shard.width / 2, -shard.height / 2, shard.width, shard.height);
+        const { x, y, width, height } = shard.source;
+        ctx.drawImage(atlas, x, y, width, height, -shard.width / 2, -shard.height / 2, shard.width, shard.height);
         ctx.restore();
       }
     }

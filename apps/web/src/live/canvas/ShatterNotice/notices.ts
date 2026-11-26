@@ -11,7 +11,7 @@ const notices: readonly Notice[] = [
 
 const supportNotice: Notice = {
   title: SUPPORT_TITLE,
-  body: "This browser fades notices because it lacks HTML-in-Canvas.",
+  body: "Without HTML-in-Canvas, notices fade.",
   time: "now",
 };
 
