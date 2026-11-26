@@ -7,8 +7,8 @@ export const meta: CardMeta = {
   size: "small",
   reset: "replay",
   surface: {
-    light: { swatch: "paper", content: ["#0f1a24", "#4a5560", "#0f766e"] },
-    dark: { swatch: "night", content: ["#e8edf1", "#a3adb6", "#2dd4bf"] },
+    light: { swatch: "paper", content: ["#000000", "#6b6b6b", "#2563eb"] },
+    dark: { swatch: "night", content: ["#ffffff", "#9a9a9a", "#60a5fa"] },
   },
 };
 

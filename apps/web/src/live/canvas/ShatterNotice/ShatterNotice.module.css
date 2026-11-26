@@ -1,11 +1,4 @@
 .root {
-  --shatter-paper: light-dark(#eef1f3, #0e1215);
-  --shatter-panel: light-dark(#ffffff, #182028);
-  --shatter-line: light-dark(#d5dbe0, #2a343d);
-  --shatter-ink: light-dark(#0f1a24, #e8edf1);
-  --shatter-muted: light-dark(#4a5560, #a3adb6);
-  --shatter-teal: light-dark(#0f766e, #2dd4bf);
-  --shatter-on-teal: light-dark(#ffffff, #0e1215);
   --shatter-gap: var(--space-1, 8px);
   --shatter-inset: var(--space-2, 16px);
   --shatter-spring: var(--spring-panel-easing, cubic-bezier(0.18, 0.73, 0.28, 1));
@@ -17,9 +10,11 @@
   height: 100%;
   min-height: 224px;
   overflow: hidden;
-  color: var(--shatter-ink);
-  background: var(--shatter-paper);
-  font: 400 0.8125rem / 1.45 var(--stage-ui-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+
+.root[data-shatter-mode] {
+  background: transparent;
+  font: 400 0.875rem / 1.5 var(--stage-ui-font);
 }
 
 .canvas {
@@ -42,61 +37,43 @@
 }
 
 .notice {
-  display: grid;
-  gap: var(--shatter-gap);
   box-sizing: border-box;
-  padding: calc(var(--shatter-inset) - 1px);
-  padding-block-end: calc(var(--shatter-gap) - 1px);
-  border: 1px solid var(--shatter-line);
-  border-radius: 14px;
-  background: var(--shatter-panel);
-  box-shadow: 0 4px 12px light-dark(#0f1a2414, #00000038);
+  border: 1px solid var(--stage-hairline);
+  border-radius: 8px;
+  background: light-dark(var(--stage-paper), var(--stage-hover));
   -webkit-touch-callout: none;
 }
 
 .message {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--shatter-gap);
-}
-
-.glyph {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  color: var(--shatter-teal);
-  background: light-dark(#e7f3f0, #1a3938);
-}
-
-.content {
-  padding-top: 2px;
+  padding: var(--shatter-inset);
 }
 
 .heading {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  gap: var(--shatter-gap);
+  gap: var(--shatter-inset);
 }
 
-.title {
-  margin: 0;
-  text-wrap: balance;
-  font: 600 0.875rem / 1.2 var(--stage-ui-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+.heading .title {
+  font-size: 1.875rem;
+  line-height: 1.1;
+  text-wrap: pretty;
 }
 
 .time {
-  color: var(--shatter-muted);
+  flex: none;
+  color: var(--stage-muted);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
 .body {
   position: relative;
-  min-height: 1.45em;
   margin: var(--shatter-gap) 0 0;
-  color: var(--shatter-muted);
+  color: var(--stage-muted);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .body[data-restored] > :first-child {
@@ -112,30 +89,33 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: end;
-  gap: var(--shatter-gap);
+  align-items: center;
+  column-gap: var(--shatter-gap);
+  padding: 0 var(--shatter-gap);
+  border-top: 1px solid var(--stage-hairline);
+}
+
+.actions > :first-child:not(:only-child) {
+  margin-inline-end: auto;
 }
 
 .action {
   display: inline-grid;
   place-items: center;
-  min-width: 44px;
-  min-height: var(--stage-control, 44px);
-  padding: 0;
+  min-width: var(--stage-control);
+  min-height: var(--stage-control);
+  padding: 0 var(--shatter-gap);
   border: 0;
-  border-radius: 8px;
-  color: var(--shatter-muted);
+  border-radius: 4px;
+  color: var(--stage-muted);
   background: transparent;
-  font: 600 0.8125rem / 1.2 var(--stage-ui-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font: 500 0.8125rem / 1.2 var(--stage-ui-font);
   cursor: pointer;
   touch-action: manipulation;
 }
 
 .action span {
-  display: grid;
-  place-items: center;
-  min-height: 32px;
-  padding: 0 14px;
-  border-radius: 8px;
+  text-underline-offset: 3px;
   transition: transform 120ms var(--shatter-spring);
 }
 
@@ -144,22 +124,17 @@
 }
 
 .action:focus-visible {
-  outline: 2px solid var(--shatter-teal);
-  outline-offset: 1px;
+  outline: 2px solid var(--stage-accent);
+  outline-offset: -3px;
 }
 
-.primary span {
-  color: var(--shatter-on-teal);
-  background: var(--shatter-teal);
+.primary {
+  color: var(--stage-accent);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .action:hover span {
-    background: light-dark(#eef3f4, #252f37);
-  }
-
-  .primary:hover span {
-    background: light-dark(#095e57, #66e3d2);
+    text-decoration: underline;
   }
 }
 

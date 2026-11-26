@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import stageStyles from "@/live/kit/Stage/Stage.module.css";
 import { bindHold } from "./hold";
 import { noticeAt } from "./notices";
 import { attachScene } from "./scene";
@@ -56,19 +57,14 @@ function NoticeView({ notice, canHold, entering, exiting, restored, onUndo, onDi
       inert={exiting}
     >
       <div className={styles.message} data-shatter-hold={canHold ? "" : undefined}>
-        <svg className={styles.glyph} aria-hidden="true" viewBox="0 0 24 24" fill="none">
-          <path d="M7 8.5h10m-10 3.5h10m-10 3.5h6" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
-        </svg>
-        <div className={styles.content}>
-          <div className={styles.heading}>
-            <h2 className={styles.title}>{notice.title}</h2>
-            <span className={styles.time}>{notice.time}</span>
-          </div>
-          <p className={styles.body} data-restored={restored ? "" : undefined}>
-            <span aria-hidden={restored || undefined}>{body}</span>
-            {restored && <span className={styles.confirmation}>Restored</span>}
-          </p>
+        <div className={styles.heading}>
+          <h2 className={`${stageStyles.display} ${styles.title}`}>{notice.title}</h2>
+          <span className={styles.time}>{notice.time}</span>
         </div>
+        <p className={styles.body} data-restored={restored ? "" : undefined}>
+          <span aria-hidden={restored || undefined}>{body}</span>
+          {restored && <span className={styles.confirmation}>Restored</span>}
+        </p>
       </div>
       <div className={styles.actions}>
         {!notice.showSupport && (
@@ -199,7 +195,7 @@ export function ShatterNotice() {
     <NoticeView key={index} notice={notice} canHold={supported === true} entering={index > 0 && !skipEntrance} exiting={exiting} restored={restored} onUndo={undo} onDismiss={onDismiss} />
   );
   return (
-    <div className={styles.root} ref={root} data-shatter-mode={supported === null ? "checking" : supported ? "canvas" : "dom"}>
+    <div className={`${stageStyles.root} ${styles.root}`} ref={root} data-shatter-mode={supported === null ? "checking" : supported ? "canvas" : "dom"}>
       <div ref={focusHolder} className={styles.announcement} role="group" aria-label="Notifications" tabIndex={-1} />
       {supported !== true && <div className={styles.sheet} inert={supported === null}>{view}</div>}
       {supported !== false && (

@@ -129,7 +129,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     ctx.save();
     ctx.translate(crack.rect.x, crack.rect.y);
     ctx.beginPath();
-    ctx.roundRect(0, 0, crack.rect.width, crack.rect.height, 14);
+    ctx.roundRect(0, 0, crack.rect.width, crack.rect.height, 8);
     ctx.clip();
     ctx.globalAlpha = opacity;
     ctx.beginPath();
