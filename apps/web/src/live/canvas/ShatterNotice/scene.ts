@@ -104,12 +104,14 @@ type Batch = {
 };
 
 const OUTGOING_FADE_MS = 120;
+const CAPTURE_DEADLINE_MS = 250;
 
 type BreakRequest = {
   sheet: HTMLElement;
   panel: HTMLElement;
   point: Point | HTMLButtonElement;
   seed: number;
+  requestedAt: number;
 };
 
 type QueuedBurst = {
@@ -145,6 +147,7 @@ export function attachScene(
   let decided = false;
   let enabled = true;
   let hideNotice = false;
+  let noticeFadeFrom: number | undefined;
   let probeTimeout: ReturnType<typeof setTimeout> | undefined;
 
   function report(supported: boolean) {
@@ -312,23 +315,45 @@ export function attachScene(
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
 
-    while (requests[0] && capture(requests[0], now)) requests.shift();
+    while (requests[0]) {
+      const request = requests[0];
+      const captured = capture(request, now);
+      if (!captured && now - request.requestedAt < CAPTURE_DEADLINE_MS) break;
+      requests.shift();
+      if (!captured) abandon(request, now);
+    }
     launch(now);
     clear();
     drawShards(now);
+    const noticeOpacity = noticeFadeFrom === undefined ? 1 : Math.max(0, 1 - (now - noticeFadeFrom) / OUTGOING_FADE_MS);
+    if (noticeOpacity === 0) hideNotice = true;
     if (!hideNotice) {
+      ctx.globalAlpha = noticeOpacity;
       const painted = tryDrawablePaint(() => drawSheet(drawing, sheet));
+      ctx.globalAlpha = 1;
       if (!decided) report(painted);
       if (painted) for (const crack of cracks) drawCrack(crack, now);
       else if (enabled) canvas.requestPaint();
     }
   }
 
+  function abandon(request: BreakRequest, now: number) {
+    onCaptured(request.seed);
+    if (request.sheet !== drawing) canvas.clearElementGeometry?.(request.sheet);
+    else noticeFadeFrom ??= now;
+  }
+
+  function animating(now: number) {
+    if (requests.length > 0 || queued.length > 0 || batches.length > 0) return true;
+    if (noticeFadeFrom !== undefined && !hideNotice) return true;
+    return cracks.some(crack => crack.released !== null || now - crack.started < HOLD_MS);
+  }
+
   const loop = visibleLoop(canvas, now => {
     batches = batches.filter(batch => batch.shards.some(shard => now - batch.started < shard.trajectory.lifetime * 1000));
     cracks = cracks.filter(crack => crackPose(crack.started, crack.released, now).opacity > 0);
     canvas.requestPaint();
-    return requests.length > 0 || queued.length > 0 || batches.length > 0 || cracks.length > 0;
+    return animating(now);
   }, {
     onVisibleChange(visible) {
       if (!visible) {
@@ -449,12 +474,14 @@ export function attachScene(
     },
     release() {
       const crack = cracks.at(-1);
-      if (crack?.released === null) crack.released = performance.now();
+      if (crack?.released !== null) return;
+      crack.released = performance.now();
+      loop.wake();
     },
     break(panel: HTMLElement, point: Point | HTMLButtonElement, seed: number) {
       if (!enabled || !decided || panel.parentElement !== drawing) return;
       const delay = requests.length || queued.length ? OUTGOING_FADE_MS : outgoingPlan(performance.now()).delay;
-      requests.push({ sheet: drawing, panel, point, seed });
+      requests.push({ sheet: drawing, panel, point, seed, requestedAt: performance.now() });
       cracks = [];
       canvas.requestPaint();
       loop.wake();
@@ -469,6 +496,7 @@ export function attachScene(
       }
       sheet = sheetSize(drawing);
       hideNotice = false;
+      noticeFadeFrom = undefined;
       cracks = [];
       canvas.requestPaint();
     },
