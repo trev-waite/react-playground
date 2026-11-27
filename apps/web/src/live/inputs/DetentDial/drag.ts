@@ -1,4 +1,4 @@
-import { nearestDetent } from "./detents";
+import { MAX_ANGLE, MIN_ANGLE, nearestDetent } from "./detents";
 
 type Point = { x: number; y: number };
 
@@ -19,7 +19,8 @@ export function withinTapDistance(origin: Point, x: number, y: number): boolean 
 
 export function tapDetent(point: Point): number | undefined {
   if (nearCenter(point)) return;
-  return nearestDetent(Math.atan2(point.x, -point.y) * 180 / Math.PI);
+  const angle = Math.atan2(point.x, -point.y) * 180 / Math.PI;
+  if (angle >= MIN_ANGLE && angle <= MAX_ANGLE) return nearestDetent(angle);
 }
 
 function crossesCenter(from: Point, to: Point): boolean {

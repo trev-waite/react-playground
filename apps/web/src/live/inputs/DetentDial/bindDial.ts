@@ -3,8 +3,6 @@ import { detentAngle, detentForKey, dragPose, gripAt, nearestDetent, rawAngle, t
 import { CENTER_RADIUS, dragDelta, dragSpeed, nearCenter, releaseSpeed, tapDetent, withinTapDistance } from "./drag";
 import { flingFrom, sampleMotion, springTo, type DialMotion } from "./motion";
 
-const SAME_GRIP_PX = 0.05;
-
 type DialParts = {
   knob: HTMLElement;
   rim: HTMLElement;
@@ -20,7 +18,7 @@ type Drag = {
   x: number;
   y: number;
   vertical: boolean;
-  tap?: { x: number; y: number; detent: number };
+  tap?: { previousDetent: number; target: number };
   speed: number;
   time: number;
 };
@@ -121,9 +119,13 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
 
   function locateCenter() {
     const rect = knob.getBoundingClientRect();
-    centerX = rect.left + rect.width / 2;
-    centerY = rect.top + rect.height / 2;
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const changed = x !== centerX || y !== centerY;
+    centerX = x;
+    centerY = y;
     centerDirty = false;
+    return changed;
   }
 
   function invalidateCenter() {
@@ -134,29 +136,31 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     motion = undefined;
     speed = 0;
     locateCenter();
-    const vertical = nearCenter({ x: x - centerX, y: y - centerY });
+    const point = { x: x - centerX, y: y - centerY };
+    const vertical = nearCenter(point);
     const pose = gripAt(shown);
-    drag = { id, device, x, y, time, vertical, pose, tap: { x, y, detent: committedDetent }, speed: 0 };
+    const tap = { previousDetent: committedDetent, target: tapDetent(point) ?? committedDetent };
+    drag = { id, device, x, y, time, vertical, pose, tap, speed: 0 };
     if (device === "touch") knob.focus({ preventScroll: true });
     knob.setAttribute("data-dragging", "");
     knob.setAttribute("data-moving", "");
   }
 
   function move(current: Drag, x: number, y: number, time: number) {
+    if (centerDirty && locateCenter()) {
+      current.x = x;
+      current.y = y;
+      current.time = time;
+      current.speed = 0;
+      return;
+    }
     if (current.tap) {
-      if (withinTapDistance(current.tap, x, y)) return;
+      if (withinTapDistance(current, x, y)) return;
       current.tap = undefined;
     }
-    const previousCenterX = centerX;
-    const previousCenterY = centerY;
-    if (centerDirty) locateCenter();
-    const shiftX = centerX - previousCenterX;
-    const shiftY = centerY - previousCenterY;
-    const followsCenter = !current.vertical && (shiftX !== 0 || shiftY !== 0)
-      && Math.hypot(x - current.x - shiftX, y - current.y - shiftY) < SAME_GRIP_PX;
     const from = { x: current.x - centerX, y: current.y - centerY };
     const to = { x: x - centerX, y: y - centerY };
-    const delta = followsCenter ? 0 : dragDelta(from, to, current.vertical);
+    const delta = dragDelta(from, to, current.vertical);
     const interval = Math.max(1, time - current.time);
     const previous = current.pose;
     current.x = x;
@@ -175,15 +179,11 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
   }
 
   function release(current: Drag, time: number, end?: { clientX: number; clientY: number }) {
-    if (end && (end.clientX !== current.x || end.clientY !== current.y)) {
+    if (end && (centerDirty || end.clientX !== current.x || end.clientY !== current.y)) {
       move(current, end.clientX, end.clientY, time);
     }
     if (current.tap) {
-      let next = current.tap.detent;
-      if (end && !current.vertical) {
-        if (centerDirty) locateCenter();
-        next = tapDetent({ x: end.clientX - centerX, y: end.clientY - centerY }) ?? next;
-      }
+      const next = end ? current.tap.target : current.tap.previousDetent;
       stopDrag();
       commitDetent(next);
       animate(springTo(shown, detentAngle(next)));
@@ -252,7 +252,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
 
   reduced.addEventListener("change", () => {
     if (drag && !drag.tap) {
-      presentDrag(drag.pose);
+      if (reduced.matches) presentDrag(drag.pose);
       drag.pose = gripAt(shown);
       drag.speed = 0;
     } else if (reduced.matches && motion) {
