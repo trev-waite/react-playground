@@ -25,6 +25,13 @@ export function ashAnchorShift(from: GlyphBounds, to: GlyphBounds, u: number, v:
   };
 }
 
+export function ashLayoutOffsets(before: readonly GlyphBounds[], after: readonly GlyphBounds[]) {
+  return after.map((to, index) => {
+    const from = before[index]!;
+    return { left: to.left - from.left, right: to.right - from.right, top: to.top - from.top, bottom: to.bottom - from.bottom };
+  });
+}
+
 export function createAsh() {
   const x = new Float32Array(CAPACITY);
   const y = new Float32Array(CAPACITY);
@@ -140,7 +147,7 @@ export function createAsh() {
   }
 
   function paint(ctx: CanvasRenderingContext2D, dpr: number, dark: boolean, projection?: {
-    from: readonly GlyphBounds[]; to: readonly GlyphBounds[]; x: number; y: number; opacity: number;
+    offsets: readonly GlyphBounds[]; x: number; y: number; opacity: number;
   }) {
     const scaleX = projection?.x ?? dpr;
     const scaleY = projection?.y ?? dpr;
@@ -152,9 +159,11 @@ export function createAsh() {
       let px = x[i]!;
       let py = y[i]!;
       if (projection) {
-        const shift = ashAnchorShift(projection.from[source[i]!]!, projection.to[source[i]!]!, anchorX[i]!, anchorY[i]!);
-        px += shift.x;
-        py += shift.y;
+        const shift = projection.offsets[source[i]!]!;
+        const u = anchorX[i]!;
+        const v = anchorY[i]!;
+        px += shift.left * (1 - u) + shift.right * u;
+        py += shift.top * (1 - v) + shift.bottom * v;
       }
       px *= scaleX;
       py *= scaleY;

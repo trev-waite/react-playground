@@ -50,8 +50,9 @@
 }
 
 .interaction[data-queued-ember] .art::before {
-  left: var(--cinder-queued-x);
-  top: var(--cinder-queued-y);
+  left: 0;
+  top: 0;
+  transform: translate(var(--cinder-queued-x), var(--cinder-queued-y)) translate(-50%, -50%);
   z-index: 1;
 }
 
@@ -88,6 +89,7 @@
   align-content: center;
   justify-items: start;
   padding-inline: 6%;
+  overflow: clip;
   pointer-events: none;
 }
 
@@ -114,8 +116,10 @@
 }
 
 [data-ready] .credit {
+  --cinder-credit-ceiling: max(0px, calc(100cqh - var(--cinder-credit-height, 1.5em)));
+  --cinder-credit-inset: clamp(0px, var(--cinder-credit-top), var(--cinder-credit-ceiling));
   position: absolute;
-  inset-block-start: var(--cinder-credit-top);
+  inset-block-start: var(--cinder-credit-inset);
   inset-inline-start: var(--cinder-left);
   inline-size: max-content;
   max-inline-size: calc(100% - 2 * min(6cqw, 32px));

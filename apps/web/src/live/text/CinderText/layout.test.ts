@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hitGlyph, hitPunctuation, layoutQuote, QUOTE, wrapInkOpacity } from "./layout";
+import { hitGlyph, layoutQuote, QUOTE, wrapInkOpacity } from "./layout";
 
 function measure(text: string) {
   const advance = [...text].reduce((width, letter) => width + (letter === "M" ? 0.74 : letter === " " ? 0.23 : 0.39), 0);
@@ -44,20 +44,6 @@ test("both quote layouts keep glyph order during a wrap", () => {
   expect(new Set(single.glyphs.map(glyph => glyph.baseline)).size).toBe(1);
   expect(new Set(double.glyphs.map(glyph => glyph.baseline)).size).toBe(2);
 });
-
-test("punctuation gets a nearby touch target while paper near letters stays free", () => {
-  const { glyphs } = layoutQuote(322, 560, measure);
-  for (const letter of [".", "'"]) {
-    const index = glyphs.findIndex(glyph => glyph.letter === letter);
-    const mark = glyphs[index]!;
-    const x = (mark.left + mark.right) / 2;
-    expect(hitPunctuation(glyphs, x, mark.top - 4, 9)).toBe(index);
-    expect(hitPunctuation(glyphs, x, mark.top - 10, 9)).toBe(-1);
-  }
-  const first = glyphs[0]!;
-  expect(hitPunctuation(glyphs, first.left - 6, (first.top + first.bottom) / 2, 9)).toBe(-1);
-});
-
 
 test("the two inks stagger from the same reversible wrap progress", () => {
   expect(wrapInkOpacity(0, false)).toBe(1);

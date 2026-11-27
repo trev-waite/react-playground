@@ -119,12 +119,34 @@ export function softenedInk(glyph: Raster, dpr: number, dark: boolean) {
   return glyph.blur;
 }
 
-export function inkAt(glyph: Raster, x: number, y: number, burned?: ImageData): number {
-  const column = Math.floor(x - glyph.px);
-  const row = Math.floor(y - glyph.py);
-  if (column < 0 || column >= glyph.ink.width || row < 0 || row >= glyph.ink.height) return 0;
-  const pixel = row * glyph.ink.width + column;
-  return burned ? burned.data[pixel * 4 + 3]! : glyph.alpha[pixel]!;
+export function nearestInk(glyph: Raster, x: number, y: number, radius: number, burned?: ImageData) {
+  const localX = x - glyph.px;
+  const localY = y - glyph.py;
+  const { width, height } = glyph.ink;
+  const left = Math.max(0, Math.floor(localX - radius));
+  const right = Math.min(width - 1, Math.floor(localX + radius));
+  const top = Math.max(0, Math.floor(localY - radius));
+  const bottom = Math.min(height - 1, Math.floor(localY + radius));
+  if (left > right || top > bottom) return;
+  const alpha = burned?.data ?? glyph.alpha;
+  const stride = burned ? 4 : 1;
+  let distance = radius * radius;
+  let nearestX = -1;
+  let nearestY = -1;
+  for (let row = top; row <= bottom; row++) {
+    const dy = Math.max(0, row - localY, localY - row - 1);
+    for (let column = left; column <= right; column++) {
+      if (alpha[(row * width + column) * stride + stride - 1]! < 128) continue;
+      const dx = Math.max(0, column - localX, localX - column - 1);
+      const candidate = dx * dx + dy * dy;
+      if (candidate > distance) continue;
+      nearestX = column;
+      nearestY = row;
+      distance = candidate;
+    }
+  }
+  if (nearestX < 0) return;
+  return { x: nearestX / Math.max(1, width - 1), y: nearestY / Math.max(1, height - 1), distance };
 }
 
 export function burnLayer(glyph: Raster, field: BurnField) {

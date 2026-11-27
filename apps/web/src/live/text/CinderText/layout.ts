@@ -81,22 +81,6 @@ export function hitGlyph(glyphs: readonly GlyphPlace[], x: number, y: number): n
   return closest;
 }
 
-export function hitPunctuation(glyphs: readonly GlyphPlace[], x: number, y: number, radius: number): number {
-  let nearest = -1;
-  let distance = radius ** 2;
-  for (let i = 0; i < glyphs.length; i++) {
-    const glyph = glyphs[i]!;
-    if (glyph.letter !== "." && glyph.letter !== "'") continue;
-    const dx = Math.max(0, glyph.left - x, x - glyph.right);
-    const dy = Math.max(0, glyph.top - y, y - glyph.bottom);
-    const squared = dx * dx + dy * dy;
-    if (squared > distance) continue;
-    nearest = i;
-    distance = squared;
-  }
-  return nearest;
-}
-
 export function wrapInkOpacity(mix: number, wrapped: boolean): number {
   const progress = wrapped ? mix : 1 - mix;
   return Math.max(0, Math.min(1, (progress - 0.46) / 0.54)) ** 0.74;
