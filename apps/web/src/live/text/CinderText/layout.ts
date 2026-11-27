@@ -96,3 +96,8 @@ export function hitPunctuation(glyphs: readonly GlyphPlace[], x: number, y: numb
   }
   return nearest;
 }
+
+export function wrapInkOpacity(mix: number, wrapped: boolean): number {
+  const progress = wrapped ? mix : 1 - mix;
+  return Math.max(0, Math.min(1, (progress - 0.46) / 0.54)) ** 0.74;
+}
