@@ -7,7 +7,7 @@ import { emptyDamage, includeDamage, resetDamage } from "./damage";
 import { addFront, EMPTY_MS, fuseFrameDelta, HOLD_MS, MAX_FRONTS, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
 import { burnLayer, glyphLayout, inkAt, paintBurn, rasterize, recolor, shedAsh, softenedInk, type BurnLayer, type Raster } from "./glyphs";
 import type { HeatFrame, HeatRenderer, HeatFront } from "./gpuHeat";
-import { hitGlyph, QUOTE } from "./layout";
+import { hitGlyph, hitPunctuation, QUOTE } from "./layout";
 import { scorchBrush, scorchMarks, scorchOpacity, SCORCH_MS, type ScorchMark } from "./scorch";
 import { loadCinderFont } from "./typeface";
 
@@ -17,6 +17,21 @@ const INK_MS = INK_DELAYS[COUNT - 1]! + MOTION.enterMs;
 const STILL_LETTER = 0;
 const STILL_PROGRESS = 0.52;
 const TOUCH_SLOP = 10;
+const PUNCTUATION_RADIUS = 9;
+const REFLOW_SETTLE_MS = 72;
+const WRAP_FADE_MS = 110;
+
+type QuoteLayout = ReturnType<typeof glyphLayout>;
+type Reflow = {
+  width: number;
+  height: number;
+  changedAt: number;
+  frameAt: number;
+  mix: number;
+  layout: QuoteLayout;
+  alternate?: QuoteLayout;
+};
+type Ignition = { index: number; origin: BurnOrigin };
 
 type Spark = { from: number; to: number; start: number; duration: number };
 
@@ -48,11 +63,10 @@ function localOrigin(glyph: Raster, x: number, y: number, dpr: number): BurnOrig
   };
 }
 
-export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement, credit: HTMLSpanElement) {
+export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement, credit: HTMLSpanElement, status: HTMLSpanElement) {
   const context = canvas.getContext("2d");
   if (!context) return;
   const ctx = context;
-  const deck = target.closest("[data-layout]");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let reduced = motion.matches;
   const ash = createAsh();
@@ -80,6 +94,10 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   let lead = -1;
   let leadDue = 0;
   let size = { width: 0, height: 0 };
+  let fontSize = 1;
+  let wrapped = false;
+  let reflow: Reflow | undefined;
+  let pendingIgnition: Ignition | undefined;
   let creditHeight = 0;
   let creditGap = 0;
   let dpr = 1;
@@ -168,6 +186,12 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       layers.delete(front.index);
     }
     fronts.length = live;
+
+    if (pendingIgnition && fronts.length < MAX_FRONTS) {
+      const { index, origin } = pendingIgnition;
+      clearPendingIgnition();
+      if (ignite(index, now, origin)) announce("Lit", index);
+    }
 
     if (now >= holdUntil) {
       const next = available(now).indexOf(true);
@@ -392,7 +416,9 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   }
 
   function tick(stamp: number, elapsed: number): FrameRequest {
-    if (!glyphs.length || !open || reduced || pageFrozen || document.hidden) return;
+    if (!glyphs.length || pageFrozen || document.hidden) return;
+    if (reflow) return tickReflow(stamp, reflow);
+    if (!open || reduced) return;
     const wasMoving = moving();
     const delta = resetFrame || idleSince !== undefined ? 0 : fuseFrameDelta(elapsed);
     settleIdle(stamp);
@@ -414,7 +440,10 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       settleIdle(performance.now());
       resetFrame = true;
       wind = undefined;
-      if (!visible) clearTouch();
+      if (!visible) {
+        clearTouch();
+        finishReflow();
+      }
     },
   });
 
@@ -441,11 +470,16 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   }
 
   function redraw(full = false) {
+    if (reflow) {
+      renderReflow(reflow);
+      return;
+    }
     draw(now, 0, full);
     if (idleSince === undefined && !pageFrozen && !document.hidden) loop.wake();
   }
 
   function stillFrame() {
+    clearPendingIgnition();
     fronts.length = 0;
     burning.fill(undefined);
     layers.clear();
@@ -475,6 +509,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
 
   function changeMotion(event: MediaQueryListEvent) {
     if (reduced === event.matches) return;
+    finishReflow();
     settleIdle(performance.now());
     reduced = event.matches;
     ramp = burnRamp(dark, reduced);
@@ -483,36 +518,162 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     if (glyphs.length) redraw(true);
   }
 
-  function resize(width: number, height: number) {
+  function setCredit(left: number, bottom: number) {
+    target.style.setProperty("--cinder-left", `${left}px`);
+    target.style.setProperty("--cinder-credit-top", `calc(${bottom}px + var(--space-2, 1rem))`);
+  }
+
+  function renderLayout(layout: QuoteLayout, opacity: number, scaleX: number, scaleY: number) {
+    if (opacity <= 0) return;
+    const scale = layout.fontSize / fontSize;
+    if (scorchCount) {
+      for (let index = 0; index < COUNT; index++) {
+        const entry = scorching[index];
+        if (!entry) continue;
+        const glyph = glyphs[index]!;
+        const place = layout.glyphs[index]!;
+        for (const mark of entry.marks) {
+          const strength = scorchOpacity(now - entry.start - mark.at);
+          if (!strength) continue;
+          const x = place.x + ((glyph.px + mark.x * glyph.ink.width) / dpr - glyph.x) * scale;
+          const y = place.baseline + ((glyph.py + mark.y * glyph.ink.height) / dpr - glyph.baseline) * scale;
+          const radius = mark.radius;
+          ctx.setTransform(scaleX, mark.tilt * 0.28 * scaleY, mark.tilt * 0.37 * scaleX, scaleY, x * scaleX, y * scaleY);
+          ctx.globalAlpha = strength * (dark ? 0.20 : 0.14) * opacity;
+          ctx.drawImage(soot, -radius, -radius * 0.77, 2 * radius, 1.54 * radius);
+        }
+      }
+    }
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+    for (let index = 0; index < glyphs.length; index++) {
+      if (gone[index]) continue;
+      const glyph = glyphs[index]!;
+      const place = layout.glyphs[index]!;
+      const layer = layers.get(index);
+      const front = burning[index];
+      const rise = letterRise(index, now);
+      if (!rise) continue;
+      const source = layer?.canvas ?? glyph.ink;
+      const x = place.x + (glyph.px / dpr - glyph.x) * scale;
+      const y = place.baseline + (glyph.py / dpr - glyph.baseline) * scale + (1 - rise) * MOTION.riseDistance;
+      if (layer && layer.haloDamage.left !== Infinity) {
+        ctx.globalAlpha = opacity * rise * (front ? 0.85 : 0.45);
+        const { left, top, right, bottom } = layer.haloDamage;
+        const w = right - left;
+        const h = bottom - top;
+        const sx = source.width * scale / (layer.halo.width * dpr);
+        const sy = source.height * scale / (layer.halo.height * dpr);
+        ctx.drawImage(layer.halo, left, top, w, h, x + left * sx, y + top * sy, w * sx, h * sy);
+      }
+      ctx.globalAlpha = opacity * rise;
+      ctx.drawImage(source, x, y, source.width * scale / dpr, source.height * scale / dpr);
+    }
+    ctx.globalAlpha = 1;
+    if (ashMoves) ash.paint(ctx, dpr, dark, { from: glyphs, to: layout.glyphs, x: scaleX, y: scaleY, opacity });
+  }
+
+  function renderReflow(state: Reflow) {
+    const { layout, alternate, mix, width, height } = state;
+    const opacity = layout.wrap ? mix : 1 - mix;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const sx = canvas.width / width;
+    const sy = canvas.height / height;
+    if (alternate) renderLayout(alternate, 1 - opacity, sx, sy);
+    renderLayout(layout, opacity, sx, sy);
+    ctx.resetTransform();
+    const other = alternate ?? layout;
+    setCredit(other.left + (layout.left - other.left) * opacity, other.inkBottom + (layout.inkBottom - other.inkBottom) * opacity);
+    if (pendingIgnition) {
+      const shown = opacity >= 0.5 ? layout : other;
+      showQueued(shown.glyphs[pendingIgnition.index]!, shown.fontSize / fontSize);
+    }
+  }
+
+  function finishReflow() {
+    if (!reflow) return;
+    const { width, height } = reflow;
+    reflow = undefined;
+    resetFrame = true;
+    resize(width, height, true);
+  }
+
+  function tickReflow(stamp: number, state: Reflow): FrameRequest {
+    const targetMix = Number(state.layout.wrap);
+    if (state.mix !== targetMix) {
+      const step = fuseFrameDelta(stamp - state.frameAt) / WRAP_FADE_MS;
+      state.mix = targetMix ? Math.min(1, state.mix + step) : Math.max(0, state.mix - step);
+      state.frameAt = stamp;
+      renderReflow(state);
+      if (state.mix !== targetMix) return true;
+    }
+    const wait = state.changedAt + REFLOW_SETTLE_MS - stamp;
+    if (wait > 0) return wait;
+    finishReflow();
+    return true;
+  }
+
+  function previewResize(width: number, height: number) {
     if (!fontReady || width < 1 || height < 1) return;
-    if (deck?.hasAttribute("data-flying") && glyphs.length) {
-      const scale = Math.min(width / size.width, height / size.height);
-      target.style.setProperty("--cinder-flight-scale", String(scale));
-      target.setAttribute("data-raster-held", "");
+    if (!glyphs.length || reduced || !loop.visible || pageFrozen || document.hidden) {
+      const finishing = Boolean(reflow);
+      reflow = undefined;
+      resize(width, height, finishing);
       return;
     }
-    target.removeAttribute("data-raster-held");
+    if (reflow?.width === width && reflow.height === height) return;
+    if (!reflow && size.width === width && size.height === height) {
+      resize(width, height);
+      return;
+    }
+
+    const stamp = performance.now();
+    const captionHeight = credit.offsetHeight;
+    const layout = glyphLayout(ctx, width, height, captionHeight, creditGap);
+    const mix = reflow?.mix ?? Number(wrapped);
+    if (!reflow) {
+      settleIdle(stamp);
+      heatFronts.length = 0;
+      renderHeat?.(heatFrame);
+      for (const front of fronts) {
+        const layer = layers.get(front.index)!;
+        paintBurn(glyphs[front.index]!, layer, ramp, now - front.start);
+      }
+    }
+    reflow = {
+      width, height, layout, mix, changedAt: stamp,
+      frameAt: reflow?.layout.wrap === layout.wrap ? reflow.frameAt : stamp,
+      alternate: mix !== Number(layout.wrap) ? glyphLayout(ctx, width, height, captionHeight, creditGap, !layout.wrap) : undefined,
+    };
+    renderReflow(reflow);
+    loop.wake();
+  }
+
+  function resize(width: number, height: number, forceDraw = false) {
+    if (!fontReady || width < 1 || height < 1) return;
     const dprNext = Math.max(1, Math.min(devicePixelRatio || 1, 2));
     const creditHeightNext = credit.offsetHeight;
     const token = getComputedStyle(target).getPropertyValue("--space-2");
     const creditGapNext = Number.parseFloat(token) || Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
     if (glyphs.length && size.width === width && size.height === height && dprNext === dpr &&
-      creditHeightNext === creditHeight && creditGapNext === creditGap) return;
+      creditHeightNext === creditHeight && creditGapNext === creditGap) {
+      if (forceDraw) redraw(true);
+      return;
+    }
     creditHeight = creditHeightNext;
     creditGap = creditGapNext;
     const before = glyphs;
     size = { width, height };
-    target.style.setProperty("--cinder-raster-width", `${width}px`);
-    target.style.setProperty("--cinder-raster-height", `${height}px`);
     dpr = dprNext;
     wind = undefined;
     canvas.width = Math.max(1, Math.round(size.width * dpr));
     canvas.height = Math.max(1, Math.round(size.height * dpr));
     const layout = glyphLayout(ctx, size.width, size.height, creditHeight, creditGap);
-    glyphs = layout.glyphs.map(glyph => rasterize(glyph, layout.fontSize, dpr, dark));
+    fontSize = layout.fontSize;
+    wrapped = layout.wrap;
+    glyphs = layout.glyphs.map(glyph => rasterize(glyph, fontSize, dpr, dark));
     if (before.length) ash.resize(before, glyphs);
-    target.style.setProperty("--cinder-left", `${layout.left}px`);
-    target.style.setProperty("--cinder-credit-top", `calc(${layout.inkBottom}px + var(--space-2, 1rem))`);
+    setCredit(layout.left, layout.inkBottom);
+    if (pendingIgnition) showQueued(glyphs[pendingIgnition.index]!);
     target.dataset.ready = "";
     for (const front of fronts) buildLayer(front.index, front.origin, front.duration);
     if (frozen >= 0) {
@@ -542,12 +703,34 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     return gone[index] === false && (reduced || (!layers.has(index) && letterRise(index, now) > 0));
   }
 
+  function announce(verb: string, index: number) {
+    const glyph = glyphs[index]!.letter;
+    const name = glyph === "." ? "the period" : glyph === "'" ? "the apostrophe" : glyph;
+    status.textContent = `${verb} ${name}.`;
+  }
+
+  function showQueued(place: QuoteLayout["glyphs"][number], scale = 1) {
+    if (!pendingIgnition) return;
+    const glyph = glyphs[pendingIgnition.index]!;
+    const point = wickPoint(glyph, pendingIgnition.origin, emberPoint);
+    target.style.setProperty("--cinder-queued-x", `${place.x + (point.x / dpr - glyph.x) * scale}px`);
+    target.style.setProperty("--cinder-queued-y", `${place.baseline + (point.y / dpr - glyph.baseline) * scale}px`);
+    target.setAttribute("data-queued-ember", "");
+  }
+
+  function clearPendingIgnition() {
+    pendingIgnition = undefined;
+    target.removeAttribute("data-queued-ember");
+  }
+
   function activate(index?: number, origin?: BurnOrigin) {
+    finishReflow();
     if (!glyphs.length) return;
     if (gone.every(Boolean)) {
       settleIdle(performance.now());
       if (reduced) stillFrame();
       else reink(now);
+      status.textContent = "Quote restored.";
       redraw(true);
       return;
     }
@@ -556,6 +739,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     settleIdle(performance.now());
     if (reduced) {
       gone[next] = true;
+      announce("Removed", next);
       if (next === frozen) {
         layers.delete(next);
         frozen = -1;
@@ -563,7 +747,14 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       redraw(true);
       return;
     }
-    if (ignite(next, now, origin)) redraw();
+    if (fronts.length >= MAX_FRONTS) {
+      pendingIgnition = { index: next, origin: origin ?? glyphs[next]!.wick };
+      showQueued(glyphs[next]!);
+      announce("Queued", next);
+    } else if (ignite(next, now, origin)) {
+      announce("Lit", next);
+      redraw();
+    }
   }
 
   function localPoint(clientX: number, clientY: number) {
@@ -582,6 +773,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   let handledPress = false;
 
   function activateAt(x: number, y: number) {
+    finishReflow();
     const point = localPoint(x, y);
     const index = glyphAt(point);
     const glyph = glyphs[index];
@@ -603,8 +795,10 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       touch = { start, index: -1 };
       return;
     }
+    finishReflow();
     const point = localPoint(start.clientX, start.clientY);
-    const index = inkGlyphAt(point);
+    const hit = inkGlyphAt(point);
+    const index = hit >= 0 ? hit : hitPunctuation(glyphs, point.x, point.y, PUNCTUATION_RADIUS);
     if (!canSelect(index)) return;
     const glyph = glyphs[index]!;
     const origin = localOrigin(glyph, point.x, point.y, dpr);
@@ -675,12 +869,10 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     target.removeAttribute("data-ink-hover");
   }
 
-  const measure = () => resize(target.clientWidth, target.clientHeight);
+  const measure = () => previewResize(target.clientWidth, target.clientHeight);
   const observer = new ResizeObserver(measure);
   observer.observe(target);
   observer.observe(credit);
-  const flight = deck ? new MutationObserver(measure) : undefined;
-  if (deck) flight?.observe(deck, { attributes: true, attributeFilter: ["data-flying"] });
   const stopTone = watchTone(target, next => {
     if (dark === next) return;
     dark = next;
@@ -723,7 +915,6 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       stopped = true;
       loop.stop();
       observer.disconnect();
-      flight?.disconnect();
       stopTone();
       motion.removeEventListener("change", changeMotion);
       document.removeEventListener("visibilitychange", syncPageActivity);
@@ -740,7 +931,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       target.removeEventListener("pointerleave", onLeave);
       clearTouch();
       target.removeAttribute("data-ink-hover");
-      target.removeAttribute("data-raster-held");
+      clearPendingIgnition();
       delete target.dataset.ready;
     },
   };

@@ -36,7 +36,8 @@
   outline-offset: -3px;
 }
 
-.interaction[data-touch-ember] .art::after {
+.interaction[data-touch-ember] .art::after,
+.interaction[data-queued-ember] .art::before {
   content: "";
   position: absolute;
   left: var(--cinder-touch-x);
@@ -48,16 +49,24 @@
   pointer-events: none;
 }
 
+.interaction[data-queued-ember] .art::before {
+  left: var(--cinder-queued-x);
+  top: var(--cinder-queued-y);
+  z-index: 1;
+}
+
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .art {
   position: absolute;
   inset: 0;
-}
-
-.interaction[data-raster-held] .art {
-  inset: 50% auto auto 50%;
-  width: var(--cinder-raster-width);
-  height: var(--cinder-raster-height);
-  transform: translate(-50%, -50%) scale(var(--cinder-flight-scale));
 }
 
 .canvas {
@@ -102,10 +111,6 @@
   margin: var(--space-2, 1rem) 0 0;
   color: var(--stage-muted);
   font: 400 0.875rem / 1.5 var(--stage-ui-font);
-}
-
-[data-layout="pages"] .credit {
-  font-size: calc(0.875rem / var(--preview-scale, 1));
 }
 
 [data-ready] .credit {

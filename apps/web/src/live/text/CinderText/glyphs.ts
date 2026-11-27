@@ -5,12 +5,12 @@ import {
 } from "./burn";
 import type { createAsh } from "./ash";
 import { emptyDamage, includeDamage, resetDamage } from "./damage";
-import { layoutQuote, type GlyphPlace } from "./layout";
+import { layoutQuote, type GlyphMetrics, type GlyphPlace } from "./layout";
 import { CINDER_FONT } from "./typeface";
 
 const SAMPLE_SIZE = 100;
 const PAD = 4;
-const measures = new Map<string, TextMetrics>();
+const measures = new Map<string, GlyphMetrics>();
 
 export type Raster = GlyphPlace & {
   ink: HTMLCanvasElement;
@@ -29,22 +29,24 @@ export function glyphLayout(
   height: number,
   creditHeight: number,
   creditGap: number,
+  wrap?: boolean,
 ) {
   return layoutQuote(width, height, text => {
     let metric = measures.get(text);
     if (!metric) {
       ctx.font = `${SAMPLE_SIZE}px ${CINDER_FONT}`;
-      metric = ctx.measureText(text);
+      const sample = ctx.measureText(text);
+      metric = {
+        advance: sample.width / SAMPLE_SIZE,
+        left: sample.actualBoundingBoxLeft / SAMPLE_SIZE,
+        right: sample.actualBoundingBoxRight / SAMPLE_SIZE,
+        ascent: sample.actualBoundingBoxAscent / SAMPLE_SIZE,
+        descent: sample.actualBoundingBoxDescent / SAMPLE_SIZE,
+      };
       measures.set(text, metric);
     }
-    return {
-      advance: metric.width / SAMPLE_SIZE,
-      left: metric.actualBoundingBoxLeft / SAMPLE_SIZE,
-      right: metric.actualBoundingBoxRight / SAMPLE_SIZE,
-      ascent: metric.actualBoundingBoxAscent / SAMPLE_SIZE,
-      descent: metric.actualBoundingBoxDescent / SAMPLE_SIZE,
-    };
-  }, creditHeight, creditGap);
+    return metric;
+  }, creditHeight, creditGap, wrap);
 }
 
 export function rasterize(glyph: GlyphPlace, fontSize: number, dpr: number, dark: boolean): Raster {

@@ -11,6 +11,7 @@ export function CinderText() {
   const interaction = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const heat = useRef<HTMLCanvasElement>(null);
+  const status = useRef<HTMLSpanElement>(null);
   const credit = useRef<HTMLSpanElement>(null);
   const scene = useRef<ReturnType<typeof startCinder>>(undefined);
   const opened = useRef(false);
@@ -19,8 +20,9 @@ export function CinderText() {
     const target = interaction.current;
     const surface = canvas.current;
     const caption = credit.current;
-    if (!target || !surface || !caption) return;
-    const running = startCinder(target, surface, caption);
+    const announcement = status.current;
+    if (!target || !surface || !caption || !announcement) return;
+    const running = startCinder(target, surface, caption, announcement);
     scene.current = running;
     if (opened.current) running?.open();
     return () => {
@@ -39,6 +41,7 @@ export function CinderText() {
       opened.current = true;
       scene.current?.open();
     }}>
+      <span ref={status} className={styles.status} role="status" />
       <span id={action} hidden>Ignites the next letter or restores the quote.</span>
       <button
         type="button"

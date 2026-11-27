@@ -139,24 +139,37 @@ export function createAsh() {
     return active;
   }
 
-  function paint(ctx: CanvasRenderingContext2D, dpr: number, dark: boolean) {
+  function paint(ctx: CanvasRenderingContext2D, dpr: number, dark: boolean, projection?: {
+    from: readonly GlyphBounds[]; to: readonly GlyphBounds[]; x: number; y: number; opacity: number;
+  }) {
+    const scaleX = projection?.x ?? dpr;
+    const scaleY = projection?.y ?? dpr;
+    const strength = projection?.opacity ?? 1;
     const colors = dark ? DARK_SHADES : SHADES;
     for (let i = 0; i < CAPACITY; i++) {
       if (!life[i]) continue;
-      const opacity = alpha[i]!;
-      const scale = size[i]! * dpr;
+      const opacity = alpha[i]! * strength;
+      let px = x[i]!;
+      let py = y[i]!;
+      if (projection) {
+        const shift = ashAnchorShift(projection.from[source[i]!]!, projection.to[source[i]!]!, anchorX[i]!, anchorY[i]!);
+        px += shift.x;
+        py += shift.y;
+      }
+      px *= scaleX;
+      py *= scaleY;
       if (spark[i]) {
-        ctx.setTransform(dpr, 0, 0, dpr, x[i]! * dpr, y[i]! * dpr);
+        ctx.setTransform(scaleX, 0, 0, scaleY, px, py);
         ctx.globalAlpha = opacity * 0.91;
         ctx.fillStyle = age[i]! < 80 ? "#ffc571" : "#ef711d";
         ctx.fillRect(-size[i]! * 0.35, -size[i]! * 0.65, size[i]! * 0.7, size[i]! * 1.3);
         continue;
       }
-      const cos = Math.cos(turn[i]!) * scale;
-      const sin = Math.sin(turn[i]!) * scale;
+      const cos = Math.cos(turn[i]!) * size[i]!;
+      const sin = Math.sin(turn[i]!) * size[i]!;
       const facing = Math.cos(turn[i]! * 1.7 + i);
       const width = (facing < 0 ? -1 : 1) * (0.22 + Math.abs(facing) * 0.78);
-      ctx.setTransform(cos * width, sin * width, -sin, cos, x[i]! * dpr, y[i]! * dpr);
+      ctx.setTransform(cos * width * scaleX, sin * width * scaleY, -sin * scaleX, cos * scaleY, px, py);
       ctx.globalAlpha = opacity * 0.82;
       ctx.fillStyle = colors[(i + (facing > 0 ? 1 : 0)) % colors.length]!;
       ctx.fill(flakes[i % flakes.length]!);
@@ -166,7 +179,7 @@ export function createAsh() {
         ctx.fill(fold);
       }
       if (i % 3 !== 1 && age[i]! < 210) {
-        ctx.globalAlpha = (1 - age[i]! / 210) * 0.95;
+        ctx.globalAlpha = (1 - age[i]! / 210) * 0.95 * strength;
         ctx.fillStyle = age[i]! < 80 ? "#ffb347" : "#e0561b";
         ctx.fill(glint);
       }

@@ -26,8 +26,9 @@ export function layoutQuote(
   measure: (text: string) => GlyphMetrics,
   creditHeight = 0,
   creditGap = 16,
+  wrap = width < 400,
 ) {
-  const lines = width < 400 ? ["Manuscripts", "don't burn."] : [QUOTE];
+  const lines = wrap ? ["Manuscripts", "don't burn."] : [QUOTE];
   const lineWidth = (line: string) => measure(line).advance;
   const gutter = Math.min(32, width * 0.06);
   const longest = Math.max(...lines.map(lineWidth));
@@ -61,7 +62,7 @@ export function layoutQuote(
     }).filter(glyph => glyph.letter !== " ");
   });
   const inkBottom = Math.max(...glyphs.map(glyph => glyph.bottom));
-  return { fontSize, glyphs, left, inkBottom };
+  return { fontSize, glyphs, left, inkBottom, wrap };
 }
 
 export function hitGlyph(glyphs: readonly GlyphPlace[], x: number, y: number): number {
@@ -78,4 +79,20 @@ export function hitGlyph(glyphs: readonly GlyphPlace[], x: number, y: number): n
     distance = score;
   }
   return closest;
+}
+
+export function hitPunctuation(glyphs: readonly GlyphPlace[], x: number, y: number, radius: number): number {
+  let nearest = -1;
+  let distance = radius ** 2;
+  for (let i = 0; i < glyphs.length; i++) {
+    const glyph = glyphs[i]!;
+    if (glyph.letter !== "." && glyph.letter !== "'") continue;
+    const dx = Math.max(0, glyph.left - x, x - glyph.right);
+    const dy = Math.max(0, glyph.top - y, y - glyph.bottom);
+    const squared = dx * dx + dy * dy;
+    if (squared > distance) continue;
+    nearest = i;
+    distance = squared;
+  }
+  return nearest;
 }
