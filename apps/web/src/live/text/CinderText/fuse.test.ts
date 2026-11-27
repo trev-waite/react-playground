@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { addFront, canLightDirectly, fuseFrameDelta, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
+import { addFront, fuseFrameDelta, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
 
 const makeFront = (index: number): Front => ({ index, start: 0, duration: 460, handoff: 385, origin: { x: 0, y: 1 } });
 
@@ -37,21 +37,6 @@ test("a fuse jumps unavailable letters, wraps from the furthest tap, and saves t
     from = next;
   }
   expect(sequence).toEqual([3, 0, 2, 5]);
-});
-
-test("direct ignition reserves the period until every other glyph is gone", () => {
-  const gone = [false, false, false];
-  expect(canLightDirectly(-1, gone)).toBe(false);
-  expect(canLightDirectly(0, gone)).toBe(true);
-  expect(canLightDirectly(1, gone)).toBe(true);
-  expect(canLightDirectly(2, gone)).toBe(false);
-  gone[1] = true;
-  expect(canLightDirectly(1, gone)).toBe(false);
-  expect(canLightDirectly(2, gone)).toBe(false);
-  gone[0] = true;
-  expect(canLightDirectly(2, gone)).toBe(true);
-  gone[2] = true;
-  expect(canLightDirectly(2, gone)).toBe(false);
 });
 
 test("the spark follows a short arc and rise eases out monotonically", () => {

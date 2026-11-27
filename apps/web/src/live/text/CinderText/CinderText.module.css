@@ -36,7 +36,7 @@
   outline-offset: -3px;
 }
 
-.interaction[data-touch-ember]::after {
+.interaction[data-touch-ember] .art::after {
   content: "";
   position: absolute;
   left: var(--cinder-touch-x);
@@ -46,6 +46,18 @@
   transform: translate(-50%, -50%);
   background: radial-gradient(circle, #ffcf71a8 5%, #f181393b 38%, #e0561b00 70%);
   pointer-events: none;
+}
+
+.art {
+  position: absolute;
+  inset: 0;
+}
+
+.interaction[data-raster-held] .art {
+  inset: 50% auto auto 50%;
+  width: var(--cinder-raster-width);
+  height: var(--cinder-raster-height);
+  transform: translate(-50%, -50%) scale(var(--cinder-flight-scale));
 }
 
 .canvas {

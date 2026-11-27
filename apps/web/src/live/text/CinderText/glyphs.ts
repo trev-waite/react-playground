@@ -117,11 +117,12 @@ export function softenedInk(glyph: Raster, dpr: number, dark: boolean) {
   return glyph.blur;
 }
 
-export function inkAt(glyph: Raster, x: number, y: number): number {
+export function inkAt(glyph: Raster, x: number, y: number, burned?: ImageData): number {
   const column = Math.floor(x - glyph.px);
   const row = Math.floor(y - glyph.py);
   if (column < 0 || column >= glyph.ink.width || row < 0 || row >= glyph.ink.height) return 0;
-  return glyph.alpha[row * glyph.ink.width + column]!;
+  const pixel = row * glyph.ink.width + column;
+  return burned ? burned.data[pixel * 4 + 3]! : glyph.alpha[pixel]!;
 }
 
 export function burnLayer(glyph: Raster, field: BurnField) {

@@ -47,11 +47,13 @@ export function CinderText() {
         aria-label={`${QUOTE} ${CREDIT}`}
         aria-describedby={action}
       >
-        <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
-        <canvas ref={heat} className={`${styles.canvas} ${styles.heat}`} aria-hidden="true" />
-        <span className={styles.frontispiece}>
-          <span className={styles.quote}>{QUOTE}</span>
-          <span ref={credit} className={styles.credit}>Mikhail Bulgakov, <cite>The Master and Margarita</cite></span>
+        <span className={styles.art}>
+          <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />
+          <canvas ref={heat} className={`${styles.canvas} ${styles.heat}`} aria-hidden="true" />
+          <span className={styles.frontispiece}>
+            <span className={styles.quote}>{QUOTE}</span>
+            <span ref={credit} className={styles.credit}>Mikhail Bulgakov, <cite>The Master and Margarita</cite></span>
+          </span>
         </span>
       </button>
     </Stage>
