@@ -798,6 +798,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       if (!hit) continue;
       const distance = Math.sqrt(hit.distance) * scale / dpr;
       if (distance === 0) return { index, origin: hit, layout, distance };
+      if (!canSelect(index)) continue;
       const tie = best !== undefined && Math.abs(best.distance - distance) < 0.6 * touchRadius;
       if (!best || distance < best.distance) {
         best = { index, origin: hit, layout, distance };
@@ -932,7 +933,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     const hit = selectAt(start.clientX, start.clientY, true);
     if (!hit || !canSelect(hit.index)) return;
     const { index, origin, layout } = hit;
-    touch = { start, index, origin, wrap: layout?.wrap };
+    touch = { start, index, origin, wrap: layout?.wrap ?? wrapped };
     showTouch(index, origin, layout);
   }
 
