@@ -252,7 +252,9 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
 
   reduced.addEventListener("change", () => {
     if (drag && !drag.tap) {
-      if (reduced.matches) presentDrag(drag.pose);
+      const { detent } = drag.pose;
+      commitDetent(detent);
+      present(detentAngle(detent), detent);
       drag.pose = gripAt(shown);
       drag.speed = 0;
     } else if (reduced.matches && motion) {
