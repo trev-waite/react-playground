@@ -73,7 +73,8 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
 
   function presentDrag(pose: DragPose) {
     commitDetent(pose.detent);
-    present(reduced.matches ? detentAngle(pose.detent) : pose.angle, pose.detent);
+    if (!reduced.matches) present(pose.angle, pose.detent);
+    else if (pose.detent !== filledDetent) present(detentAngle(pose.detent), pose.detent);
   }
 
   function gripRadius(current: Drag) {
@@ -254,7 +255,7 @@ export function bindDial({ knob, rim, index, readout, ticks }: DialParts, initia
     if (drag && !drag.tap) {
       const { detent } = drag.pose;
       commitDetent(detent);
-      present(detentAngle(detent), detent);
+      if (detent !== filledDetent) present(detentAngle(detent), detent);
       drag.pose = gripAt(shown);
       drag.speed = 0;
     } else if (reduced.matches && motion) {
