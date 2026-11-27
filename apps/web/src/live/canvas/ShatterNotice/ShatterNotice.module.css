@@ -38,7 +38,6 @@
 
 .sheet {
   --sheet-block-padding: var(--space-3, 24px);
-  --shatter-rise: 12px;
   box-sizing: border-box;
   width: min(100%, 384px);
   padding: var(--sheet-block-padding) var(--shatter-inset);
@@ -154,7 +153,6 @@
 @container (max-width: 360px) or (max-height: 320px) {
   .sheet {
     --sheet-block-padding: var(--shatter-gap);
-    --shatter-rise: var(--shatter-gap);
     padding-inline: var(--shatter-gap);
   }
 
@@ -193,8 +191,8 @@
   }
 }
 
-.root[data-shatter-mode="canvas"] .notice[data-entering="rise"] {
-  animation: arrival 245ms var(--shatter-spring) both;
+.root[data-shatter-mode="canvas"] .notice[data-entering="arrival"] {
+  animation: fade 245ms var(--shatter-spring) both;
 }
 
 .root[data-shatter-mode="canvas"] .notice[data-entering="fade"] {
@@ -218,14 +216,7 @@
 }
 
 @starting-style {
-  .root[data-shatter-mode="dom"] .notice:is([data-entering="rise"], [data-entering="fade"]):not([data-exiting]) {
-    opacity: 0;
-  }
-}
-
-@keyframes arrival {
-  from {
-    transform: translateY(var(--shatter-rise));
+  .root[data-shatter-mode="dom"] .notice:is([data-entering="arrival"], [data-entering="fade"]):not([data-exiting]) {
     opacity: 0;
   }
 }

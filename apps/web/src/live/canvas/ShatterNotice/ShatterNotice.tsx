@@ -17,18 +17,18 @@ type NoticeViewProps = {
 };
 
 function NoticeView({ notice, canHold, entering, exiting, restored, onUndo, onDismiss }: NoticeViewProps) {
-  const [entrance, setEntrance] = useState<"rise" | "fade" | "settled" | null>(() => {
+  const [entrance, setEntrance] = useState<"arrival" | "fade" | "settled" | null>(() => {
     if (!entering) return null;
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "fade" : "rise";
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "fade" : "arrival";
   });
-  const arriving = entrance === "rise" || entrance === "fade";
+  const arriving = entrance === "arrival" || entrance === "fade";
   useEffect(() => {
     if (!arriving) return;
     const timer = setTimeout(() => setEntrance(null), 300);
     return () => clearTimeout(timer);
   }, [arriving]);
   useEffect(() => {
-    if (entrance !== "rise") return;
+    if (entrance !== "arrival") return;
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const settle = () => {
       if (media.matches) setEntrance("settled");
@@ -94,6 +94,7 @@ export function ShatterNotice() {
   const [skipEntrance, setSkipEntrance] = useState(false);
   const [exiting, setExiting] = useState(false);
   const [restored, setRestored] = useState(false);
+  const [retained, setRetained] = useState<{ index: number; restored: boolean }[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof attachScene>>(undefined);
@@ -112,10 +113,10 @@ export function ShatterNotice() {
     setIndex(current => current + 1);
   }
 
-  function dismiss(panel: HTMLElement, point: Point, keyboard: boolean) {
+  function dismiss(panel: HTMLElement, impact: Point | HTMLButtonElement) {
     if (advanceTimer.current !== undefined) return;
     clearTimeout(undoTimer.current);
-    if (keyboard) {
+    if (impact instanceof HTMLButtonElement) {
       focusFirstAction.current = false;
       focusHolder.current?.focus({ preventScroll: true });
     }
@@ -123,7 +124,8 @@ export function ShatterNotice() {
       advance();
       return;
     }
-    const shatterDelay = scene.current?.break(panel, point, index);
+    const shatterDelay = scene.current?.break(panel, impact, index);
+    if (shatterDelay !== undefined) setRetained(notices => [...notices, { index, restored }]);
     setExiting(true);
     const delay = shatterDelay === undefined ? FALLBACK_NEXT_NOTICE_MS : SHATTER_NEXT_NOTICE_MS + shatterDelay;
     advanceTimer.current = setTimeout(advance, delay);
@@ -133,10 +135,9 @@ export function ShatterNotice() {
     const panel = event.currentTarget.closest<HTMLElement>("[data-shatter-panel]");
     if (!panel) return;
     if (event.detail > 0) {
-      dismiss(panel, { x: event.clientX, y: event.clientY }, false);
+      dismiss(panel, { x: event.clientX, y: event.clientY });
     } else {
-      const rect = event.currentTarget.getBoundingClientRect();
-      dismiss(panel, { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, true);
+      dismiss(panel, event.currentTarget);
     }
   }
 
@@ -146,8 +147,8 @@ export function ShatterNotice() {
     undoTimer.current = setTimeout(() => setRestored(false), 1600);
   }
 
-  const beginHold = useEffectEvent((panel: HTMLElement, point: Point) => scene.current?.hold(panel, point, index));
-  const finishHold = useEffectEvent((panel: HTMLElement, point: Point) => dismiss(panel, point, false));
+  const beginHold = useEffectEvent((panel: HTMLElement, point: Point | HTMLButtonElement) => scene.current?.hold(panel, point, index));
+  const finishHold = useEffectEvent((panel: HTMLElement, point: Point) => dismiss(panel, point));
   const advanceForTab = useEffectEvent(() => advance(true));
   const reduceMotion = useEffectEvent(() => {
     scene.current?.settle();
@@ -168,7 +169,9 @@ export function ShatterNotice() {
     holder.addEventListener("keydown", queueTab);
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const hold = bindHold(node, media, beginHold, () => scene.current?.release(), finishHold);
-    const drawing = attachScene(liveCanvas, setSupported, hold.cancel);
+    const drawing = attachScene(liveCanvas, setSupported, hold.cancel, captured => {
+      setRetained(notices => notices.filter(notice => notice.index !== captured));
+    });
     scene.current = drawing;
     const onMotionChange = () => {
       if (!media.matches) return;
@@ -188,20 +191,23 @@ export function ShatterNotice() {
   }, []);
 
   useLayoutEffect(() => {
-    scene.current?.show();
+    const sheet = canvas.current?.lastElementChild;
+    if (sheet instanceof HTMLElement) scene.current?.show(sheet);
     const holder = focusHolder.current;
     if (!holder || document.activeElement !== holder) return;
     const action = focusFirstAction.current ? "button" : "[data-shatter-dismiss]";
-    root.current?.querySelector<HTMLButtonElement>(action)?.focus({ preventScroll: true });
+    (sheet ?? root.current)?.querySelector<HTMLButtonElement>(action)?.focus({ preventScroll: true });
   }, [index]);
 
-  const view = (
-    <NoticeView key={index} notice={notice} canHold={supported === true} entering={index > 0 && !skipEntrance} exiting={exiting} restored={restored} onUndo={undo} onDismiss={onDismiss} />
-  );
+  const drawableNotices = [...retained.filter(entry => entry.index !== index), { index, restored }];
   return (
     <div className={styles.root} ref={root} data-shatter-mode={supported === null ? "checking" : supported ? "canvas" : "dom"}>
       <div ref={focusHolder} className={styles.announcement} role="group" aria-label="Notifications" tabIndex={-1} />
-      {supported !== true && <div className={styles.sheet} inert={supported === null}>{view}</div>}
+      {supported !== true && (
+        <div className={styles.sheet} inert={supported === null}>
+          <NoticeView key={index} notice={notice} canHold={false} entering={index > 0 && !skipEntrance} exiting={exiting} restored={restored} onUndo={undo} onDismiss={onDismiss} />
+        </div>
+      )}
       {supported !== false && (
         <canvas
           className={styles.canvas}
@@ -210,7 +216,19 @@ export function ShatterNotice() {
           inert={supported === null}
           {...drawableContent}
         >
-          <div className={styles.sheet} {...drawable}>{view}</div>
+          {drawableNotices.map(entry => (
+            <div key={entry.index} className={styles.sheet} {...drawable}>
+              <NoticeView
+                notice={noticeAt(entry.index, supported)}
+                canHold={supported === true && entry.index === index}
+                entering={entry.index === index && index > 0 && !skipEntrance}
+                exiting={entry.index !== index || exiting}
+                restored={entry.restored}
+                onUndo={undo}
+                onDismiss={onDismiss}
+              />
+            </div>
+          ))}
         </canvas>
       )}
       <div className={styles.announcement} aria-live="polite" aria-atomic="true">

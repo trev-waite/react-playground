@@ -10,13 +10,15 @@ export function leftHoldSlop(origin: Point, point: Point): boolean {
 export function bindHold(
   root: HTMLElement,
   media: MediaQueryList,
-  start: (panel: HTMLElement, point: Point) => void,
+  start: (panel: HTMLElement, point: Point | HTMLButtonElement) => void,
   release: () => void,
   finish: (panel: HTMLElement, point: Point) => void,
 ) {
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
   let active: { id: number; touch: AbortController | null; point: Point; committed: boolean } | null = null;
+  let keyboard: HTMLButtonElement | null = null;
+  let escaped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function clear() {
@@ -26,14 +28,19 @@ export function bindHold(
   }
 
   function cancel() {
-    if (!active || active.committed) return;
-    clear();
-    release();
+    if (keyboard && !escaped) {
+      escaped = true;
+      release();
+    }
+    if (active && !active.committed) {
+      clear();
+      release();
+    }
   }
 
   function press(event: Event, id: number, touch: boolean, point: Point) {
     const target = event.target;
-    if (active || media.matches || !(target instanceof HTMLElement) || target.closest("button")) return;
+    if (active || keyboard || media.matches || !(target instanceof HTMLElement) || target.closest("button")) return;
     const panel = target.closest("[data-shatter-hold]")?.closest<HTMLElement>("[data-shatter-panel]");
     if (!panel) return;
     const gesture = touch ? new AbortController() : null;
@@ -81,6 +88,33 @@ export function bindHold(
     if (active.committed) clear();
     else cancel();
   }
+
+  root.addEventListener("keydown", event => {
+    if (event.key === "Escape" && keyboard) {
+      event.preventDefault();
+      cancel();
+      return;
+    }
+    const button = event.target;
+    if (event.key !== " " || event.repeat || active || keyboard || media.matches ||
+      !(button instanceof HTMLButtonElement) || !button.matches("[data-shatter-dismiss]")) return;
+    const panel = button.closest<HTMLElement>("[data-shatter-panel]");
+    if (!panel?.querySelector("[data-shatter-hold]")) return;
+    keyboard = button;
+    escaped = false;
+    start(panel, button);
+  }, options);
+  root.addEventListener("keyup", event => {
+    if (event.key !== " " || event.target !== keyboard || !keyboard) return;
+    if (escaped) event.preventDefault();
+    else release();
+    keyboard = null;
+  }, options);
+  root.addEventListener("focusout", event => {
+    if (!keyboard || event.target !== keyboard) return;
+    cancel();
+    keyboard = null;
+  }, options);
 
   root.addEventListener("pointerdown", event => {
     if (event.pointerType !== "touch" && event.button === 0) press(event, event.pointerId, false, point(event));

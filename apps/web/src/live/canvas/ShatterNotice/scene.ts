@@ -105,21 +105,25 @@ type Batch = {
 
 const OUTGOING_FADE_MS = 120;
 
-type PendingBreak = {
-  rect: Rect;
-  raster: NoticeRaster;
-  stage: Size;
-  scale: Point;
-  impact: Point;
+type BreakRequest = {
+  sheet: HTMLElement;
+  panel: HTMLElement;
+  point: Point | HTMLButtonElement;
   seed: number;
-  requestedAt: number;
-  delay: number;
-  fading: Set<Shard>;
-  burst?: Batch;
-  keepNotice?: boolean;
 };
 
-export function attachScene(node: HTMLCanvasElement, onSupport: (supported: boolean) => void, cancelHold: () => void) {
+type QueuedBurst = {
+  sheet: HTMLElement;
+  batch: Batch;
+  crack: Crack;
+};
+
+export function attachScene(
+  node: HTMLCanvasElement,
+  onSupport: (supported: boolean) => void,
+  cancelHold: () => void,
+  onCaptured: (seed: number) => void,
+) {
   const context = node.getContext("2d");
   if (!hasDrawingMethods(node, context)) {
     onSupport(false);
@@ -128,12 +132,15 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
 
   const canvas = node as DrawableCanvas;
   const ctx = context as DrawableContext;
-  const drawing = canvas.firstElementChild as HTMLElement;
+  let drawing = canvas.firstElementChild as HTMLElement;
   let stage: Size = { width: 0, height: 0 };
+  let measuredStage = stage;
   let sheet: Size = { width: 0, height: 0 };
   let cracks: Crack[] = [];
   let batches: Batch[] = [];
-  let pending: PendingBreak | undefined;
+  const requests: BreakRequest[] = [];
+  const queued: QueuedBurst[] = [];
+  let plan: ReturnType<typeof outgoingPlan> | undefined;
   let scale: Point = { x: 1, y: 1 };
   let decided = false;
   let enabled = true;
@@ -201,30 +208,50 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     outgoing.sort((a, b) => b.alpha - a.alpha);
     const overflow = outgoing.slice(MAX_SHARDS - SHARDS_PER_BREAK);
     return {
+      requestedAt: now,
       delay: overflow.some(piece => piece.alpha > 0) ? OUTGOING_FADE_MS : 0,
       fading: new Set(overflow.map(piece => piece.shard)),
     };
   }
 
-  function prepareBreak(now: number) {
-    if (!pending) return;
-    const { rect, raster, stage, scale, impact, seed, requestedAt, delay, fading, keepNotice } = pending;
-    if (!pending.burst) {
-      pending.burst = {
+  function capture(request: BreakRequest, now: number) {
+    const { sheet: source, panel, point, seed } = request;
+    clear();
+    const size = source === drawing ? sheet : sheetSize(source);
+    if (!size.width || !size.height || !tryDrawablePaint(() => drawSheet(source, size))) return false;
+
+    const rect = panelRect(panel);
+    if (!rect.width || !rect.height) return false;
+    const impact = pointInPanel(panel, rect, point instanceof HTMLButtonElement ? center(point) : point);
+    const raster = snapshot(rect);
+    if (source !== drawing) canvas.clearElementGeometry?.(source);
+    queued.push({
+      sheet: source,
+      batch: {
         started: now,
         offset: { x: rect.x - stage.width / 2, y: rect.y - stage.height / 2 },
         ...bakeShards(raster, rect, impact, seed, stage.height - rect.y, scale),
-      };
-      if (delay > 0 && !keepNotice) {
-        cracks = [{
-          edges: fractureEdges(rect, impact, seed),
-          rect,
-          radius: Math.hypot(rect.width, rect.height),
-          started: now - HOLD_MS,
-          released: null,
-        }];
-      }
+      },
+      crack: {
+        edges: fractureEdges(rect, impact, seed),
+        rect,
+        radius: Math.hypot(rect.width, rect.height),
+        started: now - HOLD_MS,
+        released: null,
+      },
+    });
+    onCaptured(seed);
+    return true;
+  }
+
+  function launch(now: number) {
+    const next = queued[0];
+    if (!next) return;
+    if (!plan) {
+      plan = outgoingPlan(now);
+      if (plan.delay && next.sheet === drawing) cracks = [next.crack];
     }
+    const { requestedAt, delay, fading } = plan;
 
     if (now < requestedAt + delay) return;
     for (const batch of batches) {
@@ -233,17 +260,18 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       batch.shards = batch.shards.filter(shard => !fading.has(shard) && placeShard(shard, origin, seconds).alpha > 0);
     }
     batches = batches.filter(batch => batch.shards.length > 0);
-    batches.push({ ...pending.burst, started: now });
-    pending = undefined;
-    if (!keepNotice) {
+    batches.push({ ...next.batch, started: now });
+    queued.shift();
+    plan = undefined;
+    if (next.sheet === drawing) {
       cracks = [];
       hideNotice = true;
-      canvas.clearElementGeometry?.(drawing);
+      canvas.clearElementGeometry?.(next.sheet);
     }
   }
 
   function drawShards(now: number) {
-    const outgoingOpacity = pending ? Math.max(0, 1 - (now - pending.requestedAt) / OUTGOING_FADE_MS) : 1;
+    const outgoingOpacity = plan ? Math.max(0, 1 - (now - plan.requestedAt) / OUTGOING_FADE_MS) : 1;
     for (const { started, offset, atlas, shards } of batches) {
       const origin = batchOrigin(offset);
       const seconds = (now - started) / 1000;
@@ -252,7 +280,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
         if (alpha === 0) continue;
         ctx.save();
         ctx.transform(cos * scaleX, sin * scaleX, -sin, cos, left, top);
-        ctx.globalAlpha = pending?.fading.has(shard) ? alpha * outgoingOpacity : alpha;
+        ctx.globalAlpha = plan?.fading.has(shard) ? alpha * outgoingOpacity : alpha;
         const { x, y, width, height } = shard.source;
         ctx.drawImage(atlas, x, y, width, height, -shard.width / 2, -shard.height / 2, shard.width, shard.height);
         ctx.restore();
@@ -265,19 +293,34 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     ctx.clearRect(0, 0, stage.width, stage.height);
   }
 
-  function drawSheet() {
-    ctx.drawElementImage(drawing, (stage.width - sheet.width) / 2, (stage.height - sheet.height) / 2, sheet.width, sheet.height);
+  function sheetSize(element: HTMLElement): Size {
+    const style = getComputedStyle(element);
+    return { width: parseFloat(style.width), height: parseFloat(style.height) };
+  }
+
+  function drawSheet(element: HTMLElement, { width, height }: Size) {
+    ctx.drawElementImage(element, (stage.width - width) / 2, (stage.height - height) / 2, width, height);
   }
 
   function paint(now: number) {
-    if (!enabled || !stage.width || !stage.height || !sheet.height) return;
-    prepareBreak(now);
+    if (!enabled || !measuredStage.width || !measuredStage.height || !sheet.height) return;
+    stage = measuredStage;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const width = Math.max(1, Math.round(stage.width * dpr));
+    const height = Math.max(1, Math.round(stage.height * dpr));
+    scale = { x: width / stage.width, y: height / stage.height };
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+
+    while (requests[0] && capture(requests[0], now)) requests.shift();
+    launch(now);
     clear();
     drawShards(now);
     if (!hideNotice) {
-      const painted = tryDrawablePaint(drawSheet);
-      if (!decided || !painted) report(painted);
+      const painted = tryDrawablePaint(() => drawSheet(drawing, sheet));
+      if (!decided) report(painted);
       if (painted) for (const crack of cracks) drawCrack(crack, now);
+      else if (enabled) canvas.requestPaint();
     }
   }
 
@@ -285,15 +328,15 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     batches = batches.filter(batch => batch.shards.some(shard => now - batch.started < shard.trajectory.lifetime * 1000));
     cracks = cracks.filter(crack => crackPose(crack.started, crack.released, now).opacity > 0);
     canvas.requestPaint();
-    return pending !== undefined || batches.length > 0 || cracks.length > 0;
+    return requests.length > 0 || queued.length > 0 || batches.length > 0 || cracks.length > 0;
   }, {
     onVisibleChange(visible) {
       if (!visible) {
         if (cracks.length > 0) cancelHold();
         cracks = [];
         batches = [];
-        if (pending && !pending.keepNotice) hideNotice = true;
-        pending = undefined;
+        if (requests.some(request => request.sheet === drawing) || queued.some(burst => burst.sheet === drawing)) hideNotice = true;
+        clearBreaks();
         loop.sleep();
         canvas.requestPaint();
       } else {
@@ -309,20 +352,13 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       cracks = [];
     }
     for (const { target, contentRect, borderBoxSize } of entries) {
-      if (target === canvas) stage = { width: contentRect.width, height: contentRect.height };
-      else {
+      if (target === canvas) measuredStage = { width: contentRect.width, height: contentRect.height };
+      else if (target === drawing) {
         const box = borderBoxSize[0];
         if (box) sheet = { width: box.inlineSize, height: box.blockSize };
       }
     }
 
-    if (!stage.width || !stage.height) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const width = Math.max(1, Math.round(stage.width * dpr));
-    const height = Math.max(1, Math.round(stage.height * dpr));
-    scale = { x: width / stage.width, y: height / stage.height };
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
     canvas.requestPaint();
   });
   resize.observe(canvas);
@@ -366,18 +402,27 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     };
   }
 
-  function snapshot(rect: Rect): NoticeRaster | undefined {
+  function center(element: HTMLElement): Point {
+    const box = element.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  }
+
+  function snapshot(rect: Rect): NoticeRaster {
     const pixels = pixelBounds(rect, scale);
     const raster = document.createElement("canvas");
     raster.width = pixels.width;
     raster.height = pixels.height;
 
-    clear();
-    if (!tryDrawablePaint(drawSheet)) return;
-
     const dest = raster.getContext("2d")!;
     dest.drawImage(canvas, pixels.x, pixels.y, pixels.width, pixels.height, 0, 0, pixels.width, pixels.height);
     return { canvas: raster, origin: { x: pixels.x, y: pixels.y } };
+  }
+
+  function clearBreaks() {
+    for (const { seed } of requests) onCaptured(seed);
+    requests.length = 0;
+    queued.length = 0;
+    plan = undefined;
   }
 
   function stop() {
@@ -389,10 +434,10 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
   }
 
   return {
-    hold(panel: HTMLElement, point: Point, seed: number) {
+    hold(panel: HTMLElement, point: Point | HTMLButtonElement, seed: number) {
       if (!enabled || !decided) return;
       const rect = panelRect(panel);
-      const impact = pointInPanel(panel, rect, point);
+      const impact = pointInPanel(panel, rect, point instanceof HTMLButtonElement ? center(point) : point);
       cracks = [...cracks.slice(-1), {
         edges: fractureEdges(rect, impact, seed),
         rect,
@@ -406,33 +451,31 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       const crack = cracks.at(-1);
       if (crack?.released === null) crack.released = performance.now();
     },
-    break(panel: HTMLElement, point: Point, seed: number) {
-      if (!enabled || !decided) return;
-      const rect = panelRect(panel);
-      if (!rect.width || !rect.height) return;
-      const requestedAt = performance.now();
-      const raster = snapshot(rect);
-      if (!raster) {
-        report(false);
-        return;
-      }
-      const { delay, fading } = outgoingPlan(requestedAt);
-      pending = { rect, raster, stage, scale, impact: pointInPanel(panel, rect, point), seed, requestedAt, delay, fading };
+    break(panel: HTMLElement, point: Point | HTMLButtonElement, seed: number) {
+      if (!enabled || !decided || panel.parentElement !== drawing) return;
+      const delay = requests.length || queued.length ? OUTGOING_FADE_MS : outgoingPlan(performance.now()).delay;
+      requests.push({ sheet: drawing, panel, point, seed });
       cracks = [];
       canvas.requestPaint();
       loop.wake();
       return delay;
     },
-    show() {
+    show(next: HTMLElement) {
+      if (drawing !== next) {
+        resize.unobserve(drawing);
+        canvas.clearElementGeometry?.(drawing);
+        drawing = next;
+        resize.observe(drawing);
+      }
+      sheet = sheetSize(drawing);
       hideNotice = false;
-      if (pending) pending.keepNotice = true;
       cracks = [];
       canvas.requestPaint();
     },
     settle() {
       cracks = [];
       batches = [];
-      pending = undefined;
+      clearBreaks();
       loop.sleep();
       canvas.requestPaint();
     },
