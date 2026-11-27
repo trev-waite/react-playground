@@ -107,6 +107,9 @@ const OUTGOING_FADE_MS = 120;
 
 type PendingBreak = {
   rect: Rect;
+  raster: NoticeRaster;
+  stage: Size;
+  scale: Point;
   impact: Point;
   seed: number;
   requestedAt: number;
@@ -205,20 +208,14 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
 
   function prepareBreak(now: number) {
     if (!pending) return;
-    const { rect, impact, seed, requestedAt, delay, fading, keepNotice } = pending;
+    const { rect, raster, stage, scale, impact, seed, requestedAt, delay, fading, keepNotice } = pending;
     if (!pending.burst) {
-      const raster = snapshot(rect);
-      if (!raster) {
-        pending = undefined;
-        report(false);
-        return;
-      }
       pending.burst = {
         started: now,
         offset: { x: rect.x - stage.width / 2, y: rect.y - stage.height / 2 },
         ...bakeShards(raster, rect, impact, seed, stage.height - rect.y, scale),
       };
-      if (delay > 0) {
+      if (delay > 0 && !keepNotice) {
         cracks = [{
           edges: fractureEdges(rect, impact, seed),
           rect,
@@ -275,14 +272,13 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
   function paint(now: number) {
     if (!enabled || !stage.width || !stage.height || !sheet.height) return;
     prepareBreak(now);
-    if (!enabled) return;
     clear();
+    drawShards(now);
     if (!hideNotice) {
       const painted = tryDrawablePaint(drawSheet);
       if (!decided || !painted) report(painted);
       if (painted) for (const crack of cracks) drawCrack(crack, now);
     }
-    drawShards(now);
   }
 
   const loop = visibleLoop(canvas, now => {
@@ -415,8 +411,13 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
       const rect = panelRect(panel);
       if (!rect.width || !rect.height) return;
       const requestedAt = performance.now();
+      const raster = snapshot(rect);
+      if (!raster) {
+        report(false);
+        return;
+      }
       const { delay, fading } = outgoingPlan(requestedAt);
-      pending = { rect, impact: pointInPanel(panel, rect, point), seed, requestedAt, delay, fading };
+      pending = { rect, raster, stage, scale, impact: pointInPanel(panel, rect, point), seed, requestedAt, delay, fading };
       cracks = [];
       canvas.requestPaint();
       loop.wake();
@@ -424,8 +425,7 @@ export function attachScene(node: HTMLCanvasElement, onSupport: (supported: bool
     },
     show() {
       hideNotice = false;
-      if (pending?.burst) pending.keepNotice = true;
-      else pending = undefined;
+      if (pending) pending.keepNotice = true;
       cracks = [];
       canvas.requestPaint();
     },

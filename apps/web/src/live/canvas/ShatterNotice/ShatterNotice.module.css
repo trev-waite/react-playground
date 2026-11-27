@@ -202,9 +202,7 @@
 }
 
 .root[data-shatter-mode="dom"] .notice {
-  transition:
-    opacity 245ms var(--shatter-spring),
-    transform 245ms var(--shatter-spring);
+  transition: opacity 245ms var(--shatter-spring);
 }
 
 .root[data-shatter-mode="dom"] .notice[data-entering="fade"]:not([data-exiting]) {
@@ -217,16 +215,11 @@
 
 .root[data-shatter-mode="dom"] .notice[data-exiting] {
   opacity: 0;
-  transform: translateY(8px);
 }
 
 @starting-style {
   .root[data-shatter-mode="dom"] .notice:is([data-entering="rise"], [data-entering="fade"]):not([data-exiting]) {
     opacity: 0;
-  }
-
-  .root[data-shatter-mode="dom"] .notice[data-entering="rise"]:not([data-exiting]) {
-    transform: translateY(var(--shatter-rise));
   }
 }
 

@@ -15,36 +15,73 @@ export function bindHold(
   finish: (panel: HTMLElement, point: Point) => void,
 ) {
   const listeners = new AbortController();
-  let active: { id: number; touch: boolean; point: Point } | null = null;
+  const options = { signal: listeners.signal };
+  let active: { id: number; touch: AbortController | null; point: Point; committed: boolean } | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function cancel() {
-    if (!active) return;
+  function clear() {
+    active?.touch?.abort();
     active = null;
     clearTimeout(timer);
+  }
+
+  function cancel() {
+    if (!active || active.committed) return;
+    clear();
     release();
   }
 
   function press(event: Event, id: number, touch: boolean, point: Point) {
     const target = event.target;
-    if (active || media.matches || !(target instanceof Element) || target.closest("button")) return;
+    if (active || media.matches || !(target instanceof HTMLElement) || target.closest("button")) return;
     const panel = target.closest("[data-shatter-hold]")?.closest<HTMLElement>("[data-shatter-panel]");
     if (!panel) return;
-    active = { id, touch, point };
+    const gesture = touch ? new AbortController() : null;
+    active = { id, touch: gesture, point, committed: false };
+    if (gesture) {
+      const options = { signal: gesture.signal };
+      target.addEventListener("touchmove", onTouchMove, { ...options, passive: false });
+      target.addEventListener("touchend", onTouchEnd, options);
+      target.addEventListener("touchcancel", onTouchEnd, options);
+      target.addEventListener("contextmenu", event => event.preventDefault(), options);
+    }
     start(panel, point);
     timer = setTimeout(() => {
-      active = null;
-      if (panel.isConnected && !panel.closest("[inert]") && !media.matches) finish(panel, point);
+      if (!active) return;
+      if (!panel.isConnected || panel.closest("[inert]") || media.matches) {
+        cancel();
+        return;
+      }
+      if (touch) active.committed = true;
+      else clear();
+      finish(panel, point);
     }, HOLD_MS);
   }
 
   function move(id: number, touch: boolean, point: Point) {
-    if (active?.id !== id || active.touch !== touch) return;
+    if (active?.id !== id || Boolean(active.touch) !== touch) return;
     if (leftHoldSlop(active.point, point)) cancel();
   }
 
   const point = (event: MouseEvent | Touch) => ({ x: event.clientX, y: event.clientY });
-  const options = { signal: listeners.signal };
+
+  function onTouchMove(event: TouchEvent) {
+    if (!active) return;
+    const finger = Array.from(event.changedTouches).find(touch => touch.identifier === active?.id);
+    if (!finger) return;
+    if (active.committed) {
+      if (event.cancelable) event.preventDefault();
+    } else {
+      move(finger.identifier, true, point(finger));
+    }
+  }
+
+  function onTouchEnd(event: TouchEvent) {
+    if (!active || !Array.from(event.changedTouches).some(finger => finger.identifier === active?.id)) return;
+    if (active.committed) clear();
+    else cancel();
+  }
+
   root.addEventListener("pointerdown", event => {
     if (event.pointerType !== "touch" && event.button === 0) press(event, event.pointerId, false, point(event));
   }, options);
@@ -59,23 +96,12 @@ export function bindHold(
     if (event.touches.length === 1 && finger) press(event, finger.identifier, true, point(finger));
     else cancel();
   }, { ...options, passive: false });
-  window.addEventListener("touchmove", event => {
-    const finger = Array.from(event.changedTouches).find(touch => touch.identifier === active?.id);
-    if (finger) move(finger.identifier, true, point(finger));
-  }, { ...options, passive: true });
-  for (const event of ["touchend", "touchcancel"] as const) {
-    window.addEventListener(event, touch => {
-      if (active?.touch && Array.from(touch.changedTouches).some(finger => finger.identifier === active?.id)) cancel();
-    }, options);
-  }
-  root.addEventListener("contextmenu", event => {
-    if (active?.touch) event.preventDefault();
-  }, options);
   window.addEventListener("blur", cancel, options);
   return {
     cancel,
     stop() {
       cancel();
+      clear();
       listeners.abort();
     },
   };
