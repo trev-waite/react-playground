@@ -33,4 +33,5 @@ export const cardOrder: readonly string[] = [
   "shaders/RakingLight",
   "inputs/DetentDial",
   "canvas/ShatterNotice",
+  "text/CinderText",
 ];
