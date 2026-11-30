@@ -4,7 +4,7 @@ import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 import { ashLayoutOffsets, createAsh, type Wind } from "./ash";
 import { burnDuration, burnRamp, makeBurnField, type BurnOrigin } from "./burn";
 import { emptyDamage, includeDamage, resetDamage } from "./damage";
-import { addFront, EMPTY_MS, fuseFrameDelta, HOLD_MS, MAX_FRONTS, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
+import { addFront, EMPTY_MS, fuseFrameDelta, HOLD_MS, MAX_FRONTS, riseProgress, sparkDuration, sparkPoint, spreadTargets, type Front, type Spark } from "./fuse";
 import { burnLayer, glyphLayout, nearestInk, paintBurn, rasterize, recolor, shedAsh, softenedInk, type BurnLayer, type Raster } from "./glyphs";
 import type { HeatFrame, HeatRenderer, HeatFront } from "./gpuHeat";
 import { hitGlyph, wrapInkOpacity } from "./layout";
@@ -41,8 +41,6 @@ type Reflow = {
 type Ignition = { index: number; origin: BurnOrigin };
 type InkHit = Ignition & { distance: number; layout?: QuoteLayout };
 
-type Spark = { from: number; to: number; start: number; duration: number };
-
 function emberBrush() {
   const canvas = document.createElement("canvas");
   const radius = 24;
@@ -62,6 +60,13 @@ function wickPoint(glyph: Raster, origin = glyph.wick, point: BurnOrigin = { x: 
   point.x = glyph.px + (glyph.ink.width - 1) * origin.x;
   point.y = glyph.py + (glyph.ink.height - 1) * origin.y;
   return point;
+}
+
+/** Where a spark leaves `from` and lands on `to`: the side it travels toward, and the entry on the side it arrives from. */
+function sparkEnds(from: Raster, to: Raster, rightward: boolean, dpr: number, start: BurnOrigin, end: BurnOrigin) {
+  start.x = (rightward ? from.right : from.left) * dpr;
+  start.y = from.baseline * dpr;
+  wickPoint(to, rightward ? to.wick : to.rightWick, end);
 }
 
 function localOrigin(glyph: Raster, x: number, y: number, dpr: number): BurnOrigin {
@@ -99,9 +104,10 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   const heatFronts: HeatFront[] = [];
   const heatSlots: HeatFront[] = [];
   const heatFrame: HeatFrame = { glyphs, fronts: heatFronts, width: 0, height: 0, dpr: 1, dark: false, now: 0 };
-  let spark: Spark | undefined;
-  let lead = -1;
-  let leadDue = 0;
+  const sparks: Spark[] = [];
+  const spread = Array<boolean>(COUNT).fill(false);
+  const unlit = Array<boolean>(COUNT).fill(false);
+  let lit = false;
   let size = { width: 0, height: 0 };
   let fontSize = 1;
   let wrapped = false;
@@ -157,18 +163,15 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     const front = { index, origin, start, duration, handoff: field.handoff };
     addFront(fronts, front);
     burning[index] = front;
-    if (index >= lead || index === spark?.to) {
-      lead = index;
-      leadDue = start + field.handoff;
-      spark = undefined;
-    }
+    spread[index] = false;
+    lit = true;
     holdUntil = Infinity;
     return true;
   }
 
   function reink(now: number) {
     gone.fill(false);
-    lead = -1;
+    lit = false;
     inkStart = now;
     emptyUntil = Infinity;
     holdUntil = now + INK_MS + HOLD_MS;
@@ -191,6 +194,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     let live = 0;
     for (let i = 0; i < fronts.length; i++) {
       const front = fronts[i]!;
+      if (!spread[front.index] && now - front.start >= front.handoff) passFire(front.index, now);
       if (now - front.start < front.duration) {
         fronts[live++] = front;
         continue;
@@ -211,23 +215,29 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       const next = available(now).indexOf(true);
       if (next >= 0) ignite(next, now);
     }
-    if (spark && now >= spark.start + spark.duration && fronts.length < MAX_FRONTS) {
-      const next = spark.to;
-      spark = undefined;
-      ignite(next, now);
-      lead = next;
-      const front = burning[next];
-      leadDue = front ? front.start + front.handoff : now;
-    }
-    if (!spark && lead >= 0 && now >= leadDue && fronts.length < MAX_FRONTS) {
-      const next = nextFuseLetter(available(now), lead);
-      if (next >= 0) {
-        const from = glyphs[lead]!;
-        const to = glyphs[next]!;
-        spark = { from: lead, to: next, start: now, duration: sparkDuration(Math.abs(to.x - from.x)) };
+    let waiting = 0;
+    for (let i = 0; i < sparks.length; i++) {
+      const spark = sparks[i]!;
+      if (gone[spark.to] || layers.has(spark.to)) continue;
+      const landed = now >= spark.start + spark.duration && fronts.length < MAX_FRONTS && letterRise(spark.to, now) > 0;
+      if (landed) {
+        const to = glyphs[spark.to]!;
+        ignite(spark.to, now, spark.to > spark.from ? to.wick : to.rightWick);
+        continue;
       }
+      sparks[waiting++] = spark;
     }
-    if (!fronts.length && lead >= 0 && gone.every(Boolean) && !Number.isFinite(emptyUntil)) emptyUntil = now + EMPTY_MS;
+    sparks.length = waiting;
+    if (!fronts.length && !sparks.length && lit && gone.every(Boolean) && !Number.isFinite(emptyUntil)) emptyUntil = now + EMPTY_MS;
+  }
+
+  function passFire(index: number, now: number) {
+    spread[index] = true;
+    for (let i = 0; i < COUNT; i++) unlit[i] = !gone[i] && !layers.has(i);
+    const from = glyphs[index]!;
+    for (const to of spreadTargets(index, unlit, sparks)) {
+      sparks.push({ from: index, to, start: now, duration: sparkDuration(Math.abs(glyphs[to]!.x - from.x)) });
+    }
   }
 
   function drawGlyph(glyph: Raster, surface: HTMLCanvasElement, rise: number) {
@@ -316,14 +326,8 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       else includeGlyph(glyph, Math.ceil(MOTION.riseBlur * dpr * 3) + MOTION.riseDistance * dpr + 2);
     }
 
-    const transfer = spark;
-    const transferProgress = transfer ? Math.min(1, (now - transfer.start) / transfer.duration) : 0;
-    if (transfer) {
-      const from = glyphs[transfer.from]!;
-      const to = glyphs[transfer.to]!;
-      sparkFrom.x = from.right * dpr;
-      sparkFrom.y = from.baseline * dpr;
-      sparkPoint(sparkFrom, wickPoint(to, to.wick, sparkTo), transferProgress, sparkAt);
+    for (const spark of sparks) {
+      placeSpark(spark);
       const pad = 5 * dpr;
       includeDamage(damage, sparkAt.x - pad, sparkAt.y - pad, sparkAt.x + pad, sparkAt.y + pad);
     }
@@ -367,8 +371,18 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
         ash.paintStill(ctx, dpr, dark, point.x, point.y);
       }
     }
-    if (transfer) drawEmber(sparkAt.x, sparkAt.y, 0.74 + 0.22 * Math.sin(transferProgress * Math.PI), 4.4 * dpr);
+    for (const spark of sparks) {
+      const t = placeSpark(spark);
+      drawEmber(sparkAt.x, sparkAt.y, 0.74 + 0.22 * Math.sin(t * Math.PI), 4.4 * dpr);
+    }
     if (ashMoves) ash.paint(ctx, dpr, dark);
+  }
+
+  function placeSpark(spark: Spark) {
+    const t = Math.min(1, (now - spark.start) / spark.duration);
+    sparkEnds(glyphs[spark.from]!, glyphs[spark.to]!, spark.to > spark.from, dpr, sparkFrom, sparkTo);
+    sparkPoint(sparkFrom, sparkTo, t, sparkAt);
+    return t;
   }
 
   function scorch(now: number, paint: boolean) {
@@ -433,7 +447,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   }
 
   function moving() {
-    return fronts.length > 0 || Boolean(spark) || ashMoves || scorchCount > 0 || now < inkStart + INK_MS;
+    return fronts.length > 0 || sparks.length > 0 || ashMoves || scorchCount > 0 || now < inkStart + INK_MS;
   }
 
   function settleIdle(stamp: number) {
@@ -508,8 +522,8 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     fronts.length = 0;
     burning.fill(undefined);
     layers.clear();
-    spark = undefined;
-    lead = -1;
+    sparks.length = 0;
+    lit = false;
     holdUntil = Infinity;
     emptyUntil = Infinity;
     inkStart = -Infinity;
@@ -617,16 +631,14 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       projectEmber(layout, front.index, wickPoint(glyph, front.origin, emberPoint), projectedEmber);
       drawWick(projectedEmber, elapsed, 1, opacity);
     }
-    if (!spark) return;
-    const from = glyphs[spark.from]!;
-    emberPoint.x = from.right * dpr;
-    emberPoint.y = from.baseline * dpr;
-    projectEmber(layout, spark.from, emberPoint, sparkFrom);
-    const to = glyphs[spark.to]!;
-    projectEmber(layout, spark.to, wickPoint(to, to.wick, emberPoint), sparkTo);
-    const t = Math.min(1, (now - spark.start) / spark.duration);
-    sparkPoint(sparkFrom, sparkTo, t, sparkAt);
-    drawEmber(sparkAt.x, sparkAt.y, (0.74 + 0.22 * Math.sin(t * Math.PI)) * opacity, 4.4);
+    for (const spark of sparks) {
+      sparkEnds(glyphs[spark.from]!, glyphs[spark.to]!, spark.to > spark.from, dpr, emberPoint, projectedEmber);
+      projectEmber(layout, spark.from, emberPoint, sparkFrom);
+      projectEmber(layout, spark.to, projectedEmber, sparkTo);
+      const t = Math.min(1, (now - spark.start) / spark.duration);
+      sparkPoint(sparkFrom, sparkTo, t, sparkAt);
+      drawEmber(sparkAt.x, sparkAt.y, (0.74 + 0.22 * Math.sin(t * Math.PI)) * opacity, 4.4);
+    }
   }
 
   function drawReflow(state: Reflow, delta: number) {
@@ -772,7 +784,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
   }
 
   function startHold() {
-    if (!open || !fontReady || reduced || lead >= 0 || Number.isFinite(holdUntil)) return;
+    if (!open || !fontReady || reduced || lit || Number.isFinite(holdUntil)) return;
     holdUntil = now + HOLD_MS;
     if (!pageFrozen && !document.hidden) loop.wake();
   }

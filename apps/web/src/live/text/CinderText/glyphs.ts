@@ -20,6 +20,7 @@ export type Raster = GlyphPlace & {
   px: number;
   py: number;
   wick: BurnOrigin;
+  rightWick: BurnOrigin;
   blur?: { canvas: HTMLCanvasElement; pad: number };
 };
 
@@ -59,7 +60,7 @@ export function rasterize(glyph: GlyphPlace, fontSize: number, dpr: number, dark
   ctx.font = `${fontSize * dpr}px ${DISPLAY_FONT}`;
   ctx.fillStyle = inkColor(dark);
   ctx.fillText(glyph.letter, glyph.x * dpr - px, glyph.baseline * dpr - py);
-  let mask: Pick<Raster, "alpha" | "pixels" | "area" | "wick"> | undefined;
+  let mask: Pick<Raster, "alpha" | "pixels" | "area" | "wick" | "rightWick"> | undefined;
   function sampleInk() {
     if (mask) return mask;
     const rgba = ctx.getImageData(0, 0, ink.width, ink.height).data;
@@ -67,7 +68,9 @@ export function rasterize(glyph: GlyphPlace, fontSize: number, dpr: number, dark
     const occupied: number[] = [];
     let area = 0;
     let wickScore = Infinity;
+    let rightScore = Infinity;
     const wick = { x: 0, y: 1 };
+    const rightWick = { x: 1, y: 1 };
     for (let i = 0; i < alpha.length; i++) {
       const opacity = rgba[i * 4 + 3]!;
       if (!opacity) continue;
@@ -77,13 +80,21 @@ export function rasterize(glyph: GlyphPlace, fontSize: number, dpr: number, dark
       if (opacity < 128) continue;
       const x = (i % ink.width) / (ink.width - 1);
       const y = ((i / ink.width) | 0) / (ink.height - 1);
-      const score = x * x + (1 - y) ** 2;
-      if (score >= wickScore) continue;
-      wickScore = score;
-      wick.x = x;
-      wick.y = y;
+      const low = (1 - y) ** 2;
+      const score = x * x + low;
+      if (score < wickScore) {
+        wickScore = score;
+        wick.x = x;
+        wick.y = y;
+      }
+      const right = (1 - x) ** 2 + low;
+      if (right < rightScore) {
+        rightScore = right;
+        rightWick.x = x;
+        rightWick.y = y;
+      }
     }
-    mask = { alpha, pixels: Uint32Array.from(occupied), area, wick };
+    mask = { alpha, pixels: Uint32Array.from(occupied), area, wick, rightWick };
     return mask;
   }
   return {
@@ -92,6 +103,7 @@ export function rasterize(glyph: GlyphPlace, fontSize: number, dpr: number, dark
     get pixels() { return sampleInk().pixels; },
     get area() { return sampleInk().area; },
     get wick() { return sampleInk().wick; },
+    get rightWick() { return sampleInk().rightWick; },
   };
 }
 

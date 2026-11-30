@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { addFront, fuseFrameDelta, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
+import { addFront, fuseFrameDelta, MAX_FRONTS, riseProgress, sparkDuration, sparkPoint, spreadTargets, type Front, type Spark } from "./fuse";
 
 const makeFront = (index: number): Front => ({ index, start: 0, duration: 460, handoff: 385, origin: { x: 0, y: 1 } });
 
@@ -7,36 +7,41 @@ test("the fuse counts a long frame gap as at most 50 ms", () => {
   expect([-4, 0, 16.7, 33.4, 50, 2300].map(fuseFrameDelta)).toEqual([0, 0, 16.7, 33.4, 50, 50]);
 });
 
-test("the oldest three fronts survive repeated ignition from either end", () => {
-  for (const order of [[0, 1, 2, 3, 4], [4, 3, 2, 1, 0]]) {
+test("the oldest fronts survive repeated ignition from either end", () => {
+  for (const order of [[0, 1, 2, 3, 4, 5], [5, 4, 3, 2, 1, 0]]) {
     const fronts: Front[] = [];
     for (const index of order) {
       addFront(fronts, makeFront(index));
       addFront(fronts, makeFront(index));
     }
-    expect(fronts.map(front => front.index)).toEqual(order.slice(0, 3));
+    expect(fronts.map(front => front.index)).toEqual(order.slice(0, MAX_FRONTS));
     const room = fronts.slice(1);
-    addFront(room, makeFront(order[3]!));
-    expect(room.map(front => front.index)).toEqual(order.slice(1, 4));
+    addFront(room, makeFront(order[MAX_FRONTS]!));
+    expect(room.map(front => front.index)).toEqual(order.slice(1, MAX_FRONTS + 1));
   }
 });
 
-test("a fuse jumps unavailable letters, wraps from the furthest tap, and saves the period", () => {
-  const seed = [true, false, true, true, false, true];
-  for (const [from, expected] of [[-1, 0], [0, 2], [2, 3], [3, 0], [5, 0]]) {
-    expect(nextFuseLetter(seed, from!)).toBe(expected!);
+test("fire spreads outward from a lit letter in both directions until it meets burnt ink or an edge", () => {
+  const unlit = [true, true, true, true, true, true];
+  const sparks: Spark[] = [];
+  const burnt: number[][] = [];
+  let wave = [3];
+  unlit[3] = false;
+  while (wave.length) {
+    burnt.push(wave);
+    const next = wave.flatMap(index => spreadTargets(index, unlit, sparks));
+    for (const to of next) unlit[to] = false;
+    wave = next;
   }
-  const available = [...seed];
-  const sequence: number[] = [];
-  let from = 2;
-  for (;;) {
-    const next = nextFuseLetter(available, from);
-    if (next === -1) break;
-    available[next] = false;
-    sequence.push(next);
-    from = next;
-  }
-  expect(sequence).toEqual([3, 0, 2, 5]);
+  expect(burnt).toEqual([[3], [2, 4], [1, 5], [0]]);
+});
+
+test("a letter already reached by a spark, burnt, or past an edge takes no new spark", () => {
+  const unlit = [false, true, true, false];
+  const sparks: Spark[] = [{ from: 3, to: 2, start: 0, duration: 60 }];
+  expect(spreadTargets(1, unlit, sparks)).toEqual([]);
+  expect(spreadTargets(0, unlit, [])).toEqual([1]);
+  expect(spreadTargets(3, unlit, [])).toEqual([2]);
 });
 
 test("the spark follows a short arc and rise eases out monotonically", () => {

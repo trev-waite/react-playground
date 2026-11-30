@@ -2,7 +2,7 @@ import type { BurnOrigin } from "./burn";
 
 export const HOLD_MS = 2400;
 export const EMPTY_MS = 900;
-export const MAX_FRONTS = 3;
+export const MAX_FRONTS = 4;
 
 export function fuseFrameDelta(elapsed: number): number {
   return Math.min(50, Math.max(0, elapsed));
@@ -22,14 +22,11 @@ export function addFront(fronts: Front[], front: Front): void {
   fronts.push(front);
 }
 
-export function nextFuseLetter(available: readonly boolean[], from: number): number {
-  const period = available.length - 1;
-  const start = from === period ? -1 : from;
-  for (let step = 1; step <= period; step++) {
-    const index = (start + step) % period;
-    if (available[index]) return index;
-  }
-  return available[period] ? period : -1;
+export type Spark = { from: number; to: number; start: number; duration: number };
+
+/** The letters a burning letter passes its fire to: its neighbour on each side, while unlit and not already reached by a spark. */
+export function spreadTargets(index: number, unlit: readonly boolean[], sparks: readonly Spark[]): number[] {
+  return [index - 1, index + 1].filter(to => unlit[to] === true && !sparks.some(spark => spark.to === to));
 }
 
 export function sparkDuration(distance: number): number {
