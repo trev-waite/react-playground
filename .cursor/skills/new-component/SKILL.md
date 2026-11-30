@@ -114,6 +114,17 @@ surface: {
 2. Pick the swatch for each theme where every `content` color is at least 3:1 (WCAG non-text contrast). `paper` and `night` suit a component that brings its own color or wants a stark ground, such as white letters on black, and either works on either site when it suits the component. Orange, blue, and green give the rest a backdrop; on the dark site they are mid-tones, so they hold both white and near-black components. Vary the tone from the cards beside it in `live/order.ts`.
 3. Run `bun test apps/web/src/live/surfaces.test.ts`. It names any card, color, and ratio that falls short. Pick another swatch; never lower the bar or add a one-off color.
 
+A component that paints its own background, such as a sheet of paper or a dark room, sets `ground` to that color so the card is painted in it instead of showing a white or black frame around it. The swatch still decides the card's ink, so pick the one whose ink suits the ground: `paper` under a light ground, `night` under a dark one. The deck's padding, stage, and footer stay the same; never reach into the deck's markup from a component to change them.
+
+```tsx
+surface: {
+  light: { swatch: "paper", ground: "#f3eee4", content: ["#211b16"] },
+  dark: { swatch: "night", ground: "#15120f", content: ["#ece4d6"] },
+},
+```
+
+The same test holds a ground to the swatches' bar: 1.2:1 against the site canvas, footer ink at 4.5:1, and the component's `content` at 3:1 against it.
+
 A component drawn in the card's ink turns near-black on the dark site's orange, blue, and green, which carry dark ink. To keep it white there, set its color in the preview and list that color.
 
 Each swatch already stands 1.2:1 apart from the site canvas and carries its footer ink at 4.5:1; the same test checks that. Changing the palette itself is a design decision: keep it at most 5 swatches per theme. A family's `family.ts` owns the surface, and its members declare only a `title`.

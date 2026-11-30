@@ -166,7 +166,10 @@ function cardColors(slug: string, surface: CardSurfaces): CardColors {
     const name = String(surface[theme]?.swatch);
     const swatch = cardSwatch(theme, name);
     if (!swatch) throw new Error(`${slug}: the ${theme} site has no card swatch "${name}".`);
-    return swatch;
+    const ground = surface[theme]?.ground;
+    if (ground === undefined) return swatch;
+    if (!/^#[0-9a-f]{6}$/i.test(String(ground))) throw new Error(`${slug}: the ${theme} ground "${String(ground)}" is not a #rrggbb color.`);
+    return { background: ground, theme: swatch.theme };
   };
   return { light: resolve("light"), dark: resolve("dark") };
 }
