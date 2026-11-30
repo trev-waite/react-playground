@@ -123,7 +123,7 @@ surface: {
 },
 ```
 
-The same test holds a ground to the swatches' bar: 1.2:1 against the site canvas, footer ink at 4.5:1, and the component's `content` at 3:1 against it.
+The same test holds a ground to footer ink at 4.5:1 and the component's `content` at 3:1 against it. A ground need not stand 1.2:1 apart from the site canvas the way a swatch does, since a paper close to the page is often the point; check the card's edge by eye in both themes.
 
 A component drawn in the card's ink turns near-black on the dark site's orange, blue, and green, which carry dark ink. To keep it white there, set its color in the preview and list that color.
 

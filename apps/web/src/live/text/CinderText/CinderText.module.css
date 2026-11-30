@@ -1,7 +1,3 @@
-[data-deck-card="text/CinderText"]:has(.stage) {
-  background-color: light-dark(#f3eee4, #15120f);
-}
-
 .stage {
   --stage-paper: light-dark(#f3eee4, #15120f);
   --stage-ink: light-dark(#211b16, #ece4d6);
