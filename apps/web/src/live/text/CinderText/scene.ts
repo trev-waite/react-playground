@@ -791,7 +791,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       const place = layout?.glyphs[index] ?? glyph;
       const x = (glyph.x + (point.x - place.x) / scale) * dpr;
       const y = (glyph.baseline + (point.y - place.baseline - (1 - rise) * MOTION.riseDistance) / scale) * dpr;
-      const punctuation = glyph.letter === "." || glyph.letter === "'";
+      const punctuation = glyph.letter === ".";
       const radius = touchRadius * (punctuation ? PUNCTUATION_RADIUS : LETTER_RADIUS) / scale * dpr;
       const burn = reduced || reflow ? layers.get(index)?.image : undefined;
       const hit = nearestInk(glyph, x, y, radius, burn);
@@ -838,7 +838,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
 
   function announce(verb: string, index: number) {
     const glyph = glyphs[index]!.letter;
-    const name = glyph === "." ? "the period" : glyph === "'" ? "the apostrophe" : glyph;
+    const name = glyph === "." ? "the period" : glyph;
     status.textContent = `${verb} ${name}.`;
   }
 

@@ -1,5 +1,5 @@
-export const QUOTE = "Manuscripts don't burn.";
-export const CREDIT = "Mikhail Bulgakov, The Master and Margarita";
+export const QUOTE = "Ashes denote that Fire was.";
+export const CREDIT = "Emily Dickinson";
 
 export type GlyphMetrics = {
   advance: number;
@@ -28,7 +28,7 @@ export function layoutQuote(
   creditGap = 16,
   wrap = width < 400,
 ) {
-  const lines = wrap ? ["Manuscripts", "don't burn."] : [QUOTE];
+  const lines = wrap ? ["Ashes denote", "that Fire was."] : [QUOTE];
   const lineWidth = (line: string) => measure(line).advance;
   const gutter = Math.min(32, width * 0.06);
   const longest = Math.max(...lines.map(lineWidth));

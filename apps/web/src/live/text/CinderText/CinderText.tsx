@@ -55,7 +55,7 @@ export function CinderText() {
           <canvas ref={heat} className={`${styles.canvas} ${styles.heat}`} aria-hidden="true" />
           <span className={styles.frontispiece}>
             <span className={styles.quote}>{QUOTE}</span>
-            <span ref={credit} className={styles.credit}>Mikhail Bulgakov, <cite>The Master and Margarita</cite></span>
+            <span ref={credit} className={styles.credit}>{CREDIT}</span>
           </span>
         </span>
       </button>
