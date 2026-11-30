@@ -9,7 +9,6 @@ const COPIED_MS = 1600;
 const SWIPE_DISTANCE = 28;
 const SWIPE_VELOCITY = 0.32;
 const TAP_DISTANCE = 10;
-/** A click this soon after the handle's pointer-up is that same press, already handled. */
 const CLICK_AFTER_POINTER_MS = 500;
 
 export type ShellAction = {
@@ -73,7 +72,6 @@ async function copyToClipboard(text: string): Promise<boolean> {
       return true;
     }
   } catch {
-    // Fall through to execCommand.
   }
 
   try {

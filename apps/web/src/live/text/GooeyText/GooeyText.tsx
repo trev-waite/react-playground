@@ -25,11 +25,6 @@ import {
 } from "./scene";
 import { BEAD_RADIUS, phases, poseAt, restingPose, ROUND, type Pose } from "./timeline";
 
-/**
- * The SVG fallback's drain gradient runs across the wipe itself, from fully
- * set (1) to blue (0), and pads beyond it; its middle stops follow the GPU
- * wipe's smoothstep, so both wipes ease the same way.
- */
 const DRAIN_STOPS = [1, 0.75, 0.25, 0] as const;
 
 function drainColor(at: number): string {
@@ -37,23 +32,18 @@ function drainColor(at: number): string {
   return `rgb(${BLUE.map((blue, channel) => Math.round(blue + (INK[channel]! - blue) * set)).join(" ")})`;
 }
 
-/** How far either side of the bead (in bead radii) the thread thins before it breaks. */
 const PINCH_SPREAD = 2.1;
 import styles from "./GooeyText.module.css";
 
 const DEFAULT_WORDS = ["hello", "gooey", "flow"] as const;
-/** A reduced-motion line shows each word this long, still. */
 const STILL_MS = 3200;
-/** The spring the drop's stretch rides: a few soft swings that settle in about half a second. */
 const DROP_STIFFNESS = 170;
 const DROP_DAMPING = 11;
 
-/** Writes an attribute only when it changed, so a settled letter costs nothing. */
 function write(element: Element | undefined, name: string, value: string) {
   if (element && element.getAttribute(name) !== value) element.setAttribute(name, value);
 }
 
-/** Paints a frame into the SVG goo, which shows wherever the GPU goo cannot run. */
 function svgPainter(svg: SVGSVGElement): (state: GooFrame) => void {
   const groups = Array.from(svg.querySelectorAll<SVGGElement>("[data-word]"));
   const slime = Array.from(svg.querySelectorAll<SVGGElement>("[data-slime]"));
@@ -82,10 +72,6 @@ function svgPainter(svg: SVGSVGElement): (state: GooFrame) => void {
   };
 }
 
-/**
- * Runs the drop and the letters until stopped, handing each frame to
- * `paint`. Sleeps off screen; reduced motion shows each word still, with its period.
- */
 function startFlow(svg: SVGSVGElement, lines: Lines, paint: (state: GooFrame) => void): () => void {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const layers = Array.from(svg.querySelectorAll<SVGGElement>("[data-word], [data-slime]"));
@@ -94,7 +80,6 @@ function startFlow(svg: SVGSVGElement, lines: Lines, paint: (state: GooFrame) =>
   let elapsed = 0;
   let nextStillAt = 0;
   let lastDropX: number | null = null;
-  /** The drop's stretch rides a spring toward the stretch its speed asks for, so it wobbles like jelly when it starts and stops. */
   let stretch = 0;
   let stretchVelocity = 0;
 
@@ -105,13 +90,11 @@ function startFlow(svg: SVGSVGElement, lines: Lines, paint: (state: GooFrame) =>
     });
   }
 
-  /** Poses word `index` at `ms` into its cycle. */
   function play(index: number, ms: number, dt: number) {
     const before = lines.words[(index - 1 + lines.words.length) % lines.words.length]!;
     draw(index, poseAt(lines.words[index]!, before, FONT_SIZE, ms), dt);
   }
 
-  /** Draws word `index` in `pose`. A `dt` of 0 draws a still frame, with the drop's stretch at rest. */
   function draw(index: number, pose: Pose, dt: number) {
     const word = lines.words[index]!;
     const speed = lastDropX == null || dt <= 0 ? 0 : Math.abs(pose.dropX - lastDropX) / dt;
@@ -224,24 +207,15 @@ function startFlow(svg: SVGSVGElement, lines: Lines, paint: (state: GooFrame) =>
 }
 
 type GooeyTextProps = {
-  /** Typed one after another, on a loop. */
   words?: readonly string[];
 };
 
-/**
- * Text typed by a drop of ink: it glides along the line and each letter oozes
- * out of it on a bridge of slime that necks down until it pinches off, and
- * the blue drains back out of the freed letter, leaving it black. The drop
- * swings straight back to land after the word as its period, then lifts off,
- * slides back, swallows the word, and flows on to the next.
- */
 export function GooeyText({ words = DEFAULT_WORDS }: GooeyTextProps) {
   const svgRef = useRef<SVGSVGElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<GooRenderer | null>(null);
   const latestRef = useRef<GooFrame | null>(null);
   const paintSvgRef = useRef<((state: GooFrame) => void) | null>(null);
-  /** While the GPU goo shows, the hidden SVG goo is left alone, and caught up the moment it shows again. */
   const gpuShownRef = useRef(false);
   const filterId = `goo-${useId().replace(/[^\w-]/g, "")}`;
   const lines = measureLines(words);
@@ -288,7 +262,6 @@ export function GooeyText({ words = DEFAULT_WORDS }: GooeyTextProps) {
     width: `${((lines.width + SPILL_X * 2) / lines.width) * 100}%`,
     height: `${((HEIGHT + SPILL_Y * 2) / HEIGHT) * 100}%`,
   };
-  // Narrower by the goo's spill, so the goo stays in the stage and the deck never sees it overflow.
   const line: CSSProperties = { width: `min(${(lines.width / (lines.width + SPILL_X * 2)) * 100}%, 880px)` };
 
   return (

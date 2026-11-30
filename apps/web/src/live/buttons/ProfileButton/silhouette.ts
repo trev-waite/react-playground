@@ -1,17 +1,10 @@
-/** The room's walls: the portrait fades to this at its edge, so it melts into the dark. */
 export const ROOM_COLOR = "#000000";
 
-/** The bust's soft edge, as a share of the picture's width. */
 const SOFTNESS = 0.017;
 
 type Point = readonly [number, number];
 type Curve = readonly [Point, Point, Point];
 
-/**
- * Traces a shape that is the same on both sides of the picture's middle: its
- * right half runs from `from` on the middle line through `curves` (two
- * controls and an end each) back to the middle line, and is drawn mirrored too.
- */
 function mirrored(ctx: CanvasRenderingContext2D, s: number, shift: number, from: Point, curves: readonly Curve[]) {
   for (const flip of [1, -1]) {
     const at = ([x, y]: Point) => [s * (0.5 + (x - 0.5) * flip) + shift, s * y] as const;
@@ -21,11 +14,6 @@ function mirrored(ctx: CanvasRenderingContext2D, s: number, shift: number, from:
   }
 }
 
-/**
- * Head and shoulders in a square `s` wide, `shift` along: an oval head that
- * narrows to the jaw, a short neck, and shoulders that slope down from it and
- * round over at the arms.
- */
 function bust(ctx: CanvasRenderingContext2D, s: number, shift: number) {
   ctx.beginPath();
   mirrored(ctx, s, shift, [0.5, 0.17], [
@@ -42,13 +30,6 @@ function bust(ctx: CanvasRenderingContext2D, s: number, shift: number) {
   ctx.fill();
 }
 
-/**
- * Paints a soft black silhouette, head and shoulders, against a white light
- * behind the head, into a square canvas `pixels` wide, fading to ROOM_COLOR
- * at the edge of its circle. The bust is drawn off the canvas and only its
- * shadow lands on it, which blurs it smoothly at full resolution in every
- * browser, with no filter (Safari's canvas lacks one).
- */
 export function paintSilhouette(canvas: HTMLCanvasElement, pixels: number) {
   if (canvas.width !== pixels || canvas.height !== pixels) {
     canvas.width = pixels;

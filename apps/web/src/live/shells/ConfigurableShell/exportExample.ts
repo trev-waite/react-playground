@@ -38,7 +38,6 @@ function pointAt(points: Point[], index: number): Point {
   return point;
 }
 
-/** Closed cubic through polar points. `soft` pulls handles toward a circle. */
 export function blobPath(form: number, soft: number, drift: number, time = 0, phase = 0): string {
   const pts = blobPoints(form, soft, drift, time, phase);
   const k = 0.14 + (soft / 100) * 0.22;

@@ -16,14 +16,12 @@ import { Switch } from "@/live/controls/Switch/Switch";
 const SLIDERS = {"squareSize":64,"fontSize":22,"columns":3};
 
 const QUOTE_WIDTH = 248;
-/** Phones stack the quote under the squares, narrower, so the screen fits without shrinking. */
 const COMPACT_QUERY = "(max-width: 48rem)";
 const COMPACT_QUOTE_WIDTH = 232;
 const QUOTE = "Whitespace is to be regarded as an active element, not a passive background.";
 const CREDIT = "Jan Tschichold";
 const COLORS = ["#2448d8", "#ff9f1c", "#5a9a4a", "#1c2430", "#e85d75", "#7c5cff", "#16a3a3", "#c2410c"];
 const ROWS = 2;
-/** The screen as first written: close to the scale, never on it. */
 const START_LINE_HEIGHT = 1.38;
 const JITTER_PX = 5;
 const LINE_HEIGHT_PER_PIXEL = 0.002;
@@ -32,7 +30,6 @@ const LINE_HEIGHT_RANGE = [1, 2.2] as const;
 const ceilTo8 = (value: number) => Math.ceil(value / 8) * 8;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-/** Sized from the sliders, never from what the user drags, so the sheet does not shift mid-edit. */
 function boardSize(columns: number, size: number, fontSize: number, compact: boolean) {
   const grid = { width: columns * size + (columns - 1) * 24, height: ROWS * size + (ROWS - 1) * 24 };
   const quoteWidth = compact ? COMPACT_QUOTE_WIDTH : QUOTE_WIDTH;
@@ -75,7 +72,6 @@ function jitter(seed: number, ids: string[]) {
   return Object.fromEntries(ids.map(id => [id, { x: nudge(), y: nudge() }]));
 }
 
-/** A planner too: a tidy layout, then every item nudged off it as if placed by hand. */
 function scatterPlanner(seed: number): SheetPlanner {
   return ({ boxes }) => {
     const { positions } = tidy(boxes);
@@ -95,7 +91,6 @@ export function SpacingTidy({
 }: {
   sliders?: Record<string, number>;
   progress?: number;
-  /** Optional AI planner; when present, a toggle offers it beside rounding. */
   aiPlanner?: SheetPlanner;
 } = {}) {
   const size = clamp(sliders.squareSize ?? SLIDERS.squareSize, 32, 96);
@@ -111,7 +106,6 @@ export function SpacingTidy({
   const { root: sheetRoot } = sheet;
   const canUndo = useSheetState(sheet, snapshot => snapshot.canUndo);
   const [lineHeight, setLineHeight] = useState(START_LINE_HEIGHT);
-  /** The line height before each plan, paired with the sheet's own undo history. */
   const [lineHeights, setLineHeights] = useState<number[]>([]);
   const [planning, setPlanning] = useState(false);
   const [useAi, setUseAi] = useState(false);
@@ -121,7 +115,6 @@ export function SpacingTidy({
   const textRef = useRef<HTMLDivElement>(null);
   const lastProgress = useRef(progress);
 
-  // The screen starts hand-placed: a few pixels off wherever its own CSS put things.
   const placeByHand = useEffectEvent(() => {
     sheet.setOffsets(jitter(seed.current, [...squareIds, "quote", "credit"]));
   });
@@ -134,7 +127,6 @@ export function SpacingTidy({
     if (!text) return;
     const onWheel = (event: WheelEvent) => {
       if (!(event.target instanceof Element) || !event.target.closest(".st-quote")) return;
-      // Claim the wheel so a page around this component does not scroll too.
       event.preventDefault();
       const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
       setLineHeight(current => clamp(current - delta * LINE_HEIGHT_PER_PIXEL, ...LINE_HEIGHT_RANGE));
@@ -149,7 +141,6 @@ export function SpacingTidy({
     setError(null);
     const before = lineHeight;
     try {
-      // Text reflows first, without moving anything, so the planner sees its final height.
       sheet.keepInPlace(() => flushSync(() => setLineHeight(nextLineHeight)));
       const { moved } = await sheet.tidy(planner);
       if (moved) setLineHeights(stack => [...stack, before]);
@@ -194,7 +185,6 @@ export function SpacingTidy({
   }, [progress]);
 
   function onQuoteKey(event: KeyboardEvent<HTMLElement>) {
-    // The sheet leaves Alt alone, so Alt with up or down is free for the line height.
     if (!event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
     event.preventDefault();
     const step = event.key === "ArrowUp" ? 0.01 : -0.01;
@@ -297,10 +287,6 @@ export function SpacingTidy({
   );
 }
 
-/*
- * The screen's own CSS, written by hand and a little off the scale on purpose:
- * 28px padding, 20px gutters, 36px to the text, 12px to the credit.
- */
 const CSS = `
 .st-root {
   display: flex;

@@ -2,9 +2,7 @@ export type ValueScale = {
   min: number;
   max: number;
   step?: number;
-  /** Map 0–1 track position → value. Defaults to linear interpolation. */
   toValue?: (t: number) => number;
-  /** Map value → 0–1 track position. Defaults to inverse linear. */
   fromValue?: (value: number) => number;
   format?: (value: number) => string;
 };
@@ -66,7 +64,6 @@ export function logScale(min: number, max: number, step?: number): ValueScale {
   };
 }
 
-/** Gaussian falloff: 1 at the pointer, approaching 0 with distance. */
 export function proximityGain(distance: number, sigma: number): number {
   if (sigma <= 0) return distance === 0 ? 1 : 0;
   return Math.exp(-(distance * distance) / (2 * sigma * sigma));

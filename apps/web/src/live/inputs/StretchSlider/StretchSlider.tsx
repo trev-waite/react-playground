@@ -33,13 +33,9 @@ type StretchSliderProps = {
   onChange?: (value: number) => void;
 };
 
-/** Moves the fill and bends the pill, on one frame loop. */
 type Pill = {
-  /** Carries the line toward `fraction` (0 to 1); `held` while a pointer drags it. A press is not a flick: its jump never stretches the pill. */
   aim: (fraction: number, held: boolean) => void;
-  /** How full the slider is with the line at `x` px into the channel. */
   fractionAt: (x: number) => number;
-  /** Where a point `x` px into the pill would sit unstretched, so the handle stays under the pointer while it stretches. The pop swells in place and is not undone: a still pointer must not read it as a move. */
   rest: (x: number) => number;
   pop: () => void;
   stop: () => void;
@@ -47,7 +43,6 @@ type Pill = {
 
 const HANDLE_WIDTH = 2.5;
 
-/** Drag speed is smoothed over about this long, so one uneven pointer event cannot jerk the pill. */
 const DRAG_SMOOTHING_S = 0.05;
 
 type PillParts = { body: HTMLElement; channel: HTMLElement; fill: HTMLElement; number: HTMLElement; top: HTMLElement; bottom: HTMLElement };
@@ -61,7 +56,6 @@ function startPill({ body, channel, fill, number, top, bottom }: PillParts, star
   let box = numberBox();
   let position: SpringState = { value: start, velocity: 0 };
   let target = start;
-  /** Where the pointer asked for last frame, and how fast its asks are moving: the drag's own speed, not the fill's. */
   let lastTarget = start;
   let dragVelocity = 0;
   let held = false;
@@ -192,12 +186,6 @@ function startPill({ body, channel, fill, number, top, bottom }: PillParts, star
 
 type Press = { pointerId: number; x: number; y: number; sliding: boolean };
 
-/**
- * A pill slider. Drag the line, or anywhere on the pill: the grey fill follows
- * smoothly, a fast flick stretches the pill like rubber, and filling it to 100
- * turns it green with a springy pop. The line's place is the value, evenly from
- * 0 at the very left: near 0 it parts around the number as the grey slides away.
- */
 export function StretchSlider({ label, defaultValue = 40, onChange }: StretchSliderProps) {
   const [value, setValue] = useState(() => clampValue(defaultValue));
   const [dragging, setDragging] = useState(false);

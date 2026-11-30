@@ -62,7 +62,6 @@ function wickPoint(glyph: Raster, origin = glyph.wick, point: BurnOrigin = { x: 
   return point;
 }
 
-/** Where a spark leaves `from` and lands on `to`: the side it travels toward, and the entry on the side it arrives from. */
 function sparkEnds(from: Raster, to: Raster, rightward: boolean, dpr: number, start: BurnOrigin, end: BurnOrigin) {
   start.x = (rightward ? from.right : from.left) * dpr;
   start.y = from.baseline * dpr;

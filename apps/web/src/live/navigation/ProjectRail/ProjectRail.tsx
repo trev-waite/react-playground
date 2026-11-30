@@ -15,11 +15,9 @@ type ProjectRailProps = {
   onChange?: (id: string) => void;
 };
 
-/** Resting on a dash this long picks it, so sweeping the pointer across the rail does not flip through every project. */
 const HOVER_SELECT_MS = 120;
 const DETAILS_REVEAL_MS = 70;
 
-/** How far a dash swells: the active one fully, and up to three on either side of the hovered one. */
 export function lineInfluence(index: number, activeIndex: number, hoveredIndex: number | null): number {
   const active = index === activeIndex ? 1 : 0;
   if (hoveredIndex === null) return active;

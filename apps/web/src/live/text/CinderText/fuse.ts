@@ -24,7 +24,6 @@ export function addFront(fronts: Front[], front: Front): void {
 
 export type Spark = { from: number; to: number; start: number; duration: number };
 
-/** The letters a burning letter passes its fire to: its neighbour on each side, while unlit and not already reached by a spark. */
 export function spreadTargets(index: number, unlit: readonly boolean[], sparks: readonly Spark[]): number[] {
   return [index - 1, index + 1].filter(to => unlit[to] === true && !sparks.some(spark => spark.to === to));
 }

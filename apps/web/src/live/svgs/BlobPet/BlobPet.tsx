@@ -16,7 +16,6 @@ type Shape =
   | { kind: "star" };
 type Target = Shape & { color: string; idle: Idle };
 type BodyTarget = Extract<Target, { kind: "body" }>;
-/** A spliced-in piece (letter, dot, or hole) spans outline indices start..end; start - 1 and end + 1 anchor it. */
 type Bridge = { start: number; end: number };
 type Pieces = { bridges: Bridge[]; offset: number };
 type Form = {
@@ -45,7 +44,6 @@ type Spring = { value: number; velocity: number };
 type Edge = "T" | "R" | "B" | "L";
 
 const TAU = Math.PI * 2;
-// Every form is one closed outline with this many points, so any form can become any other.
 const COUNT = 800;
 const FEATURE_COUNT = 40;
 const GROUND = 84;
@@ -58,7 +56,6 @@ const TEXT_FONT =
 const STIFFNESS = 190;
 const FACE_STIFFNESS = 300;
 const GOAL_BLEND_SECONDS = 0.16;
-// While the outline is this far (RMS) from its goal it is fully softened, by up to this many points.
 const SOFT_LAG = 28;
 const SOFT_SIGMA = 14;
 const COLOR_OMEGA = 6.5;
@@ -66,8 +63,6 @@ const BLINK_SECONDS = 0.18;
 const FACE_COLOR = "#FFFFFF";
 const PUPIL_COLOR = "#111113";
 const SHADOW_COLOR = "#111113";
-// A bridge is filled while it reads as a seam between touching pieces (short across, long along)
-// and left open once it would read as a thread (long across, short along). Ratios are across / along.
 const SEAM = { touching: 2, filled: 0.7, open: 1.4 };
 const NO_PIECES: Pieces = { bridges: [], offset: 0 };
 
@@ -168,7 +163,6 @@ const orient = (points: Contour) => (signedArea(points) < 0 ? [...points].revers
 const translate = (points: Contour, dx: number, dy: number) =>
   points.map(p => ({ x: p.x + dx, y: p.y + dy }));
 
-/** Evenly spaced points along a closed polyline. */
 function resample(points: Contour, count: number): Contour {
   const lengths = [0];
   let total = 0;
@@ -192,7 +186,6 @@ function resample(points: Contour, count: number): Contour {
   return out;
 }
 
-/** Scale into a box, centered on x = 0 and resting on `bottom`. */
 function fit(contours: Contour[], maxWidth: number, maxHeight: number, bottom = GROUND): Contour[] {
   const b = boundsOf(contours.flat());
   const scale = Math.min(maxWidth / (b.maxX - b.minX), maxHeight / (b.maxY - b.minY));
@@ -272,11 +265,6 @@ function traceText(text: string): Contour[] {
   );
 }
 
-/**
- * Joins letters and holes into one outline so a word is still a single body
- * that can flow back into the pet. `bridges` mark each spliced piece so
- * rendering can let it pinch off cleanly instead of trailing a thread.
- */
 function mergeContours(contours: Contour[], count: number): { points: Contour; bridges: Bridge[] } {
   const sorted = [...contours].sort((a, b) => Math.abs(signedArea(b)) - Math.abs(signedArea(a)));
   if (sorted[0] && signedArea(sorted[0]) < 0) sorted.forEach(contour => contour.reverse());
@@ -308,7 +296,6 @@ function mergeContours(contours: Contour[], count: number): { points: Contour; b
       ...merged.slice(best.a),
     ];
   }
-  // Splicing repeats each anchor point object, so its first and last occurrence bound the piece.
   const bridges = anchors.map(anchor => ({
     start: merged.indexOf(anchor),
     end: merged.lastIndexOf(anchor),
@@ -359,7 +346,6 @@ function ellipse(rx: number, ry: number): Contour {
   return orient(resample(raw, FEATURE_COUNT));
 }
 
-/** A thick arc with round caps: happy eyes, sleepy lids, smiles. */
 function arcBand(radius: number, from: number, to: number, thickness: number, dy: number): Contour {
   const half = thickness / 2;
   const polar = (angle: number, r: number, center: Point = { x: 0, y: dy }) => ({
@@ -487,18 +473,12 @@ function buildForm(target: Target): Form {
 
 const REST_FORM = bodyForm(REST);
 
-/**
- * Words are traced from canvas pixels, which is too slow for the first frame
- * and noticeable mid-morph, so each form is built once, in idle time, before
- * the playlist reaches it. Forms are never mutated, so every pet shares them.
- */
 const forms: (Form | undefined)[] = PLAYLIST.map(target => (target === REST ? REST_FORM : undefined));
 
 function formAt(index: number): Form {
   return (forms[index] ??= buildForm(PLAYLIST[index] ?? REST));
 }
 
-/** Idle time a trace needs to start; less, and it waits for a longer idle period. */
 const PREBUILD_IDLE_MS = 10;
 
 function prebuildForms(): () => void {
@@ -535,7 +515,6 @@ function jiggle(p: Point, center: Point, time: number, amount: number): Point {
   return { x: p.x + (dx / length) * push, y: p.y + (dy / length) * push };
 }
 
-/** Idle motion is a function of position only, so duplicated bridge points never drift apart. */
 function idleAt(x: number, y: number, form: Form, time: number, amount: number): Point {
   if (amount === 0) return { x, y };
   const { center } = form;
@@ -594,7 +573,6 @@ const particle = (p: Point): Particle => ({
   switchAt: 0,
 });
 
-/** Rotates the target's point order to best match where the outline is now, so it never twists. */
 function alignOffset(particles: Particle[], shape: Contour): number {
   const n = shape.length;
   const cost = (offset: number, stride: number, limit: number) => {
@@ -628,17 +606,12 @@ function alignOffset(particles: Particle[], shape: Contour): number {
   return ((best % n) + n) % n;
 }
 
-/**
- * Eases from the previous goal to the next. A hard switch would start every particle
- * whose stagger falls in the same frame together, stepping the outline like stairs.
- */
 function goalOf(p: Particle, now: number): Point {
   const t = clamp((now - p.switchAt) / GOAL_BLEND_SECONDS, 0, 1);
   const eased = t * t * (3 - 2 * t);
   return { x: p.gx + (p.nx - p.gx) * eased, y: p.gy + (p.ny - p.gy) * eased };
 }
 
-/** Returns the alignment offset: particle i heads to shape index i + offset. */
 function retarget(particles: Particle[], shape: Contour, now: number, stagger: number): number {
   const offset = alignOffset(particles, shape);
   const b = boundsOf(shape);
@@ -675,7 +648,6 @@ function pathOf(points: Point[]): string {
   return `${d}Z`;
 }
 
-/** Gaussian blur along a closed outline: rounds corners and folds into a continuous curve. */
 function soften(points: Point[], sigma: number): Point[] {
   const spread = Math.min(sigma, points.length / 10);
   if (spread < 0.5) return points;
@@ -706,7 +678,6 @@ const pieceAt = (points: Point[], pieces: Pieces) => (index: number) =>
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** How attached a piece still is at each end of its bridge: 1 touching, 0 pinched off. */
 function attachment(bridge: Bridge, at: (index: number) => Point): [number, number] {
   const head = at(bridge.start - 1);
   const start = at(bridge.start);
@@ -725,10 +696,6 @@ const piecesJoined = (points: Point[], pieces: Pieces) =>
     attachment(bridge, pieceAt(points, pieces)).every(weight => weight === 1),
   );
 
-/**
- * Draws each spliced piece as its own subpath. The bridge is only filled while
- * its ends touch, so pieces pinch off without a thread and rejoin without a seam.
- */
 function bodyPath(points: Point[], pieces: Pieces, sigma: number): string {
   if (!pieces.bridges.length) return pathOf(soften(points, sigma));
   const at = pieceAt(points, pieces);
@@ -793,9 +760,7 @@ function animateBlob({
   const color: Spring[] = REST_FORM.color.map(value => ({ value, velocity: 0 }));
   let index = 0;
   let form = REST_FORM;
-  // Kept after leaving a word until its pieces have rejoined, so letters flow back without threads.
   let pieces = NO_PIECES;
-  // Sequencing, idle motion, and physics share one clamped clock so a slow tab slows everything together.
   let now = 0;
   let formedAt = 0;
   let blinkAt = 2;
@@ -839,7 +804,6 @@ function animateBlob({
     const squashDamping = 2 * (0.55 - 0.3 * bounce) * Math.sqrt(260);
     const amount = reduce ? 0 : wobble * 2;
     const h = dt / 2;
-    /** Returns the squared distance still left to the goal. */
     const settle = (p: Particle, stiffness: number, damping: number) => {
       const target = goalOf(p, now);
       const goal = idleAt(target.x, target.y, form, now, amount);

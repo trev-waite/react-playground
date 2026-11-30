@@ -2,7 +2,6 @@ import { useEffectEvent, useLayoutEffect, useRef, type CSSProperties, type React
 import { MOTION, prefersReducedMotion } from "./choreography";
 import stageStyles from "./Stage.module.css";
 
-/** Share of the stage that must be on screen before it opens, so an opening is seen rather than spent while the card is still arriving. */
 const OPEN_THRESHOLD = 0.4;
 
 const MOTION_VARIABLES = {
@@ -11,7 +10,6 @@ const MOTION_VARIABLES = {
   "--stage-fade-ease": MOTION.fadeEase,
 } as CSSProperties;
 
-/** Opens `root` once it is mostly on screen, or at once under reduced motion. Returns a cleanup that also undoes the opening's own. */
 function watchOpening(root: HTMLDivElement, open: () => (() => void) | void): () => void {
   let cleanup: (() => void) | void;
   const start = () => {
@@ -51,12 +49,6 @@ type StageProps = {
   children: ReactNode;
 };
 
-/**
- * The frame every Stage component opens in: ink, paper, and one blue accent
- * that follow the color scheme, a serif display face beside the UI face, and
- * a single opening that waits until the reader can see it. Anything marked
- * `data-reveal` stays hidden until then.
- */
 export function Stage({ label, role, className, onOpen, children }: StageProps) {
   const ref = useRef<HTMLDivElement>(null);
   const open = useEffectEvent((root: HTMLDivElement) => onOpen?.(root));
@@ -80,7 +72,6 @@ export function Stage({ label, role, className, onOpen, children }: StageProps) 
   );
 }
 
-/** Text read whole by assistive tech and shown as words a cascade can move, each `[data-word]`. */
 export function Words({ text }: { text: string }) {
   return (
     <>

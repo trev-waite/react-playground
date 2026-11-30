@@ -20,14 +20,10 @@ import {
   type Lines,
 } from "./scene";
 
-/** The most letters a word can have on the GPU; a longer word keeps the SVG goo. */
 const MAX_LETTERS = 24;
-/** Blur reads per side after pairing, which bounds the widest blur the shader runs. */
 const MAX_TAPS = 16;
-/** Atlas pixels per layout unit, above the goo buffer's densest. */
 const ATLAS_DENSITY = 2;
 const ATLAS_MAX_WIDTH = 2048;
-/** Glyph overhang past its advance, so no stroke is clipped from its cell. */
 const CELL_PAD = FONT_SIZE * 0.2;
 /** WebKit can drop a WebGPU canvas's last frame once it stops drawing, so a frame that holds is drawn again at these delays (ms). */
 const SETTLE_DELAYS = [60, 100, 140];
@@ -146,10 +142,8 @@ const COMPOSITE_SHADER = /* wgsl */ `
 `;
 
 type Vec4 = [number, number, number, number];
-/** Where a letter's glyph sits around its center in layout units, and where it is in the atlas. */
 type Cell = { box: Vec4; atlas: Vec4 };
 
-/** Draws every distinct character once, white on clear, and maps each letter to its glyph. */
 function buildAtlas(lines: Lines): { canvas: HTMLCanvasElement; cells: Cell[][] } {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d");
@@ -196,12 +190,6 @@ function blurTaps(sigma: number): { count: number; taps: Vec4[] } {
 
 export type GooRenderer = { paint(state: GooFrame): void; destroy(): void };
 
-/**
- * The goo on the GPU, matching the SVG filter, which costs WebKit about 10ms
- * a frame: the letters, the slime, and the drop are drawn into a half-size buffer,
- * blurred, then cut back at full size to an edge one pixel soft, even where
- * two shapes are just pinching together.
- */
 export function createGooRenderer(gpu: Gpu, surface: Surface, lines: Lines): GooRenderer {
   if (lines.words.some(word => word.letters.length > MAX_LETTERS)) throw new Error("Gooey Text: word too long for the GPU goo");
   const { canvas, cells } = buildAtlas(lines);

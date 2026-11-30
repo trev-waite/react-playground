@@ -7,18 +7,14 @@ import { bindWindHold } from "./windHold";
 import styles from "./WordClock.module.css";
 
 const MINUTE_MS = 60_000;
-/** Old words leave quickly, and the new ones start rising as they go, so the two barely overlap even while the clock winds. */
 const LEAVE_MS = 280;
 const ARRIVE_AFTER_MS = 180;
 
 type Run = { words: Word[]; removed: Word[] };
 
 type Clock = {
-  /** Minutes the reader has wound away from now. */
   offset: number;
-  /** The real minute, as minutes since the epoch. */
   minute: number;
-  /** Seconds into the real minute when it was last read. */
   second: number;
   sentence: Run;
   part: Run;
@@ -55,7 +51,6 @@ function settle(previous: Clock | null, minute: number, second: number, offset: 
   };
 }
 
-/** Calls `tick` just after each minute turns on the wall clock. */
 function everyMinute(tick: () => void): () => void {
   let timer: ReturnType<typeof setTimeout>;
   const schedule = () => {
@@ -74,7 +69,6 @@ function initialClock(): Clock {
   return settle(null, minute, second, 0, false);
 }
 
-/** Where an element is drawn now relative to its layout box, so a glide cut short by the next one starts from there, not from its last layout. */
 function offsetOf(element: HTMLElement): { x: number; y: number } {
   if (element.getAnimations().length === 0) return { x: 0, y: 0 };
   const transform = getComputedStyle(element).transform;
@@ -83,7 +77,6 @@ function offsetOf(element: HTMLElement): { x: number; y: number } {
   return { x: matrix.m41, y: matrix.m42 };
 }
 
-/** Moves words that stayed, raises words that arrived, and lets removed words fade where they stood. */
 function WordRun({ run, version }: { run: Run; version: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   const places = useRef(new Map<number, { x: number; y: number }>());

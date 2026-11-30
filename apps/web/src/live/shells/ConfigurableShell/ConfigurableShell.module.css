@@ -1,5 +1,3 @@
-/* In a container shorter than the shell, the preview gives up height so the controls keep their size.
-   Below the preview's minimum the controls overflow, unclipped, so a fitting container sees it and scales down. */
 .host {
   display: flex;
   flex-direction: column;
@@ -426,8 +424,6 @@
     inset: -0.6rem;
   }
 
-  /* Neighbors split the gap between them: the buttons beside each other, and the first slider below.
-     The copy button has the row's end to itself. */
   .action::after {
     inset: -0.6rem -0.3rem -0.3rem;
   }

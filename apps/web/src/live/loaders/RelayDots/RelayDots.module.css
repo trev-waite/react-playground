@@ -32,7 +32,6 @@
   animation: relay-hop var(--lap) linear var(--delay) infinite;
 }
 
-/* Each quarter of a lap is one handoff: travel for four fifths of it, then rest. */
 @keyframes relay-slide {
   0% {
     translate: 0 0;
@@ -63,7 +62,6 @@
   }
 }
 
-/* The lead dot crouches, stretches over the others, and lands with a squash; then it dims and waits its turn. */
 @keyframes relay-hop {
   0% {
     translate: 0 0;
@@ -126,7 +124,6 @@
   }
 }
 
-/* No travel: the dots hold their slots and brighten in turn, so it still reads as working. */
 @media (prefers-reduced-motion: reduce) {
   .lane {
     animation: none;

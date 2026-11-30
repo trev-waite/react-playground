@@ -226,9 +226,6 @@
   transform: none;
 }
 
-/* Phones: one row would crush the words, so the pill opens down into two.
-   The first divider becomes the hairline between them, and the close
-   button moves to the end of the second row. */
 @media (max-width: 48rem) {
   .root {
     --pill-open-height: calc(var(--pill-height) * 2 - 4px);

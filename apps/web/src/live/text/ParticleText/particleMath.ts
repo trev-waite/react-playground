@@ -1,4 +1,3 @@
-/** Distances below are tuned for text set at this size and scale with the actual font size. */
 export const DESIGN_FONT_PX = 88;
 
 export const LIFT_START_PX = 0.9;
@@ -28,7 +27,6 @@ export type Particle = {
   y: number;
   vx: number;
   vy: number;
-  /** Milliseconds left adrift; once negative it counts how long the particle has been heading home. */
   hold: number;
   alpha: number;
   seed: number;
@@ -47,7 +45,6 @@ export type BrushShape = {
 export type Brush = BrushShape & { x: number; y: number; vx: number; vy: number };
 
 export const POINTER_BRUSH: BrushShape = { rx: 30, ry: 38, push: 1.15, swirl: 0.7, holdMs: 260, holdSpreadMs: 620 };
-/** No hold: the hint only leans particles against their spring, so they shimmer in place instead of drifting off. */
 export const HINT_BRUSH: BrushShape = { rx: 11, ry: 13, push: 0.2, swirl: 0.08, holdMs: 0, holdSpreadMs: 0 };
 export const BURST_BRUSH: BrushShape = { rx: 70, ry: 70, push: 7, swirl: 2.5, holdMs: 420, holdSpreadMs: 820 };
 
@@ -74,7 +71,6 @@ export function frameScale(dtMs: number): number {
   return Math.min(2.5, Math.max(0.25, dtMs / 16.67));
 }
 
-/** Strength of a brush on a particle where it is now; each particle's gate makes the edge ragged instead of a clean ellipse. */
 export function brushInfluence(particle: Particle, brush: Brush): number {
   if (brush.rx <= 0 || brush.ry <= 0) return 0;
   const dist = length((particle.x - brush.x) / brush.rx, (particle.y - brush.y) / brush.ry);
@@ -84,7 +80,6 @@ export function brushInfluence(particle: Particle, brush: Brush): number {
   return influence * smoothstep(edge0, edge0 + GATE_SPAN, influence);
 }
 
-/** Blows particles out from the brush with a swirl, carries them along its stroke, and keeps them adrift for a while. */
 export function applyBrush(particle: Particle, brush: Brush, frame: number): void {
   const influence = brushInfluence(particle, brush);
   if (influence <= 0) return;
@@ -126,11 +121,6 @@ export function isResting(particle: Particle): boolean {
   );
 }
 
-/**
- * Adrift, a particle wanders on a slow flow field. Once its hold runs out a
- * spring eases in and pulls it home along a curl, so the glyph reforms in a
- * swirl rather than snapping back. Returns false once it is home and still.
- */
 export function stepParticle(particle: Particle, dtMs: number, unit: number, timeMs: number): boolean {
   if (isResting(particle)) return false;
   const frame = frameScale(dtMs);
@@ -176,14 +166,12 @@ export function particleDisplacement(particle: Particle): number {
   return length(particle.x - particle.homeX, particle.y - particle.homeY);
 }
 
-/** Detach and reattach at different distances so a particle near the glyph does not flicker. */
 export function isDetached(particle: Particle, wasDetached: boolean): boolean {
   const displacement = particleDisplacement(particle);
   if (!wasDetached) return displacement >= LIFT_START_PX;
   return displacement >= LIFT_REATTACH_PX || length(particle.vx, particle.vy) >= LIFT_REATTACH_PX;
 }
 
-/** 0 while the particle is part of the glyph, 1 once it reads as a free dot. */
 export function particleLift(particle: Particle, detached: boolean): number {
   if (!detached) return 0;
   return smoothstep(LIFT_START_PX, LIFT_FULL_PX, particleDisplacement(particle));
@@ -197,7 +185,6 @@ export function hintPosition(origin: { x: number; y: number }, timeMs: number, u
   };
 }
 
-/** The ink sample nearest the text's top-left corner, where the idle hint shimmers. */
 export function hintOrigin(samples: readonly { x: number; y: number }[], unit = 1): { x: number; y: number } | null {
   if (samples.length === 0) return null;
   let minX = Infinity;

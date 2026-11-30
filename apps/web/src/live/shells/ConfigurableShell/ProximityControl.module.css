@@ -1,4 +1,3 @@
-/* The whole block takes a finger (sideways slides and taps); vertical swipes still scroll the page. */
 .block {
   touch-action: pan-y;
   display: flex;

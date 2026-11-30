@@ -17,7 +17,6 @@ export type MenuPillItem = {
   label: ReactNode;
   /** Needed when the label is an icon. */
   ariaLabel?: string;
-  /** Marks the current choice with a dot. */
   active?: boolean;
   /** Settings such as a theme stay open after a pick; links close the menu. */
   keepOpen?: boolean;
@@ -26,7 +25,6 @@ export type MenuPillItem = {
 
 type MenuPillProps = {
   label: string;
-  /** Each group is set off from the next by a hairline divider. */
   groups: readonly (readonly MenuPillItem[])[];
 };
 
@@ -43,7 +41,6 @@ const timingVars = {
   "--fade-out-duration": `${FADE_OUT_MS}ms`,
 } as CSSProperties;
 
-/** Measured once per layout change and written straight to each child, so opening never re-renders or re-measures. */
 function stageReveal(nav: HTMLElement) {
   const center = nav.clientWidth / 2;
   for (const child of Array.from(nav.children) as HTMLElement[]) {
@@ -157,7 +154,6 @@ type IconSwapProps<Key extends string> = {
   states: Record<Key, ReactNode>;
 };
 
-/** Cross-fades between icons with a blur-and-scale swap. */
 export function IconSwap<Key extends string>({ value, states }: IconSwapProps<Key>) {
   return (
     <span className={styles.swap} aria-hidden="true">

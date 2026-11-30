@@ -9,14 +9,9 @@ const ALPHA_LEVELS = 6;
 const FADE_SECONDS = 2;
 const GROW_SECONDS = 0.6;
 const INK_CHECK_MS = 500;
-/**
- * Tracks travel in screen pixels per viewport, like CSS `vmin`, so a tile and
- * its page play at the same speed. At a desktop tile this matches `unit`.
- */
 const TRAVEL_VMIN = 1340;
 const SCREEN_CHECK_MS = 250;
 
-/** A small seeded generator, so a still picture of the chamber is the same every time. */
 export function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -28,7 +23,6 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-/** A charged particle crossing the chamber. `range` is the distance over which it loses most of its momentum. */
 export type Track = {
   x: number;
   y: number;
@@ -36,20 +30,12 @@ export type Track = {
   momentum: number;
   charge: number;
   range: number;
-  /** The track ends once its momentum falls this low. */
   stopBelow: number;
-  /** A beam particle may strike a nucleus once it reaches this x. */
   vertexAt?: number;
   burst?: boolean;
   beam?: boolean;
 };
 
-/**
- * Moves a particle `distance` along its path. The magnetic field bends it into
- * a circle whose radius is its momentum over the field, turning one way for a
- * positive charge and the other for a negative one; the liquid slows it, so
- * the circle tightens into the spiral bubble-chamber pictures are known for.
- */
 export function advanceTrack(track: Track, distance: number, field: number): void {
   track.heading += (track.charge * field * distance) / track.momentum;
   track.x += Math.cos(track.heading) * distance;
@@ -59,13 +45,6 @@ export function advanceTrack(track: Track, distance: number, field: number): voi
 
 type Settings = { sliders: Record<string, number>; progress: number };
 
-/**
- * Runs the chamber. Beam particles enter from the left; some strike a nucleus
- * and scatter into a spray of curling tracks, knock loose electrons that
- * spiral tightly, or leave a V where an unseen neutral particle decayed. Each
- * track is a trail of bubbles that swell, then fade. A click fires a beam
- * particle at that spot.
- */
 function startChamber(canvas: HTMLCanvasElement, settings: RefObject<Settings>): () => void {
   const context = canvas.getContext("2d");
   if (!context) return () => {};
@@ -109,7 +88,6 @@ function startChamber(canvas: HTMLCanvasElement, settings: RefObject<Settings>):
     tracks.push({ x: -10, y, heading: spread(0.02), momentum: 24_000 * unit, charge: 1, range: 1e7, stopBelow: 0, vertexAt, burst, beam: true });
   }
 
-  /** A secondary particle. It travels `reach` times its own bending radius before it has slowed to a stop. */
   function secondary(x: number, y: number, heading: number, charge: number, momentum: number, reach: number) {
     tracks.push({ x, y, heading, momentum: momentum * unit, charge, range: momentum * unit * reach, stopBelow: momentum * unit * 0.3 });
   }
@@ -235,7 +213,6 @@ function startChamber(canvas: HTMLCanvasElement, settings: RefObject<Settings>):
     ctx.globalAlpha = 1;
   }
 
-  /** With motion reduced, one finished photograph: the same event every time, fully developed. */
   function still() {
     developed = true;
     random = mulberry32(7);
@@ -259,7 +236,6 @@ function startChamber(canvas: HTMLCanvasElement, settings: RefObject<Settings>):
     viewMin = Math.min(window.innerWidth, window.innerHeight);
   }
 
-  /** Keeps what is already in the chamber in place when the canvas changes size. */
   function rescale(sx: number, sy: number) {
     for (const track of tracks) {
       track.x *= sx;

@@ -6,7 +6,6 @@ import type { StillRequest, StillResult } from "./stillWorker";
 import { HEIGHTMAP_SCALE } from "./terraces";
 import styles from "./Topography.module.css";
 
-/** How fast the pointer's hill follows it, and how fast it rises and settles, per second. */
 const FOLLOW_RATE = 6;
 const RISE_RATE = 3.2;
 
@@ -29,10 +28,6 @@ function startRelief({ gpu, surface, canvas }: GpuSession) {
 
   const pointer = { x: 0.5, y: 0.5, targetX: 0.5, targetY: 0.5, strength: 0, live: false };
   let pendingSize: [number, number] | null = null;
-  /**
-   * The loop runs while the map moves. A still map (reduced motion) draws one
-   * frame and stops; a resize or a change of preference starts it again.
-   */
   let loop: PausableLoop | null = null;
   const run = () => {
     loop ??= pausableLoop(gpu, canvas, draw);
@@ -110,11 +105,6 @@ function startRelief({ gpu, surface, canvas }: GpuSession) {
   };
 }
 
-/**
- * A terraced relief map for behind a page: contour layers stacked like cut
- * paper, drifting slowly, each casting a soft shadow on the one below. The
- * ground rises into a hill under the pointer.
- */
 export function Topography() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { status } = useGpu(canvasRef, { label: "Topography", start: startRelief, clearColor: [0.965, 0.967, 0.97, 1] });
@@ -128,12 +118,9 @@ export function Topography() {
   );
 }
 
-/** The longest a still map's side is drawn at; the canvas scales it up the rest of the way. */
 const STILL_MAX_SIDE = 720;
-/** Redraws wait until a resize has settled this long. */
 const STILL_SETTLE_MS = 150;
 
-/** Draws the still relief into `canvas` from a worker, and again once a new size settles. */
 function startStill(canvas: HTMLCanvasElement): () => void {
   const context = canvas.getContext("2d");
   if (!context) return () => {};
@@ -168,7 +155,6 @@ function startStill(canvas: HTMLCanvasElement): () => void {
   };
 }
 
-/** The relief, drawn on the CPU where WebGPU is missing, in a worker so the page never waits on it. */
 function StillMap() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 

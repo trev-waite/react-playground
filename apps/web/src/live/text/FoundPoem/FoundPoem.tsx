@@ -9,13 +9,10 @@ const PASSAGE =
   "Today is the very first day of the rest of my life. This is the beginning of a new day. I have been given this day to use as I will. I can waste it … or use it for good, but what I do today is important, because I am exchanging a day of my life for it. When tomorrow comes, this day will be gone forever, leaving in its place something I have traded for it. I want it to be gain and not loss; good and not evil; success and not failure; in order that I shall not regret the price I have paid for it. I will try just for today, for you will never fail until you stop trying.";
 const SOURCE = "Author unknown";
 
-/** A poem already marked when the card opens, so there is something to erase: “Today I am exchanging a day of my life I shall not regret the price.” */
 const SUGGESTED = [0, 49, 50, 51, 52, 53, 54, 55, 56, 98, 99, 100, 101, 102, 103];
 
-/** The erased words are well on their way out before the kept ones start to gather. */
 const GATHER_DELAY_MS = 280;
 const GATHER_STAGGER_MS = 24;
-/** Once gathered, the poem comes forward to this size, or as near as the passage's space allows. */
 const POEM_GROW = 1.35;
 
 type Mode = "passage" | "poem";
@@ -24,12 +21,10 @@ function wordsOf(container: Element | null) {
   return container ? Array.from(container.querySelectorAll<HTMLElement>("[data-index]")) : [];
 }
 
-/** Where each word is drawn right now, mid-glide included, keyed by its place in the passage. */
 function drawnAt(root: Element, words: HTMLElement[]): Map<string | undefined, { x: number; y: number }> {
   return new Map(words.map(element => [element.dataset.index, positionIn(root, element)]));
 }
 
-/** Each kept word glides from where its twin was drawn in the other layer. */
 function gatherMoves(root: Element, origins: Map<string | undefined, { x: number; y: number }>, to: HTMLElement[]): Move[] {
   return to.flatMap(element => {
     const origin = origins.get(element.dataset.index);
@@ -39,7 +34,6 @@ function gatherMoves(root: Element, origins: Map<string | undefined, { x: number
   });
 }
 
-/** Sets how far the gathered poem grows, and how long it waits for the words to land first. */
 function growPoem(sheet: HTMLElement, poem: HTMLElement | null, afterMs: number) {
   const frame = poem?.parentElement;
   if (!poem || !frame) return;

@@ -3,7 +3,6 @@ import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 
 const SLIDERS = {"flipSpeed":55,"sweep":45,"hold":40};
 
-/** A flip-disc sign: two lines of five characters in the 5×7 font those signs use. */
 export const COLUMNS = 31;
 export const ROWS = 17;
 const GLYPH_WIDTH = 5;
@@ -59,13 +58,11 @@ const GLYPHS: Record<string, readonly number[]> = {
 
 const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
-/** The time over the date, as a station clock would show it: "09:41" above "13NOV". */
 export function clockMessage(date: Date): string {
   const pad = (value: number) => String(value).padStart(2, "0");
   return `${pad(date.getHours())}:${pad(date.getMinutes())}\n${pad(date.getDate())}${MONTHS[date.getMonth()]}`;
 }
 
-/** Which discs show their lit face for `message`: up to two centered lines, one byte per disc, row by row. */
 export function layoutMessage(message: string): Uint8Array {
   const discs = new Uint8Array(COLUMNS * ROWS);
   const lines = message.toUpperCase().split("\n").slice(0, LINE_TOPS.length);
@@ -91,7 +88,6 @@ export function layoutMessage(message: string): Uint8Array {
 
 type Settings = { sliders: Record<string, number>; progress: number };
 
-/** A running board: `wake` after its settings change, since it sleeps between messages. */
 type Board = { wake: () => void; stop: () => void };
 
 function hash01(value: number): number {
@@ -99,12 +95,6 @@ function hash01(value: number): number {
   return t - Math.floor(t);
 }
 
-/**
- * Drives the board. Each disc remembers the face it shows and when it last
- * flipped; a new message hands every changed disc a due time, column by
- * column, the way the sign's driver walks across the coils. A pointer acts as
- * a magnet: discs under it turn over, then fall back.
- */
 function startBoard(canvas: HTMLCanvasElement, settings: RefObject<Settings>): Board {
   const context = canvas.getContext("2d");
   if (!context) return { wake() {}, stop() {} };
