@@ -926,7 +926,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     handledPress = true;
     const start = event.touches.length === 1 ? event.touches[0] : undefined;
     if (!start || !glyphs.length) return;
-    if (reduced && gone.every(Boolean)) {
+    if (gone.every(Boolean)) {
       touch = { start, index: -1 };
       return;
     }

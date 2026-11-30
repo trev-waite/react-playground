@@ -33,6 +33,8 @@ test("enlarged credit stays below the quote in a short stage", () => {
       const area = layoutQuote(width, 320, measure, creditHeight, 16);
       expect(area.inkBottom + 16 + creditHeight + 8).toBeLessThanOrEqual(320.001);
       expect(Math.min(...area.glyphs.map(glyph => glyph.top))).toBeGreaterThanOrEqual(7.999);
+      const end = Math.max(...area.glyphs.map(glyph => glyph.x + glyph.advance));
+      expect(area.left).toBeCloseTo(width - end, 3);
     }
   }
 });

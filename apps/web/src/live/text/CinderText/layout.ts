@@ -42,7 +42,7 @@ export function layoutQuote(
   const opticalOffset = lines.length === 1 ? Math.min(20, height * 0.038) - 6 : -16;
   const baseline = (height - (lines.length - 1) * lineHeight) / 2 + fontSize * 0.2 + opticalOffset;
   const firstBaseline = Math.max(8 + ascent * fontSize, Math.min(baseline, creditLimit - (lines.length - 1) * lineHeight - descent * fontSize));
-  const left = (width - longest * Math.max(1, size)) / 2;
+  const left = (width - longest * fontSize) / 2;
   const glyphs = lines.flatMap((line, row) => {
     const baseline = firstBaseline + row * lineHeight;
     let x = left;
