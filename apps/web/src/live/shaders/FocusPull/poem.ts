@@ -17,6 +17,8 @@ export const POEM: readonly string[] = [
 const LEADING = 1.32;
 const MARGIN = 1.6;
 const STANZA = 0.5;
+/** The largest type, as a share of the page's width: a narrow face set larger would make the page tall enough to crowd the credit. */
+const MAX_SIZE = 0.07;
 
 export type PoemLayout = {
   /** Page height over width. */
@@ -26,10 +28,10 @@ export type PoemLayout = {
   size: number;
 };
 
-/** Lays the poem out on a page `width` wide, its longest line filling the measure. */
+/** Lays the poem out on a page `width` wide, its longest line filling the measure unless the type would grow past `MAX_SIZE`. */
 export function layoutPoem(lines: readonly string[], width: number, measure: (text: string, size: number) => number): PoemLayout {
   const longest = Math.max(...lines.map(line => measure(line, 100)));
-  const size = (width * 0.84 * 100) / Math.max(1, longest);
+  const size = Math.min((width * 0.84 * 100) / Math.max(1, longest), width * MAX_SIZE);
   let y = MARGIN * size;
   const centers: number[] = [];
   for (const line of lines) {

@@ -76,6 +76,15 @@ function list(items: readonly string[]): string {
 
 const STYLE_INJECTION = 'document.createElement("style")';
 
+/** The Stage's own rule for its display class, which every component on a Stage carries whether it sets display type or not. */
+const STAGE_DISPLAY_RULE = /\.stage-display\s*\{[^}]*\}/g;
+const SETS_DISPLAY_TYPE = /\bstageStyles\.display\b|\bDISPLAY_FONT\b(?!\s*=)|var\(--stage-display-font\b/;
+
+/** Whether a component sets type in the display serif, which the site hosts but its code leaves out. */
+export function setsDisplayType(files: readonly SourceFile[]): boolean {
+  return files.some(file => SETS_DISPLAY_TYPE.test(file.code.replace(STAGE_DISPLAY_RULE, "")));
+}
+
 function shape(card: CodeCard): string {
   if (card.members.length > 1) {
     return "Each component below is one React and TypeScript file of its own, with its helpers and styles inlined.";
@@ -109,6 +118,9 @@ export function codeMarkdown(card: CodeCard, siteUrl: string | null): string {
   }
 
   const needs = [
+    ...(setsDisplayType(files)
+      ? ["- The Instrument Serif font, free from Google Fonts at https://fonts.google.com/specimen/Instrument+Serif, loaded on the page. Without it, the display type falls back to the system's serif."]
+      : []),
     ...imports.packages.map(name => `- The npm package \`${name}\`.`),
     ...[...imports.studio].map(([module, names]) => {
       const what = names.length ? `${list(names.map(name => `\`${name}\``))} from \`${module}\`` : `\`${module}\``;

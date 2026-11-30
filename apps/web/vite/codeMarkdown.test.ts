@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { codeMarkdown, componentImports, type CodeCard } from "./codeMarkdown.ts";
+import { codeMarkdown, componentImports, setsDisplayType, type CodeCard } from "./codeMarkdown.ts";
 
 const SITE = "https://studio.example.com";
 const CONTROLS: CodeCard = {
@@ -32,6 +32,20 @@ describe("componentImports", () => {
   });
 });
 
+describe("setsDisplayType", () => {
+  const STAGE_CSS = ".stage-display {\n  margin: 0;\n  font-family: var(--stage-display-font);\n}\n";
+  test("finds display type set through the Stage class, the font constant, or the font variable", () => {
+    for (const code of ["<p className={stageStyles.display} />", "ctx.font = `40px ${DISPLAY_FONT}`;", ".title { font-family: var(--stage-display-font, serif); }"]) {
+      expect(setsDisplayType([{ name: "Card.tsx", code: STAGE_CSS + code }])).toBe(true);
+    }
+  });
+
+  test("ignores the Stage's own display rule and the constant's declaration", () => {
+    const code = `${STAGE_CSS}const DISPLAY_FONT = '"Instrument Serif", serif';\n`;
+    expect(setsDisplayType([{ name: "Dial.tsx", code }])).toBe(false);
+  });
+});
+
 describe("codeMarkdown", () => {
   test("says what the component is, that it is one file, what it needs, and gives the file in full", () => {
     const markdown = codeMarkdown(PROFILE, SITE);
@@ -56,6 +70,12 @@ describe("codeMarkdown", () => {
     const markdown = codeMarkdown(withWorker, SITE);
     expect(markdown).toContain("plus `stillWorker.ts`, the Web Worker it starts, saved beside it.");
     expect(markdown).toContain("## stillWorker.ts\n\n```ts\n");
+  });
+
+  test("points to Instrument Serif on Google Fonts when a component sets display type", () => {
+    const quote: CodeCard = { ...PROFILE, members: [{ ...PROFILE.members[0]!, files: [{ name: "Quote.tsx", code: "<p className={stageStyles.display} />" }] }] };
+    expect(codeMarkdown(quote, SITE)).toContain("- The Instrument Serif font, free from Google Fonts at https://fonts.google.com/specimen/Instrument+Serif");
+    expect(codeMarkdown(PROFILE, SITE)).not.toContain("Instrument Serif");
   });
 
   test("gives each component on a family card a section of its own", () => {

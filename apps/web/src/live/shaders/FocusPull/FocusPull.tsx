@@ -5,7 +5,7 @@ import { MOTION, play, prefersReducedMotion } from "@/live/kit/Stage/choreograph
 import { Stage } from "@/live/kit/Stage/Stage";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import stageStyles from "@/live/kit/Stage/Stage.module.css";
-import { followPointer, placeIn, watchTone, type PointerPlace } from "@/live/kit/Stage/tone";
+import { DISPLAY_FONT, followPointer, placeIn, watchTone, type PointerPlace } from "@/live/kit/Stage/tone";
 import { blurLevel, CAMERA, fitPage, idleFocus, MAX_BLUR_LEVEL, pageRowAt, ROWS_PER_LEVEL, type Page } from "./focus";
 import { POEM, rasterPoem } from "./poem";
 import styles from "./FocusPull.module.css";
@@ -182,6 +182,20 @@ function createRack(holder: HTMLElement): Rack {
   };
 }
 
+/** Starts the page once the display serif has loaded, so the poem is never drawn in a stand-in face. */
+function startFocusOnceTyped(session: GpuSession, rack: Rack, holder: HTMLElement): () => void {
+  let stop: (() => void) | undefined;
+  let stopped = false;
+  const begin = () => {
+    if (!stopped) stop = startFocus(session, rack, holder);
+  };
+  void document.fonts.load(`400 100px ${DISPLAY_FONT}`, POEM.join(" ")).then(begin, begin);
+  return () => {
+    stopped = true;
+    stop?.();
+  };
+}
+
 function startFocus({ gpu, surface, canvas }: GpuSession, rack: Rack, holder: HTMLElement) {
   const raster = document.createElement("canvas");
   const layout = rasterPoem(raster, POEM, RASTER_WIDTH);
@@ -329,7 +343,7 @@ export function FocusPull() {
       const rack = rackRef.current;
       const holder = holderRef.current;
       if (!rack || !holder) return;
-      return startFocus(session, rack, holder);
+      return startFocusOnceTyped(session, rack, holder);
     },
   });
   useFallbackRack(pageRef, rackRef, status !== "running");
