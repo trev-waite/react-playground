@@ -1,5 +1,5 @@
 import { cascadeDelays, MOTION } from "@/live/kit/Stage/choreography";
-import { watchTone } from "@/live/kit/Stage/tone";
+import { DISPLAY_FONT, watchTone } from "@/live/kit/Stage/tone";
 import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 import { ashLayoutOffsets, createAsh, type Wind } from "./ash";
 import { burnDuration, burnRamp, makeBurnField, type BurnOrigin } from "./burn";
@@ -7,9 +7,9 @@ import { emptyDamage, includeDamage, resetDamage } from "./damage";
 import { addFront, EMPTY_MS, fuseFrameDelta, HOLD_MS, MAX_FRONTS, nextFuseLetter, riseProgress, sparkDuration, sparkPoint, type Front } from "./fuse";
 import { burnLayer, glyphLayout, nearestInk, paintBurn, rasterize, recolor, shedAsh, softenedInk, type BurnLayer, type Raster } from "./glyphs";
 import type { HeatFrame, HeatRenderer, HeatFront } from "./gpuHeat";
-import { hitGlyph, QUOTE, wrapInkOpacity } from "./layout";
+import { hitGlyph, wrapInkOpacity } from "./layout";
+import { QUOTE } from "./quote";
 import { scorchBrush, scorchMarks, scorchOpacity, SCORCH_MS, type ScorchMark } from "./scorch";
-import { loadCinderFont } from "./typeface";
 
 const COUNT = QUOTE.replaceAll(" ", "").length;
 const INK_DELAYS = cascadeDelays(COUNT, { staggerMs: 52 });
@@ -21,6 +21,10 @@ const LETTER_RADIUS = 4;
 const PUNCTUATION_RADIUS = 9;
 const RASTER_QUIET_MS = 420;
 const WRAP_FADE_MS = 96;
+const MARK_NAMES: Record<string, string> = {
+  ".": "the period", ",": "the comma", "'": "the apostrophe", "’": "the apostrophe", ";": "the semicolon",
+  ":": "the colon", "!": "the exclamation mark", "?": "the question mark", "-": "the hyphen", "—": "the dash",
+};
 
 type QuoteLayout = ReturnType<typeof glyphLayout>;
 type ReflowLayout = QuoteLayout & { ashOffsets: ReturnType<typeof ashLayoutOffsets> };
@@ -791,7 +795,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
       const place = layout?.glyphs[index] ?? glyph;
       const x = (glyph.x + (point.x - place.x) / scale) * dpr;
       const y = (glyph.baseline + (point.y - place.baseline - (1 - rise) * MOTION.riseDistance) / scale) * dpr;
-      const punctuation = glyph.letter === ".";
+      const punctuation = !/[\p{L}\p{N}]/u.test(glyph.letter);
       const radius = touchRadius * (punctuation ? PUNCTUATION_RADIUS : LETTER_RADIUS) / scale * dpr;
       const burn = reduced || reflow ? layers.get(index)?.image : undefined;
       const hit = nearestInk(glyph, x, y, radius, burn);
@@ -838,7 +842,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
 
   function announce(verb: string, index: number) {
     const glyph = glyphs[index]!.letter;
-    const name = glyph === "." ? "the period" : glyph;
+    const name = MARK_NAMES[glyph] ?? glyph;
     status.textContent = `${verb} ${name}.`;
   }
 
@@ -1047,7 +1051,7 @@ export function startCinder(target: HTMLButtonElement, canvas: HTMLCanvasElement
     previewResize(measuredWidth, measuredHeight);
     startHold();
   }
-  void loadCinderFont().then(ready, ready);
+  void document.fonts.load(`100px ${DISPLAY_FONT}`, QUOTE).then(ready, ready);
   motion.addEventListener("change", changeMotion);
   document.addEventListener("visibilitychange", syncPageActivity);
   document.addEventListener("freeze", freezePage);

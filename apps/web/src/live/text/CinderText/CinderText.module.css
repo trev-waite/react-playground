@@ -91,7 +91,7 @@
 
 .quote {
   margin: 0;
-  font: 400 clamp(1.5rem, 10cqw, 7.5rem) / 1.1 "Cinder Instrument Serif", var(--stage-display-font);
+  font: 400 clamp(1.5rem, 10cqw, 7.5rem) / 1.1 var(--stage-display-font);
   text-wrap: balance;
 }
 

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { hitGlyph, layoutQuote, QUOTE, wrapInkOpacity } from "./layout";
+import { balancedLines, hitGlyph, layoutQuote, wrapInkOpacity } from "./layout";
+import { QUOTE } from "./quote";
 
 function measure(text: string) {
   const advance = [...text].reduce((width, letter) => width + (letter === "M" ? 0.74 : letter === " " ? 0.23 : 0.39), 0);
@@ -60,4 +61,11 @@ test("the two inks stagger from the same reversible wrap progress", () => {
     if (incoming && outgoing) expect(Math.min(incoming, outgoing)).toBeLessThan(0.15);
     expect(incoming + outgoing).toBeGreaterThan(0.24);
   }
+});
+
+test("a wrapped quote breaks at the space that keeps its wider line narrowest", () => {
+  const width = (line: string) => line.length;
+  expect(balancedLines("Ashes denote that Fire was.", width)).toEqual(["Ashes denote", "that Fire was."]);
+  expect(balancedLines("Manuscripts don't burn.", width)).toEqual(["Manuscripts", "don't burn."]);
+  expect(balancedLines("Fire.", width)).toEqual(["Fire."]);
 });

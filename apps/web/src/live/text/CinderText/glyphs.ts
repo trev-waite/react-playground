@@ -1,4 +1,5 @@
 import { MOTION } from "@/live/kit/Stage/choreography";
+import { DISPLAY_FONT } from "@/live/kit/Stage/tone";
 import {
   CHAR_DISTANCE, FLICKER_CELLS, charProgress, heatFlicker, hotPhase, inkColor, rampOffset, rimFlicker,
   type BurnField, type BurnOrigin,
@@ -6,7 +7,6 @@ import {
 import type { createAsh } from "./ash";
 import { emptyDamage, includeDamage, resetDamage } from "./damage";
 import { layoutQuote, type GlyphMetrics, type GlyphPlace } from "./layout";
-import { CINDER_FONT } from "./typeface";
 
 const SAMPLE_SIZE = 100;
 const PAD = 4;
@@ -34,7 +34,7 @@ export function glyphLayout(
   return layoutQuote(width, height, text => {
     let metric = measures.get(text);
     if (!metric) {
-      ctx.font = `${SAMPLE_SIZE}px ${CINDER_FONT}`;
+      ctx.font = `${SAMPLE_SIZE}px ${DISPLAY_FONT}`;
       const sample = ctx.measureText(text);
       metric = {
         advance: sample.width / SAMPLE_SIZE,
@@ -56,7 +56,7 @@ export function rasterize(glyph: GlyphPlace, fontSize: number, dpr: number, dark
   ink.width = Math.max(1, Math.ceil(glyph.right * dpr) - px + PAD);
   ink.height = Math.max(1, Math.ceil(glyph.bottom * dpr) - py + PAD);
   const ctx = ink.getContext("2d", { willReadFrequently: true })!;
-  ctx.font = `${fontSize * dpr}px ${CINDER_FONT}`;
+  ctx.font = `${fontSize * dpr}px ${DISPLAY_FONT}`;
   ctx.fillStyle = inkColor(dark);
   ctx.fillText(glyph.letter, glyph.x * dpr - px, glyph.baseline * dpr - py);
   let mask: Pick<Raster, "alpha" | "pixels" | "area" | "wick"> | undefined;

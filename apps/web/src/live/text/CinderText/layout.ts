@@ -1,5 +1,4 @@
-export const QUOTE = "Ashes denote that Fire was.";
-export const CREDIT = "Emily Dickinson";
+import { QUOTE } from "./quote";
 
 export type GlyphMetrics = {
   advance: number;
@@ -20,6 +19,21 @@ export type GlyphPlace = {
   advance: number;
 };
 
+export function balancedLines(text: string, lineWidth: (line: string) => number): string[] {
+  const words = text.split(" ");
+  let lines = [text];
+  let widest = Infinity;
+  for (let split = 1; split < words.length; split++) {
+    const pair = [words.slice(0, split).join(" "), words.slice(split).join(" ")];
+    const width = Math.max(...pair.map(lineWidth));
+    if (width < widest) {
+      lines = pair;
+      widest = width;
+    }
+  }
+  return lines;
+}
+
 export function layoutQuote(
   width: number,
   height: number,
@@ -28,8 +42,8 @@ export function layoutQuote(
   creditGap = 16,
   wrap = width < 400,
 ) {
-  const lines = wrap ? ["Ashes denote", "that Fire was."] : [QUOTE];
   const lineWidth = (line: string) => measure(line).advance;
+  const lines = wrap ? balancedLines(QUOTE, lineWidth) : [QUOTE];
   const gutter = Math.min(32, width * 0.06);
   const longest = Math.max(...lines.map(lineWidth));
   const size = Math.min(120, (width - 2 * gutter) / longest, (height - 48) / (1.18 * lines.length));

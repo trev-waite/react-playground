@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { useGpu } from "@/gpu";
 import { Stage } from "@/live/kit/Stage/Stage";
-import { QUOTE, CREDIT } from "./layout";
+import { CREDIT, QUOTE } from "./quote";
 import { runHeat } from "./gpuHeat";
 import { startCinder } from "./scene";
 import styles from "./CinderText.module.css";
