@@ -36,6 +36,7 @@ const LEAKS: [RegExp, string][] = [
   [/\/(?:Users|home)\/[A-Za-z0-9._-]+\//, "a local file path"],
   [/\/api\/ideas/, "the studio's idea API"],
   [/sourceMappingURL=/, "a source map reference"],
+  [/data-prototype-versions/, "a prototype card that still shows several versions (pick one with `bun run --cwd apps/web prototype pick`)"],
 ];
 
 /** Every entry under `root`. Anything but a plain file or folder (a symlink above all) is `irregular`: uploads follow links. */

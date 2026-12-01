@@ -1,0 +1,38 @@
+# Briefs
+
+Give each subagent a self-contained brief. It has none of your context.
+
+## Builder
+
+Use one builder per component, each in its own worktree and branch. Review its diff: it should touch only its own folder, `live/order.ts`, and its link-preview image.
+
+```md
+Build one Live component in this repo, on branch <branch>. Commit there only; don't push.
+
+Read first: AGENTS.md, .claude/skills/new-component/taste.md, .claude/skills/new-component/mechanics.md,
+docs/BEST_PRACTICES.md, docs/standards/ui-design.md.
+
+Idea: <Name> at apps/web/src/live/<folder>/<Name>, size <size>. <Two or three sentences on what it is.>
+Palette: light <ground / ink / accent>, dark <ground / ink / accent>.
+Gestures: <drag, tap, hold, hover, keys>. Reduced motion: <what it shows still>.
+Closest kept card: <folder/Name>. Match its quality, not its look.
+
+Stage 1, sketch: the look and main gesture working in light and dark. Then stop and report with
+screenshots of the page, tile, phone, and dark theme that you have opened and looked at.
+[Prototype: start with `bun run --cwd apps/web prototype new <folder>/<Name> --size <size>`, then fill v1, v2,
+and v3 with three distinct takes: <one line each>. Each version folder imports only from ./ or @/live/.]
+
+Stage 2, polish (after the owner's notes): <notes, in their words>. Check every state in mechanics.md
+"Look at it", hold 60 fps in real Chrome, and get lint, typecheck, and test passing.
+
+Report: what you built, the screenshot paths, frame timings, and what you could not verify.
+```
+
+## Reviewer
+
+Start a fresh reviewer for each round, set to review only. Use the brief from the `ui-verification` skill's review loop and add:
+
+- Taste: read `.claude/skills/new-component/taste.md` and judge against it.
+- Fill in a ten `ui-golden-rules` table (pass, partial, or fail; any fail caps the grade at 8). Grade each component's look, feel, and performance out of 10.
+- Keep deck-wide issues separate from component grades.
+- From round 2, include the previous grades, each finding, and what changed for it, or why it was rejected.

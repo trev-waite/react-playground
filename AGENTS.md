@@ -16,7 +16,7 @@ Consult deeper documentation only when the task warrants it, rather than loading
 
 For UI defaults, use the `ui-golden-rules` skill when available.
 
-Adding a component, an experiment, or a shader? Follow the matching checklist in `.cursor/skills/`: `new-component`, `new-experiment`, or `gpu-idea`.
+Adding a component, an experiment, or a shader? Follow the matching skill in `.claude/skills/` (also linked at `.cursor/skills/`): `new-component`, `new-experiment`, or `gpu-idea`.
 
 ## Boundaries
 
