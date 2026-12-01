@@ -219,10 +219,9 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
         if (queued) {
           queued = false;
           startCut((current + 1) % TITLES.length, now);
-        } else if (stale && settleTimer === undefined) {
-          settleTimer = setTimeout(settle, 0);
         }
       }
+      if (stale && !cut && settleTimer === undefined) settleTimer = setTimeout(settle, 0);
       if (fade && (reduced.matches || now - fade.startedAt >= FADE_MS)) fade = undefined;
       draw(now);
       if (!opened) return undefined;
