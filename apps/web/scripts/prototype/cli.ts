@@ -38,6 +38,9 @@ function sizeArg(args: string[]): CardSize {
 async function create(target: Target, size: CardSize) {
   const dir = path.join(LIVE, target.slug);
   if (await exists(dir)) throw new Error(`live/${target.slug} already exists.`);
+  if (await exists(path.join(LIVE, target.folder, "family.ts"))) {
+    throw new Error(`live/${target.folder} is a family card, so a prototype there would join it. Pick a folder without a family.ts.`);
+  }
 
   const cards = await readLiveCards(LIVE);
   const index = packingIndex(cards, { slug: target.slug, size });
