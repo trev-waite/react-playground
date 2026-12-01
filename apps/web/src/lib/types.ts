@@ -15,7 +15,13 @@ export type HexColor = `#${string}`;
 /** How a card looks on one site theme: a swatch from `CARD_SWATCHES`, picked against the component it shows. */
 type CardSurface = {
   swatch: CardSwatchName;
-  /** The component's main colors on this swatch, which the swatch must stand apart from. */
+  /**
+   * The component's own background, painted across the whole card in place of the swatch's,
+   * so a component with its own paper or room has no frame of another color around it.
+   * The swatch still decides the card's ink, and the deck's spacing stays the same.
+   */
+  ground?: HexColor;
+  /** The component's main colors on this card, which its background must stand apart from. */
   content: readonly [HexColor, ...HexColor[]];
 };
 

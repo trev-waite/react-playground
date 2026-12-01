@@ -36,6 +36,7 @@ async function build(
     "code/controls.md": "# Controls",
     "assets/index-AbCd1234.js": "console.log(1)",
     "assets/style-EfGh5678.css": "body{}",
+    "assets/serif-IjKl9012.woff2": "font",
     ...Object.fromEntries(PUBLIC_FILES.map(file => [file, "x"])),
     ...extra,
   };
@@ -69,15 +70,17 @@ describe("deploy allowlist", () => {
     ]);
   });
 
-  test("refuses source maps, source files, and unhashed scripts", async () => {
+  test("refuses source maps, source files, and unhashed scripts and fonts", async () => {
     const problems = await build({
       "assets/index-AbCd1234.js.map": "{}",
       "src/main.tsx": "export {}",
       "assets/app.js": "1",
+      "assets/serif.woff2": "font",
     });
     expect(problems).toEqual([
       "dist/assets/app.js is not on the allowlist",
       "dist/assets/index-AbCd1234.js.map is a source map",
+      "dist/assets/serif.woff2 is not on the allowlist",
       "dist/src/main.tsx is not on the allowlist",
     ]);
   });

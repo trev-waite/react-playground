@@ -11,7 +11,6 @@ struct Params {
 @group(0) @binding(0) var<uniform> params: Params;
 `;
 
-/** Height and its gradient (per stage uv) at every heightmap texel. */
 export const HEIGHT_SHADER =
   WGSL_HASH +
   WGSL_NOISE +
@@ -39,12 +38,6 @@ fn terrain(uv: vec2f) -> f32 {
 }
 `;
 
-/**
- * Stacks the terraces back to front. A pixel shows the highest terrace whose
- * footprint, lifted by its height, covers it; failing that, the wall under a
- * terrace's edge; failing that, a lower terrace. The terrace above casts a
- * soft shadow down and to the right, and each rim gets a hairline.
- */
 export const RELIEF_SHADER =
   PARAMS.replace("@binding(0)", "@binding(2)") +
   /* wgsl */ `
@@ -65,7 +58,6 @@ fn heightAt(uv: vec2f) -> vec3f {
   return textureSampleLevel(heightMap, heightSampler, vec2f(uv.x, uv.y / ${EXTENT}), 0.0).xyz;
 }
 
-/** Distance in pixels from a sample to its terrace's rim, from the stored gradient. */
 fn rimDistance(sample: vec3f, terraceLevel: f32) -> f32 {
   let slope = length(sample.yz / params.resolution);
   return (sample.x - terraceLevel) / max(slope, 1e-5);
@@ -83,8 +75,6 @@ fn rimDistance(sample: vec3f, terraceLevel: f32) -> f32 {
   var color = vec3f(0.0);
   var remaining = 1.0;
 
-  // Front to back: each terrace face, then the wall under its edge, covers what is left by its
-  // coverage of this pixel, so every boundary is antialiased over about one pixel.
   for (var k = LAYERS - 1; k >= 0; k--) {
     let rim = rimDistance(samples[k], level(k));
     let faceCover = clamp(rim + 0.5, 0.0, 1.0);

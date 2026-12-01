@@ -5,7 +5,6 @@ const SLIDERS = {"ghosting":25,"refreshSpeed":50,"flashEvery":3};
 
 const PANEL_WIDTH = 144;
 const PANEL_HEIGHT = 192;
-/** Each panel pixel covers this many CSS pixels, so the dither pattern is easy to see. */
 const CELL = 2;
 const ART_HEIGHT = 76;
 const MARGIN = 10;
@@ -50,19 +49,10 @@ export function atkinson(levels: Float32Array, width: number, height: number): U
   return bits;
 }
 
-/**
- * Where each pixel's pigment comes to rest after a quick refresh: at its new
- * target, less the share of the old page that the short waveform leaves behind.
- */
 export function partialRefresh(from: Float32Array, target: Uint8Array, ghosting: number): Float32Array {
   return from.map((old, i) => target[i]! * (1 - ghosting) + old * ghosting);
 }
 
-/**
- * Pigment partway through a refresh. A quick one drives straight to the goal;
- * a full one swings every pixel to black, then white, then the goal, which is
- * what clears the ghosts.
- */
 export function refreshLevel(kind: "partial" | "full", from: number, goal: number, progress: number): number {
   const t = Math.min(1, Math.max(0, progress));
   if (kind === "partial") return from + (goal - from) * t;
@@ -78,7 +68,6 @@ function scratch(): CanvasRenderingContext2D | null {
   return canvas.getContext("2d", { willReadFrequently: true });
 }
 
-/** One page as the panel's driver sees it: dithered artwork above thresholded type. */
 function rasterizePage(index: number): Uint8Array {
   const page = PAGES[index]!;
   const art = scratch();
@@ -138,7 +127,6 @@ function rasterizePage(index: number): Uint8Array {
 
 type Settings = { sliders: Record<string, number>; progress: number };
 
-/** A running panel: `sync` after its settings change, `turn` for the next page. It draws nothing between refreshes. */
 type Panel = { sync: () => void; turn: () => void; stop: () => void };
 
 function startPanel(canvas: HTMLCanvasElement, settings: RefObject<Settings>): Panel {

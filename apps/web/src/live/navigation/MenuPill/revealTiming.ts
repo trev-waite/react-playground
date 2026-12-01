@@ -19,7 +19,6 @@ function bezierAxis(p1: number, p2: number, s: number): number {
   return 3 * u * u * s * p1 + 3 * u * s * s * p2 + s * s * s;
 }
 
-/** The fraction of the duration at which an easing curve first reaches `progress`; overshooting curves count their first crossing. */
 export function timeToReach([x1, y1, x2, y2]: CubicBezier, progress: number): number {
   if (progress <= 0) return 0;
   const steps = 64;
@@ -41,11 +40,6 @@ export function timeToReach([x1, y1, x2, y2]: CubicBezier, progress: number): nu
   return bezierAxis(x1, x2, hi);
 }
 
-/**
- * The pill grows out from its center, so each word fades in as the pill's
- * edge sweeps across its middle, measured from the pill's center. Words
- * already inside the closed pill wait for the trigger dash to slide away.
- */
 export function revealDelay(near: number, far: number, openHalfWidth: number): number {
   const closedHalf = PILL_CLOSED_WIDTH / 2;
   const travel = Math.max(1, openHalfWidth - closedHalf);

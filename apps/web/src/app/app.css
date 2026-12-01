@@ -1,3 +1,12 @@
+/* The display serif every Live component names first; served here so visitors needn't have it installed. */
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("./fonts/instrument-serif-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
 :root {
   /* 8px spacing system */
   --space-1: 8px;

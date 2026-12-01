@@ -5,16 +5,13 @@ import { MOTION, play, prefersReducedMotion } from "@/live/kit/Stage/choreograph
 import { Stage } from "@/live/kit/Stage/Stage";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import stageStyles from "@/live/kit/Stage/Stage.module.css";
-import { followPointer, placeIn, watchTone, type PointerPlace } from "@/live/kit/Stage/tone";
+import { DISPLAY_FONT, followPointer, placeIn, watchTone, type PointerPlace } from "@/live/kit/Stage/tone";
 import { blurLevel, CAMERA, fitPage, idleFocus, MAX_BLUR_LEVEL, pageRowAt, ROWS_PER_LEVEL, type Page } from "./focus";
 import { POEM, rasterPoem } from "./poem";
 import styles from "./FocusPull.module.css";
 
-/** Pixel width the poem is drawn at for the GPU; its blur levels halve from there. */
 const RASTER_WIDTH = 1400;
-/** How quickly focus racks to the line under the hand, per second. */
 const RACK_RATE = 5;
-/** The page comes into focus over a little longer than a word takes to rise. */
 const FOCUS_IN_MS = MOTION.enterMs * 1.8;
 
 const SHADER = /* wgsl */ `
@@ -74,7 +71,6 @@ fn ink(tex: texture_2d<f32>, uv: vec2f) -> f32 {
   var amount = mix(a, b, saturate(level));
   amount = mix(amount, c, saturate(level - 1.0));
   amount = mix(amount, d, saturate(level - 2.0));
-  // Wide blurs spread the same ink thinner; a slight lift keeps far lines a soft gray rather than nothing.
   amount = saturate(amount * (1.0 + level * 0.12));
   let haze = mix(1.0, 0.5, saturate((1.0 - pageUv.y) * 0.9));
   var color = mix(paper, inkColor, amount * haze);
@@ -85,16 +81,12 @@ fn ink(tex: texture_2d<f32>, uv: vec2f) -> f32 {
 }
 `;
 
-/** Under reduced motion nothing drifts, so the depth of field is shallower and every line stays readable. */
 const REDUCED_DEPTH = 0.15;
 
 type Rack = {
   open: () => void;
-  /** The page row in focus (0 top, 1 bottom), how far the page has come into focus, and how quickly blur grows away from it. */
   sample: (now: number) => { focus: number; presence: number; depth: number };
-  /** The rows of the poem's lines, so the keyboard can step between them. */
   lines: (rows: readonly number[]) => void;
-  /** Tells the rack how to find the row under the hand. */
   aim: (rowAt: (place: PointerPlace) => number | null) => void;
   stop: () => void;
 };
@@ -117,7 +109,6 @@ function createRack(holder: HTMLElement): Rack {
   };
   const nearestLine = (row: number) =>
     rows.reduce((best, line, index) => (Math.abs(line - row) < Math.abs(rows[best]! - row) ? index : best), 0);
-  /** Within a line of the poem's first or last line. */
   const onPoem = (row: number | null): row is number => {
     if (row === null || rows.length < 2) return false;
     const reach = (rows.at(-1)! - rows[0]!) / (rows.length - 1);
@@ -127,7 +118,6 @@ function createRack(holder: HTMLElement): Rack {
     if (lifted && onPoem(hand)) choose(nearestLine(hand));
     hand = place ? rowAt(place) : null;
   });
-  /** A finger that lands on the poem pulls focus up and down it; one that lands beside it still pages the deck. */
   const onTouchStart = (event: TouchEvent) => {
     const touch = event.touches[0];
     ownsTouch = event.touches.length === 1 && touch !== undefined && onPoem(rowAt(placeIn(holder, touch.clientX, touch.clientY)));
@@ -179,6 +169,29 @@ function createRack(holder: HTMLElement): Rack {
       holder.removeEventListener("touchstart", onTouchStart);
       holder.removeEventListener("touchmove", onTouchMove);
     },
+  };
+}
+
+function startFocusInDisplayFace(session: GpuSession, rack: Rack, holder: HTMLElement): () => void {
+  let stop = startFocus(session, rack, holder);
+  let stopped = false;
+  const font = `400 100px ${DISPLAY_FONT}`;
+  const text = POEM.join(" ");
+  if (!document.fonts.check(font, text)) {
+    void document.fonts.load(font, text).then(() => {
+      if (stopped) return;
+      try {
+        const typed = startFocus(session, rack, holder);
+        stop();
+        stop = typed;
+      } catch (error) {
+        console.error("Focus Pull could not redraw its poem in the display face", error);
+      }
+    }, () => {});
+  }
+  return () => {
+    stopped = true;
+    stop();
   };
 }
 
@@ -242,7 +255,6 @@ function startFocus({ gpu, surface, canvas }: GpuSession, rack: Rack, holder: HT
   };
 }
 
-/** Without WebGPU, the poem leans back in CSS and each line takes the blur its distance from the focus calls for. */
 function runFallbackRack(page: HTMLElement, rack: Rack): () => void {
   const lines = Array.from(page.querySelectorAll<HTMLElement>("[data-line]"));
   let rows: number[] = [];
@@ -298,7 +310,6 @@ function useFallbackRack(pageRef: RefObject<HTMLDivElement | null>, rackRef: Ref
   }, [pageRef, rackRef, active]);
 }
 
-/** Brings the page into focus and raises its credit once the focus has landed. */
 function openPage(root: HTMLElement, rack: Rack | null) {
   rack?.open();
   const credit = play(Array.from(root.querySelectorAll(`.${styles.credit}`)), "rise", { delayMs: FOCUS_IN_MS * 0.6 });
@@ -329,7 +340,7 @@ export function FocusPull() {
       const rack = rackRef.current;
       const holder = holderRef.current;
       if (!rack || !holder) return;
-      return startFocus(session, rack, holder);
+      return startFocusInDisplayFace(session, rack, holder);
     },
   });
   useFallbackRack(pageRef, rackRef, status !== "running");

@@ -4,19 +4,12 @@ import { visibleLoop } from "@/live/kit/visibleLoop";
 const SLIDERS = {"windSpeed":50,"turbulence":45,"smokeLines":55};
 
 const WORD = "Slipstream";
-/** CSS pixels per cell of the flow field. */
 const GRID = 4;
-/** Distance between the puffs a nozzle leaves in still air. */
 const SPACING = 5;
 const DASH = { length: 20, lit: 16 };
-/** Smoke that drifts into air this slow, such as the hollow of a letter, thins out and is no longer drawn. */
 const STILL_AIR = 0.06;
 const RESIZE_SETTLE_MS = 120;
 const INK_CHECK_MS = 500;
-/**
- * Speeds and the pointer are set in screen pixels per viewport, like CSS
- * `vmin`, so the air moves the same in a scaled-down tile and on the page.
- */
 const WIND_PER_VMIN = 0.00093;
 const POINTER_VMIN = 0.024;
 const POINTER_MIN_PX = 14;
@@ -27,10 +20,6 @@ const smoothstep = (low: number, high: number, value: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/**
- * Distance in cells from every cell to the nearest solid one, by a two-pass
- * chamfer sweep. `solid` holds 1 for cells inside the obstacle.
- */
 export function distanceField(solid: Uint8Array, width: number, height: number): Float32Array {
   const far = width + height;
   const distance = Float32Array.from(solid, cell => (cell ? 0 : far));
@@ -62,7 +51,6 @@ export function distanceField(solid: Uint8Array, width: number, height: number):
   return distance;
 }
 
-/** Averages each cell with its neighbors a few times, so the flow built on the field has no creases. */
 function soften(field: Float32Array, width: number, height: number, passes: number): Float32Array {
   let from = field;
   for (let pass = 0; pass < passes; pass++) {
@@ -87,13 +75,6 @@ function soften(field: Float32Array, width: number, height: number, passes: numb
 
 export type Flow = { u: Float32Array; v: Float32Array; width: number; height: number };
 
-/**
- * Steady flow from left to right around an obstacle, as velocities per cell in
- * units of the free stream. It comes from a stream function that equals the
- * height far away and the centerline's height on the obstacle, so the field
- * has no sources or sinks, nothing crosses the obstacle, and air speeds up
- * where it squeezes past, as it does over a wing.
- */
 export function flowField(solid: Uint8Array, width: number, height: number, centerline: number, reach: number): Flow {
   const open = soften(
     distanceField(solid, width, height).map(distance => smoothstep(0, reach, distance)),
@@ -124,7 +105,6 @@ export function flowField(solid: Uint8Array, width: number, height: number, cent
   return { u, v, width, height };
 }
 
-/** The flow at a point in cell coordinates, blended from the four cells around it. */
 export function sampleFlow(flow: Flow, x: number, y: number): [number, number] {
   const cx = Math.min(flow.width - 1.001, Math.max(0, x));
   const cy = Math.min(flow.height - 1.001, Math.max(0, y));
@@ -141,15 +121,8 @@ export function sampleFlow(flow: Flow, x: number, y: number): [number, number] {
 
 type Settings = { sliders: Record<string, number>; progress: number };
 
-/** One smoke nozzle's puffs, oldest overwritten first. `lit` leaves gaps so the eye can follow the air. */
 type Filament = { x: Float32Array; y: Float32Array; lit: Uint8Array; head: number; emitted: number };
 
-/**
- * Runs the tunnel. A rake of nozzles on the left releases smoke puffs that
- * ride the flow field around the word; each nozzle's puffs are joined into a
- * line, as in smoke-wire photographs. Behind the word the air turns unsteady,
- * and the pointer stands in the stream as a cylinder.
- */
 function startTunnel(root: HTMLElement, canvas: HTMLCanvasElement, settings: RefObject<Settings>): () => void {
   const context = canvas.getContext("2d");
   if (!context) return () => {};

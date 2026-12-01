@@ -1,0 +1,123 @@
+.stage {
+  --stage-paper: light-dark(#f3eee4, #15120f);
+  --stage-ink: light-dark(#211b16, #ece4d6);
+  --stage-muted: light-dark(#75695c, #9c9184);
+  --stage-accent: light-dark(#c2410c, #fb923c);
+  --cinder-min-height: 144px;
+  min-height: var(--cinder-min-height);
+}
+
+.interaction {
+  position: relative;
+  display: block;
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: default;
+  width: 100%;
+  height: 100%;
+  min-height: var(--cinder-min-height);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .interaction[data-ink-hover] {
+    cursor: pointer;
+  }
+}
+
+.interaction:focus-visible {
+  outline-offset: -3px;
+}
+
+.interaction[data-touch-ember] .art::after,
+.interaction[data-queued-ember] .art::before {
+  content: "";
+  position: absolute;
+  left: var(--cinder-touch-x);
+  top: var(--cinder-touch-y);
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, #ffcf71a8 5%, #f181393b 38%, #e0561b00 70%);
+  pointer-events: none;
+}
+
+.interaction[data-queued-ember] .art::before {
+  left: 0;
+  top: 0;
+  transform: translate(var(--cinder-queued-x), var(--cinder-queued-y)) translate(-50%, -50%);
+  z-index: 1;
+}
+
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.art {
+  position: absolute;
+  inset: 0;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.heat:not([data-heat]) {
+  opacity: 0;
+}
+
+.frontispiece {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  padding-inline: 6%;
+  overflow: clip;
+  pointer-events: none;
+}
+
+.quote {
+  margin: 0;
+  font: 400 clamp(1.5rem, 10cqw, 7.5rem) / 1.1 var(--stage-display-font);
+  text-wrap: balance;
+}
+
+[data-ready] .quote {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+
+.credit {
+  margin: var(--space-2, 1rem) 0 0;
+  color: var(--stage-muted);
+  font: 400 0.875rem / 1.5 var(--stage-ui-font);
+}
+
+[data-ready] .credit {
+  --cinder-credit-ceiling: max(0px, calc(100cqh - var(--cinder-credit-height, 1.5em)));
+  --cinder-credit-inset: clamp(0px, var(--cinder-credit-top), var(--cinder-credit-ceiling));
+  position: absolute;
+  inset-block-start: var(--cinder-credit-inset);
+  inset-inline-start: var(--cinder-left);
+  inline-size: max-content;
+  max-inline-size: calc(100% - 2 * min(6cqw, 32px));
+  margin: 0;
+}

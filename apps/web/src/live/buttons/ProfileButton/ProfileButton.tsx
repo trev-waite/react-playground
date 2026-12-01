@@ -11,7 +11,6 @@ export type Profile = { name: string; handle: string };
 
 const VISIBILITY = ["Public", "Friends", "Only me"] as const;
 
-/** The silhouette, drawn once at `pixels`, or at the element's own size when omitted. */
 function Silhouette({ className, pixels }: { className?: string; pixels?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => {
@@ -23,14 +22,6 @@ function Silhouette({ className, pixels }: { className?: string; pixels?: number
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 }
 
-/**
- * The layers of one flight, played forward to open and backward to close.
- * `stale` marks a stage resized mid-flight; `trace` is the frame that redraws
- * the presence bead while the flight plays, from where the dot sat, `dot`,
- * toward the room (`heading` 1) or back out (-1). `held` is how far the dot
- * has melted onto the rim under the pointer, and `holding` whether it is
- * melting there or gathering back.
- */
 type Flight = {
   animations: Animation[];
   portal: Animation;
@@ -54,7 +45,6 @@ type Layers = {
   trace: HTMLElement;
 };
 
-/** The stage's on-screen scale, for a stage drawn inside a transformed card. */
 function stageScale(stage: HTMLElement): number {
   return stage.getBoundingClientRect().width / stage.offsetWidth || 1;
 }
@@ -93,10 +83,8 @@ function place({ portal, room, portrait, content, trace }: Layers, g: Geometry) 
   content.dataset.layout = g.details.strip ? "strip" : g.details.align === "start" ? "side" : "stacked";
 }
 
-/** Reduced motion's cross-fade, in place of the zoom. */
 const REDUCED_MS = 200;
 
-/** Builds every layer's animation for one geometry. Reduced motion swaps the zoom for a short cross-fade. */
 function launch(layers: Layers, g: Geometry, reduced: boolean): Flight {
   place(layers, g);
   const timing: KeyframeAnimationOptions = { duration: reduced ? REDUCED_MS : OPEN_MS, fill: "both", easing: "linear" };
@@ -134,7 +122,6 @@ function steer(flight: Flight, direction: 1 | -1) {
   }
 }
 
-/** Divides out the dot's own scale, so a dot still scaling in does not shrink the bead. */
 function measureDot(stage: HTMLElement, presence: HTMLElement): Dot {
   const stageRect = stage.getBoundingClientRect();
   const rect = presence.getBoundingClientRect();
@@ -147,14 +134,6 @@ function measureDot(stage: HTMLElement, presence: HTMLElement): Dot {
   };
 }
 
-/**
- * Hands the presence dot to the bead above the window, and redraws the bead
- * from the flight's own clock each frame it plays, so it keeps pace both ways
- * and through a reversal mid-flight. Before the flight, the bead melts onto
- * the rim under the pointer and gathers back; a flight out keeps that melt
- * until its own catches up, and a flight back gathers it with its own.
- * `rested` runs once a flight that never left is back to the dot.
- */
 function traceDot(flight: Flight, stage: HTMLElement, bead: SVGPathElement, dot: Dot, rested: () => void) {
   cancelAnimationFrame(flight.trace);
   let last = performance.now();
@@ -186,15 +165,8 @@ function stopTracing(flight: Flight, stage: HTMLElement) {
   delete stage.dataset.trace;
 }
 
-/** The flight in progress, kept outside React. */
 type Cockpit = { flight: Flight | null };
 
-/**
- * Makes `started` the current flight. Once it lands in the room it catches up
- * with any resize it flew through; once it plays back out, the portal hides.
- * Back out while the dot is still melted, it waits readied, as under the
- * pointer, until the dot has gathered.
- */
 function adopt(cockpit: Cockpit, layers: Layers, started: Flight) {
   started.portal.addEventListener("finish", () => {
     if (cockpit.flight !== started) return;
@@ -217,7 +189,6 @@ function adopt(cockpit: Cockpit, layers: Layers, started: Flight) {
   layers.stage.dataset.flight = "";
 }
 
-/** Rebuilds an open room for the stage's current size, landed. */
 function refit(cockpit: Cockpit, layers: Layers) {
   if (!cockpit.flight) return;
   for (const animation of cockpit.flight.animations) animation.cancel();
@@ -226,7 +197,6 @@ function refit(cockpit: Cockpit, layers: Layers) {
   adopt(cockpit, layers, resized);
 }
 
-/** Builds the flight held at its first frame, which shows the avatar exactly, so pressing it paints nothing new. */
 function primeFlight(cockpit: Cockpit, layers: Layers) {
   if (cockpit.flight) return;
   const started = launch(layers, measure(layers), prefersReducedMotion());
@@ -234,7 +204,6 @@ function primeFlight(cockpit: Cockpit, layers: Layers) {
   adopt(cockpit, layers, started);
 }
 
-/** Drops a flight that is back outside, or, unless `landed`, one primed but never taken. */
 function releaseFlight(cockpit: Cockpit, stage: HTMLElement, landed = false) {
   const current = cockpit.flight;
   if (!current || (!landed && current.portal.playState !== "paused")) return;
@@ -246,15 +215,9 @@ function releaseFlight(cockpit: Cockpit, stage: HTMLElement, landed = false) {
 
 type ProfileButtonProps = {
   profile: Profile;
-  /** Avatar diameter in px. */
   size?: number;
 };
 
-/**
- * A profile picture that is a way in. Pressing it pulls the viewer through the
- * picture into a dark room behind it, where the profile and its settings wait;
- * the arrow above the head, or Escape, zooms back out. Fills its container.
- */
 export function ProfileButton({ profile, size = 72 }: ProfileButtonProps) {
   const [open, setOpen] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -289,7 +252,6 @@ export function ProfileButton({ profile, size = 72 }: ProfileButtonProps) {
     if (found) primeFlight(cockpit.current, found);
   }
 
-  /** Draws the bead in the dot's place, where there is a dot and motion to show. */
   function trace(flight: Flight): boolean {
     const [stage, presence, bead] = [stageRef.current, presenceRef.current, beadRef.current];
     if (!stage || !presence || !bead || !online || flight.reduced) return false;
@@ -298,7 +260,6 @@ export function ProfileButton({ profile, size = 72 }: ProfileButtonProps) {
     return true;
   }
 
-  /** A readied flight whose dot has gathered back is dropped, as it would have been when the pointer left. */
   function rest(flight: Flight) {
     const stage = stageRef.current;
     if (!stage || cockpit.current.flight !== flight) return;
@@ -347,11 +308,6 @@ export function ProfileButton({ profile, size = 72 }: ProfileButtonProps) {
     avatarRef.current?.focus({ preventScroll: true });
   }
 
-  /**
-   * Rebuilds the flight for the stage's size and the motion preference now. A
-   * readied flight is readied again, its dot as melted as it was; an open room
-   * is refitted; a room in flight keeps its course and catches up when it lands.
-   */
   const rebuild = useEffectEvent(() => {
     const found = layers();
     const current = cockpit.current.flight;
@@ -368,11 +324,6 @@ export function ProfileButton({ profile, size = 72 }: ProfileButtonProps) {
     else current.stale = true;
   });
 
-  /**
-   * Reduced motion turned on mid-zoom ends the flight at once where it was
-   * heading, without travel: back at the avatar, or landed in a room rebuilt
-   * for the preference. Otherwise the flight is rebuilt for it.
-   */
   const followMotion = useEffectEvent(() => {
     const found = layers();
     const current = cockpit.current.flight;

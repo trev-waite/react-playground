@@ -21,7 +21,6 @@ function minutePhrase(minutes: number): string {
   return `${numberWord(minutes)} ${minutes === 1 ? "minute" : "minutes"}`;
 }
 
-/** The time as a sentence a person would say: "It is ten past four." */
 export function timeSentence(hour24: number, minute: number): string {
   if (minute === 0) {
     if (hour24 === 0) return "It is midnight.";
@@ -38,7 +37,6 @@ function namedHour(hour24: number): string {
   return hourWord(hour24);
 }
 
-/** Which part of the day the sentence falls in, said after it. */
 export function dayPart(hour24: number, minute: number): string {
   if (minute === 0 && (hour24 === 0 || hour24 === 12)) return "";
   const hour = minute > 30 ? (hour24 + 1) % 24 : hour24;
@@ -52,11 +50,6 @@ export type Word = { id: number; text: string };
 
 export type WordChange = { words: Word[]; removed: Word[]; nextId: number };
 
-/**
- * The new run of words, keeping the ids of the longest run of words the old
- * and new sentences share in order, so only the words that changed move in
- * or out and the rest glide to their new places.
- */
 export function changeWords(previous: readonly Word[], texts: readonly string[], nextId: number): WordChange {
   const rows = previous.length + 1;
   const columns = texts.length + 1;

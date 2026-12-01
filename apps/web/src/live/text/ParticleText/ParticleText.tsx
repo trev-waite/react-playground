@@ -4,7 +4,6 @@ import styles from "./ParticleText.module.css";
 
 type ParticleTextProps = {
   children: string;
-  /** A small patch near the first letter keeps shimmering to hint that the text is touchable. */
   idleHint?: boolean;
   className?: string;
 };

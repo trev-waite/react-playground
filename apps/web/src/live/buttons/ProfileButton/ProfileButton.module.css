@@ -56,7 +56,6 @@
     0 8px 24px rgb(0 0 0 / 0.16);
 }
 
-/* Shows the "Show when I'm online" setting from the room: the one spot of color. */
 .presence {
   grid-area: 1 / 1;
   width: calc(var(--avatar) * 0.18);
@@ -78,12 +77,10 @@
   scale: 1;
 }
 
-/* Above the window a hover readies, whose first frame covers the avatar. */
 .stage:not([data-open]) .presence {
   z-index: 1;
 }
 
-/* While the window opens, the dot rides its rim as a bead drawn above it; the focus ring waits for it to come home. */
 .stage[data-trace] .presence {
   visibility: hidden;
 }
@@ -92,7 +89,6 @@
   outline-color: transparent;
 }
 
-/* The bead's layer shares the window's box and scale, so the compositor carries it with the rim. */
 .trace {
   position: absolute;
   transform-origin: 50% 50%;
@@ -119,8 +115,6 @@
   paint-order: stroke;
 }
 
-/* The window into the room: a circle on the avatar, sized by script to reach every corner. Its flat
-   wall color fills the window past the room's edge while the room is small, at no raster cost. */
 .portal {
   position: absolute;
   overflow: hidden;

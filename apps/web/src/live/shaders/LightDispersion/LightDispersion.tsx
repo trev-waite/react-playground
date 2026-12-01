@@ -15,7 +15,6 @@ import {
 } from "@/gpu";
 
 const SLIDERS = {"slider1":80,"slider2":68,"slider3":35};
-/** Quiet time after the last canvas resize before rebuilding the text mask. */
 const RESIZE_SETTLE_MS = 120;
 const TEXT = "Hello There";
 const FONT_FAMILY = 'system-ui, "SF Pro Display", "Segoe UI", Arial, Helvetica, sans-serif';
@@ -63,7 +62,6 @@ fn sampleMask(tex: texture_2d<f32>, uv: vec2f) -> f32 {
   let aspect = resolution.x / resolution.y;
   let reveal = saturate(params.presence);
   let motion = params.motion;
-  // Converging reveal: light starts wide and soft, then settles into the slider values.
   let dispersion = mix(params.dispersion * 3.0 + 0.6, params.dispersion, reveal);
   let bloom = mix(min(params.bloom * 2.5 + 0.5, 1.6), params.bloom, reveal);
 
@@ -71,7 +69,6 @@ fn sampleMask(tex: texture_2d<f32>, uv: vec2f) -> f32 {
   let radius = length(fromPointer);
   let local = exp(-radius * radius * 22.0) * params.pointerStrength;
 
-  // Heat plume: hottest at the pointer, rising and widening above it (top-origin UV, up is -y).
   let rise = max(-fromPointer.y, 0.0);
   let sink = max(fromPointer.y, 0.0);
   let plumeWidth = 0.05 + rise * 0.5;
@@ -83,7 +80,6 @@ fn sampleMask(tex: texture_2d<f32>, uv: vec2f) -> f32 {
   let flowUv = vec2f(uv.x * aspect, uv.y);
   let q = flowUv * 13.0 + vec2f(params.time * 0.35, params.time * 1.7);
   let turbulence = vec2f(ridged(q), ridged(q + vec2f(31.7, 11.3))) - vec2f(0.5);
-  // Heat keeps a floor so the pointer still shimmers when the Motion slider is low.
   let heatMotion = 0.35 + motion;
   let shimmer = turbulence * plume * heatMotion * 0.03;
   let mirage = vec2f(0.0, -plume * heatMotion * 0.014 * (0.4 + 0.6 * valueNoise(q * 0.5)));
@@ -94,13 +90,11 @@ fn sampleMask(tex: texture_2d<f32>, uv: vec2f) -> f32 {
   ) - vec2f(0.5);
   let drift = driftNoise * pixel * 2.2 * motion;
 
-  // Horizontal jitter that varies along y kinks the vertical strokes.
   let jitterPx = resolution.y * 0.004 * (0.5 + motion) * (1.0 + plume * 4.0);
   let jitter = vec2f((valueNoise(vec2f(uv.y * 42.0, params.time * 1.5)) - 0.5) * jitterPx * pixel.x, 0.0);
 
   let sampleUv = uv + drift + jitter + shimmer + mirage;
 
-  // Spectral split along a mostly horizontal axis that tilts toward the pointer nearby.
   let splitPx = resolution.y * (0.008 + dispersion * 0.03) * (1.0 + local * 1.5 + plume * 1.2);
   let toPointer = normalize(fromPointer + vec2f(1e-4, 0.0));
   let axisDir = normalize(mix(vec2f(1.0, 0.16), toPointer, local * 0.65));
@@ -123,8 +117,6 @@ fn sampleMask(tex: texture_2d<f32>, uv: vec2f) -> f32 {
   let haloRaw = near * (0.25 + bloom * 0.35) + mid * bloom * 0.6 + far * bloom * 0.75;
   let halo = max(haloRaw - core * 0.95, 0.0);
 
-  // Spectral taps share the energy of one white edge; lift the pixels outside the core so each
-  // band reads at full brightness while the interior stays exactly white.
   let fringeBoost = (1.0 - core) * 1.8;
   var light = body * (LIGHT_GAIN + fringeBoost);
   light += vec3f(0.72, 0.82, 1.0) * halo * 0.9;
@@ -146,13 +138,11 @@ fn sampleMask(tex: texture_2d<f32>, uv: vec2f) -> f32 {
 type Point = { x: number; y: number };
 
 function startDispersion({ gpu, surface: canvasSurface, canvas }: GpuSession) {
-  // Keep the mask crisp so each spectral tap reads as its own band instead of blending to pastel.
   const textMask = createTextMask(gpu, {
     text: TEXT,
     font: textFont,
     label: "Hello There mask",
     softness: 0.0012,
-    // Plaque is already tight to the type; fill it instead of the old 30%-of-stage default.
     scale: { height: 0.78, width: 0.52 },
     fitWidth: 0.9,
   });
@@ -278,7 +268,6 @@ function startDispersion({ gpu, surface: canvasSurface, canvas }: GpuSession) {
     pointerVelocity.y *= Math.exp(-deltaSeconds * 5);
     const strengthTarget = pointerLive && !still ? 1 : 0;
     pointerStrength += (strengthTarget - pointerStrength) * (1 - Math.exp(-deltaSeconds * 7));
-    // Heat builds with pointer speed and lingers a moment after the pointer stops.
     const speed = Math.hypot(pointerVelocity.x, pointerVelocity.y);
     const heatTarget = pointerLive && !still ? Math.min(1, 0.45 + speed * 0.5) : 0;
     const heatRate = heatTarget > heat ? 6 : 2.5;

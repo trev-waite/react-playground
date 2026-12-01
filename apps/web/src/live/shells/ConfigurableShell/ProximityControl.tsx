@@ -116,11 +116,6 @@ export function ProximityControl({ control, barCount }: ProximityControlProps) {
     return () => block.removeEventListener("touchmove", onTouchMove);
   }, []);
 
-  /**
-   * A mouse or pen sets the value on the bars at once. A finger may land
-   * anywhere on the block, and waits to see whether it slides, taps, or
-   * scrolls the page.
-   */
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     if (control.disabled || event.button !== 0 || press.current?.sliding) return;
     const touch = event.pointerType === "touch";

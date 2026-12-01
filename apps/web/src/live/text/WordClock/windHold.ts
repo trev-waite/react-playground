@@ -1,8 +1,6 @@
-/** Holding a wind button steps once, waits, then steps faster and faster. */
 export const HOLD_DELAY_MS = 420;
 const HOLD_FIRST_MS = 160;
 const HOLD_FASTEST_MS = 70;
-/** A finger that strays this far from where it pressed is starting a scroll, not holding. */
 const TOUCH_SLOP_PX = 10;
 
 export type HoldTimers = {
@@ -17,22 +15,12 @@ const browserTimers: HoldTimers = {
 };
 
 export type WindHold = {
-  /** A finger or the main mouse button went down on the button; another while it is held is ignored. */
   press: () => void;
-  /** It lifted or slid off; the click that may follow is the same tap. */
   release: () => void;
-  /** The browser took the press back, so no click follows it. */
   cancel: () => void;
-  /** The button was activated: by a tap or a click, or by Enter or Space (`fromKeyboard`). */
   activate: (fromKeyboard: boolean) => void;
 };
 
-/**
- * A press steps at once and, held, keeps stepping. A click steps only when no
- * press already did, so a tap counts once whether the browser delivers its
- * press, its click, or both, and still counts if the press never reaches the
- * button.
- */
 export function windHold(step: () => void, timers: HoldTimers = browserTimers): WindHold {
   let timer: unknown;
   let pressed = false;

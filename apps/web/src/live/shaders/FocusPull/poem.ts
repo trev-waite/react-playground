@@ -13,23 +13,21 @@ export const POEM: readonly string[] = [
   "that is given us.",
 ];
 
-/** Line height and margins as shares of the type size. */
 const LEADING = 1.32;
 const MARGIN = 1.6;
 const STANZA = 0.5;
+/** The largest type, as a share of the page's width: a narrow face set larger would make the page tall enough to crowd the credit. */
+const MAX_SIZE = 0.07;
 
 export type PoemLayout = {
-  /** Page height over width. */
   aspect: number;
-  /** Each line's center, as a share of the page's height from the top. */
   rows: number[];
   size: number;
 };
 
-/** Lays the poem out on a page `width` wide, its longest line filling the measure. */
 export function layoutPoem(lines: readonly string[], width: number, measure: (text: string, size: number) => number): PoemLayout {
   const longest = Math.max(...lines.map(line => measure(line, 100)));
-  const size = (width * 0.84 * 100) / Math.max(1, longest);
+  const size = Math.min((width * 0.84 * 100) / Math.max(1, longest), width * MAX_SIZE);
   let y = MARGIN * size;
   const centers: number[] = [];
   for (const line of lines) {
@@ -45,7 +43,6 @@ export function layoutPoem(lines: readonly string[], width: number, measure: (te
   return { aspect: height / width, rows: centers.map(center => center / height), size };
 }
 
-/** Draws the poem white on black for the GPU, returning its layout. */
 export function rasterPoem(canvas: HTMLCanvasElement, lines: readonly string[], width: number): PoemLayout {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Focus Pull: 2D canvas unavailable");

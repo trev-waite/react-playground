@@ -8,7 +8,6 @@
   --bounce: cubic-bezier(0.34, 1.25, 0.64, 1);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --toggle-size: 44px;
-  /* Half the pill's height. The dash, the pill, and the open card all share it, so corners never change size. */
   --open-radius: calc(var(--toggle-size) / 2);
   --closed-width: 11rem;
   --open-width: 18.5rem;
@@ -120,7 +119,6 @@
   opacity: 0;
   transform: scale(0.97);
   transform-origin: 0 50%;
-  /* A pill being left fades its label out quickly, before it is too small to hold it. */
   transition:
     opacity 140ms var(--ease),
     transform var(--close-duration) var(--ease);

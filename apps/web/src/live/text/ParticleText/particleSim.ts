@@ -2,13 +2,6 @@ import { applyBrush, isDetached, isResting, particleLift, stepParticle, type Bru
 
 export type SimFrame = { lifting: number; fullyLifted: number; busy: boolean };
 
-/**
- * Steps only the particles that can change this frame: those already in
- * motion, plus resting ones inside a brush's reach, found through a grid over
- * their home positions. A resting particle no brush reaches would stay
- * exactly where it is, so skipping it gives the same result as stepping
- * every particle while costing only the disturbed few.
- */
 export class ParticleSim {
   readonly lift: Float32Array;
   private readonly detached: Uint8Array;
@@ -66,12 +59,10 @@ export class ParticleSim {
     });
   }
 
-  /** The particles that moved or may move; every lifted particle is among them. */
   get activeIndices(): Int32Array {
     return this.active.subarray(0, this.activeCount);
   }
 
-  /** Applies a one-off brush, such as a press burst, outside the frame loop. */
   impulse(brush: Brush) {
     this.wake(brush);
     for (let k = 0; k < this.activeCount; k++) applyBrush(this.particles[this.active[k]!]!, brush, 1);

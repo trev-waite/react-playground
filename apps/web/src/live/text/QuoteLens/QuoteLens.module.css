@@ -56,7 +56,6 @@
   pointer-events: none;
 }
 
-/* The page finds the glass under a press itself, rim and handle included, so it also shows what a press there would do. */
 .page[data-cursor="grab"],
 .page[data-cursor="grab"] * {
   cursor: grab;

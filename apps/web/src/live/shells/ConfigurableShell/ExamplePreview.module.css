@@ -4,7 +4,6 @@
   user-select: none;
 }
 
-/* Only while panning does a drag move the blob; otherwise a swipe scrolls the page. */
 .stage[data-panning] {
   touch-action: none;
 }

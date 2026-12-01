@@ -120,13 +120,18 @@ async function surfaces(): Promise<{ surfaces: Surface[]; problems: string[] }> 
   for (const card of await cards()) {
     for (const site of SITE_THEMES) {
       const label = `${card.name} ${site}`;
-      const declared = (card.surface as Record<string, { swatch?: unknown; content?: unknown }> | undefined)?.[site];
-      const swatch = cardSwatch(site, String(declared?.swatch));
+      const declared = (card.surface as Record<string, { swatch?: unknown; ground?: unknown; content?: unknown }> | undefined)?.[site];
+      const named = cardSwatch(site, String(declared?.swatch));
+      const ground = declared?.ground;
       const content = declared?.content;
-      if (!swatch) problems.push(`${label}: swatch "${String(declared?.swatch)}" is not in CARD_SWATCHES.${site}`);
+      if (!named) problems.push(`${label}: swatch "${String(declared?.swatch)}" is not in CARD_SWATCHES.${site}`);
+      else if (ground !== undefined && !HEX.test(String(ground))) problems.push(`${label}: ground must be a #rrggbb color`);
       else if (!Array.isArray(content) || content.length === 0 || !content.every(color => HEX.test(String(color)))) {
         problems.push(`${label}: content must list the component's #rrggbb colors`);
-      } else found.push({ label, swatch, content: content as HexColor[] });
+      } else {
+        const swatch = ground === undefined ? named : { background: ground as HexColor, theme: named.theme };
+        found.push({ label, swatch, content: content as HexColor[] });
+      }
     }
   }
   return { surfaces: found, problems };
@@ -182,7 +187,17 @@ describe("Live card surfaces", () => {
     expect(members.filter(member => "surface" in member.meta).map(member => member.slug)).toEqual([]);
   });
 
-  test(`the component stands ${COMPONENT_CONTRAST}:1 apart from its swatch`, async () => {
+  test(`a card's own ground keeps footer text at ${TEXT_CONTRAST}:1`, async () => {
+    const footer = await footers();
+    const faint = (await surfaces()).surfaces.flatMap(({ label, swatch }) => {
+      const { ink, bar } = footer[swatch.theme];
+      const text = contrast(ink, over(swatch.background, bar.color, bar.alpha));
+      return text < TEXT_CONTRAST ? [`${label}: footer text on ${swatch.background} is ${text.toFixed(2)}:1`] : [];
+    });
+    expect(faint).toEqual([]);
+  });
+
+  test(`the component stands ${COMPONENT_CONTRAST}:1 apart from its card`, async () => {
     const faint = (await surfaces()).surfaces.flatMap(({ label, swatch, content }) =>
       content
         .map(color => ({ color, ratio: contrast(color, swatch.background) }))

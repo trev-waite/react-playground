@@ -185,7 +185,6 @@
   height: 448px;
 }
 
-/* One pill of controls, in the deck's button language: a tinted bar, a filled play button, and a rounded track. */
 .controls {
   --control-px: calc(1px / var(--preview-scale, 1));
   --control-tint: color-mix(in srgb, var(--ink) 8%, transparent);

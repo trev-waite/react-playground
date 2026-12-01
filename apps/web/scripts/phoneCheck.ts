@@ -11,7 +11,9 @@ import { deckCard } from "./deckCards.ts";
  * Opens every card as a page on a phone-sized screen and fails when a preview
  * had to be scaled down to fit it. A preview wider than the phone page should
  * reflow there, not shrink: shrunk words and touch targets fall under the UI
- * standards. Then drags a Spacing Tidy square with a finger, which must follow
+ * standards. Checks that the grid and every page scroll the document with
+ * nothing filled fixed near the top or bottom edge, which is what lets
+ * Safari draw its toolbars as glass over the page. Then drags a Spacing Tidy square with a finger, which must follow
  * it, and Focus Pull's focus down its poem, which must not page the deck. Run
  * it after `bun run build`.
  */
@@ -29,6 +31,44 @@ if (!url) throw new Error("vite preview did not report a local URL.");
 
 const browser = await chromium.launch();
 const failures: string[] = [];
+
+/**
+ * Safari draws its toolbars as glass only when the document itself scrolls and
+ * no fixed element with a fill sits near the top or bottom edge, which Safari
+ * takes as a header or footer and matches the bar to. Fails `where` if the deck
+ * breaks either rule.
+ */
+async function checkGlassToolbars(page: Page, where: string) {
+  const problems = await page.evaluate(() => {
+    const found: string[] = [];
+    const root = document.documentElement;
+    const scroller = document.scrollingElement ?? root;
+    if (root.dataset.scroll !== "document") found.push("the deck scrolls its own scroller, not the document");
+    const locked = (element: Element) => /^(?:hidden|clip)$/.test(getComputedStyle(element).overflowY);
+    if (locked(root) || locked(document.body)) found.push("the document cannot scroll");
+    else if (scroller.scrollHeight <= scroller.clientHeight) found.push("the document has nothing to scroll");
+    const EDGE_BAND = 80;
+    const alpha = (color: string) => {
+      if (color === "transparent") return 0;
+      const slashed = /\/\s*([\d.]+)%?\s*\)$/.exec(color);
+      if (slashed) return Number(slashed[1]);
+      const parts = /^rgba?\(([^)]*)\)$/.exec(color)?.[1]?.split(",");
+      return parts?.length === 4 ? Number(parts[3]) : 1;
+    };
+    const clear = (color: string) => alpha(color) === 0;
+    for (const element of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
+      const style = getComputedStyle(element);
+      if (style.position !== "fixed" || !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const box = element.getBoundingClientRect();
+      const onScreen = box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight;
+      if (!onScreen || (box.top > EDGE_BAND && box.bottom < innerHeight - EDGE_BAND)) continue;
+      const filled = !clear(style.backgroundColor) || style.backgroundImage !== "none" || style.backdropFilter !== "none";
+      if (filled) found.push(`a filled fixed element sits near the ${box.top <= EDGE_BAND ? "top" : "bottom"} edge (${element.className || element.tagName})`);
+    }
+    return found;
+  });
+  for (const problem of problems) failures.push(`On a phone, ${where}: ${problem}, so Safari's toolbars turn solid.`);
+}
 
 /** Opens a card from the grid and waits until its page has landed and its preview has loaded. */
 async function openPage(page: Page, slug: string) {
@@ -274,9 +314,11 @@ try {
     .locator("article[data-deck-card]")
     .evaluateAll(cards => cards.map(card => ({ slug: card.getAttribute("data-deck-card") ?? "", title: card.getAttribute("aria-label") ?? "" })));
   if (cards.length === 0) throw new Error("The deck rendered no cards.");
+  await checkGlassToolbars(page, "the grid");
 
   for (const { slug, title } of cards) {
     const card = await openPage(page, slug);
+    await checkGlassToolbars(page, `${title}'s page`);
     const fit = card.locator("[data-deck-fit]");
     const transform = await fit.evaluate(element => (element as HTMLElement).style.transform);
     const scale = /scale\(([\d.]+)\)/.exec(transform)?.[1];
@@ -543,4 +585,4 @@ if (failures.length > 0) {
   console.error(`Phone or standalone checks failed.\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Every card fits its ${PHONE.viewport.width}px phone page, touch targeting works in Spacing Tidy, Focus Pull, and Letterpress, and the hologram fits compact screens, large text, and a standalone host.`);
+console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, touch targeting works in Spacing Tidy, Focus Pull, and Letterpress, and the hologram fits compact screens, large text, and a standalone host.`);

@@ -10,7 +10,6 @@ import { MASK_HEIGHT, maskSize, wordPlacement } from "./word";
 import styles from "./RakingLight.module.css";
 
 const WORD = "Quiet";
-/** Quiet time after the last resize before the word is pressed again for a new screen. */
 const RESIZE_SETTLE_MS = 120;
 
 const SHADER = WGSL_HASH + WGSL_NOISE + /* wgsl */ `
@@ -32,20 +31,17 @@ struct Params {
 const LAMP_HEIGHT = 0.16;
 const WARM = vec3f(1.0, 0.72, 0.29);
 
-// The word is pressed once into its own texture and placed on the stage here, so it keeps its shape as the stage resizes.
 fn tap(tex: texture_2d<f32>, uv: vec2f) -> f32 {
   let inWord = (uv - params.word.xy) / params.word.zw;
   return textureSampleLevel(tex, maskSampler, clamp(inWord, vec2f(0.0), vec2f(1.0)), 0.0).r;
 }
 
-// The press: a crisp floor with soft shoulders, so its walls catch a low light.
 fn depth(uv: vec2f) -> f32 {
   return 0.5 * tap(near, uv) + 0.35 * tap(mid, uv) + 0.15 * tap(far, uv);
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let resolution = max(params.resolution, vec2f(1.0));
-  // Distances are in units of the stage's shorter side, so the pool keeps its size on a tall phone stage.
   let unit = resolution / min(resolution.x, resolution.y);
   let pixel = 1.0 / resolution;
   let presence = params.presence;
@@ -66,11 +62,9 @@ fn depth(uv: vec2f) -> f32 {
   let toLamp = lamp - surface;
   let span = length(toLamp);
   let toward = toLamp / span;
-  // Falls to nothing well before the stage's edge, so the light never meets the card's border.
   let falloff = exp(-span * span * 6.0);
   let edge = smoothstep(0.0, 0.08, min(min(uv.x, 1.0 - uv.x) * unit.x, min(uv.y, 1.0 - uv.y) * unit.y));
 
-  // A wall between the floor and the lamp shades the floor behind it.
   let reach = normalize(toLamp.xy + vec2f(1e-4, 0.0)) * 0.016;
   let wall = tap(near, uv + reach / unit);
   let shadow = saturate((core - wall) * 1.6) * smoothstep(0.0, 0.6, 1.0 - toward.z);
@@ -94,7 +88,6 @@ function textFont(size: number) {
   return `400 ${size}px ${DISPLAY_FONT}`;
 }
 
-/** The word's width per pixel of type size. */
 function wordWidth(context: CanvasRenderingContext2D | null): number {
   if (!context) return 2.4;
   context.font = textFont(100);
@@ -102,7 +95,6 @@ function wordWidth(context: CanvasRenderingContext2D | null): number {
 }
 
 function startPress({ gpu, surface, canvas }: GpuSession, lamp: Lamp, stage: HTMLElement) {
-  // Type at 1 / MASK_HEIGHT of the texture's height, never narrowed: the texture is sized around the word.
   const mask = createTextMask(gpu, { text: WORD, font: textFont, label: "Raking Light word", softness: 0.0016, scale: { height: 1 / MASK_HEIGHT, width: 1 }, fitWidth: 1 });
   const shoulders = createBlurChain(gpu, { levels: 3, radius: 3, format: "r8unorm", label: "Raking Light shoulders" });
   const linear = sampler(gpu, { minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
@@ -122,7 +114,6 @@ function startPress({ gpu, surface, canvas }: GpuSession, lamp: Lamp, stage: HTM
 
   const measurer = document.createElement("canvas").getContext("2d");
   let ratio = wordWidth(measurer);
-  /** The ratio the pressed texture was drawn at: the word is placed by it until a new press replaces it. */
   let pressedRatio = ratio;
   type Size = { dpr: number; width: number; height: number };
   let last: Size | null = null;
@@ -133,7 +124,6 @@ function startPress({ gpu, surface, canvas }: GpuSession, lamp: Lamp, stage: HTM
     pending = last = { dpr, width, height };
     resizedAt = performance.now();
   });
-  // The display face can arrive after the first press: measured again, the word is pressed again.
   const remeasure = () => {
     const measured = wordWidth(measurer);
     if (measured === ratio) return;
@@ -142,7 +132,6 @@ function startPress({ gpu, surface, canvas }: GpuSession, lamp: Lamp, stage: HTM
   };
   document.fonts.addEventListener("loadingdone", remeasure);
 
-  // Placing the word follows every resize at once; pressing it again waits until a new screen size settles.
   const flush = (frame: Frame) => {
     if (!pending) return;
     const { dpr, width, height } = pending;
@@ -179,7 +168,6 @@ function startPress({ gpu, surface, canvas }: GpuSession, lamp: Lamp, stage: HTM
   };
 }
 
-/** Without WebGPU, the same lamp moves a pool of light and the word's shadows in CSS. */
 function runFallbackLamp(stage: HTMLElement, lamp: Lamp): () => void {
   const draw = (now: number) => {
     const { place, presence } = lamp.sample(now);

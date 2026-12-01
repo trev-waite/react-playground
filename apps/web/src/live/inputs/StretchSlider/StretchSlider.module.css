@@ -54,7 +54,6 @@
   background: var(--fill);
 }
 
-/* Full, the green fades in over the grey, by opacity alone. */
 .fill::after {
   content: "";
   position: absolute;
@@ -69,8 +68,6 @@
   opacity: 1;
 }
 
-/* The grab line, in two halves placed by script: joined (overlapping, so no seam shows) on the fill's
-   edge, parted around the number on the way to 0. Each is centered on the channel's middle before its transform. */
 .half {
   position: absolute;
   top: calc(50% - 11% - 0.75px);

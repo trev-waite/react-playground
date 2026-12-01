@@ -10,14 +10,12 @@ const DAY_MS = 86_400_000;
 const IDLE_FRAME_MS = 200;
 const KEY_HOLD_MS = 1400;
 
-/** Days since the last new moon, from the mean length of a lunation. Good to about half a day. */
 export function moonAge(date: Date): number {
   const julian = date.getTime() / DAY_MS + 2440587.5;
   const cycles = (julian - NEW_MOON_EPOCH) / SYNODIC_MONTH;
   return (cycles - Math.floor(cycles)) * SYNODIC_MONTH;
 }
 
-/** The share of the disc that is sunlit, 0 at new moon and 1 at full. */
 export function illumination(age: number): number {
   return (1 - Math.cos((age / SYNODIC_MONTH) * Math.PI * 2)) / 2;
 }
@@ -71,7 +69,6 @@ const smoothstep = (low: number, high: number, value: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Craters as points on the near side: direction, angular radius, and how bright their rays are. */
 const CRATERS = [
   { x: -0.12, y: -0.7, radius: 0.07, rays: 1 },
   { x: -0.36, y: 0.16, radius: 0.06, rays: 0.5 },
@@ -82,7 +79,6 @@ const CRATERS = [
   { x: 0.62, y: -0.12, radius: 0.035, rays: 0 },
 ].map(crater => ({ ...crater, z: Math.sqrt(1 - crater.x * crater.x - crater.y * crater.y) }));
 
-/** How much light the surface returns at a point on the sphere: dark seas, bright highlands, craters, and rays. */
 function albedo(x: number, y: number, z: number): number {
   const seas = valueNoise(x * 2.3 + 4.1, y * 2.3 + 1.7, z * 2.3) * 0.65 + valueNoise(x * 5.1, y * 5.1 + 9.2, z * 5.1) * 0.35;
   let value = 0.94 - 0.5 * smoothstep(0.46, 0.6, seas);
@@ -101,12 +97,6 @@ function albedo(x: number, y: number, z: number): number {
 type Settings = { sliders: Record<string, number>; progress: number };
 type Elements = { root: HTMLElement; canvas: HTMLCanvasElement; name: HTMLElement; detail: HTMLElement };
 
-/**
- * Draws tonight's moon as one-bit pixels. The sphere's normals and surface are
- * worked out once per size; each repaint only relights them from the sun's
- * side for the day shown and thresholds the result through the Bayer matrix.
- * Dragging scrubs through the month and letting go eases back to tonight.
- */
 function startMoon({ root, canvas, name, detail }: Elements, settings: RefObject<Settings>): () => void {
   const context = canvas.getContext("2d");
   if (!context) return () => {};
@@ -122,7 +112,6 @@ function startMoon({ root, canvas, name, detail }: Elements, settings: RefObject
   let centerY = 0;
   let normals = new Float32Array(0);
   let surface = new Float32Array(0);
-  /** The sphere's shading depends only on its radius in cells, which holds while a card grows. */
   let sphereRadius = -1;
   let stars: { x: number; y: number; period: number; phase: number }[] = [];
   let layoutKey = "";

@@ -57,16 +57,6 @@ function hash01(value: number): number {
   return t - Math.floor(t);
 }
 
-/**
- * Rasterizes the text into a grid of ink cells. A pointer brush blows them
- * off as dots that drift and then swirl home to reform the glyphs. The DOM
- * text stays the source of truth: while no cell is lifted, the canvas is
- * blank and the real text shows.
- *
- * Each frame touches only the particles in motion and repaints only the
- * region they cover now or covered last frame, so an idle shimmer costs a
- * few dozen particles and a small patch of canvas.
- */
 export class ParticleField {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly loop: VisibleLoop;
@@ -193,7 +183,6 @@ export class ParticleField {
     this.animate();
   }
 
-  /** A press blows a wide hole in the text at once. */
   private burst(x: number, y: number) {
     this.sim.impulse({ ...scaleBrush(BURST_BRUSH, this.unit), x, y, vx: 0, vy: 0 });
     this.animate();
@@ -215,7 +204,6 @@ export class ParticleField {
     this.animate();
   }
 
-  /** Pointer position in the text's own (unscaled) layout pixels, so it works inside a CSS-scaled parent. */
   private toLocal(event: PointerEvent): { x: number; y: number } | null {
     const text = this.elements.text;
     const rect = text.getBoundingClientRect();
@@ -230,7 +218,6 @@ export class ParticleField {
     this.animate();
   }
 
-  /** All layout and style reads happen here, on resize, font load, or a display change, never per frame. A new ink alone only re-reads the fill. */
   private relayout(force: boolean) {
     this.syncFill();
     this.syncCanvasSize();
@@ -390,7 +377,6 @@ export class ParticleField {
     };
   }
 
-  /** Buckets shapes by alpha level in one counting pass, then fills each level as a single path. */
   private fillByLevel(indices: Int32Array, levelOf: (index: number) => number, addShape: (index: number) => void) {
     const ctx = this.ctx;
     const start = this.levelStart;

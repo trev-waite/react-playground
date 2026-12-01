@@ -16,18 +16,13 @@ const QUOTE: Quote = {
   href: "https://www.nfl.com/news/lions-dan-campbell-refuses-to-be-a-miserable-piece-of-expletive-after-string-of-injuries",
 };
 
-/** The glass's two strengths; pressing it switches between them. */
 const MAGNIFY = 1.6;
 const MAGNIFY_CLOSE = 2.4;
-/** Movement that makes a press on the glass a drag rather than a press of it. */
 const DRAG_SLOP = 6;
-/** A click this soon after a drag ends belongs to the drag. */
 const CLICK_GRACE_MS = 400;
-/** How quickly the glass catches up with a tap or a key, how gently it drifts back into its idle path, and how fast it zooms, per second. */
 const FOLLOW_RATE = 16;
 const DRIFT_RATE = 2.5;
 const ZOOM_RATE = 12;
-/** Left alone this long, the glass goes back to drifting over the page. */
 const IDLE_MS = 3500;
 const KEY_STEP = 16;
 const KEY_LEAP = 48;
@@ -40,7 +35,6 @@ type LensParts = {
   clone: HTMLSpanElement;
 };
 
-/** Where the page is on screen, and how much the deck has scaled it. */
 type Frame = { left: number; top: number; ratio: number };
 
 type Hold = { id: number; touch: boolean; offset: Point; from: Point; moved: boolean; frame: Frame | null };
@@ -112,7 +106,6 @@ function startLens({ page, lens, clone }: LensParts): Lens {
     wake();
   };
 
-  /** Holds the glass where it is now, as a hand reaches for it. */
   const still = () => {
     if (drifting) aim(current);
   };
@@ -136,7 +129,6 @@ function startLens({ page, lens, clone }: LensParts): Lens {
     else delete page.dataset.cursor;
   };
 
-  /** A press on the glass, its rim, or its handle takes hold of it where it was pressed; anywhere else it is not the glass's. */
   const press = (x: number, y: number, id: number, touch: boolean): boolean => {
     if (hold || !shown) return false;
     const frame = measure();
@@ -219,7 +211,6 @@ function startLens({ page, lens, clone }: LensParts): Lens {
     if (hold?.touch && !heldTouch(event.touches)) release(event, true);
   };
 
-  /** One finger on the glass, its rim, or its handle holds it in every direction; a swipe that starts anywhere else still pages the deck. */
   const onTouchStart = (event: TouchEvent) => {
     dropLostTouch(event);
     const touch = event.changedTouches[0];
@@ -242,10 +233,6 @@ function startLens({ page, lens, clone }: LensParts): Lens {
     if (hold) hold.frame = null;
   };
 
-  /**
-   * A press of the glass that stayed put looks closer, as Enter and Space do; a press anywhere
-   * else on the page but a link brings the glass there. A click that ends a drag is the drag's.
-   */
   const onClick = (event: MouseEvent) => {
     if (!shown) return;
     if (event.timeStamp < clickAfterDragUntil) {
@@ -282,7 +269,6 @@ function startLens({ page, lens, clone }: LensParts): Lens {
     aim({ x: (drifting ? current.x : target.x) + move.x, y: (drifting ? current.y : target.y) + move.y });
   };
 
-  // The copy lays out with the page, so the glass never shows it out of step: in a deck flight, one more short text layout a frame.
   const resize = new ResizeObserver(() => {
     size = { width: page.clientWidth, height: page.clientHeight };
     radius = lens.offsetWidth / 2;
@@ -355,7 +341,6 @@ function useLens(refs: { [Key in keyof LensParts]: RefObject<LensParts[Key] | nu
   return lensRef;
 }
 
-/** Raises the quote and then its attribution, and calls `landed` once both are in place. */
 function revealPassage(page: HTMLElement, landed: () => void): () => void {
   const words = Array.from(page.querySelectorAll("[data-word]"));
   const attribution = page.querySelector("[data-attribution]");
@@ -370,7 +355,6 @@ function revealPassage(page: HTMLElement, landed: () => void): () => void {
   };
 }
 
-/** The quote and its attribution. The lens's copy is drawn the same, but only as a picture of the page: no link, nothing to read twice. */
 function Passage({ quote, copy = false }: { quote: Quote; copy?: boolean }) {
   if (copy) {
     return (
@@ -404,13 +388,8 @@ function Passage({ quote, copy = false }: { quote: Quote; copy?: boolean }) {
   );
 }
 
-/**
- * The glass is drawn on a 200-unit square around the lens's center: the window is 100 units across
- * each way, the rim sits outside it, and the handle runs off to the lower right.
- */
 const GRIP = "M147 -11.5C175 -13 225 -13.5 246 -12Q262 -11 262 0Q262 11 246 12C225 13.5 175 13 147 11.5Z";
 
-/** The glass's soft shadow on the page, rim and handle together. */
 function LensShadow() {
   return (
     <svg className={styles.shadow} viewBox="-100 -100 200 200" aria-hidden="true">
@@ -421,7 +400,6 @@ function LensShadow() {
   );
 }
 
-/** A polished steel rim and a lacquered handle with a steel ferrule, over a lens that catches the light. */
 function LensFrame() {
   const id = useId();
   const url = (name: string) => `url(#${id}${name})`;

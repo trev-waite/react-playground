@@ -26,8 +26,8 @@ function codeFiles(cards: readonly RouteCard[]): string[] {
   return cards.flatMap(card => [codePath(card.slug, "json"), codePath(card.slug, "md")].map(file => file.slice(1)));
 }
 
-/** Vite's content-hashed scripts and styles. */
-const HASHED_ASSET = /^assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.(?:js|css)$/;
+/** Vite's content-hashed scripts, styles, and fonts. */
+const HASHED_ASSET = /^assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.(?:js|css|woff2)$/;
 const MAX_FILE_BYTES = 3_000_000;
 /** Cloudflare applies at most this many `_headers` rules. */
 const MAX_HEADER_RULES = 100;

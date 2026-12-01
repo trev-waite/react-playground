@@ -178,6 +178,28 @@ describe("cardFromPlan", () => {
     );
   });
 
+  test("paints a card in its component's own ground, keeping the swatch's ink", () => {
+    const surface: CardSurfaces = {
+      light: { swatch: "paper", ground: "#f3eee4", content: ["#211b16"] },
+      dark: { swatch: "night", ground: "#15120f", content: ["#ece4d6"] },
+    };
+    const card = cardFromPlan({ slug: "text/Cinder", entries: [entry("text/Cinder", { surface })] }, moduleFor);
+    expect(card.surface).toEqual({
+      light: { background: "#f3eee4", theme: "light" },
+      dark: { background: "#15120f", theme: "dark" },
+    });
+  });
+
+  test("refuses a ground that is not a #rrggbb color", () => {
+    const surface = {
+      light: { swatch: "paper", ground: "ivory", content: ["#000000"] },
+      dark: { swatch: "night", content: ["#ffffff"] },
+    } as unknown as CardSurfaces;
+    expect(() =>
+      cardFromPlan({ slug: "buttons/Plain", entries: [entry("buttons/Plain", { surface })] }, moduleFor),
+    ).toThrow('buttons/Plain: the light ground "ivory" is not a #rrggbb color.');
+  });
+
   test("names a swatch the site theme does not have, since meta is read without type checks", () => {
     const surface = { light: { swatch: "paper" }, dark: { swatch: "mist" } } as unknown as CardSurfaces;
     expect(() =>

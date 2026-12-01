@@ -1,11 +1,5 @@
 import { EXTENT, HEIGHTMAP_SCALE, HORIZON, LAYERS, levelOf, LIFT, nearness } from "./terraces";
 
-/**
- * The relief drawn once on the CPU, for browsers without WebGPU: the same
- * terrain, terraces, walls, shadows, and rims as `relief.ts`, held still as
- * it is under reduced motion. Each function mirrors its shader namesake.
- */
-
 function pcg(v: number): number {
   const state = (Math.imul(v, 747796405) + 2891336453) >>> 0;
   const word = Math.imul(((state >>> ((state >>> 28) + 4)) ^ state) >>> 0, 277803737) >>> 0;
@@ -53,7 +47,6 @@ function terrain(u: number, v: number, aspect: number): number {
   return smoothstep(0.18, 0.82, h);
 }
 
-/** Height and its gradient (per stage uv) on a grid at `HEIGHTMAP_SCALE`, running `EXTENT` stages down. */
 function heightMap(width: number, height: number) {
   const columns = Math.max(2, Math.round(width * HEIGHTMAP_SCALE));
   const rows = Math.max(2, Math.round(height * HEIGHTMAP_SCALE * EXTENT));
@@ -77,7 +70,6 @@ function heightMap(width: number, height: number) {
 
 type Map = ReturnType<typeof heightMap>;
 
-/** A bilinear tap of the height map at stage uv, clamped at its edges, into `out` as [height, du, dv]. */
 function sample(map: Map, u: number, v: number, out: Float32Array) {
   const x = Math.min(map.columns - 1, Math.max(0, u * map.columns - 0.5));
   const y = Math.min(map.rows - 1, Math.max(0, (v / EXTENT) * map.rows - 0.5));
@@ -101,7 +93,6 @@ const ACCENT = [0.14, 0.28, 0.85];
 const FLOOR = [0.955, 0.958, 0.962];
 const MIST = [0.965, 0.967, 0.97];
 
-/** RGBA pixels of the still relief at `width` × `height`. */
 export function drawStill(width: number, height: number): Uint8ClampedArray<ArrayBuffer> {
   const map = heightMap(width, height);
   const pixels = new Uint8ClampedArray(width * height * 4);

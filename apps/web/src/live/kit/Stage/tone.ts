@@ -1,4 +1,3 @@
-/** Whether `element` draws light ink on a dark ground, read from its resolved text color. */
 export function isDarkTone(element: Element): boolean {
   const match = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(getComputedStyle(element).color);
   if (!match) return false;
@@ -8,7 +7,6 @@ export function isDarkTone(element: Element): boolean {
 
 export type PointerPlace = { x: number; y: number };
 
-/** Where a point on the screen falls over `element`, as shares of its size. */
 export function placeIn(element: Element, clientX: number, clientY: number): PointerPlace {
   const bounds = element.getBoundingClientRect();
   return {
@@ -17,11 +15,6 @@ export function placeIn(element: Element, clientX: number, clientY: number): Poi
   };
 }
 
-/**
- * Follows a pointer over `element` as shares of its size: a mouse while it
- * hovers, a finger or pen while it presses. Lifting the finger, or a press the
- * browser takes back to scroll, lets go (`null`); only a lift is `lifted`.
- */
 export function followPointer(element: HTMLElement, onMove: (place: PointerPlace | null, lifted?: boolean) => void): () => void {
   let pressed: number | null = null;
   const place = (event: PointerEvent): PointerPlace => placeIn(element, event.clientX, event.clientY);
@@ -55,10 +48,8 @@ export function followPointer(element: HTMLElement, onMove: (place: PointerPlace
   };
 }
 
-/** The display face for canvas text, matching `--stage-display-font`. */
 export const DISPLAY_FONT = '"Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif';
 
-/** Calls `change` with the element's tone whenever the color scheme or the site's theme changes. */
 export function watchTone(element: Element, change: (dark: boolean) => void): () => void {
   const scheme = window.matchMedia("(prefers-color-scheme: dark)");
   const read = () => change(isDarkTone(element));
