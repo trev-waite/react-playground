@@ -47,6 +47,8 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
   let current = 0;
   let cut: Cut | undefined;
   let queued = false;
+  let hiddenAt = 0;
+  let stopped = false;
   let holdEndsAt = 0;
   let holdLeft = HOLD_MS;
   let opened = false;
@@ -232,7 +234,15 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     },
     {
       onVisibleChange(visible) {
-        if (visible && opened && !cut && !paused) startHold(performance.now());
+        const now = performance.now();
+        if (!visible) {
+          hiddenAt = now;
+          return;
+        }
+        const away = now - hiddenAt;
+        if (cut && !paused) cut.startedAt += away;
+        if (fade && !paused) fade.startedAt += away;
+        if (opened && !cut && !paused) startHold(now);
       },
     },
   );
@@ -295,7 +305,9 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
   }
 
   function pressMoved(x: number, y: number) {
-    if (press && Math.hypot(x - press.x, y - press.y) > PRESS_SLOP) cancelPress();
+    if (!press || Number.isNaN(press.x) || Math.hypot(x - press.x, y - press.y) <= PRESS_SLOP) return;
+    cancelPress();
+    releasedHold = true;
   }
 
   function cancelPress() {
@@ -359,7 +371,7 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
   }, options);
   surface.addEventListener("keydown", event => {
     if (event.key === "Enter") releasedHold = false;
-    if (event.key === " " && !event.repeat) pressAt(0, 0);
+    if (event.key === " " && !event.repeat) pressAt(Number.NaN, Number.NaN);
   }, options);
   surface.addEventListener("keyup", event => {
     if (event.key === " ") release(true);
@@ -408,6 +420,7 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
   const endTouch = (event: TouchEvent) => {
     if (event.touches.length === 0 && release(false) && event.cancelable) event.preventDefault();
     if (!scrub || !Array.from(event.changedTouches).some(item => item.identifier === scrub?.id)) return;
+    if (scrub.scrubbing && event.cancelable) event.preventDefault();
     scrub = undefined;
     lastPointer = undefined;
   };
@@ -426,6 +439,7 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
       }
       queued = false;
       fade = undefined;
+      showScene(current);
       bar?.cancel();
       bar = undefined;
     } else if (opened && !cut) {
@@ -435,7 +449,12 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
   }, options);
 
   const ready = () => {
+    if (stopped) return;
     clearTimeout(settleTimer);
+    if (plates) {
+      settle();
+      return;
+    }
     settleTimer = undefined;
     rasterize();
     draw(performance.now());
@@ -451,6 +470,7 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
       if (reduced.matches) draw(performance.now());
     },
     stop() {
+      stopped = true;
       cancelPress();
       clearTimeout(settleTimer);
       bar?.cancel();

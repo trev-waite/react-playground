@@ -33,6 +33,7 @@ type Gesture = {
 };
 
 const DRAG_SLOP = 4;
+const TOUCH_SLOP = 10;
 const OPEN_DELAY_MS = 120;
 const CURSOR_LAG_MS = 220;
 
@@ -137,13 +138,13 @@ export function bindRule(parts: RuleParts, target: RuleSetting) {
   }
 
   function begin(id: number, device: Gesture["device"], element: EventTarget | null, x: number, y: number): Gesture {
-    cancelOpening();
+    if (device === "pointer") cancelOpening();
     const bounds = track.getBoundingClientRect();
     const onCursor = element instanceof Node && cursor.contains(element);
     const onSlide = !onCursor && element instanceof Node && slide.contains(element);
     const part: Part = onSlide ? "slide" : "cursor";
     const tap: Part = "cursor";
-    if (onSlide || onCursor) motion[part] = undefined;
+    if (device === "pointer" && (onSlide || onCursor)) motion[part] = undefined;
     const next: Gesture = { id, device, part, tap, startX: x, startY: y, from: value[part], left: bounds.left, width: Math.max(1, bounds.width), decided: false };
     if (!onCursor && !onSlide && device === "pointer") {
       glideTo("cursor", cursorAt(x, bounds.left, bounds.width));
@@ -159,10 +160,17 @@ export function bindRule(parts: RuleParts, target: RuleSetting) {
     if (current.decided) return true;
     const dx = Math.abs(x - current.startX);
     const dy = Math.abs(y - current.startY);
-    if (dx < DRAG_SLOP && dy < DRAG_SLOP) return false;
+    const slop = current.device === "touch" ? TOUCH_SLOP : DRAG_SLOP;
+    if (dx < slop && dy < slop) return false;
     if (current.device === "touch" && dy >= dx) {
       gesture = undefined;
       return false;
+    }
+    if (current.device === "touch") {
+      cancelOpening();
+      motion[current.part] = undefined;
+      current.from = value[current.part];
+      current.startX = x;
     }
     current.decided = true;
     current.tap = undefined;

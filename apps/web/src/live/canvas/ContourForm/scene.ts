@@ -254,7 +254,9 @@ export function startForm({ stage, canvas, surface }: FormParts) {
   const endTouch = (event: TouchEvent) => {
     if (drag?.device !== "touch") return;
     const current = drag;
-    if (Array.from(event.changedTouches).some(item => item.identifier === current.id)) end(current, event.timeStamp, false);
+    if (!Array.from(event.changedTouches).some(item => item.identifier === current.id)) return;
+    if (current.turning && event.cancelable) event.preventDefault();
+    end(current, event.timeStamp, false);
   };
   surface.addEventListener("touchend", endTouch, options);
   surface.addEventListener("touchcancel", endTouch, options);

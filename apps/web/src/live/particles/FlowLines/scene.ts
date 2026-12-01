@@ -291,7 +291,9 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
   }
 
   function pressMoved(x: number, y: number) {
-    if (press && Math.hypot(x - press.x, y - press.y) > HOLD_SLOP) cancelPress();
+    if (!press || Number.isNaN(press.x) || Math.hypot(x - press.x, y - press.y) <= HOLD_SLOP) return;
+    cancelPress();
+    releasedHold = true;
   }
 
   function cancelPress() {
@@ -343,7 +345,7 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
   }, options);
   surface.addEventListener("keydown", event => {
     if (event.key === "Enter") releasedHold = false;
-    if (event.key === " " && !event.repeat) pressAt(0, 0);
+    if (event.key === " " && !event.repeat) pressAt(Number.NaN, Number.NaN);
   }, options);
   surface.addEventListener("keyup", event => {
     if (event.key === " ") release(true);
@@ -395,6 +397,7 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
   const endTouch = (event: TouchEvent) => {
     if (event.touches.length === 0 && release(false) && event.cancelable) event.preventDefault();
     if (!touch || !Array.from(event.changedTouches).some(item => item.identifier === touch?.id)) return;
+    if (touch.combing && event.cancelable) event.preventDefault();
     if (touch.combing) leave();
     touch = undefined;
     stage.removeAttribute("data-combing");
