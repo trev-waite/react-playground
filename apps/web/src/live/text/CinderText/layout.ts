@@ -19,6 +19,10 @@ export type GlyphPlace = {
   advance: number;
 };
 
+export function glyphCount(text: string): number {
+  return Array.from(text).filter(letter => letter !== " ").length;
+}
+
 export function balancedLines(text: string, lineWidth: (line: string) => number): string[] {
   const words = text.split(" ");
   let lines = [text];
@@ -41,9 +45,10 @@ export function layoutQuote(
   creditHeight = 0,
   creditGap = 16,
   wrap = width < 400,
+  text = QUOTE,
 ) {
   const lineWidth = (line: string) => measure(line).advance;
-  const lines = wrap ? balancedLines(QUOTE, lineWidth) : [QUOTE];
+  const lines = wrap ? balancedLines(text, lineWidth) : [text];
   const gutter = Math.min(32, width * 0.06);
   const longest = Math.max(...lines.map(lineWidth));
   const size = Math.min(120, (width - 2 * gutter) / longest, (height - 48) / (1.18 * lines.length));
@@ -60,9 +65,10 @@ export function layoutQuote(
   const glyphs = lines.flatMap((line, row) => {
     const baseline = firstBaseline + row * lineHeight;
     let x = left;
-    return Array.from(line, (letter, i) => {
+    const letters = Array.from(line);
+    return letters.map((letter, i) => {
       const metrics = measure(letter);
-      const next = line[i + 1];
+      const next = letters[i + 1];
       const advance = (next ? measure(letter + next).advance - measure(next).advance : metrics.advance) * fontSize;
       const place: GlyphPlace = {
         letter, x, baseline, advance,

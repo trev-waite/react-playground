@@ -24,8 +24,14 @@ export function addFront(fronts: Front[], front: Front): void {
 
 export type Spark = { from: number; to: number; start: number; duration: number };
 
-export function spreadTargets(index: number, unlit: readonly boolean[], sparks: readonly Spark[]): number[] {
-  return [index - 1, index + 1].filter(to => unlit[to] === true && !sparks.some(spark => spark.to === to));
+export function spreadTargets(index: number, unlit: readonly boolean[], gone: readonly boolean[], sparks: readonly Spark[]): number[] {
+  const targets: number[] = [];
+  for (const step of [-1, 1]) {
+    let to = index + step;
+    while (gone[to]) to += step;
+    if (unlit[to] === true && !sparks.some(spark => spark.to === to)) targets.push(to);
+  }
+  return targets;
 }
 
 export function sparkDuration(distance: number): number {

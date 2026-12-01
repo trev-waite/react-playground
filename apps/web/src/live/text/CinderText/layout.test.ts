@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { balancedLines, hitGlyph, layoutQuote, wrapInkOpacity } from "./layout";
+import { balancedLines, glyphCount, hitGlyph, layoutQuote, wrapInkOpacity } from "./layout";
 import { QUOTE } from "./quote";
 
 function measure(text: string) {
@@ -68,4 +68,19 @@ test("a wrapped quote breaks at the space that keeps its wider line narrowest", 
   expect(balancedLines("Ashes denote that Fire was.", width)).toEqual(["Ashes denote", "that Fire was."]);
   expect(balancedLines("Manuscripts don't burn.", width)).toEqual(["Manuscripts", "don't burn."]);
   expect(balancedLines("Fire.", width)).toEqual(["Fire."]);
+});
+
+test("a quote with characters beyond one UTF-16 unit lays out one glyph per character", () => {
+  const text = "A 🔥 B.";
+  const pairs: string[] = [];
+  const measured = (part: string) => {
+    if (Array.from(part).length === 2) pairs.push(part);
+    return measure(part);
+  };
+  for (const wrap of [false, true]) {
+    const { glyphs } = layoutQuote(322, 560, measured, 20, 16, wrap, text);
+    expect(glyphs.map(glyph => glyph.letter)).toEqual(["A", "🔥", "B", "."]);
+    expect(glyphs.length).toBe(glyphCount(text));
+  }
+  expect(pairs).toContain("🔥 ");
 });
