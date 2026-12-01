@@ -18,7 +18,8 @@
     "check:flights": "bun scripts/flightCheck.ts",
     "check:gpu": "bun scripts/gpuGateCheck.ts",
     "check:idle": "bun scripts/idleCheck.ts",
-    "check:routes": "bun scripts/browserRoutes.ts"
+    "check:routes": "bun scripts/browserRoutes.ts",
+    "prototype": "bun scripts/prototype/cli.ts"
   },
   "dependencies": {
     "@react-playground/api": "workspace:*",

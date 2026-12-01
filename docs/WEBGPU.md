@@ -2,7 +2,7 @@
 
 Use npm `vgpu` (Vercel's library, [vgpu.sh](https://vgpu.sh)). Hang a canvas, start a session with `useGpu`, then use vgpu's `effect`, `clock`, and `sampler` with the host's `pausableLoop`.
 
-Building a new GPU idea? Follow the `gpu-idea` skill in `.cursor/skills/gpu-idea/SKILL.md`. This page is the reference behind it.
+Building a new GPU idea? Follow the `gpu-idea` skill in `.claude/skills/gpu-idea/SKILL.md`. This page is the reference behind it.
 
 ## Layout
 

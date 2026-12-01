@@ -119,6 +119,42 @@ export function gridLayout(
   return { rects, height };
 }
 
+/** A phone, a tablet, and a desktop: widths that lay the grid out in 2, 3, and 4 columns. */
+export const PACKING_WIDTHS: readonly number[] = [402, 800, 1280];
+
+/** Every empty cell a later card could have filled at `viewportWidth`: any above the last row, and any in it with a card to its right. */
+export function gridHoles(
+  cards: readonly { slug: string; size: CardSize }[],
+  viewportWidth: number,
+): { columns: number; holes: string[] } {
+  const gutter = gridGutter(viewportWidth);
+  const room = viewportWidth - gutter * 2;
+  const width = Math.min(GRID_MAX_WIDTH, room);
+  const columns = gridColumns(width);
+  const step = (width - GRID_GAP * (columns - 1)) / columns + GRID_GAP;
+  const left = gutter + (room - width) / 2;
+
+  const grid: (string | undefined)[][] = [];
+  gridLayout(
+    cards.map(card => card.size),
+    { width: viewportWidth, height: 800 },
+  ).rects.forEach((rect, index) => {
+    const column = Math.round((rect.x - left) / step);
+    const row = Math.round((rect.y - GRID_TOP) / step);
+    for (let r = row; r < row + Math.round((rect.height + GRID_GAP) / step); r++) {
+      grid[r] ??= [];
+      for (let c = column; c < column + Math.round((rect.width + GRID_GAP) / step); c++) grid[r]![c] = cards[index]!.slug;
+    }
+  });
+
+  const holes = grid.flatMap((row, index) =>
+    Array.from({ length: columns }, (_, column) => column)
+      .filter(column => !row[column] && (index < grid.length - 1 || row.slice(column + 1).some(Boolean)))
+      .map(column => `row ${index + 1}, column ${column + 1} is empty (row holds ${[...new Set(row.filter(Boolean))].join(", ")})`),
+  );
+  return { columns, holes };
+}
+
 /** A grid card, how far through it (0 to 1) a scroll edge falls, and how far above it the edge sits. */
 export type GridAnchor = { index: number; through: number; above: number };
 

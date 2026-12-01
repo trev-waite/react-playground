@@ -58,3 +58,6 @@ apps/web/src/experimental/ideas/*/*
 !apps/web/src/experimental/ideas/*/source.tsx
 apps/web/src/experimental/ideas/.*.stage-*/
 apps/web/src/experimental/ideas/.*.backup-*/
+
+# Claude Code per-machine settings
+.claude/settings.local.json

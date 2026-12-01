@@ -1,12 +1,6 @@
----
-name: new-component
-description: Add a component to the Live catalog end to end, written straight into Live or published from an Experimental idea, to a Live card with refreshed link-preview images. Use when adding, publishing, or regrouping a Live component.
-disable-model-invocation: true
----
+# Mechanics
 
-# New Component
-
-A thin checklist. The detail lives in the skills and docs it links.
+How a component fills a Live card, end to end. The detail lives in the docs it links.
 
 ```text
 - [ ] Read the Live house rules before writing: Motion and Checks in docs/BEST_PRACTICES.md. The lint fails a component that skips them
