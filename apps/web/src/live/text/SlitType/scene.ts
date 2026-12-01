@@ -1,6 +1,6 @@
 import { DISPLAY_FONT } from "@/live/kit/Stage/tone";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { CUT_MS, cutOffsets, fitFontSize, HOLD_MS, linesFor, pullAt, settleShear, shearAtRest, TITLES, type Shear } from "./slits";
+import { CUT_MS, cutOffsets, fitFontSize, freezeClock, HOLD_MS, linesFor, pullAt, settleShear, shearAtRest, thawClock, TITLES, type Clock, type Shear } from "./slits";
 
 const INK = "#f4f1ea";
 const STRIP_CSS = 3;
@@ -47,13 +47,14 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
   let current = 0;
   let cut: Cut | undefined;
   let queued = false;
-  let hiddenAt = 0;
+  let hidden = false;
+  const clock: Clock = { frozenSince: undefined };
+  let stale = false;
   let stopped = false;
   let holdEndsAt = 0;
   let holdLeft = HOLD_MS;
   let opened = false;
   let paused = false;
-  let pausedAt = 0;
   let releasedHold = false;
   let press: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | undefined;
   let scrub: { id: number; startX: number; startY: number; scrubbing: boolean } | undefined;
@@ -134,7 +135,7 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (!opened || !plates) return;
     const live = plates;
-    if (settleTimer !== undefined) {
+    if (stale) {
       fitted(live, () => drawWords(live, 1, now));
       return;
     }
@@ -185,7 +186,7 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
       loop.wake();
       return;
     }
-    cut = { from: opened && cut === undefined && current !== to ? current : cut?.to, to, startedAt: now };
+    cut = { from: opened && cut === undefined && current !== to ? current : cut?.to, to, startedAt: clock.frozenSince ?? now };
     showScene(to);
     bar?.cancel();
     bar = undefined;
@@ -196,7 +197,7 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     canvas,
     (now, delta) => {
       if (paused) {
-        draw(pausedAt);
+        draw(clock.frozenSince ?? now);
         return undefined;
       }
       const seconds = Math.min(delta, 50) / 1000;
@@ -218,6 +219,8 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
         if (queued) {
           queued = false;
           startCut((current + 1) % TITLES.length, now);
+        } else if (stale && settleTimer === undefined) {
+          settleTimer = setTimeout(settle, 0);
         }
       }
       if (fade && (reduced.matches || now - fade.startedAt >= FADE_MS)) fade = undefined;
@@ -235,24 +238,36 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     {
       onVisibleChange(visible) {
         const now = performance.now();
-        if (!visible) {
-          hiddenAt = now;
+        hidden = !visible;
+        if (hidden) {
+          freeze(now);
           return;
         }
-        const away = now - hiddenAt;
-        if (cut && !paused) cut.startedAt += away;
-        if (fade && !paused) fade.startedAt += away;
+        thaw(now);
         if (opened && !cut && !paused) startHold(now);
       },
     },
   );
 
+  function freeze(now: number) {
+    freezeClock(clock, now);
+  }
+
+  function thaw(now: number) {
+    const gap = thawClock(clock, now, paused || hidden);
+    if (cut) cut.startedAt += gap;
+    if (fade) fade.startedAt += gap;
+  }
+
   function settle() {
     settleTimer = undefined;
+    if (cut && !reduced.matches) return;
+    stale = false;
     const before = plates;
     rasterize();
-    fade = before && opened && !reduced.matches ? { plates: before, startedAt: performance.now() } : undefined;
-    draw(paused ? pausedAt : performance.now());
+    const now = clock.frozenSince ?? performance.now();
+    fade = before && opened && !reduced.matches ? { plates: before, startedAt: now } : undefined;
+    draw(now);
     loop.wake();
   }
 
@@ -266,10 +281,11 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     if (!plates) {
       rasterize();
     } else {
+      stale = true;
       clearTimeout(settleTimer);
       settleTimer = setTimeout(settle, SETTLE_MS);
     }
-    draw(paused ? pausedAt : performance.now());
+    draw(clock.frozenSince ?? performance.now());
   }
 
   const observer = new ResizeObserver(entries => {
@@ -285,7 +301,7 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     const y = (clientY - bounds.top) / scale;
     const last = lastPointer;
     lastPointer = { x, y };
-    if (!last || paused || reduced.matches || !strips || settleTimer !== undefined) return;
+    if (!last || paused || reduced.matches || !strips || stale) return;
     const dx = (x - last.x) * ratio;
     if (dx === 0) return;
     const top = (canvas.height - bandHeight) / 2;
@@ -320,8 +336,9 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     press = undefined;
     if (paused) return;
     paused = true;
-    pausedAt = performance.now();
-    holdLeft = Math.max(0, holdEndsAt - pausedAt);
+    const now = performance.now();
+    freeze(now);
+    holdLeft = Math.max(0, holdEndsAt - now);
     bar?.pause();
     stage.setAttribute("data-paused", "");
     loop.wake();
@@ -334,9 +351,8 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     releasedHold = clickFollows;
     stage.removeAttribute("data-paused");
     const now = performance.now();
-    if (cut) cut.startedAt += now - pausedAt;
-    else startHold(now, holdLeft);
-    if (fade) fade.startedAt += now - pausedAt;
+    thaw(now);
+    if (!cut) startHold(now, holdLeft);
     loop.wake();
     return true;
   }
@@ -363,7 +379,9 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
   }, options);
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
     surface.addEventListener(type, event => {
-      if (event.pointerType !== "touch") release(event.type === "pointerup");
+      if (event.pointerType === "touch") return;
+      release(event.type === "pointerup");
+      if (event.type === "pointercancel") releasedHold = false;
     }, options);
   }
   surface.addEventListener("pointerleave", event => {
@@ -452,6 +470,7 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     if (stopped) return;
     clearTimeout(settleTimer);
     if (plates) {
+      stale = true;
       settle();
       return;
     }

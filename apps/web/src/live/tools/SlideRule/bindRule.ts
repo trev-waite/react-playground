@@ -191,7 +191,10 @@ export function bindRule(parts: RuleParts, target: RuleSetting) {
   function end(current: Gesture, x: number | undefined) {
     gesture = undefined;
     rule.removeAttribute("data-dragging");
-    if (current.tap && x !== undefined) glideTo("cursor", cursorAt(x, current.left, current.width));
+    if (current.tap && x !== undefined) {
+      cancelOpening();
+      glideTo("cursor", cursorAt(x, current.left, current.width));
+    }
     if (current.device === "pointer" && rule.hasPointerCapture(current.id)) rule.releasePointerCapture(current.id);
     settle();
   }

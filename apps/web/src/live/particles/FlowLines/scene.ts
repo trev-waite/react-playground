@@ -335,6 +335,7 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
     surface.addEventListener(type, event => {
       if (event.pointerType === "touch") return;
       release(event.type === "pointerup");
+      if (event.type === "pointercancel") releasedHold = false;
       const bounds = surface.getBoundingClientRect();
       const outside = event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom;
       if (outside) leave();

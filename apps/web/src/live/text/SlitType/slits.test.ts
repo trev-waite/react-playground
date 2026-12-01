@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cutOffsets, easeInOutExpo, fitFontSize, linesFor, pullAt, settleShear, shearAtRest, stripProgress, STAGGER, TITLES } from "./slits";
+import { cutOffsets, freezeClock, thawClock, easeInOutExpo, fitFontSize, linesFor, pullAt, settleShear, shearAtRest, stripProgress, STAGGER, TITLES } from "./slits";
 
 describe("slit type", () => {
   test("the easing runs from rest to rest and never leaves its range", () => {
@@ -53,5 +53,14 @@ describe("slit type", () => {
       expect(linesFor(title, false)).toEqual([title]);
       expect(linesFor(title, true).join(" ")).toBe(title);
     }
+  });
+
+  test("a pause and leaving the screen that overlap stop the clock once, not twice", () => {
+    const clock = { frozenSince: undefined as number | undefined };
+    freezeClock(clock, 100);
+    freezeClock(clock, 200);
+    expect(thawClock(clock, 300, true)).toBe(0);
+    expect(thawClock(clock, 1000, false)).toBe(900);
+    expect(thawClock(clock, 1200, false)).toBe(0);
   });
 });

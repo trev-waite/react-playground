@@ -54,3 +54,17 @@ export function fitFontSize(widest: number, measuredAt: number, width: number, h
 export function linesFor(title: string, portrait: boolean): string[] {
   return portrait ? title.split(" ") : [title];
 }
+
+export type Clock = { frozenSince: number | undefined };
+
+export function freezeClock(clock: Clock, now: number): void {
+  clock.frozenSince ??= now;
+}
+
+/** Restarts the clock once nothing holds it, and returns how long it stood still, however its pauses overlapped. */
+export function thawClock(clock: Clock, now: number, held: boolean): number {
+  if (held || clock.frozenSince === undefined) return 0;
+  const gap = now - clock.frozenSince;
+  clock.frozenSince = undefined;
+  return gap;
+}
