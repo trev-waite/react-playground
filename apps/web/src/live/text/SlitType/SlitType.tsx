@@ -12,11 +12,9 @@ export function SlitType() {
     const stage = ref.current;
     const canvas = stage?.querySelector("canvas");
     const surface = stage?.querySelector("button");
-    const counter = stage?.querySelector<HTMLElement>(`.${styles.counter}`);
-    const progress = stage?.querySelector<HTMLElement>(`.${styles.progress}`);
     const caption = stage?.querySelector<HTMLElement>(`.${styles.caption}`);
-    if (!stage || !canvas || !surface || !counter || !progress || !caption) return;
-    const running = startTitles({ stage, canvas, surface, counter, progress, caption });
+    if (!stage || !canvas || !surface || !caption) return;
+    const running = startTitles({ stage, canvas, surface, caption });
     scene.current = running;
     if (opened.current) running?.open();
     return () => {
@@ -37,12 +35,6 @@ export function SlitType() {
         <canvas className={styles.canvas} aria-hidden="true" />
         <span className={styles.caption} aria-live="off" />
         <button className={styles.surface} type="button" aria-label="Changing words cut into slits. Press to show the next words; press and hold to pause." />
-        <div className={styles.slate} aria-hidden="true">
-          <span className={styles.counter} />
-          <span className={styles.track}>
-            <span className={styles.progress} />
-          </span>
-        </div>
       </div>
     </Stage>
   );

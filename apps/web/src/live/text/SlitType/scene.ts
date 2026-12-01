@@ -18,8 +18,6 @@ type TitleParts = {
   stage: HTMLElement;
   canvas: HTMLCanvasElement;
   surface: HTMLButtonElement;
-  counter: HTMLElement;
-  progress: HTMLElement;
   caption: HTMLElement;
 };
 
@@ -27,7 +25,7 @@ type Cut = { from: number | undefined; to: number; startedAt: number };
 
 type Plates = { images: HTMLCanvasElement[]; width: number; height: number; canvasWidth: number; canvasHeight: number };
 
-export function startTitles({ stage, canvas, surface, counter, progress, caption }: TitleParts) {
+export function startTitles({ stage, canvas, surface, caption }: TitleParts) {
   const context = canvas.getContext("2d");
   if (!context) return undefined;
   const ctx = context;
@@ -59,7 +57,6 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
   let press: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | undefined;
   let scrub: { id: number; startX: number; startY: number; scrubbing: boolean } | undefined;
   let lastPointer: { x: number; y: number } | undefined;
-  let bar: Animation | undefined;
 
   function rasterize() {
     if (!width) return;
@@ -154,27 +151,12 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
   }
 
   function showScene(index: number) {
-    counter.textContent = `${String(index + 1).padStart(2, "0")} / ${String(TITLES.length).padStart(2, "0")}`;
     caption.textContent = TITLES[index]!;
-  }
-
-  function runBar(remaining: number) {
-    bar?.cancel();
-    bar = undefined;
-    if (reduced.matches || typeof progress.animate !== "function") return;
-    bar = progress.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], {
-      duration: HOLD_MS,
-      easing: "linear",
-      fill: "both",
-    });
-    bar.currentTime = HOLD_MS - remaining;
-    if (paused) bar.pause();
   }
 
   function startHold(now: number, remaining = HOLD_MS) {
     holdLeft = remaining;
     holdEndsAt = now + remaining;
-    runBar(remaining);
   }
 
   function startCut(to: number, now: number) {
@@ -188,8 +170,6 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     }
     cut = { from: opened && cut === undefined && current !== to ? current : cut?.to, to, startedAt: clock.frozenSince ?? now };
     showScene(to);
-    bar?.cancel();
-    bar = undefined;
     loop.wake();
   }
 
@@ -338,8 +318,6 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     const now = performance.now();
     freeze(now);
     holdLeft = Math.max(0, holdEndsAt - now);
-    bar?.pause();
-    stage.setAttribute("data-paused", "");
     loop.wake();
   }
 
@@ -348,7 +326,6 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
     if (!paused) return false;
     paused = false;
     releasedHold = clickFollows;
-    stage.removeAttribute("data-paused");
     const now = performance.now();
     thaw(now);
     if (!cut) startHold(now, holdLeft);
@@ -457,8 +434,6 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
       queued = false;
       fade = undefined;
       showScene(current);
-      bar?.cancel();
-      bar = undefined;
     } else if (opened && !cut) {
       startHold(performance.now());
     }
@@ -491,7 +466,6 @@ export function startTitles({ stage, canvas, surface, counter, progress, caption
       stopped = true;
       cancelPress();
       clearTimeout(settleTimer);
-      bar?.cancel();
       listeners.abort();
       observer.disconnect();
       loop.stop();
