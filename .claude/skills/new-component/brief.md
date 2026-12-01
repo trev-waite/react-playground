@@ -25,11 +25,14 @@ and v3 with three distinct takes: <one line each>. Each version folder imports o
 Stage 2, polish (after the owner's notes): <notes, in their words>. Validate it yourself the way the
 `ui-verification` skill does, but skip its review loop, which runs later:
 - Use a production build in real Chrome, not the dev server.
-- Measure frame times per frame: hold 60 fps on an integrated GPU.
+- Measure frame times per frame against the `ui-animation-performance` checklist: hold 60 fps on an integrated GPU.
 - Make slow-motion filmstrips of the motion and look at every frame.
 - Try to break it: interrupt mid-animation, resize, toggle reduced motion, use touch and keys.
 - Check every state in mechanics.md "Look at it".
 - Get lint, typecheck, and test passing.
+
+Without those skills, follow docs/standards/quality-and-verification.md and the Motion section of
+docs/BEST_PRACTICES.md.
 
 Report: what you built, the screenshot and filmstrip paths, frame timings, what you tried to break, and
 what you could not verify.
@@ -37,9 +40,10 @@ what you could not verify.
 
 ## Reviewer
 
-Start a fresh reviewer for each round, set to review only. Use the brief from the `ui-verification` skill's review loop and add:
+Start a fresh reviewer for each round, set to review only. Use the brief from the `ui-verification` skill's review loop and add the rubric, which you also grade yourself with:
 
-- Taste: read `.claude/skills/new-component/taste.md` and judge against it.
-- Fill in a ten `ui-golden-rules` table (pass, partial, or fail; any fail caps the grade at 8). Grade each component's look, feel, and performance out of 10.
+- Judge against `.claude/skills/new-component/taste.md`.
+- Fill in a table of the ten `ui-golden-rules`, each pass, partial, or fail; any fail caps the grade at 8.
+- Grade each component's look, feel, and performance out of 10.
 - Keep deck-wide issues separate from component grades.
 - From round 2, include the previous grades, each finding, and what changed for it, or why it was rejected.

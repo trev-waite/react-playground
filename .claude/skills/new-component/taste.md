@@ -4,15 +4,7 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 
 ## Design system
 
-The `ui-golden-rules` skill holds the numbers, and [ui-design.md](../../../docs/standards/ui-design.md) maps them onto this repo's tokens:
-- an 8px spacing scale (8–64)
-- 8–16px inside a group, 32–48px between groups
-- at most 2 font families, 3 weights, and 6 text styles
-- line height 1.0–1.2 for headings and 1.4–1.6 for body
-- contrast of 4.5:1 for text and 3:1 for large text and shapes
-- touch targets of 44–48px
-
-Each component brings its own look, so these are the baseline every card passes, not one shared style. Use them wherever a component has spacing, type, or controls.
+The `ui-golden-rules` skill is the design system: spacing, type, contrast, and touch-target values. [ui-design.md](../../../docs/standards/ui-design.md) holds the same ten rules with this repo's tokens. Each component brings its own look, so treat them as the baseline every card passes, not one shared style. Use their values wherever a component has spacing, type, or controls.
 
 ## Look
 
