@@ -22,10 +22,17 @@ screenshots of the page, tile, phone, and dark theme that you have opened and lo
 [Prototype: start with `bun run --cwd apps/web prototype new <folder>/<Name> --size <size>`, then fill v1, v2,
 and v3 with three distinct takes: <one line each>. Each version folder imports only from ./ or @/live/.]
 
-Stage 2, polish (after the owner's notes): <notes, in their words>. Check every state in mechanics.md
-"Look at it", hold 60 fps in real Chrome, and get lint, typecheck, and test passing.
+Stage 2, polish (after the owner's notes): <notes, in their words>. Validate it yourself the way the
+`ui-verification` skill does, but skip its review loop, which runs later:
+- Use a production build in real Chrome, not the dev server.
+- Measure frame times per frame: hold 60 fps on an integrated GPU.
+- Make slow-motion filmstrips of the motion and look at every frame.
+- Try to break it: interrupt mid-animation, resize, toggle reduced motion, use touch and keys.
+- Check every state in mechanics.md "Look at it".
+- Get lint, typecheck, and test passing.
 
-Report: what you built, the screenshot paths, frame timings, and what you could not verify.
+Report: what you built, the screenshot and filmstrip paths, frame timings, what you tried to break, and
+what you could not verify.
 ```
 
 ## Reviewer
