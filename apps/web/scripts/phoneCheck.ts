@@ -42,17 +42,27 @@ async function checkGlassToolbars(page: Page, where: string) {
   const problems = await page.evaluate(() => {
     const found: string[] = [];
     const root = document.documentElement;
+    const scroller = document.scrollingElement ?? root;
     if (root.dataset.scroll !== "document") found.push("the deck scrolls its own scroller, not the document");
-    if (getComputedStyle(root).overflowY === "hidden" || getComputedStyle(document.body).overflowY === "hidden") {
-      found.push("the document cannot scroll");
-    }
+    const locked = (element: Element) => /^(?:hidden|clip)$/.test(getComputedStyle(element).overflowY);
+    if (locked(root) || locked(document.body)) found.push("the document cannot scroll");
+    else if (scroller.scrollHeight <= scroller.clientHeight) found.push("the document has nothing to scroll");
     const EDGE_BAND = 80;
+    const alpha = (color: string) => {
+      if (color === "transparent") return 0;
+      const slashed = /\/\s*([\d.]+)%?\s*\)$/.exec(color);
+      if (slashed) return Number(slashed[1]);
+      const parts = /^rgba?\(([^)]*)\)$/.exec(color)?.[1]?.split(",");
+      return parts?.length === 4 ? Number(parts[3]) : 1;
+    };
+    const clear = (color: string) => alpha(color) === 0;
     for (const element of Array.from(document.querySelectorAll<HTMLElement>("body *"))) {
       const style = getComputedStyle(element);
-      if (style.position !== "fixed" || style.visibility === "hidden" || style.display === "none") continue;
+      if (style.position !== "fixed" || !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const box = element.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0 || (box.top > EDGE_BAND && box.bottom < innerHeight - EDGE_BAND)) continue;
-      const filled = !/rgba\(.*,\s*0\)$|transparent/.test(style.backgroundColor) || style.backdropFilter !== "none";
+      const onScreen = box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight;
+      if (!onScreen || (box.top > EDGE_BAND && box.bottom < innerHeight - EDGE_BAND)) continue;
+      const filled = !clear(style.backgroundColor) || style.backgroundImage !== "none" || style.backdropFilter !== "none";
       if (filled) found.push(`a filled fixed element sits near the ${box.top <= EDGE_BAND ? "top" : "bottom"} edge (${element.className || element.tagName})`);
     }
     return found;
