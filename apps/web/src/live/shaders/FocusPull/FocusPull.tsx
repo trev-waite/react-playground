@@ -172,16 +172,26 @@ function createRack(holder: HTMLElement): Rack {
   };
 }
 
-function startFocusOnceTyped(session: GpuSession, rack: Rack, holder: HTMLElement): () => void {
-  let stop: (() => void) | undefined;
+function startFocusInDisplayFace(session: GpuSession, rack: Rack, holder: HTMLElement): () => void {
+  let stop = startFocus(session, rack, holder);
   let stopped = false;
-  const begin = () => {
-    if (!stopped) stop = startFocus(session, rack, holder);
-  };
-  void document.fonts.load(`400 100px ${DISPLAY_FONT}`, POEM.join(" ")).then(begin, begin);
+  const font = `400 100px ${DISPLAY_FONT}`;
+  const text = POEM.join(" ");
+  if (!document.fonts.check(font, text)) {
+    void document.fonts.load(font, text).then(() => {
+      if (stopped) return;
+      try {
+        const typed = startFocus(session, rack, holder);
+        stop();
+        stop = typed;
+      } catch (error) {
+        console.error("Focus Pull could not redraw its poem in the display face", error);
+      }
+    }, () => {});
+  }
   return () => {
     stopped = true;
-    stop?.();
+    stop();
   };
 }
 
@@ -330,7 +340,7 @@ export function FocusPull() {
       const rack = rackRef.current;
       const holder = holderRef.current;
       if (!rack || !holder) return;
-      return startFocusOnceTyped(session, rack, holder);
+      return startFocusInDisplayFace(session, rack, holder);
     },
   });
   useFallbackRack(pageRef, rackRef, status !== "running");
