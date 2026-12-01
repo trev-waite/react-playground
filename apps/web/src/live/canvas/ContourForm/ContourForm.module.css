@@ -1,0 +1,40 @@
+.stage {
+  --stage-paper: #2448d8;
+  --stage-ink: #f4f6ff;
+  --stage-accent: #f4f6ff;
+}
+
+.field {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.surface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  appearance: none;
+  cursor: grab;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.surface:focus-visible {
+  outline-offset: -4px;
+}
+
+.field[data-turning] .surface {
+  cursor: grabbing;
+}
