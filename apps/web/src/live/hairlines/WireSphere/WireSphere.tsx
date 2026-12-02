@@ -16,11 +16,19 @@ const SETTLE_BY = 0.35;
 const LATITUDES = [-58, -26, 0, 26, 58].map(degrees => (degrees * Math.PI) / 180);
 const MERIDIANS = [0, 1, 2, 3].map(index => index * STEP);
 
-type Ring = (angle: number) => [number, number, number];
+type Ring = (angle: number, point: Float64Array) => void;
 
 const RINGS: Ring[] = [
-  ...LATITUDES.map((latitude): Ring => angle => [Math.cos(latitude) * Math.cos(angle), Math.sin(latitude), Math.cos(latitude) * Math.sin(angle)]),
-  ...MERIDIANS.map((longitude): Ring => angle => [Math.cos(angle) * Math.cos(longitude), Math.sin(angle), Math.cos(angle) * Math.sin(longitude)]),
+  ...LATITUDES.map((latitude): Ring => (angle, point) => {
+    point[0] = Math.cos(latitude) * Math.cos(angle);
+    point[1] = Math.sin(latitude);
+    point[2] = Math.cos(latitude) * Math.sin(angle);
+  }),
+  ...MERIDIANS.map((longitude): Ring => (angle, point) => {
+    point[0] = Math.cos(angle) * Math.cos(longitude);
+    point[1] = Math.sin(angle);
+    point[2] = Math.cos(angle) * Math.sin(longitude);
+  }),
 ];
 
 /** Which of the depth levels a segment at `depth` (-1 behind to 1 in front) is drawn in. */
@@ -60,17 +68,36 @@ export function restingSpin(spin: number): number {
  * only turns. The resting angle is held from the start of a finish until the
  * restart ends, so the turn never changes its mind.
  */
+/**
+ * The sphere's turn on the loader's clock, which slows while it finishes.
+ * Finishing eases the turn on to its resting angle; arriving there rebases the
+ * clock onto that angle, so the restart carries on forward from where the
+ * sphere stopped instead of easing back to where the clock had got to.
+ */
+export function createSpin() {
+  let offset = 0;
+  let rest: number | undefined;
+  return (time: number, done: number): { spin: number; rest: number | undefined } => {
+    let turning = time * SPIN + offset;
+    if (done <= 0) rest = undefined;
+    else rest ??= restingSpin(turning);
+    if (rest !== undefined && done >= 1) {
+      offset += rest - turning;
+      turning = rest;
+    }
+    return { spin: rest === undefined ? turning : turning + (rest - turning) * done, rest };
+  };
+}
+
 export function createSphereDraw() {
   const xs = new Float32Array(SEGMENTS + 1);
   const ys = new Float32Array(SEGMENTS + 1);
   const zs = new Float32Array(SEGMENTS + 1);
-  let rest: number | undefined;
+  const point = new Float64Array(3);
+  const turn = createSpin();
 
   return ({ ctx, cx, cy, radius, time, done }: LoaderFrame) => {
-    const turning = time * SPIN;
-    if (done <= 0) rest = undefined;
-    else rest ??= restingSpin(turning);
-    const spin = rest === undefined ? turning : turning + (rest - turning) * done;
+    const { spin, rest } = turn(time, done);
     const tilt = TILT * (1 - done);
     const facing = Math.round((rest ?? 0) / STEP) % MERIDIANS.length;
     const spinCos = Math.cos(spin);
@@ -88,7 +115,10 @@ export function createSphereDraw() {
       const paths = stays ? kept : fading;
       const reach = stays ? radius - (keptWidth - 1) / 2 : radius;
       for (let index = 0; index <= SEGMENTS; index++) {
-        const [x, y, z] = ring((index / SEGMENTS) * Math.PI * 2);
+        ring((index / SEGMENTS) * Math.PI * 2, point);
+        const x = point[0]!;
+        const y = point[1]!;
+        const z = point[2]!;
         const turnedX = x * spinCos + z * spinSin;
         const turnedZ = -x * spinSin + z * spinCos;
         xs[index] = cx + turnedX * reach;

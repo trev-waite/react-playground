@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { lineAt, lineLift, ruleStrength } from "./LineWave/LineWave";
 import { tickHeat } from "./TickRing/TickRing";
-import { depthLevel, restingSpin, ringFade, ringSettle } from "./WireSphere/WireSphere";
+import { createSpin, depthLevel, restingSpin, ringFade, ringSettle } from "./WireSphere/WireSphere";
 
 describe("Hairline Loaders", () => {
   test("the wire sphere draws its back faint and its front strong", () => {
@@ -87,6 +87,34 @@ describe("Hairline Loaders", () => {
       expect(line.dx).toBe(0);
       expect(line.dy).toBeCloseTo(30 * 0.92 * lineLift(index, 1.3));
     }
+  });
+});
+
+describe("Wire Sphere's turn", () => {
+  const ease = (t: number) => t * t * (3 - 2 * t);
+
+  test("never turns backward through a finish, hold and restart, from any starting angle", () => {
+    for (let start = 0; start < 6; start += 0.125) {
+      const turn = createSpin();
+      let time = start;
+      let last = turn(time, 0).spin;
+      const step = (done: number) => {
+        time += 0.016 * (1 - done);
+        const { spin } = turn(time, done);
+        expect(spin).toBeGreaterThanOrEqual(last - 1e-9);
+        last = spin;
+      };
+      for (let ms = 16; ms <= 820; ms += 16) step(ease(ms / 820));
+      step(1);
+      for (let ms = 16; ms <= 640; ms += 16) step(1 - ease(ms / 640));
+      for (let frame = 0; frame < 30; frame++) step(0);
+    }
+  });
+
+  test("under reduced motion it rests, then carries on from the resting angle instead of jumping back", () => {
+    const turn = createSpin();
+    const rest = turn(2, 1).spin;
+    expect(turn(2, 0).spin).toBeCloseTo(rest);
   });
 });
 

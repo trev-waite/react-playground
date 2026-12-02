@@ -221,7 +221,7 @@ export function startLoader({ canvas, button, status, color, doneColor, draw }: 
     window.matchMedia(query).addEventListener("change", recolor, { signal: listeners.signal });
   }
   const theme = new MutationObserver(recolor);
-  theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
+  theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
   listeners.signal.addEventListener("abort", () => theme.disconnect());
   loop.wake();
 
