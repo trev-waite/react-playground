@@ -1,6 +1,5 @@
 import { visibleLoop } from "@/live/kit/visibleLoop";
 
-/** What a loader draws each frame: where, how far its idle motion has run, and how finished it is (0 to 1). */
 export type LoaderFrame = {
   ctx: CanvasRenderingContext2D;
   cx: number;
@@ -12,7 +11,6 @@ export type LoaderFrame = {
 
 export type LoaderDraw = (frame: LoaderFrame) => void;
 
-/** Makes a loader's drawing; called each time the loader starts, so a drawing that keeps state starts fresh with its clock. */
 export type CreateLoaderDraw = () => LoaderDraw;
 
 type Phase = "loading" | "finishing" | "finished" | "restarting";
@@ -24,11 +22,6 @@ const MAX_STEP_MS = 64;
 
 type Channels = [number, number, number, number];
 
-/**
- * Any CSS colour, resolved once to sRGB red, green, blue and alpha: computed
- * on the mounted `element`, so custom properties it inherits apply, then
- * painted into one pixel.
- */
 function resolveColor(element: HTMLElement, color: string): Channels {
   const before = element.style.color;
   element.style.color = color;
@@ -45,17 +38,12 @@ function resolveColor(element: HTMLElement, color: string): Channels {
   return [red, green, blue, alpha / 255];
 }
 
-/** The colour `amount` (0 to 1) of the way from `from` to `to`: its opaque rgb() and its opacity, kept apart. */
 export function mixChannels(from: Channels, to: Channels, amount: number): { rgb: string; alpha: number } {
   const t = Math.min(1, Math.max(0, amount));
   const [red, green, blue, alpha] = from.map((channel, index) => channel + (to[index]! - channel) * t) as Channels;
   return { rgb: `rgb(${Math.round(red)}, ${Math.round(green)}, ${Math.round(blue)})`, alpha: Math.round(alpha * 1000) / 1000 };
 }
 
-/**
- * The loader's centre on the device's pixel grid, so a one-pixel hairline
- * through it lands on whole pixels instead of straddling two at half strength.
- */
 export function pixelCentre(size: number, ratio: number): number {
   const odd = Math.round(ratio) % 2 === 1;
   return (Math.floor((size * ratio) / 2) + (odd ? 0.5 : 0)) / ratio;
@@ -66,7 +54,6 @@ function ease(amount: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** How finished a loader is, `elapsed` milliseconds into a phase. */
 export function doneAt(phase: Phase, elapsed: number): number {
   if (phase === "finishing") return ease(elapsed / FINISH_MS);
   if (phase === "finished") return 1;
@@ -83,10 +70,6 @@ export type LoaderParts = {
   createDraw: CreateLoaderDraw;
 };
 
-/**
- * Runs a canvas loader that turns while it loads, and on a press finishes:
- * it resolves into its finished mark, holds it, then starts again.
- */
 export function startLoader({ canvas, button, status, color, doneColor, createDraw }: LoaderParts) {
   const context = canvas.getContext("2d");
   if (!context) return undefined;
@@ -105,7 +88,6 @@ export function startLoader({ canvas, button, status, color, doneColor, createDr
   status.textContent = "";
   button.removeAttribute("aria-disabled");
 
-  /** Resolves both colours again, for when forced colours, the colour scheme, or the host's palette has changed. */
   function refreshColors() {
     loading = resolveColor(button, color);
     finished = resolveColor(button, doneColor);
@@ -155,7 +137,6 @@ export function startLoader({ canvas, button, status, color, doneColor, createDr
     else if (phase === "restarting" && elapsed >= RESTART_MS) enter("loading");
   }
 
-  /** Ends the finished hold at its deadline, whatever woke the loop in between. */
   function endHold(now: number): boolean {
     if (!holding() || now < holdEndsAt) return false;
     enter(reduced.matches ? "loading" : "restarting");

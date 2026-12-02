@@ -48,4 +48,5 @@ Three takes on one idea, in one card, with arrows to cycle through them. Start f
 - Stay inside the card: never change the deck's slot, spacing, or markup. Only the card's ground colour may change.
 - Before you pitch, check each idea against taste.md's Avoid list and ledger. Never rebuild a rejected idea.
 - Record every keep, reject, and owner correction in taste.md when it happens, with the reason in the owner's words. Corrections about feel count too, such as "the size should not change".
+- Visitors copy a component's code, so it carries no comments unless they give instructions for using it or context the code can't show.
 - Give a component only the props its card needs. Each extra prop, such as accepting any CSS colour, is surface a reviewer will test for edge cases.

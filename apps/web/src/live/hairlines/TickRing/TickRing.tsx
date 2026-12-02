@@ -9,7 +9,6 @@ const FAINT = 0.92;
 const LEAD = 0.05;
 const SETTLED = 0.62;
 
-/** How lit a tick is (0 to 1): rising just ahead of the head, brightest at it, fading through the tail behind it. */
 export function tickHeat(place: number, head: number): number {
   const behind = (((head - place) % 1) + 1) % 1;
   if (behind > 1 - LEAD) {

@@ -41,5 +41,6 @@ Start a fresh reviewer for each round, set to review only, within the round budg
 - From round 2, include the previous grades, each finding, and what changed for it, or why it was rejected.
 - Contrast: hold the strokes that carry the shape and the finished state to 3:1, measured at 1× and 2×. Depth shading, and antialiasing dips in a few transition frames, are partial, not fail.
 - Grade the owner's stated decisions for this card (say, which press feedback it has) as decisions, not omissions.
+- Flag any comment in the component's code that isn't an instruction or needed context: visitors copy it.
 - Review what the card shows. Props it doesn't use get a sanity check, not an edge-case hunt.
 - Tell the reviewer to build into its own copy, serve on its own port, leave the owner's dev server alone, and stop what it starts.

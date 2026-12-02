@@ -8,7 +8,6 @@ const STEP = Math.PI / 4;
 const DEPTH_LEVELS = [0.26, 0.42, 0.68, 0.96] as const;
 const FADE_FROM = 0.35;
 const LOOKAHEAD = 0.5;
-/** The finished contours' width: a touch heavier on low-density screens, where a thin diagonal spreads across two pixels and fades. */
 const FINISHED_WIDTH = 1.25;
 const FINISHED_WIDTH_LOW_DENSITY = 1.5;
 const SETTLE_BY = 0.35;
@@ -30,50 +29,24 @@ const RINGS: Ring[] = [
   }),
 ];
 
-/** Which of the depth levels a segment at `depth` (-1 behind to 1 in front) is drawn in. */
 export function depthLevel(depth: number): number {
   return Math.min(DEPTH_LEVELS.length - 1, Math.max(0, Math.floor(((depth + 1) / 2) * DEPTH_LEVELS.length)));
 }
 
-/** How far the rings that don't stay in the finished mark have faded (0 to 1). */
 export function ringFade(done: number): number {
   const t = Math.min(1, Math.max(0, (done - FADE_FROM) / (1 - FADE_FROM)));
   return t * t * (3 - 2 * t);
 }
 
-/**
- * How far the rings that stay in the finished mark have taken on their
- * finished weight (0 to 1): early in the fold, so the contours that carry the
- * shape stay strong while the rest turn and fade.
- */
 export function ringSettle(done: number): number {
   const t = Math.min(1, Math.max(0, done / SETTLE_BY));
   return t * t * (3 - 2 * t);
 }
 
-/**
- * The resting angle a finish turns to: the next one where a meridian faces the
- * viewer, far enough ahead that the sphere's own easing turn never passes it.
- */
 export function restingSpin(spin: number): number {
   return Math.ceil((spin + LOOKAHEAD) / STEP) * STEP;
 }
 
-/**
- * A wire sphere's drawing. Finishing turns the sphere on to its next resting
- * angle and levels its tilt, so it comes to rest as a real sphere would: one
- * meridian faces the viewer as the outline, the next shows as an ellipse, and
- * the other rings fade. Its outline never changes size, because the sphere
- * only turns. The resting angle is held from the start of a finish until the
- * restart ends, so the turn never changes its mind.
- */
-/**
- * The sphere's turn on the loader's clock, which slows while it finishes.
- * Finishing eases the turn on to its resting angle; arriving there rebases the
- * clock onto that angle, so the restart carries on forward from where the
- * sphere stopped instead of easing back to where the clock had got to. If the
- * held frame was never drawn, the first frame of the restart rebases instead.
- */
 export function createSpin() {
   let offset = 0;
   let rest: number | undefined;

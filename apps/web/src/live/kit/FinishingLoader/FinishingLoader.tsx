@@ -10,7 +10,6 @@ type FinishingLoaderProps = {
   label: string;
 };
 
-/** A canvas loader the size of `size` that turns while it loads in `color`; pressing it finishes the load, turning to `doneColor`. */
 export function FinishingLoader({ createDraw, size, color, doneColor, label }: FinishingLoaderProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const button = useRef<HTMLButtonElement>(null);
