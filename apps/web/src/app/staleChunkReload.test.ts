@@ -15,7 +15,7 @@ function memoryStorage(): Storage {
   };
 }
 
-function fakeWindow(storage: () => Storage) {
+function fakeWindow(storage: () => Storage, { onLine = true } = {}) {
   const events = new EventTarget();
   let reloads = 0;
   const target = {
@@ -23,9 +23,10 @@ function fakeWindow(storage: () => Storage) {
     get sessionStorage() {
       return storage();
     },
+    navigator: { onLine },
     location: { reload: () => void reloads++ },
   } as unknown as Window;
-  installStaleChunkReload(target);
+  installStaleChunkReload(target, "/assets/index-AbCd1234.js");
   return {
     failChunk() {
       const event = new Event("vite:preloadError", { cancelable: true });
@@ -45,11 +46,26 @@ describe("stale chunk reload", () => {
     expect(page.reloads).toBe(1);
   });
 
-  test("a chunk that fails again right after the reload is left to fail", () => {
+  test("a build reloads once per tab, and the next build may reload again", () => {
     const storage = memoryStorage();
-    expect(claimReload(() => storage, 1_000)).toBe(true);
-    expect(claimReload(() => storage, 5_000)).toBe(false);
-    expect(claimReload(() => storage, 12_000)).toBe(true);
+    expect(claimReload(() => storage, "/assets/index-AbCd1234.js")).toBe(true);
+    expect(claimReload(() => storage, "/assets/index-AbCd1234.js")).toBe(false);
+    expect(claimReload(() => storage, "/assets/index-EfGh5678.js")).toBe(true);
+  });
+
+  test("a chunk that fails again after the reload is left to fail", () => {
+    const storage = memoryStorage();
+    const first = fakeWindow(() => storage);
+    expect(first.failChunk()).toBe(true);
+    const reloaded = fakeWindow(() => storage);
+    expect(reloaded.failChunk()).toBe(false);
+    expect(reloaded.reloads).toBe(0);
+  });
+
+  test("offline, it leaves the failure alone rather than reload into the browser's offline page", () => {
+    const page = fakeWindow(memoryStorage, { onLine: false });
+    expect(page.failChunk()).toBe(false);
+    expect(page.reloads).toBe(0);
   });
 
   test("without session storage it never reloads, so it can't loop", () => {
