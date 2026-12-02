@@ -19,8 +19,7 @@ The `ui-golden-rules` skill is the design system: spacing, type, contrast, and t
 
 - One clear gesture a visitor finds without instructions. The vocabulary: drag to turn on any axis, tap to pulse, drop, or burst and then reform, press and hold to freeze, the pointer combs, ripples, or pushes, a fling coasts, arrow keys step.
 - Respond at once, then settle back on its own.
-- Transitions run continuously from wherever the component is. Never pass through an intermediate state on the way, such as evening every line to one height before the next motion.
-- A finish or success can turn the mark green and back; restrained, on white.
+- Transitions run continuously from wherever the component is, never through an in-between pose (such as evening every line out before the next motion).
 - Under reduced motion it holds still and still shows what it is.
 
 ## Copy
