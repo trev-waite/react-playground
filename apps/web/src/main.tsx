@@ -2,9 +2,11 @@ import { StrictMode, type ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 import { LiveApp } from "./app/LiveApp";
 import { installMotionProperties } from "./app/motion/cssMotion";
+import { installStaleChunkReload } from "./app/staleChunkReload";
 import { installTheme } from "./app/theme/theme";
 import "./app/app.css";
 
+installStaleChunkReload();
 installMotionProperties(document.documentElement);
 installTheme();
 
