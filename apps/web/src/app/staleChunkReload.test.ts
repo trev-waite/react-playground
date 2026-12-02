@@ -15,7 +15,7 @@ function memoryStorage(): Storage {
   };
 }
 
-function fakeWindow(storage: () => Storage, { onLine = true } = {}) {
+function fakeWindow(storage: () => Storage, { onLine = true, build = "/assets/index-AbCd1234.js" } = {}) {
   const events = new EventTarget();
   let reloads = 0;
   const target = {
@@ -26,7 +26,7 @@ function fakeWindow(storage: () => Storage, { onLine = true } = {}) {
     navigator: { onLine },
     location: { reload: () => void reloads++ },
   } as unknown as Window;
-  installStaleChunkReload(target, "/assets/index-AbCd1234.js");
+  installStaleChunkReload(target, build);
   return {
     failChunk() {
       const event = new Event("vite:preloadError", { cancelable: true });
@@ -40,9 +40,9 @@ function fakeWindow(storage: () => Storage, { onLine = true } = {}) {
 }
 
 describe("stale chunk reload", () => {
-  test("a failed chunk reloads the page once and stops Vite from throwing", () => {
+  test("a failed chunk reloads the page once and still lets the import reject", () => {
     const page = fakeWindow(memoryStorage);
-    expect(page.failChunk()).toBe(true);
+    expect(page.failChunk()).toBe(false);
     expect(page.reloads).toBe(1);
   });
 
@@ -56,15 +56,27 @@ describe("stale chunk reload", () => {
   test("a chunk that fails again after the reload is left to fail", () => {
     const storage = memoryStorage();
     const first = fakeWindow(() => storage);
-    expect(first.failChunk()).toBe(true);
+    first.failChunk();
+    expect(first.reloads).toBe(1);
     const reloaded = fakeWindow(() => storage);
-    expect(reloaded.failChunk()).toBe(false);
+    reloaded.failChunk();
     expect(reloaded.reloads).toBe(0);
+  });
+
+  test("old and new builds taking turns during a rollout reload once each, then stop", () => {
+    const storage = memoryStorage();
+    const builds = ["/assets/index-Old11111.js", "/assets/index-New22222.js"];
+    const reloads = [0, 1, 2, 3].map(turn => {
+      const page = fakeWindow(() => storage, { build: builds[turn % 2] });
+      page.failChunk();
+      return page.reloads;
+    });
+    expect(reloads).toEqual([1, 1, 0, 0]);
   });
 
   test("offline, it leaves the failure alone rather than reload into the browser's offline page", () => {
     const page = fakeWindow(memoryStorage, { onLine: false });
-    expect(page.failChunk()).toBe(false);
+    page.failChunk();
     expect(page.reloads).toBe(0);
   });
 
@@ -72,7 +84,7 @@ describe("stale chunk reload", () => {
     const page = fakeWindow(() => {
       throw new DOMException("blocked", "SecurityError");
     });
-    expect(page.failChunk()).toBe(false);
+    page.failChunk();
     expect(page.reloads).toBe(0);
   });
 });
