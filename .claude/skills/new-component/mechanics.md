@@ -17,7 +17,7 @@ How a component fills a Live card, end to end. The detail lives in the docs it l
 - [ ] Look at it in every state a visitor can reach (below)
 - [ ] Refresh the link-preview images (below): the card's own, and the site's
 - [ ] `bun run lint`, `bun run typecheck`, and `bun run test`
-- [ ] Check the card's page as shipped (below): `bun run build`, then `check:deploy`, `check:routes`, `check:flights`, `check:phone`, `check:idle`, and `check:gpu`
+- [ ] Check the card's page as shipped (below): `bun run build`, then `check:deploy`, `check:routes`, `check:flights`, `check:phone`, `check:idle`, `check:gpu`, and `smoke:local`
 ```
 
 Card `meta` and `family.ts`: [Using the playground](../../../docs/USING_THE_PLAYGROUND.md).
@@ -93,6 +93,8 @@ A preview is laid out in the card's box, never the viewport, so size from that b
 - **As a grid tile**, the preview is laid out at 320px or more and scaled down, and takes no input.
 - **In the grid**, cards pack into 2, 3, or 4 columns, each in the first cell it fits (`gridLayout` in `app/deck/deckLayout.ts`). Choose `size` and the position in `live/order.ts`, then run `bun test apps/web/src/live/order.test.ts`: it lays out the real catalog at 2, 3, and 4 columns and names each hole: an empty cell above the last row, or one in it with a card to its right. Move cards in the order until it passes; at 3 columns every wide card needs a small card, or half a tall one, beside it.
 
+A family card lays its members out side by side at the tile's width, about 320px less padding, and keeps that width on its page, so members have a fixed size. Three across in a `small` family fit at 72px each; anything wider wraps. A `wide` card takes two grid cells where a `small` takes one, so swapping one for the other usually breaks the packing unless other cards move too.
+
 ## Card surfaces
 
 A card picks one swatch per site theme from the shared palette in `apps/web/src/lib/cardSwatches.ts`, so the deck stays one set of colors. Both sites offer the same five: `paper` (white), `night` (black), `orange`, `blue`, and `green`.
@@ -160,13 +162,21 @@ bun run --cwd apps/web og         # the site's og.png and og.mp4
 ## Check the page as shipped
 
 ```bash
-bun run build
+SITE_URL=https://studio.trevorwaite.com bun run build   # as CI builds it; smoke:local fails without it
 bun run --cwd apps/web check:deploy   # a page for every route, each the app with its own tags
 bun run --cwd apps/web check:routes   # tile links, Back and Forward, paging, every card's path
 bun run --cwd apps/web check:flights  # every card flies to its page and back without a jump
 bun run --cwd apps/web check:phone    # no preview shrinks on a phone page
 bun run --cwd apps/web check:idle     # no card keeps working while it is off screen
 bun run --cwd apps/web check:gpu      # every card mounts with and without WebGPU
+bun run --cwd apps/web smoke:local --no-build   # the built site under wrangler, with its headers and sitemap
 ```
 
 `bun run dev` serves the same tags on the path it is asked for, so `view-source:` on `http://localhost:3000/<slug>` shows the title and link preview the build will write.
+
+## Pitfalls
+
+- macOS file names ignore case. A module named like its component with only the case changed, such as `finishingLoader.ts` beside `FinishingLoader.tsx`, resolves to the wrong file. Name it differently, such as `loaderLoop.ts`.
+- A 1px canvas hairline through a whole-pixel centre straddles two device pixels at 1× and renders at half strength. Put the centre on the device grid (a half-pixel offset at odd ratios), and check contrast at 1× as well as 2×.
+- Reading computed style (`getComputedStyle`, a colour round-trip through `fillStyle`) restyles the page. Do it on mount and from events (a press, `matchMedia` changes, a theme attribute changing), never in the frame loop.
+- A frame loop that sleeps through a hold, then advances by its capped step, starts the next phase with a jump. Render the first frame after a wait at the phase's start.

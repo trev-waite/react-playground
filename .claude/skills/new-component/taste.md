@@ -19,6 +19,7 @@ The `ui-golden-rules` skill is the design system: spacing, type, contrast, and t
 
 - One clear gesture a visitor finds without instructions. The vocabulary: drag to turn on any axis, tap to pulse, drop, or burst and then reform, press and hold to freeze, the pointer combs, ripples, or pushes, a fling coasts, arrow keys step.
 - Respond at once, then settle back on its own.
+- Transitions run continuously from wherever the component is, never through an in-between pose (such as evening every line out before the next motion).
 - Under reduced motion it holds still and still shows what it is.
 
 ## Copy
@@ -38,7 +39,7 @@ The `ui-golden-rules` skill is the design system: spacing, type, contrast, and t
 
 ## Ledger
 
-Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well.
+Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere).
 
 | Rejected | Why |
 |---|---|
@@ -51,3 +52,9 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Detent Dial's blue dot index | "Cheesy." Replaced with a better pointer. |
 | Shatter Notice's grey panel in a black card | The straight edges against the card looked bad. |
 | Slit Type's counter and progress bar | "So it's just the word effect." |
+| Ink Bleed (Keats's epitaph, ink feathering along the paper's fibres) | "I only like the loaders." Removed after two polish passes. |
+| Rain Glass (fogged window, beads, wipe to clear) | "I only like the loaders." Removed after two polish passes. |
+| Line Wave's first finish: lines shrink to dots while a separate rule grows | The lines should "merge into the one horizontal line more cleanly and act like they all belong together." |
+| Line Wave reopening to one even height, then the wave | "It opens all to full height then they like snap into the loading animation." Each line now rises straight into its own wave height. |
+| The loaders' press scale, the sphere's swell and the ring's breathing | "Clicking it changes the size slightly causing a glitchy feel. The size should not change." Specific to these loaders: a press scale can still suit other buttons. |
+| Hairline Loaders on a green card | Moved to white so they can turn green on finishing: "transition to green like signal that they finish loading." |
