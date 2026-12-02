@@ -40,10 +40,14 @@ what you could not verify.
 
 ## Reviewer
 
-Start a fresh reviewer for each round, set to review only. Use the brief from the `ui-verification` skill's review loop and add the rubric, which you also grade yourself with:
+Start a fresh reviewer for each round, set to review only, within the round budget in SKILL.md step 6. Use the brief in the `ui-verification` skill's `references/review-loop.md` (a user skill in `~/.claude/skills`, not listed for invocation) and add the rubric, which you also grade yourself with:
 
 - Judge against `.claude/skills/new-component/taste.md`.
 - Fill in a table of the ten `ui-golden-rules`, each pass, partial, or fail; any fail caps the grade at 8.
 - Grade each component's look, feel, and performance out of 10.
 - Keep deck-wide issues separate from component grades.
 - From round 2, include the previous grades, each finding, and what changed for it, or why it was rejected.
+- Contrast: hold the strokes that carry the shape and the finished state to 3:1, measured at 1× and 2×. Depth shading, and antialiasing dips in a few transition frames, are partial, not fail.
+- Grade the owner's stated decisions (such as no visual change on press) as decisions, not omissions.
+- Review what the card shows. Props it doesn't use get a sanity check, not an edge-case hunt.
+- Tell the reviewer to build into its own copy, serve on its own port, leave the owner's dev server alone, and stop what it starts.

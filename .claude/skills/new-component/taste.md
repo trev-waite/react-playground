@@ -19,6 +19,9 @@ The `ui-golden-rules` skill is the design system: spacing, type, contrast, and t
 
 - One clear gesture a visitor finds without instructions. The vocabulary: drag to turn on any axis, tap to pulse, drop, or burst and then reform, press and hold to freeze, the pointer combs, ripples, or pushes, a fling coasts, arrow keys step.
 - Respond at once, then settle back on its own.
+- Pressing never changes a component's size or position. A press that resizes it, even slightly, feels glitchy.
+- Transitions run continuously from wherever the component is. Never pass through an intermediate state on the way, such as evening every line to one height before the next motion.
+- A finish or success can turn the mark green and back; restrained, on white.
 - Under reduced motion it holds still and still shows what it is.
 
 ## Copy
@@ -54,3 +57,6 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Ink Bleed (Keats's epitaph, ink feathering along the paper's fibres) | "I only like the loaders." Removed after two polish passes. |
 | Rain Glass (fogged window, beads, wipe to clear) | "I only like the loaders." Removed after two polish passes. |
 | Line Wave's first finish: lines shrink to dots while a separate rule grows | The lines should "merge into the one horizontal line more cleanly and act like they all belong together." |
+| Line Wave reopening to one even height, then the wave | "It opens all to full height then they like snap into the loading animation." Each line now rises straight into its own wave height. |
+| The loaders' press scale, the sphere's swell and the ring's breathing | "Clicking it changes the size slightly causing a glitchy feel. The size should not change." |
+| Hairline Loaders on a green card | Moved to white so they can turn green on finishing: "transition to green like signal that they finish loading." |
