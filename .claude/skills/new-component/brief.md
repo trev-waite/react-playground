@@ -4,10 +4,10 @@ Give each subagent a self-contained brief. It has none of your context.
 
 ## Builder
 
-Use one builder per component, each in its own worktree and branch. Review its diff: it should touch only its own folder, `live/order.ts`, and its link-preview image.
+Only when the owner asks to delegate a build. The builder works in this checkout, not a worktree of its own, and touches only its component's folder; you place the card in `live/order.ts` and draw its link-preview image. Review its diff before showing the owner.
 
 ```md
-Build one Live component in this repo, on branch <branch>. Commit there only; don't push.
+Build one Live component in this checkout. Touch only its own folder; don't edit live/order.ts, commit, or push.
 
 Read first: AGENTS.md, .claude/skills/new-component/taste.md, .claude/skills/new-component/mechanics.md,
 docs/BEST_PRACTICES.md, docs/standards/ui-design.md.
@@ -48,6 +48,6 @@ Start a fresh reviewer for each round, set to review only, within the round budg
 - Keep deck-wide issues separate from component grades.
 - From round 2, include the previous grades, each finding, and what changed for it, or why it was rejected.
 - Contrast: hold the strokes that carry the shape and the finished state to 3:1, measured at 1× and 2×. Depth shading, and antialiasing dips in a few transition frames, are partial, not fail.
-- Grade the owner's stated decisions (such as no visual change on press) as decisions, not omissions.
+- Grade the owner's stated decisions for this card (say, which press feedback it has) as decisions, not omissions.
 - Review what the card shows. Props it doesn't use get a sanity check, not an edge-case hunt.
 - Tell the reviewer to build into its own copy, serve on its own port, leave the owner's dev server alone, and stop what it starts.
