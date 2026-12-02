@@ -38,7 +38,7 @@ The `ui-golden-rules` skill is the design system: spacing, type, contrast, and t
 
 ## Ledger
 
-Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well.
+Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere).
 
 | Rejected | Why |
 |---|---|
@@ -51,3 +51,6 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Detent Dial's blue dot index | "Cheesy." Replaced with a better pointer. |
 | Shatter Notice's grey panel in a black card | The straight edges against the card looked bad. |
 | Slit Type's counter and progress bar | "So it's just the word effect." |
+| Ink Bleed (Keats's epitaph, ink feathering along the paper's fibres) | "I only like the loaders." Removed after two polish passes. |
+| Rain Glass (fogged window, beads, wipe to clear) | "I only like the loaders." Removed after two polish passes. |
+| Line Wave's first finish: lines shrink to dots while a separate rule grows | The lines should "merge into the one horizontal line more cleanly and act like they all belong together." |
