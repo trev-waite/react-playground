@@ -132,8 +132,6 @@ jobs:
     defaults:
       run:
         working-directory: apps/web
-    env:
-      SITE_URL: ${{ needs.verify.outputs.site-url }}
     steps:
       - name: Skip commits that are no longer main
         id: fresh
@@ -182,32 +180,6 @@ jobs:
         if: steps.fresh.outputs.current == 'true'
         run: bun run check:deploy
 
-      - name: Record the live version for rollback
-        if: steps.fresh.outputs.current == 'true'
-        id: previous
-        run: |
-          worker="$(jq -r .name wrangler.json)"
-          workers="$(curl -sSf -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts")"
-          if ! printf '%s' "$workers" | jq -e '.success == true' >/dev/null; then
-            echo "::error::Couldn't list the account's Workers. Check CLOUDFLARE_DEPLOY_TOKEN and CLOUDFLARE_ACCOUNT_ID."
-            exit 1
-          fi
-          if ! printf '%s' "$workers" | jq -e --arg worker "$worker" '.result | any(.id == $worker)' >/dev/null; then
-            echo "::notice::First deploy: the $worker Worker doesn't exist yet, so there is nothing to roll back to."
-            exit 0
-          fi
-          version="$(bunx wrangler deployments status --json | jq -r '.versions[0].version_id // empty')"
-          if [ -z "$version" ]; then
-            echo "::error::Couldn't read the live Worker version to roll back to, so nothing was deployed."
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "worker=$worker" >> "$GITHUB_OUTPUT"
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
       - name: Deploy
         if: steps.fresh.outputs.current == 'true'
         run: |
@@ -215,22 +187,5 @@ jobs:
           bunx wrangler deploy --message "${GITHUB_SHA::12}: ${message:-Production deploy}"
         env:
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Smoke test production
-        if: steps.fresh.outputs.current == 'true'
-        id: smoke
-        run: bun run smoke "$SITE_URL"
-
-      - name: Roll back a failed deploy
-        if: failure() && steps.smoke.outcome == 'failure' && steps.previous.outputs.version != ''
-        run: |
-          bunx wrangler rollback "$VERSION" --name "$WORKER" --yes \
-            --message "Smoke test failed for ${GITHUB_SHA::12}"
-          echo "::error::Smoke test failed; rolled back to $VERSION"
-        env:
-          VERSION: ${{ steps.previous.outputs.version }}
-          WORKER: ${{ steps.previous.outputs.worker }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

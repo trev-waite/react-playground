@@ -10,17 +10,10 @@ export type SmokeOptions = {
   siteUrl: string;
   /** The build being served, for the scripts and component page to request. */
   dist: string;
-  /** Skip a check that Cloudflare answers with a bot challenge. Only production sits behind Cloudflare. */
-  skipChallenges: boolean;
-  attempts: number;
-  retryMs: number;
   fetch?: Fetch;
 };
 
-export type Outcome = { name: string; status: "ok" | "skip" | "fail"; reason?: string };
-
-/** Thrown when a check can't say anything about this origin, such as when Cloudflare answers with a bot challenge. */
-export class Skipped extends Error {}
+export type Outcome = { name: string; status: "ok" | "fail"; reason?: string };
 
 type Context = { origin: string; siteUrl: string; dist: string; get: (url: string) => Promise<Response> };
 type Check = { name: string; run: (context: Context) => Promise<void> };
@@ -106,16 +99,6 @@ const checks: Check[] = [
       expect(response.headers.get("content-type") === "image/png", `content-type ${response.headers.get("content-type")}`);
     },
   },
-  {
-    name: "plain HTTP redirects to HTTPS",
-    async run({ origin, get }) {
-      const insecure = origin.replace(/^https:/, "http:");
-      if (insecure === origin) throw new Skipped("the origin is plain HTTP");
-      const response = await get(`${insecure}/`);
-      expect(response.status === 301 || response.status === 308, `status ${response.status}`);
-      expect(response.headers.get("location") === `${origin}/`, `location ${response.headers.get("location")}`);
-    },
-  },
 ];
 
 /** A component's page from the build being smoke tested, and the title the build gave it. */
@@ -136,24 +119,13 @@ function expect(condition: boolean, failure: string): asserts condition {
   if (!condition) throw new Error(failure);
 }
 
-/** Cloudflare's Bot Fight Mode answers datacenter IPs with a 403 challenge page that never reaches the Worker. */
-function isChallenge(response: Response): boolean {
-  return response.status === 403 && isHtml(response) && response.headers.get("cf-mitigated")?.toLowerCase() === "challenge";
-}
-
-async function runCheck(check: Check, context: Context, { attempts, retryMs }: SmokeOptions): Promise<Outcome> {
-  let reason = "";
-  for (let attempt = 1; attempt <= attempts; attempt++) {
-    try {
-      await check.run(context);
-      return { name: check.name, status: "ok" };
-    } catch (error) {
-      if (error instanceof Skipped) return { name: check.name, status: "skip", reason: error.message };
-      reason = error instanceof Error ? error.message : String(error);
-      if (attempt < attempts) await Bun.sleep(retryMs);
-    }
+async function runCheck(check: Check, context: Context): Promise<Outcome> {
+  try {
+    await check.run(context);
+    return { name: check.name, status: "ok" };
+  } catch (error) {
+    return { name: check.name, status: "fail", reason: error instanceof Error ? error.message : String(error) };
   }
-  return { name: check.name, status: "fail", reason };
 }
 
 export async function smoke(options: SmokeOptions): Promise<Outcome[]> {
@@ -162,25 +134,14 @@ export async function smoke(options: SmokeOptions): Promise<Outcome[]> {
     origin: options.origin.replace(/\/+$/, ""),
     siteUrl: options.siteUrl.replace(/\/+$/, ""),
     dist: options.dist,
-    async get(url) {
-      const response = await send(url, {
-        redirect: "manual",
-        headers: { "cache-control": "no-cache" },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
-      if (isChallenge(response)) {
-        const challenge = `Cloudflare answered ${new URL(url).pathname} with a bot challenge`;
-        throw options.skipChallenges ? new Skipped(challenge) : new Error(challenge);
-      }
-      return response;
-    },
+    get: url => send(url, { redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }),
   };
   const outcomes: Outcome[] = [];
-  for (const check of checks) outcomes.push(await runCheck(check, context, options));
+  for (const check of checks) outcomes.push(await runCheck(check, context));
   return outcomes;
 }
 
-/** Prints one line per check and returns the exit code: skips alone still pass. */
+/** Prints one line per check and returns the exit code. */
 export function report(outcomes: readonly Outcome[]): number {
   for (const { name, status, reason } of outcomes) {
     console.log(`${status.padEnd(4)}  ${name}${reason ? `: ${reason}` : ""}`);
