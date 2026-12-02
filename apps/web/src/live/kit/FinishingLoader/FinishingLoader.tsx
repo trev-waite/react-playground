@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
-import { startLoader, type LoaderDraw } from "./loaderLoop";
+import { startLoader, type CreateLoaderDraw } from "./loaderLoop";
 import styles from "./FinishingLoader.module.css";
 
 type FinishingLoaderProps = {
-  draw: LoaderDraw;
+  createDraw: CreateLoaderDraw;
   size: number;
   color: string;
   doneColor: string;
@@ -11,16 +11,16 @@ type FinishingLoaderProps = {
 };
 
 /** A canvas loader the size of `size` that turns while it loads in `color`; pressing it finishes the load, turning to `doneColor`. */
-export function FinishingLoader({ draw, size, color, doneColor, label }: FinishingLoaderProps) {
+export function FinishingLoader({ createDraw, size, color, doneColor, label }: FinishingLoaderProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const status = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
     if (!canvas.current || !button.current || !status.current) return;
-    const running = startLoader({ canvas: canvas.current, button: button.current, status: status.current, color, doneColor, draw });
+    const running = startLoader({ canvas: canvas.current, button: button.current, status: status.current, color, doneColor, createDraw });
     return () => running?.stop();
-  }, [color, doneColor, draw]);
+  }, [color, doneColor, createDraw]);
 
   return (
     <button

@@ -77,8 +77,10 @@ export function drawLineWave({ ctx, cx, cy, radius, time, done }: LoaderFrame) {
   ctx.stroke();
 }
 
+const createLineWave = () => drawLineWave;
+
 type LineWaveProps = { size?: number; color?: string; doneColor?: string; label?: string };
 
 export function LineWave({ size = 72, color = "#111111", doneColor = "#15803d", label = "Loading, wave" }: LineWaveProps) {
-  return <FinishingLoader draw={drawLineWave} size={size} color={color} doneColor={doneColor} label={label} />;
+  return <FinishingLoader createDraw={createLineWave} size={size} color={color} doneColor={doneColor} label={label} />;
 }

@@ -111,6 +111,29 @@ describe("Wire Sphere's turn", () => {
     }
   });
 
+  test("still turns forward when the held frame is never drawn", () => {
+    for (let start = 0; start < 6; start += 0.25) {
+      const turn = createSpin();
+      let time = start;
+      let last = turn(time, 0).spin;
+      const visible = (done: number) => {
+        const { spin } = turn(time, done);
+        expect(spin).toBeGreaterThanOrEqual(last - 1e-9);
+        last = spin;
+      };
+      for (let ms = 16; ms <= 760; ms += 16) {
+        const done = ease(ms / 820);
+        time += 0.016 * (1 - done);
+        visible(done);
+      }
+      for (let ms = 300; ms <= 640; ms += 16) {
+        const done = 1 - ease(ms / 640);
+        time += 0.016 * (1 - done);
+        visible(done);
+      }
+    }
+  });
+
   test("under reduced motion it rests, then carries on from the resting angle instead of jumping back", () => {
     const turn = createSpin();
     const rest = turn(2, 1).spin;

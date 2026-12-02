@@ -39,8 +39,10 @@ export function drawTickRing({ ctx, cx, cy, radius, time, done }: LoaderFrame) {
   ctx.globalAlpha = 1;
 }
 
+const createTickRing = () => drawTickRing;
+
 type TickRingProps = { size?: number; color?: string; doneColor?: string; label?: string };
 
 export function TickRing({ size = 72, color = "#111111", doneColor = "#15803d", label = "Loading, ring" }: TickRingProps) {
-  return <FinishingLoader draw={drawTickRing} size={size} color={color} doneColor={doneColor} label={label} />;
+  return <FinishingLoader createDraw={createTickRing} size={size} color={color} doneColor={doneColor} label={label} />;
 }

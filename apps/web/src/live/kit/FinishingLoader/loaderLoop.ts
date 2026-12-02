@@ -12,6 +12,9 @@ export type LoaderFrame = {
 
 export type LoaderDraw = (frame: LoaderFrame) => void;
 
+/** Makes a loader's drawing; called each time the loader starts, so a drawing that keeps state starts fresh with its clock. */
+export type CreateLoaderDraw = () => LoaderDraw;
+
 type Phase = "loading" | "finishing" | "finished" | "restarting";
 
 export const FINISH_MS = 820;
@@ -77,19 +80,20 @@ export type LoaderParts = {
   status: HTMLElement;
   color: string;
   doneColor: string;
-  draw: LoaderDraw;
+  createDraw: CreateLoaderDraw;
 };
 
 /**
  * Runs a canvas loader that turns while it loads, and on a press finishes:
  * it resolves into its finished mark, holds it, then starts again.
  */
-export function startLoader({ canvas, button, status, color, doneColor, draw }: LoaderParts) {
+export function startLoader({ canvas, button, status, color, doneColor, createDraw }: LoaderParts) {
   const context = canvas.getContext("2d");
   if (!context) return undefined;
   const ctx = context;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const listeners = new AbortController();
+  const draw = createDraw();
   let size = 0;
   let ratio = 1;
   let time = 0;
@@ -221,7 +225,7 @@ export function startLoader({ canvas, button, status, color, doneColor, draw }: 
     window.matchMedia(query).addEventListener("change", recolor, { signal: listeners.signal });
   }
   const theme = new MutationObserver(recolor);
-  theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
+  theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class", "style"] });
   listeners.signal.addEventListener("abort", () => theme.disconnect());
   loop.wake();
 

@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { FinishingLoader } from "@/live/kit/FinishingLoader/FinishingLoader";
 import type { LoaderFrame } from "@/live/kit/FinishingLoader/loaderLoop";
 
@@ -72,19 +71,28 @@ export function restingSpin(spin: number): number {
  * The sphere's turn on the loader's clock, which slows while it finishes.
  * Finishing eases the turn on to its resting angle; arriving there rebases the
  * clock onto that angle, so the restart carries on forward from where the
- * sphere stopped instead of easing back to where the clock had got to.
+ * sphere stopped instead of easing back to where the clock had got to. If the
+ * held frame was never drawn, the first frame of the restart rebases instead.
  */
 export function createSpin() {
   let offset = 0;
   let rest: number | undefined;
+  let rebased = false;
+  let last = 0;
   return (time: number, done: number): { spin: number; rest: number | undefined } => {
     let turning = time * SPIN + offset;
-    if (done <= 0) rest = undefined;
-    else rest ??= restingSpin(turning);
-    if (rest !== undefined && done >= 1) {
+    if (done <= 0) {
+      rest = undefined;
+      rebased = false;
+    } else {
+      rest ??= restingSpin(turning);
+    }
+    if (rest !== undefined && !rebased && (done >= 1 || done < last)) {
       offset += rest - turning;
       turning = rest;
+      rebased = true;
     }
+    last = done;
     return { spin: rest === undefined ? turning : turning + (rest - turning) * done, rest };
   };
 }
@@ -151,6 +159,5 @@ export function createSphereDraw() {
 type WireSphereProps = { size?: number; color?: string; doneColor?: string; label?: string };
 
 export function WireSphere({ size = 72, color = "#111111", doneColor = "#15803d", label = "Loading, sphere" }: WireSphereProps) {
-  const [draw] = useState(createSphereDraw);
-  return <FinishingLoader draw={draw} size={size} color={color} doneColor={doneColor} label={label} />;
+  return <FinishingLoader createDraw={createSphereDraw} size={size} color={color} doneColor={doneColor} label={label} />;
 }
