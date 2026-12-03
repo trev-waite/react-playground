@@ -446,11 +446,13 @@ function startBlanket(root: HTMLElement, surface: HTMLButtonElement, canvas: HTM
   }
 
   function holdPage(event: TouchEvent) {
-    if (hold && event.cancelable) event.preventDefault();
+    if (event.touches.length > 1) letGo();
+    else if (hold && event.cancelable) event.preventDefault();
   }
 
   function key(event: KeyboardEvent) {
     if (!cloth) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     if (!direction && event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
