@@ -117,6 +117,11 @@ describe("Lift Off layout", () => {
     expect(lineCount * short.lineHeight).toBeLessThanOrEqual(80 * 0.8 + 1e-6);
   });
 
+  test("type is larger on an upright phone page than in a tile as wide", () => {
+    expect(layoutWords(QUOTE, 322, 600, measure).fontSize).toBe(28);
+    expect(layoutWords(QUOTE, 322, 160, measure).fontSize).toBe(22);
+  });
+
   test("each letter sits at its pen position in its word, with its ink around it", () => {
     const layout = layoutWords(QUOTE, 600, 300, measure);
     const glyphs = glyphsOf(layout, measure, inkOf);
