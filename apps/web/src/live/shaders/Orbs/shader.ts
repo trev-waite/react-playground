@@ -54,7 +54,6 @@ vec3 fieldWithSlope(vec2 p) {
   return vec3(min(a.x, b.x) - h * h * uBlend * 0.25, mix(b.yz, a.yz, towardA));
 }
 
-/** A dark, clear body: all of its light gathers toward the edge, a little more from above. */
 vec3 shade(vec2 p) {
   vec3 surface = fieldWithSlope(p);
   float cover = clamp(0.5 - surface.x * uDpr, 0.0, 1.0);

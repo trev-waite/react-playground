@@ -1,12 +1,6 @@
-/** Strips per letter: the mesh is cut only along the peel, since the curl bends nothing across it. */
 export const SEGMENTS = 64;
 
-/**
- * One instance per letter. Its strip spans the letter's box, laid along the peel direction, and is bent in
- * three dimensions: flat ahead of the hinge, rolled over the curl behind it, then a straight sheet. A freed
- * letter turns about its middle and rises toward a camera `uFocal` above the page. Pass 0 draws what lies on
- * the page, pass 1 the shadow the lifted parts cast onto it, pass 2 the lifted parts themselves.
- */
+/** Pass 0 draws what lies on the page, pass 1 the shadow the lifted parts cast onto it, pass 2 the lifted parts themselves. */
 export const LETTER_VERTEX = `#version 300 es
 uniform vec2 uSize;
 uniform float uFocal;

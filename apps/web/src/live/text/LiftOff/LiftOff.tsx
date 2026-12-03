@@ -10,17 +10,14 @@ import styles from "./LiftOff.module.css";
 
 const QUOTE = "Nature does not hurry, yet everything is accomplished.";
 const OPENING_DELAY_MS = 700;
-/** Blur radius of each pre-blurred copy of the letters, in ems, and the share of the atlas resolution it keeps. */
 const LEVELS = [
   { blur: 0, scale: 1 },
   { blur: 0.07, scale: 1 },
   { blur: 0.2, scale: 0.75 },
   { blur: 0.36, scale: 0.5 },
 ] as const;
-/** Space kept around each letter's ink, in ems, for its blur and the mesh that carries it. */
 const PAD = 0.55;
 const ATLAS_GAP = 0.9;
-/** Letters rise toward the viewer, so the atlas is drawn a little sharper than the page. */
 const ATLAS_SHARPNESS = 1.35;
 const GRAIN_FPS = 24;
 const INK = [0.93, 0.94, 0.965] as const;
@@ -31,7 +28,6 @@ const FLOATS = 20;
 const TOUCH_SLOP = 6;
 /** A letter lying on the page: peel along +x with the hinge far behind it, nothing turned, lifted, or faded. */
 const FLAT = new Float32Array([1, 0, -1e6, 1, 0, 0, 0, 1, 0, 0]);
-/** How much ink-free margin a still, sharp letter's mesh keeps, in ems; the rest of its pad is only for blur. */
 const SHARP_MARGIN = 0.05;
 const UNIFORMS = ["uSize", "uFocal", "uPass", "uLight", "uAtlas0", "uAtlas1", "uAtlas2", "uAtlas3", "uLevels", "uAtlasSize", "uFont", "uDpr", "uFrame", "uInk"] as const;
 
@@ -49,7 +45,6 @@ function seedOf(index: number) {
   return value - Math.floor(value) - 0.5;
 }
 
-/** Up and to the right, turned a little per letter, so a line never peels in lockstep. */
 function waveDirection(seed: number): [number, number] {
   const angle = -0.42 + seed * 0.5;
   return [Math.cos(angle), Math.sin(angle)];
@@ -317,10 +312,7 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     return () => delete root.dataset.still;
   }
 
-  /**
-   * Runs a wave of peels through the line. A tap that began after a wave did presses that wave's letters still
-   * clinging back down instead, and leaves the ones already free to fly on.
-   */
+  /** A tap that began after a wave did presses that wave's clinging letters back down instead of starting another. */
   function wave(at: number, began = at) {
     if (!layout || !glCanvas?.ready || reduced.matches) return;
     if (waveAt < began && [...riding].filter(state => pressLetter(state, at)).length > 0) {
@@ -397,7 +389,6 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     last = pagePoint(event.clientX, event.clientY);
   }
 
-  /** Whether the press is a peel by the time it reaches this point. One that heads up or down is a scroll, and is let go. */
   function peels(clientX: number, clientY: number): boolean {
     if (!pressed || pressed.peeling) return pressed !== null;
     const dx = clientX - pressed.x;

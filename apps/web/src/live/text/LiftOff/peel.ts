@@ -15,23 +15,18 @@ export type Peel = {
   spin: number;
   lift: number;
   drift: [number, number];
-  /** 1 fully there, 0 gone. */
   fade: number;
-  /** Extra blur as it dissolves, in CSS pixels. */
   haze: number;
 };
 
-/** The share of the lift spent peeling; the rest is the free letter floating away. */
 export const PEELED_AT = 0.5;
 const FOLD = Math.PI * 0.64;
-/** How far a free letter still leans from the page once it has flipped back. */
 const LEAN = Math.PI * 0.14;
 
 const clamp = (t: number) => Math.min(1, Math.max(0, t));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const smoothBetween = (from: number, to: number, t: number) => smooth(clamp((t - from) / (to - from)));
 
-/** The span of `box` along `direction`: where the peel starts and where it has crossed the whole letter. */
 export function spanOf(box: Box, direction: readonly [number, number]): [number, number] {
   const along = [box.left * direction[0] + box.top * direction[1], box.right * direction[0] + box.top * direction[1], box.left * direction[0] + box.bottom * direction[1], box.right * direction[0] + box.bottom * direction[1]];
   return [Math.min(...along), Math.max(...along)];

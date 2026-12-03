@@ -5,10 +5,8 @@ export type Orb = {
   y: number;
   vx: number;
   vy: number;
-  /** How far the orb is drawn out along `axis`, keeping its area: the sway and the wobble combined into one ellipse. */
   stretch: number;
   axis: number;
-  /** The stretch that motion asks for along `swayAxis`, eased so a drag's uneven speed never rings. */
   sway: number;
   swayAxis: number;
   /**
@@ -19,7 +17,6 @@ export type Orb = {
   wobbleY: number;
   wobbleVelocityX: number;
   wobbleVelocityY: number;
-  /** The edges it lay against last step, one bit each, so only arriving at an edge knocks it. */
   touching: number;
 };
 
@@ -27,7 +24,6 @@ export type Pair = {
   orbs: [Orb, Orb];
   radius: number;
   joined: boolean;
-  /** 0 two separate orbs, 1 one body; eases between the two so the neck grows and pinches smoothly. */
   bond: number;
 };
 
@@ -40,14 +36,12 @@ const ROLL_FRICTION = 2.6;
 const RESTITUTION = 0.4;
 const WOBBLE_HZ = 2.6;
 const WOBBLE_DAMPING = 0.12;
-/** The speed at which motion has drawn out about two thirds of the full stretch; slower drags barely change the shape. */
 const SWAY_SPEED = 1500;
 const SWAY_SECONDS = 0.09;
 const MAX_STRETCH = 0.22;
 const IMPACT_SQUASH = 0.01;
 const MAX_IMPACT = 11;
 const IMPACT_SPEED = 90;
-/** A held orb only squashes when it is driven into an edge this fast; slower, it is being set down there. */
 const HELD_IMPACT_SPEED = 450;
 const MAX_HELD_IMPACT = 6;
 /** How far from an edge, in radii, an orb still counts as resting on it, so a wobble there never knocks it again. */
@@ -81,14 +75,12 @@ export function createPair(width: number, height: number, radius: number): Pair 
   return { orbs: [orbAt(width / 2 - spread, height / 2), orbAt(width / 2 + spread, height / 2)], radius, joined: false, bond: 0 };
 }
 
-/** How far the two have flowed into one, 0 to 1. */
 export function mergeOf(pair: Pair): number {
   const [a, b] = pair.orbs;
   const spacing = Math.hypot(b.x - a.x, b.y - a.y) / pair.radius;
   return pair.bond * Math.min(1, Math.max(0, (2 - spacing) / (2 - MERGED_SPACING)));
 }
 
-/** Each orb's radius: they swell as they merge so the joined body keeps the volume of both. */
 export function radiusOf(pair: Pair): number {
   return pair.radius * (1 + SWELL * mergeOf(pair));
 }
@@ -98,16 +90,13 @@ export function blendOf(pair: Pair): number {
 }
 
 const WOBBLE_OMEGA = 2 * Math.PI * WOBBLE_HZ;
-/** The most an orb is drawn out, as a log of the ratio along to across: a stretch of 0.82, or a squash to 0.55. */
 const MOST_DRAWN = Math.log(1 / 0.55);
 
-/** Knocks an orb along `axis`: a positive `amount` draws it out that way, a negative one flattens it against it. */
 function kick(orb: Orb, axis: number, amount: number) {
   orb.wobbleVelocityX += amount * Math.cos(2 * axis);
   orb.wobbleVelocityY += amount * Math.sin(2 * axis);
 }
 
-/** How far the drawn-out orb reaches from its middle, across and down the card. */
 export function reachOf(orb: Orb, radius: number): Point {
   const along = 1 + orb.stretch;
   const cos = Math.cos(orb.axis);
@@ -129,10 +118,6 @@ function edgesWithin(orb: Orb, reach: Point, margin: number, width: number, heig
   );
 }
 
-/**
- * Keeps an orb inside the card. Arriving at an edge fast squashes it flat against that edge; arriving at a second
- * one turns the squash onto the corner's diagonal. A thrown orb rebounds; a held one stops, and keeps no speed into it.
- */
 function bounce(orb: Orb, radius: number, width: number, height: number, held: boolean) {
   const reach = reachOf(orb, radius);
   const met = edgesWithin(orb, reach, 0, width, height);
@@ -169,7 +154,6 @@ function distanceTo(orb: Orb, radius: number, x: number, y: number): number {
   return (Math.hypot((dx * cos + dy * sin) / along, (dy * cos - dx * sin) * along) - radius) * Math.min(along, 1 / along);
 }
 
-/** How far the two orbs' drawn outline reaches from `(x, y)` toward `(nx, ny)`: the blend between them swells past either one. */
 function outlineFrom(pair: Pair, x: number, y: number, nx: number, ny: number): number {
   const radius = radiusOf(pair);
   const blend = blendOf(pair);
@@ -188,7 +172,6 @@ function outlineFrom(pair: Pair, x: number, y: number, nx: number, ny: number): 
 
 const OUTLINE_SAMPLES = 8;
 
-/** Moves the pair as one so the swell between them stays inside the card too. */
 function contain(pair: Pair, width: number, height: number) {
   const [a, b] = pair.orbs;
   const reach = radiusOf(pair) * 2;
@@ -275,7 +258,6 @@ function attract(pair: Pair, dt: number) {
   if (Math.abs(goal - pair.bond) < 1e-3) pair.bond = goal;
 }
 
-/** Advances both orbs by `seconds`; `hold` pulls one of them toward a point. Returns whether anything still moves. */
 export function stepPair(pair: Pair, seconds: number, width: number, height: number, hold: Hold | null): boolean {
   let left = Math.min(seconds, 0.05);
   while (left > 1e-6) {
@@ -317,7 +299,6 @@ export function settlePair(pair: Pair) {
   }
 }
 
-/** Joins or parts the two at once from where they stand, for when nothing animates. */
 export function snapPair(pair: Pair) {
   const [a, b] = pair.orbs;
   const gap = (Math.hypot(b.x - a.x, b.y - a.y) - 2 * pair.radius) / pair.radius;
@@ -344,7 +325,6 @@ export function placePair(pair: Pair, width: number, height: number) {
   contain(pair, width, height);
 }
 
-/** The orb under `point`, nearest first, or -1. */
 export function orbAtPoint(pair: Pair, point: Point): -1 | 0 | 1 {
   const reach = radiusOf(pair) * 1.25;
   const [a, b] = pair.orbs.map(orb => Math.hypot(point.x - orb.x, point.y - orb.y)) as [number, number];

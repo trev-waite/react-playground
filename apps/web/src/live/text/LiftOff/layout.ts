@@ -2,7 +2,6 @@ export type Measure = (text: string, fontSize: number) => number;
 
 export type PlacedWord = {
   text: string;
-  /** Left edge and baseline, in CSS pixels. */
   x: number;
   y: number;
   width: number;
@@ -21,7 +20,6 @@ export function fontSizeFor(width: number, height: number): number {
   return Math.round(Math.max(22, Math.min(64, width * 0.062, height * 0.15)));
 }
 
-/** Breaks `text` into centred lines no wider than `maxWidth`, shrinking the type until it fits `height`. */
 export function layoutWords(text: string, width: number, height: number, measure: Measure): Layout {
   const words = text.split(/\s+/).filter(Boolean);
   let fontSize = fontSizeFor(width, height);
@@ -62,24 +60,19 @@ export function layoutWords(text: string, width: number, height: number, measure
   }
 }
 
-/** A box in CSS pixels. */
 export type Box = { left: number; top: number; right: number; bottom: number };
 
-/** Where a character's ink sits, relative to its pen position on the baseline. */
 export type MeasureInk = (char: string, fontSize: number) => Box;
 
 export type Glyph = {
   char: string;
   word: number;
   line: number;
-  /** Pen position on the baseline. */
   x: number;
   y: number;
-  /** The ink's own bounds on the page. */
   ink: Box;
 };
 
-/** Splits each placed word into its letters, each at its kerned pen position with its own ink bounds. */
 export function glyphsOf(layout: Layout, measure: Measure, inkOf: MeasureInk): Glyph[] {
   const glyphs: Glyph[] = [];
   layout.words.forEach((word, index) => {
