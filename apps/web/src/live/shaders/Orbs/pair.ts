@@ -1,0 +1,353 @@
+export type Point = { x: number; y: number };
+
+export type Orb = {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  /** How far the orb is drawn out along `axis`, keeping its area: the sway and the wobble combined into one ellipse. */
+  stretch: number;
+  axis: number;
+  /** The stretch that motion asks for along `swayAxis`, eased so a drag's uneven speed never rings. */
+  sway: number;
+  swayAxis: number;
+  /**
+   * A springy ring that only a knock sets off: a wall, joining, or tearing apart. Kept as the two components of an
+   * ellipse's log stretch, (cos 2θ, sin 2θ) scaled, so knocks from different sides add up exactly.
+   */
+  wobbleX: number;
+  wobbleY: number;
+  wobbleVelocityX: number;
+  wobbleVelocityY: number;
+  /** The edges it lay against last step, one bit each, so only arriving at an edge knocks it. */
+  touching: number;
+};
+
+export type Pair = {
+  orbs: [Orb, Orb];
+  radius: number;
+  joined: boolean;
+  /** 0 two separate orbs, 1 one body; eases between the two so the neck grows and pinches smoothly. */
+  bond: number;
+};
+
+export type Hold = { index: 0 | 1; target: Point };
+
+const STEP = 1 / 240;
+const GRAB_STIFFNESS = 900;
+const GRAB_DAMPING = 2 * Math.sqrt(GRAB_STIFFNESS);
+const ROLL_FRICTION = 2.6;
+const RESTITUTION = 0.4;
+const WOBBLE_HZ = 2.6;
+const WOBBLE_DAMPING = 0.12;
+/** The speed at which motion has drawn out about two thirds of the full stretch; slower drags barely change the shape. */
+const SWAY_SPEED = 1500;
+const SWAY_SECONDS = 0.09;
+const MAX_STRETCH = 0.22;
+const IMPACT_SQUASH = 0.01;
+const MAX_IMPACT = 11;
+const IMPACT_SPEED = 90;
+/** A held orb only squashes when it is driven into an edge this fast; slower, it is being set down there. */
+const HELD_IMPACT_SPEED = 450;
+const MAX_HELD_IMPACT = 6;
+/** How far from an edge, in radii, an orb still counts as resting on it, so a wobble there never knocks it again. */
+const CLING = 0.35;
+const REST_SPEED = 4;
+
+/** Blend reach of the neck between the two, in radii, apart and joined. A neck exists while the gap is under half of it. */
+export const LOOSE_BLEND = 0.3;
+export const BONDED_BLEND = 1.6;
+const JOIN_GAP = 0.1;
+const BREAK_GAP = BONDED_BLEND / 2;
+const MERGED_SPACING = 0.5;
+const PULL_REACH = 0.45;
+const PULL = 1400;
+const COHESION_STIFFNESS = 90;
+const COHESION_MAX = 1400;
+const VISCOSITY = 28;
+const BOND_RATE = 14;
+const SWELL = 0.24;
+
+function orbAt(x: number, y: number): Orb {
+  return { x, y, vx: 0, vy: 0, stretch: 0, axis: 0, sway: 0, swayAxis: 0, wobbleX: 0, wobbleY: 0, wobbleVelocityX: 0, wobbleVelocityY: 0, touching: 0 };
+}
+
+export function orbRadius(width: number, height: number): number {
+  return Math.round(Math.min(84, Math.max(24, Math.min(width, height) * 0.14)));
+}
+
+export function createPair(width: number, height: number, radius: number): Pair {
+  const spread = Math.min(width * 0.2, radius * 2.6);
+  return { orbs: [orbAt(width / 2 - spread, height / 2), orbAt(width / 2 + spread, height / 2)], radius, joined: false, bond: 0 };
+}
+
+/** How far the two have flowed into one, 0 to 1. */
+export function mergeOf(pair: Pair): number {
+  const [a, b] = pair.orbs;
+  const spacing = Math.hypot(b.x - a.x, b.y - a.y) / pair.radius;
+  return pair.bond * Math.min(1, Math.max(0, (2 - spacing) / (2 - MERGED_SPACING)));
+}
+
+/** Each orb's radius: they swell as they merge so the joined body keeps the volume of both. */
+export function radiusOf(pair: Pair): number {
+  return pair.radius * (1 + SWELL * mergeOf(pair));
+}
+
+export function blendOf(pair: Pair): number {
+  return pair.radius * (LOOSE_BLEND + (BONDED_BLEND - LOOSE_BLEND) * pair.bond);
+}
+
+const WOBBLE_OMEGA = 2 * Math.PI * WOBBLE_HZ;
+/** The most an orb is drawn out, as a log of the ratio along to across: a stretch of 0.82, or a squash to 0.55. */
+const MOST_DRAWN = Math.log(1 / 0.55);
+
+/** Knocks an orb along `axis`: a positive `amount` draws it out that way, a negative one flattens it against it. */
+function kick(orb: Orb, axis: number, amount: number) {
+  orb.wobbleVelocityX += amount * Math.cos(2 * axis);
+  orb.wobbleVelocityY += amount * Math.sin(2 * axis);
+}
+
+/** How far the drawn-out orb reaches from its middle, across and down the card. */
+export function reachOf(orb: Orb, radius: number): Point {
+  const along = 1 + orb.stretch;
+  const cos = Math.cos(orb.axis);
+  const sin = Math.sin(orb.axis);
+  return { x: radius * Math.hypot(along * cos, sin / along), y: radius * Math.hypot(along * sin, cos / along) };
+}
+
+const LEFT = 1;
+const RIGHT = 2;
+const TOP = 4;
+const BOTTOM = 8;
+
+function edgesWithin(orb: Orb, reach: Point, margin: number, width: number, height: number): number {
+  return (
+    (orb.x < reach.x + margin ? LEFT : 0) |
+    (orb.x > width - reach.x - margin ? RIGHT : 0) |
+    (orb.y < reach.y + margin ? TOP : 0) |
+    (orb.y > height - reach.y - margin ? BOTTOM : 0)
+  );
+}
+
+/**
+ * Keeps an orb inside the card. Arriving at an edge fast squashes it flat against that edge; arriving at a second
+ * one turns the squash onto the corner's diagonal. A thrown orb rebounds; a held one stops, and keeps no speed into it.
+ */
+function bounce(orb: Orb, radius: number, width: number, height: number, held: boolean) {
+  const reach = reachOf(orb, radius);
+  const met = edgesWithin(orb, reach, 0, width, height);
+  const intoX = met & LEFT ? Math.min(0, orb.vx) : met & RIGHT ? Math.max(0, orb.vx) : 0;
+  const intoY = met & TOP ? Math.min(0, orb.vy) : met & BOTTOM ? Math.max(0, orb.vy) : 0;
+  const arrived = met & ~orb.touching;
+  const knockX = arrived & (LEFT | RIGHT) ? intoX : 0;
+  const knockY = arrived & (TOP | BOTTOM) ? intoY : 0;
+  orb.touching = met | (orb.touching & edgesWithin(orb, reach, radius * CLING, width, height));
+  if (met & LEFT) orb.x = reach.x;
+  else if (met & RIGHT) orb.x = width - reach.x;
+  if (met & TOP) orb.y = reach.y;
+  else if (met & BOTTOM) orb.y = height - reach.y;
+  if (intoX) orb.vx = held ? 0 : -intoX * RESTITUTION;
+  if (intoY) orb.vy = held ? 0 : -intoY * RESTITUTION;
+  const knock = Math.hypot(knockX, knockY);
+  if (knock <= (held ? HELD_IMPACT_SPEED : IMPACT_SPEED)) return;
+  const amount = Math.min(held ? MAX_HELD_IMPACT : MAX_IMPACT, knock * IMPACT_SQUASH);
+  if (orb.touching & (LEFT | RIGHT) && orb.touching & (TOP | BOTTOM)) {
+    const ringing = Math.hypot(orb.wobbleVelocityX, orb.wobbleVelocityY);
+    orb.wobbleVelocityX = orb.wobbleVelocityY = 0;
+    kick(orb, Math.atan2(orb.touching & TOP ? -1 : 1, orb.touching & LEFT ? -1 : 1), -Math.min(MAX_IMPACT, amount + ringing));
+  } else {
+    kick(orb, Math.atan2(knockY, knockX), -amount);
+  }
+}
+
+function distanceTo(orb: Orb, radius: number, x: number, y: number): number {
+  const along = 1 + orb.stretch;
+  const cos = Math.cos(orb.axis);
+  const sin = Math.sin(orb.axis);
+  const dx = x - orb.x;
+  const dy = y - orb.y;
+  return (Math.hypot((dx * cos + dy * sin) / along, (dy * cos - dx * sin) * along) - radius) * Math.min(along, 1 / along);
+}
+
+/** How far the two orbs' drawn outline reaches from `(x, y)` toward `(nx, ny)`: the blend between them swells past either one. */
+function outlineFrom(pair: Pair, x: number, y: number, nx: number, ny: number): number {
+  const radius = radiusOf(pair);
+  const blend = blendOf(pair);
+  let inner = 0;
+  let outer = radius * 3;
+  for (let step = 0; step < 12; step++) {
+    const at = (inner + outer) / 2;
+    const a = distanceTo(pair.orbs[0], radius, x + nx * at, y + ny * at);
+    const b = distanceTo(pair.orbs[1], radius, x + nx * at, y + ny * at);
+    const overlap = Math.max(blend - Math.abs(a - b), 0) / blend;
+    if (Math.min(a, b) - overlap * overlap * blend * 0.25 < 0) inner = at;
+    else outer = at;
+  }
+  return inner;
+}
+
+const OUTLINE_SAMPLES = 8;
+
+/** Moves the pair as one so the swell between them stays inside the card too. */
+function contain(pair: Pair, width: number, height: number) {
+  const [a, b] = pair.orbs;
+  const reach = radiusOf(pair) * 2;
+  for (const [nx, ny] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+    const room = (x: number, y: number) => (nx < 0 ? x : nx > 0 ? width - x : ny < 0 ? y : height - y);
+    if (pair.bond === 0 || Math.min(room(a.x, a.y), room(b.x, b.y)) > reach) continue;
+    let over = 0;
+    for (let sample = 0; sample <= OUTLINE_SAMPLES; sample++) {
+      const t = sample / OUTLINE_SAMPLES;
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      over = Math.max(over, outlineFrom(pair, x, y, nx, ny) - room(x, y));
+    }
+    if (over <= 0) continue;
+    for (const orb of pair.orbs) {
+      orb.x -= nx * over;
+      orb.y -= ny * over;
+      const into = orb.vx * nx + orb.vy * ny;
+      if (into <= 0) continue;
+      orb.vx -= nx * into;
+      orb.vy -= ny * into;
+    }
+  }
+}
+
+function shape(orb: Orb, dt: number) {
+  const speed = Math.hypot(orb.vx, orb.vy);
+  if (speed > 60) {
+    let turn = Math.atan2(orb.vy, orb.vx) - orb.swayAxis;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (Math.abs(turn) > Math.PI / 2) turn -= Math.sign(turn) * Math.PI;
+    orb.swayAxis += turn * Math.min(1, dt * 14);
+  }
+  const goal = MAX_STRETCH * (1 - Math.exp(-((speed / SWAY_SPEED) ** 2)));
+  orb.sway += (goal - orb.sway) * (1 - Math.exp(-dt / SWAY_SECONDS));
+  const spring = WOBBLE_OMEGA * WOBBLE_OMEGA;
+  const damping = 2 * WOBBLE_DAMPING * WOBBLE_OMEGA;
+  orb.wobbleVelocityX -= (spring * orb.wobbleX + damping * orb.wobbleVelocityX) * dt;
+  orb.wobbleVelocityY -= (spring * orb.wobbleY + damping * orb.wobbleVelocityY) * dt;
+  orb.wobbleX += orb.wobbleVelocityX * dt;
+  orb.wobbleY += orb.wobbleVelocityY * dt;
+  const sway = Math.log(1 + orb.sway);
+  const x = sway * Math.cos(2 * orb.swayAxis) + orb.wobbleX;
+  const y = sway * Math.sin(2 * orb.swayAxis) + orb.wobbleY;
+  orb.stretch = Math.exp(Math.min(MOST_DRAWN, Math.hypot(x, y))) - 1;
+  orb.axis = Math.atan2(y, x) / 2;
+}
+
+function attract(pair: Pair, dt: number) {
+  const [a, b] = pair.orbs;
+  const r = pair.radius;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const spacing = Math.max(1e-3, Math.hypot(dx, dy));
+  const ux = dx / spacing;
+  const uy = dy / spacing;
+  const gap = (spacing - 2 * radiusOf(pair)) / r;
+  const axis = Math.atan2(uy, ux);
+
+  if (!pair.joined && gap < JOIN_GAP) {
+    pair.joined = true;
+    kick(a, axis, -3);
+    kick(b, axis, -3);
+  } else if (pair.joined && gap > BREAK_GAP) {
+    pair.joined = false;
+    kick(a, axis, 6);
+    kick(b, axis, 6);
+  }
+
+  let force = 0;
+  if (pair.joined) {
+    const parting = (b.vx - a.vx) * ux + (b.vy - a.vy) * uy;
+    force = Math.max(-2 * COHESION_MAX, Math.min(COHESION_MAX, COHESION_STIFFNESS * (spacing - MERGED_SPACING * r) + parting * VISCOSITY * 0.5));
+  } else if (gap < PULL_REACH) {
+    force = PULL * (1 - gap / PULL_REACH);
+  }
+  a.vx += ux * force * dt;
+  a.vy += uy * force * dt;
+  b.vx -= ux * force * dt;
+  b.vy -= uy * force * dt;
+
+  const goal = pair.joined ? 1 : 0;
+  pair.bond += (goal - pair.bond) * Math.min(1, dt * BOND_RATE);
+  if (Math.abs(goal - pair.bond) < 1e-3) pair.bond = goal;
+}
+
+/** Advances both orbs by `seconds`; `hold` pulls one of them toward a point. Returns whether anything still moves. */
+export function stepPair(pair: Pair, seconds: number, width: number, height: number, hold: Hold | null): boolean {
+  let left = Math.min(seconds, 0.05);
+  while (left > 1e-6) {
+    const dt = Math.min(STEP, left);
+    left -= dt;
+    attract(pair, dt);
+    const radius = radiusOf(pair);
+    pair.orbs.forEach((orb, index) => {
+      if (hold?.index === index) {
+        orb.vx += ((hold.target.x - orb.x) * GRAB_STIFFNESS - orb.vx * GRAB_DAMPING) * dt;
+        orb.vy += ((hold.target.y - orb.y) * GRAB_STIFFNESS - orb.vy * GRAB_DAMPING) * dt;
+      } else {
+        const keep = Math.exp(-ROLL_FRICTION * dt);
+        orb.vx *= keep;
+        orb.vy *= keep;
+      }
+      orb.x += orb.vx * dt;
+      orb.y += orb.vy * dt;
+      bounce(orb, radius, width, height, hold?.index === index);
+      shape(orb, dt);
+    });
+    contain(pair, width, height);
+  }
+  return hold !== null || !pairAtRest(pair);
+}
+
+export function pairAtRest(pair: Pair): boolean {
+  if (pair.bond !== 0 && pair.bond !== 1) return false;
+  const [a, b] = pair.orbs;
+  if (pair.joined && Math.abs(Math.hypot(b.x - a.x, b.y - a.y) - MERGED_SPACING * pair.radius) > pair.radius * 0.01) return false;
+  if (!pair.joined && (Math.hypot(b.x - a.x, b.y - a.y) - 2 * pair.radius) / pair.radius < PULL_REACH) return false;
+  return pair.orbs.every(orb => Math.hypot(orb.vx, orb.vy) < REST_SPEED && Math.abs(orb.stretch) < 0.002 && Math.hypot(orb.wobbleVelocityX, orb.wobbleVelocityY) < 0.02);
+}
+
+export function settlePair(pair: Pair) {
+  for (const orb of pair.orbs) {
+    orb.vx = orb.vy = 0;
+    orb.stretch = orb.sway = orb.wobbleX = orb.wobbleY = orb.wobbleVelocityX = orb.wobbleVelocityY = 0;
+  }
+}
+
+/** Joins or parts the two at once from where they stand, for when nothing animates. */
+export function snapPair(pair: Pair) {
+  const [a, b] = pair.orbs;
+  const gap = (Math.hypot(b.x - a.x, b.y - a.y) - 2 * pair.radius) / pair.radius;
+  pair.joined = gap < (pair.joined ? BREAK_GAP : JOIN_GAP);
+  pair.bond = pair.joined ? 1 : 0;
+}
+
+export function releaseOrb(orb: Orb, velocity: Point) {
+  orb.vx = velocity.x;
+  orb.vy = velocity.y;
+}
+
+export function nudgeOrb(orb: Orb, dx: number, dy: number) {
+  orb.vx += dx;
+  orb.vy += dy;
+}
+
+export function placePair(pair: Pair, width: number, height: number) {
+  const radius = radiusOf(pair);
+  for (const orb of pair.orbs) {
+    orb.x = Math.min(Math.max(orb.x, radius), Math.max(radius, width - radius));
+    orb.y = Math.min(Math.max(orb.y, radius), Math.max(radius, height - radius));
+  }
+  contain(pair, width, height);
+}
+
+/** The orb under `point`, nearest first, or -1. */
+export function orbAtPoint(pair: Pair, point: Point): -1 | 0 | 1 {
+  const reach = radiusOf(pair) * 1.25;
+  const [a, b] = pair.orbs.map(orb => Math.hypot(point.x - orb.x, point.y - orb.y)) as [number, number];
+  if (Math.min(a, b) > reach) return -1;
+  return a <= b ? 0 : 1;
+}
