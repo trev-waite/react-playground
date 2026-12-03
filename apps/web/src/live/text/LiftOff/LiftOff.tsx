@@ -28,6 +28,7 @@ const LIGHT = normalize([0.38, -0.5, 0.78]);
 const WAVE_STEP_MS = 26;
 const SWEEP_STEP_MS = 34;
 const FLOATS = 20;
+const TOUCH_SLOP = 6;
 /** A letter lying on the page: peel along +x with the hinge far behind it, nothing turned, lifted, or faded. */
 const FLAT = new Float32Array([1, 0, -1e6, 1, 0, 0, 0, 1, 0, 0]);
 /** How much ink-free margin a still, sharp letter's mesh keeps, in ems; the rest of its pad is only for blur. */
@@ -83,7 +84,7 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
   let waveAt = -Infinity;
   let riding = new Set<LetterState>();
   let openTimer: ReturnType<typeof setTimeout> | undefined;
-  let pressed: { id: number; x: number; y: number; at: number; swept: boolean } | null = null;
+  let pressed: { id: number; x: number; y: number; at: number; swept: boolean; peeling: boolean } | null = null;
   let last: [number, number] | null = null;
 
   const measure = (text: string, fontSize: number) => {
@@ -347,10 +348,10 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
   );
   opening.observe(root);
 
-  function pagePoint(event: PointerEvent): [number, number] {
+  function pagePoint(clientX: number, clientY: number): [number, number] {
     const box = canvas.getBoundingClientRect();
     const scale = size ? size.width / Math.max(1, box.width) : 1;
-    return [(event.clientX - box.left) * scale, (event.clientY - box.top) * scale];
+    return [(clientX - box.left) * scale, (clientY - box.top) * scale];
   }
 
   function wordAt([x, y]: [number, number]): number {
@@ -361,17 +362,19 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
 
   function sweep(event: PointerEvent) {
     if (!glCanvas?.ready || reduced.matches) return;
-    const point = pagePoint(event);
+    const point = pagePoint(event.clientX, event.clientY);
     const from = last ?? point;
     last = point;
     if (pressed?.id === event.pointerId && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 8) pressed.swept = true;
-    if (event.pointerType !== "mouse" && pressed?.id !== event.pointerId) return;
+    if (event.pointerType !== "mouse" && (pressed?.id !== event.pointerId || !pressed.peeling)) return;
+    peelWord(point, point[0] - from[0], point[1] - from[1]);
+  }
+
+  function peelWord(point: [number, number], dx: number, dy: number) {
     const word = wordAt(point);
     if (word < 0) return;
     const letters = glyphs.flatMap((glyph, index) => (glyph.word === word && states[index]!.phase !== "lifting" && states[index]!.phase !== "gone" ? [index] : []));
     if (letters.length === 0) return;
-    const dx = point[0] - from[0];
-    const dy = point[1] - from[1];
     const travel = Math.hypot(dx, dy);
     const lean: [number, number] = travel > 1 ? [dx / travel, dy / travel - 0.6] : [1, -0.45];
     const length = Math.hypot(...lean);
@@ -390,9 +393,24 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
 
   function down(event: PointerEvent) {
     if (!glCanvas?.ready || reduced.matches || !event.isPrimary || event.button !== 0) return;
-    pressed = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now(), swept: false };
-    last = pagePoint(event);
-    if (event.pointerType !== "mouse") sweep(event);
+    pressed = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now(), swept: false, peeling: event.pointerType !== "touch" };
+    last = pagePoint(event.clientX, event.clientY);
+  }
+
+  /** Safari scrolls the page on a diagonal swipe even under `touch-action: pan-y`, unless its first moves are cancelled. */
+  function touchMove(event: TouchEvent) {
+    const touch = event.touches[0];
+    if (!pressed || !touch) return;
+    if (!pressed.peeling) {
+      const dx = touch.clientX - pressed.x;
+      const dy = touch.clientY - pressed.y;
+      if (event.touches.length === 1 && Math.hypot(dx, dy) < TOUCH_SLOP) return;
+      if (event.touches.length > 1 || Math.abs(dy) > Math.abs(dx) || !event.cancelable) return forget();
+      pressed.peeling = true;
+      pressed.swept = true;
+      peelWord(pagePoint(pressed.x, pressed.y), dx, dy);
+    }
+    if (event.cancelable) event.preventDefault();
   }
 
   function up(event: PointerEvent) {
@@ -431,6 +449,7 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
   root.addEventListener("pointerup", up);
   root.addEventListener("pointercancel", up);
   root.addEventListener("pointerleave", leave);
+  root.addEventListener("touchmove", touchMove, { passive: false });
   button.addEventListener("click", activate);
 
   return () => {
@@ -444,6 +463,7 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     root.removeEventListener("pointerup", up);
     root.removeEventListener("pointercancel", up);
     root.removeEventListener("pointerleave", leave);
+    root.removeEventListener("touchmove", touchMove);
     button.removeEventListener("click", activate);
     const gl = glCanvas.gl;
     gl.deleteProgram(program);
