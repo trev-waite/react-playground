@@ -366,7 +366,7 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     const from = last ?? point;
     last = point;
     if (pressed?.id === event.pointerId && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 8) pressed.swept = true;
-    if (event.pointerType !== "mouse" && (pressed?.id !== event.pointerId || !pressed.peeling)) return;
+    if (event.pointerType !== "mouse" && (pressed?.id !== event.pointerId || !peels(event.clientX, event.clientY))) return;
     peelWord(point, point[0] - from[0], point[1] - from[1]);
   }
 
@@ -393,24 +393,31 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
 
   function down(event: PointerEvent) {
     if (!glCanvas?.ready || reduced.matches || !event.isPrimary || event.button !== 0) return;
-    pressed = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now(), swept: false, peeling: event.pointerType !== "touch" };
+    pressed = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now(), swept: false, peeling: event.pointerType === "mouse" };
     last = pagePoint(event.clientX, event.clientY);
+  }
+
+  /** Whether the press is a peel by the time it reaches this point. One that heads up or down is a scroll, and is let go. */
+  function peels(clientX: number, clientY: number): boolean {
+    if (!pressed || pressed.peeling) return pressed !== null;
+    const dx = clientX - pressed.x;
+    const dy = clientY - pressed.y;
+    if (Math.hypot(dx, dy) < TOUCH_SLOP) return false;
+    if (Math.abs(dy) >= Math.abs(dx)) {
+      forget();
+      return false;
+    }
+    pressed.peeling = true;
+    pressed.swept = true;
+    peelWord(pagePoint(pressed.x, pressed.y), dx, dy);
+    return true;
   }
 
   /** Safari scrolls the page on a diagonal swipe even under `touch-action: pan-y`, unless its first moves are cancelled. */
   function touchMove(event: TouchEvent) {
     const touch = event.touches[0];
-    if (!pressed || !touch) return;
-    if (!pressed.peeling) {
-      const dx = touch.clientX - pressed.x;
-      const dy = touch.clientY - pressed.y;
-      if (event.touches.length === 1 && Math.hypot(dx, dy) < TOUCH_SLOP) return;
-      if (event.touches.length > 1 || Math.abs(dy) > Math.abs(dx) || !event.cancelable) return forget();
-      pressed.peeling = true;
-      pressed.swept = true;
-      peelWord(pagePoint(pressed.x, pressed.y), dx, dy);
-    }
-    if (event.cancelable) event.preventDefault();
+    if (event.touches.length > 1) forget();
+    else if (touch && peels(touch.clientX, touch.clientY) && event.cancelable) event.preventDefault();
   }
 
   function up(event: PointerEvent) {
