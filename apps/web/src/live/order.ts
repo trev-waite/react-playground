@@ -25,6 +25,7 @@ export const cardOrder: readonly string[] = [
   "text/FoundPoem",
   "shaders/Orbs",
   "shaders/GlassTile",
+  "canvas/Blanket",
   "tools/SlideRule",
   "text/LiftOff",
   "particles/FlowLines",

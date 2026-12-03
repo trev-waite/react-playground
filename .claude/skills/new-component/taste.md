@@ -72,3 +72,5 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Glass Tile over plain lines | "The glass tile background should also be something cooler than just lines." |
 | Hairline Loaders on a green card | Moved to white so they can turn green on finishing: "transition to green like signal that they finish loading." |
 | Orbs in tinted glass, springy on a slow drag | "The orbs look great", but "they bounce a little too much on a slow / beginning drag", and should be "more monochrome" to "fit on a site that is mainly black / white." |
+| Blanket in one fixed gradient | "The blanket should also change color based on velocity and direction of drag." |
+| Blanket passing through itself | "The blanket can get tangled up and go through itself… The physics should be more realistic." |
