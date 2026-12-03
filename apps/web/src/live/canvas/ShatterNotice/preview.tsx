@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Shatter Notice",
-  description: "Hold to crack a live notification, or dismiss it to shatter it. The shatter needs Chrome on Mac. Safari and other browsers get a quiet fade.",
+  description: "Hold to crack a live notification, or dismiss it to shatter it. The shatter needs Chrome on Mac; other browsers get a quiet fade.",
   size: "small",
   reset: "replay",
   surface: {

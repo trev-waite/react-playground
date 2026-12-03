@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Flow Lines",
-  description: "Thousands of hairlines drift along a slow, living current. Move across them to comb the flow around your cursor, click to send a ripple through the lines, and press and hold to stop them still.",
+  description: "Thousands of hairlines drift along a slow current. Move to comb the flow, click to send a ripple, or hold to stop them still.",
   size: "large",
   reset: "replay",
   surface: {

@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Slide Rule",
-  description: "A working slide rule. Set one number with the slide, bring the cursor’s red hairline to a second, and read their product off the scales. Tap a scale to send the cursor there, or use the arrow keys.",
+  description: "A working slide rule. Set one number with the slide, move the red hairline to another, and read off their product.",
   size: "wide",
   reset: "replay",
   surface: {

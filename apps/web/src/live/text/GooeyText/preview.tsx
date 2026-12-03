@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Gooey Text",
-  description: "A drop of blue ink types each word. Each letter is pulled out of it on a bridge of slime that beads and pinches off, and the blue drains away, leaving the letter black. The drop swings straight back to land as the word's period, then swallows it and flows on.",
+  description: "A drop of blue ink types each word, pulling the letters out on bridges of slime. Then it swallows the word and flows on.",
   size: "wide",
   surface: {
     light: { swatch: "paper", content: ["#08090c"] },

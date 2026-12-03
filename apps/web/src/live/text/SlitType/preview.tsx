@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Slit Type",
-  description: "Words cut into thin slits that shear in on a wave and lock into crisp type, then shear away for the next. Move across them to ripple the slits, tap to change the words, and press and hold to pause.",
+  description: "Words cut into thin slits that shear into place, then away. Move to ripple them, tap for the next, or hold to pause.",
   size: "tall",
   reset: "replay",
   surface: {
