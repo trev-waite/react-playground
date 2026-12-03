@@ -25,7 +25,7 @@ The `ui-golden-rules` skill is the design system: spacing, type, contrast, and t
 ## Copy
 
 - A plain name of one or two words: Slit Type, Flow Lines, Detent Dial.
-- The description tells a stranger what it does and how to play with it.
+- The description tells a stranger what it does and how to play with it, in two or three short sentences at most.
 - No science, film, or video framing, even when the look is cinematic.
 - No chrome on art pieces or text effects: no counters, progress bars, numbered labels, subtitles, or rows of buttons, unless asked.
 
@@ -39,7 +39,7 @@ The `ui-golden-rules` skill is the design system: spacing, type, contrast, and t
 
 ## Ledger
 
-Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere).
+Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere). Lift Off, Orbs ("look great") and Glass Tile ("the glass tile itself looks great").
 
 | Rejected | Why |
 |---|---|
@@ -57,4 +57,18 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Line Wave's first finish: lines shrink to dots while a separate rule grows | The lines should "merge into the one horizontal line more cleanly and act like they all belong together." |
 | Line Wave reopening to one even height, then the wave | "It opens all to full height then they like snap into the loading animation." Each line now rises straight into its own wave height. |
 | The loaders' press scale, the sphere's swell and the ring's breathing | "Clicking it changes the size slightly causing a glitchy feel. The size should not change." Specific to these loaders: a press scale can still suit other buttons. |
+| Frost Pane and Tilt Card (pitched as drag shaders) | Passed over for Mercury, the glass lens tile, and a blanket "that has a minimal gradient effects when it moves in a realistic physics way." |
+| A burning lift-off for text | "I don't want a burning effect. It should feel calming… they lift and fizzle out almost but in a smooth continuous way with a modern twist." |
+| Lift Off's first sketch: slow, soft, pixelated blur and a faint edge | "A little quicker and does not get pixelated. The effect of the blue edge and 'pooof' like disappearance should be stronger. Almost like into a fizzling cloud." |
+| Glass Tile's dense hairlines | "Less lines behind the glass tile. The glass tile itself looks great." |
+| Mercury's first sketch | Pixelated and "cartoonish": it "should morph realistically and not just snap." |
+| Lift Off's coloured spectrum rim and fizzle cloud | "A little cheesy." Wanted "higher resolution and more of a fade out blur for a calmer animation", with "a film grain effect on the letters." |
+| Lift Off rising and scaling up as a flat word | "Just makes the text bigger. It should look like the letters are peeling away and lifting from the screen", and fade and blur out at the top instead of "instantly disappear at the end." |
+| Lift Off peeling as a whole word that shifts and grows | "Still too linear. It not an impressive text animation." Wanted the letters to "peel off the screen in a realistic way where the words don't just shift and grow to make it somewhat look like it." Rebuilt as a 3D sheet per letter that curls, casts a shadow, flips free, and rises. |
+| Lift Off as a per-letter 3D peel on a navy ground | "So much better." Wanted the letters to "fizzle back in with a hint of blue and orange on the edges a little", and rejected the dark navy: "doesn't fit with the site. Make it black or white or the green or orange or blue that other use." Now on the night swatch's pure black. |
+| Orbs held and driven into a corner, Glass Tile on its own navy | "If you drag them fast into a corner they don't squish like they do if you throw them." And "make all these components backgrounds more fitting to the site. Like the glass tiles blue should be the one we already use." Grounds now come from the site swatches: Glass Tile on `#2448d8`, Orbs and Lift Off on pure black. |
+| Orbs as clear glass with window reflections, glints and light on the floor | "Make the styling / colors of the orbs less cheesy… More simple, but elevated." Now a dark body drawn only by the light along its edge. |
+| Mercury as liquid metal, one bead | "Remove the mercury reference. Just an orb", plus a second one "they can morph together and apart", clearer and higher res. |
+| Glass Tile over plain lines | "The glass tile background should also be something cooler than just lines." |
 | Hairline Loaders on a green card | Moved to white so they can turn green on finishing: "transition to green like signal that they finish loading." |
+| Orbs in tinted glass, springy on a slow drag | "The orbs look great", but "they bounce a little too much on a slow / beginning drag", and should be "more monochrome" to "fit on a site that is mainly black / white." |

@@ -103,6 +103,15 @@ describe("Profile Button room layout", () => {
     expect(layout.details.left + layout.details.width).toBeLessThanOrEqual(stage.width);
   });
 
+  test("the portrait sits on whole pixels at any stage size, so it can't jump as the zoom lands", () => {
+    for (let width = 300; width < 1500; width += 37) {
+      for (let height = 140; height < 900; height += 23) {
+        const { portrait, portraitSize } = roomLayout({ width, height });
+        for (const value of [portraitSize, portrait.x - portraitSize / 2, portrait.y - portraitSize / 2]) expect(value).toBe(Math.round(value));
+      }
+    }
+  });
+
   test("the portrait grows with the stage but stays a portrait, not a wall", () => {
     expect(roomLayout({ width: 322, height: 560 }).portraitSize).toBeLessThan(roomLayout({ width: 900, height: 900 }).portraitSize);
     expect(roomLayout({ width: 3000, height: 3000 }).portraitSize).toBeLessThanOrEqual(280);

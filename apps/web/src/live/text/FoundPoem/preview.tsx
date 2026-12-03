@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Found Poem",
-  description: "A short meditation on today, ready to become an erasure poem. Tap the words to keep, erase the rest, and the kept words glide together into the poem.",
+  description: "A short meditation on today, ready to become an erasure poem. Tap the words to keep, then erase the rest.",
   size: "wide",
   surface: {
     light: { swatch: "paper", content: ["#000000", "#2563eb"] },

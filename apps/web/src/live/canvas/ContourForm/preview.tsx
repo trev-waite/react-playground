@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Contour Form",
-  description: "A slowly turning sculpture drawn only in contour lines, each slice hiding the ones behind it. Drag in any direction to turn it over, and tap to send a pulse rolling down through the form.",
+  description: "A slowly turning sculpture drawn only in contour lines. Drag to turn it over, or tap to send a pulse down through it.",
   size: "tall",
   reset: "reset",
   surface: {

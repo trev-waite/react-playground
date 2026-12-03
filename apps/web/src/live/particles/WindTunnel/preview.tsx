@@ -4,7 +4,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Wind Tunnel",
-  description: "Smoke lines stream past a word the way they do in a wind tunnel, bending around every letter and tumbling in its wake. Put your pointer in the flow to part it.",
+  description: "Smoke lines stream past a word and bend around every letter. Put your pointer in the flow to part it.",
   size: "wide",
   surface: {
     light: { swatch: "blue", content: ["#ffffff"] },

@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Raking Light",
-  description: "A word pressed into paper with no ink, lit on the GPU by a low lamp that follows your pointer, so each letter's walls catch the light and cast shadows.",
+  description: "A word pressed into paper with no ink, lit by a low lamp that follows your pointer.",
   surface: {
     light: { swatch: "paper", content: ["#000000"] },
     dark: { swatch: "night", content: ["#ffffff"] },

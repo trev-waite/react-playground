@@ -1,0 +1,154 @@
+export const FULLSCREEN_VERTEX = `#version 300 es
+void main() {
+  vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+export type CanvasSize = {
+  width: number;
+  height: number;
+  pixelWidth: number;
+  pixelHeight: number;
+  dpr: number;
+};
+
+export function canvasSize(width: number, height: number, devicePixelRatio: number, maxDpr: number, maxSide = 2400): CanvasSize {
+  const dpr = Math.min(Math.max(0.5, Math.min(devicePixelRatio || 1, maxDpr)), maxSide / Math.max(1, width, height));
+  return {
+    width,
+    height,
+    pixelWidth: Math.max(1, Math.round(width * dpr)),
+    pixelHeight: Math.max(1, Math.round(height * dpr)),
+    dpr,
+  };
+}
+
+function compile(gl: WebGL2RenderingContext, stage: number, source: string): WebGLShader | null {
+  const shader = gl.createShader(stage);
+  if (!shader) return null;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS) || gl.isContextLost()) return shader;
+  console.error(gl.getShaderInfoLog(shader));
+  gl.deleteShader(shader);
+  return null;
+}
+
+export function linkProgram(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string): WebGLProgram | null {
+  const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource);
+  const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
+  const program = gl.createProgram();
+  if (!vertex || !fragment || !program) {
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    gl.deleteProgram(program);
+    return null;
+  }
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, fragment);
+  gl.linkProgram(program);
+  gl.deleteShader(vertex);
+  gl.deleteShader(fragment);
+  if (gl.getProgramParameter(program, gl.LINK_STATUS) || gl.isContextLost()) return program;
+  console.error(gl.getProgramInfoLog(program));
+  gl.deleteProgram(program);
+  return null;
+}
+
+export function uniformsOf<Name extends string>(gl: WebGL2RenderingContext, program: WebGLProgram, names: readonly Name[]): Record<Name, WebGLUniformLocation | null> {
+  const found = {} as Record<Name, WebGLUniformLocation | null>;
+  for (const name of names) found[name] = gl.getUniformLocation(program, name);
+  return found;
+}
+
+/** Switches `root` between its live canvas and its still fallback. Render `surface` disabled; it works only while live. */
+export function showLive(root: HTMLElement, surface: HTMLButtonElement, live: boolean) {
+  root.toggleAttribute("data-live", live);
+  root.toggleAttribute("data-still", !live);
+  surface.disabled = !live;
+}
+
+export type GlCanvasOptions = {
+  maxDpr: number;
+  antialias?: boolean;
+  /** Builds the GPU resources. Runs at start and after a lost context comes back; return false when it cannot. */
+  build: (gl: WebGL2RenderingContext) => boolean;
+  /** Runs when the canvas takes a new size, after its backing store is resized. Draw here: resizing cleared it. */
+  resize: (size: CanvasSize) => void;
+  lost: () => void;
+};
+
+export type GlCanvas = {
+  readonly gl: WebGL2RenderingContext;
+  readonly ready: boolean;
+  readonly size: CanvasSize | null;
+  dispose(): void;
+};
+
+/** A WebGL2 canvas that tracks its CSS box and pixel ratio, and rebuilds after a lost context. */
+export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOptions): GlCanvas | null {
+  const gl = canvas.getContext("webgl2", {
+    alpha: true,
+    premultipliedAlpha: true,
+    antialias: options.antialias ?? false,
+    depth: true,
+    stencil: false,
+    powerPreference: "default",
+  });
+  if (!gl) return null;
+  let ready = options.build(gl);
+  if (!ready) return null;
+  let size: CanvasSize | null = null;
+  let cssWidth = 0;
+  let cssHeight = 0;
+
+  const apply = () => {
+    if (!ready || !cssWidth || !cssHeight) return;
+    const next = canvasSize(cssWidth, cssHeight, window.devicePixelRatio, options.maxDpr);
+    if (size && next.pixelWidth === size.pixelWidth && next.pixelHeight === size.pixelHeight && next.width === size.width && next.height === size.height) return;
+    size = next;
+    canvas.width = next.pixelWidth;
+    canvas.height = next.pixelHeight;
+    options.resize(next);
+  };
+
+  const observer = new ResizeObserver(([entry]) => {
+    if (!entry) return;
+    cssWidth = entry.contentRect.width;
+    cssHeight = entry.contentRect.height;
+    apply();
+  });
+  observer.observe(canvas);
+
+  const ratio = () => apply();
+  window.addEventListener("resize", ratio);
+
+  const lost = (event: Event) => {
+    event.preventDefault();
+    ready = false;
+    options.lost();
+  };
+  const restored = () => {
+    ready = options.build(gl);
+    size = null;
+    apply();
+  };
+  canvas.addEventListener("webglcontextlost", lost);
+  canvas.addEventListener("webglcontextrestored", restored);
+
+  return {
+    gl,
+    get ready() {
+      return ready;
+    },
+    get size() {
+      return size;
+    },
+    dispose() {
+      observer.disconnect();
+      window.removeEventListener("resize", ratio);
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", restored);
+    },
+  };
+}
