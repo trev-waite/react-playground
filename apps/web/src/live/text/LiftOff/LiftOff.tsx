@@ -256,18 +256,25 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices, moving);
   }
 
+  function moving() {
+    return states.some(state => state.phase !== "rest");
+  }
+
   function tick(now: number) {
+    if (moving() || pressed || button.matches(":active")) nextWaveAt = now + PAUSE_MS;
     draw(now);
-    const moving = states.some(state => state.phase !== "rest");
-    if (moving || pressed) nextWaveAt = now + PAUSE_MS;
-    if (moving) return true;
+    if (moving()) return true;
     if (!inView || reduced.matches) return false;
     if (now < nextWaveAt) return nextWaveAt - now;
     wave(now);
     return false;
   }
 
-  const loop = visibleLoop(root, tick, { onVisibleChange: settle });
+  const loop = visibleLoop(root, tick, {
+    onVisibleChange(visible) {
+      if (!visible) settle();
+    },
+  });
 
   function forget() {
     pressed = null;
@@ -319,8 +326,8 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     },
     lost: () => {
       program = null;
+      settle();
       loop.sleep();
-      forget();
       showLive(root, button, false);
     },
   });
