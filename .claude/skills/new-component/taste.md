@@ -72,3 +72,5 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Glass Tile over plain lines | "The glass tile background should also be something cooler than just lines." |
 | Hairline Loaders on a green card | Moved to white so they can turn green on finishing: "transition to green like signal that they finish loading." |
 | Orbs in tinted glass, springy on a slow drag | "The orbs look great", but "they bounce a little too much on a slow / beginning drag", and should be "more monochrome" to "fit on a site that is mainly black / white." |
+| Lift Off playing its opening only once | It should "loop like slit type… when in view in multi view so if the user misses the first animations they see it again." It now rests 4 s, readable and still, between runs. |
+| Lift Off's 22px line on a phone page | "It's currently a little small." Now up to 28px on an upright page, still in two even lines. |

@@ -41,6 +41,12 @@
   text-wrap: balance;
 }
 
+@container (orientation: portrait) {
+  .quote {
+    font-size: clamp(22px, min(max(6.2cqw, min(8.7cqw, 28px)), 15cqh), 64px);
+  }
+}
+
 .root[data-live] .quote {
   color: transparent;
 }

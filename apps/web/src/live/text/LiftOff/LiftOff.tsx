@@ -10,6 +10,8 @@ import styles from "./LiftOff.module.css";
 
 const QUOTE = "Nature does not hurry, yet everything is accomplished.";
 const OPENING_DELAY_MS = 700;
+const PAUSE_MS = 4000;
+const IN_VIEW = 0.4;
 const LEVELS = [
   { blur: 0, scale: 1 },
   { blur: 0.07, scale: 1 },
@@ -75,10 +77,11 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
   let states: LetterState[] = [];
   let data = new Float32Array(0);
   let inset = 0;
+  let inView = false;
   let opened = false;
+  let nextWaveAt = 0;
   let waveAt = -Infinity;
   let riding = new Set<LetterState>();
-  let openTimer: ReturnType<typeof setTimeout> | undefined;
   let pressed: { id: number; x: number; y: number; at: number; swept: boolean; peeling: boolean } | null = null;
   let last: [number, number] | null = null;
 
@@ -253,16 +256,39 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices, moving);
   }
 
-  function tick(now: number) {
-    draw(now);
+  function moving() {
     return states.some(state => state.phase !== "rest");
   }
 
-  const loop = visibleLoop(root, tick);
+  function tick(now: number) {
+    if (moving() || pressed || button.matches(":active")) nextWaveAt = now + PAUSE_MS;
+    draw(now);
+    if (moving()) return true;
+    if (!inView || reduced.matches) return false;
+    if (now < nextWaveAt) return nextWaveAt - now;
+    wave(now);
+    return false;
+  }
+
+  const loop = visibleLoop(root, tick, {
+    onVisibleChange(visible) {
+      if (!visible) settle();
+    },
+  });
 
   function forget() {
     pressed = null;
     last = null;
+  }
+
+  function settle() {
+    forget();
+    states = states.map(() => restingLetter());
+    riding.clear();
+    const now = performance.now();
+    nextWaveAt = now + PAUSE_MS;
+    draw(now);
+    loop.wake();
   }
 
   const glCanvas = startGlCanvas(canvas, {
@@ -300,8 +326,8 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     },
     lost: () => {
       program = null;
+      settle();
       loop.sleep();
-      forget();
       showLive(root, button, false);
     },
   });
@@ -329,16 +355,17 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     loop.wake();
   }
 
-  const opening = new IntersectionObserver(
+  const viewing = new IntersectionObserver(
     entries => {
-      if (opened || !entries.some(entry => entry.isIntersecting)) return;
+      inView = (entries[entries.length - 1]?.intersectionRatio ?? 0) >= IN_VIEW;
+      if (!inView) return;
+      nextWaveAt = performance.now() + (opened ? PAUSE_MS : OPENING_DELAY_MS);
       opened = true;
-      opening.disconnect();
-      if (!reduced.matches) openTimer = setTimeout(() => wave(performance.now()), OPENING_DELAY_MS);
+      loop.wake();
     },
-    { threshold: 0.4 },
+    { threshold: IN_VIEW },
   );
-  opening.observe(root);
+  viewing.observe(root);
 
   function pagePoint(clientX: number, clientY: number): [number, number] {
     const box = canvas.getBoundingClientRect();
@@ -418,8 +445,9 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     if (!swept && event.type === "pointerup") wave(performance.now(), at);
   }
 
-  function leave() {
+  function leave(event: PointerEvent) {
     last = null;
+    if (pressed?.id === event.pointerId) pressed = null;
   }
 
   function activate(event: MouseEvent) {
@@ -431,15 +459,8 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
     draw(performance.now());
   }
 
-  const motionChanged = () => {
-    forget();
-    if (reduced.matches) {
-      states = states.map(() => restingLetter());
-      riding.clear();
-    }
-    draw(performance.now());
-  };
-  reduced.addEventListener("change", motionChanged);
+  reduced.addEventListener("change", settle);
+  document.addEventListener("visibilitychange", settle);
   document.fonts.addEventListener("loadingdone", repaint);
   void document.fonts.load(fontOf(32)).then(repaint, () => {});
   root.addEventListener("pointermove", sweep);
@@ -452,9 +473,9 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
 
   return () => {
     loop.stop();
-    opening.disconnect();
-    clearTimeout(openTimer);
-    reduced.removeEventListener("change", motionChanged);
+    viewing.disconnect();
+    reduced.removeEventListener("change", settle);
+    document.removeEventListener("visibilitychange", settle);
     document.fonts.removeEventListener("loadingdone", repaint);
     root.removeEventListener("pointermove", sweep);
     root.removeEventListener("pointerdown", down);

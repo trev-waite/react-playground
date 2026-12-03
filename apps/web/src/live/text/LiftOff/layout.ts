@@ -17,7 +17,8 @@ export type Layout = {
 const LINE_HEIGHT = 1.18;
 
 export function fontSizeFor(width: number, height: number): number {
-  return Math.round(Math.max(22, Math.min(64, width * 0.062, height * 0.15)));
+  const upright = height >= width ? Math.min(28, width * 0.087) : 0;
+  return Math.round(Math.max(22, Math.min(64, Math.max(upright, width * 0.062), height * 0.15)));
 }
 
 export function layoutWords(text: string, width: number, height: number, measure: Measure): Layout {
