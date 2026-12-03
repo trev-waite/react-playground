@@ -1,9 +1,9 @@
 import { describe, test } from "bun:test";
 import path from "node:path";
-import { allowedNear, cssRules, declarations, lineOf, report, sources, stripCssComments } from "./source";
+import { allowedNear, cssRules, declarations, lineOf, PORTABLE_IMPORTS, report, sources, stripCssComments } from "./source";
 
 /**
- * Standards lint for the rules in AGENTS.md and docs/standards that no
+ * Standards lint for the house rules that no
  * off-the-shelf linter knows. Each failure names the file and line and says
  * how to fix it. Live is where new components land, so most rules aim there.
  */
@@ -13,15 +13,6 @@ const STYLED_DIRS = ["app", "studio", "experimental", "live"];
 /** Shared parts Live components build on; each component decides what its own motion does. */
 const KIT = "live/kit";
 
-const LIVE_IMPORTS = [
-  /^\.\.?\//,
-  /^react(-dom)?(\/|$)/,
-  /^@react-playground\//,
-  /^@\/live\//,
-  /^@\/gpu$/,
-  /^vgpu$/,
-];
-
 describe("standards lint: Live components", () => {
   test("Live components stay portable and never reach into the app, studio, or Experimental", async () => {
     const violations: string[] = [];
@@ -29,7 +20,7 @@ describe("standards lint: Live components", () => {
       const previewLike = /(^|\/)(preview\.tsx|family\.ts)$/.test(file);
       for (const match of text.matchAll(/^\s*import\s+(type\s+)?[^"']*?["']([^"']+)["']/gm)) {
         const [, typeOnly, specifier] = match;
-        if (LIVE_IMPORTS.some(allowed => allowed.test(specifier!))) {
+        if (PORTABLE_IMPORTS.some(allowed => allowed.test(specifier!))) {
           if (specifier!.startsWith(".")) {
             const target = path.normalize(path.join(path.dirname(file), specifier!));
             if (target.startsWith("live/")) continue;

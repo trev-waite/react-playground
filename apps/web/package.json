@@ -18,6 +18,7 @@
     "check:gpu": "bun scripts/gpuGateCheck.ts",
     "check:idle": "bun scripts/idleCheck.ts",
     "check:routes": "bun scripts/browserRoutes.ts",
+    "check:built": "bun run smoke:local && bun run check:deploy && bun run check:routes && bun run check:flights && bun run check:phone && bun run check:idle && bun run check:gpu",
     "prototype": "bun scripts/prototype/cli.ts"
   },
   "dependencies": {

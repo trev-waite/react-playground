@@ -15,7 +15,7 @@ import { frameFindings, selfSchedulingTimeouts } from "./syntax";
 
 /**
  * Performance lint. Each rule guards a fix that took a transition from
- * dropped frames to a steady 60 fps (see docs/BEST_PRACTICES.md#motion).
+ * dropped frames to a steady 60 fps.
  * A justified exception carries `perf-allow: <reason>` in a comment on the
  * flagged CSS rule, or on or just above the flagged line of code.
  */

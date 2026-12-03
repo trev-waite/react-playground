@@ -25,7 +25,7 @@ export function buildComponentModule(
 /**
  * A new card starts on paper on the light site and blue on the dark one, set
  * for a near-black component. Its swatches are then picked against the
- * component's real colors (the new-component skill). In a family folder the
+ * component's real colors (src/live/surfaces.test.ts). In a family folder the
  * family's card owns the surface, so a member declares only its title.
  */
 export function buildPreviewModule(
