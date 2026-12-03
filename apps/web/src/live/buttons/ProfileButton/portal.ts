@@ -35,15 +35,19 @@ export const SAMPLES = 32;
 export const OPEN_MS = 1000;
 export const CLOSE_RATE = 1.3;
 
+/**
+ * Where everything sits in the open room. The portrait's box lies on whole pixels: a browser rounds a canvas to them
+ * while its layer moves, so anywhere else the picture would jump as the zoom lands.
+ */
 export function roomLayout(stage: Size): RoomLayout {
   const arrow = ARROW_SIZE + ARROW_GAP;
   const sideHeight = DETAILS_HEIGHT + MARGIN;
   if (stage.height < sideHeight && stage.width > stage.height) {
     const tightArrow = ARROW_SIZE + TIGHT_MARGIN / 2;
-    const portraitSize = Math.max(56, Math.min(120, stage.height - TIGHT_MARGIN * 2 - tightArrow));
+    const portraitSize = Math.floor(Math.max(56, Math.min(120, stage.height - TIGHT_MARGIN * 2 - tightArrow)));
     const detailsWidth = Math.min(STRIP_WIDTH, stage.width - portraitSize - SIDE_GAP - MARGIN * 2);
-    const left = (stage.width - (portraitSize + SIDE_GAP + detailsWidth)) / 2;
-    const top = Math.max(TIGHT_MARGIN / 2, (stage.height - tightArrow - portraitSize) / 2);
+    const left = Math.round((stage.width - (portraitSize + SIDE_GAP + detailsWidth)) / 2);
+    const top = Math.max(TIGHT_MARGIN / 2, Math.floor((stage.height - tightArrow - portraitSize) / 2));
     const portrait = { x: left + portraitSize / 2, y: top + tightArrow + portraitSize / 2 };
     return {
       arrowTop: top,
@@ -60,10 +64,10 @@ export function roomLayout(stage: Size): RoomLayout {
     };
   }
   if (stage.height < STACK_MIN_HEIGHT && stage.width > stage.height) {
-    const portraitSize = Math.max(64, Math.min(240, stage.height - MARGIN * 2 - arrow, stage.width * 0.36));
+    const portraitSize = Math.floor(Math.max(64, Math.min(240, stage.height - MARGIN * 2 - arrow, stage.width * 0.36)));
     const detailsWidth = Math.min(DETAILS_WIDTH - 32, stage.width - portraitSize - SIDE_GAP - MARGIN * 2);
-    const left = (stage.width - (portraitSize + SIDE_GAP + detailsWidth)) / 2;
-    const top = Math.max(MARGIN / 2, (stage.height - arrow - portraitSize) / 2);
+    const left = Math.round((stage.width - (portraitSize + SIDE_GAP + detailsWidth)) / 2);
+    const top = Math.max(MARGIN / 2, Math.floor((stage.height - arrow - portraitSize) / 2));
     const portrait = { x: left + portraitSize / 2, y: top + arrow + portraitSize / 2 };
     return {
       arrowTop: top,
@@ -80,8 +84,10 @@ export function roomLayout(stage: Size): RoomLayout {
     };
   }
   const chrome = arrow + DETAILS_GAP + DETAILS_HEIGHT;
-  const portraitSize = Math.max(MIN_PORTRAIT, Math.min(MAX_PORTRAIT, stage.width * 0.6, stage.height - chrome - MARGIN * 2));
-  const top = Math.max(MARGIN, (stage.height - chrome - portraitSize) / 2);
+  const room = Math.max(MIN_PORTRAIT, Math.min(MAX_PORTRAIT, stage.width * 0.6, stage.height - chrome - MARGIN * 2));
+  const odd = stage.width % 2;
+  const portraitSize = Math.floor((room - odd) / 2) * 2 + odd;
+  const top = Math.max(MARGIN, Math.floor((stage.height - chrome - portraitSize) / 2));
   const width = Math.min(DETAILS_WIDTH, stage.width - 32);
   return {
     arrowTop: top,

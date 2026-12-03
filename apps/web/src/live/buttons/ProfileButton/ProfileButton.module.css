@@ -28,13 +28,7 @@
   background: var(--room);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
-  transition:
-    transform 160ms var(--press-ease),
-    outline-color 160ms ease-out;
-}
-
-.avatar:active {
-  transform: scale(0.95);
+  transition: outline-color 160ms ease-out;
 }
 
 .avatar:focus-visible {
