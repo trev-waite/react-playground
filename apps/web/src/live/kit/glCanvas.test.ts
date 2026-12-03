@@ -11,6 +11,8 @@ describe("GL canvas size", () => {
   test("keeps a huge canvas under its longest side", () => {
     const size = canvasSize(2000, 1000, 2, 2, 2400);
     expect(Math.max(size.pixelWidth, size.pixelHeight)).toBeLessThanOrEqual(2400);
+    const wall = canvasSize(7680, 4320, 1, 2, 2400);
+    expect(Math.max(wall.pixelWidth, wall.pixelHeight)).toBeLessThanOrEqual(2400);
   });
 });
 

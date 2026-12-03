@@ -173,11 +173,13 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
   }
 
   function holdPage(event: TouchEvent) {
-    if (grab && event.cancelable) event.preventDefault();
+    if (event.touches.length > 1) letGo();
+    else if (grab && event.cancelable) event.preventDefault();
   }
 
   function key(event: KeyboardEvent) {
     if (!pair || !size) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
       active = active === 0 ? 1 : 0;

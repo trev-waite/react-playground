@@ -194,11 +194,13 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
   }
 
   function holdPage(event: TouchEvent) {
-    if (grip && event.cancelable) event.preventDefault();
+    if (event.touches.length > 1) letGo();
+    else if (grip && event.cancelable) event.preventDefault();
   }
 
   function key(event: KeyboardEvent) {
     if (!slab || !size) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
     const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     if (!direction) return;
     event.preventDefault();

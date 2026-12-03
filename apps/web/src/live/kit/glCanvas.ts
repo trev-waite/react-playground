@@ -13,7 +13,7 @@ export type CanvasSize = {
 };
 
 export function canvasSize(width: number, height: number, devicePixelRatio: number, maxDpr: number, maxSide = 2400): CanvasSize {
-  const dpr = Math.max(0.5, Math.min(devicePixelRatio || 1, maxDpr, maxSide / Math.max(1, width, height)));
+  const dpr = Math.min(Math.max(0.5, Math.min(devicePixelRatio || 1, maxDpr)), maxSide / Math.max(1, width, height));
   return {
     width,
     height,
