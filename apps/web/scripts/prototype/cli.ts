@@ -91,7 +91,7 @@ async function pick(target: Target, version: number) {
   for (let other = 1; other <= VERSION_COUNT; other++) await rm(path.join(dir, versionFolder(other)), { recursive: true, force: true });
 
   console.log(`live/${target.slug} is now version ${version}; the others are gone.`);
-  console.log("Next: rewrite its description and surface in preview.tsx for this version, then follow the new-component skill.");
+  console.log("Next: rewrite its description and surface in preview.tsx for this version, then run bun run check and bun run check:built.");
 }
 
 const [command, arg, ...rest] = process.argv.slice(2);

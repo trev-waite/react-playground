@@ -1,9 +1,9 @@
 {
   "id": "08434d11-9971-4633-a2b3-52170e70bde5",
-  "revision": 6,
+  "revision": 7,
   "name": "E Paper",
   "componentName": "EPaper",
-  "updatedAt": "2026-11-17T01:26:17.142Z",
+  "updatedAt": "2026-12-04T02:22:40.738Z",
   "schemaVersion": 3,
   "draft": {
     "version": 1,
@@ -52,6 +52,6 @@
     ]
   },
   "sourceFile": "source.tsx",
-  "sourceDigest": "40394721ef1d1e288157ff870d4deec6445064e6cff9ed28bc0e9416b27f9f56",
+  "sourceDigest": "b4fd31525c85a8d3d37db3c845db031542185db2eeaf7ee3e984081683683609",
   "createdAt": "2026-11-13T18:41:10.084Z"
 }

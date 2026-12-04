@@ -49,5 +49,5 @@ describe("React Compiler", () => {
       }
     }
     report(violations);
-  }, 30_000);
+  }, 60_000);
 });

@@ -65,7 +65,7 @@ describe("card contract", () => {
       const [, folder, name, base] = /^live\/([^/]+)\/([^/]+)\/([^/]+)\.tsx$/.exec(file) ?? [];
       if (!folder || !name || folder === KIT || name !== base) continue;
       if (!existsSync(path.join(SRC, "live", folder, name, "preview.tsx"))) {
-        violations.push(`${file} has no preview.tsx beside it, so the deck never shows it. Add one (see the new-component skill).`);
+        violations.push(`${file} has no preview.tsx beside it, so the deck never shows it. Add one that exports \`meta\` (CardMeta, or FamilyMemberMeta in a family) and a default ${name}Preview() rendering <${name} />.`);
       }
     }
     report(violations);

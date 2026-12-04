@@ -2,10 +2,6 @@
 
 What the owner keeps and rejects. Judge every pitch and build against it. Add each new decision to the ledger.
 
-## Design system
-
-The `ui-golden-rules` skill is the design system: spacing, type, contrast, and touch-target values. [ui-design.md](../../../docs/standards/ui-design.md) holds the same ten rules with this repo's tokens. Each component brings its own look, so treat them as the baseline every card passes, not one shared style. Use their values wherever a component has spacing, type, or controls.
-
 ## Look
 
 - Minimal, precise, tactile, high-end: an effect or object someone could drop onto any site, not a demo.

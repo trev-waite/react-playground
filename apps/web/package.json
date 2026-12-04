@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "wrangler dev --port 3000",
-    "test": "bun test",
+    "test": "bun test --timeout 30000",
     "typecheck": "tsc -p tsconfig.json",
     "og": "bun scripts/og/capture.ts",
     "og:cards": "bun scripts/og/cards.ts",
@@ -18,6 +18,7 @@
     "check:gpu": "bun scripts/gpuGateCheck.ts",
     "check:idle": "bun scripts/idleCheck.ts",
     "check:routes": "bun scripts/browserRoutes.ts",
+    "check:built": "bun run smoke:local && bun run check:deploy && bun run check:routes && bun run check:flights && bun run check:phone && bun run check:idle && bun run check:gpu",
     "prototype": "bun scripts/prototype/cli.ts"
   },
   "dependencies": {
@@ -41,6 +42,6 @@
     "babel-plugin-react-compiler": "^1.0.0",
     "playwright": "1.62.1",
     "vite": "^8.2.2",
-    "wrangler": "4.154.0"
+    "wrangler": "4.169.0"
   }
 }

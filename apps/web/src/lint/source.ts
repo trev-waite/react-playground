@@ -6,6 +6,16 @@ import path from "node:path";
 export const SRC = path.join(import.meta.dir, "..");
 export const ALLOW = "perf-allow:";
 
+/** What a portable component may import; a Live component may also import its own folder. */
+export const PORTABLE_IMPORTS = [
+  /^\.\.?\//,
+  /^react(-dom)?(\/|$)/,
+  /^@react-playground\//,
+  /^@\/live\//,
+  /^@\/gpu$/,
+  /^vgpu$/,
+];
+
 export type SourceFile = { file: string; text: string };
 
 /** Files under `src/<dir>` matching `pattern`, skipping tests and Experimental's WIP ideas. */

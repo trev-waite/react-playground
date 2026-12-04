@@ -1,9 +1,9 @@
 {
   "id": "cbc471db-4403-4a88-933b-df28cb6be4cc",
-  "revision": 5,
+  "revision": 6,
   "name": "Moon Phase",
   "componentName": "MoonPhase",
-  "updatedAt": "2026-11-17T01:26:17.145Z",
+  "updatedAt": "2026-12-04T02:22:40.739Z",
   "schemaVersion": 3,
   "draft": {
     "version": 1,
@@ -52,6 +52,6 @@
     ]
   },
   "sourceFile": "source.tsx",
-  "sourceDigest": "f239e4091b3d241b99520b6c1c0523bd7d832feed8be53e9b4f7c9c68078263a",
+  "sourceDigest": "c199860e8327e4ab06ae7626fbaed65f8c5353f0edb9bd051075349a694f6a30",
   "createdAt": "2026-11-13T18:41:10.085Z"
 }
