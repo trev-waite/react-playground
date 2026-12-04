@@ -3,9 +3,8 @@ import path from "node:path";
 import { allowedNear, cssRules, declarations, lineOf, PORTABLE_IMPORTS, report, sources, stripCssComments } from "./source";
 
 /**
- * Standards lint for the house rules that no
- * off-the-shelf linter knows. Each failure names the file and line and says
- * how to fix it. Live is where new components land, so most rules aim there.
+ * Standards lint for the house rules that no off-the-shelf linter knows. Each
+ * failure names the file and line and says how to fix it. Live is where new components land, so most rules aim there.
  */
 
 const OWNED_DIRS = ["app", "studio", "experimental", "live", "lib", "gpu", "lint"];
