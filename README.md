@@ -13,3 +13,13 @@ bun run build && bun run start   # preview the deployable app
 ```
 
 Merging to `main` deploys Live: [Deployment](docs/DEPLOYMENT.md).
+
+## Standards
+
+Consult these only when a change calls for it, and read just the one that fits:
+
+- [Architecture](docs/standards/architecture.md): domain modeling, module boundaries, and when an abstraction is earned.
+- [Engineering Principles](docs/standards/engineering-principles.md): first principles, simplicity, and removing what an old design left behind.
+- [Working Approach](docs/standards/working-approach.md): understanding before changing, and solving root causes.
+- [Quality & Verification](docs/standards/quality-and-verification.md): what to test, and reporting what was not verified.
+- [UI Design](docs/standards/ui-design.md): spacing, type, contrast, interaction, and motion.
