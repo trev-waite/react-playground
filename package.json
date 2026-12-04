@@ -19,6 +19,10 @@
     "start": "turbo run start",
     "smoke:local": "bun run --cwd apps/web smoke:local"
   },
+  "overrides": {
+    "@modelcontextprotocol/server": "2.3.0",
+    "ws": "8.23.0"
+  },
   "devDependencies": {
     "bun": "1.4.0",
     "oxlint": "1.91.0",
