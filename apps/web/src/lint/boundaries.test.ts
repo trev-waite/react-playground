@@ -6,6 +6,7 @@ import { cssRules, declarations, lineOf, PORTABLE_IMPORTS, report, SRC, sources 
 import { importedNames, parse } from "./syntax";
 
 const IDEAS = "experimental/ideas";
+const SLIDERS_BLOCK = /^const SLIDERS = (\{[\s\S]*?\});/m;
 const SHELL = "live/shells/ConfigurableShell";
 const SHELL_PARTS = /\/(?:ProximityControl|scales|icons)$/;
 
@@ -66,7 +67,7 @@ describe("layer boundaries", () => {
 
   test("Experimental and the studio borrow only ConfigurableShell's controls, never the card itself", async () => {
     const violations: string[] = [];
-    for (const { file, text } of await sources(["experimental", "studio", "app"], "**/*.{ts,tsx}")) {
+    for (const { file, text } of [...(await sources(["experimental", "studio", "app"], "**/*.{ts,tsx}")), ...(await ideaSources())]) {
       for (const { line, specifier, target } of importsOf(file, text)) {
         if (!target.startsWith(SHELL) || SHELL_PARTS.test(target)) continue;
         violations.push(`${file}:${line} imports "${specifier}". ConfigurableShell is its own card; only ProximityControl, scales, and icons are shared.`);
@@ -77,7 +78,7 @@ describe("layer boundaries", () => {
 
   test("the studio reaches the local API only through PlaygroundApi", async () => {
     const violations: string[] = [];
-    for (const { file, text } of await sources(["app", "studio", "experimental", "live", "lib", "gpu"], "**/*.{ts,tsx}")) {
+    for (const { file, text } of [...(await sources(["app", "studio", "experimental", "live", "lib", "gpu"], "**/*.{ts,tsx}")), ...(await ideaSources())]) {
       for (const match of text.matchAll(/\bfetch\(\s*[`"'][^`"']*\/api\//g)) {
         violations.push(`${file}:${lineOf(text, match.index)} fetches /api directly; add a method to PlaygroundApi (packages/api) and call it through lib/playgroundApi.ts.`);
       }
@@ -105,7 +106,7 @@ describe("Experimental ideas", () => {
       if ((text.match(/export\s+function\s+Example\b/g) ?? []).length !== 1) {
         violations.push(`${file} must have exactly one \`export function Example\`, which Make Live renames.`);
       }
-      if (!/^const SLIDERS\s*=/m.test(text)) violations.push(`${file} has no \`const SLIDERS = { … }\`, so the dock moves nothing.`);
+      if (!SLIDERS_BLOCK.test(text)) violations.push(`${file} has no \`const SLIDERS = { … };\`, spaced exactly so, for the dock to bake.`);
       for (const { line, specifier } of importsOf(file, text)) {
         if (!specifier.startsWith(".") && PORTABLE_IMPORTS.some(allowed => allowed.test(specifier))) continue;
         violations.push(`${file}:${line} imports "${specifier}". An idea ships as one file: use React, @react-playground packages, @/gpu, vgpu, or @/live/ code.`);
@@ -123,7 +124,7 @@ describe("Experimental ideas", () => {
       if (new Bun.CryptoHasher("sha256").update(text).digest("hex") !== sourceDigest) {
         violations.push(`${path.dirname(file)}: project.json is behind source.tsx. Run \`bun run dev\`, then \`curl localhost:3001/api/ideas\`, which updates it.`);
       }
-      const block = /^const SLIDERS\s*=\s*(\{[\s\S]*?\});/m.exec(text)?.[1] ?? "{}";
+      const block = SLIDERS_BLOCK.exec(text)?.[1] ?? "{}";
       const keys = [...block.matchAll(/["']?(\w+)["']?\s*:/g)].map(match => match[1]!);
       for (const { id } of draft.sliders) {
         if (!keys.includes(id)) violations.push(`${path.dirname(file)}: the dock slider "${id}" is not a SLIDERS key (${keys.join(", ")}).`);
@@ -136,7 +137,7 @@ describe("Experimental ideas", () => {
 describe("WebGPU", () => {
   test("only the GPU host touches navigator.gpu; components start a session with useGpu", async () => {
     const violations: string[] = [];
-    for (const { file, text } of await sources(["app", "studio", "experimental", "live", "lib"], "**/*.{ts,tsx}")) {
+    for (const { file, text } of [...(await sources(["app", "studio", "experimental", "live", "lib"], "**/*.{ts,tsx}")), ...(await ideaSources())]) {
       for (const match of text.matchAll(/\bnavigator\.gpu\b/g)) {
         violations.push(`${file}:${lineOf(text, match.index)} reads navigator.gpu; call useGpu from @/gpu.`);
       }
