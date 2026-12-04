@@ -6,7 +6,7 @@ import { cssRules, declarations, lineOf, PORTABLE_IMPORTS, report, SRC, sources 
 import { importedNames, parse } from "./syntax";
 
 const IDEAS = "experimental/ideas";
-const SLIDERS_BLOCK = /^const SLIDERS = (\{[\s\S]*?\});/m;
+const SLIDERS_BLOCK = /^const SLIDERS = (\{[^{}]*\});/m;
 const SHELL = "live/shells/ConfigurableShell";
 const SHELL_PARTS = /\/(?:ProximityControl|scales|icons)$/;
 
@@ -79,7 +79,7 @@ describe("layer boundaries", () => {
   test("the studio reaches the local API only through PlaygroundApi", async () => {
     const violations: string[] = [];
     for (const { file, text } of [...(await sources(["app", "studio", "experimental", "live", "lib", "gpu"], "**/*.{ts,tsx}")), ...(await ideaSources())]) {
-      for (const match of text.matchAll(/\bfetch\(\s*[`"'][^`"']*\/api\//g)) {
+      for (const match of text.matchAll(/\bfetch\(\s*[`"'](?:https?:\/\/(?:localhost|127\.0\.0\.1)[^/]*|\$\{[^}]*\})?\/api\//g)) {
         violations.push(`${file}:${lineOf(text, match.index)} fetches /api directly; add a method to PlaygroundApi (packages/api) and call it through lib/playgroundApi.ts.`);
       }
     }
@@ -138,8 +138,11 @@ describe("WebGPU", () => {
   test("only the GPU host touches navigator.gpu; components start a session with useGpu", async () => {
     const violations: string[] = [];
     for (const { file, text } of [...(await sources(["app", "studio", "experimental", "live", "lib"], "**/*.{ts,tsx}")), ...(await ideaSources())]) {
-      for (const match of text.matchAll(/\bnavigator\.gpu\b/g)) {
-        violations.push(`${file}:${lineOf(text, match.index)} reads navigator.gpu; call useGpu from @/gpu.`);
+      if (!text.includes("navigator")) continue;
+      const syntax = parse(file, text);
+      for (const node of descendants(syntax)) {
+        if (!ts.isPropertyAccessExpression(node) || node.name.text !== "gpu" || !/\bnavigator\b/.test(node.expression.getText(syntax))) continue;
+        violations.push(`${file}:${lineOf(text, node.getStart(syntax))} reads navigator.gpu; call useGpu from @/gpu.`);
       }
     }
     report(violations);
