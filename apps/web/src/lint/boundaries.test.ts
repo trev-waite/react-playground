@@ -114,12 +114,15 @@ describe("Experimental ideas", () => {
     report(violations);
   });
 
-  test("an idea's dock sliders match its SLIDERS keys, or the dock drives nothing", async () => {
+  test("an idea's project.json matches its source: the dock's sliders are SLIDERS keys, and the digest is current", async () => {
     const violations: string[] = [];
     for (const { file, text } of await ideaSources()) {
       const project = path.join(SRC, path.dirname(file), "project.json");
       if (!existsSync(project)) continue;
-      const { draft } = (await Bun.file(project).json()) as { draft: { sliders: { id: string }[] } };
+      const { draft, sourceDigest } = (await Bun.file(project).json()) as { draft: { sliders: { id: string }[] }; sourceDigest: string };
+      if (new Bun.CryptoHasher("sha256").update(text).digest("hex") !== sourceDigest) {
+        violations.push(`${path.dirname(file)}: project.json is behind source.tsx. Run \`bun run dev\`, then \`curl localhost:3001/api/ideas\`, which updates it.`);
+      }
       const block = /^const SLIDERS\s*=\s*(\{[\s\S]*?\});/m.exec(text)?.[1] ?? "{}";
       const keys = [...block.matchAll(/["']?(\w+)["']?\s*:/g)].map(match => match[1]!);
       for (const { id } of draft.sliders) {

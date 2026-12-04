@@ -1,9 +1,9 @@
 {
   "id": "bab56f5b-ba09-40d3-bf92-37740a19653c",
-  "revision": 5,
+  "revision": 6,
   "name": "Flip Dots",
   "componentName": "FlipDots",
-  "updatedAt": "2026-11-17T01:26:17.138Z",
+  "updatedAt": "2026-12-04T02:22:40.734Z",
   "schemaVersion": 3,
   "draft": {
     "version": 1,
@@ -52,6 +52,6 @@
     ]
   },
   "sourceFile": "source.tsx",
-  "sourceDigest": "745e13dc7cf806ed0d6669078828d4292d4710ba7c66d35da928532025714c5d",
+  "sourceDigest": "2712d5a0c6dc17bd963f91c3dae3ea90ae0134b493231038896ca36518662b7f",
   "createdAt": "2026-11-13T18:41:10.081Z"
 }

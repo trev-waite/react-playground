@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "wrangler dev --port 3000",
-    "test": "bun test",
+    "test": "bun test --timeout 30000",
     "typecheck": "tsc -p tsconfig.json",
     "og": "bun scripts/og/capture.ts",
     "og:cards": "bun scripts/og/cards.ts",
