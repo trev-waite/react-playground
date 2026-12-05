@@ -58,7 +58,8 @@ export function layerOffset(offset: number, layer: number, layers: number, stagg
  */
 export function poseAt(offset: number, reduced: boolean): Pose {
   const distance = Math.min(Math.abs(offset), 1);
-  if (reduced) return { y: 0, scale: 1, opacity: 1 - smoothstep(0, 0.5, distance), blur: 0 };
+  // Over the whole turn, so the leaving and arriving pages always add up to one and the frame never dips.
+  if (reduced) return { y: 0, scale: 1, opacity: 1 - smoothstep(0, 1, distance), blur: 0 };
   if (offset < 0) {
     return {
       y: -RISE * distance,

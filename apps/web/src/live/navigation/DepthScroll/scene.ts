@@ -12,6 +12,8 @@ const WHEEL_STIFFNESS = 900;
 const TOUCH_STIFFNESS = 2600;
 /** The wheel has let go once it has been quiet this long, trackpad momentum included. */
 const WHEEL_LET_GO_MS = 200;
+/** A scroll counts as reversed only after this much travel back, so a stray last sample cannot undo a page. */
+const REVERSE_TRAVEL = 24;
 const TURN_MS = 1050;
 const SETTLE_MIN_MS = 340;
 const REDUCED_TURN_MS = 280;
@@ -42,7 +44,7 @@ type Parts = {
 type Layer = { element: HTMLElement; written: string };
 
 /** A scroll in progress: the pages follow it until it lets go. */
-type Drag = { from: number; travel: number; deadZone: number; pageTravel: number; stiffness: number };
+type Drag = { from: number; travel: number; deadZone: number; pageTravel: number; stiffness: number; back: number };
 
 function easeInOut(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -60,6 +62,7 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
   const layers: Layer[][] = pages.map(page => Array.from(page.querySelectorAll<HTMLElement>("[data-layer]")).map(element => ({ element, written: "" })));
   const staggers = pages.map(page => (page.hasAttribute("data-stagger") ? STAGGER : 0));
   const fills = segments.map(segment => segment.querySelector<HTMLElement>("[data-fill]"));
+  const railWritten = segments.map(() => "");
 
   let at: Spring = { value: 0, velocity: 0 };
   let flight: Glide | null = null;
@@ -103,15 +106,21 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     if (Math.abs(at.velocity) > 0.05) direction = at.velocity > 0 ? 1 : -1;
     flight = null;
     origin = Math.round(at.value);
-    bought = false;
-    drag = { from: at.value, travel: 0, deadZone, pageTravel, stiffness };
+    // Caught mid-turn, the pages are already past the dead zone of the page they left.
+    bought = Math.abs(at.value - origin) > LEAN;
+    drag = { from: at.value, travel: 0, deadZone, pageTravel, stiffness, back: 0 };
   }
 
   function scrub(delta: number) {
     if (!drag || delta === 0) return;
     drag.travel += delta;
     if (Math.abs(drag.travel) >= drag.deadZone) bought = true;
-    direction = delta > 0 ? 1 : -1;
+    const way = delta > 0 ? 1 : -1;
+    drag.back = way === direction ? 0 : drag.back + Math.abs(delta);
+    if (drag.back >= REVERSE_TRAVEL) {
+      direction = way;
+      drag.back = 0;
+    }
     loop.wake();
   }
 
@@ -173,14 +182,18 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     const strength = bought && !drag ? Math.min(1, Math.abs(target - shown) / (1 - LEAN)) : 1;
     const headingIndex = pageIndex(heading, count);
     segments.forEach((segment, index) => {
-      const near = 1 - Math.min(1, Math.abs(wrapOffset(index - shown, count)));
-      segment.style.setProperty("--lit", near.toFixed(3));
+      const near = (1 - Math.min(1, Math.abs(wrapOffset(index - shown, count)))).toFixed(3);
+      const lit = (index === headingIndex ? reach : 0).toFixed(3);
+      const pivot = heading < shown ? "50% 100%" : "50% 0";
+      const key = `${near} ${lit} ${strength.toFixed(3)} ${pivot}`;
+      if (key === railWritten[index]) return;
+      railWritten[index] = key;
+      segment.style.setProperty("--lit", near);
       const fill = fills[index];
       if (!fill) return;
-      const lit = index === headingIndex ? reach : 0;
-      fill.style.transform = `scaleY(${lit.toFixed(3)})`;
+      fill.style.transform = `scaleY(${lit})`;
       fill.style.opacity = strength.toFixed(3);
-      fill.style.transformOrigin = heading < shown ? "50% 100%" : "50% 0";
+      fill.style.transformOrigin = pivot;
     });
     markCurrent(pageIndex(shown, count));
   }
@@ -240,6 +253,8 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
       if (event.ctrlKey || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
       // The frame owns its scroll, so the page around it stays put.
       event.preventDefault();
+      // A finger already holds the pages; the wheel must not let them go from under it.
+      if (finger?.owned) return;
       const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.deltaY * height : event.deltaY;
       if (!drag) grab(WHEEL_DEAD_ZONE, WHEEL_PAGE_TRAVEL, WHEEL_STIFFNESS);
       zone.setAttribute("data-scrolling", "");
@@ -272,6 +287,7 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
         if (Math.hypot(dx, dy) < TOUCH_SLOP) return;
         finger.owned = Math.abs(dy) >= Math.abs(dx);
         if (finger.owned) {
+          clearTimeout(letGoTimer);
           grab(TOUCH_DEAD_ZONE, Math.max(180, height * TOUCH_PAGE_SHARE), TOUCH_STIFFNESS);
           zone.setAttribute("data-scrolling", "");
         }

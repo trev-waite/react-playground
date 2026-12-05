@@ -47,12 +47,15 @@ describe("depth scroll", () => {
     expect(coming.blur).toBeGreaterThan(5);
   });
 
-  test("under reduced motion a turn only crossfades", () => {
+  test("under reduced motion a turn only crossfades, and the frame never dips to blank", () => {
     for (const offset of [-1, -0.4, 0.4, 1]) {
       const pose = poseAt(offset, true);
       expect(pose.scale).toBe(1);
       expect(pose.y).toBe(0);
       expect(pose.blur).toBe(0);
+    }
+    for (let progress = 0; progress <= 1; progress += 0.05) {
+      expect(poseAt(-progress, true).opacity + poseAt(1 - progress, true).opacity).toBeCloseTo(1, 9);
     }
   });
 
