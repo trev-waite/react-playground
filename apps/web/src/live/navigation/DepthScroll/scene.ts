@@ -1,0 +1,362 @@
+import { visibleLoop } from "@/live/kit/visibleLoop";
+import { AT_REST, glideAt, IN_REACH, layerOffset, LEAN, pageIndex, poseAt, scrubOffset, settleTarget, STAGGER, startGlide, stepSpring, wrapOffset, type Glide, type Pose, type Spring } from "./depth";
+
+/** Wheel travel the dead zone soaks up before the pages follow: one mouse notch leans, a second moves on. */
+const WHEEL_DEAD_ZONE = 120;
+const WHEEL_PAGE_TRAVEL = 420;
+const TOUCH_DEAD_ZONE = 64;
+/** Past the dead zone a finger drags a page over this share of the frame's height. */
+const TOUCH_PAGE_SHARE = 0.6;
+/** How tightly the pages follow a scroll: a wheel's notches are smoothed, a finger is followed almost exactly. */
+const WHEEL_STIFFNESS = 900;
+const TOUCH_STIFFNESS = 2600;
+/** The wheel has let go once it has been quiet this long, trackpad momentum included. */
+const WHEEL_LET_GO_MS = 200;
+/** A scroll counts as reversed only after this much travel back, so a stray last sample cannot undo a page. */
+const REVERSE_TRAVEL = 24;
+const TURN_MS = 1050;
+const SETTLE_MIN_MS = 340;
+const REDUCED_TURN_MS = 280;
+/** A turn leaves at once at up to this many pages a second, then eases into place. */
+const LAUNCH_SPEED = 1.5;
+/** At most this many pages may be queued ahead of the one on screen. */
+const MAX_AHEAD = 1.6;
+/** How long a page rests before the card turns it by itself, while it only shows. */
+const SHOW_REST_MS = 2600;
+/** The card's own scroll: how long it leans through the dead zone before it turns. */
+const SHOW_LEAN_MS = 620;
+const FIRST_SHOW_MS = 1200;
+const SETTLED = 0.0005;
+const TOUCH_SLOP = 6;
+
+const PAGE_KEYS: Record<string, -1 | 1> = { ArrowDown: 1, PageDown: 1, " ": 1, ArrowRight: 1, ArrowUp: -1, PageUp: -1, ArrowLeft: -1 };
+
+type Parts = {
+  /** The frame that scrolls the pages. */
+  zone: HTMLElement;
+  /** Each page; one marked `data-stagger` staggers its lines on the change to the page after it. */
+  pages: HTMLElement[];
+  segments: HTMLElement[];
+  /** The page slider, for keys and assistive tech. */
+  rail: HTMLElement | null;
+};
+
+type Layer = { element: HTMLElement; written: string };
+
+/** A scroll in progress: the pages follow it until it lets go. */
+type Drag = { from: number; travel: number; deadZone: number; pageTravel: number; stiffness: number; back: number };
+
+function easeInOut(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+}
+
+function sameAsRest(pose: Pose): boolean {
+  return pose.y === 0 && pose.scale === 1 && pose.opacity === 1 && pose.blur === 0;
+}
+
+export function startDepth({ zone, pages, segments, rail }: Parts) {
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const listeners = new AbortController();
+  const on = { signal: listeners.signal };
+  const count = pages.length;
+  const layers: Layer[][] = pages.map(page => Array.from(page.querySelectorAll<HTMLElement>("[data-layer]")).map(element => ({ element, written: "" })));
+  const staggers = pages.map(page => (page.hasAttribute("data-stagger") ? STAGGER : 0));
+  const fills = segments.map(segment => segment.querySelector<HTMLElement>("[data-fill]"));
+  const railWritten = segments.map(() => "");
+
+  let at: Spring = { value: 0, velocity: 0 };
+  let flight: Glide | null = null;
+  let drag: Drag | null = null;
+  /** The page the pages are settling on. */
+  let target = 0;
+  /** The page the current motion set off from, and whether it has passed the dead zone. */
+  let origin = 0;
+  let bought = false;
+  let direction: -1 | 1 = 1;
+  let height = zone.clientHeight;
+  let opened = false;
+  let showAt = Infinity;
+  let showLeanFrom: number | null = null;
+  let letGoTimer: ReturnType<typeof setTimeout> | undefined;
+  let finger: { id: number; y: number; x: number; owned: boolean | null } | null = null;
+  let current = -1;
+
+  const showing = () => zone.closest("[inert]") !== null;
+
+  function settle(to: number) {
+    target = to;
+    const distance = to - at.value;
+    const reach = Math.min(1, Math.abs(distance));
+    const ms = reduced.matches ? REDUCED_TURN_MS : Math.max(SETTLE_MIN_MS, TURN_MS * Math.sqrt(reach));
+    const sign = Math.sign(distance);
+    flight = startGlide(at.value, sign * Math.max(sign * at.velocity, LAUNCH_SPEED * reach), to, ms, performance.now());
+    loop.wake();
+  }
+
+  function turnBy(step: -1 | 1) {
+    if (drag || Math.abs(target + step - at.value) > MAX_AHEAD) return;
+    origin = Math.round(at.value);
+    bought = true;
+    direction = step;
+    settle(target + step);
+  }
+
+  /** A scroll takes hold of the pages where they are, mid-turn or not, and keeps their speed. */
+  function grab(deadZone: number, pageTravel: number, stiffness: number) {
+    if (Math.abs(at.velocity) > 0.05) direction = at.velocity > 0 ? 1 : -1;
+    flight = null;
+    origin = Math.round(at.value);
+    // Caught mid-turn, the pages are already past the dead zone of the page they left.
+    bought = Math.abs(at.value - origin) > LEAN;
+    drag = { from: at.value, travel: 0, deadZone, pageTravel, stiffness, back: 0 };
+  }
+
+  function scrub(delta: number) {
+    if (!drag || delta === 0) return;
+    drag.travel += delta;
+    if (Math.abs(drag.travel) >= drag.deadZone) bought = true;
+    const way = delta > 0 ? 1 : -1;
+    drag.back = way === direction ? 0 : drag.back + Math.abs(delta);
+    if (drag.back >= REVERSE_TRAVEL) {
+      direction = way;
+      drag.back = 0;
+    }
+    loop.wake();
+  }
+
+  function letGo() {
+    clearTimeout(letGoTimer);
+    zone.removeAttribute("data-scrolling");
+    if (!drag) return;
+    drag = null;
+    settle(settleTarget(at.value, direction));
+  }
+
+  function markCurrent(index: number) {
+    if (index === current) return;
+    current = index;
+    pages.forEach((page, place) => {
+      if (place === index) page.removeAttribute("aria-hidden");
+      else page.setAttribute("aria-hidden", "true");
+    });
+    rail?.setAttribute("aria-valuenow", `${index + 1}`);
+    rail?.setAttribute("aria-valuetext", `Page ${index + 1} of ${count}`);
+  }
+
+  function write(layer: Layer, pose: Pose) {
+    const key = sameAsRest(pose) ? "rest" : pose.opacity < 0 ? "gone" : `${pose.y.toFixed(4)} ${pose.scale.toFixed(4)} ${pose.opacity.toFixed(3)} ${pose.blur.toFixed(2)}`;
+    if (key === layer.written) return;
+    layer.written = key;
+    const style = layer.element.style;
+    if (key === "gone") {
+      style.visibility = "hidden";
+      return;
+    }
+    style.visibility = "";
+    style.opacity = key === "rest" ? "" : `${pose.opacity}`;
+    style.transform = key === "rest" ? "" : `translate(0, ${pose.y * height}px) scale(${pose.scale})`;
+    style.filter = pose.blur < 0.05 ? "" : `blur(${pose.blur}px)`;
+  }
+
+  function render() {
+    const shown = at.value;
+    const still = reduced.matches;
+    for (let page = 0; page < count; page++) {
+      const offset = wrapOffset(page - shown, count);
+      // A page that has passed is nearer the reader than the one arriving, so it draws in front.
+      const depth = offset < 0 ? "2" : "1";
+      if (pages[page]!.style.zIndex !== depth) pages[page]!.style.zIndex = depth;
+      // A page leaving belongs to the change after it, one arriving to the change before it.
+      const stagger = staggers[offset < 0 ? page : (page - 1 + count) % count]!;
+      const pageLayers = layers[page]!;
+      pageLayers.forEach((layer, index) => {
+        // Out of reach a page is not drawn at all; within reach it stays painted, even unseen, so it is ready when it comes forward.
+        if (Math.abs(offset) >= IN_REACH) return write(layer, { ...AT_REST, opacity: -1 });
+        write(layer, offset === 0 ? AT_REST : poseAt(layerOffset(offset, index, pageLayers.length, stagger), still));
+      });
+    }
+    // The rail's orange fill: inside the dead zone it grows with the lean toward the next page; past it, it
+    // marks the page letting go lands on, and fades as the pages arrive there.
+    const heading = bought ? (drag ? settleTarget(shown, direction) : target) : origin + Math.sign(shown - origin);
+    const reach = bought ? 1 : Math.min(1, Math.abs(shown - origin) / LEAN);
+    const strength = bought && !drag ? Math.min(1, Math.abs(target - shown) / (1 - LEAN)) : 1;
+    const headingIndex = pageIndex(heading, count);
+    segments.forEach((segment, index) => {
+      const near = (1 - Math.min(1, Math.abs(wrapOffset(index - shown, count)))).toFixed(3);
+      const lit = (index === headingIndex ? reach : 0).toFixed(3);
+      const pivot = heading < shown ? "50% 100%" : "50% 0";
+      const key = `${near} ${lit} ${strength.toFixed(3)} ${pivot}`;
+      if (key === railWritten[index]) return;
+      railWritten[index] = key;
+      segment.style.setProperty("--lit", near);
+      const fill = fills[index];
+      if (!fill) return;
+      fill.style.transform = `scaleY(${lit})`;
+      fill.style.opacity = strength.toFixed(3);
+      fill.style.transformOrigin = pivot;
+    });
+    markCurrent(pageIndex(shown, count));
+  }
+
+  /** While the card only shows on the deck, it scrolls itself: a lean through the dead zone, then a turn. */
+  function show(now: number): number | null {
+    if (!opened || reduced.matches || !showing()) {
+      if (showLeanFrom !== null) letGo();
+      showLeanFrom = null;
+      showAt = Infinity;
+      return null;
+    }
+    if (showAt === Infinity) showAt = now + SHOW_REST_MS;
+    if (showLeanFrom === null && !drag && now >= showAt && Math.abs(target - at.value) < 0.01) {
+      showLeanFrom = now;
+      grab(WHEEL_DEAD_ZONE, WHEEL_PAGE_TRAVEL, WHEEL_STIFFNESS);
+    }
+    if (showLeanFrom !== null && drag) {
+      const progress = Math.min(1, (now - showLeanFrom) / SHOW_LEAN_MS);
+      drag.travel = easeInOut(progress) * WHEEL_DEAD_ZONE * 0.99;
+      if (progress >= 1) {
+        showLeanFrom = null;
+        showAt = Infinity;
+        drag = null;
+        turnBy(1);
+      }
+      return 0;
+    }
+    return showAt - now;
+  }
+
+  const loop = visibleLoop(zone, (now, delta) => {
+    const wait = show(now);
+    const seconds = Math.min(delta, 64) / 1000;
+    let moving = false;
+    if (drag) {
+      const goal = drag.from + scrubOffset(drag.travel, drag.deadZone, drag.pageTravel);
+      at = stepSpring(at, goal, drag.stiffness, seconds);
+      moving = Math.abs(at.value - goal) > SETTLED || Math.abs(at.velocity) > SETTLED;
+      if (!moving) at = { value: goal, velocity: 0 };
+    } else if (flight) {
+      at = glideAt(flight, now);
+      moving = true;
+      if (now - flight.start >= flight.ms) {
+        flight = null;
+        at = { value: target, velocity: 0 };
+      }
+    }
+    render();
+    if (moving || wait === 0) return true;
+    return wait ?? false;
+  });
+
+  zone.addEventListener(
+    "wheel",
+    event => {
+      if (event.ctrlKey || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
+      // The frame owns its scroll, so the page around it stays put.
+      event.preventDefault();
+      // A finger already holds the pages; the wheel must not let them go from under it.
+      if (finger?.owned) return;
+      const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.deltaY * height : event.deltaY;
+      if (!drag) grab(WHEEL_DEAD_ZONE, WHEEL_PAGE_TRAVEL, WHEEL_STIFFNESS);
+      zone.setAttribute("data-scrolling", "");
+      scrub(delta);
+      clearTimeout(letGoTimer);
+      letGoTimer = setTimeout(letGo, WHEEL_LET_GO_MS);
+    },
+    { ...on, passive: false },
+  );
+
+  zone.addEventListener(
+    "touchstart",
+    event => {
+      const point = event.changedTouches[0];
+      if (finger || !point) return;
+      finger = { id: point.identifier, x: point.clientX, y: point.clientY, owned: null };
+    },
+    { ...on, passive: true },
+  );
+
+  zone.addEventListener(
+    "touchmove",
+    event => {
+      if (!finger) return;
+      const point = Array.from(event.changedTouches).find(touchPoint => touchPoint.identifier === finger!.id);
+      if (!point) return;
+      const dx = point.clientX - finger.x;
+      const dy = point.clientY - finger.y;
+      if (finger.owned === null) {
+        if (Math.hypot(dx, dy) < TOUCH_SLOP) return;
+        finger.owned = Math.abs(dy) >= Math.abs(dx);
+        if (finger.owned) {
+          clearTimeout(letGoTimer);
+          grab(TOUCH_DEAD_ZONE, Math.max(180, height * TOUCH_PAGE_SHARE), TOUCH_STIFFNESS);
+          zone.setAttribute("data-scrolling", "");
+        }
+      }
+      if (!finger.owned) return;
+      // A vertical swipe in the frame moves its pages instead of scrolling the site.
+      event.preventDefault();
+      finger.y = point.clientY;
+      finger.x = point.clientX;
+      scrub(-dy);
+    },
+    { ...on, passive: false },
+  );
+
+  const lift = (event: TouchEvent) => {
+    if (!finger || !Array.from(event.changedTouches).some(point => point.identifier === finger!.id)) return;
+    const owned = finger.owned;
+    finger = null;
+    if (owned) letGo();
+  };
+  zone.addEventListener("touchend", lift, on);
+  zone.addEventListener("touchcancel", lift, on);
+
+  zone.addEventListener(
+    "keydown",
+    event => {
+      const step = PAGE_KEYS[event.key];
+      if (!step || event.metaKey || event.ctrlKey || event.altKey) return;
+      event.preventDefault();
+      turnBy(event.shiftKey && event.key === " " ? -1 : step);
+    },
+    on,
+  );
+
+  const resize = new ResizeObserver(() => {
+    height = zone.clientHeight;
+    // Depth runs toward a point on the text's own left edge, so left-aligned lines stay aligned as they near and recede.
+    const centerY = height / 2;
+    for (const pageLayers of layers) {
+      for (const { element } of pageLayers) element.style.transformOrigin = `0 ${centerY - element.offsetTop}px`;
+    }
+    for (const pageLayers of layers) for (const layer of pageLayers) layer.written = "";
+    render();
+  });
+  resize.observe(zone);
+
+  // The deck makes a card inert while it only shows, and live again once opened.
+  const inertWatch = new MutationObserver(() => {
+    showAt = Infinity;
+    loop.wake();
+  });
+  inertWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["inert"], subtree: true });
+  reduced.addEventListener("change", () => loop.wake(), on);
+
+  render();
+
+  return {
+    open() {
+      if (opened) return;
+      opened = true;
+      showAt = performance.now() + FIRST_SHOW_MS;
+      loop.wake();
+    },
+    stop() {
+      clearTimeout(letGoTimer);
+      listeners.abort();
+      resize.disconnect();
+      inertWatch.disconnect();
+      loop.stop();
+    },
+  };
+}
