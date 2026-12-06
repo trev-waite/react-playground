@@ -121,9 +121,11 @@ export function glideAt({ from, velocity, to, ms, start }: Glide, now: number): 
 /**
  * Where a scroll of `travel` px puts the pages, in pages from where it began.
  * Inside `deadZone` the page only leans; past it the pages follow the scroll,
- * a page every `pageTravel` px, either way and as far as it goes.
+ * a page every `pageTravel` px, either way and as far as it goes. With no
+ * dead zone the pages follow from the first pixel.
  */
 export function scrubOffset(travel: number, deadZone: number, pageTravel: number): number {
+  if (deadZone === 0) return travel / pageTravel;
   const past = Math.abs(travel) - deadZone;
   if (past <= 0) return (travel / deadZone) * LEAN;
   return Math.sign(travel) * (LEAN + past / pageTravel);

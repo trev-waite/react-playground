@@ -97,6 +97,8 @@ describe("depth scroll", () => {
     expect(scrubOffset(120.001, 120, 400)).toBeCloseTo(LEAN, 4);
     expect(scrubOffset(520, 120, 400)).toBeCloseTo(1 + LEAN, 9);
     expect(scrubOffset(-920, 120, 400)).toBeCloseTo(-2 - LEAN, 9);
+    expect(scrubOffset(0, 0, 400)).toBe(0);
+    expect(scrubOffset(30, 0, 400)).toBeCloseTo(30 / 400, 9);
     let previous = -Infinity;
     for (let travel = -1000; travel <= 1000; travel += 5) {
       const offset = scrubOffset(travel, 120, 400);

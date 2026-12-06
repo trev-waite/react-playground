@@ -106,9 +106,9 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     if (Math.abs(at.velocity) > 0.05) direction = at.velocity > 0 ? 1 : -1;
     flight = null;
     origin = Math.round(at.value);
-    // Caught mid-turn, the pages are already past the dead zone of the page they left.
+    // Caught mid-turn, the pages are already past the dead zone of the page they left, so they follow at once.
     bought = Math.abs(at.value - origin) > LEAN;
-    drag = { from: at.value, travel: 0, deadZone, pageTravel, stiffness, back: 0 };
+    drag = { from: at.value, travel: 0, deadZone: bought ? 0 : deadZone, pageTravel, stiffness, back: 0 };
   }
 
   function scrub(delta: number) {
@@ -116,7 +116,8 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     drag.travel += delta;
     if (Math.abs(drag.travel) >= drag.deadZone) bought = true;
     const way = delta > 0 ? 1 : -1;
-    drag.back = way === direction ? 0 : drag.back + Math.abs(delta);
+    // Travel back adds up and travel forward pays it down, so jitter neither flips the way nor hides a real reversal.
+    drag.back = Math.max(0, drag.back + (way === direction ? -1 : 1) * Math.abs(delta));
     if (drag.back >= REVERSE_TRAVEL) {
       direction = way;
       drag.back = 0;
@@ -172,7 +173,8 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
       pageLayers.forEach((layer, index) => {
         // Out of reach a page is not drawn at all; within reach it stays painted, even unseen, so it is ready when it comes forward.
         if (Math.abs(offset) >= IN_REACH) return write(layer, { ...AT_REST, opacity: -1 });
-        write(layer, offset === 0 ? AT_REST : poseAt(layerOffset(offset, index, pageLayers.length, stagger), still));
+        // A reduced-motion crossfade moves each page as one, so the two pages' opacities still add up to one.
+        write(layer, offset === 0 ? AT_REST : poseAt(layerOffset(offset, index, pageLayers.length, still ? 0 : stagger), still));
       });
     }
     // The rail's orange fill: inside the dead zone it grows with the lean toward the next page; past it, it
