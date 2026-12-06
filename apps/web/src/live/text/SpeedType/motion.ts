@@ -91,11 +91,12 @@ export function launchDelay(place: Place, stageWidth: number): number {
 
 /**
  * Every letter runs the same lap, only started at its own time, front first. So no letter can catch the one
- * ahead of it: the line pulls away, comes round and brakes into place in order.
+ * ahead of it: the line pulls away, comes round and brakes into place in order. A push still carrying a letter
+ * is dropped, so every letter starts the lap from the same speed.
  */
 export function launch(runner: Runner, stageWidth: number, delay: number): Runner {
   if (runner.phase === "out" || runner.phase === "in") return runner;
-  return { ...runner, phase: "out", wait: delay, accel: (2 * stageWidth) / (LAUNCH_SECONDS * LAUNCH_SECONDS) };
+  return { ...runner, phase: "out", v: 0, wait: delay, accel: (2 * stageWidth) / (LAUNCH_SECONDS * LAUNCH_SECONDS) };
 }
 
 /** Puts a letter off the left edge at arrival speed, braking so it lands just past its place. */

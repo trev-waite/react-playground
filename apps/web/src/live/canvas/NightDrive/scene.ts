@@ -48,6 +48,9 @@ const MOON_WIDTH = 0.16;
 const MOON_LIT = 0.42;
 const MOON_ROWS = 3;
 const PULSE_MS = 900;
+/** A finger that sets off up or down the card this soon, past the slop, is scrolling the page rather than driving. */
+const SCROLL_WINDOW_MS = 220;
+const TOUCH_SLOP = 8;
 /** Seconds of watching the drive before a chequered flag stands at the roadside, once. */
 const FLAG_AFTER = 60;
 /** The flag's pole, out from the middle of our lane, and the flag on it, in metres and squares. */
@@ -303,7 +306,7 @@ export function startDriving({ stage, canvas, surface }: Parts) {
     }
   }
 
-  /** A chequered flag on a hairline pole, its free edge rippling; filled black first so the sky behind stops at its edge. */
+  /** A chequered flag on a hairline pole, its free edge rippling; backed in black so the sky behind fades out with it. */
   function drawFlag(z: number, f: number, horizon: number, cx: number) {
     if (z < NEAR || z >= FAR) return;
     const across = FLAG_SIDE + bendAt(z, drive.bend);
@@ -321,7 +324,7 @@ export function startDriving({ stage, canvas, surface }: Parts) {
       ctx.closePath();
     };
     const alpha = fog(z) * 0.9;
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = fog(z);
     ctx.fillStyle = "#000";
     outline();
     ctx.fill();
@@ -506,6 +509,36 @@ export function startDriving({ stage, canvas, surface }: Parts) {
     controls.throttle = true;
     loop.wake();
   }, options);
+  // touch-action is fixed when a touch starts, so a finger holding the throttle is kept from scrolling the page here.
+  let touch: { id: number; x: number; y: number; at: number; driving: boolean } | undefined;
+  surface.addEventListener("touchstart", event => {
+    const start = event.changedTouches[0];
+    if (touch || !start || event.touches.length !== 1) return;
+    touch = { id: start.identifier, x: start.clientX, y: start.clientY, at: event.timeStamp, driving: false };
+  }, { ...options, passive: true });
+  surface.addEventListener("touchmove", event => {
+    const current = touch;
+    const moved = current && Array.from(event.touches).find(item => item.identifier === current.id);
+    if (!current || !moved || reduced.matches) return;
+    if (!current.driving) {
+      const dx = moved.clientX - current.x;
+      const dy = moved.clientY - current.y;
+      const early = event.timeStamp - current.at < SCROLL_WINDOW_MS;
+      if (early && Math.hypot(dx, dy) < TOUCH_SLOP) return;
+      if (early && Math.abs(dy) > Math.abs(dx)) {
+        touch = undefined;
+        return;
+      }
+      current.driving = true;
+    }
+    if (event.cancelable) event.preventDefault();
+  }, { ...options, passive: false });
+  for (const type of ["touchend", "touchcancel"] as const) {
+    surface.addEventListener(type, event => {
+      const current = touch;
+      if (current && Array.from(event.changedTouches).some(item => item.identifier === current.id)) touch = undefined;
+    }, options);
+  }
   surface.addEventListener("pointermove", event => {
     if (!grip || event.pointerId !== grip.id) return;
     controls.steer = Math.max(-1, Math.min(1, (event.clientX - grip.x) / Math.max(1, width * STEER_REACH)));

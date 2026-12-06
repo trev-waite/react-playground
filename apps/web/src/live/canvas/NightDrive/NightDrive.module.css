@@ -39,7 +39,6 @@
 
 .surface[data-driving] {
   cursor: grabbing;
-  touch-action: none;
 }
 
 .surface:focus-visible {

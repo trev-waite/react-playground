@@ -71,6 +71,20 @@ describe("speed type", () => {
     }
   });
 
+  test("a tap while a sweep still carries the letters starts the lap from rest, so none runs into its neighbour", () => {
+    const places = line(0, 14);
+    const runners = places.map((place, i) => {
+      const runner = restingRunner();
+      runner.v = 960 * Math.exp(-((i - 4) ** 2) / 8);
+      return launch(runner, STAGE, launchDelay(place, STAGE));
+    });
+    let worst = 0;
+    run(places, runners, 4, now => {
+      for (let i = 0; i + 1 < places.length; i++) worst = Math.max(worst, overlap(places[i]!, now[i]!, places[i + 1]!, now[i + 1]!));
+    });
+    expect(worst).toBeLessThanOrEqual(0);
+  });
+
   test("a letter only comes round once its streak has left the stage", () => {
     const place = line(0, 1, 600)[0]!;
     let runner = launch(restingRunner(), STAGE, 0);

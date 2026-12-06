@@ -1,4 +1,5 @@
-export const QUOTE = ["IF", "YOU’RE", "NOT", "FIRST,", "YOU’RE", "LAST"] as const;
+/** Painted without the comma, as road markings are. */
+export const QUOTE = ["IF", "YOU’RE", "NOT", "FIRST", "YOU’RE", "LAST"] as const;
 /** The line as it is read aloud. */
 export const SPOKEN = "If you’re not first, you’re last";
 
