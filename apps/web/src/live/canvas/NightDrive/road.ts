@@ -1,4 +1,6 @@
-export const QUOTE = ["NOT", "ALL", "THOSE", "WHO", "WANDER", "ARE", "LOST"] as const;
+export const QUOTE = ["IF", "YOU’RE", "NOT", "FIRST,", "YOU’RE", "LAST"] as const;
+/** The line as it is read aloud. */
+export const SPOKEN = "If you’re not first, you’re last";
 
 /** Metres between painted words, and the stretch of bare road before the line comes round again. */
 export const WORD_GAP = 30;

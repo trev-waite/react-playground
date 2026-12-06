@@ -35,7 +35,7 @@ export function NightDrive() {
         <button
           className={styles.surface}
           type="button"
-          aria-label="A night road with “Not all those who wander are lost” painted along it."
+          aria-label="A night road with “If you’re not first, you’re last” painted along it."
         />
       </div>
     </Stage>

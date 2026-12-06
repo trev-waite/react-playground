@@ -7,6 +7,7 @@ import {
   LANE,
   NEAR,
   QUOTE,
+  SPOKEN,
   rush,
   startDrive,
   stepDrive,
@@ -47,17 +48,17 @@ const MOON_WIDTH = 0.16;
 const MOON_LIT = 0.42;
 const MOON_ROWS = 3;
 const PULSE_MS = 900;
-/** Seconds of watching the drive before a wanderer stands at the roadside, once. */
-const WANDERER_AFTER = 60;
-/** How far out the wanderer stands from the middle of our lane, and his outline in metres: across, then up from the ground. */
-const WANDERER_SIDE = LANE / 2 + 1.9;
-const WANDERER: readonly (readonly [number, number])[][] = [
-  [[-0.3, 0], [0.32, 0], [0.22, 1.25], [0.13, 1.42], [0.1, 1.6], [-0.1, 1.6], [-0.13, 1.42], [-0.22, 1.25], [-0.3, 0]],
-  [[-0.34, 1.62], [0.33, 1.58]],
-  [[-0.14, 1.61], [0, 2], [0.17, 2.1], [0.06, 1.97], [0.15, 1.59]],
-  [[-0.2, 1.08], [-0.37, 1.13]],
-  [[-0.4, 0], [-0.36, 1.98], [-0.3, 2.04]],
-];
+/** Seconds of watching the drive before a chequered flag stands at the roadside, once. */
+const FLAG_AFTER = 60;
+/** The flag's pole, out from the middle of our lane, and the flag on it, in metres and squares. */
+const FLAG_SIDE = LANE / 2 + 1.9;
+const POLE_HEIGHT = 3.3;
+const FLAG_SQUARE = 0.26;
+const FLAG_COLUMNS = 6;
+const FLAG_ROWS = 4;
+/** How far the flag's free edge lifts and falls, in metres, and how fast. */
+const FLAG_RIPPLE = 0.09;
+const FLAG_RATE = 4.5;
 const DRIVING_KEYS = ["ArrowUp", "ArrowLeft", "ArrowRight", " "];
 
 type Parts = { stage: HTMLElement; canvas: HTMLCanvasElement; surface: HTMLButtonElement };
@@ -137,8 +138,8 @@ export function startDriving({ stage, canvas, surface }: Parts) {
   const sky = Array.from({ length: SKY_DOTS }, () => ({ x: dotRandom(), y: dotRandom() ** 1.6, alpha: 0.12 + dotRandom() * 0.3 }));
   let painted: (Painted | undefined)[] = [];
   let watched = 0;
-  /** Where along the road the wanderer stands, once he has been placed. */
-  let wanderer: number | undefined;
+  /** Where along the road the flag stands, once it has been placed. */
+  let flag: number | undefined;
   const ahead: WordAhead[] = [];
   let stillWord = 0;
   let moon: HTMLCanvasElement | undefined;
@@ -302,24 +303,44 @@ export function startDriving({ stage, canvas, surface }: Parts) {
     }
   }
 
-  /** A hairline figure in a pointed hat, leaning on a staff, filled black so the night behind him stops at his outline. */
-  function drawWanderer(z: number, f: number, horizon: number, cx: number) {
+  /** A chequered flag on a hairline pole, its free edge rippling; filled black first so the sky behind stops at its edge. */
+  function drawFlag(z: number, f: number, horizon: number, cx: number) {
     if (z < NEAR || z >= FAR) return;
-    const across = WANDERER_SIDE + bendAt(z, drive.bend);
-    ctx.beginPath();
-    for (const line of WANDERER) {
-      for (let i = 0; i < line.length; i++) {
-        const [x, up] = line[i]!;
-        const sx = cx + (f * (across + x)) / z;
-        const sy = horizon + (f * (CAMERA_HEIGHT - up)) / z;
-        if (i === 0) ctx.moveTo(sx, sy);
-        else ctx.lineTo(sx, sy);
-      }
-    }
+    const across = FLAG_SIDE + bendAt(z, drive.bend);
+    const sx = (x: number) => cx + (f * (across + x)) / z;
+    const sy = (up: number) => horizon + (f * (CAMERA_HEIGHT - up)) / z;
+    const lift = (column: number) => {
+      const out = column / FLAG_COLUMNS;
+      return FLAG_RIPPLE * out * Math.sin(out * 5 - watched * FLAG_RATE);
+    };
+    const corner = (column: number, row: number) => [sx(column * FLAG_SQUARE), sy(POLE_HEIGHT - row * FLAG_SQUARE + lift(column))] as const;
+    const outline = () => {
+      ctx.beginPath();
+      for (let column = 0; column <= FLAG_COLUMNS; column++) ctx.lineTo(...corner(column, 0));
+      for (let column = FLAG_COLUMNS; column >= 0; column--) ctx.lineTo(...corner(column, FLAG_ROWS));
+      ctx.closePath();
+    };
+    const alpha = fog(z) * 0.9;
     ctx.globalAlpha = 1;
     ctx.fillStyle = "#000";
+    outline();
     ctx.fill();
-    ctx.globalAlpha = fog(z) * 0.9;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    for (let row = 0; row < FLAG_ROWS; row++) {
+      for (let column = row % 2; column < FLAG_COLUMNS; column += 2) {
+        ctx.moveTo(...corner(column, row));
+        ctx.lineTo(...corner(column + 1, row));
+        ctx.lineTo(...corner(column + 1, row + 1));
+        ctx.lineTo(...corner(column, row + 1));
+        ctx.closePath();
+      }
+    }
+    ctx.fill();
+    outline();
+    ctx.moveTo(sx(0), sy(0));
+    ctx.lineTo(sx(0), sy(POLE_HEIGHT + 0.08));
     ctx.stroke();
   }
 
@@ -376,7 +397,7 @@ export function startDriving({ stage, canvas, surface }: Parts) {
       if (word && (!reduced.matches || index === stillWord)) drawWord(word, z, f, horizon, cx);
     }
     ctx.restore();
-    if (wanderer !== undefined) drawWanderer(wanderer - drive.distance, f, horizon, cx);
+    if (flag !== undefined) drawFlag(flag - drive.distance, f, horizon, cx);
     ctx.globalAlpha = 1;
     if (edgeFade) {
       ctx.fillStyle = edgeFade.left;
@@ -413,8 +434,8 @@ export function startDriving({ stage, canvas, surface }: Parts) {
     surface.setAttribute(
       "aria-label",
       reduced.matches
-        ? `A night road with “${QUOTE.join(" ").toLowerCase()}” painted along it. Showing “${QUOTE[stillWord]!.toLowerCase()}”; press for the next word.`
-        : `A night road with “Not all those who wander are lost” painted along it, one word at a time. Press and hold to speed up; drag or use the arrow keys to steer.`,
+        ? `A night road with “${SPOKEN}” painted along it. Showing “${QUOTE[stillWord]!.toLowerCase()}”; press for the next word.`
+        : `A night road with “${SPOKEN}” painted along it, one word at a time. Press and hold to speed up; drag or use the arrow keys to steer.`,
     );
   }
 
@@ -438,7 +459,7 @@ export function startDriving({ stage, canvas, surface }: Parts) {
     const seconds = Math.min(delta, 50) / 1000;
     drive = stepDrive(drive, seconds, controls);
     watched += seconds;
-    if (wanderer === undefined && watched >= WANDERER_AFTER) wanderer = drive.distance + FAR;
+    if (flag === undefined && watched >= FLAG_AFTER) flag = drive.distance + FAR;
     push += ((controls.throttle ? 1 : 0) - push) * (1 - Math.exp(-(controls.throttle ? 7 : 2.2) * seconds));
     draw();
     return true;
