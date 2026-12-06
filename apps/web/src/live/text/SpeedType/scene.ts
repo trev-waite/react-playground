@@ -17,7 +17,10 @@ const SWEEP_SLOP = 10;
 type Parts = { stage: HTMLElement; canvas: HTMLCanvasElement; surface: HTMLButtonElement };
 
 type Letter = Place & {
-  /** The letter's line count, line and place on it, so a resize keeps each letter's own lap. */
+  /**
+   * The stage width, line count, line and place on the line. A lap is kept through a resize only while all of
+   * these hold, since a runner's offsets are measured against the stage it set off on; otherwise the line rests.
+   */
   key: string;
   sprite: HTMLCanvasElement;
   /** Where the sprite's origin sits from the letter's left edge on the baseline, in CSS pixels. */
@@ -127,7 +130,7 @@ export function startSpeedType({ stage, canvas, surface }: Parts) {
         paint.globalCompositeOperation = "source-over";
         rows.push(bands.map(band => Math.min(sprite.height - 1, Math.round((capTop - cap + (band.top + band.bottom) / 2) * ratio))));
         const place = { left, width: metrics.width, line: row, tail: cap * TAIL_CAPS };
-        const key = `${lines.length}:${row}:${i}`;
+        const key = `${width}:${lines.length}:${row}:${i}`;
         const kept = previous.find(letter => letter.key === key)?.runner;
         letters.push({ ...place, key, sprite, padLeft, capTop, baseline, stripes: [], runner: kept ?? restingRunner() });
       }

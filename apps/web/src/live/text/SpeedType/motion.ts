@@ -91,8 +91,9 @@ export function launchDelay(place: Place, stageWidth: number): number {
 
 /**
  * Every letter runs the same lap, only started at its own time, front first. So no letter can catch the one
- * ahead of it: the line pulls away, comes round and brakes into place in order. A push still carrying a letter
- * is dropped, so every letter starts the lap from the same speed.
+ * ahead of it: the line pulls away, comes round and brakes into place in order. A letter still carried by a push
+ * stops where it is and holds there until its turn, so every letter sets off from the same speed and the lap
+ * never closes a gap.
  */
 export function launch(runner: Runner, stageWidth: number, delay: number): Runner {
   if (runner.phase === "out" || runner.phase === "in") return runner;
@@ -111,7 +112,6 @@ export function arrive(stageWidth: number, delay = 0): Runner {
 export function stepRunner(runner: Runner, place: Place, stageWidth: number, seconds: number): Runner {
   if (runner.wait > 0) {
     runner.wait = Math.max(0, runner.wait - seconds);
-    if (runner.phase === "out") spring(runner, seconds);
     return runner;
   }
   switch (runner.phase) {

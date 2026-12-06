@@ -513,12 +513,12 @@ export function startDriving({ stage, canvas, surface }: Parts) {
   let touch: { id: number; x: number; y: number; at: number; driving: boolean } | undefined;
   surface.addEventListener("touchstart", event => {
     const start = event.changedTouches[0];
-    if (touch || !start || event.touches.length !== 1) return;
+    if (touch || !start || event.targetTouches.length !== 1) return;
     touch = { id: start.identifier, x: start.clientX, y: start.clientY, at: event.timeStamp, driving: false };
   }, { ...options, passive: true });
   surface.addEventListener("touchmove", event => {
     const current = touch;
-    const moved = current && Array.from(event.touches).find(item => item.identifier === current.id);
+    const moved = current && Array.from(event.changedTouches).find(item => item.identifier === current.id);
     if (!current || !moved || reduced.matches) return;
     if (!current.driving) {
       const dx = moved.clientX - current.x;

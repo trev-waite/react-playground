@@ -18,9 +18,9 @@ function overlap(a: Place, ra: Runner, b: Place, rb: Runner): number {
   return Math.min(al + a.width, bl + b.width) - Math.max(al, bl);
 }
 
-function run(places: Place[], runners: Runner[], seconds: number, each: (runners: Runner[]) => void) {
-  for (let t = 0; t < seconds; t += STEP) {
-    runners.forEach((runner, i) => (runners[i] = stepRunner(runner, places[i]!, STAGE, STEP)));
+function run(places: Place[], runners: Runner[], seconds: number, each: (runners: Runner[]) => void, step = STEP) {
+  for (let t = 0; t < seconds; t += step) {
+    runners.forEach((runner, i) => (runners[i] = stepRunner(runner, places[i]!, STAGE, step)));
     each(runners);
   }
 }
@@ -83,6 +83,26 @@ describe("speed type", () => {
       for (let i = 0; i + 1 < places.length; i++) worst = Math.max(worst, overlap(places[i]!, now[i]!, places[i + 1]!, now[i + 1]!));
     });
     expect(worst).toBeLessThanOrEqual(0);
+  });
+
+  test("a lap started while a sweep is still settling never brings two letters closer than they were, at 60fps", () => {
+    const frame = 1 / 60;
+    for (const [centre, peak, settle] of [[7, 1600, 0.1], [10, 960, 0.05], [3, -1600, 0.2]] as const) {
+      const places = line(0, 14);
+      const pushed = places.map((_, i) => {
+        const runner = restingRunner();
+        runner.v = peak * Math.exp(-((i - centre) ** 2) / 8);
+        return runner;
+      });
+      run(places, pushed, settle, () => {}, frame);
+      const start = places.map((place, i) => (i + 1 < places.length ? Math.max(0, overlap(place, pushed[i]!, places[i + 1]!, pushed[i + 1]!)) : 0));
+      const runners = pushed.map((runner, i) => launch(runner, STAGE, launchDelay(places[i]!, STAGE)));
+      const worst = start.map(() => 0);
+      run(places, runners, 4, now => {
+        for (let i = 0; i + 1 < places.length; i++) worst[i] = Math.max(worst[i]!, overlap(places[i]!, now[i]!, places[i + 1]!, now[i + 1]!));
+      }, frame);
+      worst.forEach((most, i) => expect(most).toBeLessThanOrEqual(start[i]! + 1));
+    }
   });
 
   test("a letter only comes round once its streak has left the stage", () => {
