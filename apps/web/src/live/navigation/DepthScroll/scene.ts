@@ -125,12 +125,19 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     loop.wake();
   }
 
+  /** Where the scroll so far has asked the pages to be; they spring after it. */
+  function dragGoal(held: Drag): number {
+    return held.from + scrubOffset(held.travel, held.deadZone, held.pageTravel);
+  }
+
   function letGo() {
     clearTimeout(letGoTimer);
     zone.removeAttribute("data-scrolling");
     if (!drag) return;
+    // From the goal, not where the spring has reached, so a fast swipe lands the same at any frame rate.
+    const goal = dragGoal(drag);
     drag = null;
-    settle(settleTarget(at.value, direction));
+    settle(settleTarget(goal, direction));
   }
 
   function markCurrent(index: number) {
@@ -179,7 +186,7 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     }
     // The rail's orange fill: inside the dead zone it grows with the lean toward the next page; past it, it
     // marks the page letting go lands on, and fades as the pages arrive there.
-    const heading = bought ? (drag ? settleTarget(shown, direction) : target) : origin + Math.sign(shown - origin);
+    const heading = bought ? (drag ? settleTarget(dragGoal(drag), direction) : target) : origin + Math.sign(shown - origin);
     const reach = bought ? 1 : Math.min(1, Math.abs(shown - origin) / LEAN);
     const strength = bought && !drag ? Math.min(1, Math.abs(target - shown) / (1 - LEAN)) : 1;
     const headingIndex = pageIndex(heading, count);
@@ -232,7 +239,7 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     const seconds = Math.min(delta, 64) / 1000;
     let moving = false;
     if (drag) {
-      const goal = drag.from + scrubOffset(drag.travel, drag.deadZone, drag.pageTravel);
+      const goal = dragGoal(drag);
       at = stepSpring(at, goal, drag.stiffness, seconds);
       moving = Math.abs(at.value - goal) > SETTLED || Math.abs(at.velocity) > SETTLED;
       if (!moving) at = { value: goal, velocity: 0 };
