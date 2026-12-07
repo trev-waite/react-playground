@@ -27,6 +27,7 @@ export const cardOrder: readonly string[] = [
   "shaders/GlassTile",
   "tools/SlideRule",
   "text/LiftOff",
+  "canvas/NightDrive",
   "particles/FlowLines",
   "canvas/ContourForm",
   "text/SlitType",

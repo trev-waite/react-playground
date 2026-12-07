@@ -1,0 +1,46 @@
+.stage {
+  --stage-paper: #000;
+  --stage-ink: #efeae0;
+  --stage-muted: #8d8881;
+  --stage-accent: #e8a33d;
+}
+
+.frame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.surface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  appearance: none;
+  cursor: grab;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.surface[data-driving] {
+  cursor: grabbing;
+}
+
+.surface:focus-visible {
+  outline-offset: -4px;
+}
