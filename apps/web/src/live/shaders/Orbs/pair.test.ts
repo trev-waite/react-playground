@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createPair, mergeOf, orbAtPoint, pairAtRest, placePair, radiusOf, reachOf, releaseOrb, stepPair, type Hold, type Pair } from "./pair";
+import { createPair, mergeOf, orbAtPoint, orbRadius, pairAtRest, pairCalm, placePair, radiusOf, reachOf, releaseOrb, stepPair, throwPair, type Hold, type Pair } from "./pair";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -151,5 +151,68 @@ describe("Orbs", () => {
     expect(orbAtPoint(pair, { x: a.x + 5, y: a.y })).toBe(0);
     expect(orbAtPoint(pair, { x: b.x - 5, y: b.y + 5 })).toBe(1);
     expect(orbAtPoint(pair, { x: 2, y: 2 })).toBe(-1);
+  });
+
+  test("a showing hand throws the orbs about: they hit the walls, join and part again and again, then rest once it stops", () => {
+    for (const [width, height, seed] of [[240, 240, 1], [300, 300, 2], [420, 260, 3], [1100, 700, 4]] as const) {
+      let state = seed;
+      const random = () => {
+        state = (state * 1664525 + 1013904223) % 4294967296;
+        return state / 4294967296;
+      };
+      const pair = createPair(width, height, orbRadius(width, height));
+      let joins = 0;
+      let parts = 0;
+      let walls = 0;
+      let throws = 0;
+      let calmFor = 0;
+      for (let frame = 0; frame < 60 * 60; frame++) {
+        const joined = pair.joined;
+        const touching = pair.orbs.map(orb => orb.touching);
+        stepPair(pair, 1 / 60, width, height, null);
+        if (!joined && pair.joined) joins++;
+        if (joined && !pair.joined) parts++;
+        walls += pair.orbs.filter((orb, index) => orb.touching & ~touching[index]!).length;
+        for (const orb of pair.orbs) {
+          expect(orb.x).toBeGreaterThanOrEqual(0);
+          expect(orb.x).toBeLessThanOrEqual(width);
+          expect(orb.y).toBeGreaterThanOrEqual(0);
+          expect(orb.y).toBeLessThanOrEqual(height);
+        }
+        calmFor = pairCalm(pair) ? calmFor + 1 : 0;
+        if (calmFor > 30) {
+          throwPair(pair, width, height, random);
+          throws++;
+          calmFor = 0;
+        }
+      }
+      expect(throws).toBeGreaterThanOrEqual(25);
+      expect(joins).toBeGreaterThanOrEqual(throws / 4);
+      expect(parts).toBeGreaterThanOrEqual(joins - 1);
+      expect(walls).toBeGreaterThanOrEqual(throws / 2);
+      let frames = 0;
+      while (stepPair(pair, 1 / 60, width, height, null) && frames < 900) frames++;
+      expect(pairAtRest(pair)).toBe(true);
+    }
+  });
+
+  test("a bank shot the other orb stands in the way of is rolled straight at it instead", () => {
+    const pair = createPair(240, 240, orbRadius(240, 240));
+    const draws = [0.5, 0.1, 0.5, 0.1, 0.3];
+    throwPair(pair, 240, 240, () => draws.shift()!);
+    const [a] = pair.orbs;
+    expect(a.vx).toBeGreaterThan(0);
+    expect(Math.hypot(a.vx, a.vy)).toBeLessThan(400);
+  });
+
+  test("shrinking the canvas until both orbs clamp to one corner still lets them come to rest", () => {
+    const pair = createPair(1200, 720, 84);
+    pair.orbs[0].x = 900;
+    pair.orbs[1].x = 1000;
+    pair.radius = orbRadius(320, 320);
+    placePair(pair, 320, 320);
+    let frames = 0;
+    while (stepPair(pair, 1 / 60, 320, 320, null) && frames < 600) frames++;
+    expect(pairAtRest(pair)).toBe(true);
   });
 });

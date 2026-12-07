@@ -128,7 +128,7 @@ export function DeckCard({
         "--page-height": px(page.height),
       } as CSSProperties}
     >
-      <div ref={previewRef} className={styles.preview} style={previewStyle} inert={!pageInteractive}>
+      <div ref={previewRef} className={styles.preview} style={previewStyle} inert={!pageInteractive} data-showcase={onOpen ? "" : undefined}>
         <FitStage areaRef={areaRef} fitRef={fitRef}>
           {mounted ? <Members key={resetKey} members={card.members} familyWidth={membersWidth} /> : null}
         </FitStage>

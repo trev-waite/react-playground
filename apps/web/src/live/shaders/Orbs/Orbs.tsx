@@ -1,8 +1,25 @@
 import { useEffect, useRef } from "react";
 import { createFlick } from "@/live/kit/flick";
 import { FULLSCREEN_VERTEX, linkProgram, showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { blendOf, createPair, nudgeOrb, orbAtPoint, orbRadius, placePair, radiusOf, releaseOrb, settlePair, snapPair, stepPair, type Pair, type Point } from "./pair";
+import {
+  blendOf,
+  createPair,
+  nudgeOrb,
+  orbAtPoint,
+  orbRadius,
+  pairCalm,
+  placePair,
+  radiusOf,
+  releaseOrb,
+  settlePair,
+  snapPair,
+  stepPair,
+  throwPair,
+  type Pair,
+  type Point,
+} from "./pair";
 import { ORBS_FRAGMENT } from "./shader";
 import styles from "./Orbs.module.css";
 
@@ -12,6 +29,9 @@ const MAX_FLING = 3000;
 const NUDGE_SPEED = 480;
 const NUDGE_STEP = 24;
 const GROUND = [0, 0, 0] as const;
+/** In a grid, a hand throws the orbs again once they have calmed and at least this long has passed, give or take. */
+const SHOW_PAUSE_MS = 900;
+const SHOW_PAUSE_SPREAD_MS = 900;
 
 type Grab = { id: number; index: 0 | 1; offset: Point; target: Point };
 
@@ -24,6 +44,8 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
   let size: CanvasSize | null = null;
   let grab: Grab | null = null;
   let active: 0 | 1 = 0;
+  let showing = false;
+  let nextShowAt = 0;
   const flick = createFlick();
 
   function draw() {
@@ -62,7 +84,7 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  function tick(_now: number, elapsed: number) {
+  function tick(now: number, elapsed: number) {
     if (!pair || !size) return;
     if (reduced.matches) {
       if (grab) {
@@ -79,10 +101,20 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
     const moving = stepPair(pair, elapsed / 1000, size.width, size.height, grab ? { index: grab.index, target: grab.target } : null);
     if (!moving) settlePair(pair);
     draw();
-    return moving;
+    if (showing && !grab && now >= nextShowAt && pairCalm(pair)) {
+      throwPair(pair, size.width, size.height, Math.random);
+      nextShowAt = now + SHOW_PAUSE_MS + Math.random() * SHOW_PAUSE_SPREAD_MS;
+      return true;
+    }
+    if (moving) return true;
+    if (showing) return nextShowAt - now;
   }
 
-  const loop = visibleLoop(surface, tick);
+  const loop = visibleLoop(surface, tick, {
+    onVisibleChange(visible) {
+      if (visible) nextShowAt = performance.now() + SHOW_PAUSE_MS;
+    },
+  });
 
   function letGo() {
     if (!grab) return;
@@ -204,6 +236,11 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
     loop.wake();
   }
 
+  const stopShowing = watchShowcase(surface, next => {
+    showing = next;
+    nextShowAt = performance.now() + SHOW_PAUSE_MS;
+    if (program) loop.wake();
+  });
   const motionChanged = () => loop.wake();
   const focusChanged = () => draw();
   reduced.addEventListener("change", motionChanged);
@@ -220,6 +257,7 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
 
   return () => {
     loop.stop();
+    stopShowing();
     reduced.removeEventListener("change", motionChanged);
     surface.removeEventListener("focus", focusChanged);
     surface.removeEventListener("blur", focusChanged);

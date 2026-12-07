@@ -266,9 +266,10 @@ export function stepPair(pair: Pair, seconds: number, width: number, height: num
     attract(pair, dt);
     const radius = radiusOf(pair);
     pair.orbs.forEach((orb, index) => {
-      if (hold?.index === index) {
-        orb.vx += ((hold.target.x - orb.x) * GRAB_STIFFNESS - orb.vx * GRAB_DAMPING) * dt;
-        orb.vy += ((hold.target.y - orb.y) * GRAB_STIFFNESS - orb.vy * GRAB_DAMPING) * dt;
+      const held = hold?.index === index ? hold : undefined;
+      if (held) {
+        orb.vx += ((held.target.x - orb.x) * GRAB_STIFFNESS - orb.vx * GRAB_DAMPING) * dt;
+        orb.vy += ((held.target.y - orb.y) * GRAB_STIFFNESS - orb.vy * GRAB_DAMPING) * dt;
       } else {
         const keep = Math.exp(-ROLL_FRICTION * dt);
         orb.vx *= keep;
@@ -276,7 +277,7 @@ export function stepPair(pair: Pair, seconds: number, width: number, height: num
       }
       orb.x += orb.vx * dt;
       orb.y += orb.vy * dt;
-      bounce(orb, radius, width, height, hold?.index === index);
+      bounce(orb, radius, width, height, held !== undefined);
       shape(orb, dt);
     });
     contain(pair, width, height);
@@ -322,6 +323,11 @@ export function placePair(pair: Pair, width: number, height: number) {
     orb.x = Math.min(Math.max(orb.x, radius), Math.max(radius, width - radius));
     orb.y = Math.min(Math.max(orb.y, radius), Math.max(radius, height - radius));
   }
+  const [a, b] = pair.orbs;
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-3) {
+    a.x -= 0.5;
+    b.x += 0.5;
+  }
   contain(pair, width, height);
 }
 
@@ -330,4 +336,94 @@ export function orbAtPoint(pair: Pair, point: Point): -1 | 0 | 1 {
   const [a, b] = pair.orbs.map(orb => Math.hypot(point.x - orb.x, point.y - orb.y)) as [number, number];
   if (Math.min(a, b) > reach) return -1;
   return a <= b ? 0 : 1;
+}
+
+/** Both orbs slower than this, a showing hand may throw again. */
+const CALM_SPEED = 30;
+/** How fast a thrown orb should still be rolling when it reaches the other. */
+const ARRIVE_SPEED = 240;
+const MAX_THROW = 3000;
+const AIM_SPREAD = 0.7;
+const BANK_CHANCE = 0.4;
+const SCATTER_CHANCE = 0.2;
+
+export function pairCalm(pair: Pair): boolean {
+  return pair.orbs.every(orb => Math.hypot(orb.vx, orb.vy) < CALM_SPEED);
+}
+
+/** How near `point` comes to the segment from `from` to `to`. */
+function gapTo(point: Point, from: Point, to: Point): number {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const t = Math.min(1, Math.max(0, ((point.x - from.x) * dx + (point.y - from.y) * dy) / Math.max(1e-6, dx * dx + dy * dy)));
+  return Math.hypot(point.x - from.x - dx * t, point.y - from.y - dy * t);
+}
+
+function fling(orb: Orb, angle: number, speed: number) {
+  orb.vx = Math.cos(angle) * speed;
+  orb.vy = Math.sin(angle) * speed;
+}
+
+/**
+ * The speed and heading that roll `mover` into `to`, straight or banked once off a wall, arriving at
+ * `ARRIVE_SPEED`. Rolling friction takes off speed in proportion to distance, and a wall keeps only
+ * `RESTITUTION` of the speed into it, so a bank aims past the wall by the far leg over `RESTITUTION`.
+ */
+function shot(mover: Point, to: Point, wall: -1 | 0 | 1 | 2 | 3, reach: number, width: number, height: number): { angle: number; speed: number } {
+  const along = Math.max(0, Math.hypot(to.x - mover.x, to.y - mover.y) - 2 * reach);
+  if (wall === -1) return { angle: Math.atan2(to.y - mover.y, to.x - mover.x), speed: ROLL_FRICTION * along + ARRIVE_SPEED };
+  const vertical = wall < 2;
+  const line = wall === 0 ? reach : wall === 1 ? width - reach : wall === 2 ? reach : height - reach;
+  const near = Math.abs((vertical ? mover.x : mover.y) - line);
+  const far = Math.abs((vertical ? to.x : to.y) - line);
+  const side = Math.sign((vertical ? mover.x : mover.y) - line);
+  if (near < reach / 4) return shot(mover, to, -1, reach, width, height);
+  const aimed = vertical ? { x: line - (side * far) / RESTITUTION, y: to.y } : { x: to.x, y: line - (side * far) / RESTITUTION };
+  const dx = aimed.x - mover.x;
+  const dy = aimed.y - mover.y;
+  const angle = Math.atan2(dy, dx);
+  const into = Math.abs(vertical ? Math.cos(angle) : Math.sin(angle));
+  const kept = Math.hypot(RESTITUTION * into, Math.sqrt(1 - into * into));
+  const first = Math.hypot(dx, dy) * (near / Math.max(1e-3, near + far / RESTITUTION));
+  const hit = { x: mover.x + Math.cos(angle) * first, y: mover.y + Math.sin(angle) * first };
+  if (gapTo(to, mover, hit) < 2.2 * reach) return shot(mover, to, -1, reach, width, height);
+  const second = Math.max(0, (Math.hypot(dx, dy) - first) * kept - 2 * reach);
+  return { angle, speed: ROLL_FRICTION * first + (ROLL_FRICTION * second + ARRIVE_SPEED) / kept };
+}
+
+/**
+ * Where a hand showing the orbs off flings them next, drawn from `random`: a joined pair is torn apart along
+ * any line, and a parted one is mostly rolled back together, straight or off a wall, now and then scattered.
+ */
+export function throwPair(pair: Pair, width: number, height: number, random: () => number) {
+  const r = pair.radius;
+  const [a, b] = pair.orbs;
+  if (pair.joined) {
+    const x = (a.x + b.x) / 2;
+    const y = (a.y + b.y) / 2;
+    const room = (angle: number) => {
+      const cos = Math.abs(Math.cos(angle));
+      const sin = Math.abs(Math.sin(angle));
+      const across = Math.min(x - r, width - r - x) / Math.max(cos, 1e-3);
+      const down = Math.min(y - r, height - r - y) / Math.max(sin, 1e-3);
+      return Math.min(across, down);
+    };
+    const angle = [random(), random(), random()].map(each => each * 2 * Math.PI).reduce((best, each) => (room(each) > room(best) ? each : best));
+    const speed = r * (16 + 6 * random()) + 300;
+    fling(a, angle + Math.PI, speed);
+    fling(b, angle, speed);
+    return;
+  }
+  if (random() < SCATTER_CHANCE) {
+    for (const orb of pair.orbs) fling(orb, random() * 2 * Math.PI, Math.min(MAX_THROW, ROLL_FRICTION * Math.min(width, height) * (1 + random())));
+    return;
+  }
+  const [mover, still] = random() < 0.5 ? [a, b] : [b, a];
+  const offset = (random() - 0.5) * 2 * AIM_SPREAD * r;
+  const toward = Math.atan2(still.y - mover.y, still.x - mover.x);
+  const to = { x: still.x - Math.sin(toward) * offset, y: still.y + Math.cos(toward) * offset };
+  const wall = random() < BANK_CHANCE ? (Math.floor(random() * 4) as 0 | 1 | 2 | 3) : -1;
+  const banked = shot(mover, to, wall, r, width, height);
+  const { angle, speed } = banked.speed <= MAX_THROW ? banked : shot(mover, to, -1, r, width, height);
+  fling(mover, angle, Math.min(MAX_THROW, speed));
 }
