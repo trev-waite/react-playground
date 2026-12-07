@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createPair, mergeOf, orbAtPoint, orbRadius, pairAtRest, placePair, radiusOf, reachOf, releaseOrb, showcasePoses, stepPair, type Hold, type Pair } from "./pair";
+import { createPair, mergeOf, orbAtPoint, orbRadius, pairAtRest, pairCalm, placePair, radiusOf, reachOf, releaseOrb, stepPair, throwPair, type Hold, type Pair } from "./pair";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -153,27 +153,44 @@ describe("Orbs", () => {
     expect(orbAtPoint(pair, { x: 2, y: 2 })).toBe(-1);
   });
 
-  test("a hand holding both orbs merges them, then tears them apart to rest, even in a small tile", () => {
-    for (const [width, height] of [[240, 240], [300, 300], [1100, 700]] as const) {
-      const radius = orbRadius(width, height);
-      const pair = createPair(width, height, radius);
-      const poses = showcasePoses(pair, width, height);
-      const carry = (to: readonly [{ x: number; y: number }, { x: number; y: number }]) => {
-        const from = pair.orbs.map(orb => ({ x: orb.x, y: orb.y }));
-        for (let frame = 1; frame <= 100; frame++) {
-          const t = frame / 100;
-          const holds: Hold[] = [0, 1].map(index => ({
-            index: index as 0 | 1,
-            target: { x: from[index]!.x + (to[index]!.x - from[index]!.x) * t, y: from[index]!.y + (to[index]!.y - from[index]!.y) * t },
-          }));
-          stepPair(pair, 1 / 60, width, height, holds);
-        }
-        for (let frame = 0; frame < 600 && stepPair(pair, 1 / 60, width, height, null); frame++);
+  test("a showing hand throws the orbs about: they hit the walls, join and part again and again, then rest once it stops", () => {
+    for (const [width, height, seed] of [[240, 240, 1], [300, 300, 2], [420, 260, 3], [1100, 700, 4]] as const) {
+      let state = seed;
+      const random = () => {
+        state = (state * 1664525 + 1013904223) % 4294967296;
+        return state / 4294967296;
       };
-      carry(poses.together);
-      expect(pair.joined).toBe(true);
-      carry(poses.apart);
-      expect(pair.joined).toBe(false);
+      const pair = createPair(width, height, orbRadius(width, height));
+      let joins = 0;
+      let parts = 0;
+      let walls = 0;
+      let throws = 0;
+      let calmFor = 0;
+      for (let frame = 0; frame < 60 * 60; frame++) {
+        const joined = pair.joined;
+        const touching = pair.orbs.map(orb => orb.touching);
+        stepPair(pair, 1 / 60, width, height, null);
+        if (!joined && pair.joined) joins++;
+        if (joined && !pair.joined) parts++;
+        walls += pair.orbs.filter((orb, index) => orb.touching & ~touching[index]!).length;
+        for (const orb of pair.orbs) {
+          expect(orb.x).toBeGreaterThanOrEqual(0);
+          expect(orb.x).toBeLessThanOrEqual(width);
+          expect(orb.y).toBeGreaterThanOrEqual(0);
+          expect(orb.y).toBeLessThanOrEqual(height);
+        }
+        calmFor = pairCalm(pair) ? calmFor + 1 : 0;
+        if (calmFor > 30) {
+          throwPair(pair, width, height, random);
+          throws++;
+          calmFor = 0;
+        }
+      }
+      expect(joins).toBeGreaterThanOrEqual(throws / 4);
+      expect(parts).toBeGreaterThanOrEqual(joins - 1);
+      expect(walls).toBeGreaterThanOrEqual(throws / 2);
+      let frames = 0;
+      while (stepPair(pair, 1 / 60, width, height, null) && frames < 900) frames++;
       expect(pairAtRest(pair)).toBe(true);
     }
   });
