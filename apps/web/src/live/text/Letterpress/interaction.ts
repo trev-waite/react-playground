@@ -1,6 +1,7 @@
 import { clamp, flightOrder, flightPose, FLIGHT_SPAN, followScroll, letterDeparture, LETTERS, liftScale, SETTLE_MS, springOffset, type Pose } from "./scene";
 import { connectScrubber } from "./scrubber";
 import { prepareGlyphArt } from "./glyphArt";
+import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 
 type Point = { x: number; y: number };
@@ -26,6 +27,8 @@ const TOUCH_HOLD_MS = 170;
 const TOUCH_SLOP = 8;
 const WHEEL_PAUSE_MS = 160;
 const PLAYBACK_MS = 2100;
+const SHOW_TITLE_MS = 3600;
+const SHOW_PILE_MS = 900;
 const ACTIVE_DEPTH = 24;
 const WORD_DEPTH = 12;
 const FIRST_DEPARTURE = letterDeparture(0, LETTERS.length);
@@ -108,8 +111,11 @@ export function connectLetterpress(stage: HTMLDivElement, scrollport: HTMLDivEle
   let press: Press | null = null;
   let grab: Grab | null = null;
   let hold = 0;
+  let showing = false;
+  let nextShowAt: number | null = null;
   const loop = visibleLoop(stage, now => {
     draw(now);
+    return nextShowAt === null || reduced.matches ? false : nextShowAt - now;
   }, {
     onVisibleChange: visible => {
       if (visible) return;
@@ -153,6 +159,11 @@ export function connectLetterpress(stage: HTMLDivElement, scrollport: HTMLDivEle
 
   function draw(now: number) {
     if (group.inert !== reduced.matches) syncMotionPreference();
+    if (showing && !reduced.matches && !playback && nextShowAt !== null && now >= nextShowAt) {
+      nextShowAt = null;
+      if (isTitleAssembled()) seek(0);
+      else playback = { phase: "advance", paused: false };
+    }
     const elapsed = clamp(now - (lastFrame ?? now - 16.7), 0, 40);
     let next = targetProgress;
     if (playback && !playback.paused) {
@@ -206,6 +217,7 @@ export function connectLetterpress(stage: HTMLDivElement, scrollport: HTMLDivEle
     });
     lastFrame = moving ? now : null;
     if (moving) requestDraw();
+    else if (showing && !reduced.matches && nextShowAt === null) nextShowAt = now + (progress === 1 ? SHOW_TITLE_MS : SHOW_PILE_MS);
   }
 
   function requestDraw() {
@@ -577,6 +589,7 @@ export function connectLetterpress(stage: HTMLDivElement, scrollport: HTMLDivEle
   reduced.addEventListener("change", () => {
     syncMotionPreference();
     draw(performance.now());
+    requestDraw();
   }, options);
   function refreshScrollRange() {
     scrollRange = scrollport ? scrollport.scrollHeight - scrollport.clientHeight : 0;
@@ -595,6 +608,17 @@ export function connectLetterpress(stage: HTMLDivElement, scrollport: HTMLDivEle
   });
   resize.observe(group);
 
+  let watching = false;
+  const stopShowing = scrollport ? watchShowcase(stage, next => {
+    showing = next;
+    nextShowAt = showing && watching ? performance.now() + SHOW_TITLE_MS : null;
+    stage.toggleAttribute("data-eased", watching && loop.visible);
+    stage.toggleAttribute("data-showcasing", showing);
+    if (!showing) seekManually(progress);
+    requestDraw();
+  }) : () => {};
+  watching = true;
+
   syncMotionPreference();
   draw(performance.now());
   group.setAttribute("data-ready", "");
@@ -603,6 +627,9 @@ export function connectLetterpress(stage: HTMLDivElement, scrollport: HTMLDivEle
     seek,
     dispose() {
       drop(false);
+      stopShowing();
+      stage.removeAttribute("data-showcasing");
+      stage.removeAttribute("data-eased");
       listeners.abort();
       scrollport?.removeAttribute("data-stop-at-edge");
       for (const slot of slots) slot.node.removeAttribute("data-placed");

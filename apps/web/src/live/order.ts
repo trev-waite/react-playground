@@ -11,7 +11,6 @@ export const cardOrder: readonly string[] = [
   "particles/WindTunnel",
   "dither/MoonPhase",
   "text/FlipDots",
-  "particles/BubbleChamber",
   "particles/GandalfHologram",
   "dither/EPaper",
   "navigation/MenuPill",

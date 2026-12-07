@@ -48,6 +48,9 @@
 }
 
 .stage {
+  --control-px: calc(1px / var(--preview-scale, 1));
+  --control-gap: clamp(0px, calc(5cqh - 5 * var(--control-px)), 17px);
+
   position: sticky;
   top: 0;
   width: 100%;
@@ -67,6 +70,28 @@
   grid-row: 1;
   min-height: 0;
   container-type: size;
+}
+
+/*
+ * With the bar faded out, the field sinks by half the bar's height to sit in the middle of the card.
+ * The ease runs on a plain number, since the bar's height changes with every frame of a card's flight.
+ */
+@property --letterpress-sink {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+.field {
+  translate: 0 calc(var(--letterpress-sink) * (53 * var(--control-px) + var(--control-gap)) / 2);
+}
+
+.stage[data-showcasing] .field {
+  --letterpress-sink: 1;
+}
+
+.stage[data-eased] .field {
+  transition: --letterpress-sink 560ms cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 .plate {
@@ -186,7 +211,6 @@
 }
 
 .controls {
-  --control-px: calc(1px / var(--preview-scale, 1));
   --control-tint: color-mix(in srgb, var(--ink) 8%, transparent);
 
   position: relative;
@@ -199,13 +223,19 @@
   box-sizing: border-box;
   width: min(calc(100% - 24 * var(--control-px)), calc(400 * var(--control-px)));
   margin-inline: auto;
-  margin-block-end: clamp(0px, calc(5cqh - 5 * var(--control-px)), 17px);
+  margin-block-end: var(--control-gap);
   padding: calc(4 * var(--control-px)) calc(18 * var(--control-px)) calc(4 * var(--control-px)) calc(4 * var(--control-px));
   border-radius: 999px;
   background: var(--control-tint);
   font: 600 max(0.75rem, calc(13 * var(--control-px))) / 1.4 system-ui, sans-serif;
   color: var(--ink);
   pointer-events: none;
+  transition: opacity 200ms ease, visibility 200ms;
+}
+
+.stage[data-showcasing] .controls {
+  visibility: hidden;
+  opacity: 0;
 }
 
 .playback {
@@ -363,6 +393,10 @@
 
   .controls {
     display: none;
+  }
+
+  .field {
+    translate: none;
   }
 
   .playbackIcon,
