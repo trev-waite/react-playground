@@ -351,6 +351,14 @@ export function pairCalm(pair: Pair): boolean {
   return pair.orbs.every(orb => Math.hypot(orb.vx, orb.vy) < CALM_SPEED);
 }
 
+/** How near `point` comes to the segment from `from` to `to`. */
+function gapTo(point: Point, from: Point, to: Point): number {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const t = Math.min(1, Math.max(0, ((point.x - from.x) * dx + (point.y - from.y) * dy) / Math.max(1e-6, dx * dx + dy * dy)));
+  return Math.hypot(point.x - from.x - dx * t, point.y - from.y - dy * t);
+}
+
 function fling(orb: Orb, angle: number, speed: number) {
   orb.vx = Math.cos(angle) * speed;
   orb.vy = Math.sin(angle) * speed;
@@ -377,6 +385,8 @@ function shot(mover: Point, to: Point, wall: -1 | 0 | 1 | 2 | 3, reach: number, 
   const into = Math.abs(vertical ? Math.cos(angle) : Math.sin(angle));
   const kept = Math.hypot(RESTITUTION * into, Math.sqrt(1 - into * into));
   const first = Math.hypot(dx, dy) * (near / Math.max(1e-3, near + far / RESTITUTION));
+  const hit = { x: mover.x + Math.cos(angle) * first, y: mover.y + Math.sin(angle) * first };
+  if (gapTo(to, mover, hit) < 2.2 * reach) return shot(mover, to, -1, reach, width, height);
   const second = Math.max(0, (Math.hypot(dx, dy) - first) * kept - 2 * reach);
   return { angle, speed: ROLL_FRICTION * first + (ROLL_FRICTION * second + ARRIVE_SPEED) / kept };
 }

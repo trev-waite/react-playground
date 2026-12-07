@@ -186,6 +186,7 @@ describe("Orbs", () => {
           calmFor = 0;
         }
       }
+      expect(throws).toBeGreaterThanOrEqual(25);
       expect(joins).toBeGreaterThanOrEqual(throws / 4);
       expect(parts).toBeGreaterThanOrEqual(joins - 1);
       expect(walls).toBeGreaterThanOrEqual(throws / 2);
@@ -193,6 +194,15 @@ describe("Orbs", () => {
       while (stepPair(pair, 1 / 60, width, height, null) && frames < 900) frames++;
       expect(pairAtRest(pair)).toBe(true);
     }
+  });
+
+  test("a bank shot the other orb stands in the way of is rolled straight at it instead", () => {
+    const pair = createPair(240, 240, orbRadius(240, 240));
+    const draws = [0.5, 0.1, 0.5, 0.1, 0.3];
+    throwPair(pair, 240, 240, () => draws.shift()!);
+    const [a] = pair.orbs;
+    expect(a.vx).toBeGreaterThan(0);
+    expect(Math.hypot(a.vx, a.vy)).toBeLessThan(400);
   });
 
   test("shrinking the canvas until both orbs clamp to one corner still lets them come to rest", () => {
