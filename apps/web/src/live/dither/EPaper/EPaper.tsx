@@ -11,6 +11,8 @@ const MARGIN = 10;
 const AUTO_TURN_MS = 4200;
 
 const BEZEL = "#17181b";
+const BEZEL_WIDTH = 10;
+const BEZEL_RADIUS = 26;
 const PAPER = [228, 226, 216] as const;
 const INK = [36, 37, 41] as const;
 
@@ -268,9 +270,9 @@ export function EPaper({
       style={{
         display: "block",
         margin: 0,
-        padding: 12,
+        padding: BEZEL_WIDTH,
         border: 0,
-        borderRadius: 20,
+        borderRadius: BEZEL_RADIUS,
         background: BEZEL,
         cursor: "pointer",
         touchAction: "manipulation",
@@ -286,7 +288,7 @@ export function EPaper({
           display: "block",
           width: PANEL_WIDTH * CELL,
           height: PANEL_HEIGHT * CELL,
-          borderRadius: 4,
+          borderRadius: BEZEL_RADIUS - BEZEL_WIDTH,
           imageRendering: "pixelated",
         }}
       />
