@@ -24,6 +24,7 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 - A plain name of one or two words: Slit Type, Flow Lines, Detent Dial.
 - The description tells a stranger what it does and how to play with it, in two or three short sentences at most.
 - No science, film, or video framing, even when the look is cinematic.
+- Words on a component's own pages describe that component: what it does and how to play with it, not a made-up business, place, or product.
 - No chrome on art pieces or text effects: no counters, progress bars, numbered labels, subtitles, or rows of buttons, unless asked.
 
 ## Avoid
@@ -74,3 +75,6 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Depth Scroll staggering its lines on every page change | Wanted "the staggered effect only be on some of the page changes." Two of the five changes now stagger; the rest move each page as one. |
 | Depth Scroll turning the page by itself once past the dead zone | "Don't auto trigger the page turn like my finger is still pressed or I'm still scrolling so I can scroll back and forth between pages smoothly." Past the dead zone the pages now follow the finger or wheel and settle only on letting go. |
 | Depth Scroll's copy: Rams's ten principles ("Less, but better.", "Good design is innovative, useful…") | "Make the words in the page less cheesy." A list of design virtues read like a poster. Now plain, concrete lines from a made-up lamp workshop, short enough to sit on one line on a phone. |
+| Depth Scroll's lamp-workshop copy ("Spun aluminium, a linen cord…") | "Update the wording to be just words describing the component or nothing referencing anything else." The pages now say what the effect does, page by page. |
+| Depth Scroll pausing after a slow scroll, then jumping into the turn | "There is this weird UI delay. Smooth out the switch." Past the dead zone the wheel lets go after 90 ms, and the pages settle on a spring from their own speed instead of launching from a stop. |
+| Depth Scroll turning several pages on one hard scroll | "We should only be able to scroll to one next page at a time." One gesture now reaches the next or previous page and no further. |

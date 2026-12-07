@@ -7,14 +7,14 @@ import styles from "./DepthScroll.module.css";
 type Page = { lead: string; lines: readonly string[]; hero?: boolean; stagger?: boolean };
 
 const PAGES: readonly Page[] = [
-  { lead: "Lighting workshop", lines: ["Quiet light"], hero: true, stagger: true },
-  { lead: "The table lamp", lines: ["Spun aluminium,", "a linen cord,", "a hand dimmer."] },
-  { lead: "How it is made", lines: ["Turned, wired", "and tested", "in Leipzig."], stagger: true },
-  { lead: "Finishes", lines: ["Raw aluminium,", "bone or black."] },
-  { lead: "Visit the workshop", lines: ["Thursdays,", "10 to 4."] },
+  { lead: "Page transition", lines: ["Depth Scroll"], hero: true, stagger: true },
+  { lead: "Scroll down", lines: ["The page lifts", "toward you", "and blurs out."] },
+  { lead: "Behind it", lines: ["The next page", "comes forward", "from far off."], stagger: true },
+  { lead: "Let go", lines: ["Stop part way", "and it settles", "on its own."] },
+  { lead: "Scroll up", lines: ["The same turn,", "in reverse."] },
 ];
 
-/** A made-up workshop, "nahe" (German for near): a ring with a disc come up against its edge, near like the pages, and a monoline wordmark. */
+/** A made-up mark, "nahe" (German for near): a ring with a disc come up against its edge, near like the pages, and a monoline wordmark. */
 function Logo() {
   return (
     <div className={styles.logo} data-layer="" role="img" aria-label="nahe">
@@ -67,7 +67,7 @@ export function DepthScroll() {
         ref={ref}
         className={styles.zone}
         role="region"
-        aria-label="nahe, a lighting workshop. Scroll or swipe inside this frame to turn the pages."
+        aria-label="Depth Scroll. Scroll or swipe inside this frame to turn the pages."
       >
         {PAGES.map((page, index) => (
           <div key={index} className={styles.page} data-page="" data-stagger={page.stagger ? "" : undefined} aria-hidden={index > 0 || undefined}>

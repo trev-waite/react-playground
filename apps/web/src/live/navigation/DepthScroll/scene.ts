@@ -10,8 +10,12 @@ const TOUCH_PAGE_SHARE = 0.6;
 /** How tightly the pages follow a scroll: a wheel's notches are smoothed, a finger is followed almost exactly. */
 const WHEEL_STIFFNESS = 900;
 const TOUCH_STIFFNESS = 2600;
-/** The wheel has let go once it has been quiet this long, trackpad momentum included. */
+/** Inside the dead zone the wheel has let go once quiet this long, so a mouse's notches can add up to a turn. */
 const WHEEL_LET_GO_MS = 200;
+/** Past it, a shorter pause lets go, so a slow scroll flows straight into settling instead of stopping first. */
+const WHEEL_FOLLOW_LET_GO_MS = 90;
+/** How the pages come to rest once let go: a spring from wherever, and however fast, they are moving. */
+const SETTLE_STIFFNESS = 70;
 /** A scroll counts as reversed only after this much travel back, so a stray last sample cannot undo a page. */
 const REVERSE_TRAVEL = 24;
 const TURN_MS = 1050;
@@ -44,7 +48,7 @@ type Parts = {
 type Layer = { element: HTMLElement; written: string };
 
 /** A scroll in progress: the pages follow it until it lets go. */
-type Drag = { from: number; travel: number; deadZone: number; pageTravel: number; stiffness: number; back: number };
+type Drag = { from: number; travel: number; deadZone: number; pageTravel: number; stiffness: number; back: number; lo: number; hi: number };
 
 function easeInOut(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -108,12 +112,19 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     origin = Math.round(at.value);
     // Caught mid-turn, the pages are already past the dead zone of the page they left, so they follow at once.
     bought = Math.abs(at.value - origin) > LEAN;
-    drag = { from: at.value, travel: 0, deadZone: bought ? 0 : deadZone, pageTravel, stiffness, back: 0 };
+    // One scroll reaches one page: the next or previous from a page, or either end of the turn it caught.
+    const lo = bought ? Math.floor(at.value) : origin - 1;
+    const hi = bought ? Math.ceil(at.value) : origin + 1;
+    drag = { from: at.value, travel: 0, deadZone: bought ? 0 : deadZone, pageTravel, stiffness, back: 0, lo, hi };
   }
 
   function scrub(delta: number) {
     if (!drag || delta === 0) return;
     drag.travel += delta;
+    // Travel past the last page it may reach is dropped, so turning back responds at once. Both ends are past the dead zone, where travel is linear.
+    const goal = dragGoal(drag);
+    const over = goal - Math.min(drag.hi, Math.max(drag.lo, goal));
+    drag.travel -= over * drag.pageTravel;
     if (Math.abs(drag.travel) >= drag.deadZone) bought = true;
     const way = delta > 0 ? 1 : -1;
     // Travel back adds up and travel forward pays it down, so jitter neither flips the way nor hides a real reversal.
@@ -137,7 +148,14 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     // From the goal, not where the spring has reached, so a fast swipe lands the same at any frame rate.
     const goal = dragGoal(drag);
     drag = null;
-    settle(settleTarget(goal, direction));
+    const to = settleTarget(goal, direction);
+    if (reduced.matches) return settle(to);
+    target = to;
+    flight = null;
+    // Kept below the speed that would carry the spring past the page.
+    const left = to - at.value;
+    if (at.velocity * left > 0) at = { value: at.value, velocity: Math.sign(left) * Math.min(Math.abs(at.velocity), Math.sqrt(SETTLE_STIFFNESS) * Math.abs(left)) };
+    loop.wake();
   }
 
   function markCurrent(index: number) {
@@ -250,6 +268,10 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
         flight = null;
         at = { value: target, velocity: 0 };
       }
+    } else if (at.value !== target || at.velocity !== 0) {
+      at = stepSpring(at, target, SETTLE_STIFFNESS, seconds);
+      moving = Math.abs(at.value - target) > SETTLED || Math.abs(at.velocity) > SETTLED;
+      if (!moving) at = { value: target, velocity: 0 };
     }
     render();
     if (moving || wait === 0) return true;
@@ -269,7 +291,7 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
       zone.setAttribute("data-scrolling", "");
       scrub(delta);
       clearTimeout(letGoTimer);
-      letGoTimer = setTimeout(letGo, WHEEL_LET_GO_MS);
+      letGoTimer = setTimeout(letGo, bought ? WHEEL_FOLLOW_LET_GO_MS : WHEEL_LET_GO_MS);
     },
     { ...on, passive: false },
   );
