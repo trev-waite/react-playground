@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createPair, mergeOf, orbAtPoint, pairAtRest, placePair, radiusOf, reachOf, releaseOrb, stepPair, type Hold, type Pair } from "./pair";
+import { createPair, mergeOf, orbAtPoint, orbRadius, pairAtRest, placePair, radiusOf, reachOf, releaseOrb, showcasePoses, stepPair, type Hold, type Pair } from "./pair";
 
 const WIDTH = 400;
 const HEIGHT = 300;
@@ -151,5 +151,30 @@ describe("Orbs", () => {
     expect(orbAtPoint(pair, { x: a.x + 5, y: a.y })).toBe(0);
     expect(orbAtPoint(pair, { x: b.x - 5, y: b.y + 5 })).toBe(1);
     expect(orbAtPoint(pair, { x: 2, y: 2 })).toBe(-1);
+  });
+
+  test("a hand holding both orbs merges them, then tears them apart to rest, even in a small tile", () => {
+    for (const [width, height] of [[240, 240], [300, 300], [1100, 700]] as const) {
+      const radius = orbRadius(width, height);
+      const pair = createPair(width, height, radius);
+      const poses = showcasePoses(pair, width, height);
+      const carry = (to: readonly [{ x: number; y: number }, { x: number; y: number }]) => {
+        const from = pair.orbs.map(orb => ({ x: orb.x, y: orb.y }));
+        for (let frame = 1; frame <= 100; frame++) {
+          const t = frame / 100;
+          const holds: Hold[] = [0, 1].map(index => ({
+            index: index as 0 | 1,
+            target: { x: from[index]!.x + (to[index]!.x - from[index]!.x) * t, y: from[index]!.y + (to[index]!.y - from[index]!.y) * t },
+          }));
+          stepPair(pair, 1 / 60, width, height, holds);
+        }
+        for (let frame = 0; frame < 600 && stepPair(pair, 1 / 60, width, height, null); frame++);
+      };
+      carry(poses.together);
+      expect(pair.joined).toBe(true);
+      carry(poses.apart);
+      expect(pair.joined).toBe(false);
+      expect(pairAtRest(pair)).toBe(true);
+    }
   });
 });

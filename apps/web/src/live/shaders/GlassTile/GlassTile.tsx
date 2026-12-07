@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createFlick } from "@/live/kit/flick";
 import { FULLSCREEN_VERTEX, linkProgram, showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { glide, watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { createSlab, insideSlab, resizeSlab, slabHalf, stepSlab, stillSlab, toLocal, toWorld, type Hold, type Point, type Slab } from "./slab";
 import { BACKDROP_FRAGMENT, GLASS_FRAGMENT } from "./shader";
@@ -11,11 +12,16 @@ const SHUTTER_SECONDS = 1 / 80;
 const MAX_FLING = 2600;
 const NUDGE_SPEED = 460;
 const NUDGE_STEP = 24;
+/** In a grid, a hand carries the tile a little way and back by this point, off centre so it turns as it goes. */
+const SHOW_GRIP = { x: 0.35, y: -0.45 } as const;
+const SHOW_MS = 2200;
+const SHOW_PAUSE_MS = 1400;
 
 const GROUND = [0x24 / 255, 0x48 / 255, 0xd8 / 255] as const;
 const SHADE = [0x04 / 255, 0x09 / 255, 0x1c / 255] as const;
 
 type Grip = { id: number; hold: Hold };
+type Carry = { local: Point; from: Point; to: Point; at: number };
 
 function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCanvasElement) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -28,6 +34,10 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
   let slab: Slab | null = null;
   let size: CanvasSize | null = null;
   let grip: Grip | null = null;
+  let showing = false;
+  let carry: Carry | null = null;
+  let nextShowAt = 0;
+  let showSide = 1;
   const flick = createFlick();
 
   function draw() {
@@ -76,7 +86,7 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  function tick(_now: number, elapsed: number) {
+  function tick(now: number, elapsed: number) {
     if (!slab || !size) return;
     if (reduced.matches) {
       if (grip) {
@@ -89,13 +99,45 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
       draw();
       return;
     }
-    const moving = stepSlab(slab, elapsed / 1000, size.width, size.height, grip?.hold ?? null);
+    const moving = stepSlab(slab, elapsed / 1000, size.width, size.height, grip?.hold ?? carried(now));
     if (!moving) stillSlab(slab);
     draw();
-    return moving;
+    if (moving) {
+      nextShowAt = now + SHOW_PAUSE_MS;
+      return true;
+    }
+    if (!showing) return;
+    if (now < nextShowAt) return nextShowAt - now;
+    carryAcross(now);
+    return true;
   }
 
-  const loop = visibleLoop(surface, tick);
+  function carried(now: number): Hold | null {
+    if (!carry) return null;
+    const t = (now - carry.at) / SHOW_MS;
+    if (t >= 1) {
+      carry = null;
+      return null;
+    }
+    return { local: carry.local, target: glide(carry.from, carry.to, t) };
+  }
+
+  function carryAcross(now: number) {
+    if (!slab || !size) return;
+    const reach = Math.min(size.width * 0.12, slab.half * 0.8);
+    const lift = Math.min(size.height * 0.04, slab.half * 0.2);
+    const local = { x: SHOW_GRIP.x * slab.half, y: SHOW_GRIP.y * slab.half };
+    const from = toWorld(slab, local);
+    const to = { x: from.x + size.width / 2 + reach * showSide - slab.x, y: from.y + size.height / 2 - lift * showSide - slab.y };
+    carry = { local, from, to, at: now };
+    showSide = -showSide;
+  }
+
+  const loop = visibleLoop(surface, tick, {
+    onVisibleChange(visible) {
+      if (visible) nextShowAt = performance.now() + SHOW_PAUSE_MS;
+    },
+  });
 
   function letGo() {
     if (!grip) return;
@@ -218,6 +260,12 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
     loop.wake();
   }
 
+  const stopShowing = watchShowcase(surface, next => {
+    showing = next;
+    carry = null;
+    nextShowAt = performance.now() + SHOW_PAUSE_MS;
+    loop.wake();
+  });
   const motionChanged = () => loop.wake();
   reduced.addEventListener("change", motionChanged);
   surface.addEventListener("pointerdown", down);
@@ -231,6 +279,7 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
 
   return () => {
     loop.stop();
+    stopShowing();
     reduced.removeEventListener("change", motionChanged);
     surface.removeEventListener("pointerdown", down);
     surface.removeEventListener("pointermove", move);

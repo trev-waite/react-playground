@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { FULLSCREEN_VERTEX, linkProgram, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { DISPLAY_FONT } from "@/live/kit/Stage/tone";
+import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { advance, blur, poseOf, restingMorph, swellNow, type Morph } from "./field";
 import { SWELL_FRAGMENT } from "./shader";
@@ -21,6 +22,12 @@ const SPREADS = [0.03, 0.07, 0.13, 0.22, 0.34] as const;
 /** Where to cut through the sharp word and each level, low enough that the letters only ever grow. */
 const CUTS = Float32Array.of(0.5, 0.36, 0.22, 0.15, 0.115, 0.09);
 const POOLED_AT = 0.72;
+/** In a grid the button presses itself after each word has rested this long, from these points in turn. */
+const SHOW_REST_MS = 2600;
+const SHOW_ORIGINS = [
+  [0.22, 0.62],
+  [0.8, 0.4],
+] as const;
 /** The corner as a share of the button's height: 12px on the 48px buttons elsewhere in the deck. */
 const CORNER_SHARE = 0.25;
 const UNIFORMS = [
@@ -76,6 +83,9 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
   let morph: Morph = restingMorph(0, performance.now());
   /** Where the last press landed, in the button's own pixels; the flood runs out from here. */
   let origin: [number, number] = [0, 0];
+  let showing = false;
+  let nextPressAt = 0;
+  let shown = 0;
 
   function reachFrom([x, y]: [number, number]) {
     if (!size) return 1;
@@ -156,10 +166,22 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
     morph = step.morph;
     label(poseOf(morph, now).word);
     draw(now);
-    return step.waitMs > 0 ? step.waitMs : true;
+    if (morph.phase !== "hold") {
+      nextPressAt = now + SHOW_REST_MS;
+      return true;
+    }
+    if (!showing || !size) return false;
+    if (now < nextPressAt) return nextPressAt - now;
+    const [x, y] = SHOW_ORIGINS[shown++ % SHOW_ORIGINS.length]!;
+    swellFrom([x * size.width, y * size.height], now);
+    return true;
   }
 
-  const loop = visibleLoop(root, tick);
+  const loop = visibleLoop(root, tick, {
+    onVisibleChange(visible) {
+      if (visible) nextPressAt = performance.now() + SHOW_REST_MS;
+    },
+  });
 
   const glCanvas = startGlCanvas(canvas, {
     maxDpr: 2,
@@ -219,18 +241,23 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
     const width = size?.width ?? bounds.width;
     const height = size?.height ?? bounds.height;
     const pointed = event.detail > 0 && bounds.width > 0;
-    if (morph.phase === "hold") {
-      origin = pointed
+    swellFrom(
+      pointed
         ? [((event.clientX - bounds.left) / bounds.width) * width, ((event.clientY - bounds.top) / bounds.height) * height]
-        : [width / 2, height / 2];
-    }
+        : [width / 2, height / 2],
+      now,
+    );
+    loop.wake();
+  }
+
+  function swellFrom(at: [number, number], now: number) {
+    if (morph.phase === "hold") origin = at;
     if (reduced.matches) {
       morph = restingMorph((morph.word + 1) % WORDS.length, now);
       label(morph.word);
     } else {
       morph = swellNow(advance(morph, now, WORDS.length).morph, now);
     }
-    loop.wake();
   }
 
   function settle() {
@@ -249,6 +276,11 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
     draw(performance.now());
   }
 
+  const stopShowing = watchShowcase(button, next => {
+    showing = next;
+    nextPressAt = performance.now() + SHOW_REST_MS;
+    loop.wake();
+  });
   reduced.addEventListener("change", settle);
   document.fonts.addEventListener("loadingdone", repaint);
   void document.fonts.load(fontOf(32)).then(repaint, () => {});
@@ -258,6 +290,7 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
 
   return () => {
     loop.stop();
+    stopShowing();
     reduced.removeEventListener("change", settle);
     document.fonts.removeEventListener("loadingdone", repaint);
     button.removeEventListener("click", press);

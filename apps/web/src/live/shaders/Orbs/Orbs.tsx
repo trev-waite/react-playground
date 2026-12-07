@@ -1,8 +1,25 @@
 import { useEffect, useRef } from "react";
 import { createFlick } from "@/live/kit/flick";
 import { FULLSCREEN_VERTEX, linkProgram, showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { glide, watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { blendOf, createPair, nudgeOrb, orbAtPoint, orbRadius, placePair, radiusOf, releaseOrb, settlePair, snapPair, stepPair, type Pair, type Point } from "./pair";
+import {
+  blendOf,
+  createPair,
+  nudgeOrb,
+  orbAtPoint,
+  orbRadius,
+  placePair,
+  radiusOf,
+  releaseOrb,
+  settlePair,
+  showcasePoses,
+  snapPair,
+  stepPair,
+  type Hold,
+  type Pair,
+  type Point,
+} from "./pair";
 import { ORBS_FRAGMENT } from "./shader";
 import styles from "./Orbs.module.css";
 
@@ -12,8 +29,13 @@ const MAX_FLING = 3000;
 const NUDGE_SPEED = 480;
 const NUDGE_STEP = 24;
 const GROUND = [0, 0, 0] as const;
+/** In a grid, a hand draws the orbs together for this long, and apart again after a pause. */
+const SHOW_JOIN_MS = 1800;
+const SHOW_PART_MS = 1600;
+const SHOW_PAUSE_MS = 1200;
 
 type Grab = { id: number; index: 0 | 1; offset: Point; target: Point };
+type Carry = { from: [Point, Point]; to: [Point, Point]; at: number; ms: number };
 
 function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCanvasElement, status: HTMLElement) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -24,6 +46,10 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
   let size: CanvasSize | null = null;
   let grab: Grab | null = null;
   let active: 0 | 1 = 0;
+  let showing = false;
+  let carry: Carry | null = null;
+  let nextShowAt = 0;
+  let together = false;
   const flick = createFlick();
 
   function draw() {
@@ -62,7 +88,7 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  function tick(_now: number, elapsed: number) {
+  function tick(now: number, elapsed: number) {
     if (!pair || !size) return;
     if (reduced.matches) {
       if (grab) {
@@ -76,13 +102,46 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
       draw();
       return;
     }
-    const moving = stepPair(pair, elapsed / 1000, size.width, size.height, grab ? { index: grab.index, target: grab.target } : null);
+    const moving = stepPair(pair, elapsed / 1000, size.width, size.height, grab ? { index: grab.index, target: grab.target } : carried(now));
     if (!moving) settlePair(pair);
     draw();
-    return moving;
+    if (moving) {
+      nextShowAt = now + SHOW_PAUSE_MS;
+      return true;
+    }
+    if (!showing) return;
+    if (now < nextShowAt) return nextShowAt - now;
+    carryOn(now);
+    return true;
   }
 
-  const loop = visibleLoop(surface, tick);
+  function carried(now: number): Hold[] | null {
+    if (!carry) return null;
+    const t = (now - carry.at) / carry.ms;
+    if (t >= 1) {
+      carry = null;
+      return null;
+    }
+    const { from, to } = carry;
+    return [
+      { index: 0, target: glide(from[0], to[0], t) },
+      { index: 1, target: glide(from[1], to[1], t) },
+    ];
+  }
+
+  function carryOn(now: number) {
+    if (!pair || !size) return;
+    together = !together;
+    const poses = showcasePoses(pair, size.width, size.height);
+    const [a, b] = pair.orbs;
+    carry = { from: [{ x: a.x, y: a.y }, { x: b.x, y: b.y }], to: together ? poses.together : poses.apart, at: now, ms: together ? SHOW_JOIN_MS : SHOW_PART_MS };
+  }
+
+  const loop = visibleLoop(surface, tick, {
+    onVisibleChange(visible) {
+      if (visible) nextShowAt = performance.now() + SHOW_PAUSE_MS;
+    },
+  });
 
   function letGo() {
     if (!grab) return;
@@ -204,6 +263,12 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
     loop.wake();
   }
 
+  const stopShowing = watchShowcase(surface, next => {
+    showing = next;
+    carry = null;
+    nextShowAt = performance.now() + SHOW_PAUSE_MS;
+    loop.wake();
+  });
   const motionChanged = () => loop.wake();
   const focusChanged = () => draw();
   reduced.addEventListener("change", motionChanged);
@@ -220,6 +285,7 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
 
   return () => {
     loop.stop();
+    stopShowing();
     reduced.removeEventListener("change", motionChanged);
     surface.removeEventListener("focus", focusChanged);
     surface.removeEventListener("blur", focusChanged);

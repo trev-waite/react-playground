@@ -258,7 +258,8 @@ function attract(pair: Pair, dt: number) {
   if (Math.abs(goal - pair.bond) < 1e-3) pair.bond = goal;
 }
 
-export function stepPair(pair: Pair, seconds: number, width: number, height: number, hold: Hold | null): boolean {
+export function stepPair(pair: Pair, seconds: number, width: number, height: number, hold: Hold | Hold[] | null): boolean {
+  const holds = hold === null ? [] : Array.isArray(hold) ? hold : [hold];
   let left = Math.min(seconds, 0.05);
   while (left > 1e-6) {
     const dt = Math.min(STEP, left);
@@ -266,9 +267,10 @@ export function stepPair(pair: Pair, seconds: number, width: number, height: num
     attract(pair, dt);
     const radius = radiusOf(pair);
     pair.orbs.forEach((orb, index) => {
-      if (hold?.index === index) {
-        orb.vx += ((hold.target.x - orb.x) * GRAB_STIFFNESS - orb.vx * GRAB_DAMPING) * dt;
-        orb.vy += ((hold.target.y - orb.y) * GRAB_STIFFNESS - orb.vy * GRAB_DAMPING) * dt;
+      const held = holds.find(each => each.index === index);
+      if (held) {
+        orb.vx += ((held.target.x - orb.x) * GRAB_STIFFNESS - orb.vx * GRAB_DAMPING) * dt;
+        orb.vy += ((held.target.y - orb.y) * GRAB_STIFFNESS - orb.vy * GRAB_DAMPING) * dt;
       } else {
         const keep = Math.exp(-ROLL_FRICTION * dt);
         orb.vx *= keep;
@@ -276,12 +278,12 @@ export function stepPair(pair: Pair, seconds: number, width: number, height: num
       }
       orb.x += orb.vx * dt;
       orb.y += orb.vy * dt;
-      bounce(orb, radius, width, height, hold?.index === index);
+      bounce(orb, radius, width, height, held !== undefined);
       shape(orb, dt);
     });
     contain(pair, width, height);
   }
-  return hold !== null || !pairAtRest(pair);
+  return holds.length > 0 || !pairAtRest(pair);
 }
 
 export function pairAtRest(pair: Pair): boolean {
@@ -330,4 +332,17 @@ export function orbAtPoint(pair: Pair, point: Point): -1 | 0 | 1 {
   const [a, b] = pair.orbs.map(orb => Math.hypot(point.x - orb.x, point.y - orb.y)) as [number, number];
   if (Math.min(a, b) > reach) return -1;
   return a <= b ? 0 : 1;
+}
+
+/** Where a hand showing the orbs off takes them: merged in the middle, then far enough apart that they tear. */
+export function showcasePoses(pair: Pair, width: number, height: number): { together: [Point, Point]; apart: [Point, Point] } {
+  const r = pair.radius;
+  const x = width / 2;
+  const y = height / 2;
+  const merged = (MERGED_SPACING * r) / 2;
+  const parted = Math.min(Math.max(width * 0.2, r * (1 + (BREAK_GAP + 0.4) / 2)), x - r);
+  return {
+    together: [{ x: x - merged, y }, { x: x + merged, y }],
+    apart: [{ x: x - parted, y }, { x: x + parted, y }],
+  };
 }

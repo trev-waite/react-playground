@@ -15,6 +15,7 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 
 - One clear gesture a visitor finds without instructions. The vocabulary: drag to turn on any axis, tap to pulse, drop, or burst and then reform, press and hold to freeze, the pointer combs, ripples, or pushes, a fling coasts, arrow keys step.
 - Respond at once, then settle back on its own.
+- In the grid, where nobody can touch it, a piece shows itself off on a gentle loop (`watchShowcase` in the kit). On its own page it holds still and waits for the user.
 - Transitions run continuously from wherever the component is, never through an in-between pose (such as evening every line out before the next motion).
 - Under reduced motion it holds still and still shows what it is.
 
@@ -73,3 +74,5 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Swell Type (now Swell Button) swelling into a free-floating oval on its own loop | "Great first rough drafts." Wanted it to "fill a button (same shape as my other buttons) and on click it does the animation." |
 | Swell Button's even swell and drain | "The button needs something extra. The fill and back it just a little boring. Have the fill be less uniform as well." |
 | Swell Button filling only after the press scale sprang back | "When you click we get the shrink button animation and then the letters grow after that finishes, make it so the fill starts on lifting of the click." The swell now starts fast, so the ink moves while the button springs back. |
+| Orbs and Glass Tile sitting still in the grid | "Have the orbs and glass tile components move a little in multi view then settle in single view for the user to manually use the component." In the grid a hand now draws the orbs together and apart, and carries the tile a little way and back; on its own page each waits for the user. |
+| Swell Button waiting for a press in the grid | "Have it loop in multi view like our other looping components." It now floods and drains by itself in the grid, resting on each word between runs. |
