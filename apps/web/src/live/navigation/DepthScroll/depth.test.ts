@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AT_REST, glideAt, LEAN, layerOffset, pageIndex, poseAt, scrubOffset, settleTarget, STAGGER, startGlide, stepSpring, wrapOffset } from "./depth";
+import { AT_REST, glideAt, LEAN, layerOffset, pageIndex, poseAt, scrubOffset, settleTarget, STAGGER, startGlide, stepSpring, wheelLetGo, wrapOffset } from "./depth";
 
 describe("depth scroll", () => {
   test("pages loop: the nearest copy of each page is the one drawn", () => {
@@ -119,3 +119,36 @@ describe("depth scroll", () => {
     expect(settleTarget(3.05, -1)).toBe(3);
   });
 });
+
+describe("wheel let-go", () => {
+  const at = (deltas: number[], gap = 16) => deltas.map((delta, index) => ({ t: index * gap, delta }));
+  const last = (deltas: number[], gap = 16) => (deltas.length - 1) * gap;
+
+  test("a steady scroll, slow or fast, is still a hand on the wheel", () => {
+    for (const deltas of [[3, 3, 3, 3, 3, 3, 3, 3], [40, 42, 39, 41, 40], [2, 4, 3, 5, 2, 4], [-6, -6, -6, -6, -6, -6, -6, -6]]) {
+      expect(wheelLetGo(at(deltas), last(deltas))).toBe(false);
+    }
+  });
+
+  test("momentum shrinking after the hand lets go is a let-go, either way", () => {
+    expect(wheelLetGo(at([30, 30, 26, 22, 19]), last([30, 30, 26, 22, 19]))).toBe(true);
+    expect(wheelLetGo(at([-5, -5, -5, -5, -4, -4, -3]), last([-5, -5, -5, -5, -4, -4, -3]))).toBe(true);
+  });
+
+  test("a burst a browser sends after falling behind is not a let-go", () => {
+    const samples = [0, 16, 33, 50, 131, 134, 150, 167, 183].map((t, index) => ({ t, delta: index === 5 ? 12 : 4 }));
+    expect(wheelLetGo(samples, 183)).toBe(false);
+  });
+
+  test("a shrinking run that changes direction or grows again is not", () => {
+    expect(wheelLetGo(at([10, 8, -6, 5]), last([10, 8, -6, 5]))).toBe(false);
+    expect(wheelLetGo(at([10, 8, 9, 6]), last([10, 8, 9, 6]))).toBe(false);
+  });
+
+  test("a wheel that has all but stopped has let go, but only once there is a window to judge", () => {
+    const crawl = [1, 1, 1, 1, 1, 1, 1, 1];
+    expect(wheelLetGo(at(crawl), last(crawl))).toBe(true);
+    expect(wheelLetGo(at([1, 1, 1]), last([1, 1, 1]))).toBe(false);
+  });
+});
+

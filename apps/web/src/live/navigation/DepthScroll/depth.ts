@@ -138,3 +138,35 @@ export function scrubOffset(travel: number, deadZone: number, pageTravel: number
 export function settleTarget(position: number, direction: -1 | 1): number {
   return direction > 0 ? Math.ceil(position - LEAN) : Math.floor(position + LEAN);
 }
+
+export type WheelSample = { t: number; delta: number };
+
+/** Samples a let-go is judged on, in ms. */
+export const WHEEL_WINDOW_MS = 100;
+/** A wheel moving less than this many px over the window has all but stopped. */
+const WHEEL_STOPPED_PX = 8;
+
+/**
+ * Whether a wheel's samples, oldest first, read as the hand having let go:
+ * a run that shrinks steadily and moves less than the moment before, as
+ * momentum does once a trackpad is released, or travel that has all but
+ * stopped. Steady scrolling, slow or fast, does not, nor do the uneven
+ * bursts a browser sends when it falls behind.
+ */
+export function wheelLetGo(samples: readonly WheelSample[], now: number): boolean {
+  const run = samples.slice(-4);
+  if (run.length === 4 && run.every(sample => Math.sign(sample.delta) === Math.sign(run[0]!.delta))) {
+    const sizes = run.map(sample => Math.abs(sample.delta));
+    const shrinking = sizes.every((size, index) => index === 0 || size <= sizes[index - 1]!) && sizes[3]! <= 0.8 * sizes[0]!;
+    const half = WHEEL_WINDOW_MS / 2;
+    // The average step, not the total, so a burst after the browser fell behind does not pass for slowing down.
+    const step = (from: number, to: number) => {
+      const inside = samples.filter(sample => now - sample.t >= from && now - sample.t < to);
+      return inside.length ? inside.reduce((sum, sample) => sum + Math.abs(sample.delta), 0) / inside.length : NaN;
+    };
+    if (shrinking && step(0, half) <= 0.9 * step(half, WHEEL_WINDOW_MS)) return true;
+  }
+  const first = samples[0];
+  if (!first || now - first.t < WHEEL_WINDOW_MS) return false;
+  return samples.filter(sample => now - sample.t <= WHEEL_WINDOW_MS).reduce((sum, sample) => sum + Math.abs(sample.delta), 0) < WHEEL_STOPPED_PX;
+}

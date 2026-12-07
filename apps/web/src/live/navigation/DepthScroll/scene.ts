@@ -1,5 +1,5 @@
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { AT_REST, glideAt, IN_REACH, layerOffset, LEAN, pageIndex, poseAt, scrubOffset, settleTarget, STAGGER, startGlide, stepSpring, wrapOffset, type Glide, type Pose, type Spring } from "./depth";
+import { AT_REST, glideAt, IN_REACH, layerOffset, LEAN, pageIndex, poseAt, scrubOffset, settleTarget, STAGGER, startGlide, stepSpring, WHEEL_WINDOW_MS, wheelLetGo, wrapOffset, type Glide, type Pose, type Spring, type WheelSample } from "./depth";
 
 /** Wheel travel the dead zone soaks up before the pages follow: one mouse notch leans, a second moves on. */
 const WHEEL_DEAD_ZONE = 120;
@@ -14,8 +14,6 @@ const TOUCH_STIFFNESS = 2600;
 const WHEEL_LET_GO_MS = 200;
 /** Past it, a shorter pause lets go, so a slow scroll flows straight into settling instead of stopping first. */
 const WHEEL_FOLLOW_LET_GO_MS = 90;
-/** How the pages come to rest once let go: a spring from wherever, and however fast, they are moving. */
-const SETTLE_STIFFNESS = 70;
 /** A scroll counts as reversed only after this much travel back, so a stray last sample cannot undo a page. */
 const REVERSE_TRAVEL = 24;
 const TURN_MS = 1050;
@@ -23,6 +21,8 @@ const SETTLE_MIN_MS = 340;
 const REDUCED_TURN_MS = 280;
 /** A turn leaves at once at up to this many pages a second, then eases into place. */
 const LAUNCH_SPEED = 1.5;
+/** Let go nearly still, the pages still set off at this many pages a second for each page left to go. */
+const CARRY_FLOOR = 0.8;
 /** At most this many pages may be queued ahead of the one on screen. */
 const MAX_AHEAD = 1.6;
 /** How long a page rests before the card turns it by itself, while it only shows. */
@@ -83,6 +83,9 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
   let showLeanFrom: number | null = null;
   let letGoTimer: ReturnType<typeof setTimeout> | undefined;
   let finger: { id: number; y: number; x: number; owned: boolean | null } | null = null;
+  let wheelSamples: WheelSample[] = [];
+  /** Momentum still arriving after the wheel let go, which carries the pages on rather than grabbing them again. */
+  let coast: { sign: number; size: number; t: number } | null = null;
   let current = -1;
 
   const showing = () => zone.closest("[inert]") !== null;
@@ -151,10 +154,17 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
     const to = settleTarget(goal, direction);
     if (reduced.matches) return settle(to);
     target = to;
-    flight = null;
-    // Kept below the speed that would carry the spring past the page.
-    const left = to - at.value;
-    if (at.velocity * left > 0) at = { value: at.value, velocity: Math.sign(left) * Math.min(Math.abs(at.velocity), Math.sqrt(SETTLE_STIFFNESS) * Math.abs(left)) };
+    const left = Math.abs(to - at.value);
+    if (left < SETTLED) {
+      flight = null;
+      at = { value: to, velocity: 0 };
+      return loop.wake();
+    }
+    // The pages carry on at the scroll's own speed and ease into the page, taking as long as that speed would to coast there.
+    const sign = Math.sign(to - at.value);
+    const speed = Math.max(sign * at.velocity, CARRY_FLOOR * Math.min(1, left));
+    const ms = Math.min(Math.max(SETTLE_MIN_MS, TURN_MS * Math.sqrt(Math.min(1, left))), Math.max(SETTLE_MIN_MS, (2000 * left) / speed));
+    flight = startGlide(at.value, sign * speed, to, ms, performance.now());
     loop.wake();
   }
 
@@ -268,10 +278,6 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
         flight = null;
         at = { value: target, velocity: 0 };
       }
-    } else if (at.value !== target || at.velocity !== 0) {
-      at = stepSpring(at, target, SETTLE_STIFFNESS, seconds);
-      moving = Math.abs(at.value - target) > SETTLED || Math.abs(at.velocity) > SETTLED;
-      if (!moving) at = { value: target, velocity: 0 };
     }
     render();
     if (moving || wait === 0) return true;
@@ -287,10 +293,28 @@ export function startDepth({ zone, pages, segments, rail }: Parts) {
       // A finger already holds the pages; the wheel must not let them go from under it.
       if (finger?.owned) return;
       const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? event.deltaY * height : event.deltaY;
-      if (!drag) grab(WHEEL_DEAD_ZONE, WHEEL_PAGE_TRAVEL, WHEEL_STIFFNESS);
+      const now = performance.now();
+      if (coast) {
+        // The tail shrinks; a push back, a harder push, or a pause starts a new scroll.
+        const tail = Math.sign(delta) === coast.sign && Math.abs(delta) <= coast.size + 1 && now - coast.t < WHEEL_FOLLOW_LET_GO_MS;
+        coast = tail ? { sign: coast.sign, size: Math.min(coast.size, Math.abs(delta)), t: now } : null;
+        if (tail) return;
+      }
+      if (!drag) {
+        grab(WHEEL_DEAD_ZONE, WHEEL_PAGE_TRAVEL, WHEEL_STIFFNESS);
+        wheelSamples = [];
+      }
       zone.setAttribute("data-scrolling", "");
       scrub(delta);
+      wheelSamples.push({ t: now, delta });
+      wheelSamples = wheelSamples.filter(sample => now - sample.t <= WHEEL_WINDOW_MS * 1.5);
       clearTimeout(letGoTimer);
+      // Past the dead zone, once the hand lets go the pages carry its speed on into the page, instead of following the momentum's slow tail.
+      if (bought && wheelLetGo(wheelSamples, now)) {
+        coast = { sign: Math.sign(delta), size: Math.abs(delta), t: now };
+        letGo();
+        return;
+      }
       letGoTimer = setTimeout(letGo, bought ? WHEEL_FOLLOW_LET_GO_MS : WHEEL_LET_GO_MS);
     },
     { ...on, passive: false },
