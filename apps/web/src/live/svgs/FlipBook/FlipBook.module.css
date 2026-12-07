@@ -1,0 +1,192 @@
+.root {
+  --ground: #d97400;
+  --ink: #1c1208;
+  --settle: 420ms cubic-bezier(0.23, 1, 0.32, 1);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.book {
+  position: absolute;
+  inset: 0;
+  transition: transform var(--settle);
+}
+
+.root[data-pages] .book {
+  transform: translate(-1.5%, -2.5%) scale(0.84);
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--ground);
+}
+
+.page {
+  box-shadow: 0 0 0 1px transparent;
+  transition: box-shadow var(--settle);
+}
+
+.root[data-pages] .page {
+  box-shadow:
+    0 0 0 1px rgb(28 18 8 / 0.45),
+    0 18px 40px -12px rgb(60 24 0 / 0.45);
+}
+
+.edges {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity var(--settle);
+}
+
+.root[data-pages] .edges {
+  opacity: 1;
+}
+
+.edges span {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: var(--ground);
+  box-shadow: 0 0 0 1px rgb(28 18 8 / 0.3);
+}
+
+.edges span:nth-child(1) {
+  transform: translate(9px, 9px);
+}
+
+.edges span:nth-child(2) {
+  transform: translate(6px, 6px);
+}
+
+.edges span:nth-child(3) {
+  transform: translate(3px, 3px);
+}
+
+.turn {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.turn[data-active] {
+  visibility: visible;
+}
+
+.flat,
+.lift,
+.back {
+  position: absolute;
+  inset: 0;
+}
+
+.flat {
+  background: var(--ground);
+}
+
+/* The lifted page casts its shadow onto whatever lies under it. */
+.lift {
+  filter: drop-shadow(-3px 4px 7px rgb(60 22 0 / 0.38));
+}
+
+/* The back of the page: the same paper, a touch lighter, with the drawing showing through it reversed. */
+.back {
+  overflow: hidden;
+  transform-origin: 0 0;
+  background: #e5891f;
+}
+
+.back .drawing {
+  opacity: 0.16;
+}
+
+/* A strip laid along the fold, on the lifted side: shadow on the page beneath, light on the curl. */
+.cast,
+.sheen {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 400%;
+  transform-origin: 0 0;
+}
+
+.cast {
+  height: 26%;
+  background: linear-gradient(rgb(50 18 0 / 0.42), rgb(50 18 0 / 0.12) 30%, rgb(50 18 0 / 0));
+}
+
+.sheen {
+  height: 40%;
+  background: linear-gradient(rgb(255 226 180 / 0.5), rgb(255 226 180 / 0.12) 35%, rgb(120 50 0 / 0.14));
+}
+
+.drawing {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fill {
+  fill: var(--ground);
+  stroke: none;
+}
+
+.grains {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.surface {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.root[data-riffling] .surface {
+  cursor: grabbing;
+}
+
+.surface:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .book,
+  .page,
+  .edges {
+    transition: none;
+  }
+}

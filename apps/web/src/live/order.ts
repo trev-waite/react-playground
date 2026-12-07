@@ -36,4 +36,5 @@ export const cardOrder: readonly string[] = [
   "shaders/RakingLight",
   "hairlines",
   "text/WordClock",
+  "svgs/FlipBook",
 ];
