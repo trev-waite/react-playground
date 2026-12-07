@@ -139,6 +139,7 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
 
   const loop = visibleLoop(surface, tick, {
     onVisibleChange(visible) {
+      carry = null;
       if (visible) nextShowAt = performance.now() + SHOW_PAUSE_MS;
     },
   });
@@ -167,6 +168,7 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
       if (!pair) pair = createPair(next.width, next.height, radius);
       pair.radius = radius;
       placePair(pair, next.width, next.height);
+      carry = null;
       draw();
       showLive(root, surface, true);
       loop.wake();
@@ -267,7 +269,7 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
     showing = next;
     carry = null;
     nextShowAt = performance.now() + SHOW_PAUSE_MS;
-    loop.wake();
+    if (program) loop.wake();
   });
   const motionChanged = () => loop.wake();
   const focusChanged = () => draw();

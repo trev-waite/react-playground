@@ -324,6 +324,11 @@ export function placePair(pair: Pair, width: number, height: number) {
     orb.x = Math.min(Math.max(orb.x, radius), Math.max(radius, width - radius));
     orb.y = Math.min(Math.max(orb.y, radius), Math.max(radius, height - radius));
   }
+  const [a, b] = pair.orbs;
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-3) {
+    a.x -= 0.5;
+    b.x += 0.5;
+  }
   contain(pair, width, height);
 }
 

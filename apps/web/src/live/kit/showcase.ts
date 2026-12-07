@@ -1,19 +1,27 @@
 export type Point = { x: number; y: number };
 
+const SHOWCASE = "data-showcase";
+
+/** Inside a `data-showcase` host, as a grid tile is, and not hidden away under an `inert` page above it. */
+function onShow(element: Element): boolean {
+  const host = element.closest(`[${SHOWCASE}]`);
+  return host !== null && host.parentElement?.closest("[inert]") == null;
+}
+
 /**
- * Inside an `inert` ancestor, as a card is in the grid of previews, nobody can touch the element,
- * so it may show itself off. Calls `change` now and whenever that flips.
+ * A host marks itself `data-showcase` where nobody can use the element, such as a tile in a grid of previews,
+ * so the element may show itself off. Calls `change` now and whenever that flips.
  */
 export function watchShowcase(element: Element, change: (showing: boolean) => void): () => void {
-  let showing = element.closest("[inert]") !== null;
+  let showing = onShow(element);
   change(showing);
   const observer = new MutationObserver(() => {
-    const next = element.closest("[inert]") !== null;
+    const next = onShow(element);
     if (next === showing) return;
     showing = next;
     change(showing);
   });
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["inert"], subtree: true });
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: [SHOWCASE, "inert"], subtree: true });
   return () => observer.disconnect();
 }
 

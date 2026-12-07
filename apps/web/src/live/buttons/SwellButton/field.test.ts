@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { advance, blur, FULL_MS, poseOf, restingMorph, SETTLE_MS, SWELL_MS, swellNow } from "./field";
+import { advance, blur, drainNow, FULL_MS, poseOf, restingMorph, SETTLE_MS, SWELL_MS, swellNow } from "./field";
 
 describe("blur", () => {
   test("spreads ink outward, keeps its total, and stays symmetric", () => {
@@ -50,5 +50,17 @@ describe("morph", () => {
   test("a press while already swelling changes nothing", () => {
     const swelling = swellNow(restingMorph(0, 0), 0);
     expect(swellNow(swelling, SWELL_MS / 3)).toBe(swelling);
+  });
+
+  test("a swell cut short drains from where it stands into the next word, and a press then takes hold", () => {
+    const swelling = swellNow(restingMorph(0, 0), 0);
+    const now = SWELL_MS / 3;
+    const before = poseOf(swelling, now).fill;
+    const draining = drainNow(swelling, now, 2);
+    expect(draining).toMatchObject({ word: 1, phase: "settle" });
+    expect(poseOf(draining, now).fill).toBeCloseTo(before, 6);
+    expect(swellNow(draining, now + 100).phase).toBe("swell");
+    const resting = restingMorph(1, 0);
+    expect(drainNow(resting, 50, 2)).toBe(resting);
   });
 });

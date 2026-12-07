@@ -135,6 +135,7 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
 
   const loop = visibleLoop(surface, tick, {
     onVisibleChange(visible) {
+      carry = null;
       if (visible) nextShowAt = performance.now() + SHOW_PAUSE_MS;
     },
   });
@@ -170,6 +171,7 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
       const half = slabHalf(next.width, next.height);
       slab ??= createSlab(next.width / 2, next.height / 2, half);
       resizeSlab(slab, half, next.width, next.height);
+      carry = null;
       paintBackdrop(next);
       draw();
       showLive(root, surface, true);
@@ -264,7 +266,7 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
     showing = next;
     carry = null;
     nextShowAt = performance.now() + SHOW_PAUSE_MS;
-    loop.wake();
+    if (program) loop.wake();
   });
   const motionChanged = () => loop.wake();
   reduced.addEventListener("change", motionChanged);

@@ -177,4 +177,15 @@ describe("Orbs", () => {
       expect(pairAtRest(pair)).toBe(true);
     }
   });
+
+  test("shrinking the canvas until both orbs clamp to one corner still lets them come to rest", () => {
+    const pair = createPair(1200, 720, 84);
+    pair.orbs[0].x = 900;
+    pair.orbs[1].x = 1000;
+    pair.radius = orbRadius(320, 320);
+    placePair(pair, 320, 320);
+    let frames = 0;
+    while (stepPair(pair, 1 / 60, 320, 320, null) && frames < 600) frames++;
+    expect(pairAtRest(pair)).toBe(true);
+  });
 });

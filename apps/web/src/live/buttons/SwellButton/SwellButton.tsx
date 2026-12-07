@@ -3,7 +3,7 @@ import { FULLSCREEN_VERTEX, linkProgram, startGlCanvas, uniformsOf, type CanvasS
 import { DISPLAY_FONT } from "@/live/kit/Stage/tone";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { advance, blur, poseOf, restingMorph, swellNow, type Morph } from "./field";
+import { advance, blur, drainNow, poseOf, restingMorph, swellNow, type Morph } from "./field";
 import { SWELL_FRAGMENT } from "./shader";
 import styles from "./SwellButton.module.css";
 
@@ -278,8 +278,9 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
 
   const stopShowing = watchShowcase(button, next => {
     showing = next;
+    if (!next) morph = drainNow(morph, performance.now(), WORDS.length);
     nextPressAt = performance.now() + SHOW_REST_MS;
-    loop.wake();
+    if (program) loop.wake();
   });
   reduced.addEventListener("change", settle);
   document.fonts.addEventListener("loadingdone", repaint);

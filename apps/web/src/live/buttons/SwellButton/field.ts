@@ -94,3 +94,10 @@ export function swellNow(morph: Morph, now: number): Morph {
   const { fill } = poseOf(morph, now);
   return { word: morph.word, phase: "swell", at: now, from: fill };
 }
+
+/** Turns a swell back from wherever it stands into the drain toward the next word, so a press can take hold again. */
+export function drainNow(morph: Morph, now: number, words: number): Morph {
+  const current = advance(morph, now, words).morph;
+  if (current.phase !== "swell" && current.phase !== "full") return current;
+  return { word: (current.word + 1) % words, phase: "settle", at: now, from: poseOf(current, now).fill };
+}
