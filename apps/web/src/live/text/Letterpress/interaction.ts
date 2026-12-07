@@ -589,6 +589,7 @@ export function connectLetterpress(stage: HTMLDivElement, scrollport: HTMLDivEle
   reduced.addEventListener("change", () => {
     syncMotionPreference();
     draw(performance.now());
+    requestDraw();
   }, options);
   function refreshScrollRange() {
     scrollRange = scrollport ? scrollport.scrollHeight - scrollport.clientHeight : 0;
