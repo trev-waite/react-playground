@@ -239,6 +239,11 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
     loop.wake();
   }
 
+  /** A hidden page can drop the canvas's last frame without losing the context, and a resting word queues no frame of its own. */
+  function reshow() {
+    if (!document.hidden && program) loop.wake();
+  }
+
   function repaint() {
     rasterize();
     draw(performance.now());
@@ -248,12 +253,16 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
   document.fonts.addEventListener("loadingdone", repaint);
   void document.fonts.load(fontOf(32)).then(repaint, () => {});
   button.addEventListener("click", press);
+  document.addEventListener("visibilitychange", reshow);
+  document.addEventListener("resume", reshow);
 
   return () => {
     loop.stop();
     reduced.removeEventListener("change", settle);
     document.fonts.removeEventListener("loadingdone", repaint);
     button.removeEventListener("click", press);
+    document.removeEventListener("visibilitychange", reshow);
+    document.removeEventListener("resume", reshow);
     const gl = glCanvas.gl;
     gl.deleteProgram(program);
     gl.deleteVertexArray(vertexArray);

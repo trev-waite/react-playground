@@ -58,7 +58,8 @@ export function poseOf(morph: Morph, now: number): Pose {
   if (morph.phase === "hold") return { word: morph.word, fill: 0 };
   if (morph.phase === "full") return { word: morph.word, fill: 1 };
   if (morph.phase === "swell") {
-    const t = clamp01(elapsed / (SWELL_MS * (1 - morph.from)));
+    const span = SWELL_MS * (1 - morph.from);
+    const t = span > 0 ? clamp01(elapsed / span) : 1;
     return { word: morph.word, fill: morph.from + (1 - morph.from) * burst(t) };
   }
   const t = clamp01(elapsed / (SETTLE_MS * morph.from));

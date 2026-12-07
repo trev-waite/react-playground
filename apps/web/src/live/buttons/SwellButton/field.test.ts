@@ -40,6 +40,13 @@ describe("morph", () => {
     expect(poseOf(after, now + 10).fill).toBeGreaterThan(before.fill);
   });
 
+  test("a press as the drain begins holds the button full", () => {
+    const settling = advance(swellNow(restingMorph(0, 0), 0), SWELL_MS + FULL_MS, 2).morph;
+    const swelling = swellNow(settling, settling.at);
+    expect(poseOf(swelling, settling.at).fill).toBe(1);
+    expect(poseOf(swelling, settling.at - 5).fill).toBe(1);
+  });
+
   test("a press while already swelling changes nothing", () => {
     const swelling = swellNow(restingMorph(0, 0), 0);
     expect(swellNow(swelling, SWELL_MS / 3)).toBe(swelling);

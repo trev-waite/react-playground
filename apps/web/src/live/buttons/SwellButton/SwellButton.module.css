@@ -46,6 +46,12 @@
   transform: scale(0.97);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}
+
 .button:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 3px;
