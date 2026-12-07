@@ -15,6 +15,7 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 
 - One clear gesture a visitor finds without instructions. The vocabulary: drag to turn on any axis, tap to pulse, drop, or burst and then reform, press and hold to freeze, the pointer combs, ripples, or pushes, a fling coasts, arrow keys step.
 - Respond at once, then settle back on its own.
+- While a finger is down or a scroll is still going, follow it both ways; settle only once it lets go. Never finish a move for the visitor mid-gesture.
 - Transitions run continuously from wherever the component is, never through an in-between pose (such as evening every line out before the next motion).
 - Under reduced motion it holds still and still shows what it is.
 
@@ -23,6 +24,7 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 - A plain name of one or two words: Slit Type, Flow Lines, Detent Dial.
 - The description tells a stranger what it does and how to play with it, in two or three short sentences at most.
 - No science, film, or video framing, even when the look is cinematic.
+- Words on a component's own pages describe that component: what it does and how to play with it, not a made-up business, place, or product.
 - No chrome on art pieces or text effects: no counters, progress bars, numbered labels, subtitles, or rows of buttons, unless asked.
 
 ## Avoid
@@ -35,7 +37,7 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 
 ## Ledger
 
-Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere). Lift Off, Orbs ("look great") and Glass Tile ("the glass tile itself looks great"). Asked for "a retro styled race like art / text effect", the owner picked "Both" pitches, Night Drive (a line painted on a hairline night road) and Speed Type (striped italic letters that lap the card), then left polish to "your best judgement based on my previous decisions". Tried on a phone: "So good! Speed type looks good." Night Drive with its moon: "Looks good", then "put an Easter egg after 60 seconds of viewing": a minute in, a chequered flag stands at the roadside as you pass.
+Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere). Lift Off, Orbs ("look great") and Glass Tile ("the glass tile itself looks great"). Asked for "a retro styled race like art / text effect", the owner picked "Both" pitches, Night Drive (a line painted on a hairline night road) and Speed Type (striped italic letters that lap the card), then left polish to "your best judgement based on my previous decisions". Tried on a phone: "So good! Speed type looks good." Night Drive with its moon: "Looks good", then "put an Easter egg after 60 seconds of viewing": a minute in, a chequered flag stands at the roadside as you pass. Depth Scroll ("looks great"), once the pages followed the finger and the copy stopped being a design poster.
 
 | Rejected | Why |
 |---|---|
@@ -73,3 +75,10 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Night Drive with an empty sky above the ridges | "Like an 8/10 visually. Add something to make it just a little better." Added a low moon in level hairlines, lit side fading into the dark, half behind solid ridges and turning with the stars as you steer. |
 | Night Drive's first Easter egg: a pass of the road painted "All that is gold does not glitter" in amber | "If the Easter egg involves the word glitter make a different one. Maybe an object that appears on the side of the road." |
 | Night Drive's Tolkien line, and a wanderer in a pointed hat as its Easter egg | "I think we have enough LOTR reference." The road now reads Ricky Bobby's "If you're not first, you're last", and the egg is a chequered flag. |
+| Depth Scroll staggering its lines on every page change | Wanted "the staggered effect only be on some of the page changes." Two of the five changes now stagger; the rest move each page as one. |
+| Depth Scroll turning the page by itself once past the dead zone | "Don't auto trigger the page turn like my finger is still pressed or I'm still scrolling so I can scroll back and forth between pages smoothly." Past the dead zone the pages now follow the finger or wheel and settle only on letting go. |
+| Depth Scroll's copy: Rams's ten principles ("Less, but better.", "Good design is innovative, useful…") | "Make the words in the page less cheesy." A list of design virtues read like a poster. Now plain, concrete lines from a made-up lamp workshop, short enough to sit on one line on a phone. |
+| Depth Scroll's lamp-workshop copy ("Spun aluminium, a linen cord…") | "Update the wording to be just words describing the component or nothing referencing anything else." The pages now say what the effect does, page by page. |
+| Depth Scroll pausing after a slow scroll, then jumping into the turn | "There is this weird UI delay. Smooth out the switch", then "it still does the move, sit for a sec, then finish… keep the scroll velocity / momentum when the user stops." The sit was the pages following a trackpad's slow momentum tail. Past the dead zone the pages now let go as soon as the scroll starts dying away, glide on at its speed into the page, and ignore the rest of the tail. Checked in Safari with real scroll events. |
+| Depth Scroll turning several pages on one hard scroll | "We should only be able to scroll to one next page at a time." One gesture now reaches the next or previous page and no further. |
+| Speed Type as a wide card | With Depth Scroll's large card the grid could not pack at three columns, so one card had to change size. The owner chose a tall Speed Type over a smaller Depth Scroll. |
