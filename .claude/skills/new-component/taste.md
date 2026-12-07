@@ -35,7 +35,7 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 
 ## Ledger
 
-Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere). Lift Off, Orbs ("look great") and Glass Tile ("the glass tile itself looks great").
+Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Slide Rule, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere). Lift Off, Orbs ("look great") and Glass Tile ("the glass tile itself looks great"). Asked for "a retro styled race like art / text effect", the owner picked "Both" pitches, Night Drive (a line painted on a hairline night road) and Speed Type (striped italic letters that lap the card), then left polish to "your best judgement based on my previous decisions". Tried on a phone: "So good! Speed type looks good." Night Drive with its moon: "Looks good", then "put an Easter egg after 60 seconds of viewing": a minute in, a chequered flag stands at the roadside as you pass.
 
 | Rejected | Why |
 |---|---|
@@ -70,3 +70,6 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Orbs in tinted glass, springy on a slow drag | "The orbs look great", but "they bounce a little too much on a slow / beginning drag", and should be "more monochrome" to "fit on a site that is mainly black / white." |
 | Lift Off playing its opening only once | It should "loop like slit type… when in view in multi view so if the user misses the first animations they see it again." It now rests 4 s, readable and still, between runs. |
 | Lift Off's 22px line on a phone page | "It's currently a little small." Now up to 28px on an upright page, still in two even lines. |
+| Night Drive with an empty sky above the ridges | "Like an 8/10 visually. Add something to make it just a little better." Added a low moon in level hairlines, lit side fading into the dark, half behind solid ridges and turning with the stars as you steer. |
+| Night Drive's first Easter egg: a pass of the road painted "All that is gold does not glitter" in amber | "If the Easter egg involves the word glitter make a different one. Maybe an object that appears on the side of the road." |
+| Night Drive's Tolkien line, and a wanderer in a pointed hat as its Easter egg | "I think we have enough LOTR reference." The road now reads Ricky Bobby's "If you're not first, you're last", and the egg is a chequered flag. |
