@@ -15,5 +15,7 @@ export type Trace = {
   names: string[];
   /** When the action finished and the tail began. */
   actionEnd: number;
+  /** When sampling stopped, which can be well after the last frame if the page stalled. */
+  end: number;
   frames: { t: number; values: (number | null)[] }[];
 };

@@ -18,7 +18,7 @@ export type Flight = { frames: Frame[]; shift: number; shiftInAll: number };
 export type FlightRecorder = { record: (slug: string, detail?: PreviewDetail) => void; stop: () => Flight };
 
 /**
- * Runs in the page, handed over as source, after Curve's `installCurve`, whose
+ * Runs in the page, handed over as source, after Curve's `samplerScript`, whose
  * frame loop it samples on. Each recording owns its loop: one left waiting on
  * a frame would add to the next.
  */

@@ -84,6 +84,7 @@ test("samples once before the action and once per painted frame, as raw signed n
     [null, null, null, null, null],
   ]);
   expect(trace.frames[0]!.t).toBeLessThanOrEqual(trace.actionEnd);
+  expect(trace.end).toBeGreaterThanOrEqual(trace.actionEnd);
   expect(frames.size).toBe(0);
   expect(ports).toBe(0);
 });

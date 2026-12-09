@@ -100,6 +100,10 @@ jobs:
         timeout-minutes: 3
         run: bun run --cwd apps/web check:flights
 
+      - name: Check components move in one motion that lands and holds
+        timeout-minutes: 3
+        run: bun run --cwd apps/web check:motion
+
       - name: Check the GPU library loads only where WebGPU exists
         timeout-minutes: 3
         run: bun run --cwd apps/web check:gpu

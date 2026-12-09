@@ -8,8 +8,8 @@ import type { Trace } from "./trace.ts";
 type On = { value: string; maxGapMs?: number };
 
 export type Check =
-  /** Speed along the motion stays above `dipBelow` of its peak, measured over `windowMs`, for no longer than `dipMs` between two moves of at least `riseTo` of it. */
-  | (On & { check: "two-stage"; dipBelow?: number; dipMs?: number; riseTo?: number; windowMs?: number })
+  /** Speed along the motion, measured over `windowMs`, stays below `dipBelow` of its average pace for less than `dipMs` between two moves that each cover `share` of the travel. */
+  | (On & { check: "two-stage"; dipBelow?: number; dipMs?: number; share?: number; windowMs?: number })
   /** The last step into `to ± within` is no bigger than `minStep`, or than `times` the speed over the `windowMs` before it would carry the value. */
   | (On & { check: "snap"; to: number; within: number; minStep?: number; times?: number; windowMs?: number })
   /** The value is in `to ± within` by `by` (when the action resolved, unless set) and stays there to the end. */
@@ -69,34 +69,49 @@ export function analyze(trace: Trace, checks: Check[]): Finding[] {
     const first = points[0]!;
     const still = (within: number) => points.every(({ x }) => Math.abs(x - first.x) <= within);
     const neverMoved = (expected: string) => say("fail", last.t, first.x, null, `never moved from ${num(first.x)}; expected ${expected}`);
+    const travel = Math.max(...points.map(({ x }) => Math.abs(x - first.x)));
+    // What a gap could hide is bounded by the fastest the value was seen to move between samples close enough to trust.
+    const pairs = points.slice(1).map((b, index) => [points[index]!, b] as const);
+    const fastest = Math.max(0, ...pairs.filter(([a, b]) => b.t - a.t <= maxGap).map(([a, b]) => Math.abs(b.x - a.x) / (b.t - a.t)));
+    /** The first gap longer than `maxGap` for which `hides(a, b)` holds. */
+    const blind = (hides: (a: Point, b: Point) => boolean) => {
+      const found = pairs.find(([a, b]) => b.t - a.t > maxGap && hides(a, b));
+      return found && { t: found[0].t, ms: found[1].t - found[0].t };
+    };
 
     if (check.check === "two-stage") {
-      const { dipBelow = 0.15, dipMs = 48, riseTo = 0.3, windowMs = 48 } = check;
+      const { dipBelow = 0.15, dipMs = 48, share = 0.1, windowMs = 48 } = check;
       const far = points.reduce((best, point) => (Math.abs(point.x - first.x) > Math.abs(best.x - first.x) ? point : best));
       const direction = Math.sign(far.x - first.x);
       if (direction === 0) return neverMoved("a motion");
+      // The motion's own pace, from leaving its start to coming to rest: a stop falls far below it, a slow phase does not.
+      const departed = Math.max(0, points.findIndex(({ x }) => Math.abs(x - first.x) > travel / 100) - 1);
+      const arrived = points.findLastIndex(({ x }) => Math.abs(x - last.x) > travel / 100) + 1;
+      const path = pairs.slice(departed, arrived).reduce((sum, [a, b]) => sum + Math.abs(b.x - a.x), 0);
+      const pace = path / (points[arrived]!.t - points[departed]!.t);
       const speeds = windowed(points, windowMs).map(({ from, to, speed }) => ({ from, to, speed: speed * direction }));
-      const peak = Math.max(...speeds.map(({ speed }) => speed));
-      const moving = speeds.flatMap(({ speed }, index) => (speed >= riseTo * peak ? [index] : []));
-      const [firstMove, lastMove] = [moving[0] ?? speeds.length, moving.at(-1) ?? 0];
-      for (let index = firstMove; index < lastMove; index++) {
-        if (speeds[index]!.speed >= dipBelow * peak) continue;
+      const slowBelow = dipBelow * pace;
+      for (let index = 0; index < speeds.length; index++) {
+        if (speeds[index]!.speed >= slowBelow) continue;
         let end = index;
-        while (end + 1 < lastMove && speeds[end + 1]!.speed < dipBelow * peak) end++;
-        const dip = speeds.slice(index, end + 1);
-        // The windows find the dip; the frames inside them time it, so it is not stretched to a window's length.
-        const slow = longestSlow(points, dip[0]!.from, dip.at(-1)!.to, direction, dipBelow * peak);
-        const low = Math.min(...dip.map(({ speed }) => speed)) / peak;
-        if (slow.ms >= dipMs) {
-          const gap = widest(slow.from, slow.from + slow.ms);
-          if (gap.ms > maxGap) return unseen(gap, "the motion seemed to pause");
-          return say("fail", slow.from, low, dipBelow, `speed fell to ${pct(low)} of peak at ${ms(slow.from)} for ${ms(slow.ms)}, then rose again; limit ${pct(dipBelow)} for ${ms(dipMs)}`);
-        }
+        while (end + 1 < speeds.length && speeds[end + 1]!.speed < slowBelow) end++;
+        // The windows find a slow spell; the frames inside them time it, so it is not stretched to a window's length.
+        const slow = longestSlow(points, speeds[index]!.from, speeds[end]!.to, direction, slowBelow);
         index = end;
+        if (slow.ms < dipMs) continue;
+        // The wait before a motion and the hold after it are slow too; a dip has a real move on each side.
+        const before = (slow.start.x - first.x) * direction;
+        const after = (last.x - slow.end.x) * direction;
+        if (before < share * travel || after < share * travel) continue;
+        const gap = widest(slow.start.t, slow.end.t);
+        if (gap.ms > maxGap) return unseen(gap, "the motion seemed to pause");
+        const low = Math.max(0, slow.lowest / pace);
+        return say("fail", slow.start.t, low, dipBelow, `speed fell to ${pct(low)} of its average at ${ms(slow.start.t)} for ${ms(slow.end.t - slow.start.t)} after moving ${num(before)}, then it moved ${num(after)} more; limit ${pct(dipBelow)} for ${ms(dipMs)}`);
       }
-      const gap = moving.length > 0 ? widest(speeds[firstMove]!.from, speeds[lastMove]!.to) : { t: 0, ms: 0 };
-      if (gap.ms > maxGap) return unseen(gap, "a pause between moves could hide");
-      return say("pass", null, null, dipBelow, `one continuous motion: no dip below ${pct(dipBelow)} of peak speed for ${ms(dipMs)} between moves`);
+      // A gap hides a dip if it has time for one and for the distance it spans, with a real move possible on each side.
+      const gap = blind((a, b) => fastest * (b.t - a.t - dipMs) >= Math.abs(b.x - a.x) && Math.min((b.x - first.x) * direction, (last.x - a.x) * direction) >= share * travel);
+      if (gap) return unseen(gap, "a pause between moves could hide");
+      return say("pass", null, null, dipBelow, `one continuous motion: no dip below ${pct(dipBelow)} of its average speed for ${ms(dipMs)} between moves`);
     }
 
     const { to } = check;
@@ -107,9 +122,9 @@ export function analyze(trace: Trace, checks: Check[]): Finding[] {
       const peak = points.reduce((best, point) => ((point.x - to) * direction > (best.x - to) * direction ? point : best));
       const past = Math.max(0, (peak.x - to) * direction);
       if (past > check.max) return say("fail", peak.t, past, check.max, `went ${num(past)} past ${num(to)} at ${ms(peak.t)}; limit ${num(check.max)}`);
-      const near = points.findIndex(({ x }) => (x - to) * direction >= -check.max);
-      const gap = widest(points[Math.max(0, near - 1)]!.t, last.t);
-      if (gap.ms > maxGap) return unseen(gap, "an unseen overshoot could peak");
+      // Out and back inside a gap, the value goes at most half of what the spare speed covers beyond the nearer end.
+      const gap = blind((a, b) => Math.max(a.x - to, b.x - to) * direction + (fastest * (b.t - a.t) - Math.abs(b.x - a.x)) / 2 > check.max);
+      if (gap) return unseen(gap, "an unseen overshoot could peak");
       return say("pass", peak.t, past, check.max, `went ${num(past)} past ${num(to)}; limit ${num(check.max)}`);
     }
 
@@ -130,7 +145,12 @@ export function analyze(trace: Trace, checks: Check[]): Finding[] {
       const step = Math.abs(landed.x - before.x);
       const limit = Math.max(minStep, times * Math.abs(recent) * gap);
       const said = `stepped ${num(step)} into ${band} at ${ms(landed.t)}; limit ${num(limit)} (the larger of ${num(minStep)} and ${times}× the ${num(Math.abs(recent) * gap)} its speed just before would cover)`;
-      return say(step > limit ? "fail" : "pass", landed.t, step, limit, step > limit ? `snapped: ${said}` : said);
+      if (step > limit) return say("fail", landed.t, step, limit, `snapped: ${said}`);
+      // A dropped frame lets a step cover more, so a step too big for a normal frame is only allowed when samples show it.
+      if (step > Math.max(minStep, times * Math.abs(recent) * median)) {
+        return say("inconclusive", before.t, step, limit, `${said}, but only because ${ms(gap)} passed since the sample before, where a frame usually takes ${ms(median)}`);
+      }
+      return say("pass", landed.t, step, limit, said);
     }
 
     const deadline = check.by ?? trace.actionEnd;
@@ -147,10 +167,12 @@ export function analyze(trace: Trace, checks: Check[]): Finding[] {
     if (settled.t > due.t) {
       return say("fail", left!.t, left!.x, to, `was at ${num(left!.x)} at ${ms(left!.t)}, outside ${band}, and only settled at ${ms(settled.t)}; it had to by ${ms(deadline)}`);
     }
-    if (left && settled.t > deadline && settled.t - left.t > maxGap) return unseen({ t: left.t, ms: settled.t - left.t }, `it entered ${band} around the ${ms(deadline)} it had to settle by`);
-    const end = trace.frames.at(-1)!.t;
+    const seenBefore = left?.t ?? -Infinity;
+    if (settled.t > deadline && settled.t - seenBefore > maxGap) {
+      return unseen({ t: Math.max(seenBefore, 0), ms: settled.t - Math.max(seenBefore, 0) }, `it entered ${band} around the ${ms(deadline)} it had to settle by`);
+    }
     const gap = widest(settled.t, last.t);
-    if (end - last.t > gap.ms) Object.assign(gap, { t: last.t, ms: end - last.t });
+    if (trace.end - last.t > gap.ms) Object.assign(gap, { t: last.t, ms: trace.end - last.t });
     if (gap.ms > maxGap) return unseen(gap, "it could have left the band");
     return say("pass", settled.t, last.x, to, `in ${band} from ${ms(settled.t)} to the end at ${ms(last.t)}`);
   });
@@ -168,18 +190,20 @@ function windowed(points: Point[], windowMs: number) {
   return spans;
 }
 
-/** The longest run of frames from `from` to `to` whose speed along `direction` stays below `limit`. */
+/** The longest run of frames from `from` to `to` whose speed along `direction` stays below `limit`, and the slowest speed in it. */
 function longestSlow(points: Point[], from: number, to: number, direction: number, limit: number) {
-  let best = { from, ms: 0 };
-  let start: number | null = null;
+  let best = { start: points[0]!, end: points[0]!, ms: 0, lowest: 0 };
+  let run: { start: Point; lowest: number } | null = null;
   for (let index = 1; index < points.length; index++) {
     const [a, b] = [points[index - 1]!, points[index]!];
-    if (a.t < from || b.t > to || ((b.x - a.x) / (b.t - a.t)) * direction >= limit) {
-      start = null;
+    const speed = ((b.x - a.x) / (b.t - a.t)) * direction;
+    if (a.t < from || b.t > to || speed >= limit) {
+      run = null;
       continue;
     }
-    start ??= a.t;
-    if (b.t - start > best.ms) best = { from: start, ms: b.t - start };
+    run ??= { start: a, lowest: speed };
+    run.lowest = Math.min(run.lowest, speed);
+    if (b.t - run.start.t > best.ms) best = { start: run.start, end: b, ms: b.t - run.start.t, lowest: run.lowest };
   }
   return best;
 }

@@ -79,10 +79,17 @@ export function installCurve() {
     return new Promise<Trace>(resolve => {
       setTimeout(() => {
         if (recording === current) cancel();
-        resolve({ version: 1, names: current.names, actionEnd, frames: current.frames });
+        resolve({ version: 1, names: current.names, actionEnd, end: performance.now() - current.since, frames: current.frames });
       }, tailMs);
     });
   };
 
   global.__curve = { everyFrame, start, finish, cancel };
 }
+
+/**
+ * The sampler as a script for any runner to inject. Some TypeScript runners
+ * (tsx, or esbuild keeping names) call a `__name` helper from inside the
+ * function, which the page lacks, so the script brings its own.
+ */
+export const samplerScript = `(() => { const __name = (fn) => fn; (${installCurve})(); })();`;

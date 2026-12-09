@@ -1,5 +1,5 @@
 import path from "node:path";
-import { installCurve } from "@react-playground/curve";
+import { samplerScript } from "@react-playground/curve";
 import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { preview } from "vite";
 import { judgeFlight } from "./flight/judge.ts";
@@ -37,7 +37,7 @@ let shiftInAll = 0;
 /** A page in a context of its own, with the flight recorder on Curve's sampler. */
 async function recordingPage(options: BrowserContextOptions) {
   const page = await (await browser.newContext(options)).newPage();
-  await page.addInitScript(installCurve);
+  await page.addInitScript({ content: samplerScript });
   await page.addInitScript(installFlightRecorder);
   return page;
 }

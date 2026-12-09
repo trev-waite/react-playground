@@ -4,7 +4,7 @@ import type { Trace } from "./trace.ts";
 
 /** `x` sampled at each of `times`, with the action done at `actionEnd`. */
 function trace(x: (t: number) => number | null, times: number[], actionEnd = 0): Trace {
-  return { version: 1, names: ["x"], actionEnd, frames: times.map(t => ({ t, values: [x(t)] })) };
+  return { version: 1, names: ["x"], actionEnd, end: times.at(-1)!, frames: times.map(t => ({ t, values: [x(t)] })) };
 }
 
 /** Frames every `ms` to `until`, leaving out any `dropped` picks. */
@@ -49,7 +49,7 @@ describe("two-stage motion", () => {
     expect(finding.at).toBeGreaterThan(200);
     expect(finding.at).toBeLessThan(260);
     expect(finding.observed).toBe(0);
-    expect(finding.message).toMatch(/^x: speed fell to 0% of peak at \d+ ms for 1\d\d ms, then rose again; limit 15% for 48 ms \(two-stage\)$/);
+    expect(finding.message).toMatch(/^x: speed fell to 0% of its average at \d+ ms for 1\d\d ms after moving 40, then it moved 60 more; limit 15% for 48 ms \(two-stage\)$/);
     expect(one(twoStage, uneven(900), check).status).toBe("fail");
   });
 
@@ -59,6 +59,9 @@ describe("two-stage motion", () => {
     expect(finding.status).toBe("inconclusive");
     expect(finding.message).toContain("no sample for");
     expect(one(twoStage, frames(900).filter(t => t < 200 || t > 460), check).status).toBe("inconclusive");
+    const resumedInGap = (t: number) => (t < 300 ? t / 5 : t < 520 ? 60 : Math.min(100, 60 + (t - 520) * 2));
+    expect(one(resumedInGap, frames(1000), check).status).toBe("fail");
+    expect(one(resumedInGap, frames(1600).filter(t => t < 290 || t > 530), check).status).toBe("inconclusive");
   });
 
   test("times a pause by the frames inside it, not by the window that found it", () => {
@@ -95,6 +98,14 @@ describe("snap at the end", () => {
   test("never passes a landing whose approach fell in a gap, where a jump could hide", () => {
     const hidden = (t: number) => (t <= 300 ? 80 + t * 0.02 : t < 420 ? 90 : 100);
     expect(one(hidden, frames(700).filter(t => t <= 300 || t >= 400), check).status).toBe("inconclusive");
+  });
+
+  test("never lets a dropped frame turn a snap into a pass", () => {
+    const jumps = (t: number) => (t < 480 ? 46 + t * 0.1 : 100);
+    expect(one(jumps, frames(800, 16), check).status).toBe("fail");
+    const dropped = one(jumps, frames(800, 16).filter(t => t !== 464), check);
+    expect(dropped.status).toBe("inconclusive");
+    expect(dropped.message).toContain("only because 32 ms passed since the sample before, where a frame usually takes 16 ms");
   });
 
   test("calls a step across a gap in the samples inconclusive, never a snap", () => {
@@ -139,6 +150,8 @@ describe("reaches and holds its target", () => {
     expect(one(t => (t > 600 ? null : glide(t)), frames(900), check, 700).status).toBe("inconclusive");
     expect(one(t => (t > 700 ? null : glide(t)), frames(900), check, 520).status).toBe("inconclusive");
     expect(one(glide, frames(900).filter(t => t < 450 || t > 540), check, 520).status).toBe("inconclusive");
+    expect(one(t => (t < 208 ? null : 100), frames(600), { ...check, by: 200 }).status).toBe("inconclusive");
+    expect(analyze({ ...trace(glide, frames(900), 520), end: 1100 }, [check])[0]!.status).toBe("inconclusive");
     expect(one(glide, frames(900).filter(t => t < 650 || t > 760), check, 520).status).toBe("inconclusive");
   });
 });
@@ -160,6 +173,11 @@ describe("overshoot", () => {
     const check: Check = { check: "overshoot", value: "x", to: 100, max: 8 };
     expect(one(spring, frames(1200).filter(t => t < 100 || t > 200), check).status).toBe("inconclusive");
     expect(one(spring, frames(1200).filter(t => t < 40 || t > 110), check).status).toBe("inconclusive");
+    // Fast early, then creeping: a gap near the target leaves speed enough to swing past it and back unseen.
+    const creeps = (t: number) => (t < 80 ? t : Math.min(100, 80 + (t - 80) * 0.05));
+    expect(one(creeps, frames(800).filter(t => t < 280 || t > 380), { ...check, max: 1 }).status).toBe("inconclusive");
+    // At its fastest across the gap, there is no speed to spare for an overshoot.
+    expect(one(t => Math.min(100, t / 5), frames(800).filter(t => t < 300 || t > 400), { ...check, max: 1 }).status).toBe("pass");
   });
 });
 

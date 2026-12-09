@@ -15,8 +15,8 @@ const VIEWPORT = { width: 1280, height: 800 };
 const SETTLE_TIMEOUT_MS = 10_000;
 /** A capture the page stalled through can't be judged, so it is taken again, up to this many times in all. */
 const ATTEMPTS = 3;
-/** Depth Scroll lets a wheel go after 200 ms quiet: notches further apart than this are a different gesture. */
-const NOTCH_GAP_MS = 150;
+/** Depth Scroll lets a wheel go after 200 ms quiet: wheel events further apart than this are a different gesture. */
+const WHEEL_GAP_MS = 150;
 
 const webRoot = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, ".."));
 const server = await preview({ root: webRoot, preview: { port: 0 }, logLevel: "warn" });
@@ -71,29 +71,29 @@ function animationsDone(page: Page, card: string) {
 }
 
 try {
-  // A slow scroll past the dead zone, let go part way: the pages carry on into the turn without stopping first.
+  // A slow trackpad scroll past the dead zone, let go part way: the pages carry on into the turn without stopping first.
   await scenario("Depth Scroll", async () => {
     const { page, card } = await open("navigation/DepthScroll");
     const zone = page.locator(`${card} [role="region"]`);
     const box = (await zone.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const arriving = `${card} [data-page]:nth-of-type(2) [data-layer]`;
-    const notches: number[] = [];
+    const events: number[] = [];
     const trace = await record(
       page,
       async () => {
-        for (let notch = 0; notch < 12; notch++) {
-          await page.mouse.wheel(0, 20);
-          notches.push(performance.now());
-          await page.waitForTimeout(40);
+        for (let event = 0; event < 40; event++) {
+          await page.mouse.wheel(0, 6);
+          events.push(performance.now());
+          await page.waitForTimeout(10);
         }
         await page.waitForFunction(layer => document.querySelector<HTMLElement>(layer)!.style.transform === "", arriving, { timeout: SETTLE_TIMEOUT_MS });
       },
       { track: [{ name: "arriving.scale", selector: arriving, property: "scale" }], tailMs: 300 },
     );
     await page.close();
-    const late = Math.max(...notches.slice(1).map((at, index) => at - notches[index]!));
-    if (late > NOTCH_GAP_MS) return `the wheel notches came ${Math.round(late)} ms apart, more than ${NOTCH_GAP_MS} ms`;
+    const late = Math.max(...events.slice(1).map((at, index) => at - events[index]!));
+    if (late > WHEEL_GAP_MS) return `the wheel events came ${Math.round(late)} ms apart, more than ${WHEEL_GAP_MS} ms`;
     return [
       ["a slow scroll let go part way", trace, [
         { check: "two-stage", value: "arriving.scale" },
