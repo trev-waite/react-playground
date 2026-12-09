@@ -211,6 +211,7 @@ export function paintBurn(
   const { pixels, alpha } = glyph;
   const width = glyph.ink.width;
   const { haloDamage, halo } = layer;
+  const haloWidth = halo.width;
   resetDamage(haloDamage);
   rgba.fill(0);
   heat.fill(0);
@@ -240,7 +241,7 @@ export function paintBurn(
       if (intensity > 0) {
         const column = x >> 1;
         const row = y >> 1;
-        const mini = (row * halo.width + column) * 4;
+        const mini = (row * haloWidth + column) * 4;
         heat[mini] = 255;
         heat[mini + 1] = 116;
         heat[mini + 2] = 41;

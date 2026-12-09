@@ -47,19 +47,27 @@ function hash3(x: number, y: number, z: number): number {
   return t - Math.floor(t);
 }
 
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+
 function valueNoise(x: number, y: number, z: number): number {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
   const iz = Math.floor(z);
-  const smooth = (t: number) => t * t * (3 - 2 * t);
   const fx = smooth(x - ix);
   const fy = smooth(y - iy);
   const fz = smooth(z - iz);
-  const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-  const corner = (dx: number, dy: number, dz: number) => hash3(ix + dx, iy + dy, iz + dz);
   return lerp(
-    lerp(lerp(corner(0, 0, 0), corner(1, 0, 0), fx), lerp(corner(0, 1, 0), corner(1, 1, 0), fx), fy),
-    lerp(lerp(corner(0, 0, 1), corner(1, 0, 1), fx), lerp(corner(0, 1, 1), corner(1, 1, 1), fx), fy),
+    lerp(
+      lerp(hash3(ix, iy, iz), hash3(ix + 1, iy, iz), fx),
+      lerp(hash3(ix, iy + 1, iz), hash3(ix + 1, iy + 1, iz), fx),
+      fy,
+    ),
+    lerp(
+      lerp(hash3(ix, iy, iz + 1), hash3(ix + 1, iy, iz + 1), fx),
+      lerp(hash3(ix, iy + 1, iz + 1), hash3(ix + 1, iy + 1, iz + 1), fx),
+      fy,
+    ),
     fz,
   );
 }
@@ -157,7 +165,9 @@ function startMoon({ root, canvas, name, detail }: Elements, settings: RefObject
           if (rim > 1) continue;
           const z = Math.sqrt(1 - rim);
           const at = j * span + i;
-          normals.set([x, y, z], at * 3);
+          normals[at * 3] = x;
+          normals[at * 3 + 1] = y;
+          normals[at * 3 + 2] = z;
           surface[at] = albedo(x, y, z);
         }
       }

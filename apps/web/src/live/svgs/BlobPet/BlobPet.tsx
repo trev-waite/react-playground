@@ -195,11 +195,17 @@ function fit(contours: Contour[], maxWidth: number, maxHeight: number, bottom = 
   );
 }
 
-function marchingSquares(
+/** Rows of pixels traced between pauses, so tracing a word never takes one long task. */
+const ROWS_PER_STEP = 8;
+
+/** A build that pauses at each `yield`, to be resumed in a later frame. */
+type Steps<T> = Generator<void, T, void>;
+
+function* marchingSquares(
   value: (x: number, y: number) => number,
   width: number,
   height: number,
-): Contour[] {
+): Steps<Contour[]> {
   const level = 0.5;
   const links = new Map<number, { to: number; point: Point }>();
   const horizontal = (x: number, y: number) => (y * width + x) * 2;
@@ -207,6 +213,7 @@ function marchingSquares(
   const crossing = (a: number, b: number) => (a === b ? 0.5 : (level - a) / (b - a));
 
   for (let y = 0; y < height - 1; y++) {
+    if (y % ROWS_PER_STEP === 0) yield;
     for (let x = 0; x < width - 1; x++) {
       const tl = value(x, y);
       const tr = value(x + 1, y);
@@ -248,7 +255,7 @@ function marchingSquares(
   return contours;
 }
 
-function traceText(text: string): Contour[] {
+function* traceText(text: string): Steps<Contour[]> {
   const canvas = document.createElement("canvas");
   const context = canvas.getContext("2d", { willReadFrequently: true });
   if (!context) return [];
@@ -260,12 +267,11 @@ function traceText(text: string): Contour[] {
   context.fillText(text, pad, 220);
   const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
   const alpha = (x: number, y: number) => (data[(y * width + x) * 4 + 3] ?? 0) / 255;
-  return marchingSquares(alpha, width, height).filter(
-    contour => Math.abs(signedArea(contour)) > 40,
-  );
+  const contours = yield* marchingSquares(alpha, width, height);
+  return contours.filter(contour => Math.abs(signedArea(contour)) > 40);
 }
 
-function mergeContours(contours: Contour[], count: number): { points: Contour; bridges: Bridge[] } {
+function* mergeContours(contours: Contour[], count: number): Steps<{ points: Contour; bridges: Bridge[] }> {
   const sorted = [...contours].sort((a, b) => Math.abs(signedArea(b)) - Math.abs(signedArea(a)));
   if (sorted[0] && signedArea(sorted[0]) < 0) sorted.forEach(contour => contour.reverse());
   const budget = count - 2 * (sorted.length - 1);
@@ -278,6 +284,7 @@ function mergeContours(contours: Contour[], count: number): { points: Contour; b
   let merged = first;
   const anchors: Point[] = [];
   while (rest.length) {
+    yield;
     let best = { contour: 0, a: 0, b: 0, distance: Infinity };
     rest.forEach((contour, index) => {
       merged.forEach((p, a) => {
@@ -443,18 +450,18 @@ function bodyForm(target: BodyTarget): Form {
   };
 }
 
-function outlineOf(target: Exclude<Target, BodyTarget>): { points: Contour; bridges: Bridge[] } {
+function* outlineOf(target: Exclude<Target, BodyTarget>): Steps<{ points: Contour; bridges: Bridge[] }> {
   if (target.kind === "heart") return { points: heart(), bridges: [] };
   if (target.kind === "star") return { points: star(), bridges: [] };
-  const letters = traceText(target.text);
+  const letters = yield* traceText(target.text);
   return letters.length
-    ? mergeContours(fit(letters, TEXT_BOX.width, TEXT_BOX.height), COUNT)
+    ? yield* mergeContours(fit(letters, TEXT_BOX.width, TEXT_BOX.height), COUNT)
     : { points: REST_FORM.body, bridges: [] };
 }
 
-function buildForm(target: Target): Form {
+function* buildForm(target: Target): Steps<Form> {
   if (target.kind === "body") return bodyForm(target);
-  const { points: body, bridges } = outlineOf(target);
+  const { points: body, bridges } = yield* outlineOf(target);
   const b = boundsOf(body);
   const center = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
   const hidden = Array.from({ length: FEATURE_COUNT }, () => ({ ...center }));
@@ -475,34 +482,41 @@ const REST_FORM = bodyForm(REST);
 
 const forms: (Form | undefined)[] = PLAYLIST.map(target => (target === REST ? REST_FORM : undefined));
 
-function formAt(index: number): Form {
-  return (forms[index] ??= buildForm(PLAYLIST[index] ?? REST));
+/** Forms part built in earlier frames, by playlist index. */
+const building = new Map<number, Steps<Form>>();
+
+function stepsFor(index: number): Steps<Form> {
+  let steps = building.get(index);
+  if (!steps) building.set(index, (steps = buildForm(PLAYLIST[index] ?? REST)));
+  return steps;
 }
 
-const PREBUILD_IDLE_MS = 10;
+function finish(index: number, form: Form): Form {
+  building.delete(index);
+  return (forms[index] = form);
+}
 
-function prebuildForms(): () => void {
-  let cancel = () => {};
-  const next = () => {
-    const index = forms.findIndex(form => !form);
-    if (index < 0) return;
-    if ("requestIdleCallback" in window) {
-      const id = window.requestIdleCallback(deadline => {
-        if (deadline.timeRemaining() >= PREBUILD_IDLE_MS) formAt(index);
-        next();
-      });
-      cancel = () => window.cancelIdleCallback(id);
-    } else {
-      // perf-allow: builds each remaining form once, in idle time, then stops.
-      const id = setTimeout(() => {
-        formAt(index);
-        next();
-      }, 50);
-      cancel = () => clearTimeout(id);
-    }
-  };
-  next();
-  return () => cancel();
+function formAt(index: number): Form {
+  const built = forms[index];
+  if (built) return built;
+  const steps = stepsFor(index);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return finish(index, step.value);
+}
+
+/** Time each frame on screen may spend building the forms still to come, ahead of the morphs that need them. */
+const PREBUILD_MS = 2;
+
+function prebuildUntil(deadline: number) {
+  for (let index = forms.findIndex(form => !form); index >= 0; index = forms.findIndex(form => !form)) {
+    const steps = stepsFor(index);
+    let step = steps.next();
+    while (!step.done && performance.now() < deadline) step = steps.next();
+    if (!step.done) return;
+    finish(index, step.value);
+    if (performance.now() >= deadline) return;
+  }
 }
 
 function jiggle(p: Point, center: Point, time: number, amount: number): Point {
@@ -751,7 +765,6 @@ function animateBlob({
   settings: RefObject<{ bounce: number; wobble: number; tempo: number; playing: boolean }>;
 }): () => void {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const stopPrebuild = prebuildForms();
   const body = REST_FORM.body.map(particle);
   const features = REST_FORM.features.map(contour => contour.map(particle));
   const look = { x: { value: 0, velocity: 0 }, y: { value: 0, velocity: 0 } };
@@ -886,16 +899,14 @@ function animateBlob({
       shadow.setAttribute("opacity", (0.13 * (1 - 0.6 * lift)).toFixed(3));
     }
 
+    prebuildUntil(performance.now() + PREBUILD_MS);
     return true;
   };
 
   const svg = svgRef.current;
-  if (!svg) return stopPrebuild;
+  if (!svg) return () => {};
   const loop = visibleLoop(svg, tick);
-  return () => {
-    stopPrebuild();
-    loop.stop();
-  };
+  return () => loop.stop();
 }
 
 export function BlobPet({

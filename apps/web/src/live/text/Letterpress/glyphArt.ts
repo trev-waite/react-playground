@@ -5,48 +5,65 @@ const DEPTH_X = 24;
 const DEPTH_Y = -14;
 const artwork = new Map<string, GlyphArt>();
 
+/**
+ * Edge lists reused by every trace. Tracing consumes every edge it finds, so
+ * `count` is all zeros again by the time a trace returns.
+ */
+let traceSpace = { outgoing: new Int32Array(0), count: new Uint8Array(0), found: new Int32Array(0) };
+
 export function outlineFromAlpha({ data, width, height }: Pick<ImageData, "data" | "width" | "height">) {
-  const opaque = (x: number, y: number) =>
-    x >= 0 && x < width && y >= 0 && y < height && data[(y * width + x) * 4 + 3]! >= 16;
+  // Opaque pixels inside a clear border, so a pixel's neighbors need no bounds checks.
+  const padded = width + 2;
+  const solid = new Uint8Array(padded * (height + 2));
+  for (let y = 0, alpha = 3; y < height; y++) {
+    for (let pixel = (y + 1) * padded + 1, end = pixel + width; pixel < end; pixel++, alpha += 4) {
+      if (data[alpha]! >= 16) solid[pixel] = 1;
+    }
+  }
   const stride = width + 1;
-  const edges = new Map<number, number[]>();
+  const vertices = stride * (height + 1);
+  if (traceSpace.count.length < vertices) {
+    traceSpace = { outgoing: new Int32Array(vertices * 2), count: new Uint8Array(vertices), found: new Int32Array(vertices) };
+  }
+  // A vertex has at most two outgoing edges, where two pixels meet only at a corner; they keep the order found.
+  const { outgoing, count, found } = traceSpace;
+  // `found` lists vertices in the order their first edge was found: each contour starts at the earliest one left.
+  let foundCount = 0;
   const steps = [1, stride, -1, -stride];
   const vertex = (point: number) => `${point % stride} ${Math.floor(point / stride)}`;
 
   function addEdge(from: number, to: number) {
-    const outgoing = edges.get(from);
-    if (outgoing) outgoing.push(to);
-    else edges.set(from, [to]);
+    if (count[from] === 0) found[foundCount++] = from;
+    outgoing[from * 2 + count[from]!++] = to;
   }
 
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (!opaque(x, y)) continue;
-      const topLeft = y * stride + x;
+    for (let x = 0, pixel = (y + 1) * padded + 1, topLeft = y * stride; x < width; x++, pixel++, topLeft++) {
+      if (!solid[pixel]) continue;
       const bottomLeft = topLeft + stride;
-      if (!opaque(x, y - 1)) addEdge(topLeft, topLeft + 1);
-      if (!opaque(x + 1, y)) addEdge(topLeft + 1, bottomLeft + 1);
-      if (!opaque(x, y + 1)) addEdge(bottomLeft + 1, bottomLeft);
-      if (!opaque(x - 1, y)) addEdge(bottomLeft, topLeft);
+      if (!solid[pixel - padded]) addEdge(topLeft, topLeft + 1);
+      if (!solid[pixel + 1]) addEdge(topLeft + 1, bottomLeft + 1);
+      if (!solid[pixel + padded]) addEdge(bottomLeft + 1, bottomLeft);
+      if (!solid[pixel - 1]) addEdge(bottomLeft, topLeft);
     }
   }
 
   let outline = "";
-  while (edges.size) {
-    const start = edges.keys().next().value!;
+  for (let next = 0; next < foundCount; next++) {
+    const start = found[next]!;
+    if (!count[start]) continue;
     let from = start;
     let previousStep = 0;
     outline += `M${vertex(start)}`;
     do {
-      const outgoing = edges.get(from)!;
       let edgeIndex = 0;
-      if (outgoing.length > 1) {
+      if (count[from]! > 1) {
         const rightTurn = steps[(steps.indexOf(previousStep) + 1) % steps.length]!;
-        if (outgoing[1] === from + rightTurn) edgeIndex = 1;
+        if (outgoing[from * 2 + 1] === from + rightTurn) edgeIndex = 1;
       }
-      const to = outgoing[edgeIndex]!;
-      outgoing.splice(edgeIndex, 1);
-      if (!outgoing.length) edges.delete(from);
+      const to = outgoing[from * 2 + edgeIndex]!;
+      if (edgeIndex === 0) outgoing[from * 2] = outgoing[from * 2 + 1]!;
+      count[from]!--;
 
       const step = to - from;
       if (previousStep && step !== previousStep) outline += `L${vertex(from)}`;
@@ -54,6 +71,7 @@ export function outlineFromAlpha({ data, width, height }: Pick<ImageData, "data"
       from = to;
     } while (from !== start);
     outline += "Z";
+    next--;
   }
 
   return outline;

@@ -512,17 +512,17 @@ export class ParticleField {
     const baseline = (height - lineHeight) / 2 + (lineHeight - (ascent + descent)) / 2 + ascent;
     ctx.fillText(label, pad + width / 2, pad + baseline);
 
-    const { data } = ctx.getImageData(0, 0, atlas.width, atlas.height);
+    const { data, width: atlasWidth, height: atlasHeight } = ctx.getImageData(0, 0, atlas.width, atlas.height);
     const step = Math.max(1, Math.round(CELL_PX * dpr));
     const samples: InkSample[] = [];
-    for (let py = 0; py < atlas.height; py += step) {
-      for (let px = 0; px < atlas.width; px += step) {
+    for (let py = 0; py < atlasHeight; py += step) {
+      for (let px = 0; px < atlasWidth; px += step) {
         let alpha = 0;
-        const maxY = Math.min(py + step, atlas.height);
-        const maxX = Math.min(px + step, atlas.width);
+        const maxY = Math.min(py + step, atlasHeight);
+        const maxX = Math.min(px + step, atlasWidth);
         scan: for (let cy = py; cy < maxY; cy++) {
           for (let cx = px; cx < maxX; cx++) {
-            alpha = Math.max(alpha, data[(cy * atlas.width + cx) * 4 + 3]!);
+            alpha = Math.max(alpha, data[(cy * atlasWidth + cx) * 4 + 3]!);
             if (alpha === 255) break scan;
           }
         }

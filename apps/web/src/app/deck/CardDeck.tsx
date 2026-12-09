@@ -53,8 +53,11 @@ const INSTANT = { duration: 0 } as const;
 const SETTLE = { duration: 0.5, ease: (progress: number) => progress * progress * (3 - 2 * progress) } as const;
 /** Fallback for browsers without requestIdleCallback. */
 const IDLE_FALLBACK_MS = 200;
-/** A scroll this recent still counts as the reader moving. */
-const QUIET_AFTER_SCROLL_MS = 200;
+/**
+ * A scroll this recent still counts as the reader moving. Longer than the
+ * pause between quick flicks, so a mount never starts where the next one lands.
+ */
+const QUIET_AFTER_SCROLL_MS = 600;
 
 /**
  * Runs `callback` in an idle moment when nothing is moving. Mounting a

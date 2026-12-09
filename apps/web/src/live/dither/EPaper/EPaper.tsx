@@ -31,21 +31,22 @@ const PAGES = [
 export function atkinson(levels: Float32Array, width: number, height: number): Uint8Array {
   const work = Float32Array.from(levels);
   const bits = new Uint8Array(levels.length);
-  const spread = (x: number, y: number, error: number) => {
-    if (x >= 0 && x < width && y < height) work[y * width + x]! += error;
-  };
   for (let y = 0; y < height; y++) {
+    const below = y + 1 < height;
+    const twoBelow = y + 2 < height;
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
       const on = work[i]! >= 0.5 ? 1 : 0;
       bits[i] = on;
       const error = (work[i]! - on) / 8;
-      spread(x + 1, y, error);
-      spread(x + 2, y, error);
-      spread(x - 1, y + 1, error);
-      spread(x, y + 1, error);
-      spread(x + 1, y + 1, error);
-      spread(x, y + 2, error);
+      if (x + 1 < width) work[i + 1]! += error;
+      if (x + 2 < width) work[i + 2]! += error;
+      if (below) {
+        if (x > 0) work[i + width - 1]! += error;
+        work[i + width]! += error;
+        if (x + 1 < width) work[i + width + 1]! += error;
+      }
+      if (twoBelow) work[i + 2 * width]! += error;
     }
   }
   return bits;
