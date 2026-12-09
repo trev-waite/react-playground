@@ -17,7 +17,11 @@ const slide = springCss(SPRING.panel);
 export function arriveBeside(above: Animatable | null, below: Animatable | null, reducedMotion: boolean): () => void {
   const timing: KeyframeAnimationOptions = reducedMotion
     ? { duration: REDUCED_MOTION.duration * 1000, easing: "ease-out" }
-    : { duration: parseFloat(slide.duration), easing: slide.easing };
+    : {
+        duration: parseFloat(slide.duration),
+        // Safari before 17.2 throws on a `linear()` easing here.
+        easing: CSS.supports("animation-timing-function", slide.easing) ? slide.easing : "ease-out",
+      };
   const enter = (card: Animatable | null, side: -1 | 1) => {
     if (!card) return [];
     const from: Keyframe = reducedMotion ? { opacity: 0 } : { opacity: 0, translate: `0 ${side * ARRIVE_TRAVEL_PX}px` };

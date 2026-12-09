@@ -108,13 +108,6 @@
   --card-surface: #1c1e24;
 }
 
-/* Set by the deck when it jumps the document's scroll. Not inherited, so changing it restyles the root alone. */
-@property --shell-dot-shift {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
 :root,
 [data-theme] {
   --shell-canvas:
@@ -123,7 +116,7 @@
     var(--shell-bg);
   /* The canvas with its dot grid. The page paints it before the deck mounts, so cards simply appear on it. */
   --shell-backdrop:
-    radial-gradient(var(--shell-dot) 1px, transparent 1px) 0 var(--shell-dot-shift) / var(--shell-dot-size) var(--shell-dot-size),
+    radial-gradient(var(--shell-dot) 1px, transparent 1px) 0 var(--shell-dot-shift, 0px) / var(--shell-dot-size) var(--shell-dot-size),
     var(--shell-canvas);
 }
 

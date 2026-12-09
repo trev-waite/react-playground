@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { ARRIVE_TRAVEL_PX, arriveBeside } from "./arriveBeside";
 
+let linearEasing = true;
+globalThis.CSS = { supports: () => linearEasing } as unknown as typeof CSS;
+
 function fakeCard() {
   const calls: { keyframes: Keyframe[]; options: KeyframeAnimationOptions; cancelled: boolean }[] = [];
   const card = {
@@ -28,6 +31,14 @@ describe("arriveBeside", () => {
     ]);
     expect(below.calls[0]!.options.duration).toBeGreaterThan(200);
     expect(String(below.calls[0]!.options.easing)).toStartWith("linear(");
+  });
+
+  test("a browser without linear() easing still gets the slide", () => {
+    const below = fakeCard();
+    linearEasing = false;
+    arriveBeside(null, below.card, false);
+    linearEasing = true;
+    expect(below.calls[0]!.options.easing).toBe("ease-out");
   });
 
   test("reduced motion fades them in without travel", () => {

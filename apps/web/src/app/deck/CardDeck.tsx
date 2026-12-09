@@ -108,10 +108,8 @@ function holdTouch(event: TouchEvent) {
 }
 
 /**
- * Scrolls `host` from `seen`, the offset last painted, to `top` under cards
- * that hold their place on screen. The document carries the dot grid with it,
- * so the dots are shifted back by as much and stay put too. Not from
- * `scrollTop`: a layout in this commit may already have moved it, unseen.
+ * Scrolls `host` from `seen`, the offset last painted (a layout may since have
+ * moved `scrollTop`), to `top`, shifting the document's dots back to match.
  */
 function jumpScroll(host: HTMLElement, top: number, seen: number) {
   host.scrollTop = top;
