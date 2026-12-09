@@ -33,6 +33,19 @@ export function nearCards(place: DeckPlace, count: number): Set<number> {
   return new Set(Array.from({ length: count }, (_, index) => index).filter(index => inWindow(place.grid, index)));
 }
 
+/**
+ * The pages a finger is scrolling toward, most needed first: the page it
+ * heads for, the one after it, which the next flick brings in, and the one
+ * before. `from` is where the page column was when the finger landed. None
+ * until the column has moved under the finger.
+ */
+export function pagesAhead(top: number, from: number, pageHeight: number, count: number): number[] {
+  const direction = Math.sign(top - from);
+  if (direction === 0 || pageHeight <= 0) return [];
+  const heading = Math.round(top / pageHeight) + direction;
+  return [heading, heading + direction, heading - direction].filter(index => index >= 0 && index < count);
+}
+
 /** How far a card is from the reader: in pages, or from the middle of the grid's screen. */
 function distance(place: DeckPlace, index: number): number {
   if (place.layout === "pages") return Math.abs(index - place.index);

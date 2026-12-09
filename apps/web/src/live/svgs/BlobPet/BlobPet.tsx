@@ -258,9 +258,9 @@ function traceText(text: string): Contour[] {
   canvas.height = 300;
   context.font = TEXT_FONT;
   context.fillText(text, pad, 220);
-  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
-  const alpha = (x: number, y: number) => (data[(y * canvas.width + x) * 4 + 3] ?? 0) / 255;
-  return marchingSquares(alpha, canvas.width, canvas.height).filter(
+  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+  const alpha = (x: number, y: number) => (data[(y * width + x) * 4 + 3] ?? 0) / 255;
+  return marchingSquares(alpha, width, height).filter(
     contour => Math.abs(signedArea(contour)) > 40,
   );
 }

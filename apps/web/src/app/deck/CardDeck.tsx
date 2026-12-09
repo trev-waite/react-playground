@@ -5,9 +5,10 @@ import { useReducedMotion } from "../motion/hooks";
 import { SPRING } from "../motion/transitions";
 import { CardMotions, jumpCard, moveCard, nearPose, type CardMotion } from "./cardMotion";
 import { DeckCard } from "./DeckCard";
-import { nearCards, nextToWarm, type DeckPlace, type GridWindow } from "./mountPolicy";
+import { nearCards, nextToWarm, pagesAhead, type DeckPlace, type GridWindow } from "./mountPolicy";
 import { useDocumentScroll } from "./useDocumentScroll";
 import { commitDistance, EDGE_PULL, PageScroll } from "./pageScroll";
+import { arriveBeside } from "./arriveBeside";
 import { placeUnseen } from "./placeUnseen";
 import { usePaging } from "./usePaging";
 import {
@@ -76,11 +77,16 @@ function whenQuiet(isMoving: () => boolean, callback: () => void): () => void {
   return () => cancel();
 }
 
+/** Fetches `card`'s previews once; settles when every one has arrived or failed. */
+function loadCard(card: LiveCard): Promise<unknown> {
+  return Promise.allSettled(card.members.map(member => member.load()));
+}
+
 /** Mounts `card` once its code has arrived and nothing is moving, so the mount never waits on the network mid-motion. */
 function warmWhenReady(card: LiveCard, isMoving: () => boolean, mount: () => void): () => void {
   let stopped = false;
   let stopWaiting = () => {};
-  void Promise.allSettled(card.members.map(member => member.load())).then(() => {
+  void loadCard(card).then(() => {
     if (!stopped) stopWaiting = whenQuiet(isMoving, mount);
   });
   return () => {
@@ -230,6 +236,11 @@ export function CardDeck({
   const mountIndex = useDeferredValue(nearIndex);
   /** Previews mounted once near, or ahead of time while idle, and kept, so a flight never pays for first renders. */
   const [warm, setWarm] = useState<ReadonlySet<string>>(() => new Set());
+  /** Cards whose previews have arrived, so a mount runs now rather than when the network answers. */
+  const loaded = useRef(new Set<string>());
+  const fetching = useRef(new Set<string>());
+  /** A finger on the screen, where the page column was when it landed, and whether its scroll has mounted a card yet. */
+  const touch = useRef({ down: false, from: 0, mounted: false });
   const [motions] = useState(() => new CardMotions());
   const flight = useRef(0);
   /** The card a flight to a page is bringing in, and where its top is headed, to tell how far past it the card has sprung. */
@@ -243,6 +254,10 @@ export function CardDeck({
   const settleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** When the reader last scrolled, so idle work waits for them to stop. */
   const lastScroll = useRef(-Infinity);
+  /** The page the reader's own scroll came to rest on, which needs no glide to reach. */
+  const scrolledTo = useRef<number | null>(null);
+  /** Stops the pages beside a landed page from arriving, leaving them in place. */
+  const stopArriving = useRef(() => {});
   /** Bumped by every programmatic scroll, so only the last one to rest turns snapping back on. */
   const snapRequest = useRef(0);
   const [pages] = useState(() => new PageScroll());
@@ -259,9 +274,9 @@ export function CardDeck({
   const motionFor = (card: LiveCard, index: number): CardMotion =>
     motions.for(card.slug, pagePose(pageRect(index)));
 
-  const latest = useRef({ cards, grid, frame, viewport, activeIndex, transition, scrollsDocument });
+  const latest = useRef({ cards, grid, frame, viewport, activeIndex, transition, scrollsDocument, reducedMotion });
   useLayoutEffect(() => {
-    latest.current = { cards, grid, frame, viewport, activeIndex, transition, scrollsDocument };
+    latest.current = { cards, grid, frame, viewport, activeIndex, transition, scrollsDocument, reducedMotion };
   });
   const focusRect = grid.rects[activeIndex];
   const gridWindow: GridWindow = {
@@ -388,6 +403,12 @@ export function CardDeck({
      */
     const landPages = () => {
       placeUnseen(scroller);
+      const beside = (index: number) => {
+        const card = cards[index];
+        return card ? scroller.querySelector(`article[data-deck-card="${CSS.escape(card.slug)}"]`) : null;
+      };
+      stopArriving.current();
+      stopArriving.current = arriveBeside(beside(activeIndex - 1), beside(activeIndex + 1), latest.current.reducedMotion);
       const flown = landing.current;
       // The reader paged on while the camera flew: the card it brought in is not the one to show, so nothing eases.
       if (!flown || flown.slug !== cards[activeIndex]?.slug) {
@@ -418,6 +439,7 @@ export function CardDeck({
 
     /** Runs one camera move; `land` follows unless another move superseded it. */
     const fly = (id: number, move: (card: LiveCard, index: number) => Promise<void>, land: () => void) => {
+      stopArriving.current();
       setFlying(true);
       void Promise.all(cards.map(move)).then(() => {
         if (flight.current === id) land();
@@ -533,6 +555,11 @@ export function CardDeck({
     const scroller = scrollerRef.current;
     const host = scrollHost(latest.current.scrollsDocument, scrollerRef.current);
     if (!scroller || !host || layout !== "pages") return;
+    // Snapping holds a page the reader scrolled to. By the time the URL has followed, their next
+    // flick may be under way, and a glide here would drag the page back against it.
+    const reader = scrolledTo.current === activeIndex;
+    scrolledTo.current = null;
+    if (reader) return;
     const target = activeIndex * viewport.height;
     if (!pages.moving && Math.abs(host.scrollTop - target) < 1) return;
     if (reducedMotion || Math.abs(host.scrollTop - target) > viewport.height * 1.5) {
@@ -551,20 +578,67 @@ export function CardDeck({
       clearTimeout(settleTimer.current);
       pages.stop();
       motions.stopAll();
+      stopArriving.current();
       window.removeEventListener("touchmove", holdTouch);
     },
     [pages, motions],
   );
 
-  // A phone's document scroll runs on the compositor, so a mount cannot stall it; waiting out a run
-  // of flicks would only leave each card to mount as it arrives. The deck's own glide is drawn here.
+  // Safari will not scroll under a finger that lands while a script runs, so a mount between flicks
+  // holds up the next one. Touch scrolling mounts the pages ahead itself, while the finger moves them.
   const isMoving = useCallback(
     () =>
       Boolean(scrollerRef.current?.hasAttribute("data-flying")) ||
       pages.moving ||
-      (!scrollsDocument && performance.now() - lastScroll.current < QUIET_AFTER_SCROLL_MS),
-    [pages, scrollsDocument],
+      touch.current.down ||
+      performance.now() - lastScroll.current < QUIET_AFTER_SCROLL_MS,
+    [pages],
   );
+
+  useEffect(() => {
+    if (layout !== "pages") return;
+    const onTouchStart = () => {
+      touch.current = {
+        down: true,
+        from: scrollHost(latest.current.scrollsDocument, scrollerRef.current)?.scrollTop ?? 0,
+        mounted: false,
+      };
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      if (event.touches.length === 0) touch.current.down = false;
+    };
+    // Passive: a listener that could cancel the touch would make Safari wait for it before scrolling.
+    const options = { passive: true, capture: true };
+    window.addEventListener("touchstart", onTouchStart, options);
+    window.addEventListener("touchend", onTouchEnd, options);
+    window.addEventListener("touchcancel", onTouchEnd, options);
+    return () => {
+      touch.current.down = false;
+      window.removeEventListener("touchstart", onTouchStart, options);
+      window.removeEventListener("touchend", onTouchEnd, options);
+      window.removeEventListener("touchcancel", onTouchEnd, options);
+    };
+  }, [layout]);
+
+  /**
+   * Mounts the next page a finger is heading for while it scrolls. Safari has
+   * already let this scroll go, so the mount cannot hold it up; left to the
+   * glide after the finger lifts, it would still be running when the next
+   * flick lands. One card a touch keeps the work short enough to end first.
+   */
+  function mountUnderTouch(top: number) {
+    if (touch.current.mounted) return;
+    const ahead = pagesAhead(top, touch.current.from, viewport.height, cards.length).map(index => cards[index]!);
+    for (const card of ahead) {
+      if (loaded.current.has(card.slug) || fetching.current.has(card.slug)) continue;
+      fetching.current.add(card.slug);
+      void loadCard(card).then(() => loaded.current.add(card.slug));
+    }
+    const next = ahead.find(card => !warm.has(card.slug));
+    if (!next || !loaded.current.has(next.slug)) return;
+    touch.current.mounted = true;
+    setWarm(current => new Set(current).add(next.slug));
+  }
 
   useEffect(() => {
     const card = latest.current.cards.find(each => each.slug === warmNextSlug);
@@ -603,6 +677,7 @@ export function CardDeck({
       setGridTop(Math.round(host.scrollTop / step) * step);
     }
     if (layout !== "pages") return;
+    if (touch.current.down) mountUnderTouch(host.scrollTop);
     const index = Math.round(host.scrollTop / viewport.height);
     setNearIndex(index);
     clearTimeout(settleTimer.current);
@@ -617,7 +692,10 @@ export function CardDeck({
           return;
         }
         const resting = Math.round(now / viewport.height);
-        if (!pages.moving && resting !== latest.current.activeIndex) onActiveChange(resting);
+        if (!pages.moving && resting !== latest.current.activeIndex) {
+          scrolledTo.current = resting;
+          onActiveChange(resting);
+        }
       }, SCROLL_SETTLE_MS);
     };
     settle(host.scrollTop);
