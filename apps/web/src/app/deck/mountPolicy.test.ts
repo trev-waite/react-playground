@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { gridLayout } from "./deckLayout";
-import { nearCards, nextToWarm, type GridWindow } from "./mountPolicy";
+import { nearCards, nextToWarm, pagesAhead, type GridWindow } from "./mountPolicy";
 
 const SCREEN = { width: 1440, height: 900 };
 const { rects } = gridLayout(Array.from({ length: 40 }, () => "small" as const), SCREEN);
@@ -54,5 +54,30 @@ describe("nextToWarm", () => {
 
   test("waits out a flight", () => {
     expect(nextToWarm({ layout: "flight" }, 40, () => false)).toBeNull();
+  });
+});
+
+describe("pagesAhead", () => {
+  const HEIGHT = 800;
+
+  test("nothing before the column moves under the finger", () => {
+    expect(pagesAhead(4 * HEIGHT, 4 * HEIGHT, HEIGHT, 40)).toEqual([]);
+  });
+
+  test("a flick down from a page wants the page it lands on, then the one after, then the one it left", () => {
+    expect(pagesAhead(4 * HEIGHT + 30, 4 * HEIGHT, HEIGHT, 40)).toEqual([5, 6, 4]);
+  });
+
+  test("a flick back up wants the pages above", () => {
+    expect(pagesAhead(4 * HEIGHT - 30, 4 * HEIGHT, HEIGHT, 40)).toEqual([3, 2, 4]);
+  });
+
+  test("a long drag keeps a page ahead of the column as it passes each page", () => {
+    expect(pagesAhead(6.6 * HEIGHT, 4 * HEIGHT, HEIGHT, 40)).toEqual([8, 9, 7]);
+  });
+
+  test("never past either end of the deck", () => {
+    expect(pagesAhead(39 * HEIGHT + 10, 39 * HEIGHT, HEIGHT, 40)).toEqual([39]);
+    expect(pagesAhead(0, 30, HEIGHT, 40)).toEqual([0]);
   });
 });

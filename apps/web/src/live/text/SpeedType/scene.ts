@@ -154,7 +154,7 @@ export function startSpeedType({ stage, canvas, surface }: Parts) {
       bands.forEach((_, band) => copy.drawImage(letter.sprite, 0, rows[index]![band]!, letter.sprite.width, 1, at, band, letter.sprite.width, 1));
       at += letter.sprite.width;
     });
-    const pixels = copy.getImageData(0, 0, strip.width, strip.height).data;
+    const { data: pixels, width: stripWidth } = copy.getImageData(0, 0, strip.width, strip.height);
     at = 0;
     for (const letter of letters) {
       const wide = letter.sprite.width;
@@ -162,7 +162,7 @@ export function startSpeedType({ stage, canvas, surface }: Parts) {
         let from = -1;
         let to = -1;
         for (let x = 0; x < wide; x++) {
-          if (pixels[(index * strip.width + at + x) * 4 + 3]! > 96) {
+          if (pixels[(index * stripWidth + at + x) * 4 + 3]! > 96) {
             if (from < 0) from = x;
             to = x;
           }

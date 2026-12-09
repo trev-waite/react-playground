@@ -99,18 +99,24 @@ export function drawStill(width: number, height: number): Uint8ClampedArray<Arra
   const samples = Array.from({ length: LAYERS }, () => new Float32Array(3));
   const caster = new Float32Array(3);
   const color = [0, 0, 0];
+  const walls = Array.from({ length: LAYERS }, (_, k) => {
+    const t = k / LAYERS;
+    return [0.84 + (0.76 - 0.84) * t, 0.85 + (0.785 - 0.85) * t, 0.875 + (0.83 - 0.875) * t];
+  });
 
   const rimDistance = (tap: Float32Array, level: number) =>
-    (tap[0]! - level) / Math.max(Math.hypot(tap[1]! / width, tap[2]! / height), 1e-5);
+    (tap[0]! - level) / Math.max(Math.sqrt((tap[1]! / width) ** 2 + (tap[2]! / height) ** 2), 1e-5);
 
   for (let py = 0; py < height; py++) {
     const v = (py + 0.5) / height;
     const lift = LIFT * nearness(v);
+    const fog = 0.55 + 0.45 * smoothstep(0, 0.55, v);
     for (let px = 0; px < width; px++) {
       const u = (px + 0.5) / width;
-      for (let k = 0; k < LAYERS; k++) sample(map, u, v + lift * k, samples[k]!);
       color[0] = color[1] = color[2] = 0;
       let remaining = 1;
+      // Layers are read top down and the walk stops once a face covers the pixel, so the layers below go unsampled.
+      sample(map, u, v + lift * (LAYERS - 1), samples[LAYERS - 1]!);
 
       for (let k = LAYERS - 1; k >= 0; k--) {
         const rim = rimDistance(samples[k]!, levelOf(k));
@@ -132,16 +138,15 @@ export function drawStill(width: number, height: number): Uint8ClampedArray<Arra
           remaining *= 1 - faceCover;
         }
         if (k > 0 && remaining > 0) {
+          sample(map, u, v + lift * (k - 1), samples[k - 1]!);
           const wallCover = Math.min(1, Math.max(0, rimDistance(samples[k - 1]!, levelOf(k)) + 0.5));
-          const t = k / LAYERS;
-          const wall = [0.84 + (0.76 - 0.84) * t, 0.85 + (0.785 - 0.85) * t, 0.875 + (0.83 - 0.875) * t];
+          const wall = walls[k]!;
           for (let channel = 0; channel < 3; channel++) color[channel]! += remaining * wallCover * wall[channel]!;
           remaining *= 1 - wallCover;
         }
         if (remaining < 0.002) break;
       }
 
-      const fog = 0.55 + 0.45 * smoothstep(0, 0.55, v);
       const at = (py * width + px) * 4;
       for (let channel = 0; channel < 3; channel++) {
         const lit = color[channel]! + remaining * FLOOR[channel]!;

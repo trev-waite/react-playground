@@ -28,12 +28,13 @@ function compile(gl: WebGL2RenderingContext, stage: number, source: string): Web
   if (!shader) return null;
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS) || gl.isContextLost()) return shader;
-  console.error(gl.getShaderInfoLog(shader));
-  gl.deleteShader(shader);
-  return null;
+  return shader;
 }
 
+/**
+ * Asks only whether the program linked, which waits on the GPU once: a shader
+ * that failed to compile fails the link too, and its log is read then.
+ */
 export function linkProgram(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string): WebGLProgram | null {
   const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource);
   const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
@@ -47,10 +48,16 @@ export function linkProgram(gl: WebGL2RenderingContext, vertexSource: string, fr
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
+  const linked = gl.getProgramParameter(program, gl.LINK_STATUS) || gl.isContextLost();
+  if (!linked) {
+    for (const shader of [vertex, fragment]) {
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(shader));
+    }
+    console.error(gl.getProgramInfoLog(program));
+  }
   gl.deleteShader(vertex);
   gl.deleteShader(fragment);
-  if (gl.getProgramParameter(program, gl.LINK_STATUS) || gl.isContextLost()) return program;
-  console.error(gl.getProgramInfoLog(program));
+  if (linked) return program;
   gl.deleteProgram(program);
   return null;
 }
