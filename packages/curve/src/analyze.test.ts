@@ -53,11 +53,18 @@ describe("two-stage motion", () => {
     expect(one(twoStage, uneven(900), check).status).toBe("fail");
   });
 
-  test("calls a pause that falls in a gap between samples inconclusive", () => {
+  test("calls a pause that falls in a gap between samples inconclusive, and never passes a gap between moves", () => {
     const missing = frames(900).filter(t => t < 260 || t > 390);
     const finding = one(twoStage, missing, check);
     expect(finding.status).toBe("inconclusive");
     expect(finding.message).toContain("no sample for");
+    expect(one(twoStage, frames(900).filter(t => t < 200 || t > 460), check).status).toBe("inconclusive");
+  });
+
+  test("times a pause by the frames inside it, not by the window that found it", () => {
+    const paused = (pause: number) => (t: number) => (t < 200 ? t * 0.2 : t < 200 + pause ? 40 : Math.min(100, 40 + (t - 200 - pause) * 0.2));
+    expect(one(paused(44), frames(800, 4), check).status).toBe("pass");
+    expect(one(paused(60), frames(800, 4), check)).toMatchObject({ status: "fail", at: 200, observed: 0 });
   });
 
   test("fails a motion that never started, but only when there were frames enough to see it", () => {
@@ -83,6 +90,11 @@ describe("snap at the end", () => {
     expect(finding.status).toBe("fail");
     expect(finding.observed).toBeCloseTo(5, 5);
     expect(finding.message).toMatch(/^x: snapped: stepped 5 into 100 ± 0.5 at 50\d ms; limit 1 /);
+  });
+
+  test("never passes a landing whose approach fell in a gap, where a jump could hide", () => {
+    const hidden = (t: number) => (t <= 300 ? 80 + t * 0.02 : t < 420 ? 90 : 100);
+    expect(one(hidden, frames(700).filter(t => t <= 300 || t >= 400), check).status).toBe("inconclusive");
   });
 
   test("calls a step across a gap in the samples inconclusive, never a snap", () => {
@@ -123,8 +135,10 @@ describe("reaches and holds its target", () => {
     expect(one(spring, frames(1400), { ...check, within: 1, by: 800 }).status).toBe("pass");
   });
 
-  test("calls it inconclusive when the element was gone or a gap could hide a departure", () => {
+  test("calls it inconclusive when the element was gone, a gap could hide a departure, or no sample shows it in place by its deadline", () => {
     expect(one(t => (t > 600 ? null : glide(t)), frames(900), check, 700).status).toBe("inconclusive");
+    expect(one(t => (t > 700 ? null : glide(t)), frames(900), check, 520).status).toBe("inconclusive");
+    expect(one(glide, frames(900).filter(t => t < 450 || t > 540), check, 520).status).toBe("inconclusive");
     expect(one(glide, frames(900).filter(t => t < 650 || t > 760), check, 520).status).toBe("inconclusive");
   });
 });
@@ -142,9 +156,10 @@ describe("overshoot", () => {
     expect(one(t => 100 - glide(t), frames(800), { check: "overshoot", value: "x", to: 0, max: 0.1 }).status).toBe("pass");
   });
 
-  test("calls a gap where the peak could hide inconclusive", () => {
-    const missing = frames(1200).filter(t => t < 100 || t > 200);
-    expect(one(spring, missing, { check: "overshoot", value: "x", to: 100, max: 8 }).status).toBe("inconclusive");
+  test("calls a gap where the peak could hide inconclusive, even one that ends as the value nears its target", () => {
+    const check: Check = { check: "overshoot", value: "x", to: 100, max: 8 };
+    expect(one(spring, frames(1200).filter(t => t < 100 || t > 200), check).status).toBe("inconclusive");
+    expect(one(spring, frames(1200).filter(t => t < 40 || t > 110), check).status).toBe("inconclusive");
   });
 });
 

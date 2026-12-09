@@ -101,10 +101,10 @@ test("keeps sampling through the tail, then stops and lets go of its frame and c
   expect(ports).toBe(0);
 });
 
-test("a new recording ends one left running, and a cancelled one has nothing to finish", async () => {
+test("refuses a second recording while one runs, and a cancelled one has nothing to finish", async () => {
   curve().start([{ name: "box.y", selector: "#box", property: "y" }]);
   paint();
-  curve().start([{ name: "box.y", selector: "#box", property: "y" }]);
+  expect(() => curve().start([{ name: "other", selector: "#box", property: "y" }])).toThrow("Curve is already recording");
   expect(ports).toBe(1);
   curve().cancel();
   expect(ports).toBe(0);

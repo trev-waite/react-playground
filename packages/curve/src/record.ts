@@ -17,7 +17,8 @@ export async function record(page: Page, action: () => Promise<unknown>, { track
   try {
     await action();
   } catch (error) {
-    await page.evaluate(() => (window as unknown as InPage).__curve.cancel(), undefined);
+    // A page the action navigated away has no recording left to cancel; the action's own error is the one to see.
+    await page.evaluate(() => (window as unknown as InPage).__curve?.cancel(), undefined).catch(() => {});
     throw error;
   }
   return page.evaluate(tail => (window as unknown as InPage).__curve.finish(tail), tailMs);

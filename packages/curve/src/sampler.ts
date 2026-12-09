@@ -4,7 +4,7 @@ import type { Trace, Track } from "./trace.ts";
 export type InPageCurve = {
   /** Calls `sample` once per painted frame until the returned stop is called. */
   everyFrame: (sample: () => void) => () => void;
-  /** Samples `track` at once, then every frame. Starting again ends a recording left running. */
+  /** Samples `track` at once, then every frame. Only one recording runs at a time. */
   start: (track: Track[]) => void;
   /** Keeps sampling for `tailMs`, then stops and returns the trace. */
   finish: (tailMs: number) => Promise<Trace>;
@@ -62,7 +62,7 @@ export function installCurve() {
   };
 
   const start = (track: Track[]) => {
-    cancel();
+    if (recording) throw new Error("Curve is already recording; finish or cancel that recording first.");
     const since = performance.now();
     const frames: Trace["frames"] = [];
     const sample = () => {
