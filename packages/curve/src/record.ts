@@ -1,0 +1,24 @@
+import { installCurve, type InPageCurve } from "./sampler.ts";
+import type { Trace, Track } from "./trace.ts";
+
+/** The part of a Playwright `Page` Curve uses. */
+export type Page = { evaluate<R, Arg>(fn: (arg: Arg) => R | Promise<R>, arg: Arg): Promise<R> };
+
+type InPage = { __curve: InPageCurve };
+
+/**
+ * Samples `track` once before `action`, every frame while it runs, and for
+ * `tailMs` after it resolves. Let the action wait for its own sign that the
+ * motion is done; the tail is where a late jump or drift shows.
+ */
+export async function record(page: Page, action: () => Promise<unknown>, { track, tailMs }: { track: Track[]; tailMs: number }): Promise<Trace> {
+  await page.evaluate(installCurve, undefined);
+  await page.evaluate(tracked => (window as unknown as InPage).__curve.start(tracked), track);
+  try {
+    await action();
+  } catch (error) {
+    await page.evaluate(() => (window as unknown as InPage).__curve.cancel(), undefined);
+    throw error;
+  }
+  return page.evaluate(tail => (window as unknown as InPage).__curve.finish(tail), tailMs);
+}

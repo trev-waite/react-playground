@@ -1,5 +1,6 @@
 import path from "node:path";
-import { chromium, type Page } from "playwright";
+import { installCurve } from "@react-playground/curve";
+import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { preview } from "vite";
 import { judgeFlight } from "./flight/judge.ts";
 import { installFlightRecorder, type Flight, type FlightRecorder } from "./flight/recorder.ts";
@@ -32,6 +33,14 @@ if (!url) throw new Error("vite preview did not report a local URL.");
 const browser = await chromium.launch();
 const failures: string[] = [];
 let shiftInAll = 0;
+
+/** A page in a context of its own, with the flight recorder on Curve's sampler. */
+async function recordingPage(options: BrowserContextOptions) {
+  const page = await (await browser.newContext(options)).newPage();
+  await page.addInitScript(installCurve);
+  await page.addInitScript(installFlightRecorder);
+  return page;
+}
 
 async function atRest(page: Page, layout: "pages" | "grid") {
   await page.waitForFunction(
@@ -122,8 +131,7 @@ async function turnBackWhilePlacing(page: Page, title: string, where: string) {
 }
 
 try {
-  const page = await (await browser.newContext(DESKTOP)).newPage();
-  await page.addInitScript(installFlightRecorder);
+  const page = await recordingPage(DESKTOP);
   await page.goto(url);
   await atRest(page, "grid");
   // Every card, so a new one is flown wherever it joins the order.
@@ -148,8 +156,7 @@ try {
   for (const title of AFTER_RESIZE) await roundTrip(page, title, " after the window grew shorter in the grid");
   await turnBackWhilePlacing(page, "controls", "On a desktop");
 
-  const phone = await (await browser.newContext(PHONE)).newPage();
-  await phone.addInitScript(installFlightRecorder);
+  const phone = await recordingPage(PHONE);
   await phone.goto(url);
   await atRest(phone, "grid");
   await roundTrip(phone, STEPPED, " on a phone");
@@ -158,21 +165,18 @@ try {
   await roundTrip(phone, "text/Letterpress", " on a phone after its page has been measured");
   await turnBackWhilePlacing(phone, "controls", "On a phone");
 
-  const landscape = await (await browser.newContext({ ...PHONE, viewport: { width: 667, height: 375 } })).newPage();
-  await landscape.addInitScript(installFlightRecorder);
+  const landscape = await recordingPage({ ...PHONE, viewport: { width: 667, height: 375 } });
   await landscape.goto(url);
   await atRest(landscape, "grid");
   await roundTrip(landscape, "particles/GandalfHologram", " on a landscape phone");
 
-  const shortLandscape = await (await browser.newContext({ ...PHONE, viewport: { width: 568, height: 320 } })).newPage();
-  await shortLandscape.addInitScript(installFlightRecorder);
+  const shortLandscape = await recordingPage({ ...PHONE, viewport: { width: 568, height: 320 } });
   await shortLandscape.goto(url);
   await atRest(shortLandscape, "grid");
   await roundTrip(shortLandscape, "buttons/ProfileButton", " on a short landscape phone");
   await roundTrip(shortLandscape, "buttons/ProfileButton", " on a short landscape phone, reopened");
 
-  const compact = await (await browser.newContext({ ...PHONE, viewport: { width: 320, height: 280 } })).newPage();
-  await compact.addInitScript(installFlightRecorder);
+  const compact = await recordingPage({ ...PHONE, viewport: { width: 320, height: 280 } });
   await compact.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
     document.documentElement.style.fontSize = "32px";
   }, { once: true }));

@@ -1,0 +1,17 @@
+{
+  "name": "@react-playground/curve",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Checks for how UI motion feels: record named values frame by frame, then check the shape of the motion.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.0"
+  }
+}
