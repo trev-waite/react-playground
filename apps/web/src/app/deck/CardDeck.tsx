@@ -107,6 +107,19 @@ function holdTouch(event: TouchEvent) {
   event.preventDefault();
 }
 
+/**
+ * Scrolls `host` from `seen`, the offset last painted, to `top` under cards
+ * that hold their place on screen. The document carries the dot grid with it,
+ * so the dots are shifted back by as much and stay put too. Not from
+ * `scrollTop`: a layout in this commit may already have moved it, unseen.
+ */
+function jumpScroll(host: HTMLElement, top: number, seen: number) {
+  host.scrollTop = top;
+  if (host !== document.documentElement) return;
+  const shift = Number.parseFloat(host.style.getPropertyValue("--shell-dot-shift")) || 0;
+  host.style.setProperty("--shell-dot-shift", `${shift + host.scrollTop - seen}px`);
+}
+
 type Viewport = Size & { insets: Insets };
 type GridLayout = ReturnType<typeof gridLayout>;
 
@@ -353,7 +366,7 @@ export function CardDeck({
     (host: HTMLElement, top: number) => {
       stopGlide();
       scrollerRef.current?.setAttribute("data-gliding", "");
-      host.scrollTop = top;
+      jumpScroll(host, top, scrolled.current.top);
       resumeSnap();
     },
     [stopGlide, resumeSnap],
@@ -501,7 +514,7 @@ export function CardDeck({
           // Hand over from the page column to the grid's scroll without a visible jump.
           const visibleTop = motionOf(cards[activeIndex]!, activeIndex).top.get() - scrolled.current.top;
           const top = centeredScrollTop(focus, viewport, grid.height);
-          host.scrollTop = top;
+          jumpScroll(host, top, scrolled.current.top);
           scrolled.current = scrollPlace(host, grid);
           const camera = offsetRect(frame, top);
           each((motion, index) =>

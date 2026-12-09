@@ -50,7 +50,8 @@ describe("Safari on phones", () => {
     expect(await rule("src/app/deck/CardDeck.module.css", '.scroller[data-layout="pages"][data-gliding]')).toContain(
       "scroll-snap-type: none",
     );
-    expect(deck).toMatch(/setAttribute\("data-gliding", ""\);\s*host\.scrollTop = top;\s*resumeSnap\(\);/);
+    expect(deck).toMatch(/setAttribute\("data-gliding", ""\);\s*jumpScroll\(host, top, [^)]*\);\s*resumeSnap\(\);/);
+    expect(deck).toMatch(/function jumpScroll\(host: HTMLElement, top: number, seen: number\) \{\s*host\.scrollTop = top;/);
     expect(deck).toMatch(/frameLoop\.render\(\(\) =>\s*frameLoop\.render\(\(\) => \{[^}]*removeAttribute\("data-gliding"\)/);
   });
 
