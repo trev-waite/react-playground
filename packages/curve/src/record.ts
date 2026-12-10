@@ -27,9 +27,12 @@ const STALL_MS = 5_000;
  * now. Call it before `goto`: a timer or frame a page asked for before Curve arrived runs on real time.
  */
 export async function install(page: Page): Promise<void> {
-  await page.addInitScript({ content: pageScript });
+  // Each call would add the script again to every page the tab loads.
+  if (!installed.has(page)) await page.addInitScript({ content: pageScript });
+  installed.add(page);
   await page.evaluate(pageScript);
 }
+const installed = new WeakSet<Page>();
 
 /**
  * Holds the page's time, samples `track`, and runs `action`, which moves time with `time.advance` and `time.until`;
@@ -48,10 +51,13 @@ export async function record(
   if (!(frameMs > 0 && Number.isFinite(frameMs))) throw new Error(`Curve: frameMs should be more than 0; got ${frameMs}.`);
   if (!(await page.evaluate(() => "__curve" in window, undefined))) throw new Error("Curve: call install(page) before the page loads, so every timer and frame it asks for runs on Curve's clock.");
 
+  const recording = await page.evaluate(([tracked, frame]) => (window as InPage).__curve!.start(tracked, frame), [track, frameMs] as const);
   // Moving time is the only way the action progresses, so an action left waiting with time held is waiting for motion.
   let moving = 0;
   let still = Date.now();
+  let ended = false;
   const move = async (step: () => Promise<void>) => {
+    if (ended) throw new Error("Curve: this recording has ended; its time can't move any more.");
     moving++;
     try {
       await step();
@@ -61,17 +67,16 @@ export async function record(
     }
   };
   const time: Time = {
-    advance: ms => move(() => page.evaluate(by => (window as InPage).__curve!.advance(by), ms)),
+    advance: ms => move(() => page.evaluate(([id, by]) => (window as InPage).__curve!.advance(id, by), [recording, ms] as const)),
     async until(predicate, arg, { withinMs = UNTIL_MS } = {}) {
       for (let waited = 0; ; waited += frameMs) {
-        await move(() => page.evaluate(() => (window as InPage).__curve!.flush(), undefined));
+        await move(() => page.evaluate(id => (window as InPage).__curve!.flush(id), recording));
         if (await page.evaluate(predicate, arg)) return;
         if (waited >= withinMs) throw new Error(`Curve: time.until's predicate was still false after ${withinMs} ms of page time.`);
         await time.advance(frameMs);
       }
     },
   };
-  await page.evaluate(([tracked, frame]) => (window as InPage).__curve!.start(tracked, frame), [track, frameMs] as const);
   let watch: ReturnType<typeof setInterval> | undefined;
   const stalled = new Promise<never>((_, reject) => {
     watch = setInterval(() => {
@@ -82,10 +87,12 @@ export async function record(
   try {
     still = Date.now();
     await Promise.race([action(time), stalled]).finally(() => clearInterval(watch));
-    return readTrace(await page.evaluate(tail => (window as InPage).__curve!.finish(tail), tailMs));
+    ended = true;
+    return readTrace(await page.evaluate(([id, tail]) => (window as InPage).__curve!.finish(id, tail), [recording, tailMs] as const));
   } catch (error) {
+    ended = true;
     // A page the action navigated away has no recording left to cancel; the action's own error is the one to see.
-    await page.evaluate(() => (window as InPage).__curve?.cancel(), undefined).catch(() => {});
+    await page.evaluate(id => (window as InPage).__curve?.cancel(id), recording).catch(() => {});
     throw error;
   }
 }

@@ -20,14 +20,18 @@ const waits = (seed: number) => () => {
   return 1 + (seed % 40);
 };
 
-function browser(seed: number, { paints = true } = {}) {
+function browser(seed: number, { paints = true, origin }: { paints?: boolean; origin?: number } = {}) {
   const wait = waits(seed);
-  let real = 5000 + wait();
+  let real = origin ?? 5000 + wait();
   let handle = 0;
   const timers = new Map<number, { at: number; run: () => void }>();
   const frames = new Map<number, (at: number) => void>();
   const idles = new Map<number, (deadline: IdleDeadline) => void>();
   const messages: (() => void)[] = [];
+  // The rest of the frame being painted, one step per task.
+  const painting: (() => void)[] = [];
+  // Transitions a style change made since the last frame, which start at the next.
+  const starting: FakeAnimation[] = [];
   const errors: unknown[] = [];
   const timeline = {};
   const animations: FakeAnimation[] = [];
@@ -54,13 +58,21 @@ function browser(seed: number, { paints = true } = {}) {
     }
     set currentTime(time: number) {
       this.idle = false;
-      if (this.rate === 0 || this.paused) [this.hold, this.start] = [time, null];
+      // Sought to its end in the direction it plays, it is finished, and holds there.
+      const ended = (this.rate > 0 && time >= this.duration) || (this.rate < 0 && time <= 0);
+      if (this.rate === 0 || this.paused || ended) [this.hold, this.start] = [time, null];
       else [this.hold, this.start] = [null, real - time / this.rate];
     }
     get playbackRate() {
       return this.rate;
     }
     set playbackRate(rate: number) {
+      this.#setRate(rate);
+    }
+    // A browser's own methods call each other directly, never through what a script put on the prototype, so these
+    // are what they call.
+    #setRate(rate: number) {
+      if (!Number.isFinite(rate)) throw new TypeError(`${rate} is not a finite number.`);
       const time = this.currentTime;
       this.rate = rate;
       if (time !== null) this.currentTime = time;
@@ -72,6 +84,10 @@ function browser(seed: number, { paints = true } = {}) {
       return (this.rate > 0 && time >= this.duration) || (this.rate < 0 && time <= 0) ? "finished" : "running";
     }
     play() {
+      this.begin();
+    }
+    /** Play, as the browser's own methods start an animation. */
+    begin() {
       const time = this.currentTime;
       const at = this.rate > 0 && (time === null || time < 0 || time >= this.duration) ? 0 : this.rate < 0 && (time === null || time <= 0 || time > this.duration) ? this.duration : time!;
       this.paused = false;
@@ -84,10 +100,10 @@ function browser(seed: number, { paints = true } = {}) {
     }
     reverse() {
       this.rate = -this.rate;
-      this.play();
+      this.begin();
     }
     updatePlaybackRate(rate: number) {
-      this.playbackRate = rate;
+      this.#setRate(rate);
     }
     finish() {
       if (this.rate === 0) throw new Error("InvalidStateError: an animation with a playback rate of 0 can't finish.");
@@ -97,7 +113,7 @@ function browser(seed: number, { paints = true } = {}) {
   class FakeElement {
     animate(_: Keyframe[], duration: number) {
       const animation = new FakeAnimation(duration, timeline);
-      animation.play();
+      animation.begin();
       animations.push(animation);
       return animation;
     }
@@ -120,7 +136,7 @@ function browser(seed: number, { paints = true } = {}) {
       return handle;
     },
     cancelAnimationFrame: (id: number) => void frames.delete(id),
-    requestIdleCallback: (run: (deadline: IdleDeadline) => void) => {
+    requestIdleCallback: (run: (deadline: IdleDeadline) => void, _options?: IdleRequestOptions) => {
       idles.set(++handle, run);
       return handle;
     },
@@ -133,6 +149,7 @@ function browser(seed: number, { paints = true } = {}) {
     Animation: FakeAnimation,
     Element: FakeElement,
     reportError: (error: unknown) => void errors.push(error),
+    queueMicrotask,
     document: {
       timeline,
       getAnimations: () => animations,
@@ -159,13 +176,17 @@ function browser(seed: number, { paints = true } = {}) {
     setInterval: (run: () => void, ms?: number) => number;
     clearInterval: (id: number) => void;
     requestAnimationFrame: (run: (at: number) => void) => number;
-    requestIdleCallback: (run: (deadline: IdleDeadline) => void) => number;
+    requestIdleCallback: (run: (deadline: IdleDeadline) => void, options?: IdleRequestOptions) => number;
     Event: new () => { timeStamp: number };
     Element: typeof FakeElement;
+    queueMicrotask: (run: () => void) => void;
+    cancelAnimationFrame: (id: number) => void;
   };
 
-  /** The next thing the real browser does: deliver a message, fire a timer, or paint a frame. Returns false if there is nothing. */
+  /** The next thing the real browser does: go on with a frame, deliver a message, fire a timer, or paint a frame. Returns false if there is nothing. */
   const tick = () => {
+    const step = painting.shift();
+    if (step) return step(), true;
     const message = messages.shift();
     if (message) return message(), true;
     const paintAt = paints && frames.size ? real + wait() : Infinity;
@@ -178,14 +199,22 @@ function browser(seed: number, { paints = true } = {}) {
     }
     if (paintAt === Infinity) return false;
     real = paintAt;
-    const due = [...frames.values()];
-    frames.clear();
-    for (const run of due) run(real);
-    const idle = [...idles];
-    for (const [id, run] of idle) {
-      idles.delete(id);
-      run({ didTimeout: false, timeRemaining: () => 5 });
-    }
+    for (const animation of starting.splice(0)) if (animation.hold !== null && !animation.paused && animation.rate !== 0) [animation.start, animation.hold] = [real - animation.hold / animation.rate, null];
+    // Each callback asked for before the frame runs as a task of its own, so the microtasks it queues run before the
+    // next; one an earlier one cancelled does not run. Idle work runs once the frame has painted.
+    for (const id of frames.keys())
+      painting.push(() => {
+        const run = frames.get(id);
+        if (run && frames.delete(id)) run(real);
+      });
+    painting.push(() => {
+      // Idle work asked for from here on waits for the next frame.
+      const due = [...idles];
+      for (const [id, run] of due) {
+        idles.delete(id);
+        run({ didTimeout: false, timeRemaining: () => 5 });
+      }
+    });
     return true;
   };
 
@@ -195,10 +224,10 @@ function browser(seed: number, { paints = true } = {}) {
     animations,
     timeline,
     errors,
-    /** An animation a style change made, as the browser makes one: running from its start on the real clock, with no script calling play. */
+    /** An animation a style change made, as the browser makes one: running from its start at the next frame, with no script calling play. */
     transition(duration: number) {
       const animation = new FakeAnimation(duration, timeline);
-      [animation.hold, animation.start] = [null, real];
+      starting.push(animation);
       animations.push(animation);
       return animation;
     },
@@ -294,8 +323,9 @@ async function recording(real: Browser, acts: Act[]) {
       page.requestAnimationFrame(stamp => {
         // A frame runs at the first frame from when it was asked for, and is handed its own time.
         log.push({ what: "frame", at: now(), expected: [at, at + FRAME_MS] });
+        // Exactly on the grid from the recording's start, as Curve counts it.
         expect(stamp - since).toBe(now());
-        expect(grid(now())).toBeCloseTo(now(), 9);
+        expect(stamp).toBe(since + grid(now()));
         for (const next of each.frame) perform(next, 0);
       });
     } else {
@@ -306,12 +336,12 @@ async function recording(real: Browser, acts: Act[]) {
     }
   };
 
-  await real.run(page.__curve.start(TRACK, FRAME_MS));
+  const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
   since = page.performance.now();
   for (const each of acts) {
     real.idle();
-    if ("advance" in each) await real.run(page.__curve.advance(each.advance));
-    else if ("flush" in each) await real.run(page.__curve.flush());
+    if ("advance" in each) await real.run(page.__curve.advance(id, each.advance));
+    else if ("flush" in each) await real.run(page.__curve.flush(id));
     else {
       // An input event: its time is the page's time when it came, however late the page reads it.
       const event = new page.Event();
@@ -320,16 +350,21 @@ async function recording(real: Browser, acts: Act[]) {
     }
   }
   real.idle();
-  const trace = await real.run(page.__curve.finish(30));
-  return { trace, log, animations: real.animations.map(({ currentTime, playState, playbackRate }) => [currentTime, playState, playbackRate]) };
+  await real.run(page.__curve.advance(id, 30));
+  // Read while time is held: once it is handed back, the animations run on the real clock again.
+  const animations = real.animations.map(({ currentTime, playState, playbackRate }) => [currentTime, playState, playbackRate]);
+  const trace = await real.run(page.__curve.finish(id, 0));
+  return { since, trace, log, animations };
 }
 
 describe("on Curve's clock", () => {
-  test("a page sees the same times and records the same trace however unevenly the real browser runs", async () => {
+  test("a page sees the same times and records the same trace however unevenly, and from whenever, the real browser runs", async () => {
+    // Real time when the recording starts, as a fraction of a millisecond anywhere in the first 6 days a page is open.
+    const origin = fc.double({ min: 0, max: 2 ** 29, noNaN: true });
     await fc.assert(
-      fc.asyncProperty(fc.array(act, { maxLength: 25 }), fc.nat(), fc.nat(), async (acts, one, other) => {
-        const first = await recording(browser(one), acts);
-        expect(await recording(browser(other), acts)).toEqual(first);
+      fc.asyncProperty(fc.array(act, { maxLength: 25 }), fc.nat(), origin, fc.nat(), origin, async (acts, one, from, other, to) => {
+        const first = await recording(browser(one, { origin: from }), acts);
+        expect(await recording(browser(other, { origin: to }), acts)).toEqual(first);
       }),
       { numRuns: 150 },
     );
@@ -342,7 +377,8 @@ describe("on Curve's clock", () => {
         const { trace, log } = await recording(real, acts);
         for (const { what, at, expected } of log) {
           const [from, to] = expected!;
-          expect({ what, at: at >= from - 1e-9 && at <= to + 1e-9 }).toEqual({ what, at: true });
+          // Within the rounding of times a billion milliseconds from zero, where a recording starts.
+          expect({ what, at: at >= from - 1e-6 && at <= to + 1e-6 }).toEqual({ what, at: true });
         }
         expect(log.map(({ at }) => at)).toEqual(log.map(({ at }) => at).toSorted((a, b) => a - b));
         expect(trace.frames.map(({ t }) => t)).toEqual(Array.from({ length: Math.floor(trace.end / FRAME_MS + 1e-9) + 1 }, (_, index) => index * FRAME_MS));
@@ -350,6 +386,17 @@ describe("on Curve's clock", () => {
       }),
       { numRuns: 150 },
     );
+  });
+
+  test("a recording starts at the same time however long the page ran first, as a tab coming back from the background", async () => {
+    const starts = await Promise.all(
+      [0.3, 1023.75, 4096.125, 2 ** 29 + 0.5].map(async origin => {
+        const real = browser(9, { origin });
+        await real.run(real.page.__curve.start(TRACK, FRAME_MS));
+        return real.page.performance.now();
+      }),
+    );
+    expect(new Set(starts)).toEqual(new Set([2 ** 30]));
   });
 });
 
@@ -365,20 +412,20 @@ describe("animations", () => {
     const scrolling = new FakeAnimation(1000, {});
     scrolling.play();
     real.animations.push(scrolling);
-    await real.run(page.__curve.start(TRACK, 10));
+    const id = await real.run(page.__curve.start(TRACK, 10));
     // Until time is held, it runs on the real clock.
     const heldAt = running.currentTime!;
     const startedAt = scrolling.currentTime!;
-    await real.run(page.__curve.advance(25));
+    await real.run(page.__curve.advance(id, 25));
     const later = new page.Element().animate([], 1000);
     later.playbackRate = 2;
     const made = real.transition(1000);
     real.idle();
-    await real.run(page.__curve.advance(15));
+    await real.run(page.__curve.advance(id, 15));
     expect([running.currentTime, paused.currentTime, later.currentTime, made.currentTime, later.playbackRate]).toEqual([heldAt + 40, 50, 20, 10, 2]);
     // An animation on another timeline keeps its own.
     expect(scrolling.currentTime).toBeGreaterThan(startedAt);
-    await real.run(page.__curve.finish(0));
+    await real.run(page.__curve.finish(id, 0));
     expect(new Set([running, later, made].map(each => each.rate))).toEqual(new Set([1, 2]));
     expect(timeline).toBe(running.timeline);
   });
@@ -386,70 +433,153 @@ describe("animations", () => {
   test("finish at their end and go back to their own clock, so one reversed from there plays back from its end", async () => {
     const real = browser(2);
     const { page } = real;
-    await real.run(page.__curve.start(TRACK, 10));
+    const id = await real.run(page.__curve.start(TRACK, 10));
     const opening = new page.Element().animate([], 100);
-    await real.run(page.__curve.advance(120));
+    await real.run(page.__curve.advance(id, 120));
     expect([opening.playState, opening.currentTime, opening.playbackRate]).toEqual(["finished", 100, 1]);
     opening.updatePlaybackRate(-1.3);
     opening.play();
     real.idle();
-    await real.run(page.__curve.advance(20));
+    await real.run(page.__curve.advance(id, 20));
     expect([opening.playState, opening.currentTime, opening.playbackRate]).toEqual(["running", 100 - 1.3 * 10, -1.3]);
     opening.finish();
     expect([opening.playState, opening.currentTime]).toEqual(["finished", 0]);
     opening.reverse();
-    await real.run(page.__curve.advance(10));
+    await real.run(page.__curve.advance(id, 10));
     expect([opening.playState, opening.currentTime, opening.playbackRate]).toEqual(["running", 0, 1.3]);
-    await real.run(page.__curve.advance(20));
+    await real.run(page.__curve.advance(id, 20));
     opening.pause();
-    await real.run(page.__curve.advance(15));
+    await real.run(page.__curve.advance(id, 15));
     // Played again between frames, it moves on from the frame after.
     opening.play();
-    await real.run(page.__curve.advance(15));
+    await real.run(page.__curve.advance(id, 15));
     expect(opening.currentTime).toBeCloseTo(1.3 * 30, 9);
     opening.finish();
     opening.play();
     expect(opening.currentTime).toBe(0);
-    await real.run(page.__curve.finish(0));
+    await real.run(page.__curve.finish(id, 0));
     expect(opening.rate).toBe(1.3);
   });
+
+  test("a rate asked for with updatePlaybackRate applies from the next frame, as the browser applies it", async () => {
+    const real = browser(10);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const sliding = new page.Element().animate([], 1000);
+    await real.run(page.__curve.advance(id, 20));
+    expect(sliding.currentTime).toBe(10);
+    sliding.updatePlaybackRate(3);
+    expect(sliding.playbackRate).toBe(1);
+    await real.run(page.__curve.advance(id, 10));
+    expect([sliding.currentTime, sliding.playbackRate]).toEqual([20, 3]);
+    await real.run(page.__curve.advance(id, 10));
+    expect(sliding.currentTime).toBe(50);
+    await real.run(page.__curve.finish(id, 0));
+  });
+
+  test("a finished animation set to play forward again stays finished, and a rate that is not finite is refused without stopping the recording", async () => {
+    const real = browser(11);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const done = new page.Element().animate([], 1000);
+    const going = new page.Element().animate([], 1000);
+    await real.run(page.__curve.advance(id, 20));
+    done.finish();
+    done.playbackRate = 1;
+    expect(done.playState).toBe("finished");
+    for (const refused of [() => (going.playbackRate = Infinity), () => going.updatePlaybackRate(Number.NaN), () => (done.playbackRate = -Infinity)]) expect(refused).toThrow("is not a finite number");
+    await real.run(page.__curve.advance(id, 20));
+    expect([done.playState, done.currentTime, going.playState, going.currentTime, going.playbackRate]).toEqual(["finished", 1000, "running", 30, 1]);
+    await real.run(page.__curve.finish(id, 0));
+    expect([going.rate, real.errors]).toEqual([1, []]);
+  });
 });
 
-test("a timer that keeps setting itself with no delay still lets time move, as browsers make each past the fifth wait 4 ms", async () => {
-  const real = browser(6);
-  const { page } = real;
-  await real.run(page.__curve.start(TRACK, FRAME_MS));
-  const since = page.performance.now();
-  const seen: number[] = [];
-  const loop = () => {
-    seen.push(page.performance.now() - since);
-    if (seen.length < 10) page.setTimeout(loop, 0);
-  };
-  page.setTimeout(loop, 0);
-  await real.run(page.__curve.advance(100));
-  expect(seen).toEqual([0, 0, 0, 0, 0, 4, 8, 12, 16, 20]);
-});
+describe("timers", () => {
+  test("a timer that keeps setting itself with no delay still lets time move, as browsers make each past the fifth wait 4 ms", async () => {
+    const real = browser(6);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
+    const since = page.performance.now();
+    const seen: number[] = [];
+    const loop = () => {
+      seen.push(page.performance.now() - since);
+      if (seen.length < 10) page.setTimeout(loop, 0);
+    };
+    page.setTimeout(loop, 0);
+    await real.run(page.__curve.advance(id, 100));
+    expect(seen).toEqual([0, 0, 0, 0, 0, 4, 8, 12, 16, 20]);
+  });
 
-test("timers due together fire in the order they were set, and work asked for from a frame or idle callback waits for the next frame", async () => {
-  const real = browser(8);
-  const { page } = real;
-  await real.run(page.__curve.start(TRACK, 10));
-  const since = page.performance.now();
-  const seen: string[] = [];
-  const at = (what: string) => () => seen.push(`${what} ${page.performance.now() - since}`);
-  page.setTimeout(at("second"), 5);
-  page.setTimeout(at("first"), 0);
-  page.setTimeout(at("third"), 5);
-  page.requestAnimationFrame(() => {
-    at("frame")();
-    page.requestAnimationFrame(at("next frame"));
+  test("a timer set from a promise a timer settled fires in the same move, as deep in timers as if the timer set it", async () => {
+    const real = browser(12);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 1000));
+    const since = page.performance.now();
+    const seen: number[] = [];
+    const loop = () => {
+      seen.push(page.performance.now() - since);
+      if (seen.length < 8) void Promise.resolve().then(() => page.setTimeout(loop, 0));
+    };
+    page.setTimeout(loop, 0);
+    await real.run(page.__curve.advance(id, 10));
+    expect(seen).toEqual([0, 0, 0, 0, 0, 4, 8]);
   });
-  page.requestIdleCallback(() => {
-    at("idle")();
-    page.requestIdleCallback(at("next idle"));
+
+  test("timers due together fire in the order they were set, and work asked for from a frame or idle callback waits for the next frame", async () => {
+    const real = browser(8);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const since = page.performance.now();
+    const seen: string[] = [];
+    const at = (what: string) => () => seen.push(`${what} ${page.performance.now() - since}`);
+    page.setTimeout(at("second"), 5);
+    page.setTimeout(at("first"), 0);
+    page.setTimeout(at("third"), 5);
+    page.requestAnimationFrame(() => {
+      at("frame")();
+      page.requestAnimationFrame(at("next frame"));
+    });
+    page.requestIdleCallback(() => {
+      at("idle")();
+      page.requestIdleCallback(at("next idle"));
+    });
+    await real.run(page.__curve.advance(id, 25));
+    expect(seen).toEqual(["first 0", "second 5", "third 5", "frame 10", "idle 10", "next frame 20", "next idle 20"]);
   });
-  await real.run(page.__curve.advance(25));
-  expect(seen).toEqual(["first 0", "second 5", "third 5", "frame 10", "idle 10", "next frame 20", "next idle 20"]);
+
+  test("frame callbacks run one at a time, each one's microtasks before the next, and one an earlier one cancelled never runs", async () => {
+    const real = browser(13);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const seen: string[] = [];
+    page.requestAnimationFrame(() => {
+      seen.push("first");
+      page.queueMicrotask(() => seen.push("first's microtask"));
+      page.cancelAnimationFrame(third);
+    });
+    page.requestAnimationFrame(() => seen.push("second"));
+    const third = page.requestAnimationFrame(() => seen.push("third"));
+    await real.run(page.__curve.advance(id, 20));
+    expect(seen).toEqual(["first", "first's microtask", "second"]);
+  });
+
+  test("idle work that asked for a timeout runs when it comes, if no frame came first", async () => {
+    const real = browser(14);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 100));
+    const since = page.performance.now();
+    const seen: string[] = [];
+    const idle = (what: string) => (deadline: IdleDeadline) => seen.push(`${what} ${page.performance.now() - since} ${deadline.didTimeout}`);
+    page.requestIdleCallback(idle("soon"), { timeout: 30 });
+    page.requestIdleCallback(idle("whenever"));
+    page.requestIdleCallback(idle("late"), { timeout: 500 });
+    await real.run(page.__curve.advance(id, 150));
+    expect(seen).toEqual(["soon 30 true", "whenever 100 false", "late 100 false"]);
+    // Run, it waits on nothing more.
+    await real.run(page.__curve.advance(id, 500));
+    expect(seen.length).toBe(3);
+  });
 });
 
 describe("handing time back", () => {
@@ -457,69 +587,86 @@ describe("handing time back", () => {
     const real = browser(7);
     const { page } = real;
     const seen: number[] = [];
-    const before = page.performance.now();
     page.setTimeout(() => seen.push(page.performance.now()), 100);
-    await real.run(page.__curve.start(TRACK, FRAME_MS));
+    const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
     const held = page.performance.now();
     real.idle();
     expect(page.performance.now()).toBe(held);
-    await real.run(page.__curve.advance(40));
+    await real.run(page.__curve.advance(id, 40));
     expect(page.performance.now()).toBe(held + 40);
-    await real.run(page.__curve.finish(0));
+    await real.run(page.__curve.finish(id, 0));
     expect(page.performance.now()).toBe(held + 40);
     await real.run(new Promise<void>(resolve => page.setTimeout(resolve, 200)));
-    expect(seen).toEqual([before + 100]);
+    // The timer's wait carried over the jump to the recording's start.
+    expect(seen.length).toBe(1);
+    expect(seen[0]).toBeLessThanOrEqual(held + 100);
     expect(page.performance.now()).toBeGreaterThanOrEqual(held + 240);
     expect(real.waiting()).toEqual({ timers: 0, frames: 0, idles: 0 });
   });
 
-  test("Date follows the page's time, and an event's time is when it came", async () => {
-    const real = browser(3);
+  test("Date follows the page's time in whole milliseconds and never jumps, and an event's time is when it came", async () => {
+    const real = browser(3, { origin: 7000.375 });
     const { page } = real;
-    await real.run(page.__curve.start(TRACK, FRAME_MS));
+    const before = page.Date.now();
+    const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
     const date = page.Date.now();
+    expect(date - before).toBeGreaterThanOrEqual(0);
+    expect(date - before).toBeLessThan(1000);
     const event = new page.Event();
     real.idle();
-    await real.run(page.__curve.advance(50));
-    expect([page.Date.now() - date, new page.Date().getTime() - date, event.timeStamp]).toEqual([50, 50, page.performance.now() - 50]);
+    await real.run(page.__curve.advance(id, 50.5));
+    expect([page.Date.now() - date, new page.Date().getTime() - date, event.timeStamp]).toEqual([50, 50, page.performance.now() - 50.5]);
     expect(typeof page.Date()).toBe("string");
     expect(new page.Date(0).getTime()).toBe(0);
+    expect([new page.Date().constructor, page.Date.prototype.constructor, new page.Date() instanceof page.Date]).toEqual([page.Date, page.Date, true]);
   });
 });
 
 describe("a recording settles once, however it ends, and never leaves time held", () => {
-  test("refuses a second recording, a move while another runs, and calls with nothing to record", async () => {
+  test("refuses a second recording, a move while another runs, a call from a recording that ended, and calls with nothing to record", async () => {
     const real = browser(2);
     const { page } = real;
-    await expect(real.run(page.__curve.advance(10))).rejects.toThrow("Curve is not recording.");
-    await expect(real.run(page.__curve.finish(10))).rejects.toThrow("Curve is not recording.");
-    await real.run(page.__curve.start(TRACK, FRAME_MS));
+    await expect(real.run(page.__curve.advance(1, 10))).rejects.toThrow("Curve is not recording.");
+    await expect(real.run(page.__curve.finish(1, 10))).rejects.toThrow("Curve is not recording.");
+    const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
     await expect(real.run(page.__curve.start(TRACK, FRAME_MS))).rejects.toThrow("Curve is already recording; finish or cancel that recording first.");
-    const moving = page.__curve.advance(50);
-    await expect(real.run(page.__curve.advance(10))).rejects.toThrow("Curve is already moving this recording's time");
+    const moving = page.__curve.advance(id, 50);
+    await expect(real.run(page.__curve.advance(id, 10))).rejects.toThrow("Curve is already moving this recording's time");
     await real.run(moving);
-    await expect(real.run(page.__curve.advance(-1))).rejects.toThrow("advance takes 0 ms or more; got -1");
-    const trace: TraceData = await real.run(page.__curve.finish(0));
+    await expect(real.run(page.__curve.advance(id, -1))).rejects.toThrow("advance takes 0 ms or more; got -1");
+    const trace: TraceData = await real.run(page.__curve.finish(id, 0));
     expect(trace.end).toBe(50);
+
+    const next = await real.run(page.__curve.start(TRACK, FRAME_MS));
+    await expect(real.run(page.__curve.advance(id, 10))).rejects.toThrow("that recording has ended; another one is running now");
+    page.__curve.cancel(id);
+    await expect(real.run(page.__curve.finish(next, 0))).resolves.toMatchObject({ end: 0 });
   });
 
-  test("a cancel stops a move part way and hands time back; an unreadable sample or a hidden page ends it too", async () => {
+  test("a cancel stops a move part way and hands time back, whoever cancels; an unreadable sample or a hidden page ends it too", async () => {
     const real = browser(4);
     const { page } = real;
-    await real.run(page.__curve.start(TRACK, FRAME_MS));
-    const moving = page.__curve.advance(1000);
+    const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
+    const moving = page.__curve.advance(id, 1000);
     for (let ticks = 0; ticks < 20; ticks++) await new Promise(resolve => setImmediate(resolve));
-    page.__curve.cancel();
+    page.__curve.cancel(id);
     await expect(real.run(moving)).rejects.toThrow("Curve: the recording was cancelled.");
     page.setTimeout(() => {}, 10);
     expect(real.waiting().timers).toBe(1);
 
+    const again = await real.run(page.__curve.start(TRACK, FRAME_MS));
+    page.setTimeout(() => page.__curve.cancel(again), 10);
+    await expect(real.run(page.__curve.advance(again, 100))).rejects.toThrow("Curve: the recording was cancelled.");
+    const handedBack = page.performance.now();
+    real.idle();
+    expect(page.performance.now()).toBeGreaterThan(handedBack);
+
     await expect(real.run(page.__curve.start([{ name: "x", selector: "[", property: "x" }], FRAME_MS))).rejects.toThrow("'[' is not a valid selector.");
-    await expect(real.run(page.__curve.start(TRACK, FRAME_MS))).resolves.toBeUndefined();
-    page.__curve.cancel();
+    const last = await real.run(page.__curve.start(TRACK, FRAME_MS));
+    page.__curve.cancel(last);
 
     const hidden = browser(5, { paints: false });
     await expect(hidden.run(hidden.page.__curve.start(TRACK, FRAME_MS))).rejects.toThrow("Curve: the page painted no frame within 2000 ms; is it hidden?");
-    expect(hidden.waiting()).toEqual({ timers: 0, frames: 1, idles: 0 });
+    expect(hidden.waiting()).toEqual({ timers: 0, frames: 0, idles: 0 });
   });
 });

@@ -2,7 +2,7 @@
 
 Checks for how UI motion feels. Record named values frame by frame, then check the shape of the motion, so an agent can prove "one continuous motion, no snap at the end, lands and holds" without watching a video.
 
-A recording runs on Curve's clock, not the real one, so the same page and action record the same trace, value for value, on every run, however busy the machine is. A check that passes once passes every time.
+A recording runs on Curve's clock, not the real one, so the same page and action, from the same starting state, record the same trace, value for value, on every run, however busy the machine is and however long the page ran first. A check that passes once passes every time. Real time limits only two things: the page must paint a frame within 2 s, and an action must move time within 5 s (see [Time](#time)).
 
 No runtime dependencies. TypeScript source, for Bun, Vite, tsx, or Node with type stripping. Runs in Chromium and WebKit through Playwright.
 
@@ -39,9 +39,9 @@ for (const finding of analyze(trace, [
 
 `install` replaces every clock the page's scripts can read or wait on: `performance.now`, `Date`, `setTimeout` and `setInterval`, `requestAnimationFrame`, `requestIdleCallback` where the browser has it, each event's `timeStamp`, and every animation on the document's timeline (CSS transitions and animations, and Web Animations). Until a recording starts, they follow real time, and the page runs as it would without Curve.
 
-`record` holds the page's time, and from then on only the action moves it:
+`record` holds the page's time, and from then on only the action moves it. It starts at the same moment every recording, 2^30 ms (about 12 days) after the page's time origin, so arithmetic on times rounds the same way however long the page ran first. To the page, that is a tab coming back from the background: a timer waiting then waits on for what it had left, and a frame loop already running sees one long frame. `Date` goes on from the real date without a jump, in whole milliseconds, so the differences between dates are the same every run.
 
-- `time.advance(ms)` moves it on by `ms`. Each timer fires at its own time, as a task of its own. Frames come every `frameMs` (default 1000 / 60) from the start: animations move by exactly that much, frame callbacks run with the frame's time, the browser paints, Curve samples every tracked value, then idle callbacks run.
+- `time.advance(ms)` moves it on by `ms`. Each timer fires at its own time, as a task of its own. Frames come every `frameMs` (default 1000 / 60) from the start: animations move by exactly that much, frame callbacks run with the frame's time, each as a task of its own with its microtasks after it, the browser paints, Curve samples every tracked value, then idle callbacks run. An idle callback given a `timeout` that comes before the next frame runs at its timeout, with `didTimeout`.
 - `time.until(predicate, arg?, { withinMs })` moves it a frame at a time until `predicate` returns true in the page, and throws after `withinMs` (10 s) of page time.
 
 Input the action sends (a click, a wheel) lands at the page time it was sent, and so does what the browser does in the frame after it, such as resize observers; uneven steps such as `advance(10)` between wheel events are exact. An animation starts with the frame after it was made, as a browser starts one, and one that reaches its end finishes, firing its events. After the tail, `record` hands time back to the real clock from where it was held, so the page runs on without a jump.
@@ -85,7 +85,7 @@ Speeds come from the time between frames, so a trace from a recorder on real tim
 
 Times are ms of page time since the first sample, which is taken as `record` holds time, before the action; `actionEnd` is when the action resolved and `end` when recording stopped, the tail after it. `analyze` takes only a read-only `Trace` that `readTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
 
-Any runner can make one: inject `pageScript` before the page's scripts, await `window.__curve.start(track, frameMs)`, move time with `advance(ms)` (and `flush()` to let the browser run a frame without moving it), then `finish(tailMs)`, and pass what it returns to `readTrace`. `cancel()` hands time back early. Each rejects if a sample cannot be read, the page paints no frame within 2 s, or the recording ends first; a failure hands time back.
+Any runner can make one: inject `pageScript` before the page's scripts, await `window.__curve.start(track, frameMs)` for the recording's id, move time with `advance(id, ms)` (and `flush(id)` to let the browser run a frame without moving it), then `finish(id, tailMs)`, and pass what it returns to `readTrace`. `cancel(id)` hands time back early. Each call names its recording, so one left over from a recording that ended can't move the next. Each rejects if a sample cannot be read, the page paints no frame within 2 s, or the recording ends first; a failure hands time back.
 
 ## Working on Curve
 
@@ -94,8 +94,8 @@ Any runner can make one: inject `pageScript` before the page's scripts, await `w
 - `golden.test.ts`: how every kind of finding reads, pinned in `__snapshots__`. A new reason must get a case there. Accept a wording change with `bun test --update-snapshots`.
 - `properties.test.ts`: laws on made-up motions. Shifting or scaling time and mirroring or scaling values never change a verdict. Frame rate and jitter never flip a clear one. Missed frames never turn a fail into a pass. The scans agree with brute force.
 - `trace.test.ts`: the trace contract.
-- `page.test.ts`: the in-page clock in a browser whose real time the test drives, with frames that paint after uneven waits. Two runs of any page script under different real timing see the same times and record the same trace. Every timer, frame, idle callback and event comes at the time a model of the clock says, and animations move as a browser moves them.
-- `record.e2e.test.ts`: all of it in real Chromium, including a page that uses every clock at once recording the same trace five times.
+- `page.test.ts`: the in-page clock in a browser whose real time the test drives, with frames that paint after uneven waits. Two runs of any page script, under different real timing and from different real start times, see the same times and record the same trace. Every timer, frame, idle callback and event comes at the time a model of the clock says, and animations move as a browser moves them.
+- `record.e2e.test.ts`: all of it in real Chromium, including a page that uses every clock at once recording the same trace five times, after the page ran for different lengths of real time.
 - `architecture.test.ts`: the rules for the code itself. The in-page half uses nothing outside itself. There are no runtime dependencies and no unused exports, and the public API is pinned.
 
 `bun run mutate` runs Stryker over the checks to show what the tests would miss. It is slow, so it is not part of CI.

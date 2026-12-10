@@ -80,9 +80,12 @@ const EVERY_CLOCK = `
   </script>`;
 const EVERY_TRACK: Track[] = ["css", "waapi", "spring", "flick"].map(id => ({ name: id, selector: `#${id}`, property: "x" }));
 
-async function everyClock() {
+/** Records EVERY_CLOCK after the page has run for `ranMs` of real time, with the page's own time when the action ended. */
+async function everyClock(ranMs: number) {
   await page.setContent(EVERY_CLOCK);
-  return record(
+  await page.waitForTimeout(ranMs);
+  let ended = 0;
+  const trace = await record(
     page,
     async time => {
       await page.mouse.click(400, 300);
@@ -92,25 +95,30 @@ async function everyClock() {
         await time.advance(9);
       }
       await time.advance(600);
+      ended = await page.evaluate(() => performance.now());
     },
     { track: EVERY_TRACK, tailMs: 100 },
   );
+  return { trace, ended };
 }
 
 describe("on Curve's clock", () => {
-  test("the same page and action record the same trace, value for value, every run", async () => {
-    const first = await everyClock();
-    expect(first.frames.length).toBe(Math.floor((first.end + 1e-9) / (1000 / 60)) + 1);
+  test("the same page and action record the same trace, value for value, every run, however long the page ran first", async () => {
+    const first = await everyClock(0);
+    const { frames, end } = first.trace;
+    expect(frames.length).toBe(Math.floor((end + 1e-9) / (1000 / 60)) + 1);
     // Every clock moved: none is still where it started.
-    expect(first.frames.at(-1)!.values.every((value, index) => value !== first.frames[0]!.values[index])).toBe(true);
-    for (let run = 0; run < 4; run++) {
+    expect(frames.at(-1)!.values.every((value, index) => value !== frames[0]!.values[index])).toBe(true);
+    // Real time crosses powers of two between these, where arithmetic on it would round differently.
+    for (const ranMs of [300, 1100, 2100, 4200]) {
+      await page.close();
       page = await browser.newPage();
       await install(page);
-      expect(await everyClock()).toEqual(first);
+      expect(await everyClock(ranMs)).toEqual(first);
     }
   }, 60_000);
 
-  test("what the browser does in the frame after an input, such as a resize observer, happens at the time the input came", async () => {
+  test("what the browser does in the frame after an input or a script's change, such as a resize observer, happens at the time it came", async () => {
     await page.setContent(`${BOX}<script>
       window.seen = [];
       new ResizeObserver(() => seen.push(performance.now() - window.since)).observe(document.querySelector("#box"));
@@ -121,14 +129,15 @@ describe("on Curve's clock", () => {
       page,
       async time => {
         await page.evaluate(() => Object.assign(window, { since: performance.now(), seen: [] }));
-        for (let click = 0; click < 5; click++) {
-          await page.mouse.click(50, 50);
+        for (let change = 0; change < 6; change++) {
+          if (change % 2) await page.mouse.click(50, 50);
+          else await page.evaluate(() => void document.querySelector("#box")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
           await time.advance(2);
         }
       },
       { track, tailMs: 0 },
     );
-    expect(await page.evaluate(() => (window as unknown as { seen: number[] }).seen)).toEqual([0, 2, 4, 6, 8]);
+    expect(await page.evaluate(() => (window as unknown as { seen: number[] }).seen)).toEqual([0, 2, 4, 6, 8, 10]);
   }, 20_000);
 
   test("an animation finished in one recording and reversed in the next plays back from its end, a frame after it turned", async () => {
@@ -236,6 +245,23 @@ describe("the recording", () => {
     const waiting = () => page.evaluate(() => document.querySelector("#box")!.animate([{ opacity: 0 }, { opacity: 1 }], 100).finished.then(() => {}));
     await expect(record(page, waiting, { track, tailMs: 0 })).rejects.toThrow("without moving the page's time");
   }, 30_000);
+
+  test("refuses to move time from a recording that has ended", async () => {
+    await page.setContent(BOX);
+    let kept: Time | undefined;
+    await record(page, async time => void (kept = time), { track, tailMs: 0 });
+    const next = record(page, time => time.advance(50), { track, tailMs: 0 });
+    await expect(kept!.advance(10)).rejects.toThrow("this recording has ended");
+    expect((await next).end).toBe(50);
+  });
+
+  test("puts Curve's clock in the pages a tab loads once, however many times it is installed", async () => {
+    const scripts: string[] = [];
+    const tab = { evaluate: <R,>() => Promise.resolve(undefined as R), addInitScript: ({ content }: { content: string }) => Promise.resolve(void scripts.push(content)) };
+    await install(tab);
+    await install(tab);
+    expect(scripts.length).toBe(1);
+  });
 
   test("refuses a page without Curve's clock, and tracks or times it could not record, before touching the page", async () => {
     const bare = await browser.newPage();
