@@ -16,6 +16,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@react-playground/api": "workspace:*",
+        "@react-playground/format": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.0",
@@ -64,6 +65,17 @@
         "fast-check": "^4.11.0",
         "playwright": "1.62.1",
         "typescript": "^5.9.2",
+      },
+    },
+    "packages/format": {
+      "name": "@react-playground/format",
+      "version": "0.0.0",
+      "dependencies": {
+        "typescript": "^5.9.2",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.0",
+        "fast-check": "^4.11.0",
       },
     },
     "packages/layout-sheet": {
@@ -332,6 +344,8 @@
     "@react-playground/api": ["@react-playground/api@workspace:packages/api"],
 
     "@react-playground/curve": ["@react-playground/curve@workspace:packages/curve"],
+
+    "@react-playground/format": ["@react-playground/format@workspace:packages/format"],
 
     "@react-playground/layout-sheet": ["@react-playground/layout-sheet@workspace:packages/layout-sheet"],
 

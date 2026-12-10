@@ -1,0 +1,99 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Report } from "./cli.ts";
+
+/** The command line as an agent meets it: a real git repo, a real process, its exit code and its output. */
+const CLI = path.join(import.meta.dir, "cli.ts");
+let repo = "";
+
+afterEach(async () => {
+  if (repo) await rm(repo, { recursive: true, force: true });
+});
+
+async function repoWith(files: Record<string, string>): Promise<string> {
+  repo = await mkdtemp(path.join(tmpdir(), "format-cli-"));
+  for (const [file, text] of Object.entries(files)) await Bun.write(path.join(repo, file), text);
+  await Bun.$`git init -q && git add -A`.cwd(repo).quiet();
+  return repo;
+}
+
+async function run(cwd: string, ...args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const child = Bun.spawn(["bun", CLI, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  return { code, out, err };
+}
+
+const files = {
+  "package.json": JSON.stringify({ format: { ignore: ["generated/**"] } }) + "\n",
+  "src/unended.json": "{}",
+  "src/messy.ts": "const a='x'\n",
+  "src/tidy.ts": 'const b = "y";\n',
+  "src/new.css": ".a {\ncolor: red;\n}\n",
+  "generated/out.ts": "const c='z'\n",
+};
+
+test("--check changes nothing, names the first difference in each file, and fails", async () => {
+  const cwd = await repoWith(files);
+  const { code, err } = await run(cwd, "--check");
+  expect(code).toBe(1);
+  expect(err).toContain('src/messy.ts:1:8: not formatted\n  found:    "const a=\'x\'\\n"\n  expected: "const a = \\"x\\";\\n"');
+  expect(err).toContain('src/unended.json:1:3: not formatted\n  found:    "{}"\n  expected: "{}\\n"');
+  expect(err).toContain("src/new.css:2:1: not formatted");
+  expect(err).toContain("3 of 5 files are not formatted.");
+  expect(err).not.toContain("generated/");
+  expect(await Bun.file(path.join(cwd, "src/messy.ts")).text()).toBe("const a='x'\n");
+});
+
+test("--json reports the same, as data", async () => {
+  const cwd = await repoWith(files);
+  const { code, out } = await run(cwd, "--check", "--json");
+  const report: Report = JSON.parse(out);
+  expect(code).toBe(1);
+  expect(report).toEqual({
+    checked: 5,
+    written: [],
+    unformatted: [
+      { file: "src/messy.ts", line: 1, column: 8, found: "const a='x'\n", expected: 'const a = "x";\n' },
+      { file: "src/new.css", line: 2, column: 1, found: "color: red;\n", expected: "  color: red;\n" },
+      { file: "src/unended.json", line: 1, column: 3, found: "{}", expected: "{}\n" },
+    ],
+    failed: [],
+  });
+});
+
+test("without --check it rewrites what is not laid out, after which --check passes", async () => {
+  const cwd = await repoWith(files);
+  const written = await run(cwd);
+  expect(written.code).toBe(0);
+  expect(written.out).toContain("laid out src/messy.ts\nlaid out src/new.css\nlaid out src/unended.json\nChecked 5 files; rewrote 3.");
+  expect(await Bun.file(path.join(cwd, "src/messy.ts")).text()).toBe('const a = "x";\n');
+  expect(await Bun.file(path.join(cwd, "generated/out.ts")).text()).toBe("const c='z'\n");
+  expect(await run(cwd, "--check")).toMatchObject({ code: 0, out: "All 5 files are formatted.\n" });
+});
+
+test("takes just the files it is given, from wherever it runs", async () => {
+  const cwd = await repoWith(files);
+  const { code, out } = await run(path.join(cwd, "src"), "--check", "--json", "tidy.ts");
+  expect(code).toBe(0);
+  expect(JSON.parse(out)).toMatchObject({ checked: 1, unformatted: [], failed: [] });
+});
+
+test("a folder stands for the files under it, less the ignored ones", async () => {
+  const cwd = await repoWith(files);
+  const report: Report = JSON.parse((await run(cwd, "--check", "--json", "src", "generated")).out);
+  expect(report.checked).toBe(4);
+  expect(report.unformatted.map(({ file }) => file)).toEqual(["src/messy.ts", "src/new.css", "src/unended.json"]);
+  expect(JSON.parse((await run(path.join(cwd, "src"), "--check", "--json", ".")).out)).toMatchObject({ checked: 4 });
+});
+
+test("fails on a file it cannot read as code, saying where, and on options it does not know", async () => {
+  const cwd = await repoWith({ "broken.ts": "const = 1;\n" });
+  const broken = await run(cwd, "--check");
+  expect(broken.code).toBe(1);
+  expect(broken.err).toContain("broken.ts: could not format: broken.ts:1:7: Variable declaration expected.");
+  const unknown = await run(cwd, "--fix");
+  expect(unknown.code).toBe(2);
+  expect(unknown.err).toStartWith("format: unknown option --fix");
+});

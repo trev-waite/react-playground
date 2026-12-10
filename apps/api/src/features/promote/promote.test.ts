@@ -5,6 +5,7 @@ import {
   buildPreviewModule,
 } from "./promote";
 import { defaultIdeaDraft, buildSlug } from "@react-playground/api";
+import { format } from "@react-playground/format";
 
 describe("buildComponentModule / buildPreviewModule", () => {
   test("renames Example export and builds a live preview", () => {
@@ -72,5 +73,13 @@ describe("buildComponentModule / buildPreviewModule", () => {
     expect(artifact.component).not.toContain("mock");
     expect(artifact.preview).toContain("<MorphBlob />");
     expect(artifact.preview).not.toContain("sliders");
+  });
+
+  test("lays out both Live files the way the repo writes code, however the idea's draft was written", () => {
+    const draft = { ...defaultIdeaDraft(), portableSourceTemplate: `const SLIDERS = {"speed":50};\nexport function Example ( ) {\n    return <div className='blob'/>\n}` };
+    const project = { schemaVersion: 3 as const, id: "11111111-1111-4111-8111-111111111111", revision: 1, name: "Morph Blob", componentName: "MorphBlob", draft, sourceFile: "source.tsx" as const, sourceDigest: "", createdAt: "", updatedAt: "" };
+    const artifact = buildLiveArtifact(project, "feedback/MorphBlob");
+    expect(artifact.component).toBe(`const SLIDERS = { "speed": 50 };\nexport function MorphBlob() {\n  return <div className="blob" />;\n}\n`);
+    expect(format("preview.tsx", artifact.preview)).toBe(artifact.preview);
   });
 });

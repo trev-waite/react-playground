@@ -17,7 +17,9 @@
     "check": "bun run lint && bun run typecheck && bun run test",
     "check:built": "bun run --cwd apps/web check:built",
     "start": "turbo run start",
-    "smoke:local": "bun run --cwd apps/web smoke:local"
+    "smoke:local": "bun run --cwd apps/web smoke:local",
+    "format": "bun packages/format/src/cli.ts",
+    "format:check": "bun packages/format/src/cli.ts --check"
   },
   "overrides": {
     "@modelcontextprotocol/server": "2.3.0",
@@ -28,5 +30,8 @@
     "oxlint": "1.91.0",
     "turbo": "^2.10.11",
     "typescript": "^5.9.2"
+  },
+  "format": {
+    "ignore": ["apps/web/src/experimental/ideas/**"]
   }
 }

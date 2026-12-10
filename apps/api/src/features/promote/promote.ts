@@ -1,4 +1,5 @@
 import type { IdeaProject } from "@react-playground/api";
+import { format } from "@react-playground/format";
 
 /**
  * The idea's source as its Live component. An idea brought in from Live
@@ -63,16 +64,13 @@ export default function ${componentName}Preview() {
 `;
 }
 
+/** The idea's two Live files, laid out the way the repo writes code, since an idea's draft is free-form. */
 export function buildLiveArtifact(document: IdeaProject, slug: string, family = false): {
   component: string;
   preview: string;
 } {
   return {
-    component: buildComponentModule(
-      document.componentName,
-      document.draft.portableSourceTemplate,
-      slug,
-    ),
-    preview: buildPreviewModule(document.componentName, document.name, family),
+    component: format(`${document.componentName}.tsx`, buildComponentModule(document.componentName, document.draft.portableSourceTemplate, slug)),
+    preview: format("preview.tsx", buildPreviewModule(document.componentName, document.name, family)),
   };
 }
