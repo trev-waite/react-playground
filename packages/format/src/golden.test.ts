@@ -39,6 +39,8 @@ const cases: [name: string, file: string, input: string][] = [
   ["code: an arrow's one parameter with a trailing comma goes bare in one pass", "a.ts", "const f = (x,) => x;\nconst g = (x /* why */,) => x;\n"],
   ["code: a line or paragraph separator ends a line comment and a line, as the parser reads them", "a.ts", "// a\u2028b\nconst c = `\u2029`;\nfunction d() {\nreturn 1;\n}\n"],
   ["code: a template's } comes back to the line its ${ is on", "a.ts", "const a = `${\nb\n    }c${d(\n1,\n)}e`;\ntype T = `${\nA\n  }`;\n"],
+  ["css: a hex escape keeps the space that ends it, and the line after one the line break ends stays as written", "a.css", ".\\61\n b {}\n.\\62\nc {}\n.\\63  \n  d {}\n"],
+  ["code: a block comment keeps its trailing spaces, and code after it lines up with where it moved", "a.ts", "/**\n * First line  \n * Second line\n */\nconst a = {xx: () => /*a\n\t*/({a:1\n})};\n"],
   ["css: a string's escaped line break and a comment's lines stay as written", "a.css", `.a {\ncontent: "a\\\n      b";\n/* note\n   more */ color: red; }\n.b {\nx: y;\n}\n`],
   ["json: no trailing whitespace, one final newline, at most one blank line", "a.json", `{\r\n  "a": 1   \r\n\r\n\r\n}`],
   ["text: all of it is content, so it only gains a final newline: a Markdown hard break stays", "a.md", `line  \n\n\n\`\`\`\ncode   \n\n\n\`\`\`\nlast  `],
@@ -66,7 +68,7 @@ test("throws rather than return a layout that means something else", () => {
   const was = meaning(parse("a.ts", "a + +b;\n"));
   expect(sameMeaning("a.ts", was, "a + +b;\n")).toBe("a + +b;\n");
   expect(() => sameMeaning("a.ts", was, "a + ++b;\n")).toThrow(/would change its meaning/);
-  expect(() => sameMeaning("a.ts", was, "a + +b;\nc;\n")).toThrow(/at EndOfFileToken \(became ExpressionStatement\)/);
+  expect(() => sameMeaning("a.ts", was, "a + +b;\nc;\n")).toThrow(/at endOfFileToken:EndOfFileToken \(became statements:ExpressionStatement\)/);
 
   // Operators and keywords a node holds as a field, not a child, are part of what it means.
   for (const [one, other] of [
@@ -75,6 +77,13 @@ test("throws rather than return a layout that means something else", () => {
     ['import a from "./a.json" with { type: "json" };\n', 'import a from "./a.json" assert { type: "json" };\n'],
     ["let a = 1;\n", "const a = 1;\n"],
     ["class A extends B {}\n", "class A implements B {}\n"],
+    // Slots, and fields only a flag or the raw text tells apart.
+    ["for (; f(); ) {}\n", "for (;; f()) {}\n"],
+    ["tag`a`;\n", "tag`\\x61`;\n"],
+    ['"use strict";\n', '"use\\x20strict";\n'],
+    ['import type { T } from "x";\n', 'import { T } from "x";\n'],
+    ["export = x;\n", "export default x;\n"],
+    ['type T = import("x").T;\n', 'type T = typeof import("x").T;\n'],
   ]) {
     expect(() => sameMeaning("a.ts", meaning(parse("a.ts", one!)), other!)).toThrow(/would change its meaning/);
   }

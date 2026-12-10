@@ -106,8 +106,12 @@ async function run(root: string, files: string[], check: boolean): Promise<Repor
     if (laidOut === text) continue;
     if (check) report.unformatted.push({ file, ...firstDifference(text, laidOut) });
     else {
-      await Bun.write(path.join(root, file), laidOut);
-      report.written.push(file);
+      try {
+        await Bun.write(path.join(root, file), laidOut);
+        report.written.push(file);
+      } catch (error) {
+        report.failed.push({ file, error: error instanceof Error ? error.message : String(error) });
+      }
     }
   }
   return report;
@@ -118,9 +122,10 @@ function firstDifference(found: string, expected: string): Omit<Unformatted, "fi
   const lines = (text: string) => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const [a, b] = [lines(found), lines(expected)];
   const at = Math.max(0, a.findIndex((line, n) => line !== b[n]) < 0 ? Math.min(a.length, b.length) : a.findIndex((line, n) => line !== b[n]));
-  const [was, now] = [a[at] ?? "", b[at] ?? ""];
-  const column = [...was].findIndex((char, n) => char !== now[n]);
-  return { line: at + 1, column: (column < 0 ? Math.min(was.length, now.length) : column) + 1, found: was, expected: now };
+  // Columns count characters as a reader does, so one emoji is one column.
+  const [was, now] = [[...(a[at] ?? "")], [...(b[at] ?? "")]];
+  const column = was.findIndex((char, n) => char !== now[n]);
+  return { line: at + 1, column: (column < 0 ? Math.min(was.length, now.length) : column) + 1, found: was.join(""), expected: now.join("") };
 }
 
 function print(report: Report, check: boolean): void {

@@ -83,7 +83,8 @@ function css(text: string): string {
     const start = offset;
     offset += raw.length + 1;
     const top = open.at(-1);
-    const verbatim = scan.continues(start);
+    // So does a line after one whose hex escape the line break ends: its leading spaces are a combinator, or their absence is not.
+    const verbatim = scan.continues(start) || (start > 0 && scan.endsInHexEscape(start - 1));
     // CSS whitespace is spaces and tabs here; a no-break space is part of a name, and a space after a backslash is escaped.
     const lead = raw.length - raw.replace(/^[ \t]+/, "").length;
     const line = verbatim ? raw : raw.slice(lead, scan.codeEnd(start, start + raw.length) - start);
@@ -149,7 +150,19 @@ class CssScan {
     while (end > from && this.kinds[end - 1] === "code" && /[ \t]/.test(this.text[end - 1]!)) end--;
     let slashes = 0;
     while (end - slashes > from && this.text[end - slashes - 1] === "\\") slashes++;
-    return slashes % 2 && end < to ? end + 1 : end;
+    // A hex escape takes one space after it as its end, so that space stays, and the line break after it is the space that follows.
+    return (slashes % 2 || this.endsInHexEscape(end)) && end < to ? end + 1 : end;
+  }
+
+  /** Whether the code before `at` ends in a hex escape such as `\\61`, which the next whitespace character ends and is part of. */
+  endsInHexEscape(at: number): boolean {
+    const digits = this.text.slice(Math.max(0, at - 6), at).match(/[0-9a-fA-F]*$/)![0];
+    for (let length = 1; length <= digits.length; length++) {
+      let slashes = 0;
+      while (at - length - slashes > 0 && this.text[at - length - slashes - 1] === "\\" && this.kinds[at - length - slashes - 1] === "code") slashes++;
+      if (slashes % 2) return true;
+    }
+    return false;
   }
 
   /** The code characters from `from` to `to`, with where each is. */

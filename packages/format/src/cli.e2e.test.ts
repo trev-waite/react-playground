@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Report } from "./cli.ts";
@@ -136,4 +136,16 @@ test("refuses a package.json it cannot read, and a format config of the wrong sh
     expect(await Bun.file(path.join(cwd, "a.ts")).text()).toBe("const a='x'\n");
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+test("reports a file it cannot write, goes on with the rest, and counts columns in characters", async () => {
+  const cwd = await repoWith({ "locked.ts": "const x=1\n", "next.ts": "const y=1\n", "emoji.ts": 'const x = "😀";const y = 1;\n' });
+  await chmod(path.join(cwd, "locked.ts"), 0o444);
+  const { code, out } = await run(cwd, "--json", "locked.ts", "next.ts");
+  const report: Report = JSON.parse(out);
+  expect(code).toBe(1);
+  expect(report.failed.map(({ file }) => file)).toEqual(["locked.ts"]);
+  expect(report.written).toEqual(["next.ts"]);
+  const checked: Report = JSON.parse((await run(cwd, "--check", "--json", "emoji.ts")).out);
+  expect(checked.unformatted[0]).toMatchObject({ line: 1, column: 15 });
 });

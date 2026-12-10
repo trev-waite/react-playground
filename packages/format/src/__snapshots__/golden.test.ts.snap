@@ -541,6 +541,44 @@ type T = \`\${
 "
 `;
 
+exports[`css: a hex escape keeps the space that ends it, and the line after one the line break ends stays as written 1`] = `
+".\\61
+ b {}
+.\\62
+c {}
+.\\63  
+  d {}
+
+────────
+.\\61
+ b {}
+.\\62
+c {}
+.\\63 
+d {}
+"
+`;
+
+exports[`code: a block comment keeps its trailing spaces, and code after it lines up with where it moved 1`] = `
+"/**
+ * First line  
+ * Second line
+ */
+const a = {xx: () => /*a
+	*/({a:1
+})};
+
+────────
+/**
+ * First line  
+ * Second line
+ */
+const a = { xx: () => /*a
+  */({ a: 1,
+  }) };
+"
+`;
+
 exports[`css: a string's escaped line break and a comment's lines stay as written 1`] = `
 ".a {
 content: "a\\

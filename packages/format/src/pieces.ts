@@ -70,7 +70,8 @@ export function piecesOf(source: ts.SourceFile): Piece[] {
         at = end;
       } else if (text.startsWith("/*", at)) {
         const end = text.indexOf("*/", at + 2) + 2;
-        push("comment", text.slice(at, end).split("\n").map(line => line.trimEnd()).join("\n"), at, end, next);
+        // A block comment is the author's text, trailing spaces too: two of them end a line in a JSDoc's Markdown.
+        push("comment", text.slice(at, end), at, end, next);
         at = end;
       } else throw new Error(`Format: found ${JSON.stringify(char)} between tokens at ${at}; only whitespace and comments belong there.`);
     }

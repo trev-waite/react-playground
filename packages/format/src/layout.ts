@@ -51,6 +51,15 @@ export function layout(source: ts.SourceFile, pieces: readonly Piece[]): string 
     return 0;
   };
 
+  // A comment's later lines move with it, so code after it on its last line is indented from where that line now is.
+  const written = (piece: Piece, column: number) => {
+    const text = shifted(piece, column, source);
+    text.split("\n").forEach((line, n) => {
+      if (n) indents.set(lineOf(piece.start) + n, line.length - line.trimStart().length);
+    });
+    return text;
+  };
+
   let out = "";
   pieces.forEach((piece, n) => {
     const before = pieces[n - 1];
@@ -60,14 +69,14 @@ export function layout(source: ts.SourceFile, pieces: readonly Piece[]): string 
     }
     if (before && !piece.breaks) {
       const column = out.length - out.lastIndexOf("\n") - 1;
-      out += (spaced(before, piece, boundaries) ? " " : "") + shifted(piece, column + (spaced(before, piece, boundaries) ? 1 : 0), source);
+      out += (spaced(before, piece, boundaries) ? " " : "") + written(piece, column + (spaced(before, piece, boundaries) ? 1 : 0));
       return;
     }
     if (before) out += piece.breaks > 1 && !opens(before) && !closes(piece) ? "\n\n" : "\n";
     const indent = indentOf(piece);
     indents.set(lineOf(piece.start), indent);
     leads.set(lineOf(piece.start), piece);
-    out += " ".repeat(indent) + shifted(piece, indent, source);
+    out += " ".repeat(indent) + written(piece, indent);
   });
   return out;
 }
