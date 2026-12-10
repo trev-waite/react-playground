@@ -27,16 +27,19 @@ export async function main(args: string[], cwd: string): Promise<number> {
     return 2;
   }
   // Outside a git repo, named files are still laid out, relative to where it runs.
-  const root = (await Bun.$`git rev-parse --show-toplevel`.cwd(cwd).quiet().nothrow().text()).trim() || cwd;
-  let ignored: Bun.Glob[];
+  const repo = (await Bun.$`git rev-parse --show-toplevel`.cwd(cwd).quiet().nothrow().text()).trim();
+  const root = repo || cwd;
+  let files: string[];
   try {
-    ignored = (await ignoreGlobs(root)).map(glob => new Bun.Glob(glob));
+    const ignored = (await ignoreGlobs(root)).map(glob => new Bun.Glob(glob));
+    const named = args.filter(arg => !arg.startsWith("-")).map(file => path.relative(root, path.resolve(cwd, file)));
+    if (!repo && !named.length) throw new UsageError("format: outside a git repo, name the files to lay out; git is what says which files are the project's.");
+    files = (named.length ? await expand(root, named, !!repo) : await repoFiles(root)).filter(file => !ignored.some(glob => glob.match(file)));
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    if (!(error instanceof UsageError)) throw error;
+    console.error(error.message);
     return 2;
   }
-  const named = args.filter(arg => !arg.startsWith("-")).map(file => path.relative(root, path.resolve(cwd, file)));
-  const files = (named.length ? await expand(root, named) : await repoFiles(root)).filter(file => !ignored.some(glob => glob.match(file)));
   const report = await run(root, files, flags.has("--check"));
   if (flags.has("--json")) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   else print(report, flags.has("--check"));
@@ -52,21 +55,33 @@ export async function repoFiles(root: string): Promise<string[]> {
   return files.filter((_, n) => present[n]).sort();
 }
 
+/** A mistake in how it was run or configured, which exits 2 with this message. */
+class UsageError extends Error {}
+
 /** Named files as given; a named folder stands for the repo files under it. */
-async function expand(root: string, named: string[]): Promise<string[]> {
+async function expand(root: string, named: string[], inRepo: boolean): Promise<string[]> {
   const folders = await Promise.all(named.map(async name => (await stat(path.join(root, name)).catch(() => undefined))?.isDirectory()));
+  const folder = named.find((_, n) => folders[n]);
+  if (folder !== undefined && !inRepo) throw new UsageError(`format: ${folder || "."} is a folder, and outside a git repo nothing says which of its files are the project's; name the files instead.`);
   const all = folders.some(Boolean) ? await repoFiles(root) : [];
   return [...new Set(named.flatMap((name, n) => (folders[n] ? all.filter(file => name === "" || file.startsWith(`${name}/`)) : [name])))];
 }
 
-/** The root package.json's `format.ignore`: globs, relative to the root, of files something else writes. */
+/** The root package.json's `format.ignore`: globs, relative to the root, of files something else writes. No package.json ignores nothing. */
 async function ignoreGlobs(root: string): Promise<string[]> {
-  const manifest: unknown = await Bun.file(path.join(root, "package.json"))
-    .json()
-    .catch(() => ({}));
-  const ignore = (manifest as { format?: { ignore?: unknown } }).format?.ignore ?? [];
+  const file = Bun.file(path.join(root, "package.json"));
+  if (!(await file.exists())) return [];
+  let manifest: unknown;
+  try {
+    manifest = JSON.parse(await file.text());
+  } catch (error) {
+    throw new UsageError(`format: package.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const config = manifest && typeof manifest === "object" && "format" in manifest ? manifest.format : {};
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw new UsageError('format: "format" in package.json must be an object, such as { "ignore": ["generated/**"] }.');
+  const ignore = "ignore" in config ? config.ignore : [];
   if (!Array.isArray(ignore) || !ignore.every(glob => typeof glob === "string")) {
-    throw new Error('format: "format.ignore" in package.json must be a list of globs.');
+    throw new UsageError('format: "format.ignore" in package.json must be a list of globs.');
   }
   return ignore;
 }

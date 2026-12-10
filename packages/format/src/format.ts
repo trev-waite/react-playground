@@ -14,10 +14,11 @@ export function languageOf(file: string): Language | undefined {
 }
 
 /**
- * `text` laid out the one way this repo writes it. Line endings become `\n`,
- * no line ends in whitespace, and the file ends in exactly one line break.
- * Code is checked after: if the layout changed what the file means, this
- * throws rather than return it.
+ * `text` laid out the one way this repo writes it. Line endings become `\n`
+ * and the file ends in a line break. In code, CSS and JSON, no line ends in
+ * whitespace and the file ends in exactly one line break; other text keeps its
+ * whitespace, which can be content. Code is checked after: if the layout
+ * changed what the file means, this throws rather than return it.
  */
 export function format(file: string, text: string): string {
   const source = text.replace(/\r\n?/g, "\n");
@@ -54,10 +55,9 @@ export function sameMeaning(file: string, was: string[], out: string): string {
   return out;
 }
 
-/** The text with exactly one line break at its end, and nothing else changed. */
+/** The text ending in a line break, and nothing else changed: trailing spaces end a Markdown line, and blank lines end a YAML `|+` block. */
 function ended(text: string): string {
-  const body = text.replace(/\s+$/, "");
-  return body && body + "\n";
+  return !text || text.endsWith("\n") ? text : text + "\n";
 }
 
 /** Drops blank lines at the start and end, keeps at most one in a row, and applies `each` to every line. */
@@ -70,39 +70,50 @@ function lines(text: string, each: (line: string) => string): string {
  * CSS laid out like code: inside braces or parentheses, one step in from the
  * line the opener is on, and the closer back at that line's level. A
  * declaration that runs onto more lines steps its later lines in once; a
- * selector list keeps its lines level. Comments keep their lines as written.
+ * selector list keeps its lines level. A line that starts inside a comment or a
+ * string is the author's, whitespace and all.
  */
 function css(text: string): string {
   const scan = new CssScan(text);
-  const out: string[] = [];
+  const out: CssLine[] = [];
   const open: { char: string; level: number }[] = [];
   let statement: { level: number; selector: boolean } | undefined;
   let offset = 0;
   for (const raw of text.split("\n")) {
-    const [start, line] = [offset, raw.trim()];
+    const start = offset;
     offset += raw.length + 1;
     const top = open.at(-1);
-    // A line that starts inside a comment or a string stays as written, at the level its indent shows.
-    let level = Math.floor((raw.length - raw.trimStart().length) / 2);
-    if (scan.continues(start)) out.push(raw.trimEnd());
-    else if (!line) out.push("");
-    else {
-      if (/^[)}]/.test(line)) level = top?.level ?? 0;
-      else if (top?.char === "(") level = top.level + 1;
-      else if (statement) level = statement.level + (statement.selector ? 0 : 1);
-      else level = top ? top.level + 1 : 0;
-      if (!statement && top?.char !== "(" && !/^[)}]/.test(line) && !line.startsWith("/*")) statement = { level, selector: scan.endsInBlock(start + raw.indexOf(line)) };
-      out.push("  ".repeat(level) + line);
-    }
-    // Such a line can still end the comment and go on with code, whose brackets count.
+    const verbatim = scan.continues(start);
+    // CSS whitespace is spaces and tabs here; a no-break space is part of a name, and a space after a backslash is escaped.
+    const lead = raw.length - raw.replace(/^[ \t]+/, "").length;
+    const line = verbatim ? raw : raw.slice(lead, scan.codeEnd(start, start + raw.length) - start);
+    const closer = !verbatim && /^[)}]/.test(line);
+    let level: number;
+    if (closer) level = top?.level ?? 0;
+    else if (top?.char === "(") level = top.level + 1;
+    else if (statement) level = statement.level + (statement.selector ? 0 : 1);
+    else level = top ? top.level + 1 : 0;
+    if (line && !verbatim && !statement && top?.char !== "(" && !closer && !line.startsWith("/*")) statement = { level, selector: scan.endsInBlock(start + lead) };
+    let opens = false;
     for (const [, char] of scan.code(start, start + raw.length)) {
       if (char === "{" || char === "(") open.push({ char, level });
       else if (char === "}" || char === ")") open.pop();
       if ((char === ";" || char === "{" || char === "}") && open.at(-1)?.char !== "(") statement = undefined;
+      if (!/[ \t]/.test(char)) opens = char === "{";
     }
+    out.push({ text: verbatim || !line ? line : "  ".repeat(level) + line, verbatim, opens, closer });
   }
-  return lines(out.join("\n").replace(/\{\n\n+/g, "{\n").replace(/\n\n+(\s*\})/g, "\n$1"), line => line.trimEnd());
+  // Blank lines between code: at most one in a row, none just inside a block, none at either end of the file.
+  const kept = out.filter((line, n) => {
+    if (line.verbatim || line.text) return true;
+    const [before, after] = [out[n - 1], out.slice(n + 1).find(next => next.verbatim || next.text)];
+    return !!before && !!after && (before.verbatim || !!before.text) && !before.opens && !after.closer;
+  });
+  const joined = kept.map(line => line.text).join("\n");
+  return joined && joined + "\n";
 }
+
+type CssLine = { text: string; verbatim: boolean; opens: boolean; closer: boolean };
 
 /** Which characters of a CSS file are code, as opposed to comments and strings. */
 class CssScan {
@@ -130,6 +141,15 @@ class CssScan {
   continues(at: number): boolean {
     const kind = this.kinds[at - 1];
     return at > 0 && (kind === "comment" || kind === "string") && this.kinds[at] === kind;
+  }
+
+  /** Where the line from `from` to `to` ends once trailing whitespace in code is dropped: none in a comment or a string, nor a space a backslash escapes. */
+  codeEnd(from: number, to: number): number {
+    let end = to;
+    while (end > from && this.kinds[end - 1] === "code" && /[ \t]/.test(this.text[end - 1]!)) end--;
+    let slashes = 0;
+    while (end - slashes > from && this.text[end - slashes - 1] === "\\") slashes++;
+    return slashes % 2 && end < to ? end + 1 : end;
   }
 
   /** The code characters from `from` to `to`, with where each is. */

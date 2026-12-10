@@ -36,6 +36,9 @@ function scriptKind(file: string): ts.ScriptKind {
   return /\.[cm]?js$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
 }
 
+/** What JavaScript ends a line with. The file's `\r\n` are `\n` by now, but a line or paragraph separator can still end one. */
+export const LINE_BREAK = /[\n\r\u2028\u2029]/;
+
 const isJsDoc = (node: ts.Node) => node.kind >= ts.SyntaxKind.FirstJSDocNode && node.kind <= ts.SyntaxKind.LastJSDocNode;
 
 /** Only spaces and tabs are trimmed from JSX text lines; any other blank, such as a no-break space, is content. */
@@ -56,12 +59,13 @@ export function piecesOf(source: ts.SourceFile): Piece[] {
   const trivia = (until: number, next: ts.Node) => {
     while (at < until) {
       const char = text[at]!;
-      if (char === "\n") breaks++;
+      if (LINE_BREAK.test(char)) breaks++;
       if (/\s/.test(char)) {
         spaced = true;
         at++;
       } else if (text.startsWith("//", at) || (at === 0 && text.startsWith("#!"))) {
-        const end = Math.min(until, text.indexOf("\n", at) < 0 ? until : text.indexOf("\n", at));
+        const length = text.slice(at, until).search(LINE_BREAK);
+        const end = length < 0 ? until : at + length;
         push("comment", text.slice(at, end).trimEnd(), at, end, next);
         at = end;
       } else if (text.startsWith("/*", at)) {

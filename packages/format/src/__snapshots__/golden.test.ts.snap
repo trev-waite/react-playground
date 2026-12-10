@@ -492,6 +492,55 @@ margin: 0;
 "
 `;
 
+exports[`code: an arrow's one parameter with a trailing comma goes bare in one pass 1`] = `
+"const f = (x,) => x;
+const g = (x /* why */,) => x;
+
+────────
+const f = x => x;
+const g = (x /* why */) => x;
+"
+`;
+
+exports[`code: a line or paragraph separator ends a line comment and a line, as the parser reads them 1`] = `
+"// a\u2028b
+const c = \`\u2029\`;
+function d() {
+return 1;
+}
+
+────────
+// a
+b;
+const c = \`\u2029\`;
+function d() {
+  return 1;
+}
+"
+`;
+
+exports[`code: a template's } comes back to the line its \${ is on 1`] = `
+"const a = \`\${
+b
+    }c\${d(
+1,
+)}e\`;
+type T = \`\${
+A
+  }\`;
+
+────────
+const a = \`\${
+  b
+}c\${d(
+  1,
+)}e\`;
+type T = \`\${
+  A
+}\`;
+"
+`;
+
 exports[`css: a string's escaped line break and a comment's lines stay as written 1`] = `
 ".a {
 content: "a\\
@@ -528,7 +577,7 @@ exports[`json: no trailing whitespace, one final newline, at most one blank line
 "
 `;
 
-exports[`text: everything but the final newline is content 1`] = `
+exports[`text: all of it is content, so it only gains a final newline: a Markdown hard break stays 1`] = `
 "line  
 
 
@@ -537,9 +586,7 @@ code
 
 
 \`\`\`
-
-
-
+last  
 ────────
 line  
 
@@ -549,20 +596,64 @@ code
 
 
 \`\`\`
+last  
 "
 `;
 
-exports[`yaml: block scalars keep their spaces and blank lines 1`] = `
+exports[`yaml: block scalars keep their spaces and blank lines, a kept one's last ones too 1`] = `
 "run: |
   one  
 
 
   two
+keep: |+
+  three
+
+
 ────────
 run: |
   one  
 
 
   two
+keep: |+
+  three
+
+"
+`;
+
+exports[`css: a no-break space and an escaped space end a name, and stay 1`] = `
+".a 
+{}
+.b\\ 
+{}
+.c\\\\ 
+{}
+
+────────
+.a 
+{}
+.b\\ 
+{}
+.c\\\\
+{}
+"
+`;
+
+exports[`css: a comment keeps its blank lines and trailing spaces, and a block after it steps in from the code 1`] = `
+"/* a  
+
+
+   b  */ .x {
+color: red;
+}
+
+────────
+/* a  
+
+
+   b  */ .x {
+  color: red;
+}
 "
 `;

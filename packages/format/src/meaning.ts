@@ -21,7 +21,7 @@ function valueOf(node: ts.Node): string | undefined {
       ? node.operator
       : ts.isMetaProperty(node)
         ? node.keywordToken
-        : ts.isHeritageClause(node)
+        : ts.isHeritageClause(node) || ts.isImportAttributes(node)
           ? node.token
           : undefined;
   if (held !== undefined) return ` ${ts.SyntaxKind[held]}`;

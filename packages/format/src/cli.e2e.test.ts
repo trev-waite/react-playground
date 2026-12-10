@@ -114,3 +114,26 @@ test("lays out the files it is given outside a git repo", async () => {
   expect(await run(repo, "loose.ts")).toMatchObject({ code: 0 });
   expect(await Bun.file(path.join(repo, "loose.ts")).text()).toBe('const a = "x";\n');
 });
+
+test("outside a git repo, asks for files rather than guess which of a folder's are the project's", async () => {
+  repo = await mkdtemp(path.join(tmpdir(), "format-cli-"));
+  await Bun.write(path.join(repo, "src/loose.ts"), "const a='x'\n");
+  expect(await run(repo, "src")).toMatchObject({ code: 2, err: "format: src is a folder, and outside a git repo nothing says which of its files are the project's; name the files instead.\n" });
+  expect(await run(repo)).toMatchObject({ code: 2, err: "format: outside a git repo, name the files to lay out; git is what says which files are the project's.\n" });
+  expect(await Bun.file(path.join(repo, "src/loose.ts")).text()).toBe("const a='x'\n");
+});
+
+test("refuses a package.json it cannot read, and a format config of the wrong shape, before touching a file", async () => {
+  for (const [manifest, err] of [
+    ["{bad", "format: package.json is not valid JSON: "],
+    ['{ "format": null }', 'format: "format" in package.json must be an object, such as { "ignore": ["generated/**"] }.\n'],
+    ['{ "format": { "ignore": null } }', 'format: "format.ignore" in package.json must be a list of globs.\n'],
+  ] as const) {
+    const cwd = await repoWith({ "package.json": manifest, "a.ts": "const a='x'\n" });
+    const result = await run(cwd);
+    expect(result.code).toBe(2);
+    expect(result.err).toStartWith(err);
+    expect(await Bun.file(path.join(cwd, "a.ts")).text()).toBe("const a='x'\n");
+    await rm(cwd, { recursive: true, force: true });
+  }
+});

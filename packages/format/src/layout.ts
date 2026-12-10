@@ -1,5 +1,5 @@
 import ts from "typescript";
-import type { Piece } from "./pieces.ts";
+import { LINE_BREAK, type Piece } from "./pieces.ts";
 import { spaced } from "./space.ts";
 
 const K = ts.SyntaxKind;
@@ -21,7 +21,8 @@ const INDENT = 2;
  */
 export function layout(source: ts.SourceFile, pieces: readonly Piece[]): string {
   const lineOf = (position: number) => source.getLineAndCharacterOfPosition(position).line;
-  const lines = source.text.split("\n");
+  // Lines as the parser numbers them.
+  const lines = source.text.split(new RegExp(LINE_BREAK, "g"));
   const indents = new Map<number, number>();
   const indentAt = (line: number) => indents.get(line) ?? lines[line]!.length - lines[line]!.trimStart().length;
   const leads = new Map<number, Piece>();
@@ -161,6 +162,14 @@ function bracketsAround(node: ts.Node, position: number, source: ts.SourceFile):
   }
   const owner = (ts.isBlock(node) || ts.isModuleBlock(node) || ts.isCaseBlock(node)) && !ts.isBlock(node.parent) && !ts.isSourceFile(node.parent) ? node.parent : undefined;
   if (ts.isBinaryExpression(node)) return undefined;
+  // A template's `${` opens what its `}` closes, though each is part of a string piece.
+  if (ts.isTemplateSpan(node) || ts.isTemplateLiteralTypeSpan(node)) {
+    const spans: readonly (ts.TemplateSpan | ts.TemplateLiteralTypeSpan)[] = node.parent.templateSpans;
+    const index = spans.indexOf(node);
+    const before = index === 0 ? node.parent.head : spans[index - 1]!.literal;
+    const [open, close] = [before.end - 1, node.literal.getStart(source)];
+    return open < position && position <= close ? { base: open, close } : undefined;
+  }
   for (const [n, opener] of children.entries()) {
     const closers = OPENERS[opener.kind];
     const closer = closers && children.slice(n + 1).find(child => closers.includes(child.kind));

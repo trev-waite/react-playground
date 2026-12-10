@@ -160,14 +160,14 @@ function bareParameter(arrow: ts.ArrowFunction): boolean {
   );
 }
 
-/** Whether `(x)` holds nothing but the name on one line: a line break or a comment inside the parentheses has to stay where it is. */
+/** Whether `(x)` holds nothing but the name, and perhaps a trailing comma, on one line: a line break or a comment inside the parentheses has to stay where it is. */
 function hugged(arrow: ts.ArrowFunction, parameter: ts.ParameterDeclaration): boolean {
   const source = arrow.getSourceFile();
   const tokens = arrow.getChildren(source);
   const open = tokens.find(token => token.kind === ts.SyntaxKind.OpenParenToken);
   const close = tokens.find(token => token.kind === ts.SyntaxKind.CloseParenToken);
   const inside = open && close ? source.text.slice(open.end, close.getStart(source)) : "";
-  return !inside.includes("\n") && inside.trim() === parameter.getText(source);
+  return !inside.includes("\n") && inside.trim().replace(/\s*,$/, "") === parameter.getText(source);
 }
 
 /** The literal in double quotes, or in single ones when it holds more double quotes; JSX attributes take no escapes, so they only switch when they can. */
