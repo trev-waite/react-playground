@@ -3,8 +3,16 @@ import ts from "typescript";
 /** The names a reference takes from a module: some by name, or all of them (a namespace, a dynamic import, `export *`). */
 export type Names = string[] | "all";
 
-/** A reference to another module by specifier, such as an import, a re-export, `import()`, `require()`, `import("x").T` or `/// <reference types>`. */
-type Use = { specifier: string; names: Names; line: number };
+/**
+ * A reference to another module by specifier: an import, `import()`,
+ * `require()`, `import("x").T`, or a re-export (which loads the module but takes
+ * no name until something asks the re-exporter for it). `types` marks a
+ * `/// <reference types>`, which names a package's types rather than its code.
+ */
+type Use = { specifier: string; names: Names; line: number; types?: true };
+
+/** `export { from as as } from "x"`; `*` for `export * from "x"` (both sides) and `export * as as from "x"` (`from` only). */
+type Reexport = { specifier: string; from: string; as: string };
 
 /** A Vite `import.meta.glob`: the files its patterns match, relative to the file, and the names it takes from each. */
 type GlobUse = { patterns: string[]; names: Names; line: number };
@@ -13,7 +21,7 @@ type GlobUse = { patterns: string[]; names: Names; line: number };
 type Export = { name: string; line: number };
 
 /** What one module takes from others and offers to them, read from its syntax alone. */
-export type Scan = { uses: Use[]; globs: GlobUse[]; exports: Export[] };
+export type Scan = { uses: Use[]; globs: GlobUse[]; exports: Export[]; reexports: Reexport[]; jsxLine: number | undefined };
 
 const KIND: Record<string, ts.ScriptKind> = { ts: ts.ScriptKind.TS, tsx: ts.ScriptKind.TSX, js: ts.ScriptKind.JS, jsx: ts.ScriptKind.JSX };
 
@@ -21,9 +29,9 @@ export function scan(file: string, text: string): Scan {
   const extension = file.match(/\.[cm]?([jt]sx?)$/)?.[1] ?? "ts";
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, KIND[extension]);
   const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-  const result: Scan = { uses: [], globs: [], exports: [] };
+  const result: Scan = { uses: [], globs: [], exports: [], reexports: [], jsxLine: undefined };
   for (const reference of source.typeReferenceDirectives) {
-    result.uses.push({ specifier: reference.fileName, names: [], line: source.getLineAndCharacterOfPosition(reference.pos).line + 1 });
+    result.uses.push({ specifier: reference.fileName, names: [], line: source.getLineAndCharacterOfPosition(reference.pos).line + 1, types: true });
   }
   const take = (specifier: ts.Expression | undefined, names: Names, at: ts.Node) => {
     if (specifier && ts.isStringLiteralLike(specifier)) result.uses.push({ specifier: specifier.text, names, line: lineOf(at) });
@@ -36,13 +44,18 @@ export function scan(file: string, text: string): Scan {
     if (ts.isImportDeclaration(statement)) take(statement.moduleSpecifier, imported(statement.importClause), statement);
     else if (ts.isExportDeclaration(statement)) {
       const clause = statement.exportClause;
-      if (!clause) take(statement.moduleSpecifier, "all", statement);
-      else if (ts.isNamespaceExport(clause)) {
-        take(statement.moduleSpecifier, "all", statement);
+      const from = statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : undefined;
+      take(statement.moduleSpecifier, [], statement);
+      if (!clause) {
+        if (from) result.reexports.push({ specifier: from, from: "*", as: "*" });
+      } else if (ts.isNamespaceExport(clause)) {
+        if (from) result.reexports.push({ specifier: from, from: "*", as: clause.name.text });
         offer(clause.name, statement);
       } else {
-        take(statement.moduleSpecifier, clause.elements.map(element => (element.propertyName ?? element.name).text), statement);
-        for (const element of clause.elements) offer(element.name, element);
+        for (const element of clause.elements) {
+          if (from) result.reexports.push({ specifier: from, from: (element.propertyName ?? element.name).text, as: element.name.text });
+          offer(element.name, element);
+        }
       }
     } else if (ts.isExportAssignment(statement)) offer(undefined, statement);
     else if (ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
@@ -55,6 +68,7 @@ export function scan(file: string, text: string): Scan {
   }
 
   const visit = (node: ts.Node): void => {
+    if (result.jsxLine === undefined && (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node))) result.jsxLine = lineOf(node);
     if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) take(node.moduleReference.expression, "all", node);
     else if (ts.isCallExpression(node)) {
       if (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require")) take(node.arguments[0], "all", node);

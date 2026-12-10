@@ -1,3 +1,4 @@
+import { realpath } from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
 
@@ -9,7 +10,7 @@ export type Manifest = {
   types?: string;
   bin?: string | Record<string, string>;
   exports?: unknown;
-  scripts?: Record<string, string>;
+  scripts?: Record<string, unknown>;
   workspaces?: string[] | { packages?: string[] };
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
@@ -34,14 +35,18 @@ const DEFAULT_OPTIONS: ts.CompilerOptions = {
   resolveJsonModule: true,
 };
 
-export async function loadRepo(root: string): Promise<Repo> {
+export async function loadRepo(given: string): Promise<Repo> {
+  // Resolved module paths are real paths, so the root must be one too.
+  const root = await realpath(given);
   const listed = (await Bun.$`git ls-files -z --cached --others --exclude-standard`.cwd(root).quiet().text()).split("\0").filter(Boolean);
   const present = await Promise.all(listed.map(file => Bun.file(path.join(root, file)).exists()));
   const files = [...new Set(listed.filter((_, n) => present[n]))].sort();
   const rootManifest = await readManifest(root, "");
   const globs = workspaceGlobs(rootManifest).map(glob => new Bun.Glob(glob));
   const dirs = files.filter(file => file.endsWith("/package.json")).map(file => path.dirname(file)).filter(dir => globs.some(glob => glob.match(dir)));
-  const workspaces = await Promise.all(["", ...dirs].map(async dir => ({ dir, manifest: dir ? await readManifest(root, dir) : rootManifest, options: compilerOptions(root, dir) })));
+  const rootOptions = compilerOptions(root, "") ?? DEFAULT_OPTIONS;
+  // A package without its own tsconfig resolves the way the root's does, aliases included.
+  const workspaces = await Promise.all(["", ...dirs].map(async dir => ({ dir, manifest: dir ? await readManifest(root, dir) : rootManifest, options: compilerOptions(root, dir) ?? rootOptions })));
   return {
     root,
     workspaces: workspaces.toSorted((a, b) => b.dir.length - a.dir.length),
@@ -69,9 +74,9 @@ function workspaceGlobs(manifest: Manifest): string[] {
   return Array.isArray(manifest.workspaces) ? manifest.workspaces : (manifest.workspaces?.packages ?? []);
 }
 
-function compilerOptions(root: string, dir: string): ts.CompilerOptions {
+function compilerOptions(root: string, dir: string): ts.CompilerOptions | undefined {
   const config = path.join(root, dir, "tsconfig.json");
-  if (!ts.sys.fileExists(config)) return DEFAULT_OPTIONS;
+  if (!ts.sys.fileExists(config)) return undefined;
   const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: diagnostic => {
     throw new Error(`${config}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`);
   } });

@@ -20,25 +20,36 @@ export type Finding =
 /** Everything that keeps code alive, then everything left over, for the git repo at `root`. */
 export async function findUnused(root: string): Promise<Finding[]> {
   const repo = await loadRepo(root);
+  root = repo.root;
   const fileSet = new Set(repo.files);
   const ignored = repo.ignore.map(glob => new Bun.Glob(glob));
   const isIgnored = (file: string) => ignored.some(glob => glob.match(file));
   const { entries, tokens } = await entryPoints(repo, fileSet);
-
-  const scans = new Map<string, Scan>();
-  const used = new Map<string, Set<string> | "all">();
-  const packagesUsed = new Map<Workspace, Map<string, { file: string; line: number }>>();
   const findings: Finding[] = [];
   const resolver = new Resolver(repo, fileSet);
+
+  // Reaching: which files run, starting from the entry points.
+  const scans = new Map<string, Scan>();
+  const forwards = new Map<string, { target: string; from: string; as: string }[]>();
+  const packagesUsed = new Map<Workspace, Map<string, PackageUse>>();
+  const asked = new Map<string, Set<string> | "all">([...entries].map(file => [file, "all"]));
+  const ask = (file: string, names: Names): boolean => {
+    const before = asked.get(file) ?? new Set<string>();
+    if (before === "all" || (names !== "all" && names.every(name => before.has(name)))) return false;
+    asked.set(file, names === "all" ? "all" : new Set([...before, ...names]));
+    return true;
+  };
   const queue = [...entries];
   const reached = new Set(queue);
-  const reach = (file: string, names: Names) => {
-    const before = used.get(file) ?? new Set<string>();
-    used.set(file, names === "all" || before === "all" ? "all" : new Set([...before, ...names]));
-    if (!reached.has(file)) {
-      reached.add(file);
-      queue.push(file);
-    }
+  const reach = (file: string) => {
+    if (reached.has(file)) return;
+    reached.add(file);
+    queue.push(file);
+  };
+  const notePackage = (owner: Workspace, name: string, use: PackageUse) => {
+    const seen = packagesUsed.get(owner) ?? new Map<string, PackageUse>();
+    if (!seen.has(name)) seen.set(name, use);
+    packagesUsed.set(owner, seen);
   };
 
   while (queue.length) {
@@ -47,20 +58,43 @@ export async function findUnused(root: string): Promise<Finding[]> {
     const scanned = scan(file, await Bun.file(path.join(root, file)).text());
     scans.set(file, scanned);
     const owner = ownerOf(repo, file);
-    for (const { specifier, names, line } of scanned.uses) {
+    for (const { specifier, names, line, types } of scanned.uses) {
       const target = resolver.resolve(file, owner, specifier);
-      if (target.file) reach(target.file, names);
-      if (target.packageName) {
-        const seen = packagesUsed.get(owner) ?? new Map();
-        if (!seen.has(target.packageName)) seen.set(target.packageName, { file, line });
-        packagesUsed.set(owner, seen);
+      if (target.file) {
+        reach(target.file);
+        // A query such as `?raw` hands the module to a loader whose use of it the code cannot show.
+        ask(target.file, specifier.includes("?") ? "all" : names);
       }
+      if (target.packageName) notePackage(owner, target.packageName, { file, line, types });
       if (target.missing) findings.push({ kind: "unresolved", file, line, specifier });
+    }
+    for (const { specifier, from, as } of scanned.reexports) {
+      const target = resolver.resolve(file, owner, specifier).file;
+      if (target) forwards.set(file, [...(forwards.get(file) ?? []), { target, from, as }]);
     }
     for (const { patterns, names, line } of scanned.globs) {
       const matched = matchGlobs(repo, file, owner, patterns);
       if (!matched.length) findings.push({ kind: "unresolved", file, line, specifier: patterns.join(", ") });
-      for (const target of matched) reach(target, names);
+      for (const target of matched) {
+        reach(target);
+        ask(target, names);
+      }
+    }
+    const jsx = owner.options.jsx;
+    if (scanned.jsxLine !== undefined && (jsx === ts.JsxEmit.ReactJSX || jsx === ts.JsxEmit.ReactJSXDev)) {
+      notePackage(owner, owner.options.jsxImportSource ?? "react", { file, line: scanned.jsxLine });
+    }
+  }
+
+  // Asking: a name asked of a re-exporter is asked of the module it comes from.
+  const pending = [...forwards.keys()];
+  while (pending.length) {
+    const file = pending.pop()!;
+    const names = asked.get(file);
+    if (!names) continue;
+    const own = new Set(scans.get(file)!.exports.map(({ name }) => name));
+    for (const { target, from, as } of forwards.get(file)!) {
+      if (ask(target, passing(names, own, from, as, scans.get(target))) && forwards.has(target)) pending.push(target);
     }
   }
 
@@ -68,8 +102,8 @@ export async function findUnused(root: string): Promise<Finding[]> {
     if (CODE.test(file) && !reached.has(file) && !isIgnored(file)) findings.push({ kind: "file", file });
   }
   for (const [file, scanned] of scans) {
-    const taken = used.get(file);
-    if (entries.has(file) || isIgnored(file) || taken === "all") continue;
+    const taken = asked.get(file);
+    if (isIgnored(file) || taken === "all") continue;
     const reported = new Set<string>();
     for (const { name, line } of scanned.exports) {
       if (taken?.has(name) || reported.has(name)) continue;
@@ -77,12 +111,21 @@ export async function findUnused(root: string): Promise<Finding[]> {
       findings.push({ kind: "export", file, line, name });
     }
   }
+
   const rootWorkspace = repo.workspaces.find(workspace => !workspace.dir)!;
+  const rootListed = listed(rootWorkspace.manifest);
+  const fromRoot = new Set<string>();
+  // Deepest first, so the root comes last and knows what the others took from it.
   for (const workspace of repo.workspaces) {
-    const imported = packagesUsed.get(workspace) ?? new Map<string, { file: string; line: number }>();
-    const allowed = new Set([...listed(workspace.manifest), ...listed(rootWorkspace.manifest), workspace.manifest.name]);
-    for (const [name, { file, line }] of imported) if (!allowed.has(name)) findings.push({ kind: "unlisted", file, line, name });
-    const needed = await neededPackages(repo, workspace, new Set(imported.keys()), workspace.dir ? tokens.get(workspace)! : new Set([...tokens.values()].flatMap(set => [...set])));
+    const own = listed(workspace.manifest);
+    const imported = packagesUsed.get(workspace) ?? new Map<string, PackageUse>();
+    for (const [name, { file, line, types }] of imported) {
+      const declared = [name, ...(types ? [typesPackage(name)] : [])].some(candidate => own.has(candidate) || rootListed.has(candidate));
+      if (!declared && name !== workspace.manifest.name) findings.push({ kind: "unlisted", file, line, name });
+    }
+    const commandWords = workspace.dir ? tokens.get(workspace)! : new Set([...tokens.values()].flatMap(set => [...set]));
+    const needed = await neededPackages(repo, workspace, new Set([...imported.keys(), ...(workspace.dir ? [] : fromRoot)]), commandWords);
+    for (const name of needed) if (!own.has(name)) fromRoot.add(name);
     const manifestFile = path.join(workspace.dir, "package.json");
     for (const field of ["dependencies", "devDependencies"] as const) {
       for (const name of Object.keys(workspace.manifest[field] ?? {})) if (!needed.has(name)) findings.push({ kind: "dependency", file: manifestFile, name, field });
@@ -90,6 +133,22 @@ export async function findUnused(root: string): Promise<Finding[]> {
   }
   return findings.toSorted(byPlace);
 }
+
+/**
+ * What a re-export passes on of the names asked of its module. `export *` passes
+ * every name the module does not declare itself, never `default`; when all of
+ * them are asked and the source's names are known, that is all of the source's
+ * but `default`.
+ */
+function passing(names: Set<string> | "all", own: Set<string>, from: string, as: string, source: Scan | undefined): Names {
+  if (as !== "*") return names === "all" || names.has(as) ? (from === "*" ? "all" : [from]) : [];
+  if (names !== "all") return [...names].filter(name => !own.has(name) && name !== "default");
+  if (!source || source.reexports.some(reexport => reexport.as === "*")) return "all";
+  return source.exports.map(({ name }) => name).filter(name => name !== "default");
+}
+
+/** Where a package is first imported, and whether only for its types. */
+type PackageUse = { file: string; line: number; types?: true };
 
 function byPlace(a: Finding, b: Finding): number {
   const line = (finding: Finding) => ("line" in finding ? finding.line : 0);
@@ -107,17 +166,18 @@ async function entryPoints(repo: Repo, fileSet: Set<string>): Promise<{ entries:
   const tokens = new Map<Workspace, Set<string>>();
   const add = (file: string) => fileSet.has(file) && entries.add(file);
   const workflows = await Promise.all(repo.files.filter(file => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)).map(file => Bun.file(path.join(repo.root, file)).text()));
-  const ciWords = workflows.flatMap(words);
+  const ciWords = workflows.flatMap(text => words(text.replace(/^\s*#.*$/gm, "")));
 
   for (const workspace of repo.workspaces) {
     const inside = (file: string) => path.join(workspace.dir, file);
     const { manifest } = workspace;
     for (const target of [manifest.main, manifest.module, manifest.types, ...binTargets(manifest.bin), ...leaves(manifest.exports)]) {
       if (!target) continue;
-      const pattern = new Bun.Glob(inside(target));
-      for (const file of target.includes("*") ? repo.files.filter(file => pattern.match(file)) : [inside(target)]) add(file);
+      // A subpath pattern's `*` stands for any string, slashes included.
+      const pattern = new RegExp(`^${inside(target).split("*").map(part => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
+      for (const file of target.includes("*") ? repo.files.filter(file => pattern.test(file)) : [inside(target)]) add(file);
     }
-    const scriptWords = Object.values(manifest.scripts ?? {}).flatMap(words);
+    const scriptWords = Object.values(manifest.scripts ?? {}).flatMap(script => (typeof script === "string" ? words(script) : []));
     tokens.set(workspace, new Set([...scriptWords, ...ciWords]));
     for (const word of [...scriptWords, ...ciWords]) add(inside(word));
   }
@@ -170,12 +230,12 @@ class Resolver {
   ) {}
 
   resolve(from: string, owner: Workspace, specifier: string): Target {
-    const bare = specifier.replace(/[?#].*$/, "");
+    const bare = specifier.replace(/\?.*$/, "");
     if (isBuiltin(bare)) return {};
     const resolved = ts.resolveModuleName(bare, path.join(this.repo.root, from), owner.options, ts.sys, this.cacheFor(owner)).resolvedModule;
     const real = resolved && path.relative(this.repo.root, ts.sys.realpath?.(resolved.resolvedFileName) ?? resolved.resolvedFileName);
     const file = real && !real.startsWith("..") && !real.includes("node_modules/") ? real : this.onDisk(from, owner, bare);
-    const relative = bare.startsWith(".") || bare.startsWith("/");
+    const relative = bare.startsWith(".") || bare.startsWith("/") || bare.startsWith("#");
     if (relative) return file ? { file } : { missing: true };
     const aliased = Object.keys(owner.options.paths ?? {}).some(pattern => matchesAlias(pattern, bare));
     if (aliased) return file ? { file } : { missing: true };
@@ -220,8 +280,12 @@ function isBuiltin(specifier: string): boolean {
  * package of each of these, and the peers each of these asks for.
  */
 async function neededPackages(repo: Repo, workspace: Workspace, imported: Set<string>, commandWords: Set<string>): Promise<Set<string>> {
-  const deps = Object.keys({ ...workspace.manifest.dependencies, ...workspace.manifest.devDependencies });
-  const installed = new Map(await Promise.all(deps.map(async name => [name, await installedManifest(repo, workspace, name)] as const)));
+  const deps = [...listed(workspace.manifest)];
+  const installed = new Map<string, Manifest | undefined>();
+  const manifestOf = async (name: string) => {
+    if (!installed.has(name)) installed.set(name, await installedManifest(repo, workspace, name));
+    return installed.get(name);
+  };
   const needed = new Set(imported);
   const types = workspace.options.types;
   for (const name of types ?? []) {
@@ -230,13 +294,13 @@ async function neededPackages(repo: Repo, workspace: Workspace, imported: Set<st
   }
   for (const name of deps) {
     if (types === undefined && name.startsWith("@types/")) needed.add(name);
-    if (binNames(name, installed.get(name) ?? {}).some(bin => commandWords.has(bin))) needed.add(name);
+    if (binNames(name, (await manifestOf(name)) ?? {}).some(bin => commandWords.has(bin))) needed.add(name);
   }
   for (let size = -1; size !== needed.size; ) {
     size = needed.size;
     for (const name of needed) {
       needed.add(typesPackage(name));
-      for (const peer of Object.keys(installed.get(name)?.peerDependencies ?? {})) needed.add(peer);
+      for (const peer of Object.keys((await manifestOf(name))?.peerDependencies ?? {})) needed.add(peer);
     }
   }
   return needed;

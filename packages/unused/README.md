@@ -56,7 +56,15 @@ From there it follows these, resolved the way the package's tsconfig resolves th
 - `new URL("./x", import.meta.url)`;
 - Vite's `import.meta.glob`. With `{ import: "name" }`, a glob takes only that name.
 
-A namespace import or a dynamic import takes every export. An entry point's exports are its public face and are never reported.
+Running a module and taking its names are separate. A re-export (`export { a } from "./x"`, `export * from "./x"`) runs `./x` but takes nothing from it until something asks the re-exporter for `a`. Then the ask passes along the chain. `export *` never passes `default`, nor a name the re-exporter declares itself.
+
+These take every export:
+
+- a namespace import;
+- a dynamic import;
+- an import with a query such as `?raw`, which hands the file to a loader.
+
+An entry point's exports are its public face and are never reported.
 
 A dependency is needed when one of these holds:
 
@@ -65,8 +73,31 @@ A dependency is needed when one of these holds:
 - a script or workflow runs one of its binaries;
 - it is the `@types` package of a needed one;
 - a needed one lists it as a peer.
+- the package imports it but the root lists it, in which case it counts for the root;
+- with `jsx: "react-jsx"`, the package has JSX (its `jsxImportSource`, `react` by default).
 
-A root dependency's binaries count when any package's script runs them, since every package can run them.
+A root dependency's binaries count when any package's script runs them, since every package can run them. A `/// <reference types="x" />` is satisfied by `x` or `@types/x`.
+
+`--fix` changes what is exported, never what runs:
+
+- when a re-export loses its last value, `import "x"` keeps `x` running;
+- when a file loses its last import or export, `export {}` keeps it a module.
+
+It makes every edit before it writes any. If one would break a file's syntax, it writes nothing.
+
+## Not covered
+
+The finder does not read these:
+
+- CommonJS `exports.x =`;
+- declaration merging. A type and a value with one name are one export.
+
+It does not resolve these:
+
+- `require`-mode conditions;
+- package subpaths that do not exist. The typechecker reports those.
+
+File paths in commands count as entries, so `echo src/a.ts` in a script keeps `src/a.ts` alive.
 
 ## Config
 

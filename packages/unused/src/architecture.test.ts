@@ -12,12 +12,23 @@ const names = [...new Bun.Glob("*.ts").scanSync(SRC)].toSorted();
 const parsed = new Map(await Promise.all(names.map(async name => [name, ts.createSourceFile(name, await Bun.file(path.join(SRC, name)).text(), ts.ScriptTarget.Latest, true)] as const)));
 const where = (node: ts.Node) => `${node.getSourceFile().fileName}:${node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
 
-const importsOf = (name: string) =>
-  parsed.get(name)!.statements.flatMap(statement =>
-    (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier)
-      ? [{ specifier: statement.moduleSpecifier.text, node: statement }]
-      : [],
-  );
+/** Every module a file names: static imports and re-exports, `import()` and `require()`. */
+const importsOf = (name: string) => {
+  const found: { specifier: string; node: ts.Node }[] = [];
+  const visit = (node: ts.Node): void => {
+    const specifier =
+      ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+        ? node.moduleSpecifier
+        : ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+          ? node.arguments[0]
+          : undefined;
+    if (specifier && ts.isStringLiteralLike(specifier)) found.push({ specifier: specifier.text, node });
+    else if (specifier) found.push({ specifier: specifier.getText(), node });
+    ts.forEachChild(node, visit);
+  };
+  visit(parsed.get(name)!);
+  return found;
+};
 
 /** What the package runs: the library from index.ts, the command from cli.ts, and every module they reach. */
 const shipped = (() => {
@@ -36,10 +47,10 @@ test("every file is the library, the command, something they reach, or a test", 
   expect(names.filter(name => !shipped.has(name) && !name.endsWith(".test.ts"))).toEqual([]);
 });
 
-test("shipped code imports its own modules by relative path, TypeScript, and Node's path and module builtins, nothing else", () => {
+test("shipped code imports its own modules by relative path, TypeScript, and Node's path, module and fs builtins, nothing else", () => {
   const wrong = [...shipped].flatMap(name =>
     importsOf(name)
-      .filter(({ specifier }) => !/^\.\/[a-z]+\.ts$/.test(specifier) && specifier !== "typescript" && !["node:path", "node:module"].includes(specifier))
+      .filter(({ specifier }) => !/^\.\/[a-z]+\.ts$/.test(specifier) && specifier !== "typescript" && !["node:path", "node:module", "node:fs/promises"].includes(specifier))
       .map(({ node, specifier }) => `${where(node)} imports ${specifier}`),
   );
   expect(wrong).toEqual([]);
