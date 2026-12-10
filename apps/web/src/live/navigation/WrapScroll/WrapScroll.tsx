@@ -4,7 +4,7 @@ import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { paintSheet } from "./paint";
 import { SHEET_FRAGMENT, SHEET_VERTEX } from "./shader";
-import { camera, clamp01, poles, poseAt, shownSpin, smoothstep, sphereRadius, stepSpin, type Pose } from "./wrap";
+import { camera, clamp01, poles, poseAt, RESTING, shownSpin, smoothstep, sphereRadius, stepSpin, type Pose } from "./wrap";
 import styles from "./WrapScroll.module.css";
 
 const UNIFORMS = ["uPage", "uHold", "uGather", "uCurl", "uRadius", "uPoles", "uSpin", "uPivot", "uScale", "uTilt", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBack", "uInk", "uFade", "uCorner"] as const;
@@ -220,8 +220,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     const pose = poseFor(m);
     const seconds = Math.min(delta, 64) / 1000;
     // Only the finished sphere idles round, easing in and out, so wherever the scroll stops short of it the pose holds still.
-    // The frame scrolls in whole pixels, so its very end can fall a pixel short of 1.
-    const resting = m >= 0.995 && !reduced.matches;
+    const resting = m >= RESTING && !reduced.matches;
     idle = clamp01(idle + (resting ? seconds : -seconds) / IDLE_EASE);
     if (pose.formed > 0) spin = stepSpin(spin, pose.formed, seconds, SPIN_SPEED * idle);
     else spin = 0;

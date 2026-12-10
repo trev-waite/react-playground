@@ -47,6 +47,8 @@ const CURL_DOWN = 0.4;
 const FIT = 0.85;
 /** How far up the sheet carries on from the scroll before it settles back under the top edge, as a share of the frame. */
 const CARRY = 0.035;
+/** The frame scrolls in whole pixels, so its very end can fall a pixel short of 1; the sphere counts as finished from here. */
+export const RESTING = 0.995;
 
 export function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -133,7 +135,7 @@ export function poseAt(m: number, frame: Frame, distance: number): Pose {
     shiftY: 0,
     depth,
     light: smoothstep(0.02, 0.35, t),
-    formed: smoothstep(0.86, 1, t),
+    formed: smoothstep(0.86, RESTING, t),
     under: smoothstep(0.28, 0.95, t),
   };
   pose.gather = softMax(pose.gather, Math.max(gatherFor(pose.holdUp, pose, frame), gatherFor(pose.holdDown, pose, frame)), 0.08 * smoothstep(0, 0.1, t));

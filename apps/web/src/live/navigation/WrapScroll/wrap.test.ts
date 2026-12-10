@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { camera, poles, poseAt, sheetPoint, shownSpin, sphereRadius, sphereSpot, stepSpin, upperOutline, type Frame } from "./wrap";
+import { camera, poles, poseAt, RESTING, sheetPoint, shownSpin, sphereRadius, sphereSpot, stepSpin, upperOutline, type Frame } from "./wrap";
 
 const FRAMES: Frame[] = [
   { width: 1200, height: 612 },
@@ -128,9 +128,12 @@ describe("Wrap Scroll spin", () => {
     expect(shownSpin(spun, 0.5)).toBeCloseTo(spun / 2, 6);
   });
 
-  test("the turn wraps around instead of growing without end", () => {
-    let spin = 0;
-    for (let frame = 0; frame < 6000; frame++) spin = stepSpin(spin, 1, 1 / 60, 0.42);
-    expect(Math.abs(spin)).toBeLessThanOrEqual(Math.PI);
+  test("the turn wraps around instead of growing without end, even where the scroll stops a pixel short", () => {
+    for (const frame of FRAMES) {
+      const { formed } = poseAt(RESTING, frame, camera(frame, FOV).distance);
+      let spin = 0;
+      for (let frame = 0; frame < 7200; frame++) spin = stepSpin(spin, formed, 1 / 60, 0.42);
+      expect(Math.abs(spin)).toBeLessThanOrEqual(Math.PI);
+    }
   });
 });
