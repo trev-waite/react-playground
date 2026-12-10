@@ -1,28 +1,91 @@
-import { samplerScript, type InPageCurve } from "./sampler.ts";
+import { pageScript, type InPageCurve } from "./page.ts";
 import { readTrace, type Trace, type Track } from "./trace.ts";
 
 /** The part of a Playwright `Page` Curve uses. */
-export type Page = { evaluate<R, Arg>(fn: string | ((arg: Arg) => R | Promise<R>), arg?: Arg): Promise<R> };
+export type Page = {
+  evaluate<R, Arg>(fn: string | ((arg: Arg) => R | Promise<R>), arg?: Arg): Promise<R>;
+  addInitScript(script: { content: string }): Promise<unknown>;
+};
 
-type InPage = { __curve: InPageCurve };
+/** The page's time during a recording, which moves only when the action moves it. */
+export type Time = {
+  /** Moves the page's time on by `ms`: due timers fire at their own times, and each frame it crosses runs and is sampled. */
+  advance(ms: number): Promise<void>;
+  /** Moves the page's time a frame at a time until `predicate` returns true in the page; throws after `withinMs` (10 s) of page time. */
+  until<Arg>(predicate: (arg: Arg) => unknown, arg?: Arg, options?: { withinMs?: number }): Promise<void>;
+};
+
+type InPage = { __curve?: InPageCurve };
+
+const SIXTY_HZ = 1000 / 60;
+const UNTIL_MS = 10_000;
+/** Real time an action may wait on the page with its time held, which only an action that waits for motion does. */
+const STALL_MS = 5_000;
 
 /**
- * Samples `track` from the first frame the page paints, then starts `action`,
- * and samples every frame while it runs and for `tailMs` after it resolves. Let the action wait for its own sign that the
- * motion is done; the tail is where a late jump or drift shows.
+ * Puts Curve's clock in every document the page loads from now on, before the page's own scripts, and in the one it has
+ * now. Call it before `goto`: a timer or frame a page asked for before Curve arrived runs on real time.
  */
-export async function record(page: Page, action: () => Promise<unknown>, { track, tailMs }: { track: Track[]; tailMs: number }): Promise<Trace> {
+export async function install(page: Page): Promise<void> {
+  await page.addInitScript({ content: pageScript });
+  await page.evaluate(pageScript);
+}
+
+/**
+ * Holds the page's time, samples `track`, and runs `action`, which moves time with `time.advance` and `time.until`;
+ * then moves time on `tailMs` and hands it back. The page sees only Curve's time, so the same page and action give the
+ * same trace every run, one frame every `frameMs` (60 Hz). Let the action wait for the motion's own sign that it is done;
+ * the tail is where a late jump or drift shows. The page needs `install` first.
+ */
+export async function record(
+  page: Page,
+  action: (time: Time) => Promise<unknown>,
+  { track, tailMs, frameMs = SIXTY_HZ }: { track: Track[]; tailMs: number; frameMs?: number },
+): Promise<Trace> {
   const names = track.map(({ name }) => name);
   if (names.length === 0 || new Set(names).size !== names.length) throw new Error(`Curve: track needs one or more values with unique names; got ${JSON.stringify(names)}.`);
-  if (!(tailMs >= 0)) throw new Error(`Curve: tailMs should be 0 or more; got ${tailMs}.`);
-  await page.evaluate(samplerScript);
-  await page.evaluate(tracked => (window as unknown as InPage).__curve.start(tracked), track);
+  if (!(tailMs >= 0 && Number.isFinite(tailMs))) throw new Error(`Curve: tailMs should be 0 or more; got ${tailMs}.`);
+  if (!(frameMs > 0 && Number.isFinite(frameMs))) throw new Error(`Curve: frameMs should be more than 0; got ${frameMs}.`);
+  if (!(await page.evaluate(() => "__curve" in window, undefined))) throw new Error("Curve: call install(page) before the page loads, so every timer and frame it asks for runs on Curve's clock.");
+
+  // Moving time is the only way the action progresses, so an action left waiting with time held is waiting for motion.
+  let moving = 0;
+  let still = Date.now();
+  const move = async (step: () => Promise<void>) => {
+    moving++;
+    try {
+      await step();
+    } finally {
+      moving--;
+      still = Date.now();
+    }
+  };
+  const time: Time = {
+    advance: ms => move(() => page.evaluate(by => (window as InPage).__curve!.advance(by), ms)),
+    async until(predicate, arg, { withinMs = UNTIL_MS } = {}) {
+      for (let waited = 0; ; waited += frameMs) {
+        await move(() => page.evaluate(() => (window as InPage).__curve!.flush(), undefined));
+        if (await page.evaluate(predicate, arg)) return;
+        if (waited >= withinMs) throw new Error(`Curve: time.until's predicate was still false after ${withinMs} ms of page time.`);
+        await time.advance(frameMs);
+      }
+    },
+  };
+  await page.evaluate(([tracked, frame]) => (window as InPage).__curve!.start(tracked, frame), [track, frameMs] as const);
+  let watch: ReturnType<typeof setInterval> | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    watch = setInterval(() => {
+      if (moving > 0 || Date.now() - still < STALL_MS) return;
+      reject(new Error(`Curve: the action waited ${STALL_MS / 1000} s without moving the page's time, which stays held until it does; wait with time.until instead.`));
+    }, 250);
+  });
   try {
-    await action();
+    still = Date.now();
+    await Promise.race([action(time), stalled]).finally(() => clearInterval(watch));
+    return readTrace(await page.evaluate(tail => (window as InPage).__curve!.finish(tail), tailMs));
   } catch (error) {
     // A page the action navigated away has no recording left to cancel; the action's own error is the one to see.
-    await page.evaluate(() => (window as unknown as InPage).__curve?.cancel(), undefined).catch(() => {});
+    await page.evaluate(() => (window as InPage).__curve?.cancel(), undefined).catch(() => {});
     throw error;
   }
-  return readTrace(await page.evaluate(tail => (window as unknown as InPage).__curve.finish(tail), tailMs));
 }

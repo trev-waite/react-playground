@@ -65,16 +65,16 @@ test("the package has no runtime dependencies", async () => {
   expect(Object.keys(manifest).filter(key => /^(peer|optional|bundled)?[dD]ependencies$/.test(key) && key !== "devDependencies")).toEqual([]);
 });
 
-test("the sampler runs in the page, so it imports types only and its function uses nothing from outside itself", () => {
-  const sampler = source("sampler.ts");
-  const valueImports = importsOf(sampler).filter(({ typeOnly }) => !typeOnly).map(({ node }) => where(node));
-  const install = sampler.statements.find((statement): statement is ts.FunctionDeclaration => ts.isFunctionDeclaration(statement) && statement.name?.text === "installCurve");
+test("Curve's in-page half runs in the page, so it imports types only and its function uses nothing from outside itself", () => {
+  const inPage = source("page.ts");
+  const valueImports = importsOf(inPage).filter(({ typeOnly }) => !typeOnly).map(({ node }) => where(node));
+  const install = inPage.statements.find((statement): statement is ts.FunctionDeclaration => ts.isFunctionDeclaration(statement) && statement.name?.text === "installCurve");
   expect(install).toBeDefined();
   const outside: string[] = [];
   const visit = (node: ts.Node) => {
     if (ts.isIdentifier(node) && !ts.isTypeNode(node.parent) && !ts.isTypeReferenceNode(node.parent)) {
       const declarations = checker.getSymbolAtLocation(node)?.declarations ?? [];
-      const local = declarations.filter(declaration => declaration.getSourceFile() === sampler);
+      const local = declarations.filter(declaration => declaration.getSourceFile() === inPage);
       const fromHere = local.some(declaration => declaration.pos >= install!.pos && declaration.end <= install!.end);
       const typeOnly = local.every(declaration => ts.isTypeAliasDeclaration(declaration) || ts.isInterfaceDeclaration(declaration) || ts.isImportSpecifier(declaration));
       if (local.length > 0 && !fromHere && !typeOnly) outside.push(`${where(node)} ${node.text}`);
@@ -110,14 +110,16 @@ test("the public API is exactly this; a change here is a change for every runner
     "Property",
     "Settle",
     "Snap",
+    "Time",
     "Trace",
     "TraceData",
     "TraceError",
     "Track",
     "TwoStage",
     "analyze",
+    "install",
+    "pageScript",
     "readTrace",
     "record",
-    "samplerScript",
   ]);
 });

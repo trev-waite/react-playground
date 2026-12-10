@@ -1,29 +1,172 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chromium, type Browser, type Page } from "playwright";
-import { analyze, record, type Check, type Track } from "./index.ts";
+import { analyze, install, record, type Check, type Time, type Track } from "./index.ts";
 
-// Curve end to end, in a real browser: inject, record a motion, check it.
+// Curve end to end, in a real browser: install, record a motion on Curve's clock, check it.
 
 let browser: Browser;
 let page: Page;
+let awake: ReturnType<typeof setInterval>;
 
 beforeAll(async () => {
+  // With nothing else scheduled, bun test can wait up to a second before reading each reply from the browser.
+  awake = setInterval(() => {}, 10);
   browser = await chromium.launch();
+});
+
+beforeEach(async () => {
+  await page?.close();
   page = await browser.newPage();
+  await install(page);
 });
 
 afterAll(async () => {
   await browser.close();
+  clearInterval(awake);
 });
 
 const BOX = `<div id="box" style="position:absolute;left:0;top:0;width:100px;height:100px;background:#000"></div>`;
 const track: Track[] = [{ name: "box.x", selector: "#box", property: "x" }];
 
-/** Moves the box along x with `keyframes` over `ms`, and waits for it to finish. */
-const animate = (keyframes: Keyframe[], ms: number, easing = "linear") => () =>
-  page.evaluate(([keyframes, ms, easing]) => document.querySelector("#box")!.animate(keyframes, { duration: ms, easing, fill: "forwards" }).finished.then(() => {}), [keyframes, ms, easing] as const);
+/** Moves the box along x with `keyframes` over `ms`, and waits on the page's time until it is done. */
+const animate = (keyframes: Keyframe[], ms: number, easing = "linear") => async (time: Time) => {
+  await page.evaluate(([keyframes, ms, easing]) => void document.querySelector("#box")!.animate(keyframes, { duration: ms, easing, fill: "forwards" }), [keyframes, ms, easing] as const);
+  await time.until(() => document.getAnimations().every(animation => animation.playState === "finished"));
+};
 
-describe("in a real browser", () => {
+/**
+ * Every clock a page can move by at once: a CSS transition, a Web Animation started by a timer, a spring stepped
+ * from frame callback times, and a flick whose speed comes from its input events' times.
+ */
+const EVERY_CLOCK = `
+  <div id="css" style="position:absolute;top:0;width:10px;height:10px;transition:transform 400ms cubic-bezier(.3,.7,.4,1)"></div>
+  <div id="waapi" style="position:absolute;top:20px;width:10px;height:10px"></div>
+  <div id="spring" style="position:absolute;top:40px;width:10px;height:10px"></div>
+  <div id="flick" style="position:absolute;top:60px;width:10px;height:10px"></div>
+  <script>
+    addEventListener("click", () => {
+      document.querySelector("#css").style.transform = "translateX(300px)";
+      setTimeout(() => document.querySelector("#waapi").animate([{ transform: "none" }, { transform: "translateX(200px)" }], { duration: 250, fill: "forwards", easing: "ease-out" }), 70);
+      const spring = document.querySelector("#spring");
+      let x = 0, v = 0, last;
+      const step = at => {
+        const dt = last === undefined ? 0 : (at - last) / 1000;
+        last = at;
+        v += (-170 * (x - 250) - 18 * v) * dt;
+        x += v * dt;
+        spring.style.transform = "translateX(" + x + "px)";
+        if (Math.abs(x - 250) > 0.01 || Math.abs(v) > 0.01) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+    let wheels = [];
+    addEventListener("wheel", event => {
+      wheels.push([event.timeStamp, event.deltaY]);
+      clearTimeout(window.release);
+      window.release = setTimeout(() => {
+        const [first, lastWheel] = [wheels[0], wheels.at(-1)];
+        const speed = wheels.reduce((sum, [, dy]) => sum + dy, 0) / Math.max(lastWheel[0] - first[0], 1);
+        const flick = document.querySelector("#flick");
+        const start = performance.now();
+        const glide = () => {
+          const t = Math.min((performance.now() - start) / 300, 1);
+          flick.style.transform = "translateX(" + speed * 400 * (1 - (1 - t) ** 3) + "px)";
+          if (t < 1) requestAnimationFrame(glide);
+        };
+        requestAnimationFrame(glide);
+        wheels = [];
+      }, 120);
+    });
+  </script>`;
+const EVERY_TRACK: Track[] = ["css", "waapi", "spring", "flick"].map(id => ({ name: id, selector: `#${id}`, property: "x" }));
+
+async function everyClock() {
+  await page.setContent(EVERY_CLOCK);
+  return record(
+    page,
+    async time => {
+      await page.mouse.click(400, 300);
+      await page.mouse.move(400, 300);
+      for (let wheel = 0; wheel < 12; wheel++) {
+        await page.mouse.wheel(0, 8 + wheel);
+        await time.advance(9);
+      }
+      await time.advance(600);
+    },
+    { track: EVERY_TRACK, tailMs: 100 },
+  );
+}
+
+describe("on Curve's clock", () => {
+  test("the same page and action record the same trace, value for value, every run", async () => {
+    const first = await everyClock();
+    expect(first.frames.length).toBe(Math.floor((first.end + 1e-9) / (1000 / 60)) + 1);
+    // Every clock moved: none is still where it started.
+    expect(first.frames.at(-1)!.values.every((value, index) => value !== first.frames[0]!.values[index])).toBe(true);
+    for (let run = 0; run < 4; run++) {
+      page = await browser.newPage();
+      await install(page);
+      expect(await everyClock()).toEqual(first);
+    }
+  }, 60_000);
+
+  test("what the browser does in the frame after an input, such as a resize observer, happens at the time the input came", async () => {
+    await page.setContent(`${BOX}<script>
+      window.seen = [];
+      new ResizeObserver(() => seen.push(performance.now() - window.since)).observe(document.querySelector("#box"));
+      addEventListener("click", () => (document.querySelector("#box").style.width = document.querySelector("#box").offsetWidth + 10 + "px"));
+    </script>`);
+    await page.waitForTimeout(50);
+    await record(
+      page,
+      async time => {
+        await page.evaluate(() => Object.assign(window, { since: performance.now(), seen: [] }));
+        for (let click = 0; click < 5; click++) {
+          await page.mouse.click(50, 50);
+          await time.advance(2);
+        }
+      },
+      { track, tailMs: 0 },
+    );
+    expect(await page.evaluate(() => (window as unknown as { seen: number[] }).seen)).toEqual([0, 2, 4, 6, 8]);
+  }, 20_000);
+
+  test("an animation finished in one recording and reversed in the next plays back from its end, a frame after it turned", async () => {
+    await page.setContent(BOX);
+    const state = () => page.evaluate(() => document.getAnimations().map(({ playState, currentTime, playbackRate }) => [playState, Number(currentTime), playbackRate]));
+    await record(page, animate([{ transform: "none" }, { transform: "translateX(200px)" }], 1000), { track, tailMs: 50 });
+    expect(await state()).toEqual([["finished", 1000, 1]]);
+    await page.waitForTimeout(100);
+    await record(
+      page,
+      async time => {
+        await page.evaluate(() => {
+          const [opened] = document.getAnimations();
+          opened!.updatePlaybackRate(-1.3);
+          opened!.play();
+        });
+        await time.advance((1000 / 60) * 3);
+        const [[playState, currentTime, rate]] = (await state()) as [[string, number, number]];
+        expect([playState, rate]).toEqual(["running", -1.3]);
+        expect(currentTime).toBeCloseTo(1000 - 1.3 * 2 * (1000 / 60), 6);
+      },
+      { track, tailMs: 0 },
+    );
+  }, 20_000);
+
+  test("hands time back afterwards, so the page runs on from where the recording left it", async () => {
+    await page.setContent(BOX);
+    const start = (time: Time) => page.evaluate(() => void document.querySelector("#box")!.animate([{ transform: "none" }, { transform: "translateX(200px)" }], 2000)).then(() => time.advance(500));
+    await record(page, start, { track, tailMs: 0 });
+    const before = await page.evaluate(() => ({ now: performance.now(), x: document.querySelector("#box")!.getBoundingClientRect().x }));
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 200)));
+    const after = await page.evaluate(() => ({ now: performance.now(), x: document.querySelector("#box")!.getBoundingClientRect().x }));
+    expect(after.now - before.now).toBeGreaterThanOrEqual(200);
+    expect(after.x).toBeGreaterThan(before.x);
+  }, 20_000);
+});
+
+describe("checks on real motion", () => {
   test("passes a smooth eased move on every check", async () => {
     await page.setContent(BOX);
     const trace = await record(page, animate([{ transform: "translateX(0)" }, { transform: "translateX(200px)" }], 500, "ease-in-out"), { track, tailMs: 200 });
@@ -45,8 +188,8 @@ describe("in a real browser", () => {
 
   test("fails a move that eases most of the way and then jumps the rest", async () => {
     await page.setContent(BOX);
-    const jump = async () => {
-      await animate([{ transform: "translateX(0)" }, { transform: "translateX(180px)" }], 400, "ease-out")();
+    const jump = async (time: Time) => {
+      await animate([{ transform: "translateX(0)" }, { transform: "translateX(180px)" }], 400, "ease-out")(time);
       await page.evaluate(() => {
         const box = document.querySelector<HTMLElement>("#box")!;
         box.getAnimations().forEach(animation => animation.cancel());
@@ -57,18 +200,18 @@ describe("in a real browser", () => {
     expect(analyze(trace, [{ check: "snap", value: "box.x", to: 200, within: 0.5 }])[0]).toMatchObject({ status: "fail", reason: "snap", observed: 20 });
   }, 10_000);
 
-  test("reads a hidden element as missing, from frames after paint, as plain JSON", async () => {
+  test("reads a hidden element as missing, at every frame on the grid, as plain JSON", async () => {
     await page.setContent(BOX);
-    const hide = async () => {
-      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 100)));
+    const hide = async (time: Time) => {
+      await time.advance(100);
       await page.evaluate(() => void (document.querySelector<HTMLElement>("#box")!.style.visibility = "hidden"));
     };
-    const trace = await record(page, hide, { track: [...track, { name: "none", selector: "#nothing", property: "y" }], tailMs: 150 });
+    const trace = await record(page, hide, { track: [...track, { name: "none", selector: "#nothing", property: "y" }], tailMs: 150, frameMs: 10 });
     const values = trace.frames.map(({ values }) => values);
     expect(values[0]).toEqual([0, null]);
     expect(values.at(-1)).toEqual([null, null]);
-    expect(trace.frames.length).toBeGreaterThan(10);
-    expect(trace.end).toBeGreaterThanOrEqual(trace.actionEnd + 150);
+    expect(trace.frames.map(({ t }) => t)).toEqual(Array.from({ length: 26 }, (_, index) => index * 10));
+    expect([trace.actionEnd, trace.end]).toEqual([100, 250]);
     expect(JSON.parse(JSON.stringify(trace))).toEqual(trace);
   }, 10_000);
 });
@@ -77,20 +220,31 @@ describe("the recording", () => {
   test("surfaces the action's own error and leaves the page free to record again", async () => {
     await page.setContent(BOX);
     await expect(record(page, () => Promise.reject(new Error("the button was not there")), { track, tailMs: 0 })).rejects.toThrow("the button was not there");
-    expect((await record(page, async () => {}, { track, tailMs: 0 })).frames.length).toBeGreaterThan(0);
+    expect((await record(page, async () => {}, { track, tailMs: 0 })).frames.length).toBe(1);
   });
 
   test("refuses a second recording on a page that is still recording", async () => {
     await page.setContent(BOX);
-    const first = record(page, () => page.waitForTimeout(100), { track, tailMs: 0 });
+    const first = record(page, time => time.advance(100), { track, tailMs: 0 });
     await expect(record(page, async () => {}, { track, tailMs: 0 })).rejects.toThrow("Curve is already recording");
-    expect((await first).frames.length).toBeGreaterThan(0);
+    expect((await first).frames.length).toBe(7);
   });
 
-  test("refuses tracks or a tail it could not record, before touching the page", async () => {
-    const untouched = { evaluate: () => Promise.reject(new Error("touched the page")) };
+  test("says how to wait when the action waits on motion with time held, and when until never comes true", async () => {
+    await page.setContent(BOX);
+    await expect(record(page, time => time.until(() => false, undefined, { withinMs: 100 }), { track, tailMs: 0 })).rejects.toThrow("time.until's predicate was still false after 100 ms of page time");
+    const waiting = () => page.evaluate(() => document.querySelector("#box")!.animate([{ opacity: 0 }, { opacity: 1 }], 100).finished.then(() => {}));
+    await expect(record(page, waiting, { track, tailMs: 0 })).rejects.toThrow("without moving the page's time");
+  }, 30_000);
+
+  test("refuses a page without Curve's clock, and tracks or times it could not record, before touching the page", async () => {
+    const bare = await browser.newPage();
+    await expect(record(bare, async () => {}, { track, tailMs: 0 })).rejects.toThrow("call install(page) before the page loads");
+    await bare.close();
+    const untouched = { evaluate: () => Promise.reject(new Error("touched the page")), addInitScript: () => Promise.reject(new Error("touched the page")) };
     await expect(record(untouched, async () => {}, { track: [], tailMs: 0 })).rejects.toThrow("track needs one or more values with unique names");
     await expect(record(untouched, async () => {}, { track: [...track, ...track], tailMs: 0 })).rejects.toThrow('got ["box.x","box.x"]');
     await expect(record(untouched, async () => {}, { track, tailMs: -1 })).rejects.toThrow("tailMs should be 0 or more");
+    await expect(record(untouched, async () => {}, { track, tailMs: 0, frameMs: 0 })).rejects.toThrow("frameMs should be more than 0");
   });
 });

@@ -4,6 +4,9 @@ import { glide, snapped, spring, twoStage, type Motion } from "./fixtures.ts";
 import { analyze, readTrace, type Check, type Finding, type TraceData } from "./index.ts";
 import { Series, type Point } from "./series.ts";
 
+// One seed, so every run tries the same cases and a case that fails fails every run; change it to try others.
+fc.configureGlobal({ seed: 1 });
+
 // Laws every trace and check must keep, tried on made-up motions, frame timings and options.
 
 type Segment = { ms: number; to: number; ease: "linear" | "smooth" | "step" | "spring" };

@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { samplerScript } from "@react-playground/curve";
-import vm from "node:vm";
 import { judgeFlight } from "./judge.ts";
 import { installFlightRecorder, type Flight, type FlightRecorder, type Frame } from "./recorder.ts";
 
@@ -152,13 +150,11 @@ describe("the flight recorder", () => {
       return id;
     };
     globalThis.cancelAnimationFrame = handle => void frames.delete(handle);
-    vm.runInThisContext(samplerScript);
     installFlightRecorder();
   });
 
   afterAll(() => {
     delete (globalThis as Record<string, unknown>).Element;
-    delete (globalThis as Record<string, unknown>).__curve;
     for (const name of ["window", "document"] as const) {
       if (real[name]) Object.defineProperty(globalThis, name, real[name]);
       else delete (globalThis as Record<string, unknown>)[name];

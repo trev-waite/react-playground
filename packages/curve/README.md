@@ -2,20 +2,25 @@
 
 Checks for how UI motion feels. Record named values frame by frame, then check the shape of the motion, so an agent can prove "one continuous motion, no snap at the end, lands and holds" without watching a video.
 
-No runtime dependencies. TypeScript source, for Bun, Vite, tsx, or Node with type stripping.
+A recording runs on Curve's clock, not the real one, so the same page and action record the same trace, value for value, on every run, however busy the machine is. A check that passes once passes every time.
+
+No runtime dependencies. TypeScript source, for Bun, Vite, tsx, or Node with type stripping. Runs in Chromium and WebKit through Playwright.
 
 ```ts
-import { analyze, record } from "@react-playground/curve";
+import { analyze, install, record } from "@react-playground/curve";
+
+await install(page); // a Playwright Page; before the page loads, so its timers and frames run on Curve's clock
+await page.goto(url);
 
 const trace = await record(
-  page, // a Playwright Page, or anything with the same evaluate(fn, arg)
-  async () => {
+  page,
+  async time => {
     await page.click("#open");
-    await page.waitForSelector("#panel[data-open]"); // wait for the motion's own end, if it has one
+    await time.until(() => document.querySelector("#panel")!.getAnimations().length === 0); // wait for the motion's own end
   },
   {
     track: [{ name: "panel.scale", selector: "#panel", property: "scale" }],
-    tailMs: 300, // keep sampling this long after the action, where a late jump or drift shows
+    tailMs: 300, // keep recording this long after the action, where a late jump or drift shows
   },
 );
 
@@ -27,8 +32,23 @@ for (const finding of analyze(trace, [
 ])) {
   if (finding.status === "fail") console.log(finding.reason, finding.message);
 }
-// dip panel.scale: speed fell to 0% of its average at 182 ms for 64 ms after moving 0.31, then it moved 0.49 more; limit 15% for 48 ms (two-stage)
+// dip panel.scale: speed fell to 0% of its average at 183 ms for 67 ms after moving 0.31, then it moved 0.49 more; limit 15% for 48 ms (two-stage)
 ```
+
+## Time
+
+`install` replaces every clock the page's scripts can read or wait on: `performance.now`, `Date`, `setTimeout` and `setInterval`, `requestAnimationFrame`, `requestIdleCallback` where the browser has it, each event's `timeStamp`, and every animation on the document's timeline (CSS transitions and animations, and Web Animations). Until a recording starts, they follow real time, and the page runs as it would without Curve.
+
+`record` holds the page's time, and from then on only the action moves it:
+
+- `time.advance(ms)` moves it on by `ms`. Each timer fires at its own time, as a task of its own. Frames come every `frameMs` (default 1000 / 60) from the start: animations move by exactly that much, frame callbacks run with the frame's time, the browser paints, Curve samples every tracked value, then idle callbacks run.
+- `time.until(predicate, arg?, { withinMs })` moves it a frame at a time until `predicate` returns true in the page, and throws after `withinMs` (10 s) of page time.
+
+Input the action sends (a click, a wheel) lands at the page time it was sent, and so does what the browser does in the frame after it, such as resize observers; uneven steps such as `advance(10)` between wheel events are exact. An animation starts with the frame after it was made, as a browser starts one, and one that reaches its end finishes, firing its events. After the tail, `record` hands time back to the real clock from where it was held, so the page runs on without a jump.
+
+While time is held, nothing moves on its own, so an action that waits on the page for motion (`page.waitForFunction`, an animation's `finished`) would wait forever: after 5 s of real time without moving time, `record` stops and says so. Wait with `time.until`.
+
+What Curve's clock doesn't cover, and so can make two recordings differ: motion already under way when the recording starts, network responses, the browser's own smooth scrolling, media, workers, other frames' windows, SMIL, and a page that reads `document.timeline.currentTime`.
 
 ## Tracks
 
@@ -36,7 +56,7 @@ for (const finding of analyze(trace, [
 
 ## Checks
 
-Each check names one value and takes its own tolerances; there is no global config. Every check also takes `maxGapMs` (default 50), the longest wait between samples that still counts as watching. An option no motion could meet, such as a `windowMs` of 0, throws before anything is judged.
+Each check names one value and takes its own tolerances; there is no global config. Every check also takes `maxGapMs` (default 50), the longest wait between samples that still counts as watching: a trace `record` made has none, but one from another recorder may. An option no motion could meet, such as a `windowMs` of 0, throws before anything is judged.
 
 | check | passes when | options (defaults) |
 | --- | --- | --- |
@@ -51,21 +71,21 @@ Each check names one value and takes its own tolerances; there is no global conf
 
 - **fail**: the defect was seen, or the value never moved although every moment was watched.
   `dip`, `snap`, `overshoot`, `outside-band` (ended outside its band), `late` (landed after its deadline: `observed` is when it settled, `limit` the deadline), `never-moved` (the value is constant and no gap, nor the time before its first sample or after its last, went unwatched).
-- **inconclusive**: the samples can't tell. Record again.
+- **inconclusive**: the samples can't tell. For a trace `record` made, record more of the motion, or at a finer `frameMs`; recording again as it was gives the same trace.
   `gap` (a wait longer than `maxGapMs` covers where the defect would be), `dropped-frame` (a step passes only because a frame was dropped before it), `few-samples` (fewer than 4), `coarse-frames` (frames usually more than `maxGapMs` apart, or more than half that for `two-stage` and `snap`), `no-landing` (never stepped into its band), `no-direction` (started on its target), `unseen-at-deadline` (no sample shows where it was when it had to be in place).
 - **pass**: the samples cover the motion and it holds.
 
-Speeds come from the real time between frames, so uneven frames and dropped ones are measured, not assumed. A missed frame is never read as a jump, and never allowed to hide one, under one assumption: inside a gap, the value moves no faster than it was seen to move between frames. A gap that moved faster than that on average has no such bound, so it is inconclusive for every check. Moving backwards counts as slow for `two-stage`, so a gap can hide a pause out past either end, as far as it could go and come back. A gap can also hide more motion, or a later start or earlier stop, which would make the pace faster and more of the motion slow; or a move further the other way than the motion went, which would turn it round. A pass either could change is inconclusive. For `snap`, a frame dropped just before the landing hides how big the last step was, and an unwatched end could hide the value leaving the band and snapping back. An instant jump inside a gap breaks the assumption and can't be told from a glide; record at a finer cadence if that matters. An element hidden while frames kept coming was watched; it was out of sight. A stretch with no frames at all was not watched.
+Speeds come from the time between frames, so a trace from a recorder on real time, with uneven frames and dropped ones, is measured, not assumed. A missed frame is never read as a jump, and never allowed to hide one, under one assumption: inside a gap, the value moves no faster than it was seen to move between frames. A gap that moved faster than that on average has no such bound, so it is inconclusive for every check. Moving backwards counts as slow for `two-stage`, so a gap can hide a pause out past either end, as far as it could go and come back. A gap can also hide more motion, or a later start or earlier stop, which would make the pace faster and more of the motion slow; or a move further the other way than the motion went, which would turn it round. A pass either could change is inconclusive. For `snap`, a frame dropped just before the landing hides how big the last step was, and an unwatched end could hide the value leaving the band and snapping back. An instant jump inside a gap breaks the assumption and can't be told from a glide; record at a finer cadence if that matters. An element hidden while frames kept coming was watched; it was out of sight. A stretch with no frames at all was not watched.
 
 ## Trace
 
 ```ts
-{ version: 1, names: ["panel.scale"], actionEnd: 412.5, end: 712.9, frames: [{ t: 0, values: [0.2] }, { t: 16.7, values: [0.21] }, …] }
+{ version: 1, names: ["panel.scale"], actionEnd: 416.7, end: 716.7, frames: [{ t: 0, values: [0.2] }, { t: 16.7, values: [0.21] }, …] }
 ```
 
-Times are ms since the first sample, which is taken at the first frame the page paints, before the action; `end` is when sampling stopped, and `actionEnd` is no later than it. `analyze` takes only a read-only `Trace` that `readTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
+Times are ms of page time since the first sample, which is taken as `record` holds time, before the action; `actionEnd` is when the action resolved and `end` when recording stopped, the tail after it. `analyze` takes only a read-only `Trace` that `readTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
 
-Any runner can produce one: inject `samplerScript`, a self-contained script, and await `window.__curve.start(track)`, which resolves at that first sample (and rejects if a sample cannot be read, the recording is cancelled, or no frame paints within 2 s), then run the action, then `window.__curve.finish(tailMs)`, and pass what it returns to `readTrace`. It samples once per painted frame (`requestAnimationFrame`, then a `MessageChannel` message). `window.__curve.everyFrame(sample)` is that same loop on its own, for a recorder of your own.
+Any runner can make one: inject `pageScript` before the page's scripts, await `window.__curve.start(track, frameMs)`, move time with `advance(ms)` (and `flush()` to let the browser run a frame without moving it), then `finish(tailMs)`, and pass what it returns to `readTrace`. `cancel()` hands time back early. Each rejects if a sample cannot be read, the page paints no frame within 2 s, or the recording ends first; a failure hands time back.
 
 ## Working on Curve
 
@@ -74,8 +94,8 @@ Any runner can produce one: inject `samplerScript`, a self-contained script, and
 - `golden.test.ts`: how every kind of finding reads, pinned in `__snapshots__`. A new reason must get a case there. Accept a wording change with `bun test --update-snapshots`.
 - `properties.test.ts`: laws on made-up motions. Shifting or scaling time and mirroring or scaling values never change a verdict. Frame rate and jitter never flip a clear one. Missed frames never turn a fail into a pass. The scans agree with brute force.
 - `trace.test.ts`: the trace contract.
-- `sampler.test.ts`: the injected script against a model of what it should record.
-- `record.e2e.test.ts`: all of it in real Chromium.
-- `architecture.test.ts`: the rules for the code itself. The sampler uses nothing outside itself. There are no runtime dependencies and no unused exports, and the public API is pinned.
+- `page.test.ts`: the in-page clock in a browser whose real time the test drives, with frames that paint after uneven waits. Two runs of any page script under different real timing see the same times and record the same trace. Every timer, frame, idle callback and event comes at the time a model of the clock says, and animations move as a browser moves them.
+- `record.e2e.test.ts`: all of it in real Chromium, including a page that uses every clock at once recording the same trace five times.
+- `architecture.test.ts`: the rules for the code itself. The in-page half uses nothing outside itself. There are no runtime dependencies and no unused exports, and the public API is pinned.
 
 `bun run mutate` runs Stryker over the checks to show what the tests would miss. It is slow, so it is not part of CI.

@@ -1,5 +1,3 @@
-import type { InPageCurve } from "@react-playground/curve";
-
 export type Frame = {
   at: number;
   flying: boolean;
@@ -18,9 +16,9 @@ export type Flight = { frames: Frame[]; shift: number; shiftInAll: number };
 export type FlightRecorder = { record: (slug: string, detail?: PreviewDetail) => void; stop: () => Flight };
 
 /**
- * Runs in the page, handed over as source, after Curve's `samplerScript`, whose
- * frame loop it samples on. Each recording owns its loop: one left waiting on
- * a frame would add to the next.
+ * Runs in the page, handed over as source, so it uses nothing from outside
+ * itself. Each recording owns its frame loop: one left waiting on a frame
+ * would add to the next.
  */
 export function installFlightRecorder() {
   type Shift = PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node: Node | null }[] };
@@ -35,6 +33,30 @@ export function installFlightRecorder() {
 
   let current: { since: number; card: Element; frames: Frame[]; end: () => void } | null = null;
 
+  /** Calls `sample` once per painted frame until the returned stop is called. */
+  const everyFrame = (sample: () => void) => {
+    let active = true;
+    let request = 0;
+    // A message posted from a frame is handled once that frame has painted, so each sample is what the reader saw.
+    const painted = new MessageChannel();
+    const next = () => {
+      request = requestAnimationFrame(() => painted.port2.postMessage(null));
+    };
+    painted.port1.onmessage = () => {
+      if (!active) return;
+      sample();
+      // The sample may have stopped the loop.
+      if (active) next();
+    };
+    next();
+    return () => {
+      active = false;
+      cancelAnimationFrame(request);
+      painted.port1.close();
+      painted.port2.close();
+    };
+  };
+
   const record = (slug: string, detail?: PreviewDetail) => {
     current?.end();
     const card = Array.from(document.querySelectorAll("article[data-deck-card]")).find(each => each.getAttribute("data-deck-card") === slug);
@@ -45,11 +67,9 @@ export function installFlightRecorder() {
     const stage = detail && fit.querySelector(detail.stage);
     const targets = detail?.targets.map(selector => stage && stage.querySelector(selector));
     if (detail && (!stage || targets?.some(target => !target))) throw new Error(`Preview details for ${slug} are missing.`);
-    const curve = (window as unknown as { __curve?: InPageCurve }).__curve;
-    if (!curve) throw new Error("Install Curve's sampler before the flight recorder.");
     const frames: Frame[] = [];
     let last = card.getBoundingClientRect();
-    const end = curve.everyFrame(() => {
+    const end = everyFrame(() => {
       const box = card.getBoundingClientRect();
       const preview = stage && stage.getBoundingClientRect();
       frames.push({
