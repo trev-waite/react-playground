@@ -32,9 +32,11 @@ export const cardOrder: readonly string[] = [
   "inputs/DetentDial",
   "canvas/ShatterNotice",
   "text/CinderText",
+  "navigation/PullSheet",
   "shaders/RakingLight",
   "navigation/DepthScroll",
   "hairlines",
+  "navigation/WrapScroll",
   "text/WordClock",
   "buttons/SwellButton",
 ];

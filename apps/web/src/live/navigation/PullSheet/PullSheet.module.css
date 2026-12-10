@@ -1,0 +1,304 @@
+.root {
+  --ground: #2448d8;
+  --ink: #0b0b0c;
+  --muted: #6e6e73;
+  --hairline: #ececef;
+  --recede: 0;
+  --full: calc(100cqh - var(--space-4));
+  --peek: 96px;
+  --edge: var(--space-1);
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 416px;
+  overflow: hidden;
+  container-type: size;
+  font-family: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4) 0;
+  color: #ffffff;
+  background: var(--ground);
+  border-radius: calc(var(--recede) * 22px);
+  transform: translateY(calc(var(--recede) * var(--space-2))) scale(calc(1 - var(--recede) * 0.07));
+  transform-origin: 50% 0;
+}
+
+.page::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #000000;
+  opacity: calc(var(--recede) * 0.34);
+  pointer-events: none;
+}
+
+.page > p {
+  margin: 0;
+}
+
+@container (min-width: 560px) {
+  .page {
+    padding: var(--space-7) var(--space-7) 0;
+  }
+}
+
+.lead {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  opacity: 0.76;
+}
+
+.headline {
+  max-width: 13ch;
+  font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: clamp(34px, 12.5cqw, 52px);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+.body {
+  max-width: 30ch;
+  font-size: 15px;
+  line-height: 1.45;
+  opacity: 0.82;
+  text-wrap: pretty;
+}
+
+/* The sheet floats clear of the edges, so it never ends in a cut at the bottom of the box. */
+.dock {
+  position: absolute;
+  top: 0;
+  bottom: var(--edge);
+  left: max(var(--edge), 50cqw - 280px);
+  right: max(var(--edge), 50cqw - 280px);
+  overflow: clip;
+  border-radius: 0 0 26px 26px;
+  pointer-events: none;
+}
+
+.sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 120cqh;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  background: #ffffff;
+  border-radius: 26px;
+  transform: translate3d(0, calc(100cqh - var(--edge) - var(--peek)), 0);
+  touch-action: pan-x pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  timeline-scope: --list;
+}
+
+.sheet[data-held] {
+  cursor: grabbing;
+}
+
+.grip {
+  position: relative;
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: var(--space-3);
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: inherit;
+}
+
+/* A 48px target for a finger, reaching past the bar without moving the header. */
+.grip::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: calc((var(--space-3) - var(--space-6)) / 2) 0;
+}
+
+.grip:focus-visible {
+  outline: none;
+}
+
+.bar {
+  width: var(--space-5);
+  height: 5px;
+  border-radius: 3px;
+  background: #94949b;
+  transition: background-color 160ms ease;
+}
+
+@media (hover: hover) {
+  .grip:hover .bar {
+    background: #7a7a82;
+  }
+}
+
+.sheet[data-held] .bar {
+  background: #66666e;
+}
+
+.grip:focus-visible .bar {
+  background: var(--ground);
+  box-shadow: 0 0 0 3px rgb(36 72 216 / 0.22);
+}
+
+.header {
+  position: relative;
+  flex: none;
+  padding: 0 var(--space-3) var(--space-1);
+}
+
+/* A hairline under the title that draws in once the list has scrolled under it. */
+.header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--hairline);
+  opacity: 0;
+  animation: rule linear both;
+  animation-timeline: --list;
+  animation-range: 0 var(--space-4);
+}
+
+@keyframes rule {
+  to {
+    opacity: 1;
+  }
+}
+
+.title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: var(--space-3);
+  letter-spacing: -0.015em;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: var(--space-3);
+}
+
+.content {
+  max-height: calc(var(--full) - var(--chrome, 80px));
+  overflow-y: auto;
+  padding: 0 var(--space-3) var(--space-5);
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  scroll-timeline: --list block;
+}
+
+.content::-webkit-scrollbar {
+  display: none;
+}
+
+/*
+ * A band under the title where the list's lines soften and fade just before they slip behind it:
+ * stacked backdrop blurs, each masked to grow toward the edge. It appears only once the list has scrolled.
+ */
+.edge {
+  position: absolute;
+  top: var(--chrome, 80px);
+  left: 0;
+  right: 0;
+  height: var(--space-4);
+  pointer-events: none;
+  opacity: 0;
+  animation: rule linear both;
+  animation-timeline: --list;
+  animation-range: 0 var(--space-3);
+}
+
+.edge > span {
+  position: absolute;
+  inset: 0;
+}
+
+.edge > span:nth-child(1) {
+  backdrop-filter: blur(1px);
+  mask-image: linear-gradient(to bottom, #000 30%, transparent 100%);
+}
+
+.edge > span:nth-child(2) {
+  backdrop-filter: blur(3px);
+  mask-image: linear-gradient(to bottom, #000 20%, transparent 65%);
+}
+
+.edge > span:nth-child(3) {
+  backdrop-filter: blur(6px);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 35%);
+}
+
+.edge > span:nth-child(4) {
+  background: linear-gradient(to bottom, #ffffff 0%, rgb(255 255 255 / 0.6) 30%, rgb(255 255 255 / 0) 100%);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: calc(10 * var(--space-1)) 1fr;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 15px;
+  line-height: var(--space-3);
+}
+
+.label {
+  font-weight: 600;
+  transition: color 180ms ease;
+}
+
+.label[data-near] {
+  color: var(--ground);
+}
+
+.detail {
+  color: var(--muted);
+}
+
+.section {
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.content:focus-visible {
+  outline: 2px solid var(--ground);
+  outline-offset: -2px;
+  border-radius: 12px;
+}

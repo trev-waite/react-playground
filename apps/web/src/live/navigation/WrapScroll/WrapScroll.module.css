@@ -1,0 +1,175 @@
+.root {
+  --paper: #eeeae1;
+  --ink: #161513;
+  --muted: #69645a;
+  --line: #d3cdc0;
+  --night-ink: #eeeae1;
+  --night-muted: #85817a;
+  --travel: 140cqh;
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 360px;
+  overflow: hidden;
+  container-type: size;
+  color: var(--night-ink);
+  background: #000000;
+  font-family: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+}
+
+.scroller {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border-radius: 22px;
+  outline: none;
+}
+
+/* The frame's focus ring sits above the sticky canvas, in two tones so it reads on paper and on night. */
+.root:has(.scroller:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: 22px;
+  box-shadow:
+    inset 0 0 0 2px #2448d8,
+    inset 0 0 0 4px #ffffff;
+  pointer-events: none;
+}
+
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+
+/* Pinned over the whole scroll: the page beneath, and the canvas that draws the sheet once it lets go. */
+/* Last in reading order, after the paper, yet pinned over the frame from the first scroll to the last. */
+.overlay {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  height: 100cqh;
+  margin-top: -100cqh;
+  pointer-events: none;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.under {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  /* Starts under the sphere, which is drawn as a share of the frame (wrap.ts SPHERE_TOP and SPHERE_SHARE). */
+  padding: calc(9cqh + 34cqmin + var(--space-4)) var(--space-4) 0;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.underTitle {
+  margin: 0;
+  font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: clamp(30px, 7cqw, 64px);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+.underLine {
+  max-width: 30ch;
+  margin: 0;
+  color: var(--night-muted);
+  font-size: clamp(14px, 1.9cqw, 17px);
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.page {
+  position: relative;
+  display: flex;
+  color: var(--ink);
+  background: var(--paper);
+  flex-direction: column;
+  min-height: 170cqh;
+  padding: var(--space-6) var(--space-4);
+}
+
+@container (min-width: 720px) {
+  .page {
+    padding: var(--space-6) calc(12 * var(--space-1));
+  }
+}
+
+:where(.page > p),
+:where(.page > h2) {
+  margin: 0;
+}
+
+.mark {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.hero {
+  margin-top: calc(12 * var(--space-1));
+  max-width: 12ch;
+  font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: clamp(44px, 12cqw, 128px);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 0.95;
+}
+
+.intro {
+  max-width: 34ch;
+  margin-top: var(--space-4);
+  color: var(--muted);
+  font-size: clamp(15px, 2cqw, 19px);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.rule {
+  display: block;
+  height: 1px;
+  margin: calc(9 * var(--space-1)) 0 var(--space-4);
+  background: var(--line);
+}
+
+.verse {
+  margin-bottom: var(--space-3);
+  font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: clamp(28px, 6.4cqw, 68px);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.foot {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.page > .rule + .foot {
+  margin-top: calc(-1 * var(--space-1));
+}
+
+.travel {
+  height: var(--travel);
+}
