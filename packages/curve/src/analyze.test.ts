@@ -261,6 +261,44 @@ describe("where each rule's edge lies", () => {
     expect(analyze(readTrace(data), [check])[0]).toMatchObject({ status: "pass" });
   });
 
+  test("judges a snap the same with a frame dropped from its approach, its landing, or its end: never a pass it would not get, nor a fail it might not", () => {
+    const judged = (xs: number[], every: number, check: Check, keep: (index: number) => boolean = () => true, end = (xs.length - 1) * every) =>
+      analyze(readTrace({ version: 1, names: ["x"], actionEnd: 0, end, frames: xs.map((x, index) => ({ t: index * every, values: [x] })).filter((_, index) => keep(index)) }), [check])[0]!.status;
+    // A dropped frame in a short window leaves no frame at the usual pace to bound the speed before the landing.
+    const approach = [...Array<number>(20).fill(0), -0.7421722511217572, -1.1680290160938052, -1.0575550619582619, -0.9781046304867907, -0.9886112452319554, ...Array<number>(35).fill(-1)];
+    const tight: Check = { check: "snap", value: "x", to: -1, within: 0, minStep: 0, times: 1, windowMs: 8, maxGapMs: 45 };
+    expect(judged(approach, 18, tight)).toBe("fail");
+    expect(judged(approach, 18, tight, index => index !== 23)).not.toBe("pass");
+    // Dropped just before the landing, the last step could have been half as big.
+    const eased = [0, 10, 20, 30, 40, 50, 50, 51, 52, 52, 52];
+    const soft: Check = { check: "snap", value: "x", to: 52, within: 0.5, minStep: 1, times: 1, windowMs: 16 };
+    expect(judged(eased, 16, soft)).toBe("pass");
+    expect(judged(eased, 16, soft, index => index !== 7)).not.toBe("fail");
+    // An unwatched end can hide the value leaving the band and snapping back in.
+    const twice = [0, 20, 40, 60, 80, 90, 99, 100, 100, 100, 90, 100];
+    const watched: Check = { check: "snap", value: "x", to: 100, within: 0.5, minStep: 2, times: 0.8, windowMs: 16, maxGapMs: 40 };
+    expect(judged(twice, 16, watched)).toBe("fail");
+    expect(judged(twice, 16, watched, index => index < 9, 176)).toBe("inconclusive");
+  });
+
+  test("calls a pass inconclusive where a gap could hide a faster pace, by which a seen crawl is a pause", () => {
+    const crawl = [0, 0, 0, 3, 5, 5, 7, 10, 10, 15, 15, 23, 25, 26, 28, 28, 28, 30, 30, 38, 46];
+    const strict: Check = { check: "two-stage", value: "x", maxGapMs: 40, dipMs: 80, dipBelow: 0.8, share: 0.25 };
+    const judged = (keep: (index: number) => boolean) =>
+      analyze(readTrace({ version: 1, names: ["x"], actionEnd: 0, end: 320, frames: crawl.map((x, index) => ({ t: index * 16, values: [x] })).filter((_, index) => keep(index)) }), [strict])[0]!;
+    expect(judged(() => true)).toMatchObject({ status: "fail", reason: "dip", at: 176 });
+    // Without the frames at 16 and 32 ms, it could have left as late as 42 ms.
+    expect(judged(index => index !== 1 && index !== 2)).toMatchObject({ status: "inconclusive", reason: "gap" });
+  });
+
+  test("calls a pass inconclusive where a gap could hide a move further the other way than the motion went", () => {
+    // Held at 0 through a 60 ms gap, then 10 on at 0.5 per ms: in the gap it could have gone 15 the other way.
+    // Down 23 at 2.3 per ms, then up: the 30 ms gap from -3 to 2 had time to go 30 up, further than the 23 down.
+    const jagged = [[0, 4], [10, -19], [20, -3], [50, 2], [70, 9], [80, 12]];
+    const data = { version: 1 as const, names: ["x"], actionEnd: 0, end: 80, frames: jagged.map(([t, x]) => ({ t: t!, values: [x!] })) };
+    expect(analyze(readTrace(data), [{ check: "two-stage", value: "x", maxGapMs: 25 }])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: 20 });
+  });
+
   test("calls an unwatched end inconclusive only when frames stopped, not when they showed the value hidden", () => {
     const hold = (t: number) => (t < 100 ? t * 0.4 : 40);
     const stalled = readTrace({ version: 1, names: ["x"], actionEnd: 0, end: 700, frames: [...frames(400).map(t => ({ t, values: [hold(t)] })), { t: 700, values: [null] }] });

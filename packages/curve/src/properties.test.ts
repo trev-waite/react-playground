@@ -144,9 +144,11 @@ describe("on any trace and check", () => {
 });
 
 describe("on real motions, however the frames fall", () => {
-  const timing = (minHz: number) => fc.record({ hz: fc.integer({ min: minHz, max: 144 }), phase: fc.double({ min: 0, max: 1, noNaN: true }), jitter: fc.array(fc.double({ min: -0.3, max: 0.3, noNaN: true }), { minLength: 400, maxLength: 400 }) });
-  const sampled = (x: Motion, until: number, minHz: number) =>
-    timing(minHz).map(({ hz, phase, jitter }) => {
+  // Frames up to `wobble` early or late. Within a fifth, no frame takes 1.5 times the usual one, which the checks read as a dropped frame.
+  const timing = (minHz: number, wobble: number) =>
+    fc.record({ hz: fc.integer({ min: minHz, max: 144 }), phase: fc.double({ min: 0, max: 1, noNaN: true }), jitter: fc.array(fc.double({ min: -wobble, max: wobble, noNaN: true }), { minLength: 400, maxLength: 400 }) });
+  const sampled = (x: Motion, until: number, minHz: number, wobble: number) =>
+    timing(minHz, wobble).map(({ hz, phase, jitter }) => {
       const times = [phase * (1000 / hz)];
       while (times.at(-1)! < until) times.push(times.at(-1)! + (1000 / hz) * (1 + jitter[times.length % 400]!));
       return readTrace({ version: 1, names: ["x"], actionEnd: 0, end: times.at(-1)!, frames: times.map(t => ({ t, values: [x(t)] })) });
@@ -161,18 +163,18 @@ describe("on real motions, however the frames fall", () => {
     ["a loose spring overshoots", spring, 1200, { check: "overshoot", value: "x", to: 100, max: 2 }, "fail"],
     ["a loose spring is still one motion", spring, 1200, { check: "two-stage", value: "x" }, "pass"],
   ];
-  test.each(cases)("%s, at 40 to 144 Hz with jittered frames", (_, x, until, check, status) => {
+  test.each(cases)("%s, at 40 to 144 Hz with frames up to a fifth early or late", (_, x, until, check, status) => {
     fc.assert(
-      fc.property(sampled(x, until, 40), recorded => {
+      fc.property(sampled(x, until, 40, 0.2), recorded => {
         expect(analyze(recorded, [check])[0]!.status).toBe(status);
       }),
       { numRuns: 200 },
     );
   });
 
-  test.each(cases)("%s, or cannot tell, at 20 Hz and up: never the opposite", (_, x, until, check, status) => {
+  test.each(cases)("%s, or cannot tell, at 20 Hz and up with frames up to 30% early or late: never the opposite", (_, x, until, check, status) => {
     fc.assert(
-      fc.property(sampled(x, until, 20), recorded => {
+      fc.property(sampled(x, until, 20, 0.3), recorded => {
         expect(analyze(recorded, [check])[0]!.status).not.toBe(status === "pass" ? "fail" : "pass");
       }),
       { numRuns: 200 },

@@ -5,12 +5,14 @@ export type InPageCurve = {
   /** Calls `sample` once per painted frame until the returned stop is called. */
   everyFrame: (sample: () => void) => () => void;
   /**
-   * Samples `track` every frame from the next one painted, and resolves at that first sample, so a page slow to paint
-   * its first frame leaves no gap before the action. Only one recording runs at a time.
+   * Samples `track` every frame from the next one painted, and resolves once that first sample is stored, so a page slow
+   * to paint its first frame leaves no gap before the action. Rejects if a sample cannot be read (an invalid selector), if
+   * the recording is cancelled first, or if no frame paints within 2 s. Only one recording runs at a time.
    */
   start: (track: Track[]) => Promise<void>;
   /** Keeps sampling for `tailMs`, then stops and returns the trace, for the runner to check with `readTrace`. Needs `start` to have resolved. */
   finish: (tailMs: number) => Promise<TraceData>;
+  /** Stops the recording, failing a start or finish still waiting on it. */
   cancel: () => void;
 };
 
@@ -21,6 +23,8 @@ export type InPageCurve = {
 function installCurve() {
   const global = window as unknown as { __curve?: InPageCurve };
   if (global.__curve) return;
+  // A page that paints nothing, such as a hidden tab, would otherwise leave the runner waiting forever.
+  const FIRST_FRAME_MS = 2000;
 
   const everyFrame = (sample: () => void) => {
     let active = true;
@@ -33,7 +37,8 @@ function installCurve() {
     painted.port1.onmessage = () => {
       if (!active) return;
       sample();
-      next();
+      // The sample may have stopped the loop.
+      if (active) next();
     };
     next();
     return () => {
@@ -57,24 +62,45 @@ function installCurve() {
     return element.getBoundingClientRect()[property];
   };
 
-  let recording: { since: number; names: string[]; frames: Frame[]; stop: () => void } | null = null;
+  /** One recording: its frames, how to stop sampling, and the start or finish still waiting on it, to settle when it ends. */
+  type Recording = { since: number; names: string[]; frames: Frame[]; stop: () => void; starting?: (error?: Error) => void; finishing?: (error: Error) => void };
+  let recording: Recording | null = null;
+
+  /** Stops `current`, and fails whatever still waits on it with `error`. */
+  const end = (current: Recording, error: Error) => {
+    current.stop();
+    if (recording === current) recording = null;
+    current.starting?.(error);
+    current.finishing?.(error);
+  };
 
   const cancel = () => {
-    recording?.stop();
-    recording = null;
+    if (recording) end(recording, new Error("Curve: the recording was cancelled."));
   };
 
   const start = (track: Track[]) =>
-    new Promise<void>(resolve => {
+    new Promise<void>((resolve, reject) => {
       if (recording) throw new Error("Curve is already recording; finish or cancel that recording first.");
-      const current = { since: 0, names: track.map(({ name }) => name), frames: [] as Frame[], stop: () => {} };
+      const current: Recording = { since: 0, names: track.map(({ name }) => name), frames: [], stop: () => {} };
+      const timeout = setTimeout(() => end(current, new Error(`Curve: the page painted no frame within ${FIRST_FRAME_MS} ms of starting; is it hidden?`)), FIRST_FRAME_MS);
+      current.starting = error => {
+        clearTimeout(timeout);
+        current.starting = undefined;
+        if (error) reject(error);
+        else resolve();
+      };
       const sample = () => {
         const now = performance.now();
-        if (!current.frames.length) {
-          current.since = now;
-          resolve();
+        let values: (number | null)[];
+        try {
+          values = track.map(({ selector, property }) => read(document.querySelector(selector), property));
+        } catch (error) {
+          end(current, error instanceof Error ? error : new Error(String(error)));
+          return;
         }
-        current.frames.push({ t: now - current.since, values: track.map(({ selector, property }) => read(document.querySelector(selector), property)) });
+        if (!current.frames.length) current.since = now;
+        current.frames.push({ t: now - current.since, values });
+        current.starting?.();
       };
       current.stop = everyFrame(sample);
       recording = current;
@@ -84,12 +110,20 @@ function installCurve() {
     const current = recording;
     if (!current) return Promise.reject(new Error("Curve is not recording."));
     if (!current.frames.length) return Promise.reject(new Error("Curve has not sampled a frame yet; wait for start to resolve."));
+    if (current.finishing) return Promise.reject(new Error("Curve is already finishing this recording."));
     const actionEnd = performance.now() - current.since;
-    return new Promise<TraceData>(resolve => {
-      setTimeout(() => {
-        if (recording === current) cancel();
+    return new Promise<TraceData>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        current.finishing = undefined;
+        current.stop();
+        recording = null;
         resolve({ version: 1, names: current.names, actionEnd, end: performance.now() - current.since, frames: current.frames });
       }, tailMs);
+      current.finishing = error => {
+        clearTimeout(timer);
+        current.finishing = undefined;
+        reject(error);
+      };
     });
   };
 

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import vm from "node:vm";
 import { samplerScript, type InPageCurve, type TraceData, type Track } from "./index.ts";
@@ -13,12 +13,17 @@ function page() {
   let handle = 0;
   const frames = new Map<number, () => void>();
   const messages: (() => void)[] = [];
-  const timers: { at: number; run: () => void }[] = [];
+  const timers: { id: number; at: number; run: () => void }[] = [];
   const open = new Set<object>();
   const box = { x: 10, y: 20, width: 100, height: 50, opacity: 0.5, scale: 1.5, shown: true };
   const element = { getBoundingClientRect: () => ({ x: box.x, y: box.y, width: box.width, height: box.height }), checkVisibility: () => box.shown };
   const context = vm.createContext({
-    document: { querySelector: (selector: string) => (selector === "#box" ? element : null) },
+    document: {
+      querySelector: (selector: string) => {
+        if (selector === "[") throw new SyntaxError("'[' is not a valid selector.");
+        return selector === "#box" ? element : null;
+      },
+    },
     getComputedStyle: () => ({ opacity: String(box.opacity), transform: "matrix(2, 0, 0, 2, 0, 0)", scale: String(box.scale) }),
     DOMMatrixReadOnly: class {
       a = 1;
@@ -40,7 +45,14 @@ function page() {
     },
     cancelAnimationFrame: (id: number) => void frames.delete(id),
     performance: { now: () => now },
-    setTimeout: (run: () => void, ms: number) => void timers.push({ at: now + ms, run }),
+    setTimeout: (run: () => void, ms: number) => {
+      timers.push({ id: ++handle, at: now + ms, run });
+      return handle;
+    },
+    clearTimeout: (id: number) => {
+      const index = timers.findIndex(timer => timer.id === id);
+      if (index >= 0) timers.splice(index, 1);
+    },
   });
   context.window = context;
   // A runner may inject it twice, as a page script and again before recording; the second is a no-op.
@@ -107,7 +119,11 @@ class Start extends Step {
       return;
     }
     let started = false;
-    void real.curve.start(TRACK).then(() => (started = true));
+    // A start a cancel overtakes rejects; that is tested on its own below.
+    real.curve.start(TRACK).then(
+      () => (started = true),
+      () => {},
+    );
     model.recording = { since: Number.NaN, frames: [], started: () => started };
   }
   get name() {
@@ -204,4 +220,34 @@ test("calls back once per painted frame for a runner that brings its own samplin
   real.paint();
   expect(calls).toBe(2);
   expect(real.running()).toEqual({ frames: 0, channels: 0 });
+});
+
+describe("a recording's start and finish settle exactly once, however it ends", () => {
+  test("start resolves at the first stored frame, and fails when cancelled first, when a sample cannot be read, or when nothing paints", async () => {
+    const real = page();
+    const cancelled = real.curve.start(TRACK);
+    real.curve.cancel();
+    await expect(cancelled).rejects.toThrow("Curve: the recording was cancelled.");
+    const invalid = real.curve.start([{ name: "x", selector: "[", property: "x" }]);
+    real.paint();
+    await expect(invalid).rejects.toThrow("'[' is not a valid selector.");
+    expect(real.running()).toEqual({ frames: 0, channels: 0 });
+    const hidden = real.curve.start(TRACK);
+    real.wait(real.now() + 2000);
+    await expect(hidden).rejects.toThrow("Curve: the page painted no frame within 2000 ms of starting; is it hidden?");
+    expect(real.running()).toEqual({ frames: 0, channels: 0 });
+  });
+
+  test("finish runs once per recording, fails when cancelled, and ends the trace when sampling stopped", async () => {
+    const real = page();
+    const started = real.curve.start(TRACK);
+    real.paint();
+    await started;
+    const finished = real.curve.finish(60);
+    await expect(real.curve.finish(10)).rejects.toThrow("Curve is already finishing this recording.");
+    real.curve.cancel();
+    await expect(finished).rejects.toThrow("Curve: the recording was cancelled.");
+    real.wait(real.now() + 100);
+    expect(real.running()).toEqual({ frames: 0, channels: 0 });
+  });
 });

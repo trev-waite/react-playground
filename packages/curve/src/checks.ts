@@ -78,19 +78,44 @@ const neverMoved = (series: Series, expected: string) => {
   return fail("never-moved", series.last.t, series.first.x, null, `never moved from ${num(series.first.x)}; expected ${expected}`);
 };
 
-export function twoStage(series: Series, { dipBelow = 0.15, dipMs = 48, share = 0.1, windowMs = 48 }: TwoStage): Verdict {
-  const { points, first, last, travel, fastest } = series;
+export function twoStage(series: Series, options: TwoStage): Verdict {
+  const { points, first, last, travel, fastest, maxGap } = series;
+  const dipBelow = options.dipBelow ?? 0.15;
   const far = points.reduce((best, point) => (Math.abs(point.x - first.x) > Math.abs(best.x - first.x) ? point : best));
   const direction = Math.sign(far.x - first.x);
   if (direction === 0) return neverMoved(series, "a motion");
   const blurred = coarse(series);
   if (blurred) return blurred;
   // The motion's own pace, from leaving its start to coming to rest: a stop falls far below it, a slow phase does not.
+  const pairs = series.pairs();
   const departed = Math.max(0, points.findIndex(({ x }) => Math.abs(x - first.x) > travel / 100) - 1);
   const arrived = points.findLastIndex(({ x }) => Math.abs(x - last.x) > travel / 100) + 1;
-  const path = series.pairs().slice(departed, arrived).reduce((sum, [a, b]) => sum + Math.abs(b.x - a.x), 0);
+  const path = pairs.slice(departed, arrived).reduce((sum, [a, b]) => sum + Math.abs(b.x - a.x), 0);
   const pace = path / (points[arrived]!.t - points[departed]!.t);
-  const slowBelow = dipBelow * pace;
+  const verdict = dips(series, options, direction, dipBelow * pace, pace);
+  if (verdict.status !== "pass") return verdict;
+
+  // What a gap hid could change the motion itself. It could have gone further the other way than it went this way, and
+  // turned it round; or moved more, or left later and come to rest sooner, so its pace was faster and more of it slow.
+  const gaps = pairs.filter(([a, b]) => b.t - a.t > maxGap);
+  if (!gaps.length) return verdict;
+  const spare = ([a, b]: readonly [Point, Point]) => (Math.abs(b.x - a.x) / (b.t - a.t) > fastest ? Infinity : fastest * (b.t - a.t) - Math.abs(b.x - a.x));
+  const back = Math.max(...gaps.map(([a, b]) => Math.max(-(a.x - first.x) * direction, -(b.x - first.x) * direction) + spare([a, b]) / 2));
+  const widest = series.widest(first.t, last.t);
+  if (back >= Math.abs(far.x - first.x)) return unseen(series, widest, "the motion could have gone further the other way");
+  const hidden = pairs.slice(departed, arrived).reduce((sum, pair) => sum + (pair[1].t - pair[0].t > maxGap ? spare(pair) : 0), 0);
+  const [leaving, left] = [points[departed]!, points[departed + 1]!];
+  const [resting, rested] = [points[arrived - 1]!, points[arrived]!];
+  const start = left.t - leaving.t > maxGap ? left.t - Math.abs(left.x - leaving.x) / fastest : leaving.t;
+  const stop = rested.t - resting.t > maxGap ? resting.t + Math.abs(rested.x - resting.x) / fastest : rested.t;
+  const fastestPace = (path + hidden) / Math.max(stop - start, Number.MIN_VALUE);
+  if (dips(series, options, direction, dipBelow * fastestPace, fastestPace).status !== "pass") return unseen(series, widest, "the motion's pace, and so how slow a pause is, depends on what it hid");
+  return verdict;
+}
+
+/** Whether the motion paused between moves, below `slowBelow` along `direction`, seen or possibly hidden in a gap. */
+function dips(series: Series, { dipBelow = 0.15, dipMs = 48, share = 0.1, windowMs = 48 }: TwoStage, direction: number, slowBelow: number, pace: number): Verdict {
+  const { first, last, travel, fastest } = series;
   // A window longer than the dip would blur it into the motion on either side.
   const window = Math.min(windowMs, dipMs);
   const speeds = series.windowed(window).map(span => ({ ...span, speed: span.speed * direction }));
@@ -203,19 +228,32 @@ export function snap(series: Series, { to, within, minStep = 2 * within, times =
   const gap = landed.t - before.t;
   const limit = Math.max(minStep, times * recent * gap);
   const said = `stepped ${num(step)} into ${band} at ${ms(landed.t)}; limit ${num(limit)} (the larger of ${num(minStep)} and ${times}× the ${num(recent * gap)} its speed just before would cover)`;
-  if (step > limit) return fail("snap", landed.t, step, limit, `snapped: ${said}`);
-  // A dropped frame in the lookback gives the step more time, and the speed a longer reach back into faster motion.
-  // So it earns no allowance: a step past what a normal frame at the slowest seen speed there would cover passes only if every frame was seen.
   const lookback = series.pairs().filter(([a, b]) => a.t >= from && b.t <= landed.t);
   const dropped = lookback.find(([a, b]) => b.t - a.t > 1.5 * cadence);
+  if (step > limit) {
+    // A frame dropped just before the landing hides where the last step began: going the rest of the way at the fastest
+    // speed seen, the frame before could have been as close as that allows, leaving a step small enough to pass.
+    const least = Math.max(0, step - series.fastest * (gap - cadence));
+    if (gap > 1.5 * cadence && least <= limit) {
+      return unsure("dropped-frame", before.t, step, limit, `${said}, but a frame was dropped before it (${ms(gap)}, where a frame usually takes ${ms(cadence)}), and the last step could have been as small as ${num(least)}`);
+    }
+    return fail("snap", landed.t, step, limit, `snapped: ${said}`);
+  }
+  // A dropped frame in the lookback gives the step more time, and the speed a longer reach back into faster motion.
+  // So it earns no allowance: a step past what a normal frame at the slowest seen speed there would cover passes only if every frame was seen.
+  // With no frame seen at the usual pace there, nothing bounds that speed from below.
   const seen = lookback.filter(([a, b]) => b.t - a.t <= 1.5 * cadence && b !== landed).map(([a, b]) => Math.abs(b.x - a.x) / (b.t - a.t));
-  if (dropped && step > Math.max(minStep, times * Math.min(recent, ...seen) * cadence)) {
+  const slowest = seen.length ? Math.min(recent, ...seen) : 0;
+  if (dropped && step > Math.max(minStep, times * slowest * cadence)) {
     const [a, b] = dropped;
     return unsure("dropped-frame", a.t, step, limit, `${said}, but a frame was dropped at ${ms(a.t)} (${ms(b.t - a.t)}, where a frame usually takes ${ms(cadence)}), and without it the step could be a snap`);
   }
   // A gap after the landing could hide the value leaving the band and snapping back in.
   const away = series.blind((a, b) => Math.max(Math.abs(a.x - to), Math.abs(b.x - to)) + (series.fastest * (b.t - a.t) - Math.abs(b.x - a.x)) / 2 > within, landed.t);
   if (away) return unseen(series, away, `it could have left ${band} and snapped back`);
+  // So could an unwatched end, after the last frame.
+  const tail = series.tail();
+  if (tail && Math.abs(last.x - to) + (series.fastest * tail.ms) / 2 > within) return unseen(series, tail, `it could have left ${band} and snapped back`);
   return pass(landed.t, step, limit, said);
 }
 
