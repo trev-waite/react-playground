@@ -23,6 +23,7 @@ const cases: [name: string, file: string, input: string][] = [
   ["spacing: tokens that would read as one keep a space", "a.ts", `const a = + +b;\nconst c = - -d;\nconst e = 1 .toString();\nconst f = a+ +b;\n`],
   ["spacing: operators and keywords stand apart, punctuation hugs", "a.ts", `const a=b+c*-d;\nif(a){return}\nfor(let i=0;i<n;i++){}\nfor(;;){}\nconst e=f?.g!.h?.(i)[0];\nconst { j,k } = l;\n`],
   ["spacing: types", "a.ts", `type A<T>=Array<T>|{[K in keyof T]-?:T[K]};\nfunction b<T,>(c?:T):c is T{return true}\nconst d=e as unknown satisfies F;\n`],
+  ["spacing: a < that begins its own expression or type stands apart, and a cast hugs what it casts", "a.ts", `const a = {b:<R,>()=>c,d:<number> e,f:!<boolean> g};\ntype H = {i:<T>()=>T;j:new<T>()=>T;k:Array<string>};\nconst l:<T>(x:T)=>T = m;\n`],
   ["spacing: JSX keeps its text and hugs its braces", "a.tsx", `const a = <div  className = { x }  {...rest}>{ y } text {z}<br/></div>;\n`],
   ["spacing: comments keep whether they were spaced", "a.ts", `call(/* a */b, c /* d */);\nconst e = 1;// f\n`],
   ["indent: brackets step in one level from their opener's line", "a.ts", `function a() {\nreturn call(\nb,\n{\nc: 1,\n},\n);\n}\n`],

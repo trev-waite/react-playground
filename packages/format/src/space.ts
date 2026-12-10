@@ -45,7 +45,8 @@ function byRule(before: Piece, after: Piece, jsxChildBoundaries: ReadonlySet<num
   if (angle(left) === "open" || angle(right) === "close") return false;
   if (r === K.SlashToken && ts.isJsxSelfClosingElement(right.parent)) return true;
   if (l === K.SlashToken && ts.isJsxClosingElement(left.parent)) return false;
-  if (angle(right) === "open" && !isJsxTag(right)) return isSpaced(left);
+  if (angle(right) === "open" && !isJsxTag(right)) return isSpaced(left) || (startsOwn(right) && !isPrefix(left));
+  if (angle(left) === "close" && ts.isTypeAssertionExpression(left.parent)) return false;
   if (isJsxEquals(left) || isJsxEquals(right)) return false;
   if (isPrefix(left)) return false;
   if (isPostfix(right)) return false;
@@ -72,6 +73,10 @@ const isJsxEquals = (token: ts.Node) => token.kind === K.EqualsToken && ts.isJsx
 const isTagged = (token: ts.Node) =>
   (token.kind === K.NoSubstitutionTemplateLiteral || token.kind === K.TemplateHead) &&
   (ts.isTaggedTemplateExpression(token.parent) || ts.isTaggedTemplateExpression(token.parent.parent));
+
+/** A `<` that begins an expression or type of its own, as in `<T,>(x: T) => x` or `<number>x`, rather than one after a name, as in `f<T>()`. */
+const startsOwn = (token: ts.Node) =>
+  ts.isArrowFunction(token.parent) || ts.isTypeAssertionExpression(token.parent) || ts.isFunctionTypeNode(token.parent) || ts.isConstructorTypeNode(token.parent) || ts.isCallSignatureDeclaration(token.parent) || ts.isConstructSignatureDeclaration(token.parent);
 
 /** `<` and `>` around type parameters, type arguments and JSX tags, as opposed to comparisons. */
 function angle(token: ts.Node): "open" | "close" | undefined {

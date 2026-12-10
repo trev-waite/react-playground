@@ -695,3 +695,15 @@ color: red;
 }
 "
 `;
+
+exports[`spacing: a < that begins its own expression or type stands apart, and a cast hugs what it casts 1`] = `
+"const a = {b:<R,>()=>c,d:<number> e,f:!<boolean> g};
+type H = {i:<T>()=>T;j:new<T>()=>T;k:Array<string>};
+const l:<T>(x:T)=>T = m;
+
+────────
+const a = { b: <R,>() => c, d: <number>e, f: !<boolean>g };
+type H = { i: <T>() => T; j: new <T>() => T; k: Array<string> };
+const l: <T>(x: T) => T = m;
+"
+`;
