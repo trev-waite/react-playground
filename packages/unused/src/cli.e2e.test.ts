@@ -1,0 +1,76 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { Finding } from "./find.ts";
+
+/** The command line as an agent meets it: a real git repo, a real process, its exit code and its output. */
+const CLI = path.join(import.meta.dir, "cli.ts");
+let repo = "";
+
+afterEach(async () => {
+  if (repo) await rm(repo, { recursive: true, force: true });
+});
+
+async function repoWith(files: Record<string, string>): Promise<string> {
+  repo = await mkdtemp(path.join(tmpdir(), "unused-cli-"));
+  for (const [file, text] of Object.entries(files)) await Bun.write(path.join(repo, file), text);
+  await Bun.$`git init -q && git add -A`.cwd(repo).quiet();
+  return repo;
+}
+
+async function run(cwd: string, ...args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const child = Bun.spawn(["bun", CLI, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  return { code, out, err };
+}
+
+const files = {
+  "package.json": JSON.stringify({ scripts: { start: "bun src/main.ts" } }),
+  "src/main.ts": 'import { used } from "./lib.ts";\nused();\n',
+  "src/lib.ts": "export function used() {\n  helper();\n}\nexport function helper() {}\nexport { used as alias };\n",
+};
+
+test("names each finding where it is, and fails", async () => {
+  const cwd = await repoWith({ ...files, "src/stray.ts": "export {};\n" });
+  const { code, err } = await run(cwd);
+  expect(code).toBe(1);
+  expect(err).toBe(
+    [
+      'src/lib.ts:4: "helper" is exported but no other module imports it',
+      'src/lib.ts:5: "alias" is exported but no other module imports it',
+      "src/stray.ts: no entry point reaches this file",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("--json reports the same, as data", async () => {
+  const cwd = await repoWith(files);
+  const { code, out } = await run(path.join(cwd, "src"), "--json");
+  const { findings }: { findings: Finding[] } = JSON.parse(out);
+  expect(code).toBe(1);
+  expect(findings).toEqual([
+    { kind: "export", file: "src/lib.ts", line: 4, name: "helper" },
+    { kind: "export", file: "src/lib.ts", line: 5, name: "alias" },
+  ]);
+});
+
+test("--fix stops exporting what no one imports, after which nothing is unused", async () => {
+  const cwd = await repoWith(files);
+  const fixed = await run(cwd, "--fix");
+  expect(fixed).toMatchObject({ code: 0, out: "Nothing unused.\n" });
+  expect(await Bun.file(path.join(cwd, "src/lib.ts")).text()).toBe("export function used() {\n  helper();\n}\nfunction helper() {}\n");
+  expect(await run(cwd)).toMatchObject({ code: 0, out: "Nothing unused.\n" });
+});
+
+test("refuses arguments it does not know, and a config that is not a list", async () => {
+  const cwd = await repoWith(files);
+  const unknown = await run(cwd, "--check");
+  expect(unknown.code).toBe(2);
+  expect(unknown.err).toStartWith("unused: unknown argument --check");
+  await Bun.write(path.join(cwd, "package.json"), JSON.stringify({ unused: { entries: "src/main.ts" } }));
+  const config = await run(cwd);
+  expect(config.code).toBe(2);
+  expect(config.err).toBe('unused: "unused.entries" in package.json must be a list of globs.\n');
+});

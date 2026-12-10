@@ -33,7 +33,7 @@ if (import.meta.hot) {
   });
 }
 
-export function useLiveCatalog(): LiveCatalog {
+function useLiveCatalog(): LiveCatalog {
   return useSyncExternalStore(catalog.subscribe, catalog.getSnapshot);
 }
 

@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import styles from "./RelayDots.module.css";
 
 export const DOT_COUNT = 4;
-export const STEP_MS = 420;
+const STEP_MS = 420;
 
 type RelayDotsProps = {
   label?: string;

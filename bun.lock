@@ -93,6 +93,17 @@
         "react",
       ],
     },
+    "packages/unused": {
+      "name": "@react-playground/unused",
+      "version": "0.0.0",
+      "dependencies": {
+        "typescript": "^5.9.2",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.0",
+        "fast-check": "^4.11.0",
+      },
+    },
   },
   "overrides": {
     "@modelcontextprotocol/server": "2.3.0",
@@ -350,6 +361,8 @@
     "@react-playground/layout-sheet": ["@react-playground/layout-sheet@workspace:packages/layout-sheet"],
 
     "@react-playground/local-api": ["@react-playground/local-api@workspace:apps/api"],
+
+    "@react-playground/unused": ["@react-playground/unused@workspace:packages/unused"],
 
     "@react-playground/web": ["@react-playground/web@workspace:apps/web"],
 

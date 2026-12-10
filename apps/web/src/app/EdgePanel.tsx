@@ -4,7 +4,7 @@ import { REDUCED_MOTION, SPRING } from "./motion/transitions";
 import { closedOffset, PANEL_PEEK, type EdgeSide } from "./panelGeometry";
 import styles from "./EdgePanel.module.css";
 
-export { STUDIO_RAIL_WIDTH, type EdgeSide } from "./panelGeometry";
+export { STUDIO_RAIL_WIDTH } from "./panelGeometry";
 
 type EdgePanelProps = {
   side: EdgeSide;

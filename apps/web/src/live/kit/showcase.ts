@@ -1,4 +1,4 @@
-export type Point = { x: number; y: number };
+type Point = { x: number; y: number };
 
 const SHOWCASE = "data-showcase";
 

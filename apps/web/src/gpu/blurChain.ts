@@ -1,7 +1,7 @@
 import { effect, sampler, target, type Effect, type Frame, type Gpu, type Target } from "vgpu";
 import { bilinearGaussianTaps } from "./gaussian";
 
-export type BlurChainOptions = {
+type BlurChainOptions = {
   /** Number of half-resolution levels. Level 0 is 1/2 size, level 1 is 1/4, ... Defaults to 3. */
   levels?: number;
   /** Gaussian radius in source texels per pass. Defaults to 4 (5 bilinear reads). */
@@ -11,7 +11,7 @@ export type BlurChainOptions = {
   label?: string;
 };
 
-export type BlurChain = {
+type BlurChain = {
   /** Progressively wider blurs of the source. Bind a level directly: `effect.set({ glow: chain.levels[1] })`. */
   readonly levels: readonly Target[];
   /** Full-resolution source size. Levels resize to halves of it. */

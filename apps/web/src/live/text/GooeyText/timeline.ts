@@ -1,11 +1,11 @@
 export const TYPE_STEP_MS = 220;
 export const ERASE_STEP_MS = 125;
-export const GLIDE_MS = 480;
+const GLIDE_MS = 480;
 export const HOLD_MS = 2200;
-export const BLOOM_MS = 680;
+const BLOOM_MS = 680;
 export const SETTLE_MS = 900;
 export const SETTLE_STAGGER_MS = 70;
-export const BREATH_MS = 1700;
+const BREATH_MS = 1700;
 export const WINDUP_MS = 380;
 export const LAND_MS = 440;
 export const TOUCH = 0.9;
@@ -20,13 +20,13 @@ export const RIDE_HEIGHT = 0.27;
 export const PERIOD_SCALE = 0.52;
 const PERIOD_GAP = 0.04;
 const WINDUP_PULL = 0.16;
-export const SNAP_DISTANCE = 0.52;
+const SNAP_DISTANCE = 0.52;
 export const LEAD = 0.62;
-export const CLING_MS = 360;
+const CLING_MS = 360;
 const LEAD_GAP = 0.08;
 
 export const BRIDGE_DROP = 0.12;
-export const BRIDGE_LETTER = 0.075;
+const BRIDGE_LETTER = 0.075;
 const WAIST_FULL = 0.03;
 const WAIST_SNAP = -0.024;
 export const RETRACT_MS = 120;
@@ -42,7 +42,7 @@ const RECOIL_MS = 100;
 export const GULP_MS = 240;
 const SHORTEST_GULP_MS = 110;
 
-export type Letter = { char: string; left: number; width: number };
+type Letter = { char: string; left: number; width: number };
 export type WordLayout = { letters: Letter[]; left: number; width: number };
 
 export function layoutWord(word: string, measure: (text: string) => number, lineWidth: number): WordLayout {
@@ -95,7 +95,7 @@ function ends(word: WordLayout, fontSize: number): [number, number] {
 
 const RAMP = 0.2;
 
-export function cruise(t: number): number {
+function cruise(t: number): number {
   const x = clamp01(t);
   const top = 1 / (1 - RAMP);
   if (x < RAMP) return (top * x * x) / (2 * RAMP);
@@ -126,7 +126,7 @@ export function periodAt(word: WordLayout, fontSize: number): { x: number; sink:
   return { x: edge + (PERIOD_GAP + radius) * fontSize, sink: (RIDE_HEIGHT - radius) * fontSize };
 }
 
-export type Bridge = { drop: number; letter: number; waist: number; bead: number; beadAt: number; pinch: number };
+type Bridge = { drop: number; letter: number; waist: number; bead: number; beadAt: number; pinch: number };
 export const NO_BRIDGE: Bridge = { drop: 0, letter: 0, waist: 0, bead: 0, beadAt: 0, pinch: 0 };
 
 export type LetterPose = { scale: number; stretch: number; dx: number; dy: number; drain: number; bridge: Bridge };
@@ -154,7 +154,7 @@ export function sway(ms: number, index: number): number {
   return rise * fall * Math.sin((ms / BREATH_MS) * Math.PI * 2 - index * 0.65);
 }
 
-export function thud(ms: number): number {
+function thud(ms: number): number {
   const t = ms / THUD_MS;
   if (t <= 0 || t >= 1) return 0;
   return 0.34 * Math.exp(-3.5 * t) * Math.cos(t * Math.PI * 2 * 1.6) * (1 - t);
@@ -191,12 +191,12 @@ function gulpShape(ms: number, length: number, side: number): Blob {
   return { lobe: side * 0.5 * slosh(u, 1, 1.4), oval: 0.13 * slosh(u, 1.5, 1.5), ripple: 0.06 * slosh(u, 2, 1) };
 }
 
-export function bridgeAcross(d: number): Bridge {
+function bridgeAcross(d: number): Bridge {
   const pull = clamp01((d + NECK_START) / (SNAP_DISTANCE + NECK_START));
   return { ...NO_BRIDGE, drop: BRIDGE_DROP, letter: BRIDGE_LETTER, waist: WAIST_FULL - (WAIST_FULL - WAIST_SNAP) * Math.pow(pull, 1.3), beadAt: PINCH };
 }
 
-export function beading(d: number, ms: number): Bridge {
+function beading(d: number, ms: number): Bridge {
   return { ...bridgeAcross(d), bead: BEAD_AT_SNAP * smoothstep(-BEADING_MS, -BEADING_MS / 3, ms), pinch: PINCH_DEPTH * smoothstep(-PINCHING_MS, 0, ms) };
 }
 

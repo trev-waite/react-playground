@@ -21,7 +21,7 @@ function valueOf(node: ts.Node): string | undefined {
 }
 
 /** JSX text as React receives it: each line trimmed of spaces and tabs where it meets another line, blank lines dropped, the rest joined by a space. */
-export function jsxText(text: string): string {
+function jsxText(text: string): string {
   const lines = text.split("\n");
   return lines
     .map((line, n) => {

@@ -50,7 +50,7 @@ export function followScroll(current: number, target: number, elapsed: number): 
 
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 
-export function mixPose(from: Pose, to: Pose, t: number): Pose {
+function mixPose(from: Pose, to: Pose, t: number): Pose {
   return {
     x: lerp(from.x, to.x, t),
     y: lerp(from.y, to.y, t),

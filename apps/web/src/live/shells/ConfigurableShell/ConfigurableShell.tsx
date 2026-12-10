@@ -11,7 +11,7 @@ const SWIPE_VELOCITY = 0.32;
 const TAP_DISTANCE = 10;
 const CLICK_AFTER_POINTER_MS = 500;
 
-export type ShellAction = {
+type ShellAction = {
   id: string;
   label: string;
   icon?: ReactNode;
@@ -20,7 +20,7 @@ export type ShellAction = {
   pressed?: boolean;
 };
 
-export type ConfigurableShellProps = {
+type ConfigurableShellProps = {
   children: ReactNode;
   actions?: readonly ShellAction[];
   controls?: readonly ShellControl[];
@@ -38,11 +38,7 @@ export type ConfigurableShellProps = {
   className?: string;
 };
 
-export type { ShellControl };
-export type { ValueScale } from "./scales";
-export { linearScale, logScale } from "./scales";
-export { ProximityControl } from "./ProximityControl";
-export { exportControlValues };
+export { linearScale } from "./scales";
 
 function IconSwap({
   state,

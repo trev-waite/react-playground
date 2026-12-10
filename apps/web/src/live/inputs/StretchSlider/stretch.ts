@@ -2,12 +2,12 @@ export const MAX_VALUE = 100;
 export const MAX_STRETCH = 0.14;
 export const CALM_SPEED = 1.1;
 const STRETCH_PER_SPEED = 0.05;
-export const THINNING = 0.45;
-export const POP_SQUASH = 0.7;
+const THINNING = 0.45;
+const POP_SQUASH = 0.7;
 export const POP_KICK = 2.4;
-export const TOUCH_SLOP = 6;
+const TOUCH_SLOP = 6;
 
-export type Spring = { stiffness: number; damping: number };
+type Spring = { stiffness: number; damping: number };
 export const STRETCH_SPRING: Spring = { stiffness: 420, damping: 24 };
 export const FOLLOW_SPRING: Spring = { stiffness: 4900, damping: 140 };
 
@@ -80,7 +80,7 @@ export function touchIntent(dx: number, dy: number): "slide" | "scroll" | null {
   return Math.abs(dx) > Math.abs(dy) ? "slide" : "scroll";
 }
 
-export type PillShape = { scaleX: number; scaleY: number; shiftX: number };
+type PillShape = { scaleX: number; scaleY: number; shiftX: number };
 
 export function pillShape(stretch: number, pop: number, width: number): PillShape {
   const reach = Math.abs(stretch);
@@ -123,7 +123,7 @@ export function parkedX(number: NumberBox, width: number): number {
   return number.left - PARK_GAP - width / 2;
 }
 
-export type Half = { y: number; scale: number };
+type Half = { y: number; scale: number };
 
 export function halfLength(channel: number): number {
   return (channel * HANDLE_HEIGHT + HALF_OVERLAP) / 2;

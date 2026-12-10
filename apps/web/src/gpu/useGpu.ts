@@ -16,7 +16,7 @@ export type GpuSession = {
   canvas: HTMLCanvasElement;
 };
 
-export type GpuStatus = "idle" | "running" | "unsupported" | "error";
+type GpuStatus = "idle" | "running" | "unsupported" | "error";
 
 const INIT_TIMEOUT_MS = 10_000;
 /** vgpu clears to opaque black; experiments keep the canvas see-through for HTML underlays. */
@@ -66,7 +66,7 @@ async function initClient(label: string, features: readonly GPUFeatureName[]): P
   }
 }
 
-export type UseGpuOptions = {
+type UseGpuOptions = {
   label: string;
   alphaMode?: GPUCanvasAlphaMode;
   clearColor?: readonly [number, number, number, number];

@@ -3,7 +3,7 @@ import { connectLetterpress } from "./interaction";
 import { LETTERS } from "./scene";
 import styles from "./Letterpress.module.css";
 
-export type LetterpressProps = {
+type LetterpressProps = {
   /** Set to 0–1 to drive the scene from a parent's scroll timeline. */
   progress?: number;
 };

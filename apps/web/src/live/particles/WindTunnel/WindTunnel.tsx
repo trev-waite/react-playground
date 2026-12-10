@@ -73,7 +73,7 @@ function soften(field: Float32Array, width: number, height: number, passes: numb
   return from;
 }
 
-export type Flow = { u: Float32Array; v: Float32Array; width: number; height: number };
+type Flow = { u: Float32Array; v: Float32Array; width: number; height: number };
 
 export function flowField(solid: Uint8Array, width: number, height: number, centerline: number, reach: number): Flow {
   const open = soften(

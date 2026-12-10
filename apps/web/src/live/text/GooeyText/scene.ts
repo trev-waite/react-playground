@@ -33,7 +33,7 @@ export function measureLines(words: readonly string[]): Lines {
 export const BLUE = [36, 72, 216] as const;
 export const INK = [8, 9, 12] as const;
 
-export type BridgeFrame = {
+type BridgeFrame = {
   from: number;
   fromY: number;
   to: number;
@@ -49,7 +49,7 @@ export type BridgeFrame = {
   spread: number;
 };
 
-export type LetterFrame = {
+type LetterFrame = {
   center: number;
   width: number;
   sx: number;
@@ -81,7 +81,7 @@ export function blobPath(blob: Blob, radius: number, steps = 48): string {
 
 export const DRAIN_SOFTNESS = 0.6;
 
-export function bridgeRadius(bridge: BridgeFrame, s: number): number {
+function bridgeRadius(bridge: BridgeFrame, s: number): number {
   const base = bridge.waist + bridge.start * (1 - s) * (1 - s) + bridge.end * s * s;
   if (bridge.pinch <= 0 || bridge.spread <= 0) return base;
   const dip = (at: number) => Math.exp(-(((s - at) / (bridge.spread * PINCH_WIDTH)) ** 2));

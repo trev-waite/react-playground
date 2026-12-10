@@ -1,4 +1,4 @@
-export type PoemWord = { index: number; text: string };
+type PoemWord = { index: number; text: string };
 
 export function keptPoem(words: readonly string[], kept: ReadonlySet<number>): PoemWord[] {
   return [...kept].filter(index => index >= 0 && index < words.length).toSorted((a, b) => a - b).map(index => ({ index, text: words[index]! }));

@@ -16,7 +16,7 @@ import {
 import { ParticleSim } from "./particleSim";
 import { visibleLoop, type FrameRequest, type VisibleLoop } from "@/live/kit/visibleLoop";
 
-export type ParticleFieldElements = {
+type ParticleFieldElements = {
   root: HTMLElement;
   text: HTMLElement;
   canvas: HTMLCanvasElement;

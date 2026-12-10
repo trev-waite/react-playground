@@ -36,7 +36,7 @@ test("every file is the library, the command, something they reach, or a test", 
   expect(names.filter(name => !shipped.has(name) && !name.endsWith(".test.ts"))).toEqual([]);
 });
 
-test("shipped code imports its own modules by relative path, TypeScript, and Node's path and fs modules, nothing else", () => {
+test("shipped code imports its own modules by relative path, TypeScript, and Node's path and fs builtins, nothing else", () => {
   const wrong = [...shipped].flatMap(name =>
     importsOf(name)
       .filter(({ specifier }) => !/^\.\/[a-z]+\.ts$/.test(specifier) && specifier !== "typescript" && !["node:path", "node:fs/promises"].includes(specifier))

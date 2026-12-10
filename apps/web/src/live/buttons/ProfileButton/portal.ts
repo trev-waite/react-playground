@@ -1,7 +1,7 @@
 export type Point = { x: number; y: number };
-export type Size = { width: number; height: number };
+type Size = { width: number; height: number };
 
-export type RoomLayout = {
+type RoomLayout = {
   arrowTop: number;
   arrowX: number;
   portrait: Point;
@@ -112,7 +112,7 @@ function zoom(from: number, to: number, e: number): number {
   return from * Math.pow(to / from, e);
 }
 
-export type Frame = {
+type Frame = {
   portal: number;
   room: { x: number; y: number; scale: number };
   roomScale: number;
@@ -163,7 +163,7 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t:
 
 export const PULL = cubicBezier(0.72, 0, 0.16, 1);
 
-export type Tracks = { portal: Keyframe[]; room: Keyframe[] };
+type Tracks = { portal: Keyframe[]; room: Keyframe[] };
 
 export function tracks(g: Geometry, ease = PULL): Tracks {
   const portal: Keyframe[] = [];

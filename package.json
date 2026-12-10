@@ -14,12 +14,13 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "lint": "oxlint --deny-warnings",
-    "check": "bun run lint && bun run typecheck && bun run test",
+    "check": "bun run lint && bun run format:check && bun run unused && bun run typecheck && bun run test",
     "check:built": "bun run --cwd apps/web check:built",
     "start": "turbo run start",
     "smoke:local": "bun run --cwd apps/web smoke:local",
     "format": "bun packages/format/src/cli.ts",
-    "format:check": "bun packages/format/src/cli.ts --check"
+    "format:check": "bun packages/format/src/cli.ts --check",
+    "unused": "bun packages/unused/src/cli.ts"
   },
   "overrides": {
     "@modelcontextprotocol/server": "2.3.0",
@@ -33,5 +34,11 @@
   },
   "format": {
     "ignore": ["apps/web/src/experimental/ideas/**"]
+  },
+  "unused": {
+    "entries": [
+      "apps/web/src/gpu/vgpuGate.ts",
+      "apps/web/src/live/kit/Versions/Versions.tsx"
+    ]
   }
 }
