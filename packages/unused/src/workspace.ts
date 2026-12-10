@@ -19,8 +19,11 @@ export type Manifest = {
   unused?: { entries?: unknown; ignore?: unknown };
 };
 
-/** A package in the repo: its folder relative to the root ("" for the root), its manifest, and how TypeScript resolves its imports. */
-export type Workspace = { dir: string; manifest: Manifest; options: ts.CompilerOptions };
+/**
+ * A package in the repo: its folder relative to the root ("" for the root), its manifest, how TypeScript resolves its
+ * imports, and the packages its own tsconfig `extends`.
+ */
+export type Workspace = { dir: string; manifest: Manifest; options: ts.CompilerOptions; configPackages: string[] };
 
 /** The repo as this tool sees it: its packages, deepest first, and every file git tracks or would track. */
 export type Repo = { root: string; workspaces: Workspace[]; files: string[]; entries: string[]; ignore: string[] };
@@ -44,9 +47,14 @@ export async function loadRepo(given: string): Promise<Repo> {
   const rootManifest = await readManifest(root, "");
   const globs = workspaceGlobs(rootManifest).map(glob => new Bun.Glob(glob));
   const dirs = files.filter(file => file.endsWith("/package.json")).map(file => path.dirname(file)).filter(dir => globs.some(glob => glob.match(dir)));
-  const rootOptions = compilerOptions(root, "") ?? DEFAULT_OPTIONS;
+  const rootConfig = tsconfig(root, "");
   // A package without its own tsconfig resolves the way the root's does, aliases included.
-  const workspaces = await Promise.all(["", ...dirs].map(async dir => ({ dir, manifest: dir ? await readManifest(root, dir) : rootManifest, options: compilerOptions(root, dir) ?? rootOptions })));
+  const workspaces = await Promise.all(
+    ["", ...dirs].map(async dir => {
+      const config = tsconfig(root, dir);
+      return { dir, manifest: dir ? await readManifest(root, dir) : rootManifest, options: (config ?? rootConfig)?.options ?? DEFAULT_OPTIONS, configPackages: config?.packages ?? [] };
+    }),
+  );
   return {
     root,
     workspaces: workspaces.toSorted((a, b) => b.dir.length - a.dir.length),
@@ -74,13 +82,16 @@ function workspaceGlobs(manifest: Manifest): string[] {
   return Array.isArray(manifest.workspaces) ? manifest.workspaces : (manifest.workspaces?.packages ?? []);
 }
 
-function compilerOptions(root: string, dir: string): ts.CompilerOptions | undefined {
+/** A folder's tsconfig: its compiler options, and the packages it `extends`, which it needs installed. */
+function tsconfig(root: string, dir: string): { options: ts.CompilerOptions; packages: string[] } | undefined {
   const config = path.join(root, dir, "tsconfig.json");
   if (!ts.sys.fileExists(config)) return undefined;
   const parsed = ts.getParsedCommandLineOfConfigFile(config, {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: diagnostic => {
     throw new Error(`${config}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`);
   } });
-  return { ...DEFAULT_OPTIONS, ...parsed!.options };
+  const extended: unknown = (parsed!.raw as { extends?: unknown }).extends;
+  const packages = (Array.isArray(extended) ? extended : [extended]).filter((target): target is string => typeof target === "string" && !/^[./]/.test(target));
+  return { options: { ...DEFAULT_OPTIONS, ...parsed!.options }, packages };
 }
 
 function globList(value: unknown, key: string): string[] {

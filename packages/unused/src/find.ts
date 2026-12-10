@@ -1,7 +1,7 @@
 import { builtinModules } from "node:module";
 import path from "node:path";
 import ts from "typescript";
-import { scan, type Names, type Scan } from "./scan.ts";
+import { scan, type Names, type Reexport, type Scan } from "./scan.ts";
 import { CODE, listed, loadRepo, ownerOf, type Manifest, type Repo, type Workspace } from "./workspace.ts";
 
 /** Something nothing uses, or something used that is not declared. Paths are relative to the repo root; lines count from 1. */
@@ -30,7 +30,7 @@ export async function findUnused(root: string): Promise<Finding[]> {
 
   // Reaching: which files run, starting from the entry points.
   const scans = new Map<string, Scan>();
-  const forwards = new Map<string, { target: string; from: string; as: string }[]>();
+  const forwards = new Map<string, (Reexport & { target: string })[]>();
   const packagesUsed = new Map<Workspace, Map<string, PackageUse>>();
   const asked = new Map<string, Set<string> | "all">([...entries].map(file => [file, "all"]));
   const ask = (file: string, names: Names): boolean => {
@@ -69,9 +69,9 @@ export async function findUnused(root: string): Promise<Finding[]> {
       if (target.packageName) notePackage(owner, target.packageName, { file, line, types });
       if (target.missing) findings.push({ kind: "unresolved", file, line, specifier });
     }
-    for (const { specifier, from, as } of scanned.reexports) {
-      const target = resolver.resolve(file, owner, specifier).file;
-      if (target) forwards.set(file, [...(forwards.get(file) ?? []), { target, from, as }]);
+    for (const reexport of scanned.reexports) {
+      const target = resolver.resolve(file, owner, reexport.specifier).file;
+      if (target) forwards.set(file, [...(forwards.get(file) ?? []), { ...reexport, target }]);
     }
     for (const { patterns, names, line } of scanned.globs) {
       const matched = matchGlobs(repo, file, owner, patterns);
@@ -92,8 +92,8 @@ export async function findUnused(root: string): Promise<Finding[]> {
     const names = new Set(scans.get(file)?.exports.map(({ name }) => name));
     if (seen.has(file)) return names;
     seen.add(file);
-    for (const { target, as } of forwards.get(file) ?? []) {
-      if (as === "*") for (const name of visible(target, seen)) if (name !== "default") names.add(name);
+    for (const forward of forwards.get(file) ?? []) {
+      if (forward.kind === "star") for (const name of visible(forward.target, seen)) if (name !== "default") names.add(name);
     }
     return names;
   };
@@ -105,8 +105,8 @@ export async function findUnused(root: string): Promise<Finding[]> {
     const names = asked.get(file);
     if (!names) continue;
     const own = new Set(scans.get(file)!.exports.map(({ name }) => name));
-    for (const { target, from, as } of forwards.get(file)!) {
-      if (ask(target, passing(names, own, from, as, visible(target))) && forwards.has(target)) pending.push(target);
+    for (const forward of forwards.get(file)!) {
+      if (ask(forward.target, passing(names, own, forward, visible(forward.target))) && forwards.has(forward.target)) pending.push(forward.target);
     }
   }
 
@@ -151,9 +151,10 @@ export async function findUnused(root: string): Promise<Finding[]> {
  * every name the module does not declare itself, never `default`; asked for all
  * of them, it passes every name its source offers but `default`.
  */
-function passing(names: Set<string> | "all", own: Set<string>, from: string, as: string, offered: Set<string>): Names {
-  if (as !== "*") return names === "all" || names.has(as) ? (from === "*" ? "all" : [from]) : [];
-  return [...(names === "all" ? offered : names)].filter(name => !own.has(name) && name !== "default");
+function passing(names: Set<string> | "all", own: Set<string>, forward: Reexport, offered: Set<string>): Names {
+  if (forward.kind === "star") return [...(names === "all" ? offered : names)].filter(name => !own.has(name) && name !== "default");
+  if (names !== "all" && !names.has(forward.as)) return [];
+  return forward.kind === "namespace" ? "all" : [forward.from];
 }
 
 /** Where a package is first imported, and whether only for its types. */
@@ -180,9 +181,9 @@ async function entryPoints(repo: Repo, fileSet: Set<string>): Promise<{ entries:
   for (const workspace of repo.workspaces) {
     const inside = (file: string) => path.join(workspace.dir, file);
     const { manifest } = workspace;
-    // Node loads index.js when a package names neither main nor exports.
-    const fallback = manifest.main === undefined && manifest.exports === undefined ? ["index.js"] : [];
-    for (const target of [manifest.main, manifest.module, manifest.types, ...binTargets(manifest.bin), ...leaves(manifest.exports), ...fallback]) {
+    // Node loads `main` as written, or with `.js`, or as a folder's index.js; and index.js when a package names neither main nor exports.
+    const main = manifest.main === undefined ? (manifest.exports === undefined ? ["index.js"] : []) : [manifest.main, `${manifest.main}.js`, path.join(manifest.main, "index.js")];
+    for (const target of [...main, manifest.module, manifest.types, ...binTargets(manifest.bin), ...leaves(manifest.exports)]) {
       if (!target) continue;
       // A subpath pattern's `*` stands for any string, slashes included.
       const pattern = new RegExp(`^${inside(target).split("*").map(part => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
@@ -198,9 +199,10 @@ async function entryPoints(repo: Repo, fileSet: Set<string>): Promise<{ entries:
     if (/(^|\/)[^/]+[._](test|spec)\.[cm]?[jt]sx?$/.test(file) || /\.d\.[cm]?ts$/.test(file) || /^[^/]+\.config\.[cm]?[jt]s$/.test(local)) add(file);
     if (file.endsWith(".html")) {
       const html = await Bun.file(path.join(repo.root, file)).text();
-      for (const [, src] of html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/g)) {
-        if (/^[a-z]+:|^\/\//i.test(src!)) continue;
-        for (const candidate of src!.startsWith("/") ? [path.join(owner.dir, src!), path.join(owner.dir, "public", src!)] : [path.join(path.dirname(file), src!)]) add(candidate);
+      for (const [, url] of html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) {
+        if (/^[a-z]+:|^\/\//i.test(url!)) continue;
+        const src = url!.replace(/[?#].*$/, "");
+        for (const candidate of src.startsWith("/") ? [path.join(owner.dir, src), path.join(owner.dir, "public", src)] : [path.join(path.dirname(file), src)]) add(candidate);
       }
     }
   }
@@ -246,15 +248,17 @@ class Resolver {
     const resolved = ts.resolveModuleName(bare, path.join(this.repo.root, from), owner.options, ts.sys, this.cacheFor(owner)).resolvedModule;
     const real = resolved && path.relative(this.repo.root, ts.sys.realpath?.(resolved.resolvedFileName) ?? resolved.resolvedFileName);
     const file = real && !real.startsWith("..") && !real.includes("node_modules/") ? real : this.onDisk(from, owner, bare);
-    if (bare.startsWith("#")) {
-      // A package's `imports` can point at a file of its own or at another package.
-      const installed = resolved?.resolvedFileName.split("node_modules/").at(-1);
-      return file ? { file } : resolved && installed ? { packageName: packageOf(installed) } : { missing: true };
-    }
+    // A package's `imports` can point at a file of its own or at another package, a workspace one included.
+    // A workspace package's real path is its source; the path it was found by, through node_modules, names the package.
+    // The resolver keeps that path as `originalPath` when it followed a symlink, which its public types leave out.
+    const foundAt = resolved && ((resolved as { originalPath?: string }).originalPath ?? resolved.resolvedFileName);
+    const installed = foundAt?.includes("node_modules/") ? packageOf(foundAt.split("node_modules/").at(-1)!) : undefined;
+    if (bare.startsWith("#")) return file || installed ? { file, packageName: installed } : { missing: true };
     const relative = bare.startsWith(".") || bare.startsWith("/");
     if (relative) return file ? { file } : { missing: true };
+    // An alias whose pattern matches but which names no file falls back to the package of that name, as the compiler does.
     const aliased = Object.keys(owner.options.paths ?? {}).some(pattern => matchesAlias(pattern, bare));
-    if (aliased) return file ? { file } : { missing: true };
+    if (aliased && !installed) return file ? { file } : { missing: true };
     return { file, packageName: packageOf(bare) };
   }
 
@@ -302,7 +306,7 @@ async function neededPackages(repo: Repo, workspace: Workspace, imported: Set<st
     if (!installed.has(name)) installed.set(name, await installedManifest(repo, workspace, name));
     return installed.get(name);
   };
-  const needed = new Set(imported);
+  const needed = new Set([...imported, ...workspace.configPackages.map(packageOf)]);
   const types = workspace.options.types;
   for (const name of types ?? []) {
     needed.add(packageOf(name));

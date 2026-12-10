@@ -11,8 +11,8 @@ export type Names = string[] | "all";
  */
 type Use = { specifier: string; names: Names; line: number; types?: true };
 
-/** `export { from as as } from "x"`; `*` for `export * from "x"` (both sides) and `export * as as from "x"` (`from` only). */
-type Reexport = { specifier: string; from: string; as: string };
+/** `export * from "x"`, `export * as as from "x"`, or `export { from as as } from "x"`, whose names can be any string, `"*"` too. */
+export type Reexport = { specifier: string } & ({ kind: "star" } | { kind: "namespace"; as: string } | { kind: "names"; from: string; as: string });
 
 /** A Vite `import.meta.glob`: the files its patterns match, relative to the file, and the names it takes from each. */
 type GlobUse = { patterns: string[]; names: Names; line: number };
@@ -29,10 +29,13 @@ export function scan(file: string, text: string): Scan {
   const extension = file.match(/\.[cm]?([jt]sx?)$/)?.[1] ?? "ts";
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, KIND[extension]);
   const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-  const result: Scan = { uses: [], globs: [], exports: [], reexports: [], jsxLine: undefined, jsxImportSource: text.match(/@jsxImportSource\s+(\S+)/)?.[1] };
-  for (const reference of source.typeReferenceDirectives) {
-    result.uses.push({ specifier: reference.fileName, names: [], line: source.getLineAndCharacterOfPosition(reference.pos).line + 1, types: true });
-  }
+  // The parser reads the pragma from the file's comments, as the compiler does; its pragma map is not public API.
+  const pragma = (source as unknown as { pragmas: Map<string, { arguments: { factory?: string } }> }).pragmas.get("jsximportsource");
+  const result: Scan = { uses: [], globs: [], exports: [], reexports: [], jsxLine: undefined, jsxImportSource: pragma?.arguments.factory };
+  const lineAt = (position: number) => source.getLineAndCharacterOfPosition(position).line + 1;
+  for (const reference of source.typeReferenceDirectives) result.uses.push({ specifier: reference.fileName, names: [], line: lineAt(reference.pos), types: true });
+  // `/// <reference path>` puts a file's declarations in scope; a relative path is how it is written either way.
+  for (const reference of source.referencedFiles) result.uses.push({ specifier: reference.fileName.startsWith(".") ? reference.fileName : `./${reference.fileName}`, names: "all", line: lineAt(reference.pos) });
   const take = (specifier: ts.Expression | undefined, names: Names, at: ts.Node) => {
     if (specifier && ts.isStringLiteralLike(specifier)) result.uses.push({ specifier: specifier.text, names, line: lineOf(at) });
   };
@@ -47,13 +50,13 @@ export function scan(file: string, text: string): Scan {
       const from = statement.moduleSpecifier && ts.isStringLiteral(statement.moduleSpecifier) ? statement.moduleSpecifier.text : undefined;
       take(statement.moduleSpecifier, [], statement);
       if (!clause) {
-        if (from) result.reexports.push({ specifier: from, from: "*", as: "*" });
+        if (from) result.reexports.push({ specifier: from, kind: "star" });
       } else if (ts.isNamespaceExport(clause)) {
-        if (from) result.reexports.push({ specifier: from, from: "*", as: clause.name.text });
+        if (from) result.reexports.push({ specifier: from, kind: "namespace", as: clause.name.text });
         offer(clause.name, statement);
       } else {
         for (const element of clause.elements) {
-          if (from) result.reexports.push({ specifier: from, from: (element.propertyName ?? element.name).text, as: element.name.text });
+          if (from) result.reexports.push({ specifier: from, kind: "names", from: (element.propertyName ?? element.name).text, as: element.name.text });
           offer(element.name, element);
         }
       }
@@ -67,6 +70,7 @@ export function scan(file: string, text: string): Scan {
     }
   }
 
+  const javascript = extension.startsWith("j");
   const visit = (node: ts.Node): void => {
     if (result.jsxLine === undefined && (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node))) result.jsxLine = lineOf(node);
     if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) take(node.moduleReference.expression, "all", node);
@@ -79,9 +83,12 @@ export function scan(file: string, text: string): Scan {
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
       take(node.argument.literal as ts.Expression, node.qualifier ? [ts.isIdentifier(node.qualifier) ? node.qualifier.text : leftmost(node.qualifier)] : "all", node);
     } else if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "URL" && node.arguments?.[1] && isImportMeta(node.arguments[1], "url")) {
-      take(node.arguments[0], [], node);
+      // A worker to start or an asset to read as it is: what uses it, and how, is outside the code.
+      take(node.arguments[0], "all", node);
     }
     ts.forEachChild(node, visit);
+    // In a JavaScript file, JSDoc is where its types are written, `import("./x").T` among them.
+    if (javascript) for (const doc of (node as { jsDoc?: ts.JSDoc[] }).jsDoc ?? []) visit(doc);
   };
   visit(source);
   return result;

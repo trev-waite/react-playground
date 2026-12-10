@@ -25,6 +25,11 @@ test("keeps a module running when the last name it was re-exported for goes", ()
   expect(fix('export { a, type T } from "./setup";\n', "a")).toBe('import "./setup";\nexport { type T } from "./setup";\n');
 });
 
+test("lets a re-export of types alone go, as compilers do, and turns an unused namespace into what it ran", () => {
+  expect(fix('export { type T } from "./dep";\nexport const a = 1;\n', "T")).toBe("export const a = 1;\n");
+  expect(fix('export * as ns from "./dep" with { type: "json" };\nexport type * as types from "./types";\nexport const a = 1;\n', "ns", "types")).toBe('import "./dep" with { type: "json" };\nexport const a = 1;\n');
+});
+
 test("keeps a module's import attributes when only its loading stays", () => {
   expect(fix('export { data } from "./data.json" with { type: "json" };\n', "data")).toBe('import "./data.json" with { type: "json" };\n');
 });
@@ -57,13 +62,15 @@ const modules = await Promise.all(
 );
 const exportedNames = (file: string, text: string) => new Set(scan(file, text).exports.map(({ name }) => name));
 
-/** The modules a file loads when it runs: every import and re-export but `import type` and `export type`, the only ones a per-file compiler can drop. */
+/** The modules a file loads when it runs: every import but `import type`, and every re-export but one of types alone, which compilers drop. */
 function loaded(file: string, text: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   return source.statements
     .flatMap(statement => {
       if (ts.isImportDeclaration(statement)) return statement.importClause?.isTypeOnly ? [] : [statement.moduleSpecifier];
-      return ts.isExportDeclaration(statement) && statement.moduleSpecifier && !statement.isTypeOnly ? [statement.moduleSpecifier] : [];
+      if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || statement.isTypeOnly) return [];
+      const clause = statement.exportClause;
+      return clause && ts.isNamedExports(clause) && clause.elements.every(element => element.isTypeOnly) ? [] : [statement.moduleSpecifier];
     })
     .map(specifier => (specifier as ts.StringLiteral).text)
     .filter((specifier, n, all) => all.indexOf(specifier) === n)

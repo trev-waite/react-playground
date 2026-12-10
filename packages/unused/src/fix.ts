@@ -2,11 +2,11 @@ import ts from "typescript";
 
 /**
  * Stops exporting `names` from a module, editing its syntax: drops the
- * `export` keyword from a declaration and the name from an `export { }` list,
- * and the whole list once it is empty. What the module did at runtime stays:
- * an `import "x"` (with its attributes) keeps "x" running once
- * `export { } from "x"` no longer exports a value, and `export {}` keeps the file a module once nothing else
- * does. A default export, and a declaration that binds a name still in use
+ * `export` keyword from a declaration, the name from an `export { }` list and
+ * the whole list once it is empty, and an `export * as ns`. What the module did
+ * at runtime stays: an `import "x"` (with its attributes) keeps "x" running once
+ * a re-export that loaded it no longer exports a value, and `export {}` keeps
+ * the file a module once nothing else does. A default export, and a declaration that binds a name still in use
  * beside an unused one, are left as they are, since no edit of the keyword
  * alone removes just the unused part. Returns the text unchanged when nothing
  * can be removed.
@@ -21,12 +21,18 @@ export function unexport(file: string, text: string, names: ReadonlySet<string>)
   const whole = (node: ts.Node) => (change--, { start: node.getStart(source), end: node.end + (text.slice(node.end).match(/^[ \t]*\r?\n/)?.[0].length ?? 0) });
 
   for (const statement of source.statements) {
+    if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamespaceExport(statement.exportClause)) {
+      if (!names.has(statement.exportClause.name.text)) continue;
+      const load = statement.isTypeOnly ? undefined : loading(statement, source);
+      cuts.push(load ? { start: statement.getStart(source), end: statement.end, text: load } : whole(statement));
+      continue;
+    }
     if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
       const elements = statement.exportClause.elements;
       const kept = elements.filter(element => !names.has(element.name.text));
       if (kept.length === elements.length) continue;
-      // Per-file compilers (Bun, Vite, esbuild) cannot tell a type from a value, so only `export type { } from` goes unloaded.
-      const load = statement.moduleSpecifier && !statement.isTypeOnly ? `import ${text.slice(statement.moduleSpecifier.getStart(source), (statement.attributes ?? statement.moduleSpecifier).end)};` : undefined;
+      // Compilers drop a re-export of types alone, `export { type T } from` as much as `export type { T } from`, so only one with a value loads its module.
+      const load = !statement.isTypeOnly && elements.some(element => !element.isTypeOnly) ? loading(statement, source) : undefined;
       if (!kept.length) {
         cuts.push(load ? { start: statement.getStart(source), end: statement.end, text: load } : whole(statement));
         continue;
@@ -60,6 +66,12 @@ export function unexport(file: string, text: string, names: ReadonlySet<string>)
   // Without semicolons, removing a statement can join its neighbours into one, which still parses.
   if (result.statements.length !== source.statements.length + change) throw new Error(`${file}: stopping exports would join two statements into one; end its statements with semicolons first.`);
   return fixed;
+}
+
+/** The `import "x"` that runs what a re-export from "x" ran, attributes and all; none for an `export { }` of local names. */
+function loading(statement: ts.ExportDeclaration, source: ts.SourceFile): string | undefined {
+  const { moduleSpecifier, attributes } = statement;
+  return moduleSpecifier && `import ${source.text.slice(moduleSpecifier.getStart(source), (attributes ?? moduleSpecifier).end)};`;
 }
 
 function bound(name: ts.BindingName): string[] {
