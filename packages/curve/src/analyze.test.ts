@@ -218,11 +218,14 @@ describe("where each rule's edge lies", () => {
     }
   });
 
-  test("judges a motion out and back as one motion; a gap before it got going hides no pause between moves, but one after it stopped could hide a swing back", () => {
+  test("judges a motion out and back as one motion; a gap can hide a pause between moves only where it has time to go out or back and pause there", () => {
     expect(one(t => (t < 600 ? 100 * Math.sin((Math.PI * t) / 600) : 0), frames(900), twoStageCheck).status).toBe("pass");
-    expect(one(glide, without(frames(800), 60, 160), twoStageCheck).status).toBe("pass");
+    expect(one(glide, without(frames(800), 60, 100), twoStageCheck).status).toBe("pass");
+    // Out 25 and back to where the glide went on, slowly enough to count as a pause.
+    expect(one(glide, without(frames(800), 60, 160), twoStageCheck)).toMatchObject({ status: "inconclusive", reason: "gap", at: 50 });
+    // Held since it landed, and then back more than a tenth of the way before coming in again.
     expect(one(glide, without(frames(800), 600, 650), twoStageCheck)).toMatchObject({ status: "inconclusive", reason: "gap" });
-    expect(one(glide, without(frames(800), 505, 560), twoStageCheck).status).toBe("pass");
+    expect(one(glide, without(frames(800), 505, 560), twoStageCheck)).toMatchObject({ status: "inconclusive", reason: "gap" });
   });
 
   test("finds a dip shorter than its window, and none after a move too small to count", () => {
@@ -240,6 +243,22 @@ describe("where each rule's edge lies", () => {
     expect(one(held, frames(600, 4), watched)).toMatchObject({ status: "fail", reason: "dip" });
     expect(one(held, without(frames(600, 4), 145, 172), watched)).toMatchObject({ status: "inconclusive", reason: "gap", at: 144 });
     expect(one(held, without(frames(600, 4), 98, 125), watched)).toMatchObject({ status: "inconclusive", reason: "gap", at: 96 });
+  });
+
+  test("calls a gap inconclusive where a pause could hide beyond both its ends, further along than either", () => {
+    // Out to 12, held there for 60 ms, back to 6, then on to 100: both ends of the gap fall short of the 10 a first move needs.
+    const outAndBack = (t: number) => (t < 30 ? t * 0.4 : t < 90 ? 12 : t < 105 ? 12 - (t - 90) * 0.4 : Math.min(100, 6 + (t - 105) * 0.4));
+    const watched = { ...twoStageCheck, maxGapMs: 20 };
+    expect(one(outAndBack, frames(600, 4), watched)).toMatchObject({ status: "fail", reason: "dip" });
+    expect(one(outAndBack, without(frames(600, 4), 10, 100), watched)).toMatchObject({ status: "inconclusive", reason: "gap", at: 8 });
+  });
+
+  test("measures the speed before a landing along its path, so an overshoot coming back in is no snap", () => {
+    // Past 2 to 4.85 and back at 1 a frame, then the last 0.11 in: the window before it began at 2.12, where it ends.
+    const back = [0, 0, 0, 0, 0, 0.76, 2.12, 3.48, 4.85, 4.11, 3.11, 2.11, 2, 2, 2, 2];
+    const data = { version: 1 as const, names: ["x"], actionEnd: 0, end: 135, frames: back.map((x, index) => ({ t: index * 9, values: [x] })) };
+    const check: Check = { check: "snap", value: "x", to: 2, within: 0, times: 1, windowMs: 37, maxGapMs: 22.5 };
+    expect(analyze(readTrace(data), [check])[0]).toMatchObject({ status: "pass" });
   });
 
   test("calls an unwatched end inconclusive only when frames stopped, not when they showed the value hidden", () => {

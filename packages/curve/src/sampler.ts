@@ -4,9 +4,12 @@ import type { Frame, Property, TraceData, Track } from "./trace.ts";
 export type InPageCurve = {
   /** Calls `sample` once per painted frame until the returned stop is called. */
   everyFrame: (sample: () => void) => () => void;
-  /** Samples `track` at once, then every frame. Only one recording runs at a time. */
-  start: (track: Track[]) => void;
-  /** Keeps sampling for `tailMs`, then stops and returns the trace, for the runner to check with `readTrace`. */
+  /**
+   * Samples `track` every frame from the next one painted, and resolves at that first sample, so a page slow to paint
+   * its first frame leaves no gap before the action. Only one recording runs at a time.
+   */
+  start: (track: Track[]) => Promise<void>;
+  /** Keeps sampling for `tailMs`, then stops and returns the trace, for the runner to check with `readTrace`. Needs `start` to have resolved. */
   finish: (tailMs: number) => Promise<TraceData>;
   cancel: () => void;
 };
@@ -61,20 +64,26 @@ function installCurve() {
     recording = null;
   };
 
-  const start = (track: Track[]) => {
-    if (recording) throw new Error("Curve is already recording; finish or cancel that recording first.");
-    const since = performance.now();
-    const frames: Frame[] = [];
-    const sample = () => {
-      frames.push({ t: performance.now() - since, values: track.map(({ selector, property }) => read(document.querySelector(selector), property)) });
-    };
-    sample();
-    recording = { since, names: track.map(({ name }) => name), frames, stop: everyFrame(sample) };
-  };
+  const start = (track: Track[]) =>
+    new Promise<void>(resolve => {
+      if (recording) throw new Error("Curve is already recording; finish or cancel that recording first.");
+      const current = { since: 0, names: track.map(({ name }) => name), frames: [] as Frame[], stop: () => {} };
+      const sample = () => {
+        const now = performance.now();
+        if (!current.frames.length) {
+          current.since = now;
+          resolve();
+        }
+        current.frames.push({ t: now - current.since, values: track.map(({ selector, property }) => read(document.querySelector(selector), property)) });
+      };
+      current.stop = everyFrame(sample);
+      recording = current;
+    });
 
   const finish = (tailMs: number) => {
     const current = recording;
     if (!current) return Promise.reject(new Error("Curve is not recording."));
+    if (!current.frames.length) return Promise.reject(new Error("Curve has not sampled a frame yet; wait for start to resolve."));
     const actionEnd = performance.now() - current.since;
     return new Promise<TraceData>(resolve => {
       setTimeout(() => {

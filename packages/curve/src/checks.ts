@@ -121,26 +121,46 @@ export function twoStage(series: Series, { dipBelow = 0.15, dipMs = 48, share = 
   // Where a pause could hide: slow frames count in full, and a gap for the time it had spare after moving the rest of its
   // distance at the fastest speed seen, creeping at the dip's speed (all of it, if it moved faster than anything seen).
   // A pause runs on across gaps and the slow frames between them, and needs a real move on each side of somewhere in it:
-  // `high` is the furthest along the run could have been, and `low` the least: a gap can swing back past its ends as far as the
-  // speed it has to spare, after what is left of the pause, goes out and back (without bound, if it moved faster than anything seen).
+  // `high` is the furthest along the run could have been, and `low` the least.
   const along = (x: number) => (x - first.x) * direction;
-  const swing = (a: Point, b: Point, pause: number) => {
+  const pairs = series.pairs();
+  const spares = pairs.map(([a, b]) => {
     const [dt, moved] = [b.t - a.t, Math.abs(b.x - a.x)];
-    return dt <= series.maxGap ? 0 : moved / dt > fastest ? Infinity : Math.max(0, fastest * (dt - pause) - moved) / 2;
+    if (along(b.x) - along(a.x) < slowBelow * dt) return dt;
+    return dt <= series.maxGap ? 0 : moved / dt > fastest ? dt : Math.min(dt, (fastest * dt - moved) / (fastest - slowBelow));
+  });
+  // The most slow time that could run on from the start of each pair: through each pair slow all through, into the next one,
+  // and into an unwatched end.
+  const onward = [...pairs.map(() => 0), series.tail()?.ms ?? 0];
+  for (let index = pairs.length - 1; index >= 0; index--) {
+    const [a, b] = pairs[index]!;
+    onward[index] = spares[index]! + (spares[index] === b.t - a.t ? onward[index + 1]! : 0);
+  }
+  // A gap can swing past its ends, but moving backwards is slow, so a pause out there takes in the trip back. Going out at
+  // the fastest speed seen, `slow` ms before the end it returns to, it gets furthest when the trip out and back meet; at least
+  // `need` of the pause must fall in the gap. Without bound, if the gap moved faster than anything seen.
+  const swing = (out: number, back: number, dt: number, need: number) => {
+    if (need > dt) return -Infinity;
+    const meet = fastest > 0 ? (out - back + fastest * dt) / (2 * fastest) : 0;
+    const slow = Math.min(dt, Math.max(need, 0, meet));
+    return Math.min(out + fastest * (dt - slow), back + fastest * slow);
   };
+  const unbounded = (a: Point, b: Point) => Math.abs(b.x - a.x) / (b.t - a.t) > fastest;
+  /** Furthest along a pause could start in a gap, holding on through what may follow it. */
+  const startsBy = (a: Point, b: Point, after: number) => (unbounded(a, b) ? Infinity : swing(along(a.x), along(b.x), b.t - a.t, dipMs - after));
+  /** Least far along a pause could end in a gap, having run since what came before it. */
+  const endsBy = (a: Point, b: Point, before: number) => (unbounded(a, b) ? -Infinity : -swing(-along(b.x), -along(a.x), b.t - a.t, dipMs - before));
   type Run = { ms: number; low: number; high: number; gap?: Gap };
   let run: Run = { ms: 0, low: 0, high: 0 };
-  for (const [a, b] of series.pairs()) {
-    const [dt, moved] = [b.t - a.t, Math.abs(b.x - a.x)];
-    const isGap = dt > series.maxGap;
-    const spare = along(b.x) - along(a.x) < slowBelow * dt ? dt : !isGap ? 0 : moved / dt > fastest ? dt : Math.min(dt, (fastest * dt - moved) / (fastest - slowBelow));
-    const own = isGap && spare > 0 ? { t: a.t, ms: dt } : undefined;
+  for (const [index, [a, b]] of pairs.entries()) {
+    const [dt, spare] = [b.t - a.t, spares[index]!];
+    const own = dt > series.maxGap && spare > 0 ? { t: a.t, ms: dt } : undefined;
     const [low, high] = run.ms ? [run.low, run.high] : [along(a.x), along(a.x)];
-    const swung = Math.min(low, along(a.x), along(b.x)) - swing(a, b, Math.max(0, dipMs - run.ms));
-    const reach = { low: swung, high: Math.max(high, along(spare === dt ? b.x : a.x)) };
+    const out = own ? startsBy(a, b, onward[index + 1]!) : -Infinity;
+    const reach = { low: Math.min(low, along(a.x), along(b.x), own ? endsBy(a, b, run.ms) : Infinity), high: Math.max(high, along(spare === dt ? b.x : a.x), out) };
     const gap = run.gap ?? own;
     if (gap && run.ms + spare >= dipMs && Math.min(reach.high, along(last.x) - reach.low) >= share * travel) return unseen(series, gap, "a pause between moves could hide");
-    run = spare === dt ? { ms: run.ms + dt, ...reach, gap } : { ms: spare, low: along(b.x) - swing(a, b, dipMs), high: along(b.x), gap: own };
+    run = spare === dt ? { ms: run.ms + dt, ...reach, gap } : { ms: spare, low: Math.min(along(b.x), own ? endsBy(a, b, 0) : Infinity), high: Math.max(along(b.x), out), gap: own };
   }
   const tail = series.tail();
   if (tail && run.ms + tail.ms - (share * travel) / fastest >= dipMs && along(last.x) >= share * travel) return unseen(series, tail, "a pause and a second move could follow");
@@ -174,18 +194,19 @@ export function snap(series: Series, { to, within, minStep = 2 * within, times =
   const into = points.findLastIndex((point, index) => index > 0 && inside(point.x) && !inside(points[index - 1]!.x));
   if (into < 0) return unsure("no-landing", last.t, last.x, to, `never stepped into ${band}, so there is no landing to judge`);
   const [before, landed] = [points[into - 1]!, points[into]!];
-  const span = series.windowed(windowMs, into).at(-1) ?? { from: first.t, speed: (before.x - first.x) / (before.t - first.t || 1) };
-  const covered = series.widest(span.from, landed.t);
+  const from = series.windowed(windowMs, into).at(-1)?.from ?? first.t;
+  const covered = series.widest(from, landed.t);
   if (covered.ms > series.maxGap) return unseen(series, covered, `it approached and stepped into ${band}`);
   const step = Math.abs(landed.x - before.x);
-  const recent = Math.abs(span.speed);
+  // Along its path, so an overshoot coming back in moves as fast as it went, though it ends near where the window began.
+  const recent = series.travelled(from, before.t) / (before.t - from || 1);
   const gap = landed.t - before.t;
   const limit = Math.max(minStep, times * recent * gap);
   const said = `stepped ${num(step)} into ${band} at ${ms(landed.t)}; limit ${num(limit)} (the larger of ${num(minStep)} and ${times}× the ${num(recent * gap)} its speed just before would cover)`;
   if (step > limit) return fail("snap", landed.t, step, limit, `snapped: ${said}`);
   // A dropped frame in the lookback gives the step more time, and the speed a longer reach back into faster motion.
   // So it earns no allowance: a step past what a normal frame at the slowest seen speed there would cover passes only if every frame was seen.
-  const lookback = series.pairs().filter(([a, b]) => a.t >= span.from && b.t <= landed.t);
+  const lookback = series.pairs().filter(([a, b]) => a.t >= from && b.t <= landed.t);
   const dropped = lookback.find(([a, b]) => b.t - a.t > 1.5 * cadence);
   const seen = lookback.filter(([a, b]) => b.t - a.t <= 1.5 * cadence && b !== landed).map(([a, b]) => Math.abs(b.x - a.x) / (b.t - a.t));
   if (dropped && step > Math.max(minStep, times * Math.min(recent, ...seen) * cadence)) {

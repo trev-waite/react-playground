@@ -107,6 +107,13 @@ export class Series {
     return spans;
   }
 
+  /** How far the value went from `from` to `to`, back and forth alike. */
+  travelled(from: number, to: number): number {
+    return this.pairs()
+      .filter(([a, b]) => a.t >= from && b.t <= to)
+      .reduce((sum, [a, b]) => sum + Math.abs(b.x - a.x), 0);
+  }
+
   /** The longest run of frames from `from` to `to` whose speed along `direction` stays below `limit`. */
   longestSlow(from: number, to: number, direction: number, limit: number): SlowRun {
     let best: SlowRun = { start: this.first, end: this.first, ms: 0, lowest: 0 };

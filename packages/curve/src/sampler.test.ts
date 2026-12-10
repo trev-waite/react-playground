@@ -81,7 +81,7 @@ const TRACK: Track[] = [
 /** What the sampler should read right now: raw signed numbers, or nulls for a hidden or missing element. */
 const reading = ({ box }: Page) => (box.shown ? [box.x, box.width, box.opacity, 2 * box.scale, null] : [null, null, null, null, null]);
 
-type Model = { recording: { since: number; frames: TraceData["frames"] } | null };
+type Model = { recording: { since: number; frames: TraceData["frames"]; started: () => boolean } | null };
 
 /** A step of the page, after which a recording holds one frame callback and one channel, and nothing else is left running. */
 abstract class Step implements fc.AsyncCommand<Model, Page> {
@@ -93,18 +93,22 @@ abstract class Step implements fc.AsyncCommand<Model, Page> {
   }
   async run(model: Model, real: Page) {
     await this.step(model, real);
+    await new Promise(settled => setImmediate(settled));
     expect(real.running()).toEqual(model.recording ? { frames: 1, channels: 1 } : { frames: 0, channels: 0 });
+    // `start` resolves at the first sample, and not before.
+    if (model.recording) expect(model.recording.started()).toBe(model.recording.frames.length > 0);
   }
 }
 
 class Start extends Step {
-  step(model: Model, real: Page) {
+  async step(model: Model, real: Page) {
     if (model.recording) {
-      expect(() => real.curve.start(TRACK)).toThrow("Curve is already recording; finish or cancel that recording first.");
+      await expect(real.curve.start(TRACK)).rejects.toThrow("Curve is already recording; finish or cancel that recording first.");
       return;
     }
-    real.curve.start(TRACK);
-    model.recording = { since: real.now(), frames: [{ t: 0, values: reading(real) }] };
+    let started = false;
+    void real.curve.start(TRACK).then(() => (started = true));
+    model.recording = { since: Number.NaN, frames: [], started: () => started };
   }
   get name() {
     return "start";
@@ -114,7 +118,10 @@ class Start extends Step {
 class Paint extends Step {
   step(model: Model, real: Page) {
     real.paint();
-    model.recording?.frames.push({ t: real.now() - model.recording.since, values: reading(real) });
+    const { recording } = model;
+    if (!recording) return;
+    if (!recording.frames.length) recording.since = real.now();
+    recording.frames.push({ t: real.now() - recording.since, values: reading(real) });
   }
   get name() {
     return "paint";
@@ -144,6 +151,10 @@ class Finish extends Step {
       await expect(finished).rejects.toThrow("Curve is not recording.");
       return;
     }
+    if (!recording.frames.length) {
+      await expect(finished).rejects.toThrow("Curve has not sampled a frame yet; wait for start to resolve.");
+      return;
+    }
     const actionEnd = real.now() - recording.since;
     const due = real.now() + this.tailMs;
     while (real.now() + 16 <= due) new Paint().step(model, real);
@@ -166,7 +177,7 @@ class Cancel extends Step {
   }
 }
 
-test("records what the page showed at every painted frame, refuses a second recording, and leaves nothing running once finished or cancelled", async () => {
+test("records what the page showed at every painted frame from the first, refuses a second recording, and leaves nothing running once finished or cancelled", async () => {
   const change = fc
     .record({ x: fc.integer({ min: -300, max: 300 }), width: fc.nat(400), opacity: fc.double({ min: 0, max: 1, noNaN: true }), scale: fc.double({ min: 0, max: 3, noNaN: true }) }, { requiredKeys: [] })
     .map(change => new Change(change));

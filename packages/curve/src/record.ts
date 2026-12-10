@@ -7,8 +7,8 @@ export type Page = { evaluate<R, Arg>(fn: string | ((arg: Arg) => R | Promise<R>
 type InPage = { __curve: InPageCurve };
 
 /**
- * Samples `track` once before `action`, every frame while it runs, and for
- * `tailMs` after it resolves. Let the action wait for its own sign that the
+ * Samples `track` from the first frame the page paints, then starts `action`,
+ * and samples every frame while it runs and for `tailMs` after it resolves. Let the action wait for its own sign that the
  * motion is done; the tail is where a late jump or drift shows.
  */
 export async function record(page: Page, action: () => Promise<unknown>, { track, tailMs }: { track: Track[]; tailMs: number }): Promise<Trace> {
