@@ -19,6 +19,7 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 - While a finger is down or a scroll is still going, follow it both ways; settle only once it lets go. Never finish a move for the visitor mid-gesture.
 - In the grid, where nobody can touch it, a piece shows itself off on a gentle loop (`watchShowcase` in the kit). On its own page it holds still and waits for the user.
 - Transitions run continuously from wherever the component is, never through an in-between pose (such as evening every line out before the next motion).
+- A material changing shape behaves like that material, not a tween between two primitives: paper goes on from where it touches, its loose edges flare and curl, and it gathers or presses together rather than passing through itself. No cloth simulation is needed, and it stays cheap enough for every frame.
 - Under reduced motion it holds still and still shows what it is.
 
 ## Copy
@@ -99,3 +100,4 @@ Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them)
 | Pull Sheet's first sketch: the list jumped while scrolling, and rows slid flat under the header | "Scrolling within the pull sheet should also not jump and the letters at the top should have a blur before they go 'behind' the top edge for a depth effect." |
 | Wrap Scroll snapping to the page or the sphere when the scroll stopped mid-wrap | "Should not snap to sphere like you should be able to stop scrolling and the page sit where its at. That will create a super smooth linear type of scroll where the pace of the scroll determines the animation speed / position." The wrap now follows the scroll exactly and rests wherever it stops. |
 | Pull Sheet and Wrap Scroll spaced in loose pixels (14, 22, 13, 3) and frame-relative units | "Keep the strict 8px grid unless for a very very good reason." Both now space on the `--space-*` steps. |
+| Wrap Scroll's page curling into a cylinder and then pinching into a sphere | "The wrap scroll should wrap more realistically. I don't want a cloth sim but right now the cylinder into sphere is not good enough, keep performance top of mind." The paper now presses onto the ball from its middle out: the sides wrap round first, the top and bottom gather over the poles, loose flaps curl and bunch rather than cross, and the two halves press together where they meet. It is all closed-form in the vertex shader. |

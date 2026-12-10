@@ -4,10 +4,10 @@ import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { paintSheet } from "./paint";
 import { SHEET_FRAGMENT, SHEET_VERTEX } from "./shader";
-import { camera, clamp01, poles, poseAt, shownSpin, smoothstep, sphereRadius, stepSpin } from "./wrap";
+import { camera, clamp01, poles, poseAt, shownSpin, smoothstep, sphereRadius, stepSpin, type Pose } from "./wrap";
 import styles from "./WrapScroll.module.css";
 
-const UNIFORMS = ["uPage", "uBendX", "uClose", "uRadius", "uPoles", "uSpin", "uPivot", "uScale", "uTilt", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBack", "uInk", "uFade", "uCorner"] as const;
+const UNIFORMS = ["uPage", "uHold", "uGather", "uCurl", "uRadius", "uPoles", "uSpin", "uPivot", "uScale", "uTilt", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBack", "uInk", "uFade", "uCorner"] as const;
 const GRID = 128;
 const FOV = (38 * Math.PI) / 180;
 /** Scroll travel for the whole wrap, as a share of the frame's height. */
@@ -71,6 +71,13 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   let showIndex = 0;
   let showAt = Infinity;
   let showLeg: { from: number; to: number; start: number; leg: ShowLeg } | null = null;
+
+  /** The pose for a point of the wrap, kept for the frame so the loop and the draw share it. */
+  let posed: { at: number; frame: typeof frame; pose: Pose } | null = null;
+  function poseFor(at: number): Pose {
+    if (posed?.at !== at || posed.frame !== frame) posed = { at, frame, pose: poseAt(at, frame, camera(frame, FOV).distance) };
+    return posed.pose;
+  }
 
   function measure() {
     frame = { width: scroller.clientWidth, height: scroller.clientHeight };
@@ -147,7 +154,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     }
     drawnClear = false;
     const view = camera(frame, FOV);
-    const pose = poseAt(still ? 1 : m, frame, view.distance);
+    const pose = poseFor(still ? 1 : m);
     writeUnder(still ? arrive : pose.under);
     gl.viewport(0, 0, size.pixelWidth, size.pixelHeight);
     gl.clearColor(0, 0, 0, 0);
@@ -159,9 +166,10 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.uniform1i(uniforms.uSheet, 0);
     gl.uniform2f(uniforms.uPage, frame.width, frame.height);
-    gl.uniform1f(uniforms.uBendX, pose.bendX);
+    gl.uniform3f(uniforms.uHold, pose.holdX, pose.holdUp, pose.holdDown);
+    gl.uniform1f(uniforms.uGather, pose.gather);
+    gl.uniform1f(uniforms.uCurl, pose.curl);
     const curve = poles(frame);
-    gl.uniform1f(uniforms.uClose, pose.close);
     gl.uniform1f(uniforms.uRadius, sphereRadius(frame));
     gl.uniform2f(uniforms.uPoles, curve.k, curve.norm);
     gl.uniform1f(uniforms.uSpin, still ? 0 : shownSpin(spin, pose.formed));
@@ -177,8 +185,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     gl.uniform3f(uniforms.uBack, ...BACK);
     gl.uniform3f(uniforms.uInk, ...INK);
     gl.uniform1f(uniforms.uFade, still ? arrive : 1);
-    // The frame's corners round the flat page and square off as its edges meet in a ring.
-    gl.uniform1f(uniforms.uCorner, corner * (1 - pose.bendX));
+    // The frame's corners round the flat page and square off as the paper leaves the frame.
+    gl.uniform1f(uniforms.uCorner, corner * pose.rounded);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
@@ -209,7 +217,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
 
   const loop = visibleLoop(root, (now, delta) => {
     const wait = show(now);
-    const pose = poseAt(m, frame, camera(frame, FOV).distance);
+    const pose = poseFor(m);
     const seconds = Math.min(delta, 64) / 1000;
     // Only the finished sphere idles round, easing in and out, so wherever the scroll stops short of it the pose holds still.
     // The frame scrolls in whole pixels, so its very end can fall a pixel short of 1.

@@ -1,10 +1,11 @@
-/** Bends the page, a grid in page pixels with y up, into a ring and then a sphere, and places it on screen. */
+/** Wraps the page, a grid in page pixels with y up, onto a ball from its middle out, and places it on screen; wrap.ts `sheetPoint`. */
 export const SHEET_VERTEX = `#version 300 es
 precision highp float;
 in vec2 aUv;
 uniform vec2 uPage;
-uniform float uBendX;
-uniform float uClose;
+uniform vec3 uHold;
+uniform float uGather;
+uniform float uCurl;
 uniform float uRadius;
 uniform vec2 uPoles;
 uniform float uSpin;
@@ -18,22 +19,69 @@ out vec2 vUv;
 out vec3 vNormal;
 out vec3 vWorld;
 
-const float TAU = 6.28318530718;
 const float HALF_PI = 1.57079632679;
-// How far ahead of the middle rows the top and bottom edges close over the ball; wrap.ts EDGE_LEAD.
-const float LEAD = 0.7;
+// wrap.ts SOFT and CURL_DOWN.
+const float SOFT = 0.5;
+const float CURL_DOWN = 0.4;
+
+float latitude(float y) {
+  return HALF_PI * tanh(uPoles.x * y / uRadius) / uPoles.y;
+}
+
+float gathered(float y) {
+  return mix(y, uRadius * latitude(y), uGather);
+}
+
+float within(float value, float limit, float soft) {
+  float k = min(soft, limit);
+  float size = abs(value);
+  float h = k > 0.0 ? clamp(0.5 + 0.5 * (limit - size) / k, 0.0, 1.0) : step(size, limit);
+  return sign(value) * (limit + (size - limit) * h - k * h * (1.0 - h));
+}
 
 vec3 bend(vec2 q) {
-  float kx = max(uBendX * TAU / uPage.x, 1e-5);
-  float lambda = kx * q.x + uSpin;
-  float sag = sin(0.5 * lambda);
-  // A ring curled from the flat page, every row keeping its length; written with sin so a page that is barely curled stays exact.
-  vec3 ring = vec3(sin(lambda) / kx, q.y, -2.0 * sag * sag / kx);
-  float phi = HALF_PI * tanh(uPoles.x * q.y / uRadius) / uPoles.y;
-  vec3 ball = uRadius * vec3(cos(phi) * sin(lambda), sin(phi), cos(phi) * cos(lambda) - 1.0);
-  float edge = abs(q.y) / (0.5 * uPage.y);
-  float close = smoothstep(0.0, 1.0, uClose * (1.0 + LEAD) - LEAD * (1.0 - edge));
-  return mix(ring, ball, close);
+  vec2 held = vec2(within(q.x, uHold.x, SOFT * uRadius), within(q.y, q.y > 0.0 ? uHold.y : uHold.z, SOFT * uRadius));
+  float lambda = held.x / uRadius;
+  float phi = latitude(held.y);
+  float cosPhi = cos(phi);
+  float sinPhi = sin(phi);
+  float cosLambda = cos(lambda);
+  float sinLambda = sin(lambda);
+  vec3 out_ = vec3(cosPhi * sinLambda, sinPhi, cosPhi * cosLambda);
+  vec3 p = uRadius * (out_ - vec3(0.0, 0.0, 1.0));
+  // Paper leaving near a pole is pressed down round it, so the gather there closes rather than leaving a hole.
+  float pressed = (phi / HALF_PI) * (phi / HALF_PI);
+  float curlAcross = mix(uCurl, 1.0, pressed);
+  float curlDown = mix(uCurl * CURL_DOWN, 1.0, pressed);
+  // One over the way to the axis for paper curled by curlDown; wrap.ts shortnessAt.
+  float s = abs(sinPhi);
+  float c = max(cosPhi, 1e-4);
+  float b = (2.0 - curlDown) * c * c / max(sqrt(s * s + curlDown * (2.0 - curlDown) * c * c) + s, 1e-12) + s;
+  float x = min(curlDown * c * b, 1.0);
+  float shortness = (x < 1e-4 ? 1.0 : x / asin(x)) / (uRadius * c * b);
+  // A row's way round the ball narrows toward the poles, so the flap's run across does too.
+  vec2 free = vec2((q.x - held.x) * cosPhi, gathered(q.y) - gathered(held.y));
+  // A flap headed for a pole bunches up short of the axis rather than passing through its neighbours; wrap.ts bunched.
+  float over = free.y * shortness;
+  over *= over;
+  over *= over;
+  free.y /= sqrt(sqrt(sqrt(1.0 + over * over)));
+  float run = length(free);
+  if (run > 1e-6) {
+    float curl = (curlAcross * free.x * free.x + curlDown * free.y * free.y) / (run * run);
+    vec3 east = vec3(cosLambda, 0.0, -sinLambda);
+    vec3 north = vec3(-sinPhi * sinLambda, cosPhi, -sinPhi * cosLambda);
+    vec3 along = (east * free.x + north * free.y) / run;
+    float turn = curl * run / uRadius;
+    float fall = sin(0.5 * turn);
+    p += curl > 1e-6 ? uRadius / curl * (along * sin(turn) - out_ * 2.0 * fall * fall) : along * run;
+  }
+  // The page's two halves meet in the middle and press together there, as paper does, rather than pass through each other.
+  p.x = sign(q.x) * max(sign(q.x) * p.x, 0.0);
+  float spinCos = cos(uSpin);
+  float spinSin = sin(uSpin);
+  p.z += uRadius;
+  return vec3(p.x * spinCos + p.z * spinSin, p.y, p.z * spinCos - p.x * spinSin) - vec3(0.0, 0.0, uRadius);
 }
 
 vec3 place(vec3 p) {
