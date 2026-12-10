@@ -1,4 +1,3 @@
-
 export const LAYERS = 11;
 export const BASE_LEVEL = 0.16;
 export const LEVEL_STEP = 0.074;

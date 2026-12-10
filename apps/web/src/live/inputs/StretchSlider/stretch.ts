@@ -1,4 +1,3 @@
-
 export const MAX_VALUE = 100;
 export const MAX_STRETCH = 0.14;
 export const CALM_SPEED = 1.1;

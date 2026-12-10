@@ -316,7 +316,6 @@ export function CardDeck({
     if (layout === "pages") setNearIndex(activeIndex);
   }
 
-
   /**
    * Turns scroll-snap back on a frame after a programmatic scroll has painted.
    * Safari returns a snapping document to the page a finger last left it on,

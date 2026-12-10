@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 
-const SLIDERS = {"windSpeed":50,"turbulence":45,"smokeLines":55};
+const SLIDERS = { "windSpeed": 50, "turbulence": 45, "smokeLines": 55 };
 
 const WORD = "Slipstream";
 const GRID = 4;

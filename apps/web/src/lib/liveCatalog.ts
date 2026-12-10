@@ -50,7 +50,7 @@ export function useLiveCards(): LiveCard[] {
 export async function refreshLiveCatalog(slug?: string): Promise<void> {
   const timestamp = await requestCatalogRefresh(import.meta.hot, slug);
   const next: typeof import("./discover") = await import(
-    /* @vite-ignore */ `/src/lib/discover.ts?t=${timestamp}`
+    /* @vite-ignore */ `/src/lib/discover.ts?t=${timestamp}`,
   );
   if (slug) {
     const entry = next.liveCatalog.entries.find(entry => entry.slug === slug);

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 
-const SLIDERS = {"pixelSize":50,"earthshine":50,"stars":50};
+const SLIDERS = { "pixelSize": 50, "earthshine": 50, "stars": 50 };
 
 export const SYNODIC_MONTH = 29.530588853;
 /** Julian date of the new moon of 6 January 2000, 18:14 UTC. */

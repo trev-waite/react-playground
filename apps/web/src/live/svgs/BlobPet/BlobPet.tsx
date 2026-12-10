@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 
-const SLIDERS = {"bounce":75,"wobble":45,"tempo":30};
+const SLIDERS = { "bounce": 75, "wobble": 45, "tempo": 30 };
 
 type Point = { x: number; y: number };
 type Contour = Point[];

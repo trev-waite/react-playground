@@ -408,7 +408,7 @@ async function checkLetterpressRouting(page: Page) {
     await page.mouse.wheel(0, delta);
     await page.waitForFunction(({ route, edge }) => location.pathname !== route ||
       document.querySelector("article[data-deck-card='text/Letterpress'] [data-letterpress] [role=slider]")?.getAttribute("aria-valuenow") !== edge,
-    { route, edge }, { timeout: SETTLE_TIMEOUT_MS });
+      { route, edge }, { timeout: SETTLE_TIMEOUT_MS });
     expect((await state(page)).path === neighbor, `a fresh outward wheel step should page from Letterpress to ${neighbor}`);
     expect(await scene.locator("[role=slider]").getAttribute("aria-valuenow") === edge, "paging should leave Letterpress at the same boundary");
   };

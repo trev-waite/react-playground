@@ -1,4 +1,3 @@
-
 export const TYPE_STEP_MS = 220;
 export const ERASE_STEP_MS = 125;
 export const GLIDE_MS = 480;
