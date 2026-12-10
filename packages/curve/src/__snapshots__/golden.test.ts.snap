@@ -24,7 +24,7 @@ two-stage: too few samples
   inconclusive few-samples at=- observed=3 limit=4
   x: seen in 3 samples; it takes 4 to judge (two-stage)
 two-stage: samples too far apart
-  inconclusive few-samples at=- observed=120 limit=50
+  inconclusive coarse-frames at=- observed=120 limit=50
   x: seen 120 ms apart at the median, more than the 50 ms that counts as watching (two-stage)
 snap: an eased landing
   pass at=500 observed=0.5064 limit=6.901
@@ -38,9 +38,12 @@ snap: a landing inside a gap
 snap: a dropped frame before the landing
   inconclusive dropped-frame at=448 observed=9.2 limit=9.6
   x: stepped 9.2 into 100 ± 0.5 at 480 ms; limit 9.6 (the larger of 1 and 3× the 3.2 its speed just before would cover), but a frame was dropped at 448 ms (32 ms, where a frame usually takes 16 ms), and without it the step could be a snap (snap)
+two-stage: frames too coarse to judge
+  inconclusive coarse-frames at=- observed=30 limit=25
+  x: frames came 30 ms apart at the median; telling a stop or a jump from smooth motion needs them at most 25 ms apart (two-stage)
 snap: frames too coarse to judge
-  inconclusive few-samples at=- observed=30 limit=25
-  x: frames came 30 ms apart at the median; telling a snap from an eased landing needs them at most 25 ms apart (snap)
+  inconclusive coarse-frames at=- observed=30 limit=25
+  x: frames came 30 ms apart at the median; telling a stop or a jump from smooth motion needs them at most 25 ms apart (snap)
 snap: never moved
   fail never-moved at=600 observed=0 limit=-
   x: never moved from 0; expected it to move into 100 ± 0.5 (snap)
@@ -54,7 +57,7 @@ settle: drifts out after landing
   fail outside-band at=883.3 observed=103 limit=100
   x: ended at 103, outside 100 ± 0.5, though it reached the band at 500 ms (settle)
 settle: lands after its deadline
-  fail late at=483.3 observed=99.49 limit=100
+  fail late at=483.3 observed=500 limit=300
   x: was at 99.49 at 483 ms, outside 100 ± 0.5, and only settled at 500 ms; it had to by 300 ms (settle)
 settle: never reached its band
   fail outside-band at=883.3 observed=90 limit=100

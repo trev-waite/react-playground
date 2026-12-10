@@ -45,14 +45,14 @@ const caseOf = fc
     maxGapMs: fc.integer({ min: 20, max: 120 }),
     aimOff: fc.oneof(fc.constant(0), fc.integer({ min: -20, max: 20 })),
   })
-  .map(({ from, segments, waits, hidden, actionEnd, tail, check, maxGapMs, aimOff }): Case => {
+  .map(({ from, segments, waits, hidden, actionEnd, tail, check, maxGapMs, aimOff }): Case & { x: Motion } => {
     const x = piecewise(from, segments);
     const times = waits.reduce((at, wait) => [...at, at.at(-1)! + wait], [0]);
     const frames = times.map((t, index) => ({ t, values: [hidden[index] === 0 ? null : x(t)] }));
     const to = segments.at(-1)!.to + aimOff;
     const end = times.at(-1)! + tail;
     const options = check.check === "settle" && check.by === undefined ? { check: check.check, within: check.within } : check;
-    return { data: { version: 1, names: ["x"], actionEnd: Math.min(actionEnd, end), end, frames }, check: { ...options, value: "x", to, maxGapMs } as Check };
+    return { x, data: { version: 1, names: ["x"], actionEnd: Math.min(actionEnd, end), end, frames }, check: { ...options, value: "x", to, maxGapMs } as Check };
   });
 
 const judge = ({ data, check }: Case): Finding => analyze(readTrace(data), [check])[0]!;
@@ -105,22 +105,40 @@ describe("on any trace and check", () => {
     );
   });
 
-  test("never lets missed frames turn a fail into a pass, when every missed frame leaves a gap longer than maxGapMs", () => {
-    const evenCase = fc
-      .record({ c: caseOf, cadence: fc.integer({ min: 8, max: 34 }), drop: fc.array(fc.boolean(), { minLength: 90, maxLength: 90 }) })
-      .map(({ c, cadence, drop }) => {
-        const x = (t: number) => c.data.frames.find(frame => frame.t >= t / cadence)?.values[0] ?? null;
-        const times = Array.from({ length: 60 }, (_, index) => index * cadence);
-        const data = { ...c.data, end: times.at(-1)!, actionEnd: Math.min(c.data.actionEnd, times.at(-1)!), frames: times.map(t => ({ t, values: [x(t)] })) };
-        const kept = { ...data, frames: data.frames.filter((_, index) => index === 0 || index === 59 || !drop[index]) };
-        const check = { ...c.check, maxGapMs: cadence * 1.5 } as Check;
-        return [{ data, check }, { data: kept, check }] as const;
-      });
+  /**
+   * The motion recorded at an even `cadence`, and again with frames missed. `maxGapMs` is 2.5 frames, fine enough for every
+   * check to judge, so a run of two or more missed frames is a gap, and a single one is a dropped frame that snap watches for.
+   */
+  const missing = (runs: boolean) =>
+    fc.record({ c: caseOf, cadence: fc.integer({ min: 8, max: 20 }), drop: fc.array(fc.boolean(), { minLength: 60, maxLength: 60 }) }).map(({ c, cadence, drop }) => {
+      const times = Array.from({ length: 60 }, (_, index) => index * cadence);
+      const data = { ...c.data, end: times.at(-1)!, actionEnd: Math.min(c.data.actionEnd, times.at(-1)!), frames: times.map(t => ({ t, values: [c.x(t)] })) };
+      const missed = (index: number) => (index > 0 && index < 58 && drop[index]!) || (runs && index > 1 && index < 59 && drop[index - 1]!);
+      const check = { ...c.check, maxGapMs: cadence * 2.5 } as Check;
+      return [{ data, check }, { data: { ...data, frames: data.frames.filter((_, index) => !missed(index)) }, check }] as const;
+    });
+
+  // A gap is judged by assuming nothing in it moved faster than anything seen: the one assumption a sampler has to make
+  // about frames it missed. So the law holds wherever the missed frames moved no faster than the frames still seen.
+  const fastest = ({ data, check }: Case) => {
+    const series = Series.of(readTrace(data), "x", check.maxGapMs ?? Infinity, 1);
+    return series instanceof Series ? series.fastest : Infinity;
+  };
+  test("never lets missed frames turn a fail into a pass, when they leave a gap longer than maxGapMs", () => {
     fc.assert(
-      fc.property(evenCase, ([seen, missed]) => {
+      fc.property(missing(true).filter(([seen, missed]) => fastest({ ...seen, check: { ...seen.check, maxGapMs: Infinity } }) <= fastest(missed)), ([seen, missed]) => {
         if (judge(seen).status === "fail") expect(judge(missed).status).not.toBe("pass");
       }),
       { numRuns: 1000 },
+    );
+  });
+
+  test("never lets a single dropped frame turn a snap into a pass", () => {
+    fc.assert(
+      fc.property(missing(false).filter(([seen]) => seen.check.check === "snap"), ([seen, missed]) => {
+        if (judge(seen).status === "fail") expect(judge(missed).status).not.toBe("pass");
+      }),
+      { numRuns: 500 },
     );
   });
 });

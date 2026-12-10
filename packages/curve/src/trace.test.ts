@@ -18,9 +18,8 @@ const good: TraceData = {
 
 test("reads a trace that keeps the contract, keeping only the contract's fields", () => {
   const data = { ...good, from: "a runner", frames: good.frames.map(frame => ({ ...frame, extra: 1 })) };
-  const read: TraceData = readTrace(data);
-  expect(read).toEqual(good);
-  expect(readTrace({ ...good, frames: [], end: 0 }).frames).toEqual([]);
+  expect(readTrace(data)).toEqual(good as never);
+  expect(readTrace({ ...good, frames: [], actionEnd: 0, end: 0 }).frames).toEqual([]);
 });
 
 test("never sees later changes to the data it read", () => {
@@ -51,6 +50,7 @@ const bad: [string, unknown, string][] = [
   ["a value that is not finite", { ...good, frames: [{ t: 0, values: [0, Infinity] }] }, ".frames[0].values"],
   ["an end before the last frame", { ...good, end: 30 }, ".end"],
   ["no end", { ...good, end: undefined }, ".end"],
+  ["an action that ended after the recording", { ...good, actionEnd: 50 }, ".actionEnd"],
 ];
 
 test.each(bad)("refuses %s, naming where", (_, data, path) => {

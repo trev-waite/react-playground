@@ -23,7 +23,7 @@ export function analyze(trace: Trace, checks: Check[]): Finding[] {
         ? judge(series, check, trace.actionEnd)
         : series.seen < MIN_SAMPLES
           ? { status: "inconclusive", reason: "few-samples", at: null, observed: series.seen, limit: MIN_SAMPLES, says: `seen in ${series.seen} samples; it takes ${MIN_SAMPLES} to judge` }
-          : { status: "inconclusive", reason: "few-samples", at: null, observed: series.cadence, limit: maxGap, says: `seen ${ms(series.cadence)} apart at the median, more than the ${ms(maxGap)} that counts as watching` };
+          : { status: "inconclusive", reason: "coarse-frames", at: null, observed: series.cadence, limit: maxGap, says: `seen ${ms(series.cadence)} apart at the median, more than the ${ms(maxGap)} that counts as watching` };
     return { ...verdict, check: check.check, value: check.value, message: `${check.value}: ${says} (${check.check})` };
   });
 }

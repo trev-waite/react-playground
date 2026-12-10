@@ -31,8 +31,8 @@ export class Series {
     /** When the recording stopped, however long after the last sample. */
     readonly end: number,
     readonly maxGap: number,
-    /** The longest wait without any frame after the last sample: frames showing it hidden still watch it. */
-    private readonly after: Gap,
+    /** The longest waits without any frame before the first sample and after the last: frames showing it hidden still watch it. */
+    private readonly unseen: { before: Gap; after: Gap },
   ) {
     this.first = points[0]!;
     this.last = points.at(-1)!;
@@ -51,9 +51,10 @@ export class Series {
     });
     const cadence = median(points.slice(1).map((point, index) => point.t - points[index]!.t));
     if (points.length < minSamples || cadence > maxGap) return { seen: points.length, cadence };
-    const times = [...trace.frames.map(({ t }) => t).filter(t => t >= points.at(-1)!.t), trace.end];
-    const after = times.slice(1).reduce((gap, t, index) => (t - times[index]! > gap.ms ? { t: times[index]!, ms: t - times[index]! } : gap), { t: 0, ms: 0 });
-    return new Series(points, trace.end, maxGap, after);
+    const times = trace.frames.map(({ t }) => t);
+    const before = longest(times.filter(t => t <= points[0]!.t));
+    const after = longest([...times.filter(t => t >= points.at(-1)!.t), trace.end]);
+    return new Series(points, trace.end, maxGap, { before, after });
   }
 
   /** Each sample with the one after it. */
@@ -73,9 +74,14 @@ export class Series {
     return gap;
   }
 
+  /** The longest wait without a frame before the first sample, if it is longer than `maxGap`: an unwatched start where the value could have moved already. */
+  head(): Gap | undefined {
+    return this.unseen.before.ms > this.maxGap ? this.unseen.before : undefined;
+  }
+
   /** The longest wait without a frame after the last sample, if it is longer than `maxGap`: an unwatched tail where the value could have moved on. */
   tail(): Gap | undefined {
-    return this.after.ms > this.maxGap ? this.after : undefined;
+    return this.unseen.after.ms > this.maxGap ? this.unseen.after : undefined;
   }
 
   /**
@@ -84,8 +90,8 @@ export class Series {
    * faster than anything seen. A gap that moved faster on average than that has
    * no such bound, so it could hide anything.
    */
-  blind(hides: (a: Point, b: Point) => boolean): Gap | undefined {
-    const found = this.pairs().find(([a, b]) => b.t - a.t > this.maxGap && (Math.abs(b.x - a.x) / (b.t - a.t) > this.fastest || hides(a, b)));
+  blind(hides: (a: Point, b: Point) => boolean, from = -Infinity): Gap | undefined {
+    const found = this.pairs().find(([a, b]) => a.t >= from && b.t - a.t > this.maxGap && (Math.abs(b.x - a.x) / (b.t - a.t) > this.fastest || hides(a, b)));
     return found && { t: found[0].t, ms: found[1].t - found[0].t };
   }
 
@@ -99,16 +105,6 @@ export class Series {
       if (end.t - begin.t >= windowMs) spans.push({ from: begin.t, to: end.t, speed: (end.x - begin.x) / (end.t - begin.t) });
     }
     return spans;
-  }
-
-  /** How long the frames ending at (`step` -1) or starting from (`step` 1) the sample `at` stay below `limit` along `direction`. */
-  slowFor(at: Point, step: 1 | -1, direction: number, limit: number): number {
-    let index = this.points.indexOf(at);
-    for (;;) {
-      const [a, b] = step > 0 ? [this.points[index], this.points[index + 1]] : [this.points[index - 1], this.points[index]];
-      if (!a || !b || ((b.x - a.x) / (b.t - a.t)) * direction >= limit) return Math.abs(this.points[index]!.t - at.t);
-      index += step;
-    }
   }
 
   /** The longest run of frames from `from` to `to` whose speed along `direction` stays below `limit`. */
@@ -127,6 +123,11 @@ export class Series {
     }
     return best;
   }
+}
+
+/** The longest wait between consecutive `times`. */
+function longest(times: number[]): Gap {
+  return times.slice(1).reduce((gap, t, index) => (t - times[index]! > gap.ms ? { t: times[index]!, ms: t - times[index]! } : gap), { t: 0, ms: 0 });
 }
 
 function median(values: number[]): number {

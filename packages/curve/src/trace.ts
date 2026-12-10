@@ -23,8 +23,10 @@ export type TraceData = {
 
 declare const read: unique symbol;
 
-/** A recording whose shape and timing `readTrace` has checked. Only `readTrace` makes one, so `analyze` never sees a malformed trace. */
-export type Trace = Readonly<TraceData> & { readonly [read]: true };
+type Frozen<T> = T extends object ? { readonly [K in keyof T]: Frozen<T[K]> } : T;
+
+/** A recording whose shape and timing `readTrace` has checked, read-only all the way down. Only `readTrace` makes one, so `analyze` never sees a malformed trace. */
+export type Trace = Frozen<TraceData> & { readonly [read]: true };
 
 /** Thrown by `readTrace`, naming where in the data it went wrong and what was expected there. */
 export class TraceError extends Error {
@@ -58,9 +60,10 @@ export function readTrace(data: unknown): Trace {
     if (frame.values.some(value => value !== null && !finite(value))) throw new TraceError(`${at}.values`, "finite numbers or null");
   });
   if (!finite(end) || end < (frames.at(-1)?.t ?? 0)) throw new TraceError(".end", "a time no earlier than the last frame");
+  if (actionEnd > end) throw new TraceError(".actionEnd", `no later than .end (${end} ms)`);
   // A copy of just the contract, so later changes to the data, or fields it carried along, never reach a check.
   const copy: TraceData = { version: 1, names: [...names], actionEnd, end, frames: frames.map(({ t, values }: Frame) => ({ t, values: [...values] })) };
-  return copy as Trace;
+  return copy as unknown as Trace;
 }
 
 function finite(value: unknown): value is number {

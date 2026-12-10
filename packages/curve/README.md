@@ -40,8 +40,8 @@ Each check names one value and takes its own tolerances; there is no global conf
 
 | check | passes when | options (defaults) |
 | --- | --- | --- |
-| `two-stage` | speed along the motion never stays below `dipBelow` of its average pace for `dipMs` between two moves that each cover `share` of the travel. The pace is the path from leaving the start to coming to rest, over that time. The wait before and the hold after don't count. | `dipBelow` 0.15, `dipMs` 48, `share` 0.1, `windowMs` 48 (at most `dipMs`) |
-| `snap` | the last step into `to ± within` is no bigger than `minStep`, or `times` what its speed over the `windowMs` before would cover in that frame. Needs frames at most `maxGapMs / 2` apart at the median: coarser ones blur a jump into an ease. | `minStep` 2 × `within`, `times` 3, `windowMs` 48 |
+| `two-stage` | speed along the motion never stays below `dipBelow` of its average pace for `dipMs` between two moves that each cover `share` of the travel. The pace is the path from leaving the start to coming to rest, over that time. The wait before and the hold after don't count. Needs frames at most `maxGapMs / 2` apart at the median. | `dipBelow` 0.15, `dipMs` 48, `share` 0.1, `windowMs` 48 (at most `dipMs`) |
+| `snap` | the last step into `to ± within` is no bigger than `minStep`, or `times` what its speed over the `windowMs` before would cover in that frame, and nothing after the landing could have left the band unseen. Needs frames at most `maxGapMs / 2` apart at the median: coarser ones blur a jump into an ease, and a dip into a crawl. | `minStep` 2 × `within`, `times` 3, `windowMs` 48 |
 | `settle` | the value is in `to ± within` by `by` and stays there to the end of the recording. | `by`: when the action resolved |
 | `overshoot` | the value goes no further than `max` past `to`. | |
 
@@ -50,12 +50,12 @@ Each check names one value and takes its own tolerances; there is no global conf
 `analyze` returns one finding per check, in order: `status`, the `check` and `value`, `at` (ms since the first sample), `observed`, `limit`, and a one-line `message` that says all of them. A finding that did not pass has a `reason` to branch on; the type allows only the reasons that go with its status.
 
 - **fail**: the defect was seen, or the value never moved although every moment was watched.
-  `dip`, `snap`, `overshoot`, `outside-band` (ended outside its band), `late` (landed after its deadline), `never-moved`.
+  `dip`, `snap`, `overshoot`, `outside-band` (ended outside its band), `late` (landed after its deadline: `observed` is when it settled, `limit` the deadline), `never-moved` (the value is constant and no gap, nor the time before its first sample or after its last, went unwatched).
 - **inconclusive**: the samples can't tell. Record again.
-  `gap` (a wait longer than `maxGapMs` covers where the defect would be), `dropped-frame` (a step passes only because a frame was dropped before it), `few-samples` (fewer than 4, or frames too far apart), `no-landing` (never stepped into its band), `no-direction` (started on its target), `unseen-at-deadline` (no sample shows where it was when it had to be in place).
+  `gap` (a wait longer than `maxGapMs` covers where the defect would be), `dropped-frame` (a step passes only because a frame was dropped before it), `few-samples` (fewer than 4), `coarse-frames` (frames usually more than `maxGapMs` apart, or more than half that for `two-stage` and `snap`), `no-landing` (never stepped into its band), `no-direction` (started on its target), `unseen-at-deadline` (no sample shows where it was when it had to be in place).
 - **pass**: the samples cover the motion and it holds.
 
-Speeds come from the real time between frames, so uneven frames and dropped ones are measured, not assumed. A missed frame is never read as a jump, and never allowed to hide one, under one assumption: inside a gap, the value moves no faster than it was seen to move between frames. A gap that moved faster than that on average has no such bound, so it is inconclusive for every check. An element hidden while frames kept coming was watched; it was out of sight. A stretch with no frames at all was not watched.
+Speeds come from the real time between frames, so uneven frames and dropped ones are measured, not assumed. A missed frame is never read as a jump, and never allowed to hide one, under one assumption: inside a gap, the value moves no faster than it was seen to move between frames. A gap that moved faster than that on average has no such bound, so it is inconclusive for every check. An instant jump inside a gap breaks the assumption and can't be told from a glide; record at a finer cadence if that matters. An element hidden while frames kept coming was watched; it was out of sight. A stretch with no frames at all was not watched.
 
 ## Trace
 
@@ -63,7 +63,7 @@ Speeds come from the real time between frames, so uneven frames and dropped ones
 { version: 1, names: ["panel.scale"], actionEnd: 412.5, end: 712.9, frames: [{ t: 0, values: [0.2] }, { t: 16.7, values: [0.21] }, …] }
 ```
 
-Times are ms since the first sample, which is taken before the action; `end` is when sampling stopped. `analyze` takes only a `Trace` that `readTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
+Times are ms since the first sample, which is taken before the action; `end` is when sampling stopped, and `actionEnd` is no later than it. `analyze` takes only a read-only `Trace` that `readTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
 
 Any runner can produce one: inject `samplerScript`, a self-contained script, and call `window.__curve.start(track)`, then `window.__curve.finish(tailMs)`, and pass what it returns to `readTrace`. It samples once per painted frame (`requestAnimationFrame`, then a `MessageChannel` message). `window.__curve.everyFrame(sample)` is that same loop on its own, for a recorder of your own.
 

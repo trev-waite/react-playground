@@ -20,5 +20,6 @@ a value that is not a number: Curve: trace.frames[0].values should be finite num
 a value that is not finite: Curve: trace.frames[0].values should be finite numbers or null.
 an end before the last frame: Curve: trace.end should be a time no earlier than the last frame.
 no end: Curve: trace.end should be a time no earlier than the last frame.
+an action that ended after the recording: Curve: trace.actionEnd should be no later than .end (40 ms).
 "
 `;
