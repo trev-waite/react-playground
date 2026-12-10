@@ -82,6 +82,58 @@ function f(
 "
 `;
 
+exports[`commas: enum members and import lists take them too 1`] = `
+"enum E {
+A,
+B
+}
+import {
+a,
+b
+} from "x";
+
+────────
+enum E {
+  A,
+  B,
+}
+import {
+  a,
+  b,
+} from "x";
+"
+`;
+
+exports[`commas: never after a rest element, in a parameter, a binding or an assignment pattern 1`] = `
+"[
+  a,
+  ...rest
+] = values;
+({ ...others
+} = value);
+for ([
+  ...all
+] of lists);
+const kept = [
+  ...spread
+];
+
+────────
+[
+  a,
+  ...rest
+] = values;
+({ ...others
+} = value);
+for ([
+  ...all
+] of lists);
+const kept = [
+  ...spread,
+];
+"
+`;
+
 exports[`commas: holes in an array keep their place 1`] = `
 "const [, , third] = list;
 const [a,,b] = list;
@@ -105,6 +157,38 @@ const b = (x: number) => x;
 const c = (x): number => x;
 const d = async x => x;
 const e = (x = 1) => x;
+"
+`;
+
+exports[`arrows: parentheses that hold a line break or a comment stay 1`] = `
+"const a = (
+  x) => x;
+const b = async (
+  x) => x;
+const c = ( /* why */ x) => x;
+const d = ( x ) => x;
+
+────────
+const a = (
+  x) => x;
+const b = async (
+  x) => x;
+const c = ( /* why */ x) => x;
+const d = x => x;
+"
+`;
+
+exports[`spacing: tokens that would read as one keep a space 1`] = `
+"const a = + +b;
+const c = - -d;
+const e = 1 .toString();
+const f = a+ +b;
+
+────────
+const a = + +b;
+const c = - -d;
+const e = 1 .toString();
+const f = a + +b;
 "
 `;
 
@@ -408,7 +492,29 @@ margin: 0;
 "
 `;
 
-exports[`text: no trailing whitespace, one final newline, at most one blank line 1`] = `
+exports[`css: a string's escaped line break and a comment's lines stay as written 1`] = `
+".a {
+content: "a\\
+      b";
+/* note
+   more */ color: red; }
+.b {
+x: y;
+}
+
+────────
+.a {
+  content: "a\\
+      b";
+  /* note
+   more */ color: red; }
+.b {
+  x: y;
+}
+"
+`;
+
+exports[`json: no trailing whitespace, one final newline, at most one blank line 1`] = `
 "{
   "a": 1   
 
@@ -422,14 +528,41 @@ exports[`text: no trailing whitespace, one final newline, at most one blank line
 "
 `;
 
-exports[`text: Markdown keeps its trailing spaces, which break lines 1`] = `
+exports[`text: everything but the final newline is content 1`] = `
 "line  
-next
+
+
+\`\`\`
+code   
+
+
+\`\`\`
 
 
 
 ────────
 line  
-next
+
+
+\`\`\`
+code   
+
+
+\`\`\`
+"
+`;
+
+exports[`yaml: block scalars keep their spaces and blank lines 1`] = `
+"run: |
+  one  
+
+
+  two
+────────
+run: |
+  one  
+
+
+  two
 "
 `;

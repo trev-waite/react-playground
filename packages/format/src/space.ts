@@ -9,9 +9,23 @@ const K = ts.SyntaxKind;
  * stays as written. For tokens, the first rule that applies decides:
  * punctuation hugs what it follows, brackets hug what they hold (braces get a
  * space inside, except in JSX), operators and keywords stand apart, and a call
- * hugs its callee.
+ * hugs its callee. Whatever the rules say, two tokens that would read as one,
+ * such as `+ +x` or `1 .toString()`, keep a space.
  */
 export function spaced(before: Piece, after: Piece, jsxChildBoundaries: ReadonlySet<number>): boolean {
+  return byRule(before, after, jsxChildBoundaries) || (before.kind === "token" && after.kind === "token" && !isJsxTag(before.node) && !isJsxTag(after.node) && fuses(before.text, after.text));
+}
+
+const scanner = ts.createScanner(ts.ScriptTarget.Latest, false);
+const firstToken = (text: string) => {
+  scanner.setText(text);
+  scanner.scan();
+  return scanner.getTokenText();
+};
+/** Whether `left` written against `right` would be read as a different first token; only for a token that reads as itself alone, unlike a regex or a template's middle. */
+const fuses = (left: string, right: string) => !!left && !!right && firstToken(left) === left && firstToken(left + right) !== left;
+
+function byRule(before: Piece, after: Piece, jsxChildBoundaries: ReadonlySet<number>): boolean {
   if (after.kind === "comment") return after.spaced || after.text.startsWith("//");
   if (before.kind === "comment") return after.spaced;
   if (before.kind === "jsx" || after.kind === "jsx") return false;

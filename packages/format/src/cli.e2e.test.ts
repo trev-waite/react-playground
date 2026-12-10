@@ -97,3 +97,20 @@ test("fails on a file it cannot read as code, saying where, and on options it do
   expect(unknown.code).toBe(2);
   expect(unknown.err).toStartWith("format: unknown option --fix");
 });
+
+test("reports a named file it cannot read, as data, and leaves a named ignored file alone", async () => {
+  const cwd = await repoWith(files);
+  const { code, out } = await run(cwd, "--check", "--json", "missing.ts", "generated/out.ts", "src/tidy.ts");
+  const report: Report = JSON.parse(out);
+  expect(code).toBe(1);
+  expect(report.checked).toBe(1);
+  expect(report.failed.map(({ file }) => file)).toEqual(["missing.ts"]);
+  expect(report.failed[0]!.error).toContain("ENOENT");
+});
+
+test("lays out the files it is given outside a git repo", async () => {
+  repo = await mkdtemp(path.join(tmpdir(), "format-cli-"));
+  await Bun.write(path.join(repo, "loose.ts"), "const a='x'\n");
+  expect(await run(repo, "loose.ts")).toMatchObject({ code: 0 });
+  expect(await Bun.file(path.join(repo, "loose.ts")).text()).toBe('const a = "x";\n');
+});

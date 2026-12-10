@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
+import { sameMeaning } from "./format.ts";
 import { format } from "./index.ts";
+import { meaning } from "./meaning.ts";
+import { parse } from "./pieces.ts";
 
 /**
  * How each rule lays out a small, badly written example, pinned in
@@ -12,8 +15,12 @@ const cases: [name: string, file: string, input: string][] = [
   ["semicolons: statements, class fields and multi-line type members end in one", "a.ts", `let a = 1\nclass B {\n  c = 2\n}\ntype D = {\n  e: string,\n  f: number\n}\nexport { a }\n`],
   ["semicolons: a one-line type literal separates its members and leaves the last bare", "a.ts", `type A = { b: string, c: number; };\n`],
   ["commas: a list closed on its own line ends in one, a list closed on its last line has none", "a.ts", `call(\n  a,\n  b\n);\nconst c = [1, 2,];\nconst d = {\n  e: 1\n};\nfunction f(\n  ...rest: number[]\n) {}\n`],
+  ["commas: enum members and import lists take them too", "a.ts", `enum E {\nA,\nB\n}\nimport {\na,\nb\n} from "x";\n`],
+  ["commas: never after a rest element, in a parameter, a binding or an assignment pattern", "a.js", `[\n  a,\n  ...rest\n] = values;\n({ ...others\n} = value);\nfor ([\n  ...all\n] of lists);\nconst kept = [\n  ...spread\n];\n`],
   ["commas: holes in an array keep their place", "a.ts", `const [, , third] = list;\nconst [a,,b] = list;\n`],
   ["arrows: a lone, plain parameter goes bare", "a.ts", `const a = (x) => x;\nconst b = (x: number) => x;\nconst c = (x): number => x;\nconst d = async (x) => x;\nconst e = (x = 1) => x;\n`],
+  ["arrows: parentheses that hold a line break or a comment stay", "a.ts", `const a = (\n  x) => x;\nconst b = async (\n  x) => x;\nconst c = ( /* why */ x) => x;\nconst d = ( x ) => x;\n`],
+  ["spacing: tokens that would read as one keep a space", "a.ts", `const a = + +b;\nconst c = - -d;\nconst e = 1 .toString();\nconst f = a+ +b;\n`],
   ["spacing: operators and keywords stand apart, punctuation hugs", "a.ts", `const a=b+c*-d;\nif(a){return}\nfor(let i=0;i<n;i++){}\nfor(;;){}\nconst e=f?.g!.h?.(i)[0];\nconst { j,k } = l;\n`],
   ["spacing: types", "a.ts", `type A<T>=Array<T>|{[K in keyof T]-?:T[K]};\nfunction b<T,>(c?:T):c is T{return true}\nconst d=e as unknown satisfies F;\n`],
   ["spacing: JSX keeps its text and hugs its braces", "a.tsx", `const a = <div  className = { x }  {...rest}>{ y } text {z}<br/></div>;\n`],
@@ -29,8 +36,10 @@ const cases: [name: string, file: string, input: string][] = [
   ["comments: a JSDoc moves with its stars lined up", "a.ts", `    /**\n     * Doc.\n     */\nfunction a() {\n        // inside\n}\n`],
   ["blank lines: at most one, none just inside brackets, none at the start", "a.ts", `\n\nconst a = 1;\n\n\n\nfunction b() {\n\n  c();\n\n}\n`],
   ["css: braces and parentheses step in, a value on its own lines steps in once", "a.css", `.a,\n.b {\ncolor: red;\n--size: clamp(\n1px,\n2px\n);\nbackground:\nlinear-gradient(\nred,\nblue\n),\nvar(--x);\n}\n@media (width > 1px) {\n.c {\n/* note */\nmargin: 0;\n}\n}\n`],
-  ["text: no trailing whitespace, one final newline, at most one blank line", "a.json", `{\r\n  "a": 1   \r\n\r\n\r\n}`],
-  ["text: Markdown keeps its trailing spaces, which break lines", "a.md", `line  \nnext\n\n\n`],
+  ["css: a string's escaped line break and a comment's lines stay as written", "a.css", `.a {\ncontent: "a\\\n      b";\n/* note\n   more */ color: red; }\n.b {\nx: y;\n}\n`],
+  ["json: no trailing whitespace, one final newline, at most one blank line", "a.json", `{\r\n  "a": 1   \r\n\r\n\r\n}`],
+  ["text: everything but the final newline is content", "a.md", `line  \n\n\n\`\`\`\ncode   \n\n\n\`\`\`\n\n\n`],
+  ["yaml: block scalars keep their spaces and blank lines", "a.yml", `run: |\n  one  \n\n\n  two`],
 ];
 
 test.each(cases)("%s", (_, file, input) => {
@@ -41,6 +50,18 @@ test.each(cases)("%s", (_, file, input) => {
 
 test("refuses a file with a syntax error, naming where it is", () => {
   expect(() => format("broken.ts", "const a = ;\n")).toThrow(/^broken\.ts:1:11: Expression expected\.$/);
+});
+
+test("refuses a \\r\\n inside a JSX attribute rather than change it", () => {
+  expect(() => format("a.tsx", '<div title="a\r\nb" />;\r\n')).toThrow(/\\r\\n line ending inside a value/);
+  expect(format("a.tsx", "<div />;\r\nconst b = 1;\r\n")).toBe("<div />;\nconst b = 1;\n");
+});
+
+test("throws rather than return a layout that means something else", () => {
+  const was = meaning(parse("a.ts", "a + +b;\n"));
+  expect(sameMeaning("a.ts", was, "a + +b;\n")).toBe("a + +b;\n");
+  expect(() => sameMeaning("a.ts", was, "a + ++b;\n")).toThrow(/would change its meaning/);
+  expect(() => sameMeaning("a.ts", was, "a + +b;\nc;\n")).toThrow(/at EndOfFileToken \(became ExpressionStatement\)/);
 });
 
 test("refuses a file it does not lay out", () => {

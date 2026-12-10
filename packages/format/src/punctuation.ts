@@ -40,7 +40,7 @@ export function punctuate(source: ts.SourceFile, pieces: Piece[]): Piece[] {
       const last = items.findLast(item => item.kind !== ts.SyntaxKind.CommaToken);
       if (!last || items.some(item => item.kind === ts.SyntaxKind.OmittedExpression)) continue;
       const open = line(close.getStart(source)) > line(last.end);
-      if (open && !trailing && !isRest(last)) after.set(ending(last)!, ",");
+      if (open && !trailing && !isRest(last, node)) after.set(ending(last)!, ",");
       if (!open && trailing) replaced.set(at(trailing)!, "");
     }
     if (ts.isArrowFunction(node) && bareParameter(node)) {
@@ -119,8 +119,29 @@ function commaLists(node: ts.Node, source: ts.SourceFile): { list: ts.Node; clos
   });
 }
 
-/** A rest element must be last, and a comma after it is a syntax error. */
-const isRest = (node: ts.Node) => (ts.isParameter(node) || ts.isBindingElement(node)) && !!node.dotDotDotToken;
+/** A rest element must be last, and a comma after it is a syntax error: in parameters, bindings, and literals assigned to, as in `[a, ...rest] = list`. */
+function isRest(node: ts.Node, list: ts.Node): boolean {
+  if (ts.isParameter(node) || ts.isBindingElement(node)) return !!node.dotDotDotToken;
+  return (ts.isSpreadElement(node) || ts.isSpreadAssignment(node)) && isAssignedTo(list);
+}
+
+/** Whether an array or object literal is the target of an assignment, directly or nested in one that is. */
+function isAssignedTo(literal: ts.Node): boolean {
+  let node = literal;
+  while (
+    ts.isArrayLiteralExpression(node.parent) ||
+    ts.isObjectLiteralExpression(node.parent) ||
+    ts.isParenthesizedExpression(node.parent) ||
+    ts.isSpreadElement(node.parent) ||
+    ts.isSpreadAssignment(node.parent) ||
+    (ts.isPropertyAssignment(node.parent) && node.parent.initializer === node)
+  ) {
+    node = node.parent;
+  }
+  const { parent } = node;
+  if (ts.isBinaryExpression(parent)) return parent.left === node && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+  return (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) && parent.initializer === node;
+}
 
 function bareParameter(arrow: ts.ArrowFunction): boolean {
   const [parameter, ...rest] = arrow.parameters;
@@ -135,8 +156,18 @@ function bareParameter(arrow: ts.ArrowFunction): boolean {
     !parameter.dotDotDotToken &&
     !parameter.questionToken &&
     !parameter.modifiers?.length &&
-    arrow.getChildren(arrow.getSourceFile()).some(token => token.kind === ts.SyntaxKind.OpenParenToken)
+    hugged(arrow, parameter)
   );
+}
+
+/** Whether `(x)` holds nothing but the name on one line: a line break or a comment inside the parentheses has to stay where it is. */
+function hugged(arrow: ts.ArrowFunction, parameter: ts.ParameterDeclaration): boolean {
+  const source = arrow.getSourceFile();
+  const tokens = arrow.getChildren(source);
+  const open = tokens.find(token => token.kind === ts.SyntaxKind.OpenParenToken);
+  const close = tokens.find(token => token.kind === ts.SyntaxKind.CloseParenToken);
+  const inside = open && close ? source.text.slice(open.end, close.getStart(source)) : "";
+  return !inside.includes("\n") && inside.trim() === parameter.getText(source);
 }
 
 /** The literal in double quotes, or in single ones when it holds more double quotes; JSX attributes take no escapes, so they only switch when they can. */

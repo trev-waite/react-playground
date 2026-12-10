@@ -2,7 +2,8 @@ import ts from "typescript";
 
 /**
  * What a file means, as a flat list: every node's kind, with the value of each
- * name, literal and run of JSX text. Layout must never change it.
+ * name, literal and run of JSX text, and the operator or keyword a node holds
+ * as a field rather than a child. Layout must never change it.
  */
 export function meaning(source: ts.SourceFile): string[] {
   const found: string[] = [];
@@ -15,6 +16,16 @@ export function meaning(source: ts.SourceFile): string[] {
 }
 
 function valueOf(node: ts.Node): string | undefined {
+  const held =
+    ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node) || ts.isTypeOperatorNode(node)
+      ? node.operator
+      : ts.isMetaProperty(node)
+        ? node.keywordToken
+        : ts.isHeritageClause(node)
+          ? node.token
+          : undefined;
+  if (held !== undefined) return ` ${ts.SyntaxKind[held]}`;
+  if (ts.isVariableDeclarationList(node)) return ` ${node.flags & ts.NodeFlags.BlockScoped}`;
   if (ts.isJsxText(node)) return ` ${JSON.stringify(jsxText(node.text))}`;
   if (ts.isIdentifier(node) || ts.isPrivateIdentifier(node) || ts.isLiteralExpression(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) return ` ${JSON.stringify(node.text)}`;
   return undefined;

@@ -23,25 +23,41 @@ export function format(file: string, text: string): string {
   const source = text.replace(/\r\n?/g, "\n");
   switch (languageOf(file)) {
     case "code":
-      return code(file, source);
+      return code(file, source, text);
     case "css":
       return css(source);
     case "text":
-      return lines(source, file.endsWith(".md") ? line => line : line => line.trimEnd());
+      // Whitespace inside a YAML block, a Markdown code fence or an HTML <pre> is content; only JSON's is not.
+      return file.endsWith(".json") ? lines(source, line => line.trimEnd()) : ended(source);
     default:
       throw new Error(`Format: nothing lays out ${file}; it handles code, CSS, JSON, Markdown, YAML, HTML and SVG.`);
   }
 }
 
-function code(file: string, text: string): string {
+/** `original` is the text as given, line endings and all: a `\r\n` inside a JSX attribute is part of its value, so the check reads that. */
+function code(file: string, text: string, original: string): string {
   const before = parse(file, text);
-  const out = layout(before, punctuate(before, piecesOf(before)));
-  const [was, now] = [meaning(before), meaning(parse(file, out))];
+  const was = meaning(parse(file, original));
+  if (text !== original && meaning(before).some((node, n) => node !== was[n])) {
+    throw new Error(`Format: ${file} has a \\r\\n line ending inside a value, such as a JSX attribute; the formatter writes \\n endings, which would change that value. Write the value with an escape instead.`);
+  }
+  return sameMeaning(file, was, layout(before, punctuate(before, piecesOf(before))));
+}
+
+/** `out`, if it means what `was` describes; otherwise this throws, naming the first difference. */
+export function sameMeaning(file: string, was: string[], out: string): string {
+  const now = meaning(parse(file, out));
   const at = was.findIndex((node, n) => node !== now[n]);
   if (at >= 0 || was.length !== now.length) {
     throw new Error(`Format: laying out ${file} would change its meaning at ${was[at] ?? "its end"} (became ${now[at] ?? "nothing"}); this is a bug in the formatter.`);
   }
   return out;
+}
+
+/** The text with exactly one line break at its end, and nothing else changed. */
+function ended(text: string): string {
+  const body = text.replace(/\s+$/, "");
+  return body && body + "\n";
 }
 
 /** Drops blank lines at the start and end, keeps at most one in a row, and applies `each` to every line. */
@@ -65,18 +81,20 @@ function css(text: string): string {
   for (const raw of text.split("\n")) {
     const [start, line] = [offset, raw.trim()];
     offset += raw.length + 1;
-    if (scan.inComment(start) || !line) {
-      out.push(scan.inComment(start) ? raw.trimEnd() : "");
-      continue;
-    }
     const top = open.at(-1);
-    let level: number;
-    if (/^[)}]/.test(line)) level = top?.level ?? 0;
-    else if (top?.char === "(") level = top.level + 1;
-    else if (statement) level = statement.level + (statement.selector ? 0 : 1);
-    else level = top ? top.level + 1 : 0;
-    if (!statement && top?.char !== "(" && !/^[)}]/.test(line) && !line.startsWith("/*")) statement = { level, selector: scan.endsInBlock(start + raw.indexOf(line)) };
-    out.push("  ".repeat(level) + line);
+    // A line that starts inside a comment or a string stays as written, at the level its indent shows.
+    let level = Math.floor((raw.length - raw.trimStart().length) / 2);
+    if (scan.continues(start)) out.push(raw.trimEnd());
+    else if (!line) out.push("");
+    else {
+      if (/^[)}]/.test(line)) level = top?.level ?? 0;
+      else if (top?.char === "(") level = top.level + 1;
+      else if (statement) level = statement.level + (statement.selector ? 0 : 1);
+      else level = top ? top.level + 1 : 0;
+      if (!statement && top?.char !== "(" && !/^[)}]/.test(line) && !line.startsWith("/*")) statement = { level, selector: scan.endsInBlock(start + raw.indexOf(line)) };
+      out.push("  ".repeat(level) + line);
+    }
+    // Such a line can still end the comment and go on with code, whose brackets count.
     for (const [, char] of scan.code(start, start + raw.length)) {
       if (char === "{" || char === "(") open.push({ char, level });
       else if (char === "}" || char === ")") open.pop();
@@ -108,8 +126,10 @@ class CssScan {
     }
   }
 
-  inComment(at: number): boolean {
-    return this.kinds[at] === "comment" && this.kinds[at - 1] === "comment";
+  /** Whether the line starting at `at` begins inside a comment or a string, whose text is the author's. */
+  continues(at: number): boolean {
+    const kind = this.kinds[at - 1];
+    return at > 0 && (kind === "comment" || kind === "string") && this.kinds[at] === kind;
   }
 
   /** The code characters from `from` to `to`, with where each is. */
@@ -122,7 +142,9 @@ class CssScan {
   /** Whether the statement starting at `from` opens a block, as a selector does, rather than ending in `;` or `}`. */
   endsInBlock(from: number): boolean {
     let depth = 0;
-    for (const [, char] of this.code(from, this.text.length)) {
+    for (let n = from; n < this.text.length; n++) {
+      if (this.kinds[n] !== "code") continue;
+      const char = this.text[n];
       if (char === "(") depth++;
       else if (char === ")") depth--;
       else if (depth === 0 && (char === "{" || char === ";" || char === "}")) return char === "{";

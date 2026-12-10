@@ -18,7 +18,7 @@ package.json are left alone.
   --check  change nothing; exit 1 if a file is not laid out, naming where
   --json   print the report as JSON: { checked, written, unformatted, failed }`;
 
-/** Runs the formatter over a repo and returns the exit code: 0 when every file is laid out, 1 when one is not (or could not be), 2 on bad usage. */
+/** Runs the formatter over a repo and returns the exit code: 0 when every file is laid out, 1 when one is not (or could not be read or laid out), 2 on bad usage or config. */
 export async function main(args: string[], cwd: string): Promise<number> {
   const flags = new Set(args.filter(arg => arg.startsWith("-")));
   const unknown = [...flags].filter(flag => flag !== "--check" && flag !== "--json");
@@ -26,9 +26,17 @@ export async function main(args: string[], cwd: string): Promise<number> {
     console.error(unknown.length ? `format: unknown option ${unknown.join(", ")}\n\n${USAGE}` : USAGE);
     return 2;
   }
-  const root = (await Bun.$`git rev-parse --show-toplevel`.cwd(cwd).quiet().text()).trim();
+  // Outside a git repo, named files are still laid out, relative to where it runs.
+  const root = (await Bun.$`git rev-parse --show-toplevel`.cwd(cwd).quiet().nothrow().text()).trim() || cwd;
+  let ignored: Bun.Glob[];
+  try {
+    ignored = (await ignoreGlobs(root)).map(glob => new Bun.Glob(glob));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
   const named = args.filter(arg => !arg.startsWith("-")).map(file => path.relative(root, path.resolve(cwd, file)));
-  const files = named.length ? await expand(root, named) : await repoFiles(root);
+  const files = (named.length ? await expand(root, named) : await repoFiles(root)).filter(file => !ignored.some(glob => glob.match(file)));
   const report = await run(root, files, flags.has("--check"));
   if (flags.has("--json")) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   else print(report, flags.has("--check"));
@@ -46,8 +54,8 @@ export async function repoFiles(root: string): Promise<string[]> {
 
 /** Named files as given; a named folder stands for the repo files under it. */
 async function expand(root: string, named: string[]): Promise<string[]> {
-  const all = await repoFiles(root);
   const folders = await Promise.all(named.map(async name => (await stat(path.join(root, name)).catch(() => undefined))?.isDirectory()));
+  const all = folders.some(Boolean) ? await repoFiles(root) : [];
   return [...new Set(named.flatMap((name, n) => (folders[n] ? all.filter(file => name === "" || file.startsWith(`${name}/`)) : [name])))];
 }
 
@@ -70,10 +78,11 @@ async function run(root: string, files: string[], check: boolean): Promise<Repor
       report.failed.push({ file, error: "not a file the formatter lays out" });
       continue;
     }
-    const text = await Bun.file(path.join(root, file)).text();
-    report.checked++;
+    let text: string;
     let laidOut: string;
     try {
+      text = await Bun.file(path.join(root, file)).text();
+      report.checked++;
       laidOut = format(file, text);
     } catch (error) {
       report.failed.push({ file, error: error instanceof Error ? error.message : String(error) });
