@@ -65,6 +65,10 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      - name: Install Chromium for the browser tests and checks
+        working-directory: apps/web
+        run: bunx playwright install --with-deps --only-shell chromium
+
       - name: Test
         run: bun run test
 
@@ -83,10 +87,6 @@ jobs:
       - name: Smoke test the build on a local Worker
         timeout-minutes: 3
         run: bun run --cwd apps/web smoke:local --no-build
-
-      - name: Install Chromium for the browser checks
-        working-directory: apps/web
-        run: bunx playwright install --with-deps --only-shell chromium
 
       - name: Check every card fits a phone page unscaled
         timeout-minutes: 3

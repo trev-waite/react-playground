@@ -1,24 +1,25 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { installCurve, type InPageCurve } from "./sampler.ts";
+import { expect, test } from "bun:test";
+import fc from "fast-check";
+import vm from "node:vm";
+import { samplerScript, type InPageCurve, type TraceData, type Track } from "./index.ts";
 
-/** The page as the sampler sees it: frames and painted messages wait until the test paints. */
-const frames = new Map<number, () => void>();
-const messages: (() => void)[] = [];
-let ports = 0;
-const box = { x: 10, y: 20, width: 100, height: 50 };
-let shown = true;
-const element = {
-  getBoundingClientRect: () => ({ ...box }),
-  checkVisibility: () => shown,
-};
-const names = ["window", "document", "getComputedStyle", "DOMMatrixReadOnly", "MessageChannel", "requestAnimationFrame", "cancelAnimationFrame"] as const;
-const real = Object.fromEntries(names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
-
-beforeAll(() => {
-  const fakes: Record<(typeof names)[number], unknown> = {
-    window: globalThis,
+/**
+ * The injected script, run as a page runs it, against a page whose clock,
+ * frames, messages and timers the test steps by hand. A model of what the
+ * recording should hold is checked against it after every step.
+ */
+function page() {
+  let now = 1000;
+  let handle = 0;
+  const frames = new Map<number, () => void>();
+  const messages: (() => void)[] = [];
+  const timers: { at: number; run: () => void }[] = [];
+  const open = new Set<object>();
+  const box = { x: 10, y: 20, width: 100, height: 50, opacity: 0.5, scale: 1.5, shown: true };
+  const element = { getBoundingClientRect: () => ({ x: box.x, y: box.y, width: box.width, height: box.height }), checkVisibility: () => box.shown };
+  const context = vm.createContext({
     document: { querySelector: (selector: string) => (selector === "#box" ? element : null) },
-    getComputedStyle: () => ({ opacity: "0.5", transform: "matrix(2, 0, 0, 2, 0, 0)", scale: "1.5" }),
+    getComputedStyle: () => ({ opacity: String(box.opacity), transform: "matrix(2, 0, 0, 2, 0, 0)", scale: String(box.scale) }),
     DOMMatrixReadOnly: class {
       a = 1;
       b = 0;
@@ -27,88 +28,169 @@ beforeAll(() => {
       }
     },
     MessageChannel: class {
-      port1 = { onmessage: null as (() => void) | null, close: () => void ports-- };
+      port1 = { onmessage: null as (() => void) | null, close: () => void open.delete(this) };
       port2 = { postMessage: () => void messages.push(() => this.port1.onmessage?.()), close: () => {} };
       constructor() {
-        ports++;
+        open.add(this);
       }
     },
-    requestAnimationFrame: (() => {
-      let id = 0;
-      return (callback: () => void) => {
-        frames.set(++id, callback);
-        return id;
-      };
-    })(),
-    cancelAnimationFrame: (handle: number) => void frames.delete(handle),
+    requestAnimationFrame: (callback: () => void) => {
+      frames.set(++handle, callback);
+      return handle;
+    },
+    cancelAnimationFrame: (id: number) => void frames.delete(id),
+    performance: { now: () => now },
+    setTimeout: (run: () => void, ms: number) => void timers.push({ at: now + ms, run }),
+  });
+  context.window = context;
+  // A runner may inject it twice, as a page script and again before recording; the second is a no-op.
+  vm.runInContext(samplerScript, context);
+  vm.runInContext(samplerScript, context);
+  return {
+    box,
+    curve: context.__curve as InPageCurve,
+    now: () => now,
+    running: () => ({ frames: frames.size, channels: open.size }),
+    /** One painted frame: the frame callbacks run, then the messages they posted arrive. */
+    paint() {
+      now += 16;
+      const due = [...frames.values()];
+      frames.clear();
+      for (const run of due) run();
+      for (const deliver of messages.splice(0)) deliver();
+    },
+    /** Moves the clock to `at` and fires the timers due by then. */
+    wait(at: number) {
+      now = at;
+      for (const timer of timers.filter(timer => timer.at <= now)) {
+        timers.splice(timers.indexOf(timer), 1);
+        timer.run();
+      }
+    },
   };
-  for (const name of names) Object.defineProperty(globalThis, name, { value: fakes[name], configurable: true, writable: true });
-  installCurve();
-});
-
-afterAll(() => {
-  delete (globalThis as Record<string, unknown>).__curve;
-  for (const name of names) {
-    if (real[name]) Object.defineProperty(globalThis, name, real[name]);
-    else delete (globalThis as Record<string, unknown>)[name];
-  }
-});
-
-const curve = () => (globalThis as unknown as { __curve: InPageCurve }).__curve;
-/** Runs the frames asked for, then delivers what they posted: one painted frame. */
-function paint() {
-  const due = [...frames.values()];
-  frames.clear();
-  for (const run of due) run();
-  for (const deliver of messages.splice(0)) deliver();
 }
 
-test("samples once before the action and once per painted frame, as raw signed numbers, and counts a hidden element as missing", async () => {
-  curve().start([
-    { name: "box.x", selector: "#box", property: "x" },
-    { name: "box.width", selector: "#box", property: "width" },
-    { name: "box.opacity", selector: "#box", property: "opacity" },
-    { name: "box.scale", selector: "#box", property: "scale" },
-    { name: "gone", selector: "#nothing", property: "y" },
-  ]);
-  box.x = -5;
-  paint();
-  shown = false;
-  paint();
-  shown = true;
-  const trace = await curve().finish(0);
-  expect(trace.names).toEqual(["box.x", "box.width", "box.opacity", "box.scale", "gone"]);
-  expect(trace.frames.map(({ values }) => values)).toEqual([
-    [10, 100, 0.5, 3, null],
-    [-5, 100, 0.5, 3, null],
-    [null, null, null, null, null],
-  ]);
-  expect(trace.frames[0]!.t).toBeLessThanOrEqual(trace.actionEnd);
-  expect(trace.end).toBeGreaterThanOrEqual(trace.actionEnd);
-  expect(frames.size).toBe(0);
-  expect(ports).toBe(0);
+type Page = ReturnType<typeof page>;
+const TRACK: Track[] = [
+  { name: "x", selector: "#box", property: "x" },
+  { name: "width", selector: "#box", property: "width" },
+  { name: "opacity", selector: "#box", property: "opacity" },
+  { name: "scale", selector: "#box", property: "scale" },
+  { name: "gone", selector: "#nothing", property: "y" },
+];
+/** What the sampler should read right now: raw signed numbers, or nulls for a hidden or missing element. */
+const reading = ({ box }: Page) => (box.shown ? [box.x, box.width, box.opacity, 2 * box.scale, null] : [null, null, null, null, null]);
+
+type Model = { recording: { since: number; frames: TraceData["frames"] } | null };
+
+/** A step of the page, after which a recording holds one frame callback and one channel, and nothing else is left running. */
+abstract class Step implements fc.AsyncCommand<Model, Page> {
+  check = () => true;
+  abstract readonly name: string;
+  abstract step(model: Model, real: Page): Promise<void> | void;
+  toString() {
+    return this.name;
+  }
+  async run(model: Model, real: Page) {
+    await this.step(model, real);
+    expect(real.running()).toEqual(model.recording ? { frames: 1, channels: 1 } : { frames: 0, channels: 0 });
+  }
+}
+
+class Start extends Step {
+  step(model: Model, real: Page) {
+    if (model.recording) {
+      expect(() => real.curve.start(TRACK)).toThrow("Curve is already recording; finish or cancel that recording first.");
+      return;
+    }
+    real.curve.start(TRACK);
+    model.recording = { since: real.now(), frames: [{ t: 0, values: reading(real) }] };
+  }
+  get name() {
+    return "start";
+  }
+}
+
+class Paint extends Step {
+  step(model: Model, real: Page) {
+    real.paint();
+    model.recording?.frames.push({ t: real.now() - model.recording.since, values: reading(real) });
+  }
+  get name() {
+    return "paint";
+  }
+}
+
+class Change extends Step {
+  constructor(readonly change: Partial<Page["box"]>) {
+    super();
+  }
+  step(_: Model, real: Page) {
+    Object.assign(real.box, this.change);
+  }
+  get name() {
+    return `change ${JSON.stringify(this.change)}`;
+  }
+}
+
+class Finish extends Step {
+  constructor(readonly tailMs: number) {
+    super();
+  }
+  async step(model: Model, real: Page) {
+    const finished = real.curve.finish(this.tailMs);
+    const { recording } = model;
+    if (!recording) {
+      await expect(finished).rejects.toThrow("Curve is not recording.");
+      return;
+    }
+    const actionEnd = real.now() - recording.since;
+    const due = real.now() + this.tailMs;
+    while (real.now() + 16 <= due) new Paint().step(model, real);
+    real.wait(due);
+    expect(await finished).toEqual({ version: 1, names: TRACK.map(({ name }) => name), actionEnd, end: actionEnd + this.tailMs, frames: recording.frames });
+    model.recording = null;
+  }
+  get name() {
+    return `finish(${this.tailMs})`;
+  }
+}
+
+class Cancel extends Step {
+  step(model: Model, real: Page) {
+    real.curve.cancel();
+    model.recording = null;
+  }
+  get name() {
+    return "cancel";
+  }
+}
+
+test("records what the page showed at every painted frame, refuses a second recording, and leaves nothing running once finished or cancelled", async () => {
+  const change = fc
+    .record({ x: fc.integer({ min: -300, max: 300 }), width: fc.nat(400), opacity: fc.double({ min: 0, max: 1, noNaN: true }), scale: fc.double({ min: 0, max: 3, noNaN: true }) }, { requiredKeys: [] })
+    .map(change => new Change(change));
+  const commands = fc.commands(
+    [fc.constant(new Start()), fc.constant(new Paint()), fc.constant(new Cancel()), fc.nat(80).map(tail => new Finish(tail)), change, fc.boolean().map(shown => new Change({ shown }))],
+    { maxCommands: 60 },
+  );
+  await fc.assert(
+    fc.asyncProperty(commands, async steps => {
+      await fc.asyncModelRun(() => ({ model: { recording: null }, real: page() }), steps);
+    }),
+    { numRuns: 300 },
+  );
 });
 
-test("keeps sampling through the tail, then stops and lets go of its frame and channel", async () => {
-  curve().start([{ name: "box.y", selector: "#box", property: "y" }]);
-  const finished = curve().finish(30);
-  paint();
-  paint();
-  const trace = await finished;
-  expect(trace.frames).toHaveLength(3);
-  paint();
-  expect(trace.frames).toHaveLength(3);
-  expect(frames.size).toBe(0);
-  expect(ports).toBe(0);
-});
-
-test("refuses a second recording while one runs, and a cancelled one has nothing to finish", async () => {
-  curve().start([{ name: "box.y", selector: "#box", property: "y" }]);
-  paint();
-  expect(() => curve().start([{ name: "other", selector: "#box", property: "y" }])).toThrow("Curve is already recording");
-  expect(ports).toBe(1);
-  curve().cancel();
-  expect(ports).toBe(0);
-  expect(frames.size).toBe(0);
-  expect(curve().finish(0)).rejects.toThrow("Curve is not recording.");
+test("calls back once per painted frame for a runner that brings its own sampling, until stopped", () => {
+  const real = page();
+  let calls = 0;
+  const stop = real.curve.everyFrame(() => calls++);
+  real.paint();
+  real.paint();
+  expect(calls).toBe(2);
+  stop();
+  real.paint();
+  expect(calls).toBe(2);
+  expect(real.running()).toEqual({ frames: 0, channels: 0 });
 });

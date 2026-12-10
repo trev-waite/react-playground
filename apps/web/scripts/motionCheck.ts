@@ -41,7 +41,7 @@ async function scenario(name: string, capture: () => Promise<[string, Trace, Che
         ? [{ status: "inconclusive", line: `${name}: ${captured}` }]
         : captured.flatMap(([part, trace, checks]) => analyze(trace, checks).map(({ status, message }) => ({ status, line: `${name}, ${part}: ${message}` })));
     if (outcome.some(({ status }) => status === "fail") || outcome.every(({ status }) => status === "pass")) break;
-    if (attempt < ATTEMPTS) lines.push(`RETRY        ${typeof captured === "string" ? `${name}: ${captured}` : `${name}: a capture was inconclusive`}; recording again.`);
+    if (attempt < ATTEMPTS) lines.push(...outcome.filter(({ status }) => status === "inconclusive").map(({ line }) => `RETRY        ${line}; recording again.`));
   }
   for (const { status, line } of outcome) {
     failed ||= status !== "pass";

@@ -19,13 +19,15 @@ const trace = await record(
   },
 );
 
-for (const { status, message } of analyze(trace, [
+for (const finding of analyze(trace, [
   { check: "two-stage", value: "panel.scale" },
   { check: "snap", value: "panel.scale", to: 1, within: 0.001 },
   { check: "settle", value: "panel.scale", to: 1, within: 0.001 },
   { check: "overshoot", value: "panel.scale", to: 1, max: 0.01 },
-])) console.log(status, message);
-// fail panel.scale: speed fell to 9% of peak at 182 ms for 64 ms after moving 0.31, then it moved 0.49 more; limit 15% for 48 ms (two-stage)
+])) {
+  if (finding.status === "fail") console.log(finding.reason, finding.message);
+}
+// dip panel.scale: speed fell to 0% of its average at 182 ms for 64 ms after moving 0.31, then it moved 0.49 more; limit 15% for 48 ms (two-stage)
 ```
 
 ## Tracks
@@ -34,22 +36,26 @@ for (const { status, message } of analyze(trace, [
 
 ## Checks
 
-Each check names one value and takes its own tolerances; there is no global config. Every check also takes `maxGapMs` (default 50), the longest wait between samples that still counts as watching.
+Each check names one value and takes its own tolerances; there is no global config. Every check also takes `maxGapMs` (default 50), the longest wait between samples that still counts as watching. An option no motion could meet, such as a `windowMs` of 0, throws before anything is judged.
 
 | check | passes when | options (defaults) |
 | --- | --- | --- |
-| `two-stage` | speed along the motion never stays below `dipBelow` of its peak for `dipMs` between two moves that each cover `share` of the travel. The wait before and the hold after don't count. | `dipBelow` 0.15, `dipMs` 48, `share` 0.1, `windowMs` 48 |
-| `snap` | the last step into `to ± within` is no bigger than `minStep`, or `times` what its speed over the `windowMs` before would cover in a normal frame. | `minStep` 2 × `within`, `times` 3, `windowMs` 48 |
+| `two-stage` | speed along the motion never stays below `dipBelow` of its average pace for `dipMs` between two moves that each cover `share` of the travel. The pace is the path from leaving the start to coming to rest, over that time. The wait before and the hold after don't count. | `dipBelow` 0.15, `dipMs` 48, `share` 0.1, `windowMs` 48 (at most `dipMs`) |
+| `snap` | the last step into `to ± within` is no bigger than `minStep`, or `times` what its speed over the `windowMs` before would cover in that frame. Needs frames at most `maxGapMs / 2` apart at the median: coarser ones blur a jump into an ease. | `minStep` 2 × `within`, `times` 3, `windowMs` 48 |
 | `settle` | the value is in `to ± within` by `by` and stays there to the end of the recording. | `by`: when the action resolved |
 | `overshoot` | the value goes no further than `max` past `to`. | |
 
-Every finding has a `status`, the `check` and `value`, `at` (ms since the first sample), `observed`, `limit`, and a one-line `message` that says all of them.
+## Findings
 
-- **fail**: the defect was seen, or the value never moved although the capture was good enough to see it.
-- **inconclusive**: the samples can't tell: a gap longer than `maxGapMs` covers where the defect would be, a step passes only because a frame was dropped before it, or there were too few frames. A missed frame is never read as a jump, nor allowed to hide one. Record again.
+`analyze` returns one finding per check, in order: `status`, the `check` and `value`, `at` (ms since the first sample), `observed`, `limit`, and a one-line `message` that says all of them. A finding that did not pass has a `reason` to branch on; the type allows only the reasons that go with its status.
+
+- **fail**: the defect was seen, or the value never moved although every moment was watched.
+  `dip`, `snap`, `overshoot`, `outside-band` (ended outside its band), `late` (landed after its deadline), `never-moved`.
+- **inconclusive**: the samples can't tell. Record again.
+  `gap` (a wait longer than `maxGapMs` covers where the defect would be), `dropped-frame` (a step passes only because a frame was dropped before it), `few-samples` (fewer than 4, or frames too far apart), `no-landing` (never stepped into its band), `no-direction` (started on its target), `unseen-at-deadline` (no sample shows where it was when it had to be in place).
 - **pass**: the samples cover the motion and it holds.
 
-Speeds come from the real time between frames, so uneven frames and dropped ones are measured, not assumed.
+Speeds come from the real time between frames, so uneven frames and dropped ones are measured, not assumed. A missed frame is never read as a jump, and never allowed to hide one, under one assumption: inside a gap, the value moves no faster than it was seen to move between frames. A gap that moved faster than that on average has no such bound, so it is inconclusive for every check. An element hidden while frames kept coming was watched; it was out of sight. A stretch with no frames at all was not watched.
 
 ## Trace
 
@@ -57,4 +63,19 @@ Speeds come from the real time between frames, so uneven frames and dropped ones
 { version: 1, names: ["panel.scale"], actionEnd: 412.5, end: 712.9, frames: [{ t: 0, values: [0.2] }, { t: 16.7, values: [0.21] }, …] }
 ```
 
-Times are ms since the first sample, which is taken before the action; `end` is when sampling stopped. Any runner can produce one: inject `samplerScript`, a self-contained script, and call `window.__curve.start(track)`, then `window.__curve.finish(tailMs)`. It samples once per painted frame (`requestAnimationFrame`, then a `MessageChannel` message). `window.__curve.everyFrame(sample)` is that same loop on its own, for a recorder of your own.
+Times are ms since the first sample, which is taken before the action; `end` is when sampling stopped. `analyze` takes only a `Trace` that `readTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
+
+Any runner can produce one: inject `samplerScript`, a self-contained script, and call `window.__curve.start(track)`, then `window.__curve.finish(tailMs)`, and pass what it returns to `readTrace`. It samples once per painted frame (`requestAnimationFrame`, then a `MessageChannel` message). `window.__curve.everyFrame(sample)` is that same loop on its own, for a recorder of your own.
+
+## Working on Curve
+
+`bun test` runs, alongside the behaviour tests:
+
+- `golden.test.ts`: how every kind of finding reads, pinned in `__snapshots__`. A new reason must get a case there. Accept a wording change with `bun test --update-snapshots`.
+- `properties.test.ts`: laws on made-up motions. Shifting or scaling time and mirroring or scaling values never change a verdict. Frame rate and jitter never flip a clear one. Missed frames never turn a fail into a pass. The scans agree with brute force.
+- `trace.test.ts`: the trace contract.
+- `sampler.test.ts`: the injected script against a model of what it should record.
+- `record.e2e.test.ts`: all of it in real Chromium.
+- `architecture.test.ts`: the rules for the code itself. The sampler uses nothing outside itself. There are no runtime dependencies and no unused exports, and the public API is pinned.
+
+`bun run mutate` runs Stryker over the checks to show what the tests would miss. It is slow, so it is not part of CI.

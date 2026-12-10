@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { installCurve } from "@react-playground/curve";
+import { samplerScript } from "@react-playground/curve";
+import vm from "node:vm";
 import { judgeFlight } from "./judge.ts";
 import { installFlightRecorder, type Flight, type FlightRecorder, type Frame } from "./recorder.ts";
 
@@ -151,7 +152,7 @@ describe("the flight recorder", () => {
       return id;
     };
     globalThis.cancelAnimationFrame = handle => void frames.delete(handle);
-    installCurve();
+    vm.runInThisContext(samplerScript);
     installFlightRecorder();
   });
 

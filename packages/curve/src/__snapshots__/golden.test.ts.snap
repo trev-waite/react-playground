@@ -1,0 +1,96 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`every finding reads as pinned 1`] = `
+"
+two-stage: one eased motion
+  pass at=- observed=- limit=0.15
+  x: one continuous motion: no dip below 15% of its average speed for 48 ms between moves (two-stage)
+two-stage: a stop part way
+  fail dip at=250 observed=0 limit=0.15
+  x: speed fell to 0% of its average at 250 ms for 150 ms after moving 40, then it moved 60 more; limit 15% for 48 ms (two-stage)
+two-stage: a stop inside a gap
+  inconclusive gap at=250 observed=150 limit=50
+  x: no sample for 150 ms from 250 ms, longer than 50 ms, where the motion seemed to pause (two-stage)
+two-stage: a pause could hide between moves
+  inconclusive gap at=200 observed=133.3 limit=50
+  x: no sample for 133 ms from 200 ms, longer than 50 ms, where a pause between moves could hide (two-stage)
+two-stage: frames stopped after a hold
+  inconclusive gap at=400 observed=300 limit=50
+  x: no sample for 300 ms from 400 ms, longer than 50 ms, where a pause and a second move could follow (two-stage)
+two-stage: never moved
+  fail never-moved at=600 observed=0 limit=-
+  x: never moved from 0; expected a motion (two-stage)
+two-stage: too few samples
+  inconclusive few-samples at=- observed=3 limit=4
+  x: seen in 3 samples; it takes 4 to judge (two-stage)
+two-stage: samples too far apart
+  inconclusive few-samples at=- observed=120 limit=50
+  x: seen 120 ms apart at the median, more than the 50 ms that counts as watching (two-stage)
+snap: an eased landing
+  pass at=500 observed=0.5064 limit=6.901
+  x: stepped 0.5064 into 100 ± 0.5 at 500 ms; limit 6.901 (the larger of 1 and 3× the 2.3 its speed just before would cover) (snap)
+snap: a jump into the band
+  fail snap at=500 observed=5 limit=1
+  x: snapped: stepped 5 into 100 ± 0.5 at 500 ms; limit 1 (the larger of 1 and 3× the 0.1271 its speed just before would cover) (snap)
+snap: a landing inside a gap
+  inconclusive gap at=416.7 observed=100 limit=50
+  x: no sample for 100 ms from 417 ms, longer than 50 ms, where it approached and stepped into 100 ± 0.5 (snap)
+snap: a dropped frame before the landing
+  inconclusive dropped-frame at=448 observed=9.2 limit=9.6
+  x: stepped 9.2 into 100 ± 0.5 at 480 ms; limit 9.6 (the larger of 1 and 3× the 3.2 its speed just before would cover), but a frame was dropped at 448 ms (32 ms, where a frame usually takes 16 ms), and without it the step could be a snap (snap)
+snap: frames too coarse to judge
+  inconclusive few-samples at=- observed=30 limit=25
+  x: frames came 30 ms apart at the median; telling a snap from an eased landing needs them at most 25 ms apart (snap)
+snap: never moved
+  fail never-moved at=600 observed=0 limit=-
+  x: never moved from 0; expected it to move into 100 ± 0.5 (snap)
+snap: never reached the band
+  inconclusive no-landing at=600 observed=80 limit=100
+  x: never stepped into 100 ± 0.5, so there is no landing to judge (snap)
+settle: lands and holds
+  pass at=495 observed=100 limit=100
+  x: in 100 ± 0.5 from 495 ms to the end at 924 ms (settle)
+settle: drifts out after landing
+  fail outside-band at=883.3 observed=103 limit=100
+  x: ended at 103, outside 100 ± 0.5, though it reached the band at 500 ms (settle)
+settle: lands after its deadline
+  fail late at=483.3 observed=99.49 limit=100
+  x: was at 99.49 at 483 ms, outside 100 ± 0.5, and only settled at 500 ms; it had to by 300 ms (settle)
+settle: never reached its band
+  fail outside-band at=883.3 observed=90 limit=100
+  x: ended at 90, outside 100 ± 0.5 (settle)
+settle: a gap across its deadline
+  inconclusive gap at=466.7 observed=66.67 limit=50
+  x: no sample for 67 ms from 467 ms, longer than 50 ms, where it entered 100 ± 0.5 around the 510 ms it had to settle by (settle)
+settle: last seen before its deadline
+  inconclusive unseen-at-deadline at=600 observed=100 limit=100
+  x: last seen at 600 ms, before the 700 ms it had to settle by (settle)
+settle: first seen after its deadline
+  inconclusive unseen-at-deadline at=216.7 observed=100 limit=100
+  x: first seen at 217 ms, after the 200 ms it had to settle by, so whether it was in place then is unknown (settle)
+settle: an unwatched end
+  inconclusive gap at=883.3 observed=216.7 limit=50
+  x: no sample for 217 ms from 883 ms, longer than 50 ms, where it could have left the band (settle)
+overshoot: within its limit
+  pass at=150 observed=6.576 limit=8
+  x: went 6.576 past 100; limit 8 (overshoot)
+overshoot: past its limit
+  fail overshoot at=150 observed=6.576 limit=2
+  x: went 6.576 past 100 at 150 ms; limit 2 (overshoot)
+overshoot: a peak that could hide in a gap
+  inconclusive gap at=83.33 observed=133.3 limit=50
+  x: no sample for 133 ms from 83 ms, longer than 50 ms, where an unseen overshoot could peak (overshoot)
+overshoot: values in the hundreds of thousands
+  fail overshoot at=150 observed=13150 limit=4000
+  x: went 13152 past 200000 at 150 ms; limit 4000 (overshoot)
+overshoot: never moved
+  fail never-moved at=600 observed=0 limit=-
+  x: never moved from 0; expected it to move to 100 (overshoot)
+overshoot: an unwatched end
+  inconclusive gap at=400 observed=300 limit=50
+  x: no sample for 300 ms from 400 ms, longer than 50 ms, where an unseen overshoot could peak (overshoot)
+overshoot: starts on its target
+  inconclusive no-direction at=0 observed=100 limit=100
+  x: starts at its target 100, so it has no direction to overshoot in (overshoot)
+"
+`;

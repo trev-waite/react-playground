@@ -1,21 +1,21 @@
-import type { Trace, Track } from "./trace.ts";
+import type { Frame, Property, TraceData, Track } from "./trace.ts";
 
-/** What `installCurve` leaves on `window.__curve`. */
+/** What the sampler leaves on `window.__curve`. */
 export type InPageCurve = {
   /** Calls `sample` once per painted frame until the returned stop is called. */
   everyFrame: (sample: () => void) => () => void;
   /** Samples `track` at once, then every frame. Only one recording runs at a time. */
   start: (track: Track[]) => void;
-  /** Keeps sampling for `tailMs`, then stops and returns the trace. */
-  finish: (tailMs: number) => Promise<Trace>;
+  /** Keeps sampling for `tailMs`, then stops and returns the trace, for the runner to check with `readTrace`. */
+  finish: (tailMs: number) => Promise<TraceData>;
   cancel: () => void;
 };
 
 /**
  * Runs in the page, handed over as source, so it uses nothing from outside
- * itself. Inject it from any runner, then read `window.__curve`.
+ * itself: its imports are types only. Runners inject it as `samplerScript`.
  */
-export function installCurve() {
+function installCurve() {
   const global = window as unknown as { __curve?: InPageCurve };
   if (global.__curve) return;
 
@@ -41,7 +41,7 @@ export function installCurve() {
     };
   };
 
-  const read = (element: Element | null, property: Track["property"]): number | null => {
+  const read = (element: Element | null, property: Property): number | null => {
     // A hidden element's box is not what the reader saw, so it counts as missing.
     if (!element || !element.checkVisibility({ visibilityProperty: true })) return null;
     if (property === "opacity") return Number.parseFloat(getComputedStyle(element).opacity);
@@ -54,7 +54,7 @@ export function installCurve() {
     return element.getBoundingClientRect()[property];
   };
 
-  let recording: { since: number; names: string[]; frames: Trace["frames"]; stop: () => void } | null = null;
+  let recording: { since: number; names: string[]; frames: Frame[]; stop: () => void } | null = null;
 
   const cancel = () => {
     recording?.stop();
@@ -64,7 +64,7 @@ export function installCurve() {
   const start = (track: Track[]) => {
     if (recording) throw new Error("Curve is already recording; finish or cancel that recording first.");
     const since = performance.now();
-    const frames: Trace["frames"] = [];
+    const frames: Frame[] = [];
     const sample = () => {
       frames.push({ t: performance.now() - since, values: track.map(({ selector, property }) => read(document.querySelector(selector), property)) });
     };
@@ -76,7 +76,7 @@ export function installCurve() {
     const current = recording;
     if (!current) return Promise.reject(new Error("Curve is not recording."));
     const actionEnd = performance.now() - current.since;
-    return new Promise<Trace>(resolve => {
+    return new Promise<TraceData>(resolve => {
       setTimeout(() => {
         if (recording === current) cancel();
         resolve({ version: 1, names: current.names, actionEnd, end: performance.now() - current.since, frames: current.frames });

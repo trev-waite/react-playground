@@ -1,0 +1,206 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import { glide, snapped, spring, twoStage, type Motion } from "./fixtures.ts";
+import { analyze, readTrace, type Check, type Finding, type TraceData } from "./index.ts";
+import { Series, type Point } from "./series.ts";
+
+// Laws every trace and check must keep, tried on made-up motions, frame timings and options.
+
+type Segment = { ms: number; to: number; ease: "linear" | "smooth" | "step" | "spring" };
+type Case = { data: TraceData; check: Check };
+
+const EASES = { linear: (p: number) => p, smooth: (p: number) => p * p * (3 - 2 * p), step: (p: number) => (p < 1 ? 0 : 1), spring: (p: number) => 1 - Math.exp(-5 * p) * Math.cos(8 * p) };
+
+/** A motion through `segments` from `from`, each eased its own way: pauses, jumps, springs and glides in any order. */
+function piecewise(from: number, segments: Segment[]): Motion {
+  return t => {
+    let x = from;
+    let start = 0;
+    for (const { ms, to, ease } of segments) {
+      if (t < start + ms) return x + (to - x) * EASES[ease]((t - start) / ms);
+      [x, start] = [to, start + ms];
+    }
+    return x;
+  };
+}
+
+const segment = fc.record({ ms: fc.integer({ min: 1, max: 400 }), to: fc.integer({ min: -200, max: 200 }), ease: fc.constantFrom("linear", "smooth", "step", "spring") });
+/** Waits between frames: mostly a frame or two, now and then a stall. */
+const waits = fc.array(fc.oneof({ arbitrary: fc.integer({ min: 4, max: 34 }), weight: 9 }, { arbitrary: fc.integer({ min: 35, max: 250 }), weight: 1 }), { minLength: 2, maxLength: 90 });
+
+const caseOf = fc
+  .record({
+    from: fc.integer({ min: -200, max: 200 }),
+    segments: fc.array(segment, { minLength: 1, maxLength: 4 }),
+    waits,
+    hidden: fc.array(fc.nat(19), { maxLength: 90 }),
+    actionEnd: fc.nat(900),
+    tail: fc.nat(300),
+    check: fc.oneof(
+      fc.record({ check: fc.constant("two-stage" as const), dipBelow: fc.double({ min: 0.05, max: 0.5, noNaN: true }), dipMs: fc.integer({ min: 16, max: 120 }), share: fc.double({ min: 0.05, max: 0.5, noNaN: true }), windowMs: fc.integer({ min: 8, max: 100 }) }),
+      fc.record({ check: fc.constant("snap" as const), within: fc.double({ min: 0, max: 5, noNaN: true }), minStep: fc.double({ min: 0, max: 10, noNaN: true }), times: fc.integer({ min: 1, max: 5 }), windowMs: fc.integer({ min: 8, max: 100 }) }),
+      fc.record({ check: fc.constant("settle" as const), within: fc.double({ min: 0, max: 5, noNaN: true }), by: fc.option(fc.nat(1200), { nil: undefined }) }),
+      fc.record({ check: fc.constant("overshoot" as const), max: fc.double({ min: 0, max: 10, noNaN: true }) }),
+    ),
+    maxGapMs: fc.integer({ min: 20, max: 120 }),
+    aimOff: fc.oneof(fc.constant(0), fc.integer({ min: -20, max: 20 })),
+  })
+  .map(({ from, segments, waits, hidden, actionEnd, tail, check, maxGapMs, aimOff }): Case => {
+    const x = piecewise(from, segments);
+    const times = waits.reduce((at, wait) => [...at, at.at(-1)! + wait], [0]);
+    const frames = times.map((t, index) => ({ t, values: [hidden[index] === 0 ? null : x(t)] }));
+    const to = segments.at(-1)!.to + aimOff;
+    const end = times.at(-1)! + tail;
+    const options = check.check === "settle" && check.by === undefined ? { check: check.check, within: check.within } : check;
+    return { data: { version: 1, names: ["x"], actionEnd: Math.min(actionEnd, end), end, frames }, check: { ...options, value: "x", to, maxGapMs } as Check };
+  });
+
+const judge = ({ data, check }: Case): Finding => analyze(readTrace(data), [check])[0]!;
+const verdict = (finding: Finding) => ({ status: finding.status, reason: "reason" in finding ? finding.reason : undefined });
+
+/** The same case with every time, and every option measured in time, mapped by `time`, and every value by `value`. */
+function transform({ data, check }: Case, time: (t: number) => number, value: (x: number) => number, timeScale: number, valueScale: number): Case {
+  const scaled = { ...check } as Record<string, unknown>;
+  for (const key of ["maxGapMs", "dipMs", "windowMs"]) if (typeof scaled[key] === "number") scaled[key] = (scaled[key] as number) * timeScale;
+  for (const key of ["within", "minStep", "max"]) if (typeof scaled[key] === "number") scaled[key] = (scaled[key] as number) * valueScale;
+  if (typeof scaled.by === "number") scaled.by = time(scaled.by);
+  if (typeof scaled.to === "number") scaled.to = value(scaled.to);
+  return {
+    data: { ...data, actionEnd: time(data.actionEnd), end: time(data.end), frames: data.frames.map(({ t, values }) => ({ t: time(t), values: values.map(x => (x === null ? null : value(x))) })) },
+    check: scaled as Check,
+  };
+}
+
+describe("on any trace and check", () => {
+  test("gives one well-formed finding: a reason only when it did not pass, numbers that are finite or missing, and a message that names the value and check", () => {
+    fc.assert(
+      fc.property(caseOf, c => {
+        const finding = judge(c);
+        expect(["pass", "fail", "inconclusive"]).toContain(finding.status);
+        expect("reason" in finding).toBe(finding.status !== "pass");
+        for (const number of [finding.at, finding.observed, finding.limit]) if (number !== null) expect(Number.isFinite(number)).toBe(true);
+        expect(finding.message).toStartWith("x: ");
+        expect(finding.message).toEndWith(` (${c.check.check})`);
+        expect(finding.message).not.toContain("NaN");
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  // Shifting time, doubling it, mirroring values and doubling them are exact in floating point, so the verdict must not move at all.
+  const laws: [string, (t: number) => number, (x: number) => number, number, number][] = [
+    ["shifting every time", t => t + 1000, x => x, 1, 1],
+    ["slowing everything down twice over", t => t * 2, x => x, 2, 1],
+    ["mirroring the motion", t => t, x => -x, 1, 1],
+    ["doubling every value", t => t, x => x * 2, 1, 2],
+  ];
+  test.each(laws)("gives the same verdict, at the same moment, after %s", (_, time, value, timeScale, valueScale) => {
+    fc.assert(
+      fc.property(caseOf, c => {
+        const [before, after] = [judge(c), judge(transform(c, time, value, timeScale, valueScale))];
+        expect(verdict(after)).toEqual(verdict(before));
+        expect(after.at).toBe(before.at === null ? null : time(before.at));
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  test("never lets missed frames turn a fail into a pass, when every missed frame leaves a gap longer than maxGapMs", () => {
+    const evenCase = fc
+      .record({ c: caseOf, cadence: fc.integer({ min: 8, max: 34 }), drop: fc.array(fc.boolean(), { minLength: 90, maxLength: 90 }) })
+      .map(({ c, cadence, drop }) => {
+        const x = (t: number) => c.data.frames.find(frame => frame.t >= t / cadence)?.values[0] ?? null;
+        const times = Array.from({ length: 60 }, (_, index) => index * cadence);
+        const data = { ...c.data, end: times.at(-1)!, actionEnd: Math.min(c.data.actionEnd, times.at(-1)!), frames: times.map(t => ({ t, values: [x(t)] })) };
+        const kept = { ...data, frames: data.frames.filter((_, index) => index === 0 || index === 59 || !drop[index]) };
+        const check = { ...c.check, maxGapMs: cadence * 1.5 } as Check;
+        return [{ data, check }, { data: kept, check }] as const;
+      });
+    fc.assert(
+      fc.property(evenCase, ([seen, missed]) => {
+        if (judge(seen).status === "fail") expect(judge(missed).status).not.toBe("pass");
+      }),
+      { numRuns: 1000 },
+    );
+  });
+});
+
+describe("on real motions, however the frames fall", () => {
+  const timing = (minHz: number) => fc.record({ hz: fc.integer({ min: minHz, max: 144 }), phase: fc.double({ min: 0, max: 1, noNaN: true }), jitter: fc.array(fc.double({ min: -0.3, max: 0.3, noNaN: true }), { minLength: 400, maxLength: 400 }) });
+  const sampled = (x: Motion, until: number, minHz: number) =>
+    timing(minHz).map(({ hz, phase, jitter }) => {
+      const times = [phase * (1000 / hz)];
+      while (times.at(-1)! < until) times.push(times.at(-1)! + (1000 / hz) * (1 + jitter[times.length % 400]!));
+      return readTrace({ version: 1, names: ["x"], actionEnd: 0, end: times.at(-1)!, frames: times.map(t => ({ t, values: [x(t)] })) });
+    });
+  const cases: [string, Motion, number, Check, Finding["status"]][] = [
+    ["an eased glide is one motion", glide, 900, { check: "two-stage", value: "x" }, "pass"],
+    ["an eased glide lands softly", glide, 900, { check: "snap", value: "x", to: 100, within: 0.5 }, "pass"],
+    ["an eased glide holds", glide, 900, { check: "settle", value: "x", to: 100, within: 0.5, by: 520 }, "pass"],
+    ["an eased glide never overshoots", glide, 900, { check: "overshoot", value: "x", to: 100, max: 0.1 }, "pass"],
+    ["a stop part way is two motions", twoStage, 900, { check: "two-stage", value: "x" }, "fail"],
+    ["a jump at the end is a snap", snapped, 900, { check: "snap", value: "x", to: 100, within: 0.5 }, "fail"],
+    ["a loose spring overshoots", spring, 1200, { check: "overshoot", value: "x", to: 100, max: 2 }, "fail"],
+    ["a loose spring is still one motion", spring, 1200, { check: "two-stage", value: "x" }, "pass"],
+  ];
+  test.each(cases)("%s, at 40 to 144 Hz with jittered frames", (_, x, until, check, status) => {
+    fc.assert(
+      fc.property(sampled(x, until, 40), recorded => {
+        expect(analyze(recorded, [check])[0]!.status).toBe(status);
+      }),
+      { numRuns: 200 },
+    );
+  });
+
+  test.each(cases)("%s, or cannot tell, at 20 Hz and up: never the opposite", (_, x, until, check, status) => {
+    fc.assert(
+      fc.property(sampled(x, until, 20), recorded => {
+        expect(analyze(recorded, [check])[0]!.status).not.toBe(status === "pass" ? "fail" : "pass");
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+describe("the scans checks are built on agree with the slow, obvious way", () => {
+  const points = fc
+    .record({ waits: fc.array(fc.integer({ min: 1, max: 60 }), { minLength: 4, maxLength: 60 }), xs: fc.array(fc.integer({ min: -50, max: 50 }), { minLength: 61, maxLength: 61 }) })
+    .map(({ waits, xs }) => {
+      const times = waits.reduce((at, wait) => [...at, at.at(-1)! + wait], [0]);
+      const series = Series.of(readTrace({ version: 1, names: ["x"], actionEnd: 0, end: times.at(-1)!, frames: times.map((t, index) => ({ t, values: [xs[index]!] })) }), "x", Infinity, 1);
+      if (!(series instanceof Series)) throw new Error("expected a series");
+      return series;
+    });
+
+  test("windowed speeds: each sample against the latest one at least a window before it", () => {
+    fc.assert(
+      fc.property(points, fc.integer({ min: 1, max: 200 }), fc.nat(70), (series, windowMs, cut) => {
+        const until = Math.min(cut, series.points.length);
+        const slow = series.points.slice(0, until).flatMap(end => {
+          const begin = series.points.slice(0, until).findLast(point => end.t - point.t >= windowMs);
+          return begin ? [{ from: begin.t, to: end.t, speed: (end.x - begin.x) / (end.t - begin.t) }] : [];
+        });
+        expect(series.windowed(windowMs, until)).toEqual(slow);
+      }),
+    );
+  });
+
+  test("longest slow run: every run of frames tried, the first longest kept", () => {
+    fc.assert(
+      fc.property(points, fc.nat(1500), fc.nat(1500), fc.constantFrom(1, -1), fc.double({ min: -2, max: 2, noNaN: true }), (series, a, b, direction, limit) => {
+        const [from, to] = [Math.min(a, b), Math.max(a, b)];
+        const pairs = series.pairs();
+        const slow = (p: Point, q: Point) => p.t >= from && q.t <= to && ((q.x - p.x) / (q.t - p.t)) * direction < limit;
+        let best = { start: series.first, end: series.first, ms: 0, lowest: 0 };
+        for (let i = 0; i < pairs.length; i++) {
+          for (let j = i; j < pairs.length && slow(...pairs[j]!); j++) {
+            const [start, end] = [pairs[i]![0], pairs[j]![1]];
+            const lowest = Math.min(...pairs.slice(i, j + 1).map(([p, q]) => ((q.x - p.x) / (q.t - p.t)) * direction));
+            if (end.t - start.t > best.ms) best = { start, end, ms: end.t - start.t, lowest };
+          }
+        }
+        expect(series.longestSlow(from, to, direction, limit)).toEqual(best);
+      }),
+    );
+  });
+});

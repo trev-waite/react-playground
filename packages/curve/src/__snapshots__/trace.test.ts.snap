@@ -1,0 +1,24 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`says what each part of a bad trace should have been 1`] = `
+"
+not an object: Curve: trace should be an object.
+another version: Curve: trace.version should be 1.
+no names: Curve: trace.names should be a non-empty list of strings.
+a name that is not text: Curve: trace.names should be a non-empty list of strings.
+a name twice: Curve: trace.names should be unique.
+an action that ended before it began: Curve: trace.actionEnd should be a time of 0 ms or later.
+an action end that is not a number: Curve: trace.actionEnd should be a time of 0 ms or later.
+frames that are not a list: Curve: trace.frames should be a list.
+a frame that is not an object: Curve: trace.frames[0].t should be a time of 0 ms or later.
+a frame before the first sample: Curve: trace.frames[0].t should be a time of 0 ms or later.
+a frame time that is not finite: Curve: trace.frames[0].t should be a time of 0 ms or later.
+two frames at once: Curve: trace.frames[1].t should be later than the frame before (0 ms).
+frames out of order: Curve: trace.frames[1].t should be later than the frame before (16 ms).
+a value missing from a frame: Curve: trace.frames[0].values should be 2 values, one per name.
+a value that is not a number: Curve: trace.frames[0].values should be finite numbers or null.
+a value that is not finite: Curve: trace.frames[0].values should be finite numbers or null.
+an end before the last frame: Curve: trace.end should be a time no earlier than the last frame.
+no end: Curve: trace.end should be a time no earlier than the last frame.
+"
+`;
