@@ -33,13 +33,21 @@ export async function main(args: string[], cwd: string): Promise<number> {
     return 2;
   }
   // Each pass can leave a module unused that the last one did not: a barrel re-export kept its source alive.
+  const refused = new Set<string>();
   for (let changed = args.includes("--fix"); changed; ) {
     changed = false;
-    // Every edit is made before any is written, so one that would break a file leaves them all as they were.
+    // Every edit is checked before any is written.
     const edits = await Promise.all(
       [...Map.groupBy(findings.filter(finding => finding.kind === "export"), finding => finding.file)].map(async ([file, exports]) => {
         const text = await Bun.file(path.join(root, file)).text();
-        return { file, text, fixed: unexport(file, text, new Set(exports.map(({ name }) => name))) };
+        try {
+          return { file, text, fixed: unexport(file, text, new Set(exports.map(({ name }) => name))) };
+        } catch (error) {
+          // A file the fix cannot change safely is left as it is, keeps its findings, and says why.
+          if (!refused.has(file)) console.error(error instanceof Error ? error.message : String(error));
+          refused.add(file);
+          return { file, text, fixed: text };
+        }
       }),
     );
     for (const { file, text, fixed } of edits) {

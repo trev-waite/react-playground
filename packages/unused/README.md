@@ -45,9 +45,10 @@ Entry points are what something outside the code starts from:
 - test files (`*.test.*`, `*.spec.*`);
 - `*.config.*` files at a package's root;
 - `.d.ts` files;
-- `<script src>` in HTML. A rooted path is looked up in the package and its `public/` folder.
+- `<script src>` in HTML. A rooted path is looked up in the package and its `public/` folder;
+- a package's `index.js` when it names neither `main` nor `exports`, as Node does.
 
-From there it follows these, resolved the way the package's tsconfig resolves them, path aliases included:
+From there it follows these, resolved the way the package's tsconfig resolves them, path aliases included. A package without a tsconfig resolves the way the root's does:
 
 - `import` and `export … from`;
 - `import()` and `require()`;
@@ -56,7 +57,7 @@ From there it follows these, resolved the way the package's tsconfig resolves th
 - `new URL("./x", import.meta.url)`;
 - Vite's `import.meta.glob`. With `{ import: "name" }`, a glob takes only that name.
 
-Running a module and taking its names are separate. A re-export (`export { a } from "./x"`, `export * from "./x"`) runs `./x` but takes nothing from it until something asks the re-exporter for `a`. Then the ask passes along the chain. `export *` never passes `default`, nor a name the re-exporter declares itself.
+Running a module and taking its names are separate. A re-export (`export { a } from "./x"`, `export * from "./x"`) runs `./x` but takes nothing from it until something asks the re-exporter for `a`. Then the ask passes along the chain. `export *` never passes `default`, nor a name the re-exporter declares itself. `export * as ns` passes every name once something takes `ns`.
 
 These take every export:
 
@@ -72,18 +73,19 @@ A dependency is needed when one of these holds:
 - its tsconfig lists it under `types`;
 - a script or workflow runs one of its binaries;
 - it is the `@types` package of a needed one;
-- a needed one lists it as a peer.
+- a needed one lists it as a peer;
 - the package imports it but the root lists it, in which case it counts for the root;
-- with `jsx: "react-jsx"`, the package has JSX (its `jsxImportSource`, `react` by default).
+- with `jsx: "react-jsx"`, the package has JSX (the file's `@jsxImportSource` pragma, else the tsconfig's `jsxImportSource`, else `react`);
+- a `#` import in the package's `imports` maps to it.
 
-A root dependency's binaries count when any package's script runs them, since every package can run them. A `/// <reference types="x" />` is satisfied by `x` or `@types/x`.
+A root dependency's binaries count when any package's script runs them, since every package can run them. A `/// <reference types="x" />` is satisfied by `x` or `@types/x`. A runtime import of `x` is satisfied only by `x`, even in a file that also references its types.
 
 `--fix` changes what is exported, never what runs:
 
-- when a re-export loses its last value, `import "x"` keeps `x` running;
+- when a re-export loses its last value, `import "x"` keeps `x` running, with its import attributes. Only `export type { } from` is left to vanish: Bun, Vite and esbuild compile one file at a time and cannot tell a type from a value;
 - when a file loses its last import or export, `export {}` keeps it a module.
 
-It makes every edit before it writes any. If one would break a file's syntax, it writes nothing.
+It checks every edit before it writes any. A file whose edit would break its syntax, or join two statements into one because they lack semicolons, is left as it was: the CLI says why and keeps its findings.
 
 ## Not covered
 

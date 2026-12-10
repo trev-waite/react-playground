@@ -64,6 +64,15 @@ test("--fix stops exporting what no one imports, after which nothing is unused",
   expect(await run(cwd)).toMatchObject({ code: 0, out: "Nothing unused.\n" });
 });
 
+test("--fix leaves a file it cannot change safely as it was, says why, and still fails", async () => {
+  const joined = "export const used = 1\nconst a = 1\nexport { a }\n[a].forEach(console.log)\n";
+  const cwd = await repoWith({ ...files, "src/lib.ts": joined, "src/main.ts": 'import { used } from "./lib.ts";\nconsole.log(used);\n' });
+  const { code, err } = await run(cwd, "--fix");
+  expect(code).toBe(1);
+  expect(err).toBe('src/lib.ts: stopping exports would join two statements into one; end its statements with semicolons first.\nsrc/lib.ts:3: "a" is exported but no other module imports it\n');
+  expect(await Bun.file(path.join(cwd, "src/lib.ts")).text()).toBe(joined);
+});
+
 test("refuses arguments it does not know, and a config that is not a list", async () => {
   const cwd = await repoWith(files);
   const unknown = await run(cwd, "--check");

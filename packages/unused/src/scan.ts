@@ -21,7 +21,7 @@ type GlobUse = { patterns: string[]; names: Names; line: number };
 type Export = { name: string; line: number };
 
 /** What one module takes from others and offers to them, read from its syntax alone. */
-export type Scan = { uses: Use[]; globs: GlobUse[]; exports: Export[]; reexports: Reexport[]; jsxLine: number | undefined };
+export type Scan = { uses: Use[]; globs: GlobUse[]; exports: Export[]; reexports: Reexport[]; jsxLine: number | undefined; jsxImportSource: string | undefined };
 
 const KIND: Record<string, ts.ScriptKind> = { ts: ts.ScriptKind.TS, tsx: ts.ScriptKind.TSX, js: ts.ScriptKind.JS, jsx: ts.ScriptKind.JSX };
 
@@ -29,7 +29,7 @@ export function scan(file: string, text: string): Scan {
   const extension = file.match(/\.[cm]?([jt]sx?)$/)?.[1] ?? "ts";
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, KIND[extension]);
   const lineOf = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-  const result: Scan = { uses: [], globs: [], exports: [], reexports: [], jsxLine: undefined };
+  const result: Scan = { uses: [], globs: [], exports: [], reexports: [], jsxLine: undefined, jsxImportSource: text.match(/@jsxImportSource\s+(\S+)/)?.[1] };
   for (const reference of source.typeReferenceDirectives) {
     result.uses.push({ specifier: reference.fileName, names: [], line: source.getLineAndCharacterOfPosition(reference.pos).line + 1, types: true });
   }

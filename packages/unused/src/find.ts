@@ -48,7 +48,8 @@ export async function findUnused(root: string): Promise<Finding[]> {
   };
   const notePackage = (owner: Workspace, name: string, use: PackageUse) => {
     const seen = packagesUsed.get(owner) ?? new Map<string, PackageUse>();
-    if (!seen.has(name)) seen.set(name, use);
+    // A runtime import outranks a types reference: only the package itself satisfies it.
+    if (!seen.has(name) || (seen.get(name)!.types && !use.types)) seen.set(name, use);
     packagesUsed.set(owner, seen);
   };
 
@@ -82,9 +83,20 @@ export async function findUnused(root: string): Promise<Finding[]> {
     }
     const jsx = owner.options.jsx;
     if (scanned.jsxLine !== undefined && (jsx === ts.JsxEmit.ReactJSX || jsx === ts.JsxEmit.ReactJSXDev)) {
-      notePackage(owner, owner.options.jsxImportSource ?? "react", { file, line: scanned.jsxLine });
+      notePackage(owner, scanned.jsxImportSource ?? owner.options.jsxImportSource ?? "react", { file, line: scanned.jsxLine });
     }
   }
+
+  // The names a module offers, its own and those its `export *` brings in, but never another module's default.
+  const visible = (file: string, seen = new Set<string>()): Set<string> => {
+    const names = new Set(scans.get(file)?.exports.map(({ name }) => name));
+    if (seen.has(file)) return names;
+    seen.add(file);
+    for (const { target, as } of forwards.get(file) ?? []) {
+      if (as === "*") for (const name of visible(target, seen)) if (name !== "default") names.add(name);
+    }
+    return names;
+  };
 
   // Asking: a name asked of a re-exporter is asked of the module it comes from.
   const pending = [...forwards.keys()];
@@ -94,7 +106,7 @@ export async function findUnused(root: string): Promise<Finding[]> {
     if (!names) continue;
     const own = new Set(scans.get(file)!.exports.map(({ name }) => name));
     for (const { target, from, as } of forwards.get(file)!) {
-      if (ask(target, passing(names, own, from, as, scans.get(target))) && forwards.has(target)) pending.push(target);
+      if (ask(target, passing(names, own, from, as, visible(target))) && forwards.has(target)) pending.push(target);
     }
   }
 
@@ -136,15 +148,12 @@ export async function findUnused(root: string): Promise<Finding[]> {
 
 /**
  * What a re-export passes on of the names asked of its module. `export *` passes
- * every name the module does not declare itself, never `default`; when all of
- * them are asked and the source's names are known, that is all of the source's
- * but `default`.
+ * every name the module does not declare itself, never `default`; asked for all
+ * of them, it passes every name its source offers but `default`.
  */
-function passing(names: Set<string> | "all", own: Set<string>, from: string, as: string, source: Scan | undefined): Names {
+function passing(names: Set<string> | "all", own: Set<string>, from: string, as: string, offered: Set<string>): Names {
   if (as !== "*") return names === "all" || names.has(as) ? (from === "*" ? "all" : [from]) : [];
-  if (names !== "all") return [...names].filter(name => !own.has(name) && name !== "default");
-  if (!source || source.reexports.some(reexport => reexport.as === "*")) return "all";
-  return source.exports.map(({ name }) => name).filter(name => name !== "default");
+  return [...(names === "all" ? offered : names)].filter(name => !own.has(name) && name !== "default");
 }
 
 /** Where a package is first imported, and whether only for its types. */
@@ -171,7 +180,9 @@ async function entryPoints(repo: Repo, fileSet: Set<string>): Promise<{ entries:
   for (const workspace of repo.workspaces) {
     const inside = (file: string) => path.join(workspace.dir, file);
     const { manifest } = workspace;
-    for (const target of [manifest.main, manifest.module, manifest.types, ...binTargets(manifest.bin), ...leaves(manifest.exports)]) {
+    // Node loads index.js when a package names neither main nor exports.
+    const fallback = manifest.main === undefined && manifest.exports === undefined ? ["index.js"] : [];
+    for (const target of [manifest.main, manifest.module, manifest.types, ...binTargets(manifest.bin), ...leaves(manifest.exports), ...fallback]) {
       if (!target) continue;
       // A subpath pattern's `*` stands for any string, slashes included.
       const pattern = new RegExp(`^${inside(target).split("*").map(part => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`);
@@ -235,7 +246,12 @@ class Resolver {
     const resolved = ts.resolveModuleName(bare, path.join(this.repo.root, from), owner.options, ts.sys, this.cacheFor(owner)).resolvedModule;
     const real = resolved && path.relative(this.repo.root, ts.sys.realpath?.(resolved.resolvedFileName) ?? resolved.resolvedFileName);
     const file = real && !real.startsWith("..") && !real.includes("node_modules/") ? real : this.onDisk(from, owner, bare);
-    const relative = bare.startsWith(".") || bare.startsWith("/") || bare.startsWith("#");
+    if (bare.startsWith("#")) {
+      // A package's `imports` can point at a file of its own or at another package.
+      const installed = resolved?.resolvedFileName.split("node_modules/").at(-1);
+      return file ? { file } : resolved && installed ? { packageName: packageOf(installed) } : { missing: true };
+    }
+    const relative = bare.startsWith(".") || bare.startsWith("/");
     if (relative) return file ? { file } : { missing: true };
     const aliased = Object.keys(owner.options.paths ?? {}).some(pattern => matchesAlias(pattern, bare));
     if (aliased) return file ? { file } : { missing: true };

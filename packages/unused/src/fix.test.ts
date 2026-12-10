@@ -25,6 +25,14 @@ test("keeps a module running when the last name it was re-exported for goes", ()
   expect(fix('export { a, type T } from "./setup";\n', "a")).toBe('import "./setup";\nexport { type T } from "./setup";\n');
 });
 
+test("keeps a module's import attributes when only its loading stays", () => {
+  expect(fix('export { data } from "./data.json" with { type: "json" };\n', "data")).toBe('import "./data.json" with { type: "json" };\n');
+});
+
+test("refuses an edit that would join the statements either side of it into one", () => {
+  expect(() => fix("const a = 1\nexport { a }\n[a].forEach(console.log)\n", "a")).toThrow("a.ts: stopping exports would join two statements into one; end its statements with semicolons first.");
+});
+
 test("keeps a file a module once nothing else marks it as one", () => {
   expect(fix("export const cache = 1;\n", "cache")).toBe("const cache = 1;\nexport {};\n");
   expect(fix('import { x } from "./x";\nexport const cache = x;\n', "cache")).toBe('import { x } from "./x";\nconst cache = x;\n');
@@ -49,17 +57,16 @@ const modules = await Promise.all(
 );
 const exportedNames = (file: string, text: string) => new Set(scan(file, text).exports.map(({ name }) => name));
 
-/** The modules a file loads when it runs: every import and re-export but the type-only ones, which vanish at compile time. */
+/** The modules a file loads when it runs: every import and re-export but `import type` and `export type`, the only ones a per-file compiler can drop. */
 function loaded(file: string, text: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   return source.statements
     .flatMap(statement => {
       if (ts.isImportDeclaration(statement)) return statement.importClause?.isTypeOnly ? [] : [statement.moduleSpecifier];
-      if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || statement.isTypeOnly) return [];
-      const clause = statement.exportClause;
-      return clause && ts.isNamedExports(clause) && clause.elements.every(element => element.isTypeOnly) ? [] : [statement.moduleSpecifier];
+      return ts.isExportDeclaration(statement) && statement.moduleSpecifier && !statement.isTypeOnly ? [statement.moduleSpecifier] : [];
     })
     .map(specifier => (specifier as ts.StringLiteral).text)
+    .filter((specifier, n, all) => all.indexOf(specifier) === n)
     .toSorted();
 }
 
