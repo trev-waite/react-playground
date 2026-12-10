@@ -6,6 +6,9 @@ import { unexport } from "./fix.ts";
 import { scan } from "./scan.ts";
 import { CODE } from "./workspace.ts";
 
+// One seed, so every run tries the same cases and a case that fails fails every run; change it to try others.
+fc.configureGlobal({ seed: 1 });
+
 const fix = (text: string, ...names: string[]) => unexport("a.ts", text, new Set(names));
 
 test("drops the export keyword from a declaration, keeping its comment and body", () => {

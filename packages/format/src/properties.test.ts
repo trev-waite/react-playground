@@ -7,6 +7,9 @@ import { format, languageOf } from "./format.ts";
 import { jsxChildBoundaries } from "./layout.ts";
 import { parse, piecesOf, type Piece } from "./pieces.ts";
 
+// One seed, so every run tries the same cases and a case that fails fails every run; change it to try others.
+fc.configureGlobal({ seed: 1 });
+
 /** Laws checked on every file in this repo, the realest corpus there is. */
 const root = path.resolve(import.meta.dir, "../../..");
 const files = await Promise.all((await repoFiles(root)).map(async file => ({ file, text: await Bun.file(path.join(root, file)).text() })));
