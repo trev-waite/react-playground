@@ -186,6 +186,7 @@
   display: grid;
   grid-template-columns: repeat(var(--count), minmax(0, 1fr));
   width: max-content;
+  max-width: calc(100% - var(--space-4));
   margin: 0;
   /* The sliding highlight sits inset in the pill, as a segmented control's does. */
   padding: 4px;
@@ -201,17 +202,24 @@
   font: 500 14px/1 system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
 }
 
-.shapes::before {
-  content: "";
+/*
+ * The highlight is a paper copy of the labels in ink, cut down to the chosen segment, so whatever it slides over
+ * reads ink on paper and everything off it light on dark, all the way across.
+ */
+.lit {
+  --segment: calc((100% - 8px) / var(--count));
+
   position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc((100% - 8px) / var(--count));
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  padding: 4px;
   border-radius: 999px;
+  color: var(--ink);
   background: var(--paper);
-  transform: translateX(calc(var(--index) * 100%));
-  transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  clip-path: inset(4px calc(4px + (var(--count) - 1 - var(--index)) * var(--segment)) 4px calc(4px + var(--index) * var(--segment)) round 999px);
+  pointer-events: none;
+  transition: clip-path 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .shapes:has(.shape:nth-of-type(2) .radio:checked) {
@@ -222,31 +230,51 @@
   --index: 2;
 }
 
-.shape {
+.shape,
+.lit > span {
   position: relative;
   display: grid;
   place-items: center;
+  min-width: 0;
   height: var(--space-5);
   padding: 0 var(--space-2);
-  color: #b9b4aa;
+}
+
+/* Very large text in a narrow frame trims a label rather than spilling into its neighbour. */
+.name {
+  max-width: 100%;
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.shape {
+  color: #b9b4aa;
   cursor: pointer;
   transition: color 160ms ease;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.shape:has(.radio:checked) {
-  color: var(--ink);
-}
-
-/* The hit area reaches over the pill's inset, so each option is 48px tall for a finger. */
+/* The hit area reaches over the pill's inset, so each option is 48px tall for a finger in every browser. */
 .radio {
   position: absolute;
-  inset: -4px 0;
+  top: -4px;
+  left: 0;
+  width: 100%;
+  height: calc(100% + 8px);
   margin: 0;
   opacity: 0;
   cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+@container (width < 360px) {
+  .shape,
+  .lit > span {
+    padding: 0 var(--space-1);
+  }
 }
 
 .shape:has(.radio:focus-visible) {
@@ -278,7 +306,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shapes::before {
+  .lit {
     transition: none;
   }
 }

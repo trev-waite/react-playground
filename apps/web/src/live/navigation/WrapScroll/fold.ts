@@ -23,8 +23,6 @@ export type BoxLayout = {
   /** Crease radii: round the box's edges, and the tucks at its ends, which stack in layers of this. */
   edge: number;
   tuck: number;
-  /** How far the second sheet across the back lies over the first. */
-  lap: number;
 };
 
 export type EnvelopeLayout = {
@@ -67,6 +65,13 @@ const WIDEST = 0.62;
 const FLAP_REST = 0.985;
 /** How the finished shape faces you: turned to show a side and an end, and tipped to show its top. */
 const SETTLE = { box: { turn: -0.62, tilt: -0.46 }, envelope: { turn: -0.14, tilt: -TILT } } as const;
+/** How far past its crease, in sheet thicknesses, the lower back sheet takes to stand off the upper. */
+const LAP_RISE = 6;
+/** Once the paper has left the frame, the folding shape stays within this share of the frame's half height and width. */
+const FIT = 0.94;
+/** How quickly the shape may shrink to stay in frame and grow back, as the curvature of its scale against the wrap. */
+const FIT_EASE = 24;
+const FIT_STEPS = 48;
 
 function ease(from: number, to: number, t: number): number {
   return smoothstep(from, to, t);
@@ -114,7 +119,6 @@ export function boxLayout(frame: Frame): BoxLayout {
     end,
     edge: Math.max(1.5, 0.0024 * long),
     tuck: Math.max(0.6, 0.0007 * long),
-    lap: Math.max(1, 0.0012 * long),
   };
 }
 
@@ -168,7 +172,7 @@ function outOfLayout(p: Place, turned: boolean): Place {
 export function boxPoint(x: number, y: number, folds: readonly number[], frame: Frame): Place {
   const layout = boxLayout(frame);
   const [qx, qy] = intoLayout(x, y, layout.turned);
-  const { width, height, depth, edge, tuck, lap } = layout;
+  const { width, height, depth, edge, tuck } = layout;
   const [top, topBack, bottom, bottomBack, sides, corners, topTuck, bottomTuck] = folds as [number, number, number, number, number, number, number, number];
   const hx = width / 2;
   const hy = height / 2;
@@ -196,9 +200,11 @@ export function boxPoint(x: number, y: number, folds: readonly number[], frame: 
         p = fold(p, hx, 0, 1, 0, bottomTuck, 7 * tuck, 1);
       }
     } else {
+      // The lower sheet across the back laps over the upper, standing off it a sheet's thickness once past its crease.
+      const rise = (edge * Math.PI) / 2;
+      p.z = tuck * (bottomBack / (Math.PI / 2)) * smoothstep(rise, rise + LAP_RISE * tuck, v - depth);
       if (u > 0) p = fold(p, hx, 0, 1, 0, sides, tuck, -1);
       p = fold(p, 0, -hy - depth, 0, -1, bottomBack, edge, -1);
-      p.z -= lap * (bottomBack / (Math.PI / 2));
     }
     p = fold(p, 0, -hy, 0, -1, bottom, edge, -1);
   } else if (u > 0) {
@@ -230,6 +236,30 @@ export function envelopePoint(x: number, y: number, folds: readonly number[], fr
   return outOfLayout(p, layout.turned);
 }
 
+/** How dark the closed flap's edge shades the pocket just below it, and how far below, as a share of the page's long side. */
+const CONTACT = 0.14;
+const CONTACT_WIDTH = 0.01;
+
+/**
+ * Where the closed flap's edge lies over the pocket, for the fragment shader's `contact`: in the layout's own frame,
+ * a pocket point (x, y) lies at `up` = `from` − y once folded, and the flap covers it where `up` reaches both `top`
+ * and |x| + `slant`. `strength` grows as the flap comes down.
+ */
+export function envelopeContact(frame: Frame, flapFold: number): { strength: number; from: number; top: number; slant: number; pocket: number; width: number } {
+  const { across, long, pocket, flap, corner, crease } = envelopeLayout(frame);
+  // Folded over, paper lands past its crease by its way from it, less the arc it rolls round.
+  const flapArc = 3 * crease * Math.PI;
+  const tip = across / 2 + long / 2 - corner;
+  return {
+    strength: CONTACT * smoothstep(0.8 * Math.PI, FLAP_REST * Math.PI, flapFold),
+    from: 2 * pocket - crease * Math.PI,
+    top: 2 * flap + flapArc - long / 2,
+    slant: 2 * flap + flapArc - tip,
+    pocket,
+    width: CONTACT_WIDTH * long,
+  };
+}
+
 export function foldPoint(shape: FoldShape, x: number, y: number, pose: FoldPose, frame: Frame): Place {
   return shape === "box" ? boxPoint(x, y, pose.folds, frame) : envelopePoint(x, y, pose.folds, frame);
 }
@@ -257,6 +287,59 @@ function finishedCenter(shape: FoldShape, frame: Frame): Place {
  */
 export function foldPoseAt(shape: FoldShape, m: number, frame: Frame, distance: number): FoldPose {
   const t = clamp01(m);
+  const pose = rawPoseAt(shape, t, frame, distance);
+  pose.scale *= fitAt(shape, t, frame, distance);
+  return pose;
+}
+
+let fits: { shape: FoldShape; width: number; height: number; distance: number; scale: Float64Array }[] = [];
+
+/**
+ * How much smaller than planned the shape is drawn at `t` so that, past the start, no part of it leaves the frame:
+ * a landscape envelope's flap stands toward you as it turns. Worked out once per frame size across the whole wrap,
+ * then eased, so the shape shrinks and grows back gently rather than tracking every corner.
+ */
+function fitAt(shape: FoldShape, t: number, frame: Frame, distance: number): number {
+  let fit = fits.find(kept => kept.shape === shape && kept.width === frame.width && kept.height === frame.height && kept.distance === distance);
+  if (!fit) {
+    const raw = new Float64Array(FIT_STEPS + 1);
+    for (let step = 0; step <= FIT_STEPS; step++) raw[step] = fitNeeded(shape, step / FIT_STEPS, frame, distance);
+    const scale = new Float64Array(FIT_STEPS + 1);
+    for (let step = 0; step <= FIT_STEPS; step++) {
+      let lowest = 1;
+      for (let other = 0; other <= FIT_STEPS; other++) lowest = Math.min(lowest, raw[other]! + FIT_EASE * ((step - other) / FIT_STEPS) ** 2);
+      scale[step] = lowest;
+    }
+    fit = { shape, width: frame.width, height: frame.height, distance, scale };
+    fits = [fit, ...fits.filter(kept => kept.shape !== shape)];
+  }
+  const at = t * FIT_STEPS;
+  const below = Math.min(Math.floor(at), FIT_STEPS - 1);
+  return fit.scale[below]! + (fit.scale[below + 1]! - fit.scale[below]!) * (at - below);
+}
+
+/** The scale that just keeps the shape at `t` within the frame, eased in as the paper leaves it. */
+function fitNeeded(shape: FoldShape, t: number, frame: Frame, distance: number): number {
+  const pose = rawPoseAt(shape, t, frame, distance);
+  const halfHeight = (FIT * frame.height) / 2;
+  const halfWidth = (FIT * frame.width) / 2;
+  let fit = 1;
+  for (let row = 0; row <= 8; row++) {
+    for (let column = 0; column <= 8; column++) {
+      const folded = foldPoint(shape, (column / 8 - 0.5) * frame.width, (row / 8 - 0.5) * frame.height, pose, frame);
+      const placed = placeFolded(folded, pose, 0);
+      // Shrinking about the shape's own middle: the room it has above it, and either side, over how far it reaches.
+      const reach = distance / (distance - placed.z);
+      const up = (placed.y - pose.shiftY) * reach;
+      if (up > 0) fit = Math.min(fit, Math.max(halfHeight - pose.shiftY * reach, 0) / up);
+      fit = Math.min(fit, halfWidth / Math.max(Math.abs(placed.x) * reach, 1e-6));
+    }
+  }
+  const away = smoothstep(0.2, 0.35, t);
+  return 1 - away * (1 - fit);
+}
+
+function rawPoseAt(shape: FoldShape, t: number, frame: Frame, distance: number): FoldPose {
   const spot = sphereSpot(frame);
   const size = finishedSize(shape, frame);
   const finalTilt = SETTLE[shape].tilt;

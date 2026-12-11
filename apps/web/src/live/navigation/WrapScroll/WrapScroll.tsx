@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { linkProgram, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { boxCreases, boxLayout, envelopeCreases, envelopeLayout, foldPoseAt, foldYaw, type FoldPose, type FoldShape } from "./fold";
+import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoseAt, foldYaw, type FoldPose, type FoldShape } from "./fold";
 import { creaseMesh } from "./mesh";
 import { paintSheet } from "./paint";
-import { BOX_VERTEX, ENVELOPE_VERTEX, SHEET_FRAGMENT, SHEET_VERTEX } from "./shader";
+import { BOX_VERTEX, CORE_FRAGMENT, CORE_VERTEX, ENVELOPE_VERTEX, SHEET_FRAGMENT, SHEET_VERTEX } from "./shader";
 import { camera, clamp01, poles, poseAt, RESTING, shownSpin, smoothstep, sphereRadius, stepSpin, type Frame, type Pose } from "./wrap";
 import styles from "./WrapScroll.module.css";
 
@@ -35,18 +35,40 @@ const COPY: Record<Shape, { intro: string; verse: string; back: string }> = {
   },
 };
 
-const SPHERE_UNIFORMS = ["uPage", "uHold", "uGather", "uCurl", "uRadius", "uPoles", "uSpin", "uPivot", "uScale", "uTilt", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uFade", "uCorner"] as const;
-const FOLD_UNIFORMS = ["uPage", "uTurned", "uLayout", "uLayout2", "uFolds", "uFolds2", "uCenter", "uRoll", "uYaw", "uTilt", "uScale", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uFade", "uCorner"] as const;
+const SPHERE_UNIFORMS = ["uPage", "uHold", "uGather", "uCurl", "uRadius", "uPoles", "uSpin", "uPivot", "uScale", "uTilt", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uCorner"] as const;
+const FOLD_UNIFORMS = ["uPage", "uTurned", "uLayout", "uLayout2", "uFolds", "uFolds2", "uCenter", "uRoll", "uYaw", "uTilt", "uScale", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uCorner", "uContact", "uContact2"] as const;
+const CORE_UNIFORMS = ["uBox", "uTurned", "uCenter", "uRoll", "uYaw", "uTilt", "uScale", "uShiftY", "uDepth", "uCamera", "uDistance", "uLight", "uColor"] as const;
 type Uniforms<Name extends string> = Record<Name, WebGLUniformLocation | null>;
 type Linked<Name extends string> = { program: WebGLProgram; uniforms: Uniforms<Name> };
 type SphereProgram = Linked<(typeof SPHERE_UNIFORMS)[number]>;
 type FoldProgram = Linked<(typeof FOLD_UNIFORMS)[number]>;
+type CoreProgram = Linked<(typeof CORE_UNIFORMS)[number]>;
 
 const GRID = 128;
 /** The folded shapes are flat between their creases, which the mesh follows, so a coarse grid serves them. */
 const FOLD_CELLS = 32;
 
 type Mesh = { vertexArray: WebGLVertexArrayObject | null; buffers: (WebGLBuffer | null)[]; count: number; type: number; width: number; height: number };
+
+/** The unit cube's six faces, each as two triangles of corners with the face's outward normal after them. */
+const CUBE = (() => {
+  const data: number[] = [];
+  for (const [axis, a, b] of [[0, 1, 2], [1, 2, 0], [2, 0, 1]] as const) {
+    for (const sign of [1, -1]) {
+      const corner = (u: number, v: number) => {
+        const at = [0, 0, 0];
+        at[axis] = sign;
+        at[a] = u;
+        at[b] = v;
+        const face = [0, 0, 0];
+        face[axis] = sign;
+        data.push(...at, ...face);
+      };
+      for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]] as const) corner(u, v);
+    }
+  }
+  return new Float32Array(data);
+})();
 const FOV = (38 * Math.PI) / 180;
 /** Scroll travel for the whole wrap, as a share of the frame's height. */
 const TRAVEL_SHARE = 1.4;
@@ -56,6 +78,8 @@ const PAPER = [0xee / 255, 0xea / 255, 0xe1 / 255] as const;
 const HOLLOW = [0xc9 / 255, 0xc3 / 255, 0xb6 / 255] as const;
 const UNDERSIDE = [0xe4 / 255, 0xdf / 255, 0xd4 / 255] as const;
 const INK = [0x16 / 255, 0x15 / 255, 0x13 / 255] as const;
+/** The box under the gift wrap, plain kraft board. */
+const CARDBOARD = [0xb3 / 255, 0x9b / 255, 0x76 / 255] as const;
 /** The page beneath comes into focus from this blur, in pixels, as the sheet leaves it. */
 const UNDER_BLUR = 10;
 /** Under reduced motion the page fades out over this share of the wrap's scroll, then the shape and the page beneath fade in over the next. */
@@ -64,6 +88,8 @@ const STILL_FADE = 0.1;
 const IDLE_EASE = 0.6;
 /** Changing shape partway through fades the old one out and the new one in over this many milliseconds. */
 const SWAP_MS = 360;
+/** The scroll left before the wrap, as a share of the frame's height, from which the folded shape's mesh is made ready. */
+const READY_SHARE = 1;
 
 /** In the grid the card scrolls itself: down the page, through the wrap, a rest on the shape, and back, then the next shape. */
 type ShowLeg = { to: "top" | "end" | "shape"; ms: number; rest: number };
@@ -81,8 +107,7 @@ function easeInOut(t: number): number {
 
 type Posed = { kind: "sphere"; pose: Pose } | { kind: FoldShape; pose: FoldPose };
 
-function poseOf(shape: Shape, at: number, frame: Frame): Posed {
-  const { distance } = camera(frame, FOV);
+function poseOf(shape: Shape, at: number, frame: Frame, distance: number): Posed {
   return shape === "sphere" ? { kind: shape, pose: poseAt(at, frame, distance) } : { kind: shape, pose: foldPoseAt(shape, at, frame, distance) };
 }
 
@@ -98,7 +123,9 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   let sphere: SphereProgram | null = null;
   let box: FoldProgram | null = null;
   let envelope: FoldProgram | null = null;
+  let core: CoreProgram | null = null;
   let sphereMesh: Mesh | null = null;
+  let coreMesh: Mesh | null = null;
   let foldMeshes: Partial<Record<FoldShape, Mesh>> = {};
   let texture: WebGLTexture | null = null;
   let size: CanvasSize | null = null;
@@ -112,8 +139,10 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   let spin = 0;
   let idle = 0;
   let shape: Shape = "sphere";
-  let swap: { to: Shape; start: number; swapped: boolean } | null = null;
-  let fade = 1;
+  /** The shape asked for; while it differs from the one drawn, the drawn one fades out, and then the new one in. */
+  let wanted: Shape = "sphere";
+  let shown = 1;
+  let canvasOpacity = "";
   let painted = false;
   /** Drawing without the sheet: WebGL is missing, or its context was lost and has not come back. */
   let plain = false;
@@ -129,8 +158,14 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   /** The pose for a point of the wrap, kept for the frame so the loop and the draw share it. */
   let posed: { at: number; frame: Frame; shape: Shape; posed: Posed } | null = null;
   function poseFor(at: number): Posed {
-    if (posed?.at !== at || posed.frame !== frame || posed.shape !== shape) posed = { at, frame, shape, posed: poseOf(shape, at, frame) };
+    if (posed?.at !== at || posed.frame !== frame || posed.shape !== shape) posed = { at, frame, shape, posed: poseOf(shape, at, frame, viewFor().distance) };
     return posed.posed;
+  }
+
+  let view: { frame: Frame; camera: ReturnType<typeof camera> } | null = null;
+  function viewFor(): ReturnType<typeof camera> {
+    if (view?.frame !== frame) view = { frame, camera: camera(frame, FOV) };
+    return view.camera;
   }
 
   function measure() {
@@ -164,7 +199,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     underWritten = rounded;
     under.style.opacity = `${rounded}`;
     under.style.visibility = rounded > 0 ? "visible" : "hidden";
-    under.style.transform = rounded >= 1 ? "" : `translate3d(0, ${((1 - rounded) * 16).toFixed(2)}px, 0) scale(${(0.94 + 0.06 * rounded).toFixed(4)})`;
+    under.style.transform = rounded >= 1 || reduced.matches ? "" : `translate3d(0, ${((1 - rounded) * 16).toFixed(2)}px, 0) scale(${(0.94 + 0.06 * rounded).toFixed(4)})`;
     under.style.filter = rounded >= 1 || reduced.matches ? "" : `blur(${((1 - rounded) * UNDER_BLUR).toFixed(2)}px)`;
   }
 
@@ -189,21 +224,20 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     writeUnder(smoothstep(0.4, 0.62, m));
   }
 
-  function shareUniforms(gl: WebGL2RenderingContext, uniforms: Uniforms<"uPage" | "uCamera" | "uSheet" | "uDistance" | "uLight" | "uPaper" | "uInk" | "uFade" | "uCorner">, light: number, rounded: number, still: boolean, arrive: number) {
-    const view = camera(frame, FOV);
+  function shareUniforms(gl: WebGL2RenderingContext, uniforms: Uniforms<"uPage" | "uCamera" | "uSheet" | "uDistance" | "uLight" | "uPaper" | "uInk" | "uCorner">, light: number, rounded: number, still: boolean) {
+    const { matrix, distance } = viewFor();
     gl.uniform1i(uniforms.uSheet, 0);
     gl.uniform2f(uniforms.uPage, frame.width, frame.height);
-    gl.uniformMatrix4fv(uniforms.uCamera, false, view.matrix);
-    gl.uniform1f(uniforms.uDistance, view.distance);
+    gl.uniformMatrix4fv(uniforms.uCamera, false, matrix);
+    gl.uniform1f(uniforms.uDistance, distance);
     gl.uniform1f(uniforms.uLight, still ? 1 : light);
     gl.uniform3f(uniforms.uPaper, ...PAPER);
     gl.uniform3f(uniforms.uInk, ...INK);
-    gl.uniform1f(uniforms.uFade, (still ? arrive : 1) * fade);
     // The frame's corners round the flat page and square off as the paper leaves the frame.
     gl.uniform1f(uniforms.uCorner, corner * rounded);
   }
 
-  function drawSphere(gl: WebGL2RenderingContext, { uniforms }: SphereProgram, pose: Pose, still: boolean, arrive: number) {
+  function drawSphere(gl: WebGL2RenderingContext, { uniforms }: SphereProgram, pose: Pose, still: boolean) {
     gl.uniform3f(uniforms.uHold, pose.holdX, pose.holdUp, pose.holdDown);
     gl.uniform1f(uniforms.uGather, pose.gather);
     gl.uniform1f(uniforms.uCurl, pose.curl);
@@ -219,24 +253,12 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     gl.uniform3f(uniforms.uBackTone, ...HOLLOW);
     gl.uniform1f(uniforms.uInside, 1);
     gl.uniform1f(uniforms.uShowThrough, 0.14);
-    shareUniforms(gl, uniforms, pose.light, pose.rounded, still, arrive);
+    shareUniforms(gl, uniforms, pose.light, pose.rounded, still);
   }
 
-  function drawFolded(gl: WebGL2RenderingContext, { uniforms }: FoldProgram, kind: FoldShape, pose: FoldPose, still: boolean, arrive: number) {
-    if (kind === "box") {
-      const layout = boxLayout(frame);
-      gl.uniform1f(uniforms.uTurned, layout.turned ? 1 : 0);
-      gl.uniform4f(uniforms.uLayout, layout.width, layout.height, layout.depth, 0);
-      gl.uniform4f(uniforms.uLayout2, layout.edge, layout.tuck, layout.lap, 0);
-    } else {
-      const layout = envelopeLayout(frame);
-      gl.uniform1f(uniforms.uTurned, layout.turned ? 1 : 0);
-      gl.uniform4f(uniforms.uLayout, layout.across, layout.long, layout.pocket, layout.flap);
-      gl.uniform4f(uniforms.uLayout2, layout.corner, layout.crease, 0, 0);
-    }
-    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0] = pose.folds;
-    gl.uniform4f(uniforms.uFolds, a, b, c, d);
-    gl.uniform4f(uniforms.uFolds2, e, f, g, h);
+  /** Places a folded shape's scene: the same for its paper and, for the box, the board inside. */
+  function placeUniforms(gl: WebGL2RenderingContext, uniforms: Uniforms<"uTurned" | "uCenter" | "uRoll" | "uYaw" | "uTilt" | "uScale" | "uShiftY" | "uDepth">, kind: FoldShape, pose: FoldPose, still: boolean, turned: boolean) {
+    gl.uniform1f(uniforms.uTurned, turned ? 1 : 0);
     gl.uniform3f(uniforms.uCenter, pose.center.x, pose.center.y, pose.center.z);
     gl.uniform1f(uniforms.uRoll, pose.roll);
     gl.uniform1f(uniforms.uYaw, pose.turn + (still ? 0 : foldYaw(kind, spin, pose.formed)));
@@ -244,23 +266,69 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     gl.uniform1f(uniforms.uScale, pose.scale);
     gl.uniform1f(uniforms.uShiftY, pose.shiftY);
     gl.uniform1f(uniforms.uDepth, pose.depth);
+  }
+
+  function drawCore(gl: WebGL2RenderingContext, { program, uniforms }: CoreProgram, mesh: Mesh, pose: FoldPose, still: boolean) {
+    const layout = boxLayout(frame);
+    const { matrix, distance } = viewFor();
+    gl.useProgram(program);
+    gl.bindVertexArray(mesh.vertexArray);
+    placeUniforms(gl, uniforms, "box", pose, still, layout.turned);
+    // A sheet's thickness inside the paper all round, the front just behind it.
+    gl.uniform4f(uniforms.uBox, layout.width / 2 - layout.tuck, layout.height / 2 - layout.tuck, layout.depth - 2 * layout.tuck, layout.tuck);
+    gl.uniformMatrix4fv(uniforms.uCamera, false, matrix);
+    gl.uniform1f(uniforms.uDistance, distance);
+    gl.uniform1f(uniforms.uLight, still ? 1 : pose.light);
+    gl.uniform3f(uniforms.uColor, ...CARDBOARD);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+  }
+
+  function drawFolded(gl: WebGL2RenderingContext, { uniforms }: FoldProgram, kind: FoldShape, pose: FoldPose, still: boolean) {
+    const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0] = pose.folds;
+    if (kind === "box") {
+      const layout = boxLayout(frame);
+      placeUniforms(gl, uniforms, kind, pose, still, layout.turned);
+      gl.uniform4f(uniforms.uLayout, layout.width, layout.height, layout.depth, 0);
+      gl.uniform4f(uniforms.uLayout2, layout.edge, layout.tuck, 0, 0);
+    } else {
+      const layout = envelopeLayout(frame);
+      placeUniforms(gl, uniforms, kind, pose, still, layout.turned);
+      gl.uniform4f(uniforms.uLayout, layout.across, layout.long, layout.pocket, layout.flap);
+      gl.uniform4f(uniforms.uLayout2, layout.corner, layout.crease, 0, 0);
+      const contact = envelopeContact(frame, d);
+      gl.uniform4f(uniforms.uContact, contact.strength, contact.from, contact.top, contact.slant);
+      gl.uniform3f(uniforms.uContact2, contact.pocket, contact.width, 0);
+    }
+    gl.uniform4f(uniforms.uFolds, a, b, c, d);
+    gl.uniform4f(uniforms.uFolds2, e, f, g, h);
     gl.uniform3f(uniforms.uBackTone, ...UNDERSIDE);
     gl.uniform1f(uniforms.uInside, 0);
     // Folded paper shows its outside, where the words inside barely come through.
-    gl.uniform1f(uniforms.uShowThrough, 0.06);
-    shareUniforms(gl, uniforms, pose.light, pose.rounded, still, arrive);
+    gl.uniform1f(uniforms.uShowThrough, 0.045);
+    shareUniforms(gl, uniforms, pose.light, pose.rounded, still);
+  }
+
+  /** The whole drawing fades as one, so where paper lies over paper neither shows through the other. */
+  function writeOpacity(amount: number) {
+    const next = amount >= 1 ? "" : amount.toFixed(3);
+    if (next === canvasOpacity) return;
+    canvasOpacity = next;
+    canvas.style.opacity = next;
   }
 
   function draw() {
     const gl = glCanvas?.gl;
-    if (!gl || !glCanvas?.ready || !sphere || !box || !envelope || !size) return;
+    if (!gl || !glCanvas?.ready || !sphere || !box || !envelope || !core || !coreMesh || !size) return;
     const still = reduced.matches;
     // Under reduced motion the page fades out and then the finished shape fades in, done before the page has scrolled far.
     const fadeOut = clamp01(m / STILL_FADE);
     const arrive = clamp01(m / STILL_FADE - 1);
     const live = m > 0 && painted;
     hidePage(live, fadeOut);
+    writeOpacity((still ? arrive : 1) * smoothstep(0, 1, shown));
     if (!live) {
+      // Cut the folded shape's paper while the page is still on its last screen, so the wrap's first frame needn't.
+      if (shape !== "sphere" && scrolled > end - frame.height * READY_SHARE) foldMesh(gl, shape);
       writeUnder(still ? arrive : 0);
       if (drawnClear) return;
       gl.clearColor(0, 0, 0, 0);
@@ -278,16 +346,17 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     const program = current.kind === "sphere" ? sphere : current.kind === "box" ? box : envelope;
     const mesh = current.kind === "sphere" ? sphereMesh : foldMesh(gl, current.kind);
     if (!mesh) return;
-    gl.useProgram(program.program);
-    gl.bindVertexArray(mesh.vertexArray);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    if (current.kind === "sphere") drawSphere(gl, sphere, current.pose, still, arrive);
-    else drawFolded(gl, current.kind === "box" ? box : envelope, current.kind, current.pose, still, arrive);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
+    if (current.kind === "box") drawCore(gl, core, coreMesh, current.pose, still);
+    gl.useProgram(program.program);
+    gl.bindVertexArray(mesh.vertexArray);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    if (current.kind === "sphere") drawSphere(gl, sphere, current.pose, still);
+    else drawFolded(gl, current.kind === "box" ? box : envelope, current.kind, current.pose, still);
     gl.drawElements(gl.TRIANGLES, mesh.count, mesh.type, 0);
   }
 
@@ -316,6 +385,20 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (!mesh) return;
     gl.deleteVertexArray(mesh.vertexArray);
     for (const buffer of mesh.buffers) gl.deleteBuffer(buffer);
+  }
+
+  function uploadCube(gl: WebGL2RenderingContext): Mesh {
+    const vertexArray = gl.createVertexArray();
+    gl.bindVertexArray(vertexArray);
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, CUBE, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+    gl.bindVertexArray(null);
+    return { vertexArray, buffers: [buffer], count: CUBE.length / 6, type: gl.FLOAT, width: 0, height: 0 };
   }
 
   /** The folded shape's mesh, cut along its creases for this frame's size; made again only when the size changes. */
@@ -352,26 +435,27 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     return 0;
   }
 
-  /** Swaps the shape at the middle of a change's fade, when nothing is showing, and repaints the page's new words then. */
-  function stepSwap(now: number): boolean {
-    if (!swap) return false;
-    const t = clamp01((now - swap.start) / SWAP_MS);
-    fade = t < 0.5 ? 1 - smoothstep(0, 0.5, t) : smoothstep(0.5, 1, t);
-    if (t >= 0.5 && !swap.swapped) {
-      swap.swapped = true;
-      shape = swap.to;
-      spin = 0;
-      paint();
-    }
-    if (t < 1) return true;
-    swap = null;
-    fade = 1;
-    return false;
+  /**
+   * Fades the drawn shape toward the one asked for: out until nothing shows, when it swaps and repaints the page's
+   * new words, then in. Asking again partway turns the fade round from wherever it is.
+   */
+  function stepSwap(milliseconds: number): boolean {
+    if (wanted === shape && shown >= 1) return false;
+    const step = (2 * milliseconds) / SWAP_MS;
+    if (wanted !== shape) {
+      shown = Math.max(0, shown - step);
+      if (shown === 0) {
+        shape = wanted;
+        spin = 0;
+        paint();
+      }
+    } else shown = Math.min(1, shown + step);
+    return true;
   }
 
   const loop = visibleLoop(root, (now, delta) => {
     const wait = show(now);
-    const swapping = stepSwap(now);
+    const swapping = stepSwap(Math.min(delta, 64));
     const { pose } = poseFor(m);
     const seconds = Math.min(delta, 64) / 1000;
     // Only the finished shape idles round, easing in and out, so wherever the scroll stops short of it the pose holds still.
@@ -384,14 +468,14 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     return wait ?? false;
   });
 
-  function link<Name extends string>(gl: WebGL2RenderingContext, vertex: string, names: readonly Name[]): Linked<Name> | null {
-    const program = linkProgram(gl, vertex, SHEET_FRAGMENT);
+  function link<Name extends string>(gl: WebGL2RenderingContext, vertex: string, names: readonly Name[], fragment = SHEET_FRAGMENT): Linked<Name> | null {
+    const program = linkProgram(gl, vertex, fragment);
     return program ? { program, uniforms: uniformsOf(gl, program, names) } : null;
   }
 
   function deletePrograms(gl: WebGL2RenderingContext) {
-    for (const linked of [sphere, box, envelope]) if (linked) gl.deleteProgram(linked.program);
-    sphere = box = envelope = null;
+    for (const linked of [sphere, box, envelope, core]) if (linked) gl.deleteProgram(linked.program);
+    sphere = box = envelope = core = null;
   }
 
   const glCanvas = startGlCanvas(canvas, {
@@ -401,7 +485,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       sphere = link(gl, SHEET_VERTEX, SPHERE_UNIFORMS);
       box = link(gl, BOX_VERTEX, FOLD_UNIFORMS);
       envelope = link(gl, ENVELOPE_VERTEX, FOLD_UNIFORMS);
-      if (!sphere || !box || !envelope) {
+      core = link(gl, CORE_VERTEX, CORE_UNIFORMS, CORE_FRAGMENT);
+      if (!sphere || !box || !envelope || !core) {
         deletePrograms(gl);
         return false;
       }
@@ -426,6 +511,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
         }
       }
       sphereMesh = upload(gl, uv, indices);
+      coreMesh = uploadCube(gl);
       foldMeshes = {};
       texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -449,8 +535,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       loop.wake();
     },
     lost: () => {
-      sphere = box = envelope = null;
-      sphereMesh = null;
+      sphere = box = envelope = core = null;
+      sphereMesh = coreMesh = null;
       foldMeshes = {};
       painted = false;
       plain = true;
@@ -501,18 +587,15 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
 
   return {
     setShape: next => {
-      if (next === (swap?.to ?? shape)) return;
+      if (next === wanted) return;
+      wanted = next;
       // On the flat page, without the sheet, or without motion, the change needs no fade.
       if (m === 0 || plain || reduced.matches) {
-        swap = null;
-        fade = 1;
+        shown = 1;
         shape = next;
         spin = 0;
         paint();
-        loop.wake();
-        return;
       }
-      swap = { to: next, start: performance.now(), swapped: false };
       loop.wake();
     },
     stop: () => {
@@ -525,6 +608,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
         deletePrograms(gl);
         gl.deleteTexture(texture);
         deleteMesh(gl, sphereMesh);
+        deleteMesh(gl, coreMesh);
         for (const mesh of Object.values(foldMeshes)) deleteMesh(gl, mesh);
         glCanvas.dispose();
       }
@@ -593,9 +677,16 @@ export function WrapScroll() {
         {SHAPES.map(option => (
           <label key={option.id} className={styles.shape}>
             <input className={styles.radio} type="radio" name={name} value={option.id} checked={shape === option.id} onChange={() => setShape(option.id)} />
-            {option.label}
+            <span className={styles.name}>{option.label}</span>
           </label>
         ))}
+        <span className={styles.lit} aria-hidden="true">
+          {SHAPES.map(option => (
+            <span key={option.id}>
+              <span className={styles.name}>{option.label}</span>
+            </span>
+          ))}
+        </span>
       </fieldset>
     </div>
   );

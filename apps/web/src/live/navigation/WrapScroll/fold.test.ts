@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { boxCreases, boxLayout, envelopeCreases, envelopeLayout, foldPoint, foldPoseAt, foldYaw, placeFolded, type FoldShape, type Place } from "./fold";
+import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoint, foldPoseAt, foldYaw, placeFolded, type FoldShape, type Place } from "./fold";
 import { creaseMesh } from "./mesh";
 import { camera, sphereSpot, type Frame } from "./wrap";
 
@@ -150,6 +150,74 @@ describe("Wrap Scroll folds", () => {
           }
         }
       }
+    }
+  });
+
+  test("once the paper has left the frame, no part of the folding shape does", () => {
+    for (const frame of FRAMES) {
+      const { distance } = camera(frame, FOV);
+      for (const shape of SHAPES) {
+        for (let step = 7; step <= 20; step++) {
+          const t = step / 20;
+          const pose = foldPoseAt(shape, t, frame, distance);
+          for (const point of sheet(shape, t, frame).flat()) {
+            const placed = placeFolded(point, pose, 0);
+            const reach = distance / (distance - placed.z);
+            expect(Math.abs(placed.x * reach)).toBeLessThan(frame.width / 2);
+            expect(placed.y * reach).toBeLessThan(frame.height / 2);
+          }
+        }
+      }
+    }
+  });
+
+  test("the box's lower back sheet laps over the upper one, a sheet's thickness off it", () => {
+    for (const frame of FRAMES) {
+      const layout = boxLayout(frame);
+      const hx = layout.width / 2;
+      const hy = layout.height / 2;
+      const pose = foldPoseAt("box", 1, frame, camera(frame, FOV).distance);
+      const toPage = (qx: number, qy: number): [number, number] => (layout.turned ? [qy, -qx] : [qx, qy]);
+      const upper: number[] = [];
+      const lower: number[] = [];
+      for (let step = 0; step <= 20; step++) {
+        const qx = hx * (step / 10 - 1) * 0.9;
+        for (let along = 0; along <= 10; along++) {
+          const past = hy + layout.depth + 8 * layout.edge + 8 * layout.tuck + along * 4;
+          if (past > Math.max(frame.width, frame.height) / 2) continue;
+          upper.push(foldPoint("box", ...toPage(qx, past), pose, frame).z);
+          lower.push(foldPoint("box", ...toPage(qx, -past), pose, frame).z);
+        }
+      }
+      expect(Math.min(...upper) - Math.max(...lower)).toBeGreaterThan(0.5 * layout.tuck);
+      expect(Math.max(...upper) - Math.min(...lower)).toBeLessThan(2 * layout.tuck);
+    }
+  });
+
+  test("the closed flap's shading follows the flap's own edge over the pocket", () => {
+    for (const frame of FRAMES) {
+      const layout = envelopeLayout(frame);
+      const pose = foldPoseAt("envelope", 1, frame, camera(frame, FOV).distance);
+      const contact = envelopeContact(frame, pose.folds[3]!);
+      expect(contact.strength).toBeGreaterThan(0);
+      const tolerance = 4 * layout.crease;
+      let tightest = Infinity;
+      for (let row = 0; row <= CELLS; row++) {
+        for (let column = 0; column <= CELLS; column++) {
+          const qx = layout.across * (column / CELLS - 0.5);
+          const qy = -layout.long / 2 + layout.long * (row / CELLS);
+          const [x, y] = layout.turned ? [qy, -qx] : [qx, qy];
+          const folded = foldPoint("envelope", x, y, pose, frame);
+          const [across, up] = layout.turned ? [-folded.y, folded.x] : [folded.x, folded.y];
+          if (qy < layout.pocket) expect(Math.abs(up - (contact.from - qy))).toBeLessThan(tolerance);
+          if (qy > layout.flap) {
+            const margin = Math.min(up - contact.top, up - Math.abs(across) - contact.slant);
+            expect(margin).toBeGreaterThan(-tolerance);
+            tightest = Math.min(tightest, margin);
+          }
+        }
+      }
+      expect(tightest).toBeLessThan(tolerance);
     }
   });
 

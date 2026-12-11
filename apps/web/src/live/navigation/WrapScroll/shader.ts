@@ -16,6 +16,7 @@ uniform float uShiftY;
 uniform float uDepth;
 uniform mat4 uCamera;
 out vec2 vUv;
+out vec2 vFlat;
 out vec3 vNormal;
 out vec3 vWorld;
 
@@ -99,6 +100,7 @@ void main() {
   vec3 across = place(bend(q + vec2(1.0, 0.0))) - p;
   vec3 down = place(bend(q + vec2(0.0, 1.0))) - p;
   vUv = aUv;
+  vFlat = q;
   vNormal = cross(across, down);
   vWorld = p;
   gl_Position = uCamera * vec4(p, 1.0);
@@ -108,11 +110,13 @@ void main() {
  * The paper page and its words. The light comes in from the upper left once the sheet starts to bend,
  * measured against how the flat page faces it, so the first frames match the page exactly. The underside
  * is `uBackTone`, with the words showing faintly through, mirrored. Inside the ball (`uInside`) it is shaded
- * as the hollow it is; folded paper's underside is outside, lit like its face.
+ * as the hollow it is; folded paper's underside is outside, lit like its face. The envelope's flap shades the
+ * pocket just below its edge (`uContact`, fold.ts `envelopeContact`).
  */
 export const SHEET_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
+in vec2 vFlat;
 in vec3 vNormal;
 in vec3 vWorld;
 uniform sampler2D uSheet;
@@ -123,9 +127,11 @@ uniform vec3 uBackTone;
 uniform float uInside;
 uniform float uShowThrough;
 uniform vec3 uInk;
-uniform float uFade;
 uniform vec2 uPage;
 uniform float uCorner;
+uniform float uTurned;
+uniform vec4 uContact;
+uniform vec3 uContact2;
 out vec4 outColor;
 
 const vec3 KEY = vec3(-0.42, 0.62, 0.66);
@@ -137,6 +143,16 @@ float cornered(vec2 at) {
   float past = length(inset) - uCorner;
   float soft = max(fwidth(past), 1e-3);
   return clamp(0.5 - past / soft, 0.0, 1.0);
+}
+
+/** How much the closed flap shades the pocket here: most at the flap's edge, fading over a short way below it. */
+float contact() {
+  if (uContact.x <= 0.0) return 0.0;
+  vec2 q = uTurned > 0.5 ? vec2(-vFlat.y, vFlat.x) : vFlat;
+  if (q.y >= uContact2.x) return 0.0;
+  float up = uContact.y - q.y;
+  float below = max(uContact.z - up, (abs(q.x) + uContact.w - up) * 0.70710678);
+  return below > 0.0 ? uContact.x * (1.0 - smoothstep(0.0, uContact2.y, below)) : 0.0;
 }
 
 void main() {
@@ -156,21 +172,14 @@ void main() {
     float inkAmount = clamp(dot(uPaper - color, vec3(0.333)) / max(dot(uPaper - uInk, vec3(0.333)), 1e-3), 0.0, 1.0);
     color = mix(uBackTone, uInk, inkAmount * uShowThrough);
   }
-  outColor = vec4(clamp(color * shade, 0.0, 1.0), 1.0) * page.a * uFade;
+  shade *= 1.0 - contact();
+  outColor = vec4(clamp(color * shade, 0.0, 1.0), 1.0) * page.a;
 }`;
 
 
-/** Shared by the folded shapes: a crease, and placing the folded paper in the scene; fold.ts `fold` and `placeFolded`. */
-const FOLD_COMMON = `#version 300 es
-precision highp float;
-layout(location = 0) in vec2 aUv;
-layout(location = 1) in vec2 aKey;
-uniform vec2 uPage;
+/** Placing the folded shape in the scene, from its layout's own frame; fold.ts `placeFolded`. */
+const PLACE = `
 uniform float uTurned;
-uniform vec4 uLayout;
-uniform vec4 uLayout2;
-uniform vec4 uFolds;
-uniform vec4 uFolds2;
 uniform vec3 uCenter;
 uniform float uRoll;
 uniform float uYaw;
@@ -179,10 +188,41 @@ uniform float uScale;
 uniform float uShiftY;
 uniform float uDepth;
 uniform mat4 uCamera;
+
+vec3 outOfLayout(vec3 p) {
+  return uTurned > 0.5 ? vec3(p.y, -p.x, p.z) : p;
+}
+
+vec3 place(vec3 p) {
+  vec3 d = p - uCenter;
+  float rc = cos(uRoll);
+  float rs = sin(uRoll);
+  d.xy = vec2(d.x * rc - d.y * rs, d.x * rs + d.y * rc);
+  float yc = cos(uYaw);
+  float ys = sin(uYaw);
+  d = vec3(d.x * yc + d.z * ys, d.y, d.z * yc - d.x * ys);
+  float tc = cos(uTilt);
+  float ts = sin(uTilt);
+  d = vec3(d.x, d.y * tc + d.z * ts, d.z * tc - d.y * ts);
+  return d * uScale + vec3(0.0, uShiftY, uDepth);
+}
+`;
+
+/** Shared by the folded shapes: a crease, and placing the folded paper; fold.ts `fold`. */
+const FOLD_COMMON = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aUv;
+layout(location = 1) in vec2 aKey;
+uniform vec2 uPage;
+uniform vec4 uLayout;
+uniform vec4 uLayout2;
+uniform vec4 uFolds;
+uniform vec4 uFolds2;
 out vec2 vUv;
+out vec2 vFlat;
 out vec3 vNormal;
 out vec3 vWorld;
-
+${PLACE}
 const float R2 = 0.70710678;
 const float HALF_PI = 1.57079632679;
 
@@ -206,24 +246,6 @@ vec3 fold(vec3 p, vec2 o, vec2 n, float turn, float radius, float toward) {
 vec2 intoLayout(vec2 q) {
   return uTurned > 0.5 ? vec2(-q.y, q.x) : q;
 }
-
-vec3 outOfLayout(vec3 p) {
-  return uTurned > 0.5 ? vec3(p.y, -p.x, p.z) : p;
-}
-
-vec3 place(vec3 p) {
-  vec3 d = p - uCenter;
-  float rc = cos(uRoll);
-  float rs = sin(uRoll);
-  d.xy = vec2(d.x * rc - d.y * rs, d.x * rs + d.y * rc);
-  float yc = cos(uYaw);
-  float ys = sin(uYaw);
-  d = vec3(d.x * yc + d.z * ys, d.y, d.z * yc - d.x * ys);
-  float tc = cos(uTilt);
-  float ts = sin(uTilt);
-  d = vec3(d.x, d.y * tc + d.z * ts, d.z * tc - d.y * ts);
-  return d * uScale + vec3(0.0, uShiftY, uDepth);
-}
 `;
 
 /**
@@ -238,13 +260,17 @@ void main() {
   vec3 across = place(bend(q + vec2(1.0, 0.0), key)) - p;
   vec3 down = place(bend(q + vec2(0.0, 1.0), key)) - p;
   vUv = aUv;
+  vFlat = q;
   vNormal = cross(across, down);
   vWorld = p;
   gl_Position = uCamera * vec4(p, 1.0);
 }`;
 
-/** Gift wrap round a box behind the page; fold.ts `boxPoint`. uLayout: width, height, depth. uLayout2: edge, tuck, lap. */
+/** Gift wrap round a box behind the page; fold.ts `boxPoint`. uLayout: width, height, depth. uLayout2: edge, tuck. */
 export const BOX_VERTEX = `${FOLD_COMMON}
+// fold.ts LAP_RISE.
+const float LAP_RISE = 6.0;
+
 vec3 bend(vec2 at, vec2 key) {
   vec2 q = intoLayout(at);
   vec2 k = intoLayout(key);
@@ -278,9 +304,10 @@ vec3 bend(vec2 at, vec2 key) {
         p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.w, 7.0 * tuck, 1.0);
       }
     } else {
+      float rise = edge * HALF_PI;
+      p.z = tuck * (uFolds.w / HALF_PI) * smoothstep(rise, rise + LAP_RISE * tuck, -hy - q.y - depth);
       if (u > 0.0) p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.x, tuck, -1.0);
       p = fold(p, vec2(0.0, -hy - depth), vec2(0.0, -1.0), uFolds.w, edge, -1.0);
-      p.z -= uLayout2.z * (uFolds.w / HALF_PI);
     }
     p = fold(p, vec2(0.0, -hy), vec2(0.0, -1.0), uFolds.z, edge, -1.0);
   } else if (u > 0.0) {
@@ -310,3 +337,47 @@ vec3 bend(vec2 at, vec2 key) {
   return outOfLayout(p);
 }
 ${FOLD_MAIN}`;
+
+/**
+ * The box the paper wraps, a little inside it, so the gaps the paper hasn't closed yet show cardboard rather
+ * than nothing. A unit cube's corners, each with its face's outward normal. uBox: half width, half height, depth,
+ * and how far behind the paper's front it starts.
+ */
+export const CORE_VERTEX = `#version 300 es
+precision highp float;
+layout(location = 0) in vec3 aCorner;
+layout(location = 1) in vec3 aFace;
+uniform vec4 uBox;
+${PLACE}
+out vec3 vNormal;
+out vec3 vWorld;
+
+void main() {
+  vec3 p = outOfLayout(vec3(aCorner.xy * uBox.xy, 0.5 * uBox.z * (aCorner.z - 1.0) - uBox.w));
+  vec3 at = place(p);
+  vNormal = place(p + outOfLayout(aFace)) - at;
+  vWorld = at;
+  gl_Position = uCamera * vec4(at, 1.0);
+}`;
+
+/** Plain cardboard, lit as the paper is. */
+export const CORE_FRAGMENT = `#version 300 es
+precision highp float;
+in vec3 vNormal;
+in vec3 vWorld;
+uniform float uDistance;
+uniform float uLight;
+uniform vec3 uColor;
+out vec4 outColor;
+
+const vec3 KEY = vec3(-0.42, 0.62, 0.66);
+
+void main() {
+  vec3 normal = normalize(vNormal);
+  vec3 view = normalize(vec3(0.0, 0.0, uDistance) - vWorld);
+  vec3 key = normalize(KEY);
+  float facing = max(dot(normal, view), 0.0);
+  float lit = max(dot(normal, key), 0.0) - key.z;
+  float shade = 1.0 + uLight * (0.34 * lit - 0.22 * (1.0 - pow(facing, 0.6)));
+  outColor = vec4(clamp(uColor * shade, 0.0, 1.0), 1.0);
+}`;
