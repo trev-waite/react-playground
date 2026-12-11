@@ -46,7 +46,8 @@ export async function main(args: string[], cwd: string): Promise<number> {
         const text = await Bun.file(path.join(root, file)).text();
         try {
           const { options } = ownerOf(repo!, file);
-          return { file, text, fixed: unexport(file, text, new Set(exports.map(({ name }) => name)), Boolean(options.verbatimModuleSyntax || options.isolatedModules)) };
+          const compiled = options.verbatimModuleSyntax ? "verbatim" : options.isolatedModules ? "isolated" : "whole";
+          return { file, text, fixed: unexport(file, text, new Set(exports.map(({ name }) => name)), compiled) };
         } catch (error) {
           // A file the fix cannot change safely is left as it is, keeps its findings, and says why.
           if (!refused.has(file)) console.error(error instanceof Error ? error.message : String(error));

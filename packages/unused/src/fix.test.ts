@@ -9,7 +9,7 @@ import { CODE } from "./workspace.ts";
 // One seed, so every run tries the same cases and a case that fails fails every run; change it to try others.
 fc.configureGlobal({ seed: 1 });
 
-const fix = (text: string, ...names: string[]) => unexport("a.ts", text, new Set(names), true);
+const fix = (text: string, ...names: string[]) => unexport("a.ts", text, new Set(names), "isolated");
 
 test("drops the export keyword from a declaration, keeping its comment and body", () => {
   expect(fix("/** Doc. */\nexport function a() {}\nexport const b = 1;\nexport type C = 1;\n", "a", "C")).toBe("/** Doc. */\nfunction a() {}\nexport const b = 1;\ntype C = 1;\n");
@@ -33,12 +33,20 @@ test("lets a re-export of types alone go, as compilers do, and turns an unused n
   expect(fix('export * as ns from "./dep" with { type: "json" };\nexport type * as types from "./types";\nexport const a = 1;\n', "ns", "types")).toBe('import "./dep" with { type: "json" };\nexport const a = 1;\n');
 });
 
-test("where a type need not say type, refuses to guess whether a re-export ran its module, and keeps one that still exports a value", () => {
-  const unmarked = (text: string, ...names: string[]) => unexport("a.ts", text, new Set(names), false);
-  expect(() => unmarked('export { T } from "./types";\nexport const a = 1;\n', "T")).toThrow('a.ts: the re-export from "./types" could be of types alone');
-  expect(() => unmarked('export { T, type U } from "./types";\n', "T")).toThrow("could be of types alone");
-  expect(unmarked('export { type T } from "./types";\nexport const a = 1;\n', "T")).toBe("export const a = 1;\n");
-  expect(unmarked('export { a, b } from "./setup";\n', "a")).toBe('export { b } from "./setup";\n');
+test("with verbatimModuleSyntax, a re-export runs its module whatever it names, so its last name going leaves the load", () => {
+  const verbatim = (text: string, ...names: string[]) => unexport("a.ts", text, new Set(names), "verbatim");
+  expect(verbatim('export { type T } from "./dep";\nexport const a = 1;\n', "T")).toBe('import "./dep";\nexport const a = 1;\n');
+  expect(verbatim('export { a, type T } from "./setup";\n', "a")).toBe('export { type T } from "./setup";\n');
+  expect(verbatim('export type { T } from "./types";\nexport const a = 1;\n', "T")).toBe("export const a = 1;\n");
+});
+
+test("where a type need not say type, refuses to remove a name that might be the one its module ran for", () => {
+  const unmarked = (text: string, ...names: string[]) => unexport("a.ts", text, new Set(names), "whole");
+  const refused = 'a.ts: whether the re-export from "./types" runs its module depends on which of its names are types, which nothing marks';
+  expect(() => unmarked('export { T } from "./types";\nexport const a = 1;\n', "T")).toThrow(refused);
+  expect(() => unmarked('export { value, Shape } from "./types";\n', "value")).toThrow(refused);
+  expect(unmarked('export { type T, U } from "./types";\n', "T")).toBe('export { U } from "./types";\n');
+  expect(unmarked("const a = 1;\nexport { a };\nexport const b = 2;\n", "a")).toBe("const a = 1;\nexport const b = 2;\n");
 });
 
 test("keeps a module's import attributes when only its loading stays", () => {
@@ -73,15 +81,13 @@ const modules = await Promise.all(
 );
 const exportedNames = (file: string, text: string) => new Set(scan(file, text).exports.map(({ name }) => name));
 
-/** The modules a file loads when it runs: every import but `import type`, and every re-export but one of types alone, which compilers drop. */
+/** The modules a file loads when it runs, compiled as this repo compiles it, with verbatimModuleSyntax: every import and re-export but `import type` and `export type`. */
 function loaded(file: string, text: string): string[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   return source.statements
     .flatMap(statement => {
       if (ts.isImportDeclaration(statement)) return statement.importClause?.isTypeOnly ? [] : [statement.moduleSpecifier];
-      if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || statement.isTypeOnly) return [];
-      const clause = statement.exportClause;
-      return clause && ts.isNamedExports(clause) && clause.elements.every(element => element.isTypeOnly) ? [] : [statement.moduleSpecifier];
+      return ts.isExportDeclaration(statement) && statement.moduleSpecifier && !statement.isTypeOnly ? [statement.moduleSpecifier] : [];
     })
     .map(specifier => (specifier as ts.StringLiteral).text)
     .filter((specifier, n, all) => all.indexOf(specifier) === n)
@@ -115,14 +121,14 @@ test(
         fc.constantFrom(...withExports).chain(module => fc.record({ module: fc.constant(module), names: fc.subarray([...exportedNames(module.file, module.text)]) })),
         ({ module: { file, text }, names }) => {
           const chosen = new Set(names);
-          const fixed = unexport(file, text, chosen, true);
+          const fixed = unexport(file, text, chosen, "verbatim");
           const before = exportedNames(file, text);
           const after = exportedNames(file, fixed);
           expect([...after].filter(name => !before.has(name))).toEqual([]);
           expect([...before].filter(name => !after.has(name) && !chosen.has(name))).toEqual([]);
           expect([...removable(file, text)].filter(name => chosen.has(name) && after.has(name))).toEqual([]);
           expect(loaded(file, fixed)).toEqual(loaded(file, text));
-          expect(unexport(file, fixed, chosen, true)).toBe(fixed);
+          expect(unexport(file, fixed, chosen, "verbatim")).toBe(fixed);
         },
       ),
       { numRuns: 500 },

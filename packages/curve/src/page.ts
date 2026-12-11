@@ -78,7 +78,8 @@ function installCurve() {
   const changes: { real: number; held: number | null; lag: number }[] = [];
   const setHeld = (to: number | null) => {
     held = to === null ? null : onGrid(to);
-    changes.push({ real: native.now(), held, lag });
+    const last = changes.at(-1);
+    if (last?.held !== held || last.lag !== lag) changes.push({ real: native.now(), held, lag });
   };
   const pageTime = (real: number) => {
     for (let index = changes.length - 1; index >= 0; index--) {
@@ -534,12 +535,21 @@ function installCurve() {
 
   // What the runner does between moves, its input or a script it runs, can change the document in a way that starts an
   // animation, which WebKit runs on its own clock from the moment styles are next worked out, however long before the
-  // browser's next frame. So while time is held Curve meets one at once, holding it at its beginning: after each change
-  // to the document, and in each frame the browser renders. Curve's own frames meet them at their end.
+  // browser's next frame. So while time is held Curve meets one as soon as a browser could render it, holding it at its
+  // beginning: once the task that changed the document ends, and in each frame the browser renders. Curve's own frames
+  // meet them at their end.
   const outside = () => {
     if (held !== null && !rendering) call(meet);
   };
-  const changed = new native.MutationObserver(outside);
+  let changing = false;
+  const changed = new native.MutationObserver(() => {
+    if (changing) return;
+    changing = true;
+    void task().then(() => {
+      changing = false;
+      outside();
+    });
+  });
   let guard = 0;
   const watch = () => {
     guard = native.requestAnimationFrame(() => {

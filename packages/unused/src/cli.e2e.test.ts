@@ -76,7 +76,7 @@ test("--fix leaves a file it cannot change safely as it was, says why, and still
 test("--fix stops a re-export that may be of types alone only where the package's tsconfig makes every type say so", async () => {
   const reexports = { ...files, "src/lib.ts": 'export function used() {}\nexport { Shape } from "./shape.ts";\n', "src/shape.ts": "export interface Shape {}\n" };
   const unmarked = await repoWith(reexports);
-  expect(await run(unmarked, "--fix")).toMatchObject({ code: 1, err: expect.stringContaining('src/lib.ts: the re-export from "./shape.ts" could be of types alone') });
+  expect(await run(unmarked, "--fix")).toMatchObject({ code: 1, err: expect.stringContaining('src/lib.ts: whether the re-export from "./shape.ts" runs its module depends on which of its names are types') });
   expect(await Bun.file(path.join(unmarked, "src/lib.ts")).text()).toBe(reexports["src/lib.ts"]);
   await rm(unmarked, { recursive: true, force: true });
   const marked = await repoWith({ ...reexports, "tsconfig.json": JSON.stringify({ compilerOptions: { verbatimModuleSyntax: true } }) });

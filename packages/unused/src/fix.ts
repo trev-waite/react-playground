@@ -9,12 +9,17 @@ import ts from "typescript";
  * the file a module once nothing else does. A default export, and a declaration that binds a name still in use
  * beside an unused one, are left as they are, since no edit of the keyword
  * alone removes just the unused part. Returns the text unchanged when nothing
- * can be removed. `typesMarked` says the file is compiled with
- * `verbatimModuleSyntax` or `isolatedModules`, where every re-export of a type
- * says `type`; without them, a re-export that doesn't could be of types alone,
- * which never ran its module, so one that would need a load is refused.
+ * can be removed.
+ *
+ * Whether a re-export runs its module depends on how the file is `compiled`.
+ * With `verbatimModuleSyntax`, every one runs it but `export type { } from`.
+ * With `isolatedModules`, every name that isn't a type's says so, and one runs
+ * it unless each of its names is marked `type`. With neither, a name not marked
+ * `type` may still be one, and whether the re-export runs its module depends
+ * on what its names are, which the syntax doesn't say: removing such a name is
+ * refused.
  */
-export function unexport(file: string, text: string, names: ReadonlySet<string>, typesMarked: boolean): string {
+export function unexport(file: string, text: string, names: ReadonlySet<string>, compiled: "verbatim" | "isolated" | "whole"): string {
   const kind = file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   const cuts: { start: number; end: number; text?: string }[] = [];
@@ -34,16 +39,17 @@ export function unexport(file: string, text: string, names: ReadonlySet<string>,
       const elements = statement.exportClause.elements;
       const kept = elements.filter(element => !names.has(element.name.text));
       if (kept.length === elements.length) continue;
-      // Compilers drop a re-export of types alone, `export { type T } from` as much as `export type { T } from`, so only one with a value loads its module.
-      const load = !statement.isTypeOnly && elements.some(element => !element.isTypeOnly) ? loading(statement, source) : undefined;
-      if (load && !typesMarked && (!kept.length || kept.every(element => element.isTypeOnly))) {
-        throw new Error(`${file}: the re-export from ${statement.moduleSpecifier!.getText(source)} could be of types alone, which compilers drop, so stopping it may or may not need its module loaded; mark its types with \`type\`, or compile with isolatedModules.`);
+      if (statement.moduleSpecifier && compiled === "whole" && !statement.isTypeOnly && elements.some(element => names.has(element.name.text) && !element.isTypeOnly)) {
+        throw new Error(`${file}: whether the re-export from ${statement.moduleSpecifier.getText(source)} runs its module depends on which of its names are types, which nothing marks; mark its types with \`type\`, or compile with isolatedModules or verbatimModuleSyntax.`);
       }
+      // Once a removed name took with it the last reason the re-export ran its module, an `import` runs it instead.
+      const runs = (list: readonly ts.ExportSpecifier[]) => !statement.isTypeOnly && list.length > 0 && (compiled === "verbatim" || list.some(element => !element.isTypeOnly));
+      const load = runs(elements) && !runs(kept) ? loading(statement, source) : undefined;
       if (!kept.length) {
         cuts.push(load ? { start: statement.getStart(source), end: statement.end, text: load } : whole(statement));
         continue;
       }
-      if (load && elements.some(element => !element.isTypeOnly) && kept.every(element => element.isTypeOnly)) {
+      if (load) {
         cuts.push({ start: statement.getStart(source), end: statement.getStart(source), text: `${load}\n` });
         change++;
       }

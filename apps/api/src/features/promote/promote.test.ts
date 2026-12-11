@@ -85,9 +85,9 @@ describe("buildComponentModule / buildPreviewModule", () => {
   });
 
   test("refuses a draft that doesn't parse as the idea's own mistake, naming where", () => {
-    const draft = { ...defaultIdeaDraft(), portableSourceTemplate: "export function Example() {\n  return <div>\n}\n" };
+    const draft = { ...defaultIdeaDraft(), portableSourceTemplate: "\n\nexport function Example() {\n  return <div>\n}\n" };
     const project = { schemaVersion: 3 as const, id: "11111111-1111-4111-8111-111111111111", revision: 1, name: "Morph Blob", componentName: "MorphBlob", draft, sourceFile: "source.tsx" as const, sourceDigest: "", createdAt: "", updatedAt: "" };
     expect(() => buildLiveArtifact(project, "feedback/MorphBlob")).toThrow(IdeaError);
-    expect(() => buildLiveArtifact(project, "feedback/MorphBlob")).toThrow(expect.objectContaining({ code: "invalid_document", status: 422, message: expect.stringContaining("MorphBlob.tsx:3:") }));
+    expect(() => buildLiveArtifact(project, "feedback/MorphBlob")).toThrow(expect.objectContaining({ code: "invalid_document", status: 422, message: expect.stringContaining("source.tsx:5:") }));
   });
 });

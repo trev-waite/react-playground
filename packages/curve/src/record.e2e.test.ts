@@ -179,6 +179,24 @@ for (const engine of [chromium, webkit])
         expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["ended 30", "timer 31", "resized 40"]);
       }, 20_000);
 
+      test("a style the runner's script sets in a microtask after adding an element is the one the element starts with", async () => {
+        await page.setContent(BOX);
+        const trace = await record(
+          page,
+          async time => {
+            await page.evaluate(() => {
+              const late = Object.assign(document.createElement("div"), { id: "late" });
+              late.style.cssText = "position:absolute;left:0;width:10px;height:10px;transition:left 1s linear";
+              document.body.append(late);
+              queueMicrotask(() => (late.style.left = "100px"));
+            });
+            await time.advance(20);
+          },
+          { track: [{ name: "late.x", selector: "#late", property: "x" }], tailMs: 0, frameMs: 10 },
+        );
+        expect(trace.frames.map(({ values }) => values[0])).toEqual([null, 100, 100]);
+      }, 20_000);
+
       test("an animation reversed while held, before it has moved, plays back from its end", async () => {
         await page.setContent(BOX);
         await record(

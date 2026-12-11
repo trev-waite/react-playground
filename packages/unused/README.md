@@ -83,10 +83,10 @@ A root dependency's binaries count when any package's script runs them, since ev
 
 `--fix` changes what is exported, never what runs:
 
-- when a re-export loses its last value, or an `export * as ns` goes, `import "x"` keeps `x` running, with its import attributes. A re-export of types alone (`export type { T }` or `export { type T }`) never ran `x`, since compilers drop it, so it goes without one;
+- when a re-export that ran `x` stops running it, or an `export * as ns` goes, `import "x"` keeps `x` running, with its import attributes. Which re-exports run `x` follows the package's tsconfig: with `verbatimModuleSyntax`, every one but `export type { T } from "x"`; with `isolatedModules`, every one with a name not marked `type`;
 - when a file loses its last import or export, `export {}` keeps it a module.
 
-A package that compiles without `verbatimModuleSyntax` or `isolatedModules` need not mark a re-exported type with `type`, so there `export { T } from "x"` could be of types alone, which never ran `x`. An edit that would leave such a re-export needing `import "x"` is refused, since nothing in the syntax says whether it should load `x`.
+A package that compiles with neither need not mark a re-exported type with `type`, so there whether `export { T, U } from "x"` runs `x` depends on which of its names are types, which the syntax doesn't say. Removing a name not marked `type` from such a re-export is refused.
 
 It checks every edit before it writes any. A file whose edit would break its syntax, join two statements into one because they lack semicolons, or guess at a re-export as above, is left as it was: the CLI says why and keeps its findings.
 
