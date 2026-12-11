@@ -96,6 +96,10 @@
   text-wrap: balance;
 }
 
+.underLine[data-crowded] {
+  visibility: hidden;
+}
+
 /* A short frame is a wide one, with room to keep the line on one row above the switch. */
 @container (height < 400px) {
   .underLine {

@@ -86,8 +86,12 @@ const UNDER_BLUR = 10;
 const STILL_FADE = 0.1;
 /** Seconds the finished shape takes to reach its full turning speed, and to stop. */
 const IDLE_EASE = 0.6;
-/** Changing shape partway through fades the old one out and the new one in over this many milliseconds. */
-const SWAP_MS = 360;
+/** Changing shape on a finished one unwraps it to the flat page and wraps the new one over this many milliseconds; partway, over a share of them. */
+const SWAP_MS = 900;
+/** A sheet about to show may take a few frames to send while the real page still covers this much of the frame; past it, it sends at once. */
+const PAGE_COVERS = 0.85;
+/** The page beneath reads in full once it is this far into its reveal; the rest of the reveal only settles it. */
+const UNDER_READABLE = 0.45;
 /** The scroll left before the wrap, as a share of the frame's height, from which the folded shape's mesh is made ready. */
 const READY_SHARE = 1;
 /** The longest the sheet waits for an idle moment to repaint, or a shape to ready itself: inside a swap's fade out. */
@@ -150,9 +154,10 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   let spin = 0;
   let idle = 0;
   let shape: Shape = "sphere";
-  /** The shape asked for; while it differs from the one drawn, the drawn one fades out, and then the new one in. */
+  /** The shape asked for; while it differs from the one drawn, the drawn one unwraps to the flat page, and the new one wraps. */
   let wanted: Shape = "sphere";
-  let shown = 1;
+  /** How far the drawn shape is wrapped, as a share of the scroll's progress: below 1 only during a swap. */
+  let wrapped = 1;
   let canvasOpacity = "";
   let painted = false;
   /** The page's words are newer than the sheet's picture of them; of that picture, how many bands the GPU has. */
@@ -190,12 +195,20 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   }
 
   function measure() {
+    // A wrap underway keeps its progress through a resize rather than its scroll offset, which would mean another point of it.
+    const kept = m > 0 ? m : null;
     frame = { width: scroller.clientWidth, height: scroller.clientHeight };
     travel = frame.height * TRAVEL_SHARE;
     end = Math.max(0, page.offsetHeight - frame.height);
     corner = parseFloat(getComputedStyle(scroller).borderTopLeftRadius) || 0;
     root.style.setProperty("--travel", `${travel}px`);
+    if (kept !== null) scroller.scrollTop = end + kept * travel;
     readScroll();
+  }
+
+  /** The point of the wrap drawn: the scroll's, unless a swap has the shape partway unwrapped. */
+  function drawnAt() {
+    return m * smoothstep(0, 1, wrapped);
   }
 
   function readScroll() {
@@ -262,7 +275,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   }
 
   function writeUnder(amount: number) {
-    const rounded = Math.round(amount * 1000) / 1000;
+    const rounded = Math.round(smoothstep(0, UNDER_READABLE, amount) * 1000) / 1000;
     if (rounded === underWritten) return;
     underWritten = rounded;
     under.style.opacity = `${rounded}`;
@@ -389,8 +402,9 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (!gl || !glCanvas?.ready || !sphere || !box || !envelope || !core || !coreMesh || !size) return;
     owed = false;
     if (!sheetDone()) {
-      // A sheet already showing can't wait. One about to show waits a few frames, the real page scrolling on meanwhile.
-      if (wasLive) repaint();
+      // A sheet already showing can't wait, nor one the page has scrolled too far to stand in for. Otherwise it waits a
+      // few frames, the real page scrolling on meanwhile.
+      if (wasLive || m * travel > (1 - PAGE_COVERS) * frame.height) repaint();
       else if (nearFold()) {
         if (stale) drawSheet();
         for (let band = 0; band < BANDS_PER_FRAME && sentBands < SHEET_BANDS; band++) sendBand();
@@ -404,7 +418,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     const live = m > 0 && painted && sheetDone();
     wasLive = live;
     hidePage(live, fadeOut);
-    writeOpacity((still ? arrive : 1) * smoothstep(0, 1, shown));
+    writeOpacity(still ? arrive : 1);
     if (!live) {
       if (nearFold()) ready(gl, shape);
       writeUnder(still ? arrive : 0);
@@ -415,7 +429,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       return;
     }
     drawnClear = false;
-    const current = poseFor(still ? 1 : m);
+    const current = poseFor(still ? 1 : drawnAt());
     writeUnder(still ? arrive : current.pose.under);
     gl.viewport(0, 0, size.pixelWidth, size.pixelHeight);
     gl.clearColor(0, 0, 0, 0);
@@ -575,27 +589,28 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   }
 
   /**
-   * Fades the drawn shape toward the one asked for: out until nothing shows, when it swaps and repaints the page's
-   * new words, then in. Asking again partway turns the fade round from wherever it is.
+   * Unwraps the drawn shape back to the flat page, where it takes the new shape's words, and wraps the new one, so the
+   * paper always covers what it covered. Asking again partway turns round from wherever it is. A shape barely begun
+   * has less to undo, so it takes less time.
    */
   function stepSwap(milliseconds: number): boolean {
-    if (wanted === shape && shown >= 1) return false;
-    const step = (2 * milliseconds) / SWAP_MS;
+    if (wanted === shape && wrapped >= 1) return false;
+    const step = (2 * milliseconds) / (SWAP_MS * (0.3 + 0.7 * m));
     if (wanted !== shape) {
-      shown = Math.max(0, shown - step);
-      if (shown === 0) {
+      wrapped = Math.max(0, wrapped - step);
+      if (wrapped === 0) {
         shape = wanted;
         spin = 0;
         paint();
       }
-    } else shown = Math.min(1, shown + step);
+    } else wrapped = Math.min(1, wrapped + step);
     return true;
   }
 
   const loop = visibleLoop(root, (now, delta) => {
     const wait = show(now);
     const swapping = stepSwap(Math.min(delta, 64));
-    const { pose } = poseFor(m);
+    const { pose } = poseFor(drawnAt());
     const seconds = Math.min(delta, 64) / 1000;
     // Only the finished shape idles round, easing in and out, so wherever the scroll stops short of it the pose holds still.
     const resting = m >= RESTING && !reduced.matches;
@@ -733,9 +748,9 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       if (next === wanted) return;
       wanted = next;
       readySoon();
-      // On the flat page, without the sheet, or without motion, the change needs no fade.
+      // On the flat page, without the sheet, or without motion, the change needs no unwrapping.
       if (m === 0 || plain || reduced.matches) {
-        shown = 1;
+        wrapped = 1;
         shape = next;
         spin = 0;
         paint();
@@ -766,9 +781,12 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
  * Measures where the chosen option sits in the switch, for its highlight to cut to, and stacks the options when
  * their row won't fit the frame.
  */
-function placeHighlight(shapes: HTMLFieldSetElement, index: number) {
+function placeHighlight(shapes: HTMLFieldSetElement, index: number, line: HTMLElement) {
   shapes.removeAttribute("data-stacked");
   if (shapes.scrollWidth > shapes.clientWidth + 1) shapes.setAttribute("data-stacked", "");
+  // Where large text stacks the picker in a small frame, the hint under the shape gives way to it; the heading stays.
+  line.removeAttribute("data-crowded");
+  if (line.offsetTop + line.offsetHeight > shapes.offsetTop) line.setAttribute("data-crowded", "");
   const chosen = shapes.querySelectorAll("label")[index];
   if (!chosen) return;
   const edges = {
@@ -800,6 +818,7 @@ export function WrapScroll() {
   const underRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const shapesRef = useRef<HTMLFieldSetElement>(null);
+  const lineRef = useRef<HTMLParagraphElement>(null);
   const controls = useRef<WrapControls | null>(null);
   const [shape, setShape] = useState<Shape>("sphere");
   const name = useId();
@@ -823,9 +842,10 @@ export function WrapScroll() {
   useLayoutEffect(() => {
     const root = rootRef.current;
     const shapes = shapesRef.current;
-    if (!root || !shapes) return;
+    const line = lineRef.current;
+    if (!root || !shapes || !line) return;
     const index = SHAPES.findIndex(option => option.id === shape);
-    const place = () => placeHighlight(shapes, index);
+    const place = () => placeHighlight(shapes, index, line);
     place();
     // The frame and the labels' words are watched, not the switch: stacking resizes the switch itself.
     const resized = new ResizeObserver(place);
@@ -865,7 +885,7 @@ export function WrapScroll() {
       <div className={styles.overlay}>
         <div ref={underRef} className={styles.under}>
           <h2 className={styles.underTitle}>Underneath.</h2>
-          <p className={styles.underLine}>The page is still up there. Scroll up to bring it back.</p>
+          <p ref={lineRef} className={styles.underLine}>The page is still up there. Scroll up to bring it back.</p>
         </div>
         <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
       </div>
