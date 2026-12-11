@@ -23,6 +23,7 @@ export class Series {
   readonly cadence: number;
   /** The furthest the value got from where it started. */
   readonly travel: number;
+  readonly direction: number;
   /** The fastest it was seen to move between two samples no more than `maxGap` apart. */
   readonly fastest: number;
 
@@ -42,16 +43,18 @@ export class Series {
     this.first = points[0]!;
     this.last = points.at(-1)!;
     this.cadence = cadence;
-    let travel = 0;
+    let furthest = 0;
     let fastest = 0;
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1]!;
       const b = points[i]!;
-      travel = Math.max(travel, Math.abs(b.x - this.first.x));
+      const displacement = b.x - this.first.x;
+      if (Math.abs(displacement) > Math.abs(furthest)) furthest = displacement;
       if (b.t - a.t > maxGap) this.gaps.push([a, b]);
       else fastest = Math.max(fastest, Math.abs(b.x - a.x) / (b.t - a.t));
     }
-    this.travel = travel;
+    this.travel = Math.abs(furthest);
+    this.direction = Math.sign(furthest);
     this.fastest = fastest;
   }
 
@@ -84,19 +87,12 @@ export class Series {
     return this.points.slice(start, end).map((a, index) => [a, this.points[start + index + 1]!] as const);
   }
 
-  /** Whether the value stayed within `within` of where it started. */
-  still(within: number): boolean {
-    return this.travel <= within;
-  }
-
-  /** The longest wait between samples that overlaps `from` to `to`. */
-  widest(from: number, to: number): Gap {
+  /** Longest gap over the recording tolerance that overlaps this interval, or zero if it was fully watched. */
+  widestGap(from: number, to: number): Gap {
     let gap: Gap = { t: 0, ms: 0 };
-    for (let i = Math.max(1, this.firstAtOrAfter(from)); i < this.points.length; i++) {
-      const a = this.points[i - 1]!.t;
-      const b = this.points[i]!.t;
-      if (a >= to) break;
-      if (b > from && b - a > gap.ms) gap = { t: a, ms: b - a };
+    for (const [a, b] of this.gaps) {
+      if (a.t >= to) break;
+      if (b.t > from && b.t - a.t > gap.ms) gap = { t: a.t, ms: b.t - a.t };
     }
     return gap;
   }
@@ -143,7 +139,7 @@ export class Series {
   }
 
   // A noisy trace can have thousands of short slow spells. Seek directly to each one.
-  private firstAtOrAfter(time: number): number {
+  firstAtOrAfter(time: number): number {
     let low = 0;
     let high = this.points.length;
     while (low < high) {

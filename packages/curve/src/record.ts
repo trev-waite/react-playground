@@ -11,7 +11,7 @@ export type Page = {
 export type Time = {
   /** Moves the page's time on by `ms`: due timers fire at their own times, and each frame it crosses runs and is sampled. */
   advance(ms: number): Promise<void>;
-  /** Moves the page's time a frame at a time until `predicate` returns true in the page; throws after `withinMs` (10 s) of page time. */
+  /** Moves the page's time a frame at a time until the read-only `predicate` returns true in the page; throws after `withinMs` (10 s) of page time. */
   until<Arg>(predicate: (arg: Arg) => unknown, arg?: Arg, options?: { withinMs?: number }): Promise<void>;
 };
 
@@ -56,12 +56,14 @@ export async function record(
   if (names.length === 0 || new Set(names).size !== names.length) throw new Error(`Curve: tracks need one or more values with unique names; got ${JSON.stringify(names)}.`);
   if (!(tailMs >= 0 && Number.isFinite(tailMs))) throw new Error(`Curve: tailMs should be 0 or more; got ${tailMs}.`);
   if (!(frameMs > 0 && Number.isFinite(frameMs))) throw new Error(`Curve: frameMs should be more than 0; got ${frameMs}.`);
-  if (!(await page.evaluate(() => "__curve" in window, undefined))) throw new Error("Curve: call installClock(page) before the page loads, so every timer and frame it asks for runs on Curve's clock.");
-
-  const recording: string = await page.evaluate(([tracked, frame]) => (window as InPage).__curve!.start(tracked, frame), [tracks, frameMs] as const);
+  const recording = await page.evaluate(([tracked, frame]) => {
+    const clock = (window as InPage).__curve;
+    if (!clock) throw new Error("Curve: call installClock(page) before the page loads, so every timer and frame it asks for runs on Curve's clock.");
+    return clock.start(tracked, frame);
+  }, [tracks, frameMs] as const);
   // Moving time is the only way the action progresses, so an action left waiting with time held is waiting for motion.
   let moving = 0;
-  let still = Date.now();
+  let still = performance.now();
   let ended = false;
   const move = async (step: () => Promise<void>) => {
     if (ended) throw new Error("Curve: this recording has ended; its time can't move any more.");
@@ -70,30 +72,30 @@ export async function record(
       await step();
     } finally {
       moving--;
-      still = Date.now();
+      still = performance.now();
     }
   };
   const time: Time = {
     advance: ms => move(() => page.evaluate(([id, by]) => (window as InPage).__curve!.advance(id, by), [recording, ms] as const)),
     async until(predicate, arg, { withinMs = UNTIL_MS } = {}) {
       for (let waited = 0; ; waited += frameMs) {
-        await move(() => page.evaluate(id => (window as InPage).__curve!.flush(id), recording));
+        await move(() => page.evaluate(([id, step]) => (window as InPage).__curve!.flush(id, step), [recording, waited ? "next-frame" : undefined] as const));
         if (await page.evaluate(predicate, arg)) return;
         if (waited >= withinMs) throw new Error(`Curve: time.until's predicate was still false after ${withinMs} ms of page time.`);
-        await time.advance(frameMs);
       }
     },
   };
-  let watch: ReturnType<typeof setInterval> | undefined;
+  let watch: ReturnType<typeof setTimeout> | undefined;
   const stalled = new Promise<never>((_, reject) => {
-    watch = setInterval(() => {
-      if (moving > 0 || Date.now() - still < STALL_MS) return;
-      reject(new Error(`Curve: the action waited ${STALL_MS / 1000} s without moving the page's time, which stays held until it does; wait with time.until instead.`));
-    }, 250);
+    const check = () => {
+      const remaining = moving ? STALL_MS : STALL_MS - (performance.now() - still);
+      if (remaining > 0) watch = setTimeout(check, remaining);
+      else reject(new Error(`Curve: the action waited ${STALL_MS / 1000} s without moving the page's time, which stays held until it does; wait with time.until instead.`));
+    };
+    watch = setTimeout(check, STALL_MS);
   });
   try {
-    still = Date.now();
-    await Promise.race([action(time), stalled]).finally(() => clearInterval(watch));
+    await Promise.race([Promise.resolve().then(() => action(time)), stalled]).finally(() => clearTimeout(watch));
     ended = true;
     return parseTrace(await page.evaluate(([id, tail]) => (window as InPage).__curve!.finish(id, tail), [recording, tailMs] as const));
   } catch (error) {

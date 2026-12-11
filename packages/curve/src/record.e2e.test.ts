@@ -352,6 +352,19 @@ for (const engine of [chromium, webkit])
         expect(trace.end).toBe(0);
       }, 20_000);
 
+      test("time.until sees a finish event on its frame, even at the deadline", async () => {
+        await page.setContent(BOX);
+        const trace = await record(page, async time => {
+          await page.evaluate(() => {
+            const animation = document.querySelector("#box")!.animate([{ opacity: 0 }, { opacity: 1 }], 30);
+            animation.onfinish = () => Object.assign(window, { seen: ["finished"] });
+          });
+          await time.until(() => (window as unknown as Seen).seen, undefined, { withinMs: 40 });
+        }, { tracks: BOX_X, tailMs: 0, frameMs: 10 });
+        expect(trace.actionEnd).toBe(40);
+        expect(trace.frames.map(frame => frame.t)).toEqual([0, 10, 20, 30, 40]);
+      });
+
       test("messages between a channel's ports come in order with timers, to a port that has started and not closed", async () => {
         await page.setContent(BOX);
         await record(

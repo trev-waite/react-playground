@@ -74,16 +74,14 @@ const coarse = (series: Series) =>
     : undefined;
 /** No movement is a failure only when every moment was watched: a move and its return could fit in a gap. */
 const neverMoved = (series: Series, expected: string) => {
-  const gap = [series.head(), series.tail()].reduce<Gap>((widest, next) => (next && next.ms > widest.ms ? next : widest), series.widest(series.first.t, series.end));
+  const gap = [series.head(), series.tail()].reduce<Gap>((widest, next) => (next && next.ms > widest.ms ? next : widest), series.widestGap(series.first.t, series.end));
   if (gap.ms > series.maxGap) return unseen(series, gap, "a move and its return could fit");
   return fail("never-moved", series.last.t, series.first.x, null, `never moved from ${num(series.first.x)}; expected ${expected}`);
 };
 
 export function stall(series: Series, options: Stall): Verdict {
-  const { points, first, last, travel, fastest, maxGap, gaps } = series;
+  const { points, first, last, travel, direction, fastest, maxGap, gaps } = series;
   const slowerThan = options.slowerThan ?? 0.15;
-  const far = points.reduce((best, point) => (Math.abs(point.x - first.x) > Math.abs(best.x - first.x) ? point : best));
-  const direction = Math.sign(far.x - first.x);
   if (direction === 0) return neverMoved(series, "a motion");
   const blurred = coarse(series);
   if (blurred) return blurred;
@@ -100,7 +98,7 @@ export function stall(series: Series, options: Stall): Verdict {
   if (!gaps.length) return verdict;
   const spare = ([a, b]: readonly [Point, Point]) => (Math.abs(b.x - a.x) / (b.t - a.t) > fastest ? Infinity : fastest * (b.t - a.t) - Math.abs(b.x - a.x));
   const back = gaps.some(([a, b]) => Math.max(-(a.x - first.x) * direction, -(b.x - first.x) * direction) + spare([a, b]) / 2 >= travel);
-  const widest = series.widest(first.t, last.t);
+  const widest = series.widestGap(first.t, last.t);
   if (back) return unseen(series, widest, "the motion could have gone further the other way");
   const [leaving, left] = [points[departed]!, points[departed + 1]!];
   const [resting, rested] = [points[arrived - 1]!, points[arrived]!];
@@ -131,7 +129,7 @@ function findStall(series: Series, { slowerThan = 0.15, forMs = 48, minMoveShare
     const before = (slow.start.x - first.x) * direction;
     const after = (last.x - slow.end.x) * direction;
     if (before < minMoveShare * travel || after < minMoveShare * travel) continue;
-    const gap = series.widest(slow.start.t, slow.end.t);
+    const gap = series.widestGap(slow.start.t, slow.end.t);
     if (gap.ms > series.maxGap) return unseen(series, gap, "the motion seemed to pause");
     const low = Math.max(0, slow.lowest / pace);
     return fail(
@@ -198,7 +196,7 @@ export function overshoot(series: Series, { to, max }: Overshoot): Verdict {
   const { points, first, fastest } = series;
   const direction = Math.sign(to - first.x);
   if (direction === 0) return unsure("started-on-target", first.t, first.x, to, `starts at its target ${num(to)}, so it has no direction to overshoot in`);
-  if (series.still(0)) return neverMoved(series, `it to move to ${num(to)}`);
+  if (series.travel === 0) return neverMoved(series, `it to move to ${num(to)}`);
   const peak = points.reduce((best, point) => ((point.x - to) * direction > (best.x - to) * direction ? point : best));
   const past = Math.max(0, (peak.x - to) * direction);
   if (past > max) return fail("overshoot", peak.t, past, max, `went ${num(past)} past ${num(to)} at ${ms(peak.t)}; limit ${num(max)}`);
@@ -215,7 +213,7 @@ export function snap(series: Series, { to, within, allowedStep = 2 * within, all
   const { points, last, cadence } = series;
   const inside = (x: number) => Math.abs(x - to) <= within;
   const band = `${num(to)} ± ${num(within)}`;
-  if (series.still(within)) return neverMoved(series, `it to move into ${band}`);
+  if (series.travel <= within) return neverMoved(series, `it to move into ${band}`);
   const blurred = coarse(series);
   if (blurred) return blurred;
   const into = points.findLastIndex((point, index) => index > 0 && inside(point.x) && !inside(points[index - 1]!.x));
@@ -224,7 +222,7 @@ export function snap(series: Series, { to, within, allowedStep = 2 * within, all
   let start = into - 1;
   while (start > 0 && before.t - points[start]!.t < windowMs) start--;
   const from = points[start]!.t;
-  const covered = series.widest(from, landed.t);
+  const covered = series.widestGap(from, landed.t);
   if (covered.ms > series.maxGap) return unseen(series, covered, `it approached and stepped into ${band}`);
   const step = Math.abs(landed.x - before.x);
   // Along its path, so an overshoot coming back in moves as fast as it went, though it ends near where the window began.
@@ -266,7 +264,7 @@ export function settle(series: Series, { to, within, byMs }: Settle, actionEnd: 
   const inside = (x: number) => Math.abs(x - to) <= within;
   const band = `${num(to)} ± ${num(within)}`;
   const deadline = byMs ?? actionEnd;
-  const due = points.find(({ t }) => t >= deadline);
+  const due = points[series.firstAtOrAfter(deadline)];
   if (!due) return unsure("unseen-at-deadline", last.t, last.x, to, `last seen at ${ms(last.t)}, before the ${ms(deadline)} it had to settle by`);
   if (!inside(last.x)) {
     const entered = points.find(({ x }) => inside(x));
@@ -284,7 +282,7 @@ export function settle(series: Series, { to, within, byMs }: Settle, actionEnd: 
   if (left && settled.t > deadline && settled.t - left.t > series.maxGap) {
     return unseen(series, { t: left.t, ms: settled.t - left.t }, `it entered ${band} around the ${ms(deadline)} it had to settle by`);
   }
-  const gap = series.widest(settled.t, last.t);
+  const gap = series.widestGap(settled.t, last.t);
   const tail = end - last.t > gap.ms ? { t: last.t, ms: end - last.t } : gap;
   if (tail.ms > series.maxGap) return unseen(series, tail, "it could have left the band");
   return pass(settled.t, last.x, to, `in ${band} from ${ms(settled.t)} to the end at ${ms(last.t)}`);
