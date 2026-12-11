@@ -27,12 +27,19 @@ const STALL_MS = 5_000;
  * now. Call it before `goto`: a timer or frame a page asked for before Curve arrived runs on real time.
  */
 export async function install(page: Page): Promise<void> {
-  // Each call would add the script again to every page the tab loads.
-  if (!installed.has(page)) await page.addInitScript({ content: pageScript });
-  installed.add(page);
+  // Each call would add the script again to every page the tab loads, so calls share the first, even while it runs.
+  let adding = installed.get(page);
+  if (!adding) {
+    adding = page.addInitScript({ content: pageScript }).catch((error: unknown) => {
+      installed.delete(page);
+      throw error;
+    });
+    installed.set(page, adding);
+  }
+  await adding;
   await page.evaluate(pageScript);
 }
-const installed = new WeakSet<Page>();
+const installed = new WeakMap<Page, Promise<unknown>>();
 
 /**
  * Holds the page's time, samples `track`, and runs `action`, which moves time with `time.advance` and `time.until`;
@@ -51,7 +58,7 @@ export async function record(
   if (!(frameMs > 0 && Number.isFinite(frameMs))) throw new Error(`Curve: frameMs should be more than 0; got ${frameMs}.`);
   if (!(await page.evaluate(() => "__curve" in window, undefined))) throw new Error("Curve: call install(page) before the page loads, so every timer and frame it asks for runs on Curve's clock.");
 
-  const recording = await page.evaluate(([tracked, frame]) => (window as InPage).__curve!.start(tracked, frame), [track, frameMs] as const);
+  const recording: string = await page.evaluate(([tracked, frame]) => (window as InPage).__curve!.start(tracked, frame), [track, frameMs] as const);
   // Moving time is the only way the action progresses, so an action left waiting with time held is waiting for motion.
   let moving = 0;
   let still = Date.now();

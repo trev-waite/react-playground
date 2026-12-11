@@ -2,23 +2,24 @@ import type { Frame, Property, TraceData, Track } from "./trace.ts";
 
 /**
  * What Curve leaves on `window.__curve`: a clock the page runs on, and a recorder that holds it. Each call after
- * `start` names the recording it is for, so a call left over from one that ended can't move another.
+ * `start` names the recording it is for, so a call left over from one that ended, in this document or one before it,
+ * can't move another.
  */
 export type InPageCurve = {
   /**
-   * Holds the page's time, starting it at the same moment every recording, and takes the first sample. From here the
-   * page's time moves only when `advance` moves it, one frame every `frameMs`. Resolves to the recording's id. Rejects
-   * if a sample cannot be read (an invalid selector) or the page paints nothing within 2 s. One recording runs at a time.
+   * Holds the page's time and takes the first sample. From here the page's time moves only when `advance` moves it, one
+   * frame every `frameMs`. Resolves to the recording's id. Rejects if a sample cannot be read (an invalid selector) or
+   * the page paints nothing within 2 s. One recording runs at a time.
    */
-  start: (track: Track[], frameMs: number) => Promise<number>;
+  start: (track: Track[], frameMs: number) => Promise<string>;
   /** Moves the page's time on by `ms`: due timers fire at their own times, and every frame it crosses runs and is sampled. */
-  advance: (recording: number, ms: number) => Promise<void>;
+  advance: (recording: string, ms: number) => Promise<void>;
   /** Lets the browser run a frame, delivering input and running resize observers, without moving the page's time. */
-  flush: (recording: number) => Promise<void>;
+  flush: (recording: string) => Promise<void>;
   /** Advances `tailMs`, then hands the page's time back to the real clock and returns the trace for `readTrace` to check. */
-  finish: (recording: number, tailMs: number) => Promise<TraceData>;
+  finish: (recording: string, tailMs: number) => Promise<TraceData>;
   /** Ends the recording and hands time back, failing a start, advance or finish still running. */
-  cancel: (recording: number) => void;
+  cancel: (recording: string) => void;
 };
 
 /**
@@ -33,9 +34,14 @@ function installCurve() {
   const PAINT_MS = 2000;
   // Ids for timers and frames start here, so a native one set before Curve arrived can't share an id with one of Curve's.
   const FIRST_ID = 1_000_000_000;
-  // A recording's time starts at the next multiple of this, the same number every run however long the page ran first,
-  // so arithmetic on it rounds the same way every run too. To the page it is a tab coming back from the background.
+  // A document's first recording starts at this, however long the page ran first, and each later one at the next
+  // multiple of it. To the page it is a tab coming back from the background.
   const EPOCH_MS = 2 ** 30;
+  // Held times are whole multiples of 1/GRID ms, which doubles hold exactly up to 2^36 ms, so the difference between
+  // two of them is exact, and the same, whatever recording or epoch they fall in.
+  const GRID = 2 ** 16;
+  // How many pieces of the page's work Curve runs in one browser frame before going on in the next.
+  const SLOTS = 32;
 
   // Not every browser has idle callbacks, and a page that looks for them there should still find none.
   const nativeIdle = "requestIdleCallback" in window ? { request: window.requestIdleCallback.bind(window), cancel: window.cancelIdleCallback.bind(window) } : null;
@@ -47,7 +53,11 @@ function installCurve() {
     requestAnimationFrame: window.requestAnimationFrame.bind(window),
     cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
     timeStamp: Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp")!.get!,
+    MessageChannel,
+    postMessage: MessagePort.prototype.postMessage,
+    close: MessagePort.prototype.close,
   };
+  const onGrid = (time: number) => Math.round(time * GRID) / GRID;
 
   // The page's time: while a recording holds it, `held`, which only Curve moves. Otherwise real time, `lag` behind, so
   // handing time back never makes it jump.
@@ -57,7 +67,7 @@ function installCurve() {
   // Each change to the page's time, by the real clock, so an event's real time maps to the page's time it came at.
   const changes: { real: number; held: number | null; lag: number }[] = [];
   const setHeld = (to: number | null) => {
-    held = to;
+    held = to === null ? null : onGrid(to);
     changes.push({ real: native.now(), held, lag });
     // An event read this many changes after it came is read long after; the oldest give way.
     if (changes.length > 10_000) changes.splice(0, 5_000);
@@ -70,36 +80,17 @@ function installCurve() {
     return real;
   };
 
-  /** Each call is a task of its own, so the microtasks one queues run before the next, as they would between real tasks. */
+  /** Each call is a task of its own, which runs once the browser has finished what it was doing. */
   const task = (() => {
     const waiting: (() => void)[] = [];
-    const channel = new MessageChannel();
+    const channel = new native.MessageChannel();
     channel.port1.onmessage = () => waiting.shift()?.();
     return () =>
       new Promise<void>(resolve => {
         waiting.push(resolve);
-        channel.port2.postMessage(null);
+        native.postMessage.call(channel.port2, null);
       });
   })();
-
-  /** Runs each of `steps` as a callback of its own in the browser's next frame, in order, and resolves once that frame has painted. */
-  const paint = (steps: (() => void)[]) =>
-    new Promise<void>((resolve, reject) => {
-      const requests = steps.map(step => native.requestAnimationFrame(step));
-      const timeout = native.setTimeout(() => {
-        for (const request of requests) native.cancelAnimationFrame(request);
-        reject(new Error(`Curve: the page painted no frame within ${PAINT_MS} ms; is it hidden?`));
-      }, PAINT_MS);
-      // A message posted from a frame is handled once that frame has painted.
-      requests.push(
-        native.requestAnimationFrame(() =>
-          task().then(() => {
-            native.clearTimeout(timeout);
-            resolve();
-          }),
-        ),
-      );
-    });
 
   /** Runs a page callback the way the browser would: an error it throws is reported, and the rest still run. */
   const call = (run: () => void) => {
@@ -110,7 +101,8 @@ function installCurve() {
     }
   };
 
-  // Timers. While time runs, each waits on a native timer; while it is held, Curve fires them as it moves time.
+  // Timers, and every other task Curve runs for the page while time is held. While time runs, each waits on a native
+  // timer; while it is held, Curve runs each when time reaches it.
   type Timer = { due: number; every: number | null; nesting: number; run: () => void; native?: number };
   const timers = new Map<number, Timer>();
   let ids = FIRST_ID;
@@ -126,14 +118,16 @@ function installCurve() {
     timer.native = undefined;
     if (timer.every === null) timers.delete(id);
     else {
-      timer.due += timer.every;
+      timer.due = onGrid(timer.due + timer.every);
       if (held === null) arm(id, timer);
     }
     nesting = timer.nesting;
     call(timer.run);
-    void task().then(() => {
-      if (nesting === timer.nesting) nesting = 0;
-    });
+    // While time is held, the next piece of Curve's work starts at depth 0 again.
+    if (held === null)
+      void task().then(() => {
+        if (nesting === timer.nesting) nesting = 0;
+      });
   };
   const setTimer = (handler: TimerHandler, ms: number | undefined, args: unknown[], repeat: boolean) => {
     const level = nesting + 1;
@@ -141,7 +135,7 @@ function installCurve() {
     const wait = level > 5 || repeat ? Math.max(delay, 4) : delay;
     const run = typeof handler === "function" ? () => void handler(...args) : () => void window.eval(handler);
     const id = ++ids;
-    const timer: Timer = { due: now() + wait, every: repeat ? wait : null, nesting: level, run };
+    const timer: Timer = { due: onGrid(now() + wait), every: repeat ? wait : null, nesting: level, run };
     timers.set(id, timer);
     if (held === null) arm(id, timer);
     return id;
@@ -152,15 +146,17 @@ function installCurve() {
     if (timer.native !== undefined) native.clearTimeout(timer.native);
     timers.delete(id!);
   };
+  /** Queues `run` as a task at the page's time now, after the tasks already due. */
+  const later = (run: () => void) => void timers.set(++ids, { due: now(), every: null, nesting: 0, run });
 
   // Frame callbacks. While time runs, each waits on the native one; while it is held, Curve runs them in its frames.
   type FrameWait = { run: (at: number) => void; native?: number };
   const frames = new Map<number, FrameWait>();
-  const askFrame = (id: number, frame: FrameWait, at?: number) => {
+  const askFrame = (id: number, frame: FrameWait) => {
     frame.native = native.requestAnimationFrame(stamp => {
       if (!frames.delete(id)) return;
       frame.native = undefined;
-      frame.run(at ?? stamp - lag);
+      frame.run(stamp - lag);
     });
   };
 
@@ -230,7 +226,8 @@ function installCurve() {
     Object.assign(window, {
       requestIdleCallback: (run: IdleRequestCallback, options?: IdleRequestOptions) => {
         const id = ++ids;
-        const idle: IdleWait = { run, due: options?.timeout ? now() + options.timeout : undefined };
+        // As the browser reads it: only a timeout of more than 0 is one.
+        const idle: IdleWait = { run, due: options?.timeout ? onGrid(now() + options.timeout) : undefined };
         idles.set(id, idle);
         if (held === null) askIdle(id, idle);
         else holdIdle(id, idle);
@@ -244,6 +241,65 @@ function installCurve() {
         idles.delete(id);
       },
     });
+  }
+
+  // A message between two ports of one channel the page made here is a task, like a timer's: schedulers such as React's
+  // post one to run their work. While time is held, Curve delivers it as a task of its own at the page's time it was sent.
+  const partners = new WeakMap<MessagePort, MessagePort>();
+  const unpair = (port: MessagePort) => {
+    const partner = partners.get(port);
+    partners.delete(port);
+    if (partner) partners.delete(partner);
+  };
+  window.MessageChannel = class MessageChannel extends native.MessageChannel {
+    constructor() {
+      super();
+      partners.set(this.port1, this.port2);
+      partners.set(this.port2, this.port1);
+    }
+  };
+  MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, options?: Transferable[] | StructuredSerializeOptions) {
+    const transfer = Array.isArray(options) ? options : (options?.transfer ?? []);
+    // A port sent elsewhere delivers there, on that side's clock.
+    for (const each of transfer) if (each instanceof MessagePort) unpair(each);
+    const partner = partners.get(this);
+    if (held === null || !partner || transfer.length > 0) return Reflect.apply(native.postMessage, this, [message, options]);
+    const data = structuredClone(message);
+    later(() => partner.dispatchEvent(new MessageEvent("message", { data })));
+  };
+  MessagePort.prototype.close = function (this: MessagePort) {
+    unpair(this);
+    native.close.call(this);
+  };
+
+  // What the browser delivers as it renders a frame (animation and transition events, scrolls) comes in whichever frame
+  // it renders next, which while time is held may be one Curve didn't ask for. Curve stops each such event before the page
+  // sees it and delivers a copy as a task at the page's time it came, so the page sees it in the same place every run.
+  const copy = (event: Event): Event => {
+    const init = { bubbles: event.bubbles, cancelable: event.cancelable, composed: event.composed };
+    if (event instanceof AnimationEvent) return new AnimationEvent(event.type, { ...init, animationName: event.animationName, elapsedTime: event.elapsedTime, pseudoElement: event.pseudoElement });
+    if (event instanceof TransitionEvent) return new TransitionEvent(event.type, { ...init, propertyName: event.propertyName, elapsedTime: event.elapsedTime, pseudoElement: event.pseudoElement });
+    if (typeof AnimationPlaybackEvent === "function" && event instanceof AnimationPlaybackEvent) return new AnimationPlaybackEvent(event.type, { ...init, currentTime: event.currentTime, timelineTime: event.timelineTime });
+    return new Event(event.type, init);
+  };
+  const defer = (event: Event) => {
+    // The page's own dispatchEvent runs its listeners there and then, as it always does.
+    if (held === null || !event.isTrusted) return;
+    event.stopImmediatePropagation();
+    const [target, again] = [event.composedPath()[0] ?? event.target!, copy(event)];
+    later(() => target.dispatchEvent(again));
+  };
+  const RENDERED = ["animationstart", "animationiteration", "animationend", "animationcancel", "transitionrun", "transitionstart", "transitionend", "transitioncancel", "scroll", "scrollend"];
+  // Curve's listeners go on before the page's own scripts run, so they come first.
+  for (const type of RENDERED) window.addEventListener(type, defer, { capture: true });
+  // Intersection observers report in a task after a frame renders, which may also be one Curve didn't ask for.
+  if ("IntersectionObserver" in window) {
+    const NativeObserver = IntersectionObserver;
+    window.IntersectionObserver = class IntersectionObserver extends NativeObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, observer) => (held === null ? callback.call(observer, entries, observer) : later(() => callback.call(observer, entries, observer))), options);
+      }
+    };
   }
 
   // Animations on the document's timeline keep their own real clock, so while time is held Curve holds each running
@@ -270,17 +326,24 @@ function installCurve() {
   const setNativeRate = (animation: Animation, rate: number) => nativeAnimation.rate.set!.call(animation, rate);
   const endOf = (animation: Animation) => Number(animation.effect?.getComputedTiming().endTime ?? 0);
   // The page time of the next frame, where an animation started now begins, as a browser starts it at its next frame.
-  const upcoming = () => (recording ? recording.since + (recording.count + 1) * recording.frameMs : held!);
+  const upcoming = () => (recording ? onGrid(recording.since + (recording.count + 1) * recording.frameMs) : held!);
   /** A playback rate as the browser takes one: a finite number, or a TypeError. */
   const finite = (rate: number) => {
     const value = Number(rate);
     if (!Number.isFinite(value)) throw new TypeError(`Failed to set the playback rate of an Animation: ${rate} is not a finite number.`);
     return value;
   };
+  /** Marks `animation` met, and returns whether it is new to Curve. Its own events go through Curve first, like a frame's. */
+  const meetFirst = (animation: Animation) => {
+    if (met.has(animation)) return false;
+    met.add(animation);
+    for (const type of ["finish", "cancel", "remove"]) animation.addEventListener(type, defer);
+    return true;
+  };
 
   /** Holds `animation` still from page time `from`, if time is held and it is running on the document's timeline. */
   const take = (animation: Animation, from: number) => {
-    met.add(animation);
+    meetFirst(animation);
     const state = animations.get(animation);
     if (state || held === null || animation.timeline !== document.timeline || animation.playState !== "running") return state;
     const taken = { rate: pending.get(animation) ?? nativeRate(animation), seen: from };
@@ -298,8 +361,7 @@ function installCurve() {
   const meet = () => {
     for (const animation of document.getAnimations()) {
       if (animations.has(animation) || animation.timeline !== document.timeline) continue;
-      const fresh = !met.has(animation);
-      met.add(animation);
+      const fresh = meetFirst(animation);
       if (animation.playState !== "running") {
         if (typeof animation.currentTime === "number") resting.set(animation, animation.currentTime);
         continue;
@@ -310,17 +372,20 @@ function installCurve() {
       else if (back !== undefined) animation.currentTime = back;
     }
   };
-  /** Brings every held animation up to page time `at`; one that reaches its end goes back to its own clock there, and finishes. */
+  /**
+   * Brings every held animation up to page time `at`, at the rate it ran at since it was last moved, then applies a
+   * rate asked for since. One at its end in the direction it now plays goes back to its own clock there, and finishes.
+   */
   const animate = (at: number) => {
     meet();
     for (const [animation, state] of animations) {
       const from = state.seen;
       state.seen = Math.max(at, from);
       const running = animation.playState === "running" && typeof animation.currentTime === "number";
-      const time = running ? (animation.currentTime as number) + Math.max(0, at - from) * state.rate : null;
+      const end = endOf(animation);
+      const time = running ? Math.min(end, Math.max(0, (animation.currentTime as number) + Math.max(0, at - from) * state.rate)) : null;
       if (state.next !== undefined) [state.rate, state.next] = [state.next, undefined];
       if (time === null) continue;
-      const end = endOf(animation);
       if ((state.rate > 0 && time >= end) || (state.rate < 0 && time <= 0)) {
         letGo(animation, state);
         animation.currentTime = state.rate > 0 ? end : 0;
@@ -370,8 +435,18 @@ function installCurve() {
   };
   Animation.prototype.finish = function (this: Animation) {
     const state = animations.get(this);
-    if (state) letGo(this, state);
-    nativeAnimation.finish.call(this);
+    if (!state) return nativeAnimation.finish.call(this);
+    const time = this.currentTime;
+    letGo(this, state);
+    try {
+      nativeAnimation.finish.call(this);
+    } catch (error) {
+      // One that can't finish, such as one that never ends, stays held where it was.
+      animations.set(this, state);
+      setNativeRate(this, 0);
+      this.currentTime = time;
+      throw error;
+    }
   };
   Object.defineProperty(Animation.prototype, "playbackRate", {
     configurable: true,
@@ -389,25 +464,26 @@ function installCurve() {
     },
   });
 
-  // While time is held, the browser still paints when something changes; a transition a change made in between starts
-  // in that frame, so each frame Curve meets it first and holds it at its beginning.
+  // While time is held, the browser still renders when something changes; a transition the runner's input made starts
+  // in that frame, so each frame Curve meets it first and holds it at its beginning. Curve's own frames meet them at
+  // their end, at the same place every run.
   let guard = 0;
   const watch = () => {
     guard = native.requestAnimationFrame(() => {
-      meet();
+      if (!rendering) meet();
       watch();
     });
   };
 
-  /** Stops every native wait, moves the page's time to the next epoch, and holds the animations running now. */
+  /** Stops every native wait, moves the page's time on to the next epoch, and holds the animations running now. */
   const hold = () => {
     const from = now();
     const to = (Math.floor(from / EPOCH_MS) + 1) * EPOCH_MS;
-    dateOrigin = Math.round(dateOrigin + from) - to;
+    dateOrigin = Math.floor(dateOrigin + from) - to;
     for (const timer of timers.values()) {
       if (timer.native !== undefined) native.clearTimeout(timer.native);
       timer.native = undefined;
-      timer.due += to - from;
+      timer.due = onGrid(timer.due + to - from);
     }
     for (const frame of frames.values()) {
       if (frame.native !== undefined) native.cancelAnimationFrame(frame.native);
@@ -416,7 +492,7 @@ function installCurve() {
     for (const [id, idle] of idles) {
       if (idle.native !== undefined) nativeIdle!.cancel(idle.native);
       idle.native = undefined;
-      if (idle.due !== undefined) idle.due += to - from;
+      if (idle.due !== undefined) idle.due = onGrid(idle.due + to - from);
       holdIdle(id, idle);
     }
     setHeld(to);
@@ -456,16 +532,29 @@ function installCurve() {
   };
 
   /**
-   * One recording: its id, the page time it started at, how far its time has moved since, its frame count so far, and
-   * whether an advance is moving it now. Times within it are kept from its start, so its frames sit exactly on their grid.
+   * One recording: its id, the page time it started at, how far its time has moved since, its frame count so far, the
+   * idle callbacks its last frame owes and the time they have until the next, and whether an advance is moving it now.
+   * Times within it are kept from its start, so its frames sit exactly on their grid.
    */
-  type Recording = { id: number; track: Track[]; frameMs: number; since: number; elapsed: number; count: number; frames: Frame[]; moving: boolean };
+  type Recording = {
+    id: string;
+    track: Track[];
+    frameMs: number;
+    since: number;
+    elapsed: number;
+    count: number;
+    frames: Frame[];
+    owed: { ids: number[]; until: number };
+    moving: boolean;
+  };
   let recording: Recording | null = null;
-  let recordings = 0;
+  // The browser frames Curve has asked for and is waiting on, so ending a recording can stop them.
+  let rendering: { requests: number[]; timeout: number; fail: (error: Error) => void } | null = null;
 
   const end = (current: Recording) => {
     if (recording !== current) return;
     recording = null;
+    rendering?.fail(new Error("Curve: the recording was cancelled."));
     if (held !== null) release(held);
   };
   /** Throws once `current` has ended, so a step that was waiting, or a callback that ended it, stops there. */
@@ -476,56 +565,100 @@ function installCurve() {
     current.frames.push({ t: current.count * current.frameMs, values: current.track.map(({ selector, property }) => read(document.querySelector(selector), property)) });
   };
 
-  /** Fires the timers due by `until` in order, each at its own time as a task of its own, then leaves the page's time at `until`. */
-  const runTimers = async (current: Recording, until: number) => {
+  type Unit = () => void;
+  /**
+   * Runs each unit of the page's work `units` gives, in a browser frame callback of its own, so its microtasks run
+   * before the next, SLOTS to a frame and on into the next; resolves once the last frame has rendered. Units are taken
+   * one at a time, so each sees what the one before queued. While time is held the page runs nothing outside these, so
+   * a frame the browser renders on its own between them has nothing new to show it, and where each frame Curve asked for
+   * falls in the page's work is the same every run.
+   */
+  const render = (units: Iterator<Unit>) =>
+    new Promise<void>((resolve, reject) => {
+      let done = false;
+      const fail = (error: Error) => {
+        if (rendering?.fail !== fail) return;
+        for (const request of rendering.requests) native.cancelAnimationFrame(request);
+        native.clearTimeout(rendering.timeout);
+        rendering = null;
+        reject(error);
+      };
+      const frame = () => {
+        const requests: number[] = [];
+        const timeout = native.setTimeout(() => fail(new Error(`Curve: the page painted no frame within ${PAINT_MS} ms; is it hidden?`)), PAINT_MS);
+        rendering = { requests, timeout, fail };
+        for (let slot = 0; slot < SLOTS; slot++)
+          requests.push(
+            native.requestAnimationFrame(() => {
+              nesting = 0;
+              if (done) return;
+              try {
+                const next = units.next();
+                if (next.done) done = true;
+                else next.value();
+              } catch (error) {
+                fail(error as Error);
+              }
+            }),
+          );
+        requests.push(
+          native.requestAnimationFrame(() => {
+            nesting = 0;
+            native.clearTimeout(timeout);
+            // An animation this frame started, such as a transition the runner's input made, is held from here.
+            if (held !== null) call(meet);
+            if (!done) return frame();
+            // A message posted from a frame is handled once that frame has rendered.
+            void task().then(() => {
+              if (rendering?.fail !== fail) return;
+              rendering = null;
+              resolve();
+            });
+          }),
+        );
+      };
+      frame();
+    });
+  const nothing = () => ([] as Unit[]).values();
+
+  /** Whether any of the page's work is due by `until`. */
+  const due = (current: Recording, until: number) => {
+    if (current.owed.ids.length > 0) return true;
+    for (const timer of timers.values()) if (timer.due <= until) return true;
+    return false;
+  };
+  /**
+   * The page's work up to `until`, in order: the idle callbacks the last frame owes, then each task as it comes due, at
+   * its own time; then, for a `frame`, the frame at `until`: animations move, each frame callback runs, and the browser
+   * renders it.
+   */
+  function* work(current: Recording, until: number, frame: boolean): Generator<Unit> {
+    const owed = current.owed;
+    current.owed = { ids: [], until: 0 };
+    for (const id of owed.ids) yield () => runIdle(id, { didTimeout: false, timeRemaining: () => Math.max(0, owed.until - now()) });
     for (;;) {
-      // The task before each look at the timers lets the last one's microtasks run, and set timers of their own.
-      await task();
       still(current);
       let next: [number, Timer] | undefined;
-      // Insertion order is the order they were set, so timers due together fire in that order.
+      // Insertion order is the order they were set, so tasks due together run in that order.
       for (const entry of timers) if (entry[1].due <= until && (!next || entry[1].due < next[1].due)) next = entry;
       if (!next) break;
-      setHeld(Math.max(held!, next[1].due));
-      fire(next[0]);
+      const [id, timer] = next;
+      yield () => {
+        setHeld(Math.max(held!, timer.due));
+        fire(id);
+      };
     }
     setHeld(until);
-  };
+    if (!frame) return;
+    const asked = [...frames];
+    yield () => animate(until);
+    for (const [id, waiting] of asked)
+      yield () => {
+        if (frames.delete(id)) call(() => waiting.run(until));
+      };
+  }
 
-  /**
-   * Runs one frame at `at`, in a browser frame of its own: animations move, then each frame callback runs as the browser
-   * runs one, with its microtasks after it; the browser paints, Curve samples, then idle callbacks run.
-   */
-  const frame = async (current: Recording, at: number) => {
-    await runTimers(current, at);
-    const due = [...frames];
-    await paint([
-      () => {
-        if (recording === current) animate(at);
-      },
-      ...due.map(([id, waiting]) => () => {
-        if (recording !== current || !frames.delete(id)) return;
-        waiting.run(at);
-      }),
-      // Animations those callbacks started begin with this frame.
-      () => {
-        if (recording === current) meet();
-      },
-    ]);
-    still(current);
-    current.count++;
-    sample(current);
-    const nextFrame = at + current.frameMs;
-    // Idle work asked for from here on waits for the next frame.
-    const idle = [...idles.keys()];
-    for (const id of idle) {
-      await task();
-      still(current);
-      runIdle(id, { didTimeout: false, timeRemaining: () => Math.max(0, nextFrame - now()) });
-    }
-  };
-
-  const active = (id: number) => {
+  const active = (id: string) => {
     if (!recording) throw new Error("Curve is not recording.");
     if (recording.id !== id) throw new Error("Curve: that recording has ended; another one is running now.");
     if (recording.moving) throw new Error("Curve is already moving this recording's time; await each advance before the next.");
@@ -545,9 +678,9 @@ function installCurve() {
     }
   };
 
-  /** Lets the browser run a frame without moving the page's time. */
+  /** Lets the browser render a frame without moving the page's time. */
   const flushFor = async (current: Recording) => {
-    await paint([]);
+    await render(nothing());
     still(current);
   };
 
@@ -559,16 +692,29 @@ function installCurve() {
     const target = current.elapsed + ms;
     while ((current.count + 1) * current.frameMs <= target + 1e-9) {
       current.elapsed = (current.count + 1) * current.frameMs;
-      await frame(current, current.since + current.elapsed);
+      const at = onGrid(current.since + current.elapsed);
+      await render(work(current, at, true));
+      still(current);
+      current.count++;
+      sample(current);
+      // Idle work asked for from here on waits for the next frame.
+      current.owed = { ids: [...idles.keys()], until: upcoming() };
     }
     current.elapsed = Math.max(target, current.elapsed);
-    await runTimers(current, current.since + current.elapsed);
+    const until = onGrid(current.since + current.elapsed);
+    // The rest runs in a frame too, so what it changes renders now rather than in whichever frame comes next.
+    if (due(current, until)) await render(work(current, until, false));
+    else setHeld(until);
+    still(current);
   };
+
+  /** An id no other recording, in this document or another, will have. */
+  const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16)).join("-");
 
   const start = async (track: Track[], frameMs: number) => {
     if (recording) throw new Error("Curve is already recording; finish or cancel that recording first.");
     if (!(frameMs > 0 && Number.isFinite(frameMs))) throw new Error(`Curve: frameMs should be more than 0; got ${frameMs}.`);
-    const current: Recording = { id: ++recordings, track, frameMs, since: 0, elapsed: 0, count: 0, frames: [], moving: false };
+    const current: Recording = { id: newId(), track, frameMs, since: 0, elapsed: 0, count: 0, frames: [], owed: { ids: [], until: 0 }, moving: false };
     recording = current;
     await moving(current, async () => {
       // Whatever the browser queued before the recording lands before time is held.
@@ -580,18 +726,18 @@ function installCurve() {
     return current.id;
   };
 
-  const advance = async (id: number, ms: number) => {
+  const advance = async (id: string, ms: number) => {
     const current = active(id);
     if (!(ms >= 0 && Number.isFinite(ms))) throw new Error(`Curve: advance takes 0 ms or more; got ${ms}.`);
     return moving(current, () => advanceBy(current, ms));
   };
 
-  const flush = async (id: number) => {
+  const flush = async (id: string) => {
     const current = active(id);
     return moving(current, () => flushFor(current));
   };
 
-  const finish = async (id: number, tailMs: number) => {
+  const finish = async (id: string, tailMs: number) => {
     const current = active(id);
     if (!(tailMs >= 0 && Number.isFinite(tailMs))) throw new Error(`Curve: tailMs should be 0 or more; got ${tailMs}.`);
     const actionEnd = current.elapsed;
@@ -602,7 +748,7 @@ function installCurve() {
     });
   };
 
-  const cancel = (id: number) => {
+  const cancel = (id: string) => {
     if (recording?.id === id) end(recording);
   };
 

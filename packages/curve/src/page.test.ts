@@ -13,6 +13,8 @@ fc.configureGlobal({ seed: 1 });
  */
 
 const FRAME_MS = 1000 / 60;
+/** Curve keeps held times on whole multiples of 1/GRID ms. */
+const GRID = 2 ** 16;
 
 /** Picks real waits from `seed`, the same for the same seed. */
 const waits = (seed: number) => () => {
@@ -106,9 +108,23 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
       this.#setRate(rate);
     }
     finish() {
-      if (this.rate === 0) throw new Error("InvalidStateError: an animation with a playback rate of 0 can't finish.");
+      if (this.rate === 0 || (this.rate > 0 && this.duration === Infinity)) throw new Error("InvalidStateError: this animation can't finish.");
       this.currentTime = this.rate > 0 ? this.duration : 0;
     }
+    addEventListener() {}
+  }
+  /** A port of a channel: a message posted to one is a task that delivers it to the other. */
+  class FakePort {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    partner: FakePort | null = null;
+    postMessage(data: unknown) {
+      messages.push(() => this.partner?.onmessage?.({ data }));
+    }
+    dispatchEvent(event: { data: unknown }) {
+      this.onmessage?.(event);
+      return true;
+    }
+    close() {}
   }
   class FakeElement {
     animate(_: Keyframe[], duration: number) {
@@ -121,7 +137,14 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
   const box = { x: 0, shown: true };
   class FakeEvent {
     readonly created = real;
+    constructor(
+      readonly type = "",
+      readonly init: EventInit = {},
+    ) {}
   }
+  // The listeners Curve put on the window, by event type.
+  const listeners = new Map<string, (event: unknown) => void>();
+  const observers: { callback: (entries: unknown[], observer: unknown) => void }[] = [];
   Object.defineProperty(FakeEvent.prototype, "timeStamp", { configurable: true, get: function (this: FakeEvent) { return this.created; } });
   const element = { getBoundingClientRect: () => ({ x: box.x, y: 0, width: 10, height: 10 }), checkVisibility: () => box.shown };
   const context = vm.createContext({
@@ -142,10 +165,33 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     },
     cancelIdleCallback: (id: number) => void idles.delete(id),
     MessageChannel: class {
-      port1 = { onmessage: null as (() => void) | null, close: () => {} };
-      port2 = { postMessage: () => void messages.push(() => this.port1.onmessage?.()), close: () => {} };
+      port1 = new FakePort();
+      port2 = new FakePort();
+      constructor() {
+        [this.port1.partner, this.port2.partner] = [this.port2, this.port1];
+      }
+    },
+    MessagePort: FakePort,
+    MessageEvent: class {
+      readonly data: unknown;
+      constructor(
+        readonly type: string,
+        init: { data: unknown },
+      ) {
+        this.data = init.data;
+      }
+    },
+    structuredClone,
+    crypto,
+    addEventListener: (type: string, listener: (event: unknown) => void) => void listeners.set(type, listener),
+    IntersectionObserver: class {
+      constructor(readonly callback: (entries: unknown[], observer: unknown) => void) {
+        observers.push(this);
+      }
     },
     Event: FakeEvent,
+    AnimationEvent: class extends FakeEvent {},
+    TransitionEvent: class extends FakeEvent {},
     Animation: FakeAnimation,
     Element: FakeElement,
     reportError: (error: unknown) => void errors.push(error),
@@ -177,10 +223,12 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     clearInterval: (id: number) => void;
     requestAnimationFrame: (run: (at: number) => void) => number;
     requestIdleCallback: (run: (deadline: IdleDeadline) => void, options?: IdleRequestOptions) => number;
-    Event: new () => { timeStamp: number };
+    Event: new (type?: string) => { timeStamp: number; type: string };
+    IntersectionObserver: new (callback: (entries: unknown[]) => void) => object;
     Element: typeof FakeElement;
     queueMicrotask: (run: () => void) => void;
     cancelAnimationFrame: (id: number) => void;
+    MessageChannel: new () => { port1: FakePort; port2: FakePort };
   };
 
   /** The next thing the real browser does: go on with a frame, deliver a message, fire a timer, or paint a frame. Returns false if there is nothing. */
@@ -221,6 +269,10 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
   return {
     page,
     box,
+    listeners,
+    observers,
+    /** The real browser's clock. */
+    real: () => real,
     animations,
     timeline,
     errors,
@@ -235,6 +287,10 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     /** Real time passes, for as long as the runner takes between calls. */
     idle() {
       real += wait();
+    },
+    /** Real time passes by `ms`, which need not be whole. */
+    pass(ms: number) {
+      real += ms;
     },
     /** Runs the browser until `promise` settles, as the real one runs while the runner waits on it. */
     async run<T>(promise: Promise<T>): Promise<T> {
@@ -266,7 +322,8 @@ type Work =
   | { move: number }
   | { animate: number; rate: number }
   | { transition: number }
-  | { reverse: number };
+  | { reverse: number }
+  | { message: Work[] };
 /** What the runner does between moves of time. */
 type Act = { advance: number } | { dispatch: Work[] } | { flush: true };
 
@@ -277,6 +334,7 @@ const work: fc.Arbitrary<Work> = fc.letrec<{ work: Work }>(tie => ({
     fc.record({ animate: fc.integer({ min: 1, max: 200 }), rate: fc.constantFrom(1, 2, 0.5, -1.3) }),
     fc.record({ transition: fc.integer({ min: 1, max: 200 }) }),
     fc.record({ reverse: fc.nat(5) }),
+    fc.record({ message: fc.array(tie("work"), { maxLength: 2 }) }),
     fc.record({ interval: fc.integer({ min: 0, max: 40 }), times: fc.integer({ min: 1, max: 4 }) }),
     fc.record({ timeout: fc.oneof(fc.integer({ min: 0, max: 60 }), fc.double({ min: 0, max: 60, noNaN: true })), next: fc.array(tie("work"), { maxLength: 2 }) }),
     fc.record({ frame: fc.array(tie("work"), { maxLength: 2 }) }),
@@ -319,13 +377,21 @@ async function recording(real: Browser, acts: Act[]) {
         log.push({ what: "interval", at: now(), expected: [at + runs * every, at + runs * every] });
         if (runs === each.times) page.clearInterval(id);
       }, each.interval);
+    } else if ("message" in each) {
+      // A message the page posts to itself, as React's scheduler does, comes as a task at the time it was sent.
+      const channel = new page.MessageChannel();
+      channel.port1.onmessage = () => {
+        log.push({ what: "message", at: now(), expected: [at, at] });
+        for (const next of each.message) perform(next, 0);
+      };
+      channel.port2.postMessage(null);
     } else if ("frame" in each) {
       page.requestAnimationFrame(stamp => {
         // A frame runs at the first frame from when it was asked for, and is handed its own time.
         log.push({ what: "frame", at: now(), expected: [at, at + FRAME_MS] });
-        // Exactly on the grid from the recording's start, as Curve counts it.
+        // Exactly on the frame grid from the recording's start, as Curve counts it, to the nearest step of its time grid.
         expect(stamp - since).toBe(now());
-        expect(stamp).toBe(since + grid(now()));
+        expect(stamp).toBe(Math.round((since + grid(now())) * GRID) / GRID);
         for (const next of each.frame) perform(next, 0);
       });
     } else {
@@ -377,8 +443,8 @@ describe("on Curve's clock", () => {
         const { trace, log } = await recording(real, acts);
         for (const { what, at, expected } of log) {
           const [from, to] = expected!;
-          // Within the rounding of times a billion milliseconds from zero, where a recording starts.
-          expect({ what, at: at >= from - 1e-6 && at <= to + 1e-6 }).toEqual({ what, at: true });
+          // Within the grid Curve keeps held times on.
+          expect({ what, at: at >= from - 1 / GRID && at <= to + 1 / GRID }).toEqual({ what, at: true });
         }
         expect(log.map(({ at }) => at)).toEqual(log.map(({ at }) => at).toSorted((a, b) => a - b));
         expect(trace.frames.map(({ t }) => t)).toEqual(Array.from({ length: Math.floor(trace.end / FRAME_MS + 1e-9) + 1 }, (_, index) => index * FRAME_MS));
@@ -397,6 +463,41 @@ describe("on Curve's clock", () => {
       }),
     );
     expect(new Set(starts)).toEqual(new Set([2 ** 30]));
+  });
+});
+
+describe("recordings in one document", () => {
+  test("a later one starts at the next epoch, and the page's arithmetic on its times comes out as the first's did", async () => {
+    const real = browser(15);
+    const { page } = real;
+    const steps = async () => {
+      const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
+      const start = page.performance.now();
+      const seen: number[] = [];
+      const step = (at: number) => {
+        seen.push(at - start, (at - start) / 1000, page.performance.now() - start);
+        if (seen.length < 30) page.requestAnimationFrame(step);
+      };
+      page.requestAnimationFrame(step);
+      page.setTimeout(() => seen.push(page.performance.now() - start), 0.1 + 0.2);
+      await real.run(page.__curve.advance(id, 200));
+      await real.run(page.__curve.finish(id, 0));
+      return { start, seen };
+    };
+    const first = await steps();
+    real.idle();
+    const second = await steps();
+    expect([first.start, second.start]).toEqual([2 ** 30, 2 ** 31]);
+    expect(second.seen).toEqual(first.seen);
+  });
+
+  test("each has an id of its own, so a call from one in another document never matches", async () => {
+    const [one, other] = [browser(16), browser(16)];
+    const ids = [await one.run(one.page.__curve.start(TRACK, FRAME_MS)), await other.run(other.page.__curve.start(TRACK, FRAME_MS))];
+    expect(ids[0]).not.toBe(ids[1]);
+    await expect(other.run(other.page.__curve.advance(ids[0]!, 10))).rejects.toThrow("that recording has ended; another one is running now");
+    other.page.__curve.cancel(ids[0]!);
+    await expect(other.run(other.page.__curve.finish(ids[1]!, 10))).resolves.toMatchObject({ end: 10 });
   });
 });
 
@@ -495,6 +596,38 @@ describe("animations", () => {
   });
 });
 
+describe("animations at their ends", () => {
+  test("one turned back as it reaches its end turns there, at the rate it had, and stays held", async () => {
+    const real = browser(17);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const turning = new page.Element().animate([], 15);
+    await real.run(page.__curve.advance(id, 20));
+    expect(turning.currentTime).toBe(10);
+    // The next frame takes it 10 ms on at its old rate, past its end, where it turns.
+    turning.updatePlaybackRate(-1);
+    await real.run(page.__curve.advance(id, 10));
+    expect([turning.currentTime, turning.playState, turning.playbackRate, (turning as unknown as { rate: number }).rate]).toEqual([15, "running", -1, 0]);
+    await real.run(page.__curve.advance(id, 10));
+    expect(turning.currentTime).toBe(5);
+    await real.run(page.__curve.finish(id, 0));
+  });
+
+  test("one that can't finish, as one that never ends, stays held where it was", async () => {
+    const real = browser(18);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const endless = new page.Element().animate([], Infinity);
+    await real.run(page.__curve.advance(id, 20));
+    expect(() => endless.finish()).toThrow("can't finish");
+    expect([endless.currentTime, (endless as unknown as { rate: number }).rate]).toEqual([10, 0]);
+    real.idle();
+    await real.run(page.__curve.advance(id, 10));
+    expect([endless.currentTime, (endless as unknown as { rate: number }).rate]).toEqual([20, 0]);
+    await real.run(page.__curve.finish(id, 0));
+  });
+});
+
 describe("timers", () => {
   test("a timer that keeps setting itself with no delay still lets time move, as browsers make each past the fifth wait 4 ms", async () => {
     const real = browser(6);
@@ -582,6 +715,67 @@ describe("timers", () => {
   });
 });
 
+describe("what the browser delivers on its own", () => {
+  test("a timer's depth ends with its task, so a timer a frame callback or the runner's input sets waits only as long as it asked", async () => {
+    const real = browser(19);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const since = page.performance.now();
+    let depth = 0;
+    const deeper = () => {
+      if (++depth < 8) page.setTimeout(deeper, 0);
+    };
+    page.setTimeout(deeper, 0);
+    const seen: number[] = [];
+    const at = () => seen.push(page.performance.now() - since);
+    // The frame at 10 runs after timers seven deep, and its own work is no deeper for it.
+    page.requestAnimationFrame(() => page.setTimeout(at, 0));
+    await real.run(page.__curve.advance(id, 50));
+    page.setTimeout(at, 0);
+    await real.run(page.__curve.advance(id, 10));
+    expect(seen).toEqual([10, 50]);
+  });
+
+  test("an animation's or a scroll's event comes as a task at the page time the browser delivered it, before later work", async () => {
+    const real = browser(20);
+    const { page, listeners } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const since = page.performance.now();
+    const seen: string[] = [];
+    const target = { dispatchEvent: (event: { type: string }) => seen.push(`${event.type} ${page.performance.now() - since}`) };
+    const delivered = (isTrusted: boolean) => {
+      let stopped = false;
+      const event = { type: "scroll", isTrusted, bubbles: false, cancelable: false, composed: false, stopImmediatePropagation: () => (stopped = true), composedPath: () => [target], target };
+      listeners.get("scroll")!(event);
+      return stopped;
+    };
+    page.setTimeout(() => seen.push(`timer ${page.performance.now() - since}`), 2);
+    expect([delivered(true), delivered(false)]).toEqual([true, false]);
+    expect(seen).toEqual([]);
+    await real.run(page.__curve.advance(id, 5));
+    expect(seen).toEqual(["scroll 0", "timer 2"]);
+    await real.run(page.__curve.finish(id, 0));
+    expect(delivered(true)).toBe(false);
+  });
+
+  test("an intersection observer reports as a task at the page time it came, while time is held", async () => {
+    const real = browser(21);
+    const { page, observers } = real;
+    const since = page.performance.now();
+    const seen: number[] = [];
+    new page.IntersectionObserver(() => seen.push(page.performance.now() - since));
+    observers[0]!.callback([], observers[0]);
+    expect(seen.length).toBe(1);
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const held = page.performance.now() - since;
+    observers[0]!.callback([], observers[0]);
+    expect(seen.length).toBe(1);
+    await real.run(page.__curve.advance(id, 5));
+    expect(seen.at(-1)).toBe(held);
+    await real.run(page.__curve.finish(id, 0));
+  });
+});
+
 describe("handing time back", () => {
   test("time never jumps or runs backwards, and what waits runs on real time again from where it was held", async () => {
     const real = browser(7);
@@ -607,11 +801,12 @@ describe("handing time back", () => {
   test("Date follows the page's time in whole milliseconds and never jumps, and an event's time is when it came", async () => {
     const real = browser(3, { origin: 7000.375 });
     const { page } = real;
-    const before = page.Date.now();
+    const [before, realBefore] = [page.Date.now(), real.real()];
+    real.pass(0.7);
     const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
     const date = page.Date.now();
-    expect(date - before).toBeGreaterThanOrEqual(0);
-    expect(date - before).toBeLessThan(1000);
+    // On by the real time the start took, in whole milliseconds, as the real Date would have read.
+    expect(date - before).toBe(Math.floor(real.real() - realBefore));
     const event = new page.Event();
     real.idle();
     await real.run(page.__curve.advance(id, 50.5));
@@ -626,8 +821,8 @@ describe("a recording settles once, however it ends, and never leaves time held"
   test("refuses a second recording, a move while another runs, a call from a recording that ended, and calls with nothing to record", async () => {
     const real = browser(2);
     const { page } = real;
-    await expect(real.run(page.__curve.advance(1, 10))).rejects.toThrow("Curve is not recording.");
-    await expect(real.run(page.__curve.finish(1, 10))).rejects.toThrow("Curve is not recording.");
+    await expect(real.run(page.__curve.advance("none", 10))).rejects.toThrow("Curve is not recording.");
+    await expect(real.run(page.__curve.finish("none", 10))).rejects.toThrow("Curve is not recording.");
     const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
     await expect(real.run(page.__curve.start(TRACK, FRAME_MS))).rejects.toThrow("Curve is already recording; finish or cancel that recording first.");
     const moving = page.__curve.advance(id, 50);
@@ -650,6 +845,8 @@ describe("a recording settles once, however it ends, and never leaves time held"
     const moving = page.__curve.advance(id, 1000);
     for (let ticks = 0; ticks < 20; ticks++) await new Promise(resolve => setImmediate(resolve));
     page.__curve.cancel(id);
+    // Nothing it was waiting on is left asking the browser for anything.
+    expect(real.waiting()).toEqual({ timers: 0, frames: 0, idles: 0 });
     await expect(real.run(moving)).rejects.toThrow("Curve: the recording was cancelled.");
     page.setTimeout(() => {}, 10);
     expect(real.waiting().timers).toBe(1);

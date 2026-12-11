@@ -140,6 +140,36 @@ describe("on Curve's clock", () => {
     expect(await page.evaluate(() => (window as unknown as { seen: number[] }).seen)).toEqual([0, 2, 4, 6, 8, 10]);
   }, 20_000);
 
+  test("an animation's end comes at the page time it ended, before a later timer, and what its listener changes renders in the next frame", async () => {
+    await page.setContent(`
+      <style>@keyframes grow { to { transform: translateX(100px) } } .go { animation: grow 20ms linear forwards }</style>
+      ${BOX}
+      <script>
+        window.seen = [];
+        const box = document.querySelector("#box");
+        const at = what => seen.push(what + " " + (performance.now() - window.since));
+        new ResizeObserver(() => window.since !== undefined && at("resized")).observe(box);
+        box.addEventListener("animationend", () => {
+          at("ended");
+          box.style.width = "150px";
+        });
+        addEventListener("click", () => {
+          box.classList.add("go");
+          setTimeout(() => at("timer"), 31);
+        });
+      </script>`);
+    await record(
+      page,
+      async time => {
+        await page.evaluate(() => void ((window as unknown as { since: number }).since = performance.now()));
+        await page.mouse.click(50, 50);
+        await time.advance(60);
+      },
+      { track, tailMs: 0, frameMs: 10 },
+    );
+    expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["ended 30", "timer 31", "resized 40"]);
+  }, 20_000);
+
   test("an animation finished in one recording and reversed in the next plays back from its end, a frame after it turned", async () => {
     await page.setContent(BOX);
     const state = () => page.evaluate(() => document.getAnimations().map(({ playState, currentTime, playbackRate }) => [playState, Number(currentTime), playbackRate]));
@@ -157,7 +187,8 @@ describe("on Curve's clock", () => {
         await time.advance((1000 / 60) * 3);
         const [[playState, currentTime, rate]] = (await state()) as [[string, number, number]];
         expect([playState, rate]).toEqual(["running", -1.3]);
-        expect(currentTime).toBeCloseTo(1000 - 1.3 * 2 * (1000 / 60), 6);
+        // To the grid Curve keeps held times on.
+        expect(currentTime).toBeCloseTo(1000 - 1.3 * 2 * (1000 / 60), 4);
       },
       { track, tailMs: 0 },
     );
@@ -255,11 +286,41 @@ describe("the recording", () => {
     expect((await next).end).toBe(50);
   });
 
+  test("never lets an action left over from a document the tab moved on from move or cancel the recording in the next", async () => {
+    await page.setContent(BOX);
+    let resume!: () => void;
+    const resumed = new Promise<void>(resolve => (resume = resolve));
+    let moved!: () => void;
+    const navigated = new Promise<void>(resolve => (moved = resolve));
+    const first = record(
+      page,
+      async time => {
+        await page.goto(`data:text/html,${BOX}`);
+        moved();
+        await resumed;
+        await time.advance(10);
+      },
+      { track, tailMs: 0 },
+    ).catch((error: Error) => error.message);
+    await navigated;
+    const second = record(
+      page,
+      async time => {
+        resume();
+        await first;
+        await time.advance(50);
+      },
+      { track, tailMs: 0 },
+    );
+    expect(await first).toContain("that recording has ended; another one is running now");
+    expect((await second).end).toBe(50);
+  }, 20_000);
+
   test("puts Curve's clock in the pages a tab loads once, however many times it is installed", async () => {
     const scripts: string[] = [];
     const tab = { evaluate: <R,>() => Promise.resolve(undefined as R), addInitScript: ({ content }: { content: string }) => Promise.resolve(void scripts.push(content)) };
     await install(tab);
-    await install(tab);
+    await Promise.all([install(tab), install(tab)]);
     expect(scripts.length).toBe(1);
   });
 
