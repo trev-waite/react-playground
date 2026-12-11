@@ -14,7 +14,7 @@ export type InPageCurve = {
   start: (track: Track[], frameMs: number) => Promise<string>;
   /** Moves the page's time on by `ms`: due timers fire at their own times, and every frame it crosses runs and is sampled. */
   advance: (recording: string, ms: number) => Promise<void>;
-  /** Lets the browser run a frame, delivering input and running resize observers, without moving the page's time. */
+  /** Lets the browser run a frame, then runs what it delivered, such as input and observer reports, without moving the page's time. */
   flush: (recording: string) => Promise<void>;
   /** Advances `tailMs`, then hands the page's time back to the real clock and returns the trace for `readTrace` to check. */
   finish: (recording: string, tailMs: number) => Promise<TraceData>;
@@ -308,7 +308,7 @@ function installCurve() {
     const init = { bubbles: event.bubbles, cancelable: event.cancelable, composed: event.composed };
     if (event instanceof AnimationEvent) return new AnimationEvent(event.type, { ...init, animationName: event.animationName, elapsedTime: event.elapsedTime, pseudoElement: event.pseudoElement });
     if (event instanceof TransitionEvent) return new TransitionEvent(event.type, { ...init, propertyName: event.propertyName, elapsedTime: event.elapsedTime, pseudoElement: event.pseudoElement });
-    if (typeof AnimationPlaybackEvent === "function" && event instanceof AnimationPlaybackEvent) return new AnimationPlaybackEvent(event.type, { ...init, currentTime: event.currentTime, timelineTime: event.timelineTime });
+    if (typeof AnimationPlaybackEvent === "function" && event instanceof AnimationPlaybackEvent) return new AnimationPlaybackEvent(event.type, { ...init, currentTime: event.currentTime, timelineTime: event.timelineTime === null ? null : now() });
     return new Event(event.type, init);
   };
   const defer = (event: Event) => {
@@ -381,16 +381,15 @@ function installCurve() {
     if (!Number.isFinite(value)) throw new TypeError(`Failed to set the playback rate of an Animation: ${rate} is not a finite number.`);
     return value;
   };
-  /** Marks `animation` met, and returns whether it is new to Curve. Its own events go through Curve first, like a frame's. */
-  const meetFirst = (animation: Animation) => {
-    if (met.has(animation)) return false;
-    met.add(animation);
+  // Each animation's own events go through Curve first, like a frame's, so Curve listens before any listener the page adds.
+  const heard = new WeakSet<Animation>();
+  const hear = (animation: Animation) => {
+    if (heard.has(animation)) return;
+    heard.add(animation);
     for (const type of ["finish", "cancel", "remove"]) native.listen.call(animation, type, defer);
-    return true;
   };
-  // A listener the page adds to an animation Curve has not met yet comes after Curve's, too.
   Animation.prototype.addEventListener = function (this: Animation, ...args: Parameters<Animation["addEventListener"]>) {
-    meetFirst(this);
+    hear(this);
     native.listen.apply(this, args);
   };
   for (const type of ["finish", "cancel", "remove"]) {
@@ -399,7 +398,7 @@ function installCurve() {
       Object.defineProperty(Animation.prototype, `on${type}`, {
         ...handler,
         set(this: Animation, value: unknown) {
-          meetFirst(this);
+          hear(this);
           handler.set!.call(this, value);
         },
       });
@@ -407,7 +406,8 @@ function installCurve() {
 
   /** Holds `animation` still from page time `from`, if time is held and it is running on the document's timeline. */
   const take = (animation: Animation, from: number) => {
-    meetFirst(animation);
+    met.add(animation);
+    hear(animation);
     const state = animations.get(animation);
     if (state || held === null || animation.timeline !== document.timeline || animation.playState !== "running") return state;
     const taken = { rate: pending.get(animation) ?? nativeRate(animation), seen: from };
@@ -425,7 +425,9 @@ function installCurve() {
   const meet = () => {
     for (const animation of document.getAnimations()) {
       if (animations.has(animation) || animation.timeline !== document.timeline) continue;
-      const fresh = meetFirst(animation);
+      const fresh = !met.has(animation);
+      met.add(animation);
+      hear(animation);
       if (animation.playState !== "running") {
         if (typeof animation.currentTime === "number") resting.set(animation, animation.currentTime);
         continue;
@@ -745,7 +747,7 @@ function installCurve() {
   };
 
   /** Lets the browser render a frame without moving the page's time. */
-  const flushFor = async (current: Recording) => {
+  const paint = async (current: Recording) => {
     await render(nothing());
     still(current);
   };
@@ -753,7 +755,7 @@ function installCurve() {
   const advanceBy = async (current: Recording, ms: number) => {
     // What the browser does in its next frame after the runner's input, such as resize observers, happens at the time
     // the input came, before time moves on.
-    await flushFor(current);
+    await paint(current);
     // Frames sit on a fixed grid from the start, so moving time in uneven steps never shifts one.
     const target = current.elapsed + ms;
     while ((current.count + 1) * current.frameMs <= target + 1e-9) {
@@ -784,7 +786,7 @@ function installCurve() {
     recording = current;
     await moving(current, async () => {
       // Whatever the browser queued before the recording lands before time is held.
-      await flushFor(current);
+      await paint(current);
       hold();
       current.since = held!;
       sample(current);
@@ -800,7 +802,12 @@ function installCurve() {
 
   const flush = async (id: string) => {
     const current = active(id);
-    return moving(current, () => flushFor(current));
+    return moving(current, async () => {
+      await paint(current);
+      // What that frame delivered, such as an observer's report, runs before the runner reads the page.
+      if (due(current, held!)) await render(work(current, held!, false));
+      still(current);
+    });
   };
 
   const finish = async (id: string, tailMs: number) => {

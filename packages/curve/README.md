@@ -57,6 +57,7 @@ What Curve's clock doesn't cover, and so can make two recordings differ:
 - The starting state: motion already under way when the recording starts, and timers the page set before it, which keep what real time had left of their wait. Start from a page at rest.
 - Other sources of time and chance: `performance.timeOrigin` and the times in Performance API entries, `document.timeline.currentTime`, `Math.random` and `crypto`. An animation's `ready` settles when the browser starts it, at the page time then, rather than at the frame it starts in.
 - Work on other clocks: network responses, workers, other frames' windows, `window.postMessage`, `scheduler.postTask`, media, SMIL, and the browser's own smooth scrolling.
+- Events that stay inside a shadow root, such as a `scroll` on an element in one, which reach the page when the browser renders them; and a port sent elsewhere with messages still on their way to it.
 
 ## Tracks
 
@@ -93,7 +94,7 @@ Speeds come from the time between frames, so a trace from a recorder on real tim
 
 Times are ms of page time since the first sample, which is taken as `record` holds time, before the action; `actionEnd` is when the action resolved and `end` when recording stopped, the tail after it. `analyze` takes only a read-only `Trace` that `readTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
 
-Any runner can make one: inject `pageScript` before the page's scripts, await `window.__curve.start(track, frameMs)` for the recording's id, move time with `advance(id, ms)` (and `flush(id)` to let the browser run a frame without moving it), then `finish(id, tailMs)`, and pass what it returns to `readTrace`. `cancel(id)` hands time back early. Each call names its recording, so one left over from a recording that ended can't move the next. Each rejects if a sample cannot be read, the page paints no frame within 2 s, or the recording ends first, and a failure while it moves time ends the recording and hands time back; a call with an argument it can't take is refused, and leaves the recording as it was. Ids are random, so a call left over from another document can't match one either.
+Any runner can make one: inject `pageScript` before the page's scripts, await `window.__curve.start(track, frameMs)` for the recording's id, move time with `advance(id, ms)` (and `flush(id)` to let the browser run a frame, and what it delivered, without moving it), then `finish(id, tailMs)`, and pass what it returns to `readTrace`. `cancel(id)` hands time back early. Each call names its recording, so one left over from a recording that ended can't move the next. Each rejects if a sample cannot be read, the page paints no frame within 2 s, or the recording ends first, and a failure while it moves time ends the recording and hands time back; a call with an argument it can't take is refused, and leaves the recording as it was. Ids are random, so a call left over from another document can't match one either.
 
 ## Working on Curve
 

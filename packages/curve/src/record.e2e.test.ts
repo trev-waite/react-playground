@@ -244,6 +244,19 @@ describe("what the browser does on its own", () => {
     expect(await after(150)).toEqual(first);
   }, 20_000);
 
+  test("time.until sees what an observer reported in the frame it waited for, without moving time", async () => {
+    await page.setContent(BOX);
+    const trace = await record(
+      page,
+      async time => {
+        await page.evaluate(() => new ResizeObserver(() => Object.assign(window, { seen: ["resized"] })).observe(document.querySelector("#box")!));
+        await time.until(() => (window as unknown as Seen).seen, undefined, { withinMs: 0 });
+      },
+      { track, tailMs: 0 },
+    );
+    expect(trace.end).toBe(0);
+  }, 20_000);
+
   test("messages between a channel's ports come in order with timers, to a port that has started and not closed", async () => {
     await page.setContent(BOX);
     await record(

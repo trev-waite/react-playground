@@ -556,6 +556,21 @@ describe("animations", () => {
     expect(timeline).toBe(running.timeline);
   });
 
+  test("one a style change made starts at its beginning with the next frame, though the page listened to it first", async () => {
+    const real = browser(23);
+    const { page, FakeAnimation, timeline } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    // As WebKit makes one: already running on the real clock when the page finds it.
+    const made = new FakeAnimation(1000, timeline);
+    made.begin();
+    real.animations.push(made);
+    made.addEventListener();
+    real.idle();
+    await real.run(page.__curve.advance(id, 20));
+    expect(made.currentTime).toBe(10);
+    await real.run(page.__curve.finish(id, 0));
+  });
+
   test("finish at their end and go back to their own clock, so one reversed from there plays back from its end", async () => {
     const real = browser(2);
     const { page } = real;
