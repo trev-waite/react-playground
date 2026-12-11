@@ -3,7 +3,9 @@
   --ink: #0b0b0c;
   --muted: #6e6e73;
   --hairline: #ececef;
-  --recede: 0;
+  /* Lift Off's fringe as its letters come back, for the held grip's beams. */
+  --cool: #4285ff;
+  --warm: #ff8f29;
   --full: calc(100cqh - var(--space-4));
   --peek: 96px;
   --edge: var(--space-1);
@@ -14,6 +16,8 @@
   min-height: 416px;
   overflow: hidden;
   container-type: size;
+  /* What the receding page's rounding corners show, whatever card or grid cell holds it. */
+  background: var(--ground);
   font-family: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
   -webkit-tap-highlight-color: transparent;
 }
@@ -27,19 +31,59 @@
   padding: var(--space-6) var(--space-4) 0;
   color: #ffffff;
   background: var(--ground);
-  border-radius: calc(var(--recede) * 22px);
-  transform: translateY(calc(var(--recede) * var(--space-2))) scale(calc(1 - var(--recede) * 0.07));
   transform-origin: 50% 0;
+  will-change: transform;
 }
 
-.page::after {
-  content: "";
+.dim {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
   background: #000000;
-  opacity: calc(var(--recede) * 0.34);
+  opacity: 0;
   pointer-events: none;
+  will-change: opacity;
+}
+
+/*
+ * The page's corners round as it steps back: each piece is the ground outside a 22px quarter circle, scaled from 0
+ * about the page's corner with the recede, so the rounding is a transform rather than a repaint of the whole page.
+ * Each reaches a pixel past the page's edges, over the same ground, so no sliver of the dimmed page shows beyond it.
+ */
+.corner {
+  position: absolute;
+  width: 23px;
+  height: 23px;
+  pointer-events: none;
+  transform: scale(0);
+  will-change: transform;
+}
+
+.corner[data-corner="top-left"] {
+  top: -1px;
+  left: -1px;
+  transform-origin: 1px 1px;
+  background: radial-gradient(circle at 100% 100%, transparent 21.5px, var(--ground) 22px);
+}
+
+.corner[data-corner="top-right"] {
+  top: -1px;
+  right: -1px;
+  transform-origin: 22px 1px;
+  background: radial-gradient(circle at 0 100%, transparent 21.5px, var(--ground) 22px);
+}
+
+.corner[data-corner="bottom-left"] {
+  bottom: -1px;
+  left: -1px;
+  transform-origin: 1px 22px;
+  background: radial-gradient(circle at 100% 0, transparent 21.5px, var(--ground) 22px);
+}
+
+.corner[data-corner="bottom-right"] {
+  bottom: -1px;
+  right: -1px;
+  transform-origin: 22px 22px;
+  background: radial-gradient(circle at 0 0, transparent 21.5px, var(--ground) 22px);
 }
 
 .page > p {
@@ -50,13 +94,6 @@
   .page {
     padding: var(--space-7) var(--space-7) 0;
   }
-}
-
-.lead {
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  opacity: 0.76;
 }
 
 .headline {
@@ -124,8 +161,10 @@
   margin: 0;
   padding: 0;
   border: 0;
+  color: #94949b;
   background: transparent;
   cursor: inherit;
+  transition: color 160ms ease;
 }
 
 /* A 48px target for a finger, reaching past the bar without moving the header. */
@@ -141,25 +180,87 @@
 }
 
 .bar {
+  position: relative;
   width: var(--space-5);
   height: 5px;
   border-radius: 3px;
-  background: #94949b;
-  transition: background-color 160ms ease;
+  background: currentColor;
 }
 
-@media (hover: hover) {
-  .grip:hover .bar {
-    background: #7a7a82;
+/*
+ * While the sheet is held, a beam as thin as the bar runs out of each end: the bar's own colour into the cool or
+ * warm, fading at its tip, with a faint glow. It grows by its transform alone, and draws back faster when let go.
+ */
+.beam {
+  position: absolute;
+  top: 50%;
+  width: calc(9 * var(--space-1));
+  height: 5px;
+  border-radius: 3px;
+  pointer-events: none;
+  transform: translateY(-50%) scaleX(0);
+  transition: transform 220ms cubic-bezier(0.5, 0, 0.9, 0.6);
+}
+
+.beam::after {
+  content: "";
+  position: absolute;
+  inset: -2px 0;
+  border-radius: inherit;
+  background: inherit;
+  filter: blur(3px);
+  opacity: 0.5;
+}
+
+/* Each starts a little under its end of the bar, so the two read as one line. */
+.beam[data-side="left"] {
+  right: calc(50% + var(--space-5) / 2 - 3px);
+  transform-origin: 100% 50%;
+  background: linear-gradient(to left, currentColor, var(--cool) 40%, rgb(66 133 255 / 0));
+}
+
+.beam[data-side="right"] {
+  left: calc(50% + var(--space-5) / 2 - 3px);
+  transform-origin: 0 50%;
+  background: linear-gradient(to right, currentColor, var(--warm) 40%, rgb(255 143 41 / 0));
+}
+
+.sheet[data-lit] .beam {
+  transform: translateY(-50%) scaleX(1);
+  transition: transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beam,
+  .sheet[data-lit] .beam {
+    transform: translateY(-50%);
+    transition: opacity 120ms ease;
+  }
+
+  .beam {
+    opacity: 0;
+  }
+
+  .sheet[data-lit] .beam {
+    opacity: 1;
   }
 }
 
-.sheet[data-held] .bar {
-  background: #66666e;
+@media (hover: hover) {
+  .grip:hover {
+    color: #7a7a82;
+  }
+}
+
+.sheet[data-held] .grip {
+  color: #66666e;
+}
+
+.sheet .grip:focus-visible {
+  color: var(--ground);
 }
 
 .grip:focus-visible .bar {
-  background: var(--ground);
   box-shadow: 0 0 0 3px rgb(36 72 216 / 0.22);
 }
 

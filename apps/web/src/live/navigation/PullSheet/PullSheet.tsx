@@ -24,6 +24,9 @@ const SHOW_MOVES: readonly ShowMove[] = [
   { to: "peek", reach: -0.35, ms: 460, rest: 1500 },
 ];
 const FIRST_SHOW_MS = 900;
+/** How the page behind steps back at full: down, smaller, and darker, as its corners round (`.corner`). */
+const RECEDE = { drop: 16, shrink: 0.07, dim: 0.34 };
+const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
 
 /** `clientY` is where a pointer or finger last was; a wheel has none, and `last` is its latest travel. */
 type Hold = { from: number; finger: number; last: number; clientY: number | null; id: number | null };
@@ -35,6 +38,8 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   const flick = createFlick();
   const labels = Array.from(sheet.querySelectorAll<HTMLElement>("[data-rest]"));
   const page = root.querySelector<HTMLElement>("[data-page]");
+  const dim = root.querySelector<HTMLElement>("[data-dim]");
+  const corners = Array.from(root.querySelectorAll<HTMLElement>("[data-corner]"));
 
   let height = dock.clientHeight;
   let rests = restsFor(height);
@@ -52,7 +57,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   let showIndex = 0;
   let showAt = Infinity;
   let showHand: { from: number; to: number; start: number; ms: number; move: ShowMove } | null = null;
-  let written = { y: NaN, k: NaN, near: "" as Rest | "" };
+  let written = { y: NaN, k: NaN, near: "" as Rest | "", lit: false };
 
   function settleTo(next: Rest) {
     rest = next;
@@ -99,9 +104,17 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     const k = recede(motion.y, rests);
     const near = (["peek", "half", "full"] as const).reduce((best, name) => (Math.abs(rests[name] - motion.y) < Math.abs(rests[best] - motion.y) ? name : best), "peek" as Rest);
     if (Math.abs(written.y - motion.y) > 0.01) sheet.style.transform = `translate3d(0, ${(height - motion.y).toFixed(2)}px, 0)`;
-    if (Math.abs(written.k - k) > 0.0005) page?.style.setProperty("--recede", k.toFixed(4));
+    // Only transforms and an opacity, so stepping back never repaints the page.
+    if (Math.abs(written.k - k) > 0.0005) {
+      if (page) page.style.transform = `translate3d(0, ${(k * RECEDE.drop).toFixed(2)}px, 0) scale(${(1 - k * RECEDE.shrink).toFixed(4)})`;
+      if (dim) dim.style.opacity = (k * RECEDE.dim).toFixed(4);
+      for (const corner of corners) corner.style.transform = `scale(${k.toFixed(4)})`;
+    }
     if (near !== written.near) labels.forEach(label => label.toggleAttribute("data-near", label.dataset.rest === near));
-    written = { y: motion.y, k, near };
+    // The grip lights while a finger or pointer holds the sheet, or the grid's unseen hand does; a wheel's pull doesn't.
+    const lit = (hold !== null && hold.clientY !== null) || showHand !== null;
+    if (lit !== written.lit) sheet.toggleAttribute("data-lit", lit);
+    written = { y: motion.y, k, near, lit };
   }
 
   function show(now: number): number | null {
@@ -366,9 +379,12 @@ export function PullSheet() {
   return (
     <div ref={rootRef} className={styles.root}>
       <div className={styles.page} data-page="">
-        <p className={styles.lead}>Pull Sheet</p>
         <p className={styles.headline}>Pull the sheet up from the bottom.</p>
         <p className={styles.body}>It rests at a peek, halfway, or full height. Past halfway, the page behind it steps back.</p>
+        <span className={styles.dim} data-dim="" aria-hidden="true" />
+        {CORNERS.map(corner => (
+          <span key={corner} className={styles.corner} data-corner={corner} aria-hidden="true" />
+        ))}
       </div>
       <div ref={dockRef} className={styles.dock}>
       <section ref={sheetRef} className={styles.sheet} aria-label="Pull Sheet">
@@ -384,6 +400,8 @@ export function PullSheet() {
           aria-valuenow={1}
           aria-valuetext="Peek"
         >
+          <span className={styles.beam} data-side="left" aria-hidden="true" />
+          <span className={styles.beam} data-side="right" aria-hidden="true" />
           <span className={styles.bar} aria-hidden="true" />
         </button>
         <header className={styles.header}>
