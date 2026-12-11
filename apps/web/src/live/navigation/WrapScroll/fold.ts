@@ -1,0 +1,377 @@
+import type { Line } from "./mesh";
+import { CARRY, clamp01, DEPTH, RESTING, smoothstep, sphereSpot, steady, TILT, type Frame } from "./wrap";
+
+/**
+ * The shapes the page can fold into rather than wrap round a ball. Each is paper folded along creases, flat
+ * panels turning about rounded hinges, so nothing stretches; the vertex shaders' `boxBend` and `envelopeBend`.
+ */
+export type FoldShape = "box" | "envelope";
+
+export type Place = { x: number; y: number; z: number };
+
+/**
+ * Both shapes are laid out along the page's long side, so a landscape page is turned a quarter first: in its
+ * own frame, the long side runs up.
+ */
+export type BoxLayout = {
+  turned: boolean;
+  /** The box's front, across and up, its depth back from the page, and the paper past each end of the front. */
+  width: number;
+  height: number;
+  depth: number;
+  end: number;
+  /** Crease radii: round the box's edges, and the tucks at its ends, which stack in layers of this. */
+  edge: number;
+  tuck: number;
+  /** How far the second sheet across the back lies over the first. */
+  lap: number;
+};
+
+export type EnvelopeLayout = {
+  turned: boolean;
+  across: number;
+  long: number;
+  /** Where the pocket folds up and the flap folds down, up the page's long side from its middle. */
+  pocket: number;
+  flap: number;
+  /** How far down each side the flap's corners fold in. */
+  corner: number;
+  crease: number;
+};
+
+export type FoldPose = {
+  /** Crease angles. Box: top, top back, bottom, bottom back, end sides, end triangles, top tuck, bottom tuck. Envelope: pocket, left corner, right corner, flap. */
+  folds: number[];
+  /** The point of the folded paper the scene turns about, in page pixels, brought there as the shape forms. */
+  center: Place;
+  /** A landscape envelope turns a quarter as it closes so its flap ends up on top. */
+  roll: number;
+  /** The finished shape turns a little about its upright to show its sides, before it idles. */
+  turn: number;
+  tilt: number;
+  scale: number;
+  shiftY: number;
+  depth: number;
+  light: number;
+  formed: number;
+  under: number;
+  rounded: number;
+};
+
+const R2 = Math.SQRT1_2;
+/** How far the folding sheet tips back on the way, less than the sphere since its flaps come toward you. */
+const LEAN = 0.34;
+/** The finished shape's largest width on screen, as a share of the frame's width. */
+const WIDEST = 0.62;
+/** The flap of an unsealed envelope never lies quite flat. */
+const FLAP_REST = 0.985;
+/** How the finished shape faces you: turned to show a side and an end, and tipped to show its top. */
+const SETTLE = { box: { turn: -0.62, tilt: -0.46 }, envelope: { turn: -0.14, tilt: -TILT } } as const;
+
+function ease(from: number, to: number, t: number): number {
+  return smoothstep(from, to, t);
+}
+
+/**
+ * As an end's sides fold in through `sides`, the corner triangles between them and the top stay flat only if they fold
+ * through `corners` = acos(1 − 2 sin sides) while the top stands up through atan(√2 tan(corners / 2)); paper does just
+ * this. Fully in, the top stands straight up, and then tucks down over the end.
+ */
+function boxFolds(t: number): number[] {
+  const quarter = Math.PI / 2;
+  const sides = quarter * ease(0.42, 0.6, t);
+  const corners = Math.acos(clampUnit(1 - 2 * Math.sin(sides)));
+  const stand = Math.atan2(Math.SQRT2 * Math.sin(corners / 2), Math.cos(corners / 2));
+  return [
+    quarter * ease(0, 0.22, t),
+    quarter * ease(0.14, 0.36, t),
+    quarter * ease(0.04, 0.26, t),
+    quarter * ease(0.2, 0.42, t),
+    sides,
+    corners,
+    stand - Math.PI * ease(0.62, 0.78, t),
+    stand - Math.PI * ease(0.74, 0.9, t),
+  ];
+}
+
+function clampUnit(value: number): number {
+  return Math.min(1, Math.max(-1, value));
+}
+
+export function boxLayout(frame: Frame): BoxLayout {
+  const turned = frame.width > frame.height;
+  const long = Math.max(frame.width, frame.height);
+  const across = Math.min(frame.width, frame.height);
+  // The tucks only close if the paper past each end reaches half the front's height but not half the box's depth.
+  const end = Math.min(0.115 * long, 0.3 * across);
+  const depth = 0.25 * long;
+  const height = Math.min(0.2 * long, 2 * end);
+  return {
+    turned,
+    width: across - 2 * end,
+    height,
+    depth,
+    end,
+    edge: Math.max(1.5, 0.0024 * long),
+    tuck: Math.max(0.6, 0.0007 * long),
+    lap: Math.max(1, 0.0012 * long),
+  };
+}
+
+export function envelopeLayout(frame: Frame): EnvelopeLayout {
+  const turned = frame.width > frame.height;
+  const long = Math.max(frame.width, frame.height);
+  const across = Math.min(frame.width, frame.height);
+  const pocket = -long / 2 + 0.35 * long;
+  const flap = pocket + 0.37 * long;
+  return { turned, across, long, pocket, flap, corner: Math.min(across / 2, 0.85 * (long / 2 - flap)), crease: Math.max(0.8, 0.0012 * long) };
+}
+
+/**
+ * Folds the paper beyond a crease through `turn` toward `toward` (1 toward the viewer, -1 away; a negative turn goes the other way), rolling it
+ * over a cylinder of `radius` at the crease. The crease runs through `o` with `n` pointing to the moving side.
+ * Paper already lying `h` up on that side, from folds made earlier, rolls on the inside of the bend.
+ */
+export function fold(p: Place, ox: number, oy: number, nx: number, ny: number, turn: number, radius: number, toward: number): Place {
+  const angle = Math.abs(turn);
+  const side = turn < 0 ? -toward : toward;
+  const tx = -ny;
+  const ty = nx;
+  const rx = p.x - ox;
+  const ry = p.y - oy;
+  const d = rx * nx + ry * ny;
+  const along = rx * tx + ry * ty;
+  const h = side * p.z;
+  // Paper standing well off the sheet, from a fold already made, can't roll round the cylinder; it turns with the crease as a whole.
+  const rolled = Math.min(Math.max(d / radius, 0), angle);
+  const a = rolled + ((d > 0 ? angle : 0) - rolled) * smoothstep(radius, 2.5 * radius, Math.abs(h));
+  const beyond = Math.max(d - radius * angle, 0);
+  const out = (radius - h) * Math.sin(a) + beyond * Math.cos(angle) + Math.min(d, 0);
+  const up = radius - (radius - h) * Math.cos(a) + beyond * Math.sin(angle);
+  return { x: ox + tx * along + nx * out, y: oy + ty * along + ny * out, z: side * up };
+}
+
+function intoLayout(x: number, y: number, turned: boolean): [number, number] {
+  return turned ? [-y, x] : [x, y];
+}
+
+function outOfLayout(p: Place, turned: boolean): Place {
+  return turned ? { x: p.y, y: -p.x, z: p.z } : p;
+}
+
+/**
+ * Gift wrap. The box sits behind the page's middle, its front against the paper. The paper above and below folds
+ * back over its top and bottom and down its back, the lower sheet lapping over the upper. At each end the sides
+ * fold in, which stands the top and bottom up with their corners folded flat behind them in triangles; then the
+ * top tucks down and the bottom up over it. The tucks turn up, away from the box, when positive.
+ */
+export function boxPoint(x: number, y: number, folds: readonly number[], frame: Frame): Place {
+  const layout = boxLayout(frame);
+  const [qx, qy] = intoLayout(x, y, layout.turned);
+  const { width, height, depth, edge, tuck, lap } = layout;
+  const [top, topBack, bottom, bottomBack, sides, corners, topTuck, bottomTuck] = folds as [number, number, number, number, number, number, number, number];
+  const hx = width / 2;
+  const hy = height / 2;
+  let p: Place = { x: Math.abs(qx), y: qy, z: 0 };
+  const u = p.x - hx;
+  if (qy > hy) {
+    const v = qy - hy;
+    if (v <= depth) {
+      if (u > 0) {
+        if (u > v) p = fold(p, hx, hy, R2, -R2, corners, tuck, -1);
+        else if (u > depth - v) p = fold(p, hx, hy + depth, R2, R2, corners, tuck, -1);
+        p = fold(p, hx, 0, 1, 0, topTuck, 4 * tuck, 1);
+      }
+    } else {
+      if (u > 0) p = fold(p, hx, 0, 1, 0, sides, tuck, -1);
+      p = fold(p, 0, hy + depth, 0, 1, topBack, edge, -1);
+    }
+    p = fold(p, 0, hy, 0, 1, top, edge, -1);
+  } else if (qy < -hy) {
+    const v = -hy - qy;
+    if (v <= depth) {
+      if (u > 0) {
+        if (u > v) p = fold(p, hx, -hy, R2, R2, corners, tuck, -1);
+        else if (u > depth - v) p = fold(p, hx, -hy - depth, R2, -R2, corners, tuck, -1);
+        p = fold(p, hx, 0, 1, 0, bottomTuck, 7 * tuck, 1);
+      }
+    } else {
+      if (u > 0) p = fold(p, hx, 0, 1, 0, sides, tuck, -1);
+      p = fold(p, 0, -hy - depth, 0, -1, bottomBack, edge, -1);
+      p.z -= lap * (bottomBack / (Math.PI / 2));
+    }
+    p = fold(p, 0, -hy, 0, -1, bottom, edge, -1);
+  } else if (u > 0) {
+    p = fold(p, hx, 0, 1, 0, sides, tuck, -1);
+  }
+  p.x *= Math.sign(qx) || 1;
+  return outOfLayout(p, layout.turned);
+}
+
+/**
+ * A letter folded into its own envelope, over its words: the bottom folds up into the pocket, the top's corners
+ * fold in, and the top comes down over the pocket as the flap.
+ */
+export function envelopePoint(x: number, y: number, folds: readonly number[], frame: Frame): Place {
+  const layout = envelopeLayout(frame);
+  const [qx, qy] = intoLayout(x, y, layout.turned);
+  const { across, long, pocket, flap, corner, crease } = layout;
+  const [pocketFold, left, right, flapFold] = folds as [number, number, number, number];
+  let p: Place = { x: Math.abs(qx), y: qy, z: 0 };
+  if (qy < pocket) {
+    p = fold(p, 0, pocket, 0, -1, pocketFold, crease, 1);
+  } else if (qy > flap) {
+    const ox = across / 2;
+    const oy = long / 2 - corner;
+    if ((p.x - ox) * R2 + (p.y - oy) * R2 > 0) p = fold(p, ox, oy, R2, R2, qx < 0 ? left : right, crease, 1);
+    p = fold(p, 0, flap, 0, 1, flapFold, 3 * crease, 1);
+  }
+  p.x *= Math.sign(qx) || 1;
+  return outOfLayout(p, layout.turned);
+}
+
+export function foldPoint(shape: FoldShape, x: number, y: number, pose: FoldPose, frame: Frame): Place {
+  return shape === "box" ? boxPoint(x, y, pose.folds, frame) : envelopePoint(x, y, pose.folds, frame);
+}
+
+/** The finished shape's size in page pixels, as it faces you: across, up, and deep. */
+function finishedSize(shape: FoldShape, frame: Frame): { across: number; up: number; deep: number } {
+  if (shape === "box") {
+    const box = boxLayout(frame);
+    return box.turned ? { across: box.height, up: box.width, deep: box.depth } : { across: box.width, up: box.height, deep: box.depth };
+  }
+  const envelope = envelopeLayout(frame);
+  return { across: envelope.across, up: envelope.flap - envelope.pocket, deep: 0 };
+}
+
+/** The middle of the finished shape, in page pixels before it is placed. */
+function finishedCenter(shape: FoldShape, frame: Frame): Place {
+  if (shape === "box") return { x: 0, y: 0, z: -boxLayout(frame).depth / 2 };
+  const envelope = envelopeLayout(frame);
+  return outOfLayout({ x: 0, y: (envelope.pocket + envelope.flap) / 2, z: 0 }, envelope.turned);
+}
+
+/**
+ * The fold for a point of the wrap, `m` from 0 (the flat page) to 1 (the finished shape above the page beneath).
+ * Like the sphere, it recedes as it folds and settles where the sphere would, its crown tipped toward you.
+ */
+export function foldPoseAt(shape: FoldShape, m: number, frame: Frame, distance: number): FoldPose {
+  const t = clamp01(m);
+  const spot = sphereSpot(frame);
+  const size = finishedSize(shape, frame);
+  const finalTilt = SETTLE[shape].tilt;
+  const tallest = size.up * Math.cos(finalTilt) + size.deep * Math.sin(-finalTilt);
+  const widest = shape === "box" ? Math.hypot(size.across, size.deep) : size.across;
+  const target = Math.min((2 * spot.radius) / tallest, (WIDEST * frame.width) / widest);
+  const depth = -DEPTH * distance * steady(t / 0.9);
+  const shown = 1 + (target - 1) * steady(t / 0.92);
+  const lean = LEAN * Math.sin(Math.PI * clamp01(t / 0.64)) ** 1.4;
+  const carry = CARRY * frame.height * Math.sin(Math.PI * clamp01(t / 0.34));
+  const screenY = spot.centerY * steady(t) + carry;
+  const center = finishedCenter(shape, frame);
+  const gather = smoothstep(0.08, 0.9, t);
+  const quarter = Math.PI / 2;
+  const folds =
+    shape === "box"
+      ? boxFolds(t)
+      : [Math.PI * ease(0, 0.3, t), Math.PI * ease(0.3, 0.5, t), Math.PI * ease(0.36, 0.56, t), FLAP_REST * Math.PI * ease(0.56, 0.86, t)];
+  const turned = shape === "envelope" && envelopeLayout(frame).turned;
+  return {
+    folds,
+    center: { x: center.x * gather, y: center.y * gather, z: center.z * gather },
+    roll: turned ? quarter * ease(0.5, 0.92, t) : 0,
+    turn: SETTLE[shape].turn * ease(0.3, 0.95, t),
+    tilt: lean + finalTilt * smoothstep(0.45, 1, t),
+    scale: (shown * (distance - depth)) / distance,
+    shiftY: (screenY * (distance - depth)) / distance,
+    depth,
+    light: smoothstep(0.02, 0.35, t),
+    formed: smoothstep(0.86, RESTING, t),
+    under: smoothstep(0.28, 0.95, t),
+    rounded: 1 - smoothstep(0, 0.3, t),
+  };
+}
+
+/** The folded point placed in the scene, turned `yaw` about its own upright as well as its pose's turn: the vertex shader's `place`. */
+export function placeFolded(p: Place, pose: FoldPose, yaw: number): Place {
+  let x = p.x - pose.center.x;
+  let y = p.y - pose.center.y;
+  let z = p.z - pose.center.z;
+  const rc = Math.cos(pose.roll);
+  const rs = Math.sin(pose.roll);
+  [x, y] = [x * rc - y * rs, x * rs + y * rc];
+  const yc = Math.cos(pose.turn + yaw);
+  const ys = Math.sin(pose.turn + yaw);
+  [x, z] = [x * yc + z * ys, z * yc - x * ys];
+  const tc = Math.cos(pose.tilt);
+  const ts = Math.sin(pose.tilt);
+  [y, z] = [y * tc + z * ts, z * tc - y * ts];
+  return { x: x * pose.scale, y: y * pose.scale + pose.shiftY, z: z * pose.scale + pose.depth };
+}
+
+/** How far the finished envelope sways either way as it idles; the box turns right round, as the sphere does. */
+export const SWAY = 0.22;
+
+/** The idle turn on top of the pose's own, unwinding as the shape opens. */
+export function foldYaw(shape: FoldShape, spin: number, formed: number): number {
+  return shape === "box" ? spin * formed : SWAY * Math.sin(spin) * formed;
+}
+
+/** Lines across each crease's rounded band, so the paper rolls over it smoothly rather than in one facet. */
+const ROLL = 3;
+
+/**
+ * A crease through `o` with `n` toward its moving side, in a layout's own frame, with lines across the band it rolls
+ * over. A crease that only runs across part of the page names that part, its corners `from` and `to` in the same frame.
+ */
+function crease(turned: boolean, ox: number, oy: number, nx: number, ny: number, band: number, rolls = ROLL, from?: [number, number], to?: [number, number]): Line[] {
+  const lines: Line[] = [];
+  let part: Pick<Line, "low" | "high"> = {};
+  if (from && to) {
+    const [ax, ay] = turned ? [from[1], -from[0]] : from;
+    const [bx, by] = turned ? [to[1], -to[0]] : to;
+    part = { low: [Math.min(ax, bx), Math.min(ay, by)], high: [Math.max(ax, bx), Math.max(ay, by)] };
+  }
+  for (let step = 0; step <= rolls; step++) {
+    const at = rolls > 0 ? (band * step) / rolls : 0;
+    const x = ox + nx * at;
+    const y = oy + ny * at;
+    lines.push(turned ? { ox: y, oy: -x, nx: ny, ny: -nx, ...part } : { ox: x, oy: y, nx, ny, ...part });
+  }
+  return lines;
+}
+
+/** Every line the box's paper folds along or parts at, for the mesh to follow. */
+export function boxCreases(frame: Frame): Line[] {
+  const { turned, width, height, depth, end, edge, tuck } = boxLayout(frame);
+  const hx = width / 2;
+  const hy = height / 2;
+  const lines: Line[] = [];
+  // The corner creases only cross the paper past the box's ends, beside its top and bottom.
+  const reach = hx + end + 1;
+  for (const y of [hy, hy + depth]) lines.push(...crease(turned, 0, y, 0, 1, (edge * Math.PI) / 2), ...crease(turned, 0, -y, 0, -1, (edge * Math.PI) / 2));
+  for (const sign of [1, -1]) {
+    // The ends' sides fold in over a tight crease, and the tucks over wider ones as they stack.
+    lines.push(...crease(turned, sign * hx, 0, sign, 0, (7 * tuck * Math.PI) / 2, 6));
+    const top: [[number, number], [number, number]] = [[sign * hx, hy], [sign * reach, hy + depth]];
+    const bottom: [[number, number], [number, number]] = [[sign * hx, -hy - depth], [sign * reach, -hy]];
+    lines.push(...crease(turned, sign * hx, hy, sign * R2, -R2, tuck * Math.PI, ROLL, ...top));
+    lines.push(...crease(turned, sign * hx, hy + depth, sign * R2, R2, tuck * Math.PI, ROLL, ...top));
+    lines.push(...crease(turned, sign * hx, -hy, sign * R2, R2, tuck * Math.PI, ROLL, ...bottom));
+    lines.push(...crease(turned, sign * hx, -hy - depth, sign * R2, -R2, tuck * Math.PI, ROLL, ...bottom));
+  }
+  return lines;
+}
+
+/** Every line the envelope's paper folds along, for the mesh to follow. */
+export function envelopeCreases(frame: Frame): Line[] {
+  const { turned, across, long, pocket, flap, corner, crease: radius } = envelopeLayout(frame);
+  return [
+    ...crease(turned, 0, pocket, 0, -1, radius * Math.PI),
+    ...crease(turned, 0, flap, 0, 1, 3 * radius * Math.PI),
+    ...crease(turned, across / 2, long / 2 - corner, R2, R2, radius * Math.PI),
+    ...crease(turned, -across / 2, long / 2 - corner, -R2, R2, radius * Math.PI),
+    // The two corners fold at different moments, so the halves part down the middle.
+    ...crease(turned, 0, 0, 1, 0, 0, 0),
+  ];
+}

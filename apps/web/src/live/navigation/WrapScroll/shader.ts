@@ -1,7 +1,7 @@
 /** Wraps the page, a grid in page pixels with y up, onto a ball from its middle out, and places it on screen; wrap.ts `sheetPoint`. */
 export const SHEET_VERTEX = `#version 300 es
 precision highp float;
-in vec2 aUv;
+layout(location = 0) in vec2 aUv;
 uniform vec2 uPage;
 uniform vec3 uHold;
 uniform float uGather;
@@ -107,7 +107,8 @@ void main() {
 /**
  * The paper page and its words. The light comes in from the upper left once the sheet starts to bend,
  * measured against how the flat page faces it, so the first frames match the page exactly. The underside
- * is a shade darker, with the words showing faintly through, mirrored.
+ * is `uBackTone`, with the words showing faintly through, mirrored. Inside the ball (`uInside`) it is shaded
+ * as the hollow it is; folded paper's underside is outside, lit like its face.
  */
 export const SHEET_FRAGMENT = `#version 300 es
 precision highp float;
@@ -118,7 +119,9 @@ uniform sampler2D uSheet;
 uniform float uDistance;
 uniform float uLight;
 uniform vec3 uPaper;
-uniform vec3 uBack;
+uniform vec3 uBackTone;
+uniform float uInside;
+uniform float uShowThrough;
 uniform vec3 uInk;
 uniform float uFade;
 uniform vec2 uPage;
@@ -147,11 +150,163 @@ void main() {
   float lit = max(dot(normal, key), 0.0) - key.z;
   float shade = 1.0 + uLight * (0.34 * lit - 0.22 * (1.0 - pow(facing, 0.6)));
   // Inside the ball the paper catches light through the opening, so it reads as paper rather than a hole.
-  if (!gl_FrontFacing) shade = 1.0 - uLight * (0.2 + 0.12 * (1.0 - facing));
+  if (!gl_FrontFacing) shade = mix(shade, 1.0 - uLight * (0.2 + 0.12 * (1.0 - facing)), uInside);
   vec3 color = page.rgb / page.a;
   if (!gl_FrontFacing) {
     float inkAmount = clamp(dot(uPaper - color, vec3(0.333)) / max(dot(uPaper - uInk, vec3(0.333)), 1e-3), 0.0, 1.0);
-    color = mix(uBack, uInk, inkAmount * 0.14);
+    color = mix(uBackTone, uInk, inkAmount * uShowThrough);
   }
   outColor = vec4(clamp(color * shade, 0.0, 1.0), 1.0) * page.a * uFade;
 }`;
+
+
+/** Shared by the folded shapes: a crease, and placing the folded paper in the scene; fold.ts `fold` and `placeFolded`. */
+const FOLD_COMMON = `#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aUv;
+layout(location = 1) in vec2 aKey;
+uniform vec2 uPage;
+uniform float uTurned;
+uniform vec4 uLayout;
+uniform vec4 uLayout2;
+uniform vec4 uFolds;
+uniform vec4 uFolds2;
+uniform vec3 uCenter;
+uniform float uRoll;
+uniform float uYaw;
+uniform float uTilt;
+uniform float uScale;
+uniform float uShiftY;
+uniform float uDepth;
+uniform mat4 uCamera;
+out vec2 vUv;
+out vec3 vNormal;
+out vec3 vWorld;
+
+const float R2 = 0.70710678;
+const float HALF_PI = 1.57079632679;
+
+vec3 fold(vec3 p, vec2 o, vec2 n, float turn, float radius, float toward) {
+  float angle = abs(turn);
+  float side = turn < 0.0 ? -toward : toward;
+  vec2 t = vec2(-n.y, n.x);
+  vec2 rel = p.xy - o;
+  float d = dot(rel, n);
+  float along = dot(rel, t);
+  float h = side * p.z;
+  // Paper standing well off the sheet, from a fold already made, can't roll round the cylinder; it turns with the crease as a whole.
+  float rolled = clamp(d / radius, 0.0, angle);
+  float a = mix(rolled, d > 0.0 ? angle : 0.0, smoothstep(radius, 2.5 * radius, abs(h)));
+  float beyond = max(d - radius * angle, 0.0);
+  float across = (radius - h) * sin(a) + beyond * cos(angle) + min(d, 0.0);
+  float up = radius - (radius - h) * cos(a) + beyond * sin(angle);
+  return vec3(o + t * along + n * across, side * up);
+}
+
+vec2 intoLayout(vec2 q) {
+  return uTurned > 0.5 ? vec2(-q.y, q.x) : q;
+}
+
+vec3 outOfLayout(vec3 p) {
+  return uTurned > 0.5 ? vec3(p.y, -p.x, p.z) : p;
+}
+
+vec3 place(vec3 p) {
+  vec3 d = p - uCenter;
+  float rc = cos(uRoll);
+  float rs = sin(uRoll);
+  d.xy = vec2(d.x * rc - d.y * rs, d.x * rs + d.y * rc);
+  float yc = cos(uYaw);
+  float ys = sin(uYaw);
+  d = vec3(d.x * yc + d.z * ys, d.y, d.z * yc - d.x * ys);
+  float tc = cos(uTilt);
+  float ts = sin(uTilt);
+  d = vec3(d.x, d.y * tc + d.z * ts, d.z * tc - d.y * ts);
+  return d * uScale + vec3(0.0, uShiftY, uDepth);
+}
+`;
+
+/**
+ * Each shape's bend takes the point it folds and the middle of its mesh piece, which decides the panel it folds
+ * with: a vertex on a crease belongs to both sides, and the neighbours sampled for the normal turn with it too.
+ */
+const FOLD_MAIN = `
+void main() {
+  vec2 q = vec2((aUv.x - 0.5) * uPage.x, (0.5 - aUv.y) * uPage.y);
+  vec2 key = vec2((aKey.x - 0.5) * uPage.x, (0.5 - aKey.y) * uPage.y);
+  vec3 p = place(bend(q, key));
+  vec3 across = place(bend(q + vec2(1.0, 0.0), key)) - p;
+  vec3 down = place(bend(q + vec2(0.0, 1.0), key)) - p;
+  vUv = aUv;
+  vNormal = cross(across, down);
+  vWorld = p;
+  gl_Position = uCamera * vec4(p, 1.0);
+}`;
+
+/** Gift wrap round a box behind the page; fold.ts `boxPoint`. uLayout: width, height, depth. uLayout2: edge, tuck, lap. */
+export const BOX_VERTEX = `${FOLD_COMMON}
+vec3 bend(vec2 at, vec2 key) {
+  vec2 q = intoLayout(at);
+  vec2 k = intoLayout(key);
+  float hx = 0.5 * uLayout.x;
+  float hy = 0.5 * uLayout.y;
+  float depth = uLayout.z;
+  float edge = uLayout2.x;
+  float tuck = uLayout2.y;
+  float mirror = k.x < 0.0 ? -1.0 : 1.0;
+  vec3 p = vec3(mirror * q.x, q.y, 0.0);
+  float u = mirror * k.x - hx;
+  if (k.y > hy) {
+    float v = k.y - hy;
+    if (v <= depth) {
+      if (u > 0.0) {
+        if (u > v) p = fold(p, vec2(hx, hy), vec2(R2, -R2), uFolds2.y, tuck, -1.0);
+        else if (u > depth - v) p = fold(p, vec2(hx, hy + depth), vec2(R2, R2), uFolds2.y, tuck, -1.0);
+        p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.z, 4.0 * tuck, 1.0);
+      }
+    } else {
+      if (u > 0.0) p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.x, tuck, -1.0);
+      p = fold(p, vec2(0.0, hy + depth), vec2(0.0, 1.0), uFolds.y, edge, -1.0);
+    }
+    p = fold(p, vec2(0.0, hy), vec2(0.0, 1.0), uFolds.x, edge, -1.0);
+  } else if (k.y < -hy) {
+    float v = -hy - k.y;
+    if (v <= depth) {
+      if (u > 0.0) {
+        if (u > v) p = fold(p, vec2(hx, -hy), vec2(R2, R2), uFolds2.y, tuck, -1.0);
+        else if (u > depth - v) p = fold(p, vec2(hx, -hy - depth), vec2(R2, -R2), uFolds2.y, tuck, -1.0);
+        p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.w, 7.0 * tuck, 1.0);
+      }
+    } else {
+      if (u > 0.0) p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.x, tuck, -1.0);
+      p = fold(p, vec2(0.0, -hy - depth), vec2(0.0, -1.0), uFolds.w, edge, -1.0);
+      p.z -= uLayout2.z * (uFolds.w / HALF_PI);
+    }
+    p = fold(p, vec2(0.0, -hy), vec2(0.0, -1.0), uFolds.z, edge, -1.0);
+  } else if (u > 0.0) {
+    p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.x, tuck, -1.0);
+  }
+  p.x *= mirror;
+  return outOfLayout(p);
+}
+${FOLD_MAIN}`;
+
+/** A letter folded into its own envelope; fold.ts `envelopePoint`. uLayout: across, long, pocket, flap. uLayout2: corner, crease. */
+export const ENVELOPE_VERTEX = `${FOLD_COMMON}
+vec3 bend(vec2 at, vec2 key) {
+  vec2 q = intoLayout(at);
+  vec2 k = intoLayout(key);
+  float mirror = k.x < 0.0 ? -1.0 : 1.0;
+  float crease = uLayout2.y;
+  vec3 p = vec3(mirror * q.x, q.y, 0.0);
+  if (k.y < uLayout.z) {
+    p = fold(p, vec2(0.0, uLayout.z), vec2(0.0, -1.0), uFolds.x, crease, 1.0);
+  } else if (k.y > uLayout.w) {
+    vec2 o = vec2(0.5 * uLayout.x, 0.5 * uLayout.y - uLayout2.x);
+    if (dot(vec2(mirror * k.x, k.y) - o, vec2(R2)) > 0.0) p = fold(p, o, vec2(R2), mirror < 0.0 ? uFolds.y : uFolds.z, crease, 1.0);
+    p = fold(p, vec2(0.0, uLayout.w), vec2(0.0, 1.0), uFolds.w, 3.0 * crease, 1.0);
+  }
+  p.x *= mirror;
+  return outOfLayout(p);
+}
+${FOLD_MAIN}`;

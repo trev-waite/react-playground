@@ -173,3 +173,112 @@
 .travel {
   height: var(--travel);
 }
+
+/* The shape picker floats over the frame's foot, clear of the finished shape at the top, dark so it reads on paper and night alike. */
+.shapes {
+  --count: 3;
+  --index: 0;
+
+  position: absolute;
+  bottom: var(--space-2);
+  left: 50%;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  width: max-content;
+  margin: 0;
+  /* The sliding highlight sits inset in the pill, as a segmented control's does. */
+  padding: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(22 21 19 / 0.82);
+  box-shadow:
+    inset 0 0 0 1px rgb(238 234 225 / 0.14),
+    0 8px 24px rgb(0 0 0 / 0.28);
+  transform: translateX(-50%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  font: 500 14px/1 system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+}
+
+.shapes::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / var(--count));
+  border-radius: 999px;
+  background: var(--paper);
+  transform: translateX(calc(var(--index) * 100%));
+  transition: transform 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.shapes:has(.shape:nth-of-type(2) .radio:checked) {
+  --index: 1;
+}
+
+.shapes:has(.shape:nth-of-type(3) .radio:checked) {
+  --index: 2;
+}
+
+.shape {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: var(--space-5);
+  padding: 0 var(--space-2);
+  color: #b9b4aa;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.shape:has(.radio:checked) {
+  color: var(--ink);
+}
+
+/* The hit area reaches over the pill's inset, so each option is 48px tall for a finger. */
+.radio {
+  position: absolute;
+  inset: -4px 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.shape:has(.radio:focus-visible) {
+  border-radius: 999px;
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .shape:not(:has(.radio:checked)):hover {
+    color: var(--night-ink);
+  }
+}
+
+.root[data-showcasing] .shapes {
+  display: none;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shapes::before {
+    transition: none;
+  }
+}

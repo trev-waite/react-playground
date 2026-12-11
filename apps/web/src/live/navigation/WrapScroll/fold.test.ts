@@ -1,0 +1,186 @@
+import { describe, expect, test } from "bun:test";
+import { boxCreases, boxLayout, envelopeCreases, envelopeLayout, foldPoint, foldPoseAt, foldYaw, placeFolded, type FoldShape, type Place } from "./fold";
+import { creaseMesh } from "./mesh";
+import { camera, sphereSpot, type Frame } from "./wrap";
+
+const FRAMES: Frame[] = [
+  { width: 1280, height: 860 },
+  { width: 390, height: 844 },
+  { width: 720, height: 450 },
+  { width: 600, height: 600 },
+];
+const SHAPES: FoldShape[] = ["box", "envelope"];
+const FOV = (38 * Math.PI) / 180;
+const CELLS = 64;
+
+function sheet(shape: FoldShape, m: number, frame: Frame): Place[][] {
+  const pose = foldPoseAt(shape, m, frame, camera(frame, FOV).distance);
+  const rows: Place[][] = [];
+  for (let row = 0; row <= CELLS; row++) {
+    const points: Place[] = [];
+    for (let column = 0; column <= CELLS; column++) points.push(foldPoint(shape, frame.width * (column / CELLS - 0.5), frame.height * (0.5 - row / CELLS), pose, frame));
+    rows.push(points);
+  }
+  return rows;
+}
+
+/** The most any edge of the grid has grown, as a share of its length on the flat page. */
+function stretch(rows: Place[][], frame: Frame): number {
+  let worst = 0;
+  const across = frame.width / CELLS;
+  const down = frame.height / CELLS;
+  for (let row = 0; row <= CELLS; row++) {
+    for (let column = 0; column <= CELLS; column++) {
+      const p = rows[row]![column]!;
+      const right = rows[row]![column + 1];
+      const below = rows[row + 1]?.[column];
+      if (right) worst = Math.max(worst, Math.hypot(p.x - right.x, p.y - right.y, p.z - right.z) / across);
+      if (below) worst = Math.max(worst, Math.hypot(p.x - below.x, p.y - below.y, p.z - below.z) / down);
+    }
+  }
+  return worst;
+}
+
+describe("Wrap Scroll folds", () => {
+  test("at the start each shape is the flat page, exactly where it was", () => {
+    for (const frame of FRAMES) {
+      for (const shape of SHAPES) {
+        const pose = foldPoseAt(shape, 0, frame, camera(frame, FOV).distance);
+        for (const value of [pose.roll, pose.turn, pose.tilt, pose.shiftY, pose.depth, pose.center.x, pose.center.y, pose.center.z, pose.light, pose.formed, pose.under]) expect(Math.abs(value)).toBe(0);
+        expect(pose.scale).toBe(1);
+        for (const [x, y] of [
+          [0, 0],
+          [frame.width / 2, frame.height / 2],
+          [-frame.width / 2, -frame.height / 3],
+        ] as const) {
+          const point = placeFolded(foldPoint(shape, x, y, pose, frame), pose, 0);
+          expect(point.x).toBeCloseTo(x, 6);
+          expect(point.y).toBeCloseTo(y, 6);
+          expect(point.z).toBeCloseTo(0, 6);
+        }
+      }
+    }
+  });
+
+  test("the paper never stretches: the envelope folds exactly, and the box's tucks only give a little while they move", () => {
+    for (const frame of FRAMES) {
+      let envelope = 0;
+      let box = 0;
+      for (let step = 0; step <= 50; step++) {
+        envelope = Math.max(envelope, stretch(sheet("envelope", step / 50, frame), frame));
+        box = Math.max(box, stretch(sheet("box", step / 50, frame), frame));
+      }
+      expect(envelope).toBeLessThan(1.001);
+      expect(box).toBeLessThan(2);
+      expect(stretch(sheet("box", 1, frame), frame)).toBeLessThan(1.05);
+    }
+  });
+
+  test("the finished envelope lies flat within its outline, its flap just off the pocket", () => {
+    for (const frame of FRAMES) {
+      const layout = envelopeLayout(frame);
+      for (const point of sheet("envelope", 1, frame).flat()) {
+        const [across, up] = layout.turned ? [-point.y, point.x] : [point.x, point.y];
+        expect(Math.abs(across)).toBeLessThanOrEqual(layout.across / 2 + 1e-6);
+        expect(up).toBeGreaterThan(layout.pocket - 2 * layout.crease);
+        expect(up).toBeLessThan(layout.flap + 4 * layout.crease);
+        expect(point.z).toBeGreaterThanOrEqual(-1e-6);
+        expect(point.z).toBeLessThan(0.05 * layout.long);
+      }
+    }
+  });
+
+  test("the finished box's paper lies on the box, never inside it or standing off it", () => {
+    for (const frame of FRAMES) {
+      const layout = boxLayout(frame);
+      const [halfX, halfY] = layout.turned ? [layout.height / 2, layout.width / 2] : [layout.width / 2, layout.height / 2];
+      const off = 4 * layout.edge + 12 * layout.tuck;
+      for (const point of sheet("box", 1, frame).flat()) {
+        const inside = Math.min(halfX - Math.abs(point.x), halfY - Math.abs(point.y), -point.z, layout.depth + point.z);
+        const outside = Math.max(Math.abs(point.x) - halfX, Math.abs(point.y) - halfY, point.z, -layout.depth - point.z);
+        expect(inside).toBeLessThan(2 * layout.edge);
+        expect(outside).toBeLessThan(off);
+      }
+    }
+  });
+
+  test("scrolling never makes the sheet jump: no step moves it far more than the steps either side", () => {
+    for (const frame of FRAMES) {
+      const { distance } = camera(frame, FOV);
+      for (const shape of SHAPES) {
+        const placed = (m: number) => {
+          const pose = foldPoseAt(shape, m, frame, distance);
+          return [
+            [0, 0],
+            [frame.width / 2, frame.height / 2],
+            [-frame.width / 2, -frame.height / 2],
+            [frame.width / 3, -frame.height / 2],
+          ].map(([x, y]) => placeFolded(foldPoint(shape, x!, y!, pose, frame), pose, 0));
+        };
+        const steps = 320;
+        const moves: number[] = [];
+        let last = placed(0);
+        for (let step = 1; step <= steps; step++) {
+          const next = placed(step / steps);
+          moves.push(Math.max(...next.map((point, i) => Math.hypot(point.x - last[i]!.x, point.y - last[i]!.y, point.z - last[i]!.z))));
+          last = next;
+        }
+        for (let i = 1; i < moves.length - 1; i++) {
+          if (moves[i]! < 0.5) continue;
+          expect(moves[i]!).toBeLessThan(1.6 * Math.max(moves[i - 1]!, moves[i + 1]!) + 0.5);
+        }
+      }
+    }
+  });
+
+  test("the finished shape settles where the sphere does, inside the frame and clear of the page beneath", () => {
+    for (const frame of FRAMES) {
+      const { distance } = camera(frame, FOV);
+      const spot = sphereSpot(frame);
+      for (const shape of SHAPES) {
+        const pose = foldPoseAt(shape, 1, frame, distance);
+        for (const yaw of [0, 0.8, 1.6, 2.4, -0.22]) {
+          for (const point of sheet(shape, 1, frame).flat()) {
+            const placed = placeFolded(point, pose, shape === "box" ? yaw : foldYaw(shape, yaw, 1));
+            const screenX = (placed.x * distance) / (distance - placed.z);
+            const screenY = (placed.y * distance) / (distance - placed.z);
+            expect(Math.abs(screenX)).toBeLessThan(frame.width / 2);
+            expect(screenY).toBeLessThan(frame.height / 2);
+            expect(screenY).toBeGreaterThan(spot.centerY - spot.radius * 1.25);
+          }
+        }
+      }
+    }
+  });
+
+  test("only the finished shape idles, and it unwinds to face forward as it opens", () => {
+    expect(foldYaw("box", 1.2, 0)).toBe(0);
+    expect(foldYaw("envelope", 1.2, 0)).toBe(0);
+    expect(foldYaw("box", 1.2, 1)).toBeCloseTo(1.2, 6);
+    expect(Math.abs(foldYaw("envelope", 1.2, 1))).toBeLessThan(0.25);
+  });
+});
+
+describe("Wrap Scroll crease mesh", () => {
+  test("covers the whole page, and no piece straddles a crease", () => {
+    for (const frame of FRAMES) {
+      for (const lines of [boxCreases(frame), envelopeCreases(frame)]) {
+        const mesh = creaseMesh(frame, lines, 16);
+        let area = 0;
+        for (let at = 0; at < mesh.index.length; at += 3) {
+          const [a, b, c] = [mesh.index[at]!, mesh.index[at + 1]!, mesh.index[at + 2]!].map(vertex => [mesh.uv[vertex * 2]! * frame.width, mesh.uv[vertex * 2 + 1]! * frame.height] as const);
+          area += Math.abs((b![0] - a![0]) * (c![1] - a![1]) - (c![0] - a![0]) * (b![1] - a![1])) / 2;
+          const corners = [a!, b!, c!].map(([u, v]) => [u - frame.width / 2, frame.height / 2 - v] as const);
+          for (const line of lines) {
+            const [lowX, lowY] = line.low ?? [-Infinity, -Infinity];
+            const [highX, highY] = line.high ?? [Infinity, Infinity];
+            if (corners.every(([x]) => x < lowX) || corners.every(([x]) => x > highX) || corners.every(([, y]) => y < lowY) || corners.every(([, y]) => y > highY)) continue;
+            const sides = corners.map(([x, y]) => (x - line.ox) * line.nx + (y - line.oy) * line.ny);
+            expect(Math.min(...sides) > -1e-3 || Math.max(...sides) < 1e-3).toBe(true);
+          }
+        }
+        expect(area).toBeCloseTo(frame.width * frame.height, 0);
+      }
+    }
+  });
+});

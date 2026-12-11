@@ -34,9 +34,9 @@ export type Frame = { width: number; height: number };
 /** The sphere's place on the finished page: its diameter as a share of the frame's shorter side, and its top as a share of its height. */
 export const SPHERE_SHARE = 0.34;
 export const SPHERE_TOP = 0.09;
-const TILT = 0.3;
+export const TILT = 0.3;
 /** How far back the finished sphere sits, in camera distances, and how far the sheet tips back on the way. */
-const DEPTH = 0.9;
+export const DEPTH = 0.9;
 const LEAN = 0.62;
 /** How far the contact's edge rounds into its corners, in sphere radii, so the paper bends there rather than creasing. The vertex shader's SOFT. */
 const SOFT = 0.5;
@@ -46,7 +46,7 @@ const CURL_DOWN = 0.4;
 /** The share of the way to the axis that paper hanging past the contact may run before the rows draw together. */
 const FIT = 0.85;
 /** How far up the sheet carries on from the scroll before it settles back under the top edge, as a share of the frame. */
-const CARRY = 0.035;
+export const CARRY = 0.035;
 /** The frame scrolls in whole pixels, so its very end can fall a pixel short of 1; the sphere counts as finished from here. */
 export const RESTING = 0.995;
 
@@ -60,7 +60,7 @@ export function smoothstep(from: number, to: number, value: number): number {
 }
 
 /** Mostly linear, so each bit of scroll moves the sheet about as much as the last, with soft ends. */
-function steady(t: number): number {
+export function steady(t: number): number {
   const x = clamp01(t);
   return 0.55 * x + 0.45 * x * x * (3 - 2 * x);
 }
