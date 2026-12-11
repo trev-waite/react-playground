@@ -90,6 +90,13 @@ const IDLE_EASE = 0.6;
 const SWAP_MS = 360;
 /** The scroll left before the wrap, as a share of the frame's height, from which the folded shape's mesh is made ready. */
 const READY_SHARE = 1;
+/** The longest the sheet waits for an idle moment to repaint, or a chosen shape to ready itself: inside a swap's fade out. */
+const READY_WAIT = 150;
+
+function later(run: () => void) {
+  if ("requestIdleCallback" in window) requestIdleCallback(run, { timeout: READY_WAIT });
+  else setTimeout(run, READY_WAIT);
+}
 
 /** In the grid the card scrolls itself: down the page, through the wrap, a rest on the shape, and back, then the next shape. */
 type ShowLeg = { to: "top" | "end" | "shape"; ms: number; rest: number };
@@ -144,6 +151,9 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   let shown = 1;
   let canvasOpacity = "";
   let painted = false;
+  let stale = true;
+  let paintedFor = "";
+  let readyQueued = false;
   /** Drawing without the sheet: WebGL is missing, or its context was lost and has not come back. */
   let plain = false;
   let drawnClear = false;
@@ -182,7 +192,22 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     m = travel > 0 ? clamp01((scrolled - end) / travel) : 0;
   }
 
+  /** Asks for the page's words to be drawn into the sheet again, once, in an idle moment or as the fold nears. */
   function paint() {
+    stale = true;
+    readySoon();
+  }
+
+  function nearFold() {
+    return scrolled > end - frame.height * READY_SHARE;
+  }
+
+  /** What the sheet's picture of the page depends on besides its words. */
+  function sheetFor() {
+    return `${page.offsetWidth} ${page.offsetHeight} ${frame.width} ${frame.height} ${size?.dpr}`;
+  }
+
+  function repaint() {
     const gl = glCanvas?.gl;
     if (!gl || !sheetContext || !size || !texture) return;
     paintSheet(sheetContext, page, end, frame.width, frame.height, size.dpr);
@@ -191,6 +216,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, sheetCanvas);
     gl.generateMipmap(gl.TEXTURE_2D);
     painted = true;
+    stale = false;
+    paintedFor = sheetFor();
   }
 
   function writeUnder(amount: number) {
@@ -319,6 +346,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   function draw() {
     const gl = glCanvas?.gl;
     if (!gl || !glCanvas?.ready || !sphere || !box || !envelope || !core || !coreMesh || !size) return;
+    if (stale && nearFold()) repaint();
     const still = reduced.matches;
     // Under reduced motion the page fades out and then the finished shape fades in, done before the page has scrolled far.
     const fadeOut = clamp01(m / STILL_FADE);
@@ -327,7 +355,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     hidePage(live, fadeOut);
     writeOpacity((still ? arrive : 1) * smoothstep(0, 1, shown));
     if (!live) {
-      if (scrolled > end - frame.height * READY_SHARE) ready(gl, shape);
+      if (nearFold()) ready(gl, shape);
       writeUnder(still ? arrive : 0);
       if (drawnClear) return;
       gl.clearColor(0, 0, 0, 0);
@@ -405,6 +433,56 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (kind === "sphere") return;
     foldMesh(gl, kind);
     readyFold(kind, frame, viewFor().distance);
+  }
+
+  /**
+   * Repaints the sheet and readies the chosen shape for this frame in idle moments, one job per moment, so choosing a
+   * shape and scrolling straight into its fold finds both done.
+   */
+  function readySoon() {
+    if (readyQueued) return;
+    readyQueued = true;
+    const step = () => {
+      const gl = glCanvas?.ready ? glCanvas.gl : null;
+      const kind = wanted !== "sphere" && !isReady(wanted) ? wanted : null;
+      if (!gl || listeners.signal.aborted || (!stale && !kind)) {
+        readyQueued = false;
+        return;
+      }
+      if (stale) repaint();
+      else if (kind) ready(gl, kind);
+      later(step);
+    };
+    later(step);
+  }
+
+  function isReady(kind: FoldShape): boolean {
+    const kept = foldMeshes[kind];
+    return !!kept && kept.width === frame.width && kept.height === frame.height;
+  }
+
+  /**
+   * Draws a few vertices with every program under the real draw's state and then clears them away, so the browser
+   * finishes building each one now and not when its shape first shows.
+   */
+  function warm(gl: WebGL2RenderingContext, plane: Mesh, cube: Mesh) {
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    const keyed = upload(gl, new Float32Array(6), new Uint32Array([0, 1, 2]), new Float32Array(6));
+    for (const [linked, mesh] of [[sphere, plane], [box, keyed], [envelope, keyed], [core, cube]] as const) {
+      if (!linked) continue;
+      gl.useProgram(linked.program);
+      gl.bindVertexArray(mesh.vertexArray);
+      if (mesh === cube) gl.drawArrays(gl.TRIANGLES, 0, 3);
+      else gl.drawElements(gl.TRIANGLES, 3, mesh.type, 0);
+    }
+    gl.bindVertexArray(null);
+    deleteMesh(gl, keyed);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clearDepth(1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   }
 
   /** The folded shape's mesh, cut along its creases for this frame's size; made again only when the size changes. */
@@ -518,6 +596,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       }
       sphereMesh = upload(gl, uv, indices);
       coreMesh = uploadCube(gl);
+      if (sphereMesh) warm(gl, sphereMesh, coreMesh);
       foldMeshes = {};
       texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -535,7 +614,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     resize: next => {
       size = next;
       measure();
-      if (glCanvas?.ready && scrolled > end - frame.height * READY_SHARE) ready(glCanvas.gl, shape);
+      if (glCanvas?.ready && nearFold()) ready(glCanvas.gl, shape);
       paint();
       drawnClear = false;
       draw();
@@ -569,9 +648,10 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     { ...on, passive: true },
   );
 
+  // New words already repaint the sheet, which by then has the size they gave the page.
   const layout = new ResizeObserver(() => {
     measure();
-    paint();
+    if (sheetFor() !== paintedFor) paint();
     drawnClear = false;
     loop.wake();
   });
@@ -596,7 +676,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     setShape: next => {
       if (next === wanted) return;
       wanted = next;
-      if (glCanvas?.ready && m > 0) ready(glCanvas.gl, next);
+      readySoon();
       // On the flat page, without the sheet, or without motion, the change needs no fade.
       if (m === 0 || plain || reduced.matches) {
         shown = 1;

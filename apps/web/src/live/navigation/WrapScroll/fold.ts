@@ -3,7 +3,7 @@ import { CARRY, clamp01, DEPTH, RESTING, smoothstep, sphereSpot, steady, TILT, t
 
 /**
  * The shapes the page can fold into rather than wrap round a ball. Each is paper folded along creases, flat
- * panels turning about rounded hinges, so nothing stretches; the vertex shaders' `boxBend` and `envelopeBend`.
+ * panels turning about rounded hinges, so nothing stretches; the vertex shaders' `bend`.
  */
 export type FoldShape = "box" | "envelope";
 

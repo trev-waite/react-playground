@@ -259,6 +259,40 @@ describe("Wrap Scroll crease mesh", () => {
     }
   });
 
+  test("while its ends tuck, the box gives only in a narrow band along its rounded creases", () => {
+    for (const frame of FRAMES) {
+      const { distance } = camera(frame, FOV);
+      const mesh = creaseMesh(frame, boxCreases(frame), 32);
+      const page = (values: Float32Array, vertex: number) => [(values[vertex * 2]! - 0.5) * frame.width, (0.5 - values[vertex * 2 + 1]!) * frame.height] as const;
+      const edges: [number, number, number][] = [];
+      for (let at = 0; at < mesh.index.length; at += 3) {
+        for (const [a, b] of [[0, 1], [1, 2], [2, 0]] as const) {
+          const [i, j] = [mesh.index[at + a]!, mesh.index[at + b]!];
+          const [from, to] = [page(mesh.uv, i), page(mesh.uv, j)];
+          const length = Math.hypot(from[0] - to[0], from[1] - to[1]);
+          if (length >= 3) edges.push([i, j, length]);
+        }
+      }
+      let long = 0;
+      let given = 0;
+      let counted = 0;
+      for (let step = 0; step <= 30; step++) {
+        const pose = foldPoseAt("box", 0.4 + step / 50, frame, distance);
+        const placed = Array.from({ length: mesh.uv.length / 2 }, (_, vertex) => foldPoint("box", ...page(mesh.uv, vertex), pose, frame, page(mesh.key, vertex)));
+        for (const [i, j, length] of edges) {
+          const [a, b] = [placed[i]!, placed[j]!];
+          const grown = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / length;
+          if (length >= 8) long = Math.max(long, grown);
+          if (grown > 1.15) given++;
+          counted++;
+        }
+      }
+      // Where three rounded creases meet, or a flap stands half up across one, paper this stiff can't fold without giving.
+      expect(long).toBeLessThan(1.45);
+      expect(given / counted).toBeLessThan(0.006);
+    }
+  });
+
   test("covers the whole page, and no piece straddles a crease", () => {
     for (const frame of FRAMES) {
       for (const lines of [boxCreases(frame), envelopeCreases(frame)]) {
