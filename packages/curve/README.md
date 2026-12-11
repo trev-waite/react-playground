@@ -48,6 +48,22 @@ if (issues.length) throw new Error(issues.map(finding => `${finding.reason} ${fi
 
 `analyze` reports results. You decide which ones fail the build. This example and [the site’s motion check](../../apps/web/scripts/motionCheck.ts) require every check to pass. An `inconclusive` result means the recording needs a closer look.
 
+## With video models
+
+Models that take video natively, such as [GPT-6.3 Astra](https://openai.com/index/introducing-gpt-6-3-astra/) and those that follow it, can watch a screen recording and say what looks wrong. Curve turns that into a check that gives the same answer every run. Take the janky panel above:
+
+1. **The model spots it.** Give it a screen recording and ask what feels off. A useful answer would be “it hesitates partway open, then pops to full size.”
+2. **Curve measures it.** Track the property and write a check for each complaint:
+
+   ```ts
+   { check: "stall", track: "panel.scale" }, // "hesitates partway open"
+   { check: "snap", track: "panel.scale", to: 1, within: 0.001 }, // "pops to full size"
+   ```
+
+3. **CI keeps it fixed.** Both checks fail with the findings shown above, pass once the motion is smooth, and fail again if it regresses.
+
+Use both, however good the models get. A model can notice what nobody thought to check and judge taste, but its answer can vary between runs, and it can miss motion that falls between the frames it samples. Curve reads exact values every frame, but only for the tracks you name. It runs on its own clock, so it doesn't measure how smoothly a real device renders.
+
 ## API
 
 | export | what it does |
