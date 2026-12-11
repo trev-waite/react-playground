@@ -196,7 +196,6 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     },
     structuredClone,
     crypto,
-    addEventListener: (type: string, listener: (event: unknown) => void) => void listeners.set(type, listener),
     IntersectionObserver: class extends FakeObserver {},
     ResizeObserver: class extends FakeObserver {},
     IntersectionObserverEntry: class {
@@ -206,7 +205,9 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
       }
     },
     EventTarget: class {
-      addEventListener() {}
+      addEventListener(this: unknown, type: string, listener: (event: unknown) => void) {
+        if (!(this instanceof FakeAnimation)) listeners.set(type, listener);
+      }
     },
     Event: FakeEvent,
     AnimationEvent: class extends FakeEvent {},
@@ -571,6 +572,19 @@ describe("animations", () => {
     await real.run(page.__curve.finish(id, 0));
   });
 
+  test("one held and sought to its end plays again from its beginning, as play rewinds it at the rate the page set", async () => {
+    const real = browser(24);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const replayed = new page.Element().animate([], 100);
+    await real.run(page.__curve.advance(id, 20));
+    replayed.currentTime = 100;
+    replayed.play();
+    await real.run(page.__curve.advance(id, 20));
+    expect([replayed.playState, replayed.currentTime]).toEqual(["running", 10]);
+    await real.run(page.__curve.finish(id, 0));
+  });
+
   test("finish at their end and go back to their own clock, so one reversed from there plays back from its end", async () => {
     const real = browser(2);
     const { page } = real;
@@ -779,6 +793,8 @@ describe("what the browser delivers on its own", () => {
   test("an animation's or a scroll's event comes as a task at the page time the browser delivered it, before later work", async () => {
     const real = browser(20);
     const { page, listeners } = real;
+    // As document.open takes every listener off the window; the recording puts Curve's back.
+    listeners.clear();
     const id = await real.run(page.__curve.start(TRACK, 10));
     const since = page.performance.now();
     const seen: string[] = [];

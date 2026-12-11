@@ -257,7 +257,6 @@ function installCurve() {
   // sent, to a port that has started (as setting onmessage starts one) and not closed since.
   const partners = new WeakMap<MessagePort, MessagePort>();
   const started = new WeakSet<MessagePort>();
-  const closed = new WeakSet<MessagePort>();
   const unpair = (port: MessagePort) => {
     const partner = partners.get(port);
     partners.delete(port);
@@ -281,7 +280,8 @@ function installCurve() {
     // Cloned now, as the browser clones it, so what it transfers is gone from here at once.
     const data = structuredClone(message, { transfer });
     later(() => {
-      if (!closed.has(partner)) partner.dispatchEvent(new MessageEvent("message", { data }));
+      // One closed since, or sent elsewhere, has no partner here any more.
+      if (partners.has(partner)) partner.dispatchEvent(new MessageEvent("message", { data }));
     });
   };
   MessagePort.prototype.start = function (this: MessagePort) {
@@ -296,7 +296,6 @@ function installCurve() {
     },
   });
   MessagePort.prototype.close = function (this: MessagePort) {
-    closed.add(this);
     unpair(this);
     native.close.call(this);
   };
@@ -319,8 +318,12 @@ function installCurve() {
     later(() => target.dispatchEvent(again));
   };
   const RENDERED = ["animationstart", "animationiteration", "animationend", "animationcancel", "transitionrun", "transitionstart", "transitionend", "transitioncancel", "scroll", "scrollend"];
-  // Curve's listeners go on before the page's own scripts run, so they come first.
-  for (const type of RENDERED) window.addEventListener(type, defer, { capture: true });
+  // Curve's listeners go on before the page's own scripts run, so they come first. document.open, as Playwright's
+  // setContent calls, takes every listener off the window, so each recording puts them back; one already there stays.
+  const intercept = () => {
+    for (const type of RENDERED) native.listen.call(window, type, defer, { capture: true });
+  };
+  intercept();
   // Observers report as the browser renders a frame, which may also be one Curve didn't ask for, and a resize observer
   // that resizes what it watches reports again in the next. While time is held each report comes as a task at the page
   // time it came, so what its callback changes renders in the next frame Curve asks for.
@@ -562,6 +565,7 @@ function installCurve() {
       holdIdle(id, idle);
     }
     setHeld(to);
+    intercept();
     for (const animation of document.getAnimations()) take(animation, to);
     watch();
   };

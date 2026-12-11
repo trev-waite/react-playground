@@ -348,6 +348,30 @@ for (const engine of [chromium, webkit])
         expect((await record(page, time => time.advance(20), { track, tailMs: 0 })).end).toBe(20);
       }, 60_000);
 
+      test("an event Curve delivers says what the browser's said, once, with the page's times", async () => {
+        await page.setContent(`<style>@keyframes fade { to { opacity: 0.5 } }</style>${BOX}`);
+        await record(
+          page,
+          async time => {
+            await page.evaluate(() => {
+              const box = document.querySelector<HTMLElement>("#box")!;
+              const since = performance.now();
+              const seen: string[] = [];
+              box.addEventListener("transitionend", event => seen.push(`${event.type} ${event.propertyName} ${event.elapsedTime} ${event.isTrusted}`));
+              box.addEventListener("animationend", event => seen.push(`${event.type} ${event.animationName} ${event.elapsedTime} ${event.isTrusted}`));
+              Object.assign(box.style, { transition: "left 40ms linear", animation: "fade 20ms linear", left: "50px" });
+              for (const animation of document.getAnimations()) animation.onfinish = () => seen.push(`finish ${animation.constructor.name}`);
+              box.animate([{ opacity: 1 }, { opacity: 0 }], 30).onfinish = event => seen.push(`finish ${event.currentTime} ${Number(event.timelineTime) - since}`);
+              Object.assign(window, { seen });
+            });
+            await time.advance(100);
+          },
+          { track, tailMs: 0 },
+        );
+        // Each engine orders the events of one frame its own way. Curve's copies are not the browser's, so not trusted.
+        expect((await seen()).toSorted()).toEqual(["animationend fade 0.02 false", "finish 30 50", "finish CSSAnimation", "finish CSSTransition", "transitionend left 0.04 false"]);
+      }, 20_000);
+
       test("an animation's listener added before it plays hears each of its events once", async () => {
         await page.setContent(BOX);
         await record(
