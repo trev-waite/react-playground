@@ -49,7 +49,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   let settling = false;
   let pressedBy = "";
   let pressedGrip = false;
-  let touch: { id: number; x: number; y: number; owned: boolean | null; inContent: boolean } | null = null;
+  let touch: { id: number; x: number; y: number; owned: boolean | null; inContent: boolean; onGrip: boolean } | null = null;
   let wheel: { travel: number; lastAt: number } | null = null;
   let wheelTimer: ReturnType<typeof setTimeout> | undefined;
   let listWheelAt = -Infinity;
@@ -112,7 +112,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     }
     if (near !== written.near) labels.forEach(label => label.toggleAttribute("data-near", label.dataset.rest === near));
     // The grip lights while a finger or pointer holds the sheet, or the grid's unseen hand does; a wheel's pull doesn't.
-    const lit = (hold !== null && hold.clientY !== null) || showHand !== null;
+    const lit = (hold !== null && hold.clientY !== null) || (touch !== null && touch.onGrip && touch.owned !== false) || showHand !== null;
     if (lit !== written.lit) sheet.toggleAttribute("data-lit", lit);
     written = { y: motion.y, k, near, lit };
   }
@@ -201,7 +201,8 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     event => {
       const point = event.changedTouches[0];
       if (touch || !point) return;
-      touch = { id: point.identifier, x: point.clientX, y: point.clientY, owned: null, inContent: content.contains(event.target as Node) };
+      touch = { id: point.identifier, x: point.clientX, y: point.clientY, owned: null, inContent: content.contains(event.target as Node), onGrip: grip.contains(event.target as Node) };
+      loop.wake();
     },
     { ...on, passive: true },
   );
@@ -218,6 +219,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
         // At full, the list scrolls first; the sheet only comes down once the list is at its top.
         const listScrolls = rest === "full" && !settling && touch.inContent && (content.scrollTop > 0 || dy < 0);
         touch.owned = Math.abs(dy) >= Math.abs(dx) && !listScrolls;
+        loop.wake();
         if (touch.owned) {
           const finger = fingerUp(touch.y);
           flick.reset({ x: 0, y: finger, at: event.timeStamp });
@@ -234,6 +236,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     if (!touch || !Array.from(event.changedTouches).some(point => point.identifier === touch!.id)) return;
     const owned = touch.owned;
     touch = null;
+    loop.wake();
     if (owned) release(event.timeStamp);
   };
   sheet.addEventListener("touchend", touchEnd, on);
@@ -254,6 +257,8 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
         }
       }
       event.preventDefault();
+      // A pointer or finger already holding the sheet keeps it.
+      if (hold && !wheel) return;
       const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
       if (!wheel) {
         wheel = { travel: 0, lastAt: event.timeStamp };
@@ -346,7 +351,15 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     else if (reduced.matches) settleTo("half");
     loop.wake();
   });
-  reduced.addEventListener("change", () => loop.wake(), on);
+  reduced.addEventListener(
+    "change",
+    () => {
+      showHand = null;
+      if (showing && reduced.matches && !hold) settleTo("half");
+      loop.wake();
+    },
+    on,
+  );
 
   render();
 
