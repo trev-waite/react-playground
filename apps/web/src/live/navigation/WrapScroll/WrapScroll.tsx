@@ -82,8 +82,8 @@ const INK = [0x16 / 255, 0x15 / 255, 0x13 / 255] as const;
 const CARDBOARD = [0xb3 / 255, 0x9b / 255, 0x76 / 255] as const;
 /** The page beneath comes into focus from this blur, in pixels, as the sheet leaves it. */
 const UNDER_BLUR = 10;
-/** Under reduced motion the page fades out over this share of the wrap's scroll as the shape and the page beneath fade in. */
-const STILL_FADE = 0.1;
+/** Under reduced motion the page gives way at once to the finished shape and the page beneath, this far into the wrap's scroll. */
+const STILL_SWITCH = 0.05;
 /** A keyboard scroll's length; its own rather than the browser's, so a resize partway re-aims it instead of stopping it. */
 const GLIDE_MS = 420;
 /** Seconds the finished shape takes to reach its full turning speed, and to stop. */
@@ -116,6 +116,10 @@ const SHOW_LEGS: readonly ShowLeg[] = [
   { to: "top", ms: 1400, rest: 1600 },
 ];
 const FIRST_SHOW_MS = 1200;
+
+function easeOut(t: number): number {
+  return 1 - (1 - t) ** 3;
+}
 
 function easeInOut(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
@@ -210,6 +214,15 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     root.style.setProperty("--travel", `${travel}px`);
     if (kept !== null) scroller.scrollTop = end + kept * travel;
     readScroll();
+    // A scroll under way carries on from where the resize put it, toward its destination as it now stands.
+    const now = performance.now();
+    if (keyGlide) keyGlide.from = rebase(scrolled, keyGlide.to(), easeOut(Math.min(1, (now - keyGlide.start) / GLIDE_MS)));
+    if (showLeg) showLeg.from = rebase(scrolled, scrollTo(showLeg.leg.to), easeInOut(Math.min(1, (now - showLeg.start) / showLeg.leg.ms)));
+  }
+
+  /** The start that puts an eased scroll, this far along toward `to`, at `at`. */
+  function rebase(at: number, to: number, eased: number): number {
+    return eased < 0.999 ? (at - to * eased) / (1 - eased) : at;
   }
 
   /** The point of the wrap drawn: the scroll's, unless a swap has the shape partway unwrapped. */
@@ -423,8 +436,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       }
     }
     const still = reduced.matches;
-    // Under reduced motion the page fades out as the finished shape fades in, done before the page has scrolled far.
-    const fadeOut = clamp01(m / STILL_FADE);
+    // Under reduced motion one readable state gives way to the other, with no half-faded words in between.
+    const fadeOut = m >= STILL_SWITCH ? 1 : 0;
     const arrive = fadeOut;
     const live = m > 0 && painted && (sheetDone() || holding());
     wasLive = live;
@@ -622,7 +635,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   function stepKeyScroll(now: number): boolean {
     if (!keyGlide) return false;
     const t = Math.min(1, (now - keyGlide.start) / GLIDE_MS);
-    scroller.scrollTop = keyGlide.from + (keyGlide.to() - keyGlide.from) * easeInOut(t);
+    scroller.scrollTop = keyGlide.from + (keyGlide.to() - keyGlide.from) * easeOut(t);
     if (t >= 1) keyGlide = null;
     return true;
   }
@@ -785,14 +798,20 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   return {
     scrollKey: key => {
       const page = frame.height * 0.875;
-      const from = scrolled;
-      const to = { PageDown: () => from + page, PageUp: () => from - page, Home: () => 0, End: () => end + travel }[key];
+      // A key pressed again before the last scroll lands adds to where that one was going.
+      const base = keyGlide ? keyGlide.to() : scrolled;
+      const within = (top: number) => Math.min(Math.max(top, 0), end + travel);
+      const to = { PageDown: () => within(base + page), PageUp: () => within(base - page), Home: () => 0, End: () => end + travel }[key];
       if (!to) return false;
+      if (plain) {
+        scroller.scrollTo({ top: to(), behavior: reduced.matches ? "auto" : "smooth" });
+        return true;
+      }
       if (reduced.matches) {
         keyGlide = null;
         scroller.scrollTop = to();
       } else {
-        keyGlide = { from, to, start: performance.now() };
+        keyGlide = { from: scrolled, to, start: performance.now() };
         loop.wake();
       }
       return true;
