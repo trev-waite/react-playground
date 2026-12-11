@@ -9,7 +9,7 @@ import { CODE } from "./workspace.ts";
 // One seed, so every run tries the same cases and a case that fails fails every run; change it to try others.
 fc.configureGlobal({ seed: 1 });
 
-const fix = (text: string, ...names: string[]) => unexport("a.ts", text, new Set(names));
+const fix = (text: string, ...names: string[]) => unexport("a.ts", text, new Set(names), true);
 
 test("drops the export keyword from a declaration, keeping its comment and body", () => {
   expect(fix("/** Doc. */\nexport function a() {}\nexport const b = 1;\nexport type C = 1;\n", "a", "C")).toBe("/** Doc. */\nfunction a() {}\nexport const b = 1;\ntype C = 1;\n");
@@ -31,6 +31,14 @@ test("keeps a module running when the last name it was re-exported for goes", ()
 test("lets a re-export of types alone go, as compilers do, and turns an unused namespace into what it ran", () => {
   expect(fix('export { type T } from "./dep";\nexport const a = 1;\n', "T")).toBe("export const a = 1;\n");
   expect(fix('export * as ns from "./dep" with { type: "json" };\nexport type * as types from "./types";\nexport const a = 1;\n', "ns", "types")).toBe('import "./dep" with { type: "json" };\nexport const a = 1;\n');
+});
+
+test("where a type need not say type, refuses to guess whether a re-export ran its module, and keeps one that still exports a value", () => {
+  const unmarked = (text: string, ...names: string[]) => unexport("a.ts", text, new Set(names), false);
+  expect(() => unmarked('export { T } from "./types";\nexport const a = 1;\n', "T")).toThrow('a.ts: the re-export from "./types" could be of types alone');
+  expect(() => unmarked('export { T, type U } from "./types";\n', "T")).toThrow("could be of types alone");
+  expect(unmarked('export { type T } from "./types";\nexport const a = 1;\n', "T")).toBe("export const a = 1;\n");
+  expect(unmarked('export { a, b } from "./setup";\n', "a")).toBe('export { b } from "./setup";\n');
 });
 
 test("keeps a module's import attributes when only its loading stays", () => {
@@ -107,14 +115,14 @@ test(
         fc.constantFrom(...withExports).chain(module => fc.record({ module: fc.constant(module), names: fc.subarray([...exportedNames(module.file, module.text)]) })),
         ({ module: { file, text }, names }) => {
           const chosen = new Set(names);
-          const fixed = unexport(file, text, chosen);
+          const fixed = unexport(file, text, chosen, true);
           const before = exportedNames(file, text);
           const after = exportedNames(file, fixed);
           expect([...after].filter(name => !before.has(name))).toEqual([]);
           expect([...before].filter(name => !after.has(name) && !chosen.has(name))).toEqual([]);
           expect([...removable(file, text)].filter(name => chosen.has(name) && after.has(name))).toEqual([]);
           expect(loaded(file, fixed)).toEqual(loaded(file, text));
-          expect(unexport(file, fixed, chosen)).toBe(fixed);
+          expect(unexport(file, fixed, chosen, true)).toBe(fixed);
         },
       ),
       { numRuns: 500 },

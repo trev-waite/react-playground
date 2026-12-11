@@ -9,9 +9,12 @@ import ts from "typescript";
  * the file a module once nothing else does. A default export, and a declaration that binds a name still in use
  * beside an unused one, are left as they are, since no edit of the keyword
  * alone removes just the unused part. Returns the text unchanged when nothing
- * can be removed.
+ * can be removed. `typesMarked` says the file is compiled with
+ * `verbatimModuleSyntax` or `isolatedModules`, where every re-export of a type
+ * says `type`; without them, a re-export that doesn't could be of types alone,
+ * which never ran its module, so one that would need a load is refused.
  */
-export function unexport(file: string, text: string, names: ReadonlySet<string>): string {
+export function unexport(file: string, text: string, names: ReadonlySet<string>, typesMarked: boolean): string {
   const kind = file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, kind);
   const cuts: { start: number; end: number; text?: string }[] = [];
@@ -33,6 +36,9 @@ export function unexport(file: string, text: string, names: ReadonlySet<string>)
       if (kept.length === elements.length) continue;
       // Compilers drop a re-export of types alone, `export { type T } from` as much as `export type { T } from`, so only one with a value loads its module.
       const load = !statement.isTypeOnly && elements.some(element => !element.isTypeOnly) ? loading(statement, source) : undefined;
+      if (load && !typesMarked && (!kept.length || kept.every(element => element.isTypeOnly))) {
+        throw new Error(`${file}: the re-export from ${statement.moduleSpecifier!.getText(source)} could be of types alone, which compilers drop, so stopping it may or may not need its module loaded; mark its types with \`type\`, or compile with isolatedModules.`);
+      }
       if (!kept.length) {
         cuts.push(load ? { start: statement.getStart(source), end: statement.end, text: load } : whole(statement));
         continue;

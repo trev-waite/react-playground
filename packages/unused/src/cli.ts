@@ -1,6 +1,7 @@
 import path from "node:path";
 import { findUnused, type Finding } from "./find.ts";
 import { unexport } from "./fix.ts";
+import { loadRepo, ownerOf, type Repo } from "./workspace.ts";
 
 const USAGE = `Usage: unused [--json] [--fix]
 
@@ -26,8 +27,11 @@ export async function main(args: string[], cwd: string): Promise<number> {
   }
   const root = (await Bun.$`git rev-parse --show-toplevel`.cwd(cwd).quiet().text()).trim();
   let findings: Finding[];
+  // How each package compiles, which decides what an edit may need to keep loaded.
+  let repo: Repo | undefined;
   try {
     findings = await findUnused(root);
+    if (args.includes("--fix")) repo = await loadRepo(root);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return 2;
@@ -41,7 +45,8 @@ export async function main(args: string[], cwd: string): Promise<number> {
       [...Map.groupBy(findings.filter(finding => finding.kind === "export"), finding => finding.file)].map(async ([file, exports]) => {
         const text = await Bun.file(path.join(root, file)).text();
         try {
-          return { file, text, fixed: unexport(file, text, new Set(exports.map(({ name }) => name))) };
+          const { options } = ownerOf(repo!, file);
+          return { file, text, fixed: unexport(file, text, new Set(exports.map(({ name }) => name)), Boolean(options.verbatimModuleSyntax || options.isolatedModules)) };
         } catch (error) {
           // A file the fix cannot change safely is left as it is, keeps its findings, and says why.
           if (!refused.has(file)) console.error(error instanceof Error ? error.message : String(error));
