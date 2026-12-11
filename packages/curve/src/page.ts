@@ -34,12 +34,18 @@ function installCurve() {
   const PAINT_MS = 2000;
   // Ids for timers and frames start here, so a native one set before Curve arrived can't share an id with one of Curve's.
   const FIRST_ID = 1_000_000_000;
-  // A document's first recording starts at this, however long the page ran first, and each later one at the next
-  // multiple of it. To the page it is a tab coming back from the background.
-  const EPOCH_MS = 2 ** 30;
-  // Held times are whole multiples of 1/GRID ms, which doubles hold exactly up to 2^36 ms, so the difference between
-  // two of them is exact, and the same, whatever recording or epoch they fall in.
+  // A document's first recording starts at EPOCH_MS (about 4.7 hours), however long the page ran first, and each later
+  // one at the next multiple of START_MS (about 4.4 minutes) after. To the page it is a tab coming back from the
+  // background. Up to 2 × EPOCH_MS, doubles are spaced alike and each start is a multiple of far more than that
+  // spacing, so the page's arithmetic on its times rounds the same way in every recording: adding 0.2 ms to the time
+  // 10 ms in gives the same 10.2 ms in the 64th as in the first. A float32, such as a shader's, still resolves 2 ms.
+  const EPOCH_MS = 2 ** 24;
+  const START_MS = 2 ** 18;
+  // Held times are whole multiples of 1/GRID ms, which doubles hold exactly, so the difference between two is exact.
   const GRID = 2 ** 16;
+  // How many of the page's tasks may run without its time moving on, as a loop of messages each posting the next would
+  // forever. The browser's own clamp keeps a loop of timers moving.
+  const STILL_TASKS = 10_000;
   // How many pieces of the page's work Curve runs in one browser frame before going on in the next.
   const SLOTS = 32;
 
@@ -55,7 +61,10 @@ function installCurve() {
     timeStamp: Object.getOwnPropertyDescriptor(Event.prototype, "timeStamp")!.get!,
     MessageChannel,
     postMessage: MessagePort.prototype.postMessage,
+    start: MessagePort.prototype.start,
     close: MessagePort.prototype.close,
+    onmessage: Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage")!,
+    listen: EventTarget.prototype.addEventListener,
   };
   const onGrid = (time: number) => Math.round(time * GRID) / GRID;
 
@@ -244,8 +253,11 @@ function installCurve() {
   }
 
   // A message between two ports of one channel the page made here is a task, like a timer's: schedulers such as React's
-  // post one to run their work. While time is held, Curve delivers it as a task of its own at the page's time it was sent.
+  // post one to run their work. While time is held, Curve delivers it as a task of its own at the page's time it was
+  // sent, to a port that has started (as setting onmessage starts one) and not closed since.
   const partners = new WeakMap<MessagePort, MessagePort>();
+  const started = new WeakSet<MessagePort>();
+  const closed = new WeakSet<MessagePort>();
   const unpair = (port: MessagePort) => {
     const partner = partners.get(port);
     partners.delete(port);
@@ -261,13 +273,30 @@ function installCurve() {
   MessagePort.prototype.postMessage = function (this: MessagePort, message: unknown, options?: Transferable[] | StructuredSerializeOptions) {
     const transfer = Array.isArray(options) ? options : (options?.transfer ?? []);
     // A port sent elsewhere delivers there, on that side's clock.
-    for (const each of transfer) if (each instanceof MessagePort) unpair(each);
+    const ports = transfer.filter(each => each instanceof MessagePort);
+    for (const port of ports) unpair(port);
     const partner = partners.get(this);
-    if (held === null || !partner || transfer.length > 0) return Reflect.apply(native.postMessage, this, [message, options]);
-    const data = structuredClone(message);
-    later(() => partner.dispatchEvent(new MessageEvent("message", { data })));
+    // One that has not started keeps its messages until it does, as the browser keeps them.
+    if (held === null || !partner || ports.length > 0 || !started.has(partner)) return Reflect.apply(native.postMessage, this, [message, options]);
+    // Cloned now, as the browser clones it, so what it transfers is gone from here at once.
+    const data = structuredClone(message, { transfer });
+    later(() => {
+      if (!closed.has(partner)) partner.dispatchEvent(new MessageEvent("message", { data }));
+    });
   };
+  MessagePort.prototype.start = function (this: MessagePort) {
+    started.add(this);
+    native.start.call(this);
+  };
+  Object.defineProperty(MessagePort.prototype, "onmessage", {
+    ...native.onmessage,
+    set(this: MessagePort, handler: ((event: MessageEvent) => void) | null) {
+      started.add(this);
+      native.onmessage.set!.call(this, handler);
+    },
+  });
   MessagePort.prototype.close = function (this: MessagePort) {
+    closed.add(this);
     unpair(this);
     native.close.call(this);
   };
@@ -292,14 +321,33 @@ function installCurve() {
   const RENDERED = ["animationstart", "animationiteration", "animationend", "animationcancel", "transitionrun", "transitionstart", "transitionend", "transitioncancel", "scroll", "scrollend"];
   // Curve's listeners go on before the page's own scripts run, so they come first.
   for (const type of RENDERED) window.addEventListener(type, defer, { capture: true });
-  // Intersection observers report in a task after a frame renders, which may also be one Curve didn't ask for.
+  // Observers report as the browser renders a frame, which may also be one Curve didn't ask for, and a resize observer
+  // that resizes what it watches reports again in the next. While time is held each report comes as a task at the page
+  // time it came, so what its callback changes renders in the next frame Curve asks for.
+  const report =
+    <Entry, Observer>(callback: (entries: Entry[], observer: Observer) => void) =>
+    (entries: Entry[], observer: Observer) =>
+      held === null ? callback.call(observer, entries, observer) : later(() => callback.call(observer, entries, observer));
+  const NativeResize = ResizeObserver;
+  window.ResizeObserver = class ResizeObserver extends NativeResize {
+    constructor(callback: ResizeObserverCallback) {
+      super(report(callback));
+    }
+  };
   if ("IntersectionObserver" in window) {
-    const NativeObserver = IntersectionObserver;
-    window.IntersectionObserver = class IntersectionObserver extends NativeObserver {
+    const NativeIntersection = IntersectionObserver;
+    window.IntersectionObserver = class IntersectionObserver extends NativeIntersection {
       constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        super((entries, observer) => (held === null ? callback.call(observer, entries, observer) : later(() => callback.call(observer, entries, observer))), options);
+        super(report(callback), options);
       }
     };
+    const entryTime = Object.getOwnPropertyDescriptor(IntersectionObserverEntry.prototype, "time")!.get!;
+    Object.defineProperty(IntersectionObserverEntry.prototype, "time", {
+      configurable: true,
+      get(this: IntersectionObserverEntry) {
+        return pageTime(entryTime.call(this));
+      },
+    });
   }
 
   // Animations on the document's timeline keep their own real clock, so while time is held Curve holds each running
@@ -337,9 +385,25 @@ function installCurve() {
   const meetFirst = (animation: Animation) => {
     if (met.has(animation)) return false;
     met.add(animation);
-    for (const type of ["finish", "cancel", "remove"]) animation.addEventListener(type, defer);
+    for (const type of ["finish", "cancel", "remove"]) native.listen.call(animation, type, defer);
     return true;
   };
+  // A listener the page adds to an animation Curve has not met yet comes after Curve's, too.
+  Animation.prototype.addEventListener = function (this: Animation, ...args: Parameters<Animation["addEventListener"]>) {
+    meetFirst(this);
+    native.listen.apply(this, args);
+  };
+  for (const type of ["finish", "cancel", "remove"]) {
+    const handler = Object.getOwnPropertyDescriptor(Animation.prototype, `on${type}`);
+    if (handler?.set)
+      Object.defineProperty(Animation.prototype, `on${type}`, {
+        ...handler,
+        set(this: Animation, value: unknown) {
+          meetFirst(this);
+          handler.set!.call(this, value);
+        },
+      });
+  }
 
   /** Holds `animation` still from page time `from`, if time is held and it is running on the document's timeline. */
   const take = (animation: Animation, from: number) => {
@@ -478,7 +542,7 @@ function installCurve() {
   /** Stops every native wait, moves the page's time on to the next epoch, and holds the animations running now. */
   const hold = () => {
     const from = now();
-    const to = (Math.floor(from / EPOCH_MS) + 1) * EPOCH_MS;
+    const to = from < EPOCH_MS ? EPOCH_MS : (Math.floor(from / START_MS) + 1) * START_MS;
     dateOrigin = Math.floor(dateOrigin + from) - to;
     for (const timer of timers.values()) {
       if (timer.native !== undefined) native.clearTimeout(timer.native);
@@ -636,13 +700,15 @@ function installCurve() {
     const owed = current.owed;
     current.owed = { ids: [], until: 0 };
     for (const id of owed.ids) yield () => runIdle(id, { didTimeout: false, timeRemaining: () => Math.max(0, owed.until - now()) });
-    for (;;) {
+    for (let atOnce = 0; ; ) {
       still(current);
       let next: [number, Timer] | undefined;
       // Insertion order is the order they were set, so tasks due together run in that order.
       for (const entry of timers) if (entry[1].due <= until && (!next || entry[1].due < next[1].due)) next = entry;
       if (!next) break;
       const [id, timer] = next;
+      atOnce = timer.due > held! ? 0 : atOnce + 1;
+      if (atOnce > STILL_TASKS) throw new Error(`Curve: the page ran ${STILL_TASKS} tasks without its time moving on, as a loop of messages that each post the next does, and would run forever; the recording stopped.`);
       yield () => {
         setHeld(Math.max(held!, timer.due));
         fire(id);

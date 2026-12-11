@@ -206,6 +206,115 @@ describe("on Curve's clock", () => {
   }, 20_000);
 });
 
+describe("what the browser does on its own", () => {
+  type Seen = { seen: string[] };
+  const seen = () => page.evaluate(() => (window as unknown as Seen).seen);
+
+  test("a resize observer that resizes what it watches records the same however long the browser had to render first", async () => {
+    // Loaded twice into one window, so its names stay inside a function.
+    const content = `${BOX}<div id="copy" style="position:absolute;top:200px;width:0;height:10px;background:#000"></div><script>
+      (() => {
+        const box = document.querySelector("#box");
+        new ResizeObserver(() => {
+          if (box.offsetWidth > 100 && box.offsetWidth < 108) box.style.width = box.offsetWidth + 1 + "px";
+        }).observe(box);
+        addEventListener("click", () => {
+          box.style.width = "101px";
+          setTimeout(() => (document.querySelector("#copy").style.width = box.offsetWidth + "px"), 1);
+        });
+      })();
+    </script>`;
+    const copy: Track[] = [{ name: "copy.width", selector: "#copy", property: "width" }];
+    const after = async (waitMs: number) => {
+      await page.setContent(content);
+      return record(
+        page,
+        async time => {
+          await page.mouse.click(50, 50);
+          // Real time passes with the page's held, as a slow runner's would.
+          await page.waitForTimeout(waitMs);
+          await time.advance(100);
+        },
+        { track: copy, tailMs: 0, frameMs: 10 },
+      );
+    };
+    const first = await after(0);
+    // The observer grows it a step a frame, from the frame after the click.
+    expect(first.frames.map(({ values }) => values[0])).toEqual([0, 102, 102, 102, 102, 102, 102, 102, 102, 102, 102]);
+    expect(await after(150)).toEqual(first);
+  }, 20_000);
+
+  test("messages between a channel's ports come in order with timers, to a port that has started and not closed", async () => {
+    await page.setContent(BOX);
+    await record(
+      page,
+      async time => {
+        await page.evaluate(() => {
+          const since = performance.now();
+          const seen: string[] = [];
+          const at = (what: string) => seen.push(`${what} ${performance.now() - since}`);
+          const lazy = new MessageChannel();
+          lazy.port1.addEventListener("message", () => at("lazy"));
+          lazy.port2.postMessage(null);
+          const shut = new MessageChannel();
+          shut.port1.onmessage = () => at("shut");
+          shut.port2.postMessage(null);
+          shut.port1.close();
+          const moving = new MessageChannel();
+          moving.port1.onmessage = event => at(`buffer ${(event.data as ArrayBuffer).byteLength}`);
+          setTimeout(() => {
+            const buffer = new ArrayBuffer(8);
+            moving.port2.postMessage(buffer, [buffer]);
+            at(`detached ${buffer.byteLength}`);
+          }, 1);
+          setTimeout(() => at("timer"), 2);
+          Object.assign(window, { seen, lazy });
+        });
+        await time.advance(10);
+      },
+      { track, tailMs: 0 },
+    );
+    expect(await seen()).toEqual(["detached 0 1", "buffer 8 1", "timer 2"]);
+  }, 20_000);
+
+  test("a loop of messages that never lets time move stops the recording and says why", async () => {
+    await page.setContent(BOX);
+    const loop = async (time: Time) => {
+      await page.evaluate(() => {
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => channel.port2.postMessage(null);
+        channel.port2.postMessage(null);
+        Object.assign(window, { channel });
+      });
+      await time.advance(10);
+    };
+    await expect(record(page, loop, { track, tailMs: 0 })).rejects.toThrow("tasks without its time moving on");
+    await page.evaluate(() => void ((window as unknown as { channel: MessageChannel }).channel.port1.onmessage = null));
+    expect((await record(page, time => time.advance(20), { track, tailMs: 0 })).end).toBe(20);
+  }, 60_000);
+
+  test("an animation's listener added before it plays hears each of its events once", async () => {
+    await page.setContent(BOX);
+    await record(
+      page,
+      async time => {
+        await page.evaluate(() => {
+          const seen: string[] = [];
+          const animation = new Animation(new KeyframeEffect(document.querySelector("#box"), [{ opacity: 0 }, { opacity: 1 }], 1000), document.timeline);
+          animation.addEventListener("cancel", () => seen.push("cancel"));
+          animation.play();
+          Object.assign(window, { seen, animation });
+        });
+        await time.advance(20);
+        await page.evaluate(() => (window as unknown as { animation: Animation }).animation.cancel());
+        await time.advance(20);
+      },
+      { track, tailMs: 0 },
+    );
+    expect(await seen()).toEqual(["cancel"]);
+  }, 20_000);
+});
+
 describe("checks on real motion", () => {
   test("passes a smooth eased move on every check", async () => {
     await page.setContent(BOX);
@@ -319,8 +428,8 @@ describe("the recording", () => {
   test("puts Curve's clock in the pages a tab loads once, however many times it is installed", async () => {
     const scripts: string[] = [];
     const tab = { evaluate: <R,>() => Promise.resolve(undefined as R), addInitScript: ({ content }: { content: string }) => Promise.resolve(void scripts.push(content)) };
-    await install(tab);
     await Promise.all([install(tab), install(tab)]);
+    await install(tab);
     expect(scripts.length).toBe(1);
   });
 

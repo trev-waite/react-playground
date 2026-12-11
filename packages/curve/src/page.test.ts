@@ -115,13 +115,21 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
   }
   /** A port of a channel: a message posted to one is a task that delivers it to the other. */
   class FakePort {
-    onmessage: ((event: { data: unknown }) => void) | null = null;
+    #handler: ((event: { data: unknown }) => void) | null = null;
     partner: FakePort | null = null;
+    get onmessage() {
+      return this.#handler;
+    }
+    set onmessage(handler: ((event: { data: unknown }) => void) | null) {
+      this.#handler = handler;
+    }
+    start() {}
     postMessage(data: unknown) {
-      messages.push(() => this.partner?.onmessage?.({ data }));
+      const to = this.partner;
+      if (to) messages.push(() => to.#handler?.({ data }));
     }
     dispatchEvent(event: { data: unknown }) {
-      this.onmessage?.(event);
+      this.#handler?.(event);
       return true;
     }
     close() {}
@@ -145,6 +153,11 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
   // The listeners Curve put on the window, by event type.
   const listeners = new Map<string, (event: unknown) => void>();
   const observers: { callback: (entries: unknown[], observer: unknown) => void }[] = [];
+  class FakeObserver {
+    constructor(readonly callback: (entries: unknown[], observer: unknown) => void) {
+      observers.push(this);
+    }
+  }
   Object.defineProperty(FakeEvent.prototype, "timeStamp", { configurable: true, get: function (this: FakeEvent) { return this.created; } });
   const element = { getBoundingClientRect: () => ({ x: box.x, y: 0, width: 10, height: 10 }), checkVisibility: () => box.shown };
   const context = vm.createContext({
@@ -184,10 +197,16 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     structuredClone,
     crypto,
     addEventListener: (type: string, listener: (event: unknown) => void) => void listeners.set(type, listener),
-    IntersectionObserver: class {
-      constructor(readonly callback: (entries: unknown[], observer: unknown) => void) {
-        observers.push(this);
+    IntersectionObserver: class extends FakeObserver {},
+    ResizeObserver: class extends FakeObserver {},
+    IntersectionObserverEntry: class {
+      readonly made = real;
+      get time() {
+        return this.made;
       }
+    },
+    EventTarget: class {
+      addEventListener() {}
     },
     Event: FakeEvent,
     AnimationEvent: class extends FakeEvent {},
@@ -225,6 +244,8 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     requestIdleCallback: (run: (deadline: IdleDeadline) => void, options?: IdleRequestOptions) => number;
     Event: new (type?: string) => { timeStamp: number; type: string };
     IntersectionObserver: new (callback: (entries: unknown[]) => void) => object;
+    ResizeObserver: new (callback: (entries: unknown[]) => void) => object;
+    IntersectionObserverEntry: new () => { time: number };
     Element: typeof FakeElement;
     queueMicrotask: (run: () => void) => void;
     cancelAnimationFrame: (id: number) => void;
@@ -425,8 +446,8 @@ async function recording(real: Browser, acts: Act[]) {
 
 describe("on Curve's clock", () => {
   test("a page sees the same times and records the same trace however unevenly, and from whenever, the real browser runs", async () => {
-    // Real time when the recording starts, as a fraction of a millisecond anywhere in the first 6 days a page is open.
-    const origin = fc.double({ min: 0, max: 2 ** 29, noNaN: true });
+    // Real time when the recording starts, as a fraction of a millisecond anywhere in the first 2 hours a page is open.
+    const origin = fc.double({ min: 0, max: 2 ** 23, noNaN: true });
     await fc.assert(
       fc.asyncProperty(fc.array(act, { maxLength: 25 }), fc.nat(), origin, fc.nat(), origin, async (acts, one, from, other, to) => {
         const first = await recording(browser(one, { origin: from }), acts);
@@ -456,13 +477,17 @@ describe("on Curve's clock", () => {
 
   test("a recording starts at the same time however long the page ran first, as a tab coming back from the background", async () => {
     const starts = await Promise.all(
-      [0.3, 1023.75, 4096.125, 2 ** 29 + 0.5].map(async origin => {
+      [0.3, 1023.75, 4096.125, 2 ** 23 + 0.5].map(async origin => {
         const real = browser(9, { origin });
         await real.run(real.page.__curve.start(TRACK, FRAME_MS));
         return real.page.performance.now();
       }),
     );
-    expect(new Set(starts)).toEqual(new Set([2 ** 30]));
+    expect(new Set(starts)).toEqual(new Set([2 ** 24]));
+    // One open longer than that starts at the next later start, where the page's arithmetic still rounds alike.
+    const older = browser(9, { origin: 2 ** 24 + 5 });
+    await older.run(older.page.__curve.start(TRACK, FRAME_MS));
+    expect(older.page.performance.now()).toBe(2 ** 24 + 2 ** 18);
   });
 });
 
@@ -475,7 +500,7 @@ describe("recordings in one document", () => {
       const start = page.performance.now();
       const seen: number[] = [];
       const step = (at: number) => {
-        seen.push(at - start, (at - start) / 1000, page.performance.now() - start);
+        seen.push(at - start, (at - start) / 1000, page.performance.now() - start, at + 0.2 - at, at + 1 / 3 - start);
         if (seen.length < 30) page.requestAnimationFrame(step);
       };
       page.requestAnimationFrame(step);
@@ -487,7 +512,7 @@ describe("recordings in one document", () => {
     const first = await steps();
     real.idle();
     const second = await steps();
-    expect([first.start, second.start]).toEqual([2 ** 30, 2 ** 31]);
+    expect([first.start, second.start]).toEqual([2 ** 24, 2 ** 24 + 2 ** 18]);
     expect(second.seen).toEqual(first.seen);
   });
 
@@ -758,21 +783,45 @@ describe("what the browser delivers on its own", () => {
     expect(delivered(true)).toBe(false);
   });
 
-  test("an intersection observer reports as a task at the page time it came, while time is held", async () => {
+  test("resize and intersection observers report as a task at the page time they came, while time is held", async () => {
     const real = browser(21);
     const { page, observers } = real;
     const since = page.performance.now();
-    const seen: number[] = [];
-    new page.IntersectionObserver(() => seen.push(page.performance.now() - since));
-    observers[0]!.callback([], observers[0]);
-    expect(seen.length).toBe(1);
+    const seen: string[] = [];
+    new page.ResizeObserver(() => seen.push(`resize ${page.performance.now() - since}`));
+    new page.IntersectionObserver(() => seen.push(`intersection ${page.performance.now() - since}`));
+    for (const observer of observers) observer.callback([], observer);
+    expect(seen.length).toBe(2);
     const id = await real.run(page.__curve.start(TRACK, 10));
     const held = page.performance.now() - since;
-    observers[0]!.callback([], observers[0]);
-    expect(seen.length).toBe(1);
+    page.setTimeout(() => seen.push(`timer ${page.performance.now() - since}`), 2);
+    for (const observer of observers) observer.callback([], observer);
+    real.idle();
+    expect(seen.length).toBe(2);
+    // An intersection's time is the page's too.
+    expect(new page.IntersectionObserverEntry().time).toBe(held + since);
     await real.run(page.__curve.advance(id, 5));
-    expect(seen.at(-1)).toBe(held);
+    expect(seen.slice(2)).toEqual([`resize ${held}`, `intersection ${held}`, `timer ${held + 2}`]);
     await real.run(page.__curve.finish(id, 0));
+  });
+
+  test("a loop of tasks that never lets time move stops the recording, and hands time back", async () => {
+    const real = browser(22);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const channel = new page.MessageChannel();
+    let runs = 0;
+    channel.port1.onmessage = () => {
+      runs++;
+      channel.port2.postMessage(null);
+    };
+    channel.port2.postMessage(null);
+    await expect(real.run(page.__curve.advance(id, 10))).rejects.toThrow("tasks without its time moving on");
+    expect(runs).toBe(10_000);
+    const handedBack = page.performance.now();
+    real.idle();
+    expect(page.performance.now()).toBeGreaterThan(handedBack);
+    channel.port1.onmessage = null;
   });
 });
 
