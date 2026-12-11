@@ -675,8 +675,13 @@ function installCurve() {
   };
 
   type Unit = () => void;
-  // Separate native callbacks let each unit's microtasks finish before the next. A paint alone needs no work slots.
-  const render = (units?: Iterator<Unit>, slots = units ? SLOTS : 0) =>
+  /**
+   * Runs each unit of the page's work `units` gives in a browser frame callback of its own, so its microtasks run before
+   * the next, SLOTS to a frame and on into the next; resolves once the last frame has rendered. Without units it only
+   * paints. The room is never fitted to the work known beforehand: the browser delivers events, such as several
+   * scrolls, as the frame begins, and running out would render the page between two of them.
+   */
+  const render = (units?: Iterator<Unit>) =>
     new Promise<void>((resolve, reject) => {
       const fail = (error: Error) => {
         if (rendering?.fail !== fail) return;
@@ -717,7 +722,7 @@ function installCurve() {
           }),
         );
       };
-      frame(slots);
+      frame(units ? SLOTS : 0);
     });
 
   /** Whether any of the page's work is due by `until`. */
@@ -795,9 +800,7 @@ function installCurve() {
     while ((current.count + 1) * current.frameMs <= target + 1e-9) {
       current.elapsed = (current.count + 1) * current.frameMs;
       const at = onGrid(current.since + current.elapsed);
-      // Timers can queue more work. Otherwise reserve the frame callbacks, animation step, one incoming event and iterator completion.
-      const slots = due(current, at) ? SLOTS : Math.min(SLOTS, frames.size + 3);
-      await render(work(current, at, true), slots);
+      await render(work(current, at, true));
       still(current);
       current.count++;
       sample(current);

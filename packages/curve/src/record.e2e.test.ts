@@ -365,6 +365,28 @@ for (const engine of [chromium, webkit])
         expect(trace.frames.map(frame => frame.t)).toEqual([0, 10, 20, 30, 40]);
       });
 
+      test("several scrolls delivered in one frame all run before the page renders, as in a browser", async () => {
+        await page.setContent(BOX + '<div class="pane"><p></p></div>'.repeat(5) + "<style>.pane { height: 20px; overflow: auto } p { height: 500px }</style>");
+        await record(
+          page,
+          async time => {
+            await page.evaluate(() => {
+              const box = document.querySelector<HTMLElement>("#box")!;
+              const seen: string[] = [];
+              Object.assign(window, { seen });
+              const panes = document.querySelectorAll(".pane");
+              panes.forEach((pane, index) => pane.addEventListener("scroll", () => void (box.style.width = `${index * 10}px`)));
+              new ResizeObserver(([entry]) => void seen.push(`${entry!.contentRect.width}px`)).observe(box);
+              requestAnimationFrame(() => panes.forEach(pane => pane.scrollTo(0, 50)));
+            });
+            await time.advance(50);
+          },
+          { tracks: BOX_X, tailMs: 0, frameMs: 10 },
+        );
+        // The box's first size and its last: a frame rendered between two of the scrolls would report one in between.
+        expect(await page.evaluate(() => (window as unknown as Seen).seen)).toEqual(["100px", "40px"]);
+      });
+
       test("messages between a channel's ports come in order with timers, to a port that has started and not closed", async () => {
         await page.setContent(BOX);
         await record(

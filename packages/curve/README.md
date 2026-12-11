@@ -13,7 +13,7 @@ snap panel.scale: snapped: stepped 0.06667 into 1 ± 0.001 at 300 ms; limit 0.05
 
 ## Quick start
 
-Use a Playwright `page` in Chromium or WebKit. Start from a page at rest. Curve advances [its own clock](#time) during recording, so you can repeat the same motion locally and in CI.
+Use a Playwright `page` in Chromium or WebKit. Start from a page at rest. Curve advances [its own clock](#time) during recording, so the same page and action record the same trace, value for value, on every run, however busy the machine is. [What falls outside that](#time) is listed too.
 
 Import Curve from this workspace or a checkout using Bun, tsx or Node 22.18+. It has no runtime dependencies or build step. It isn’t published on npm, and Node won’t strip types inside `node_modules`.
 
