@@ -2,9 +2,10 @@ import type { Frame } from "./wrap";
 
 /**
  * A line across the page, in page pixels from its middle with y up: the points p with (p − o) · n = 0. A line that
- * only matters in part of the page names that part, from `low` to `high`, and cuts nothing outside it.
+ * only matters in part of the page names that part, from `low` to `high`, and cuts nothing outside it. A line across
+ * a crease's rounded band, rather than the crease itself, is `banded`.
  */
-export type Line = { ox: number; oy: number; nx: number; ny: number; low?: [number, number]; high?: [number, number] };
+export type Line = { ox: number; oy: number; nx: number; ny: number; low?: [number, number]; high?: [number, number]; banded?: boolean };
 
 export type CreaseMesh = {
   /** Each vertex's place on the page, 0 to 1 across and down, as the texture reads it. */

@@ -373,12 +373,12 @@ function fitAt(shape: FoldShape, t: number, frame: Frame, distance: number): num
   return fit.scale[below]! + (fit.scale[below + 1]! - fit.scale[below]!) * (at - below);
 }
 
-/** The scale that just keeps the shape at `t` within the frame, eased in as the paper leaves it. */
 /**
- * The points of the page whose reach decides the fit. Flat panels reach furthest at their corners, which lie on the
- * page's edge, at the ends of its creases; points along each edge catch the rounded creases between.
+ * The points of the page whose reach decides the fit, and how far the drawing reaches. Flat panels reach furthest
+ * at their corners, which lie on the page's edge, at the ends of its creases; points along each edge catch the
+ * rounded creases between.
  */
-function fitPoints(shape: FoldShape, frame: Frame): Key[] {
+export function fitPoints(shape: FoldShape, frame: Frame): Key[] {
   const halfWidth = frame.width / 2;
   const halfHeight = frame.height / 2;
   const points: Key[] = [];
@@ -406,6 +406,35 @@ function fitPoints(shape: FoldShape, frame: Frame): Key[] {
     if (Math.abs(line.nx) > 1e-9) for (const y of [-halfHeight, halfHeight]) at((y - line.oy) / line.nx);
   }
   return points;
+}
+
+/**
+ * Where the creases cross inside the page, each with a point a hair into every piece that meets there: a box's own
+ * corners are such crossings, away from the page's edge, and each piece folds its corner its own way.
+ */
+export function creaseCorners(shape: FoldShape, frame: Frame): { at: Key; key: Key }[] {
+  const lines = (shape === "box" ? boxCreases(frame) : envelopeCreases(frame)).filter(line => !line.banded);
+  const within = (line: Line, x: number, y: number) => {
+    const [lowX, lowY] = line.low ?? [-Infinity, -Infinity];
+    const [highX, highY] = line.high ?? [Infinity, Infinity];
+    return x >= lowX - 1e-6 && x <= highX + 1e-6 && y >= lowY - 1e-6 && y <= highY + 1e-6;
+  };
+  const crossings: Key[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    for (let j = i + 1; j < lines.length; j++) {
+      const a = lines[i]!;
+      const b = lines[j]!;
+      const det = a.nx * b.ny - a.ny * b.nx;
+      if (Math.abs(det) < 1e-9) continue;
+      const ca = a.ox * a.nx + a.oy * a.ny;
+      const cb = b.ox * b.nx + b.oy * b.ny;
+      const x = (ca * b.ny - cb * a.ny) / det;
+      const y = (a.nx * cb - b.nx * ca) / det;
+      if (Math.abs(x) > frame.width / 2 || Math.abs(y) > frame.height / 2 || !within(a, x, y) || !within(b, x, y)) continue;
+      if (!crossings.some(([px, py]) => Math.abs(px - x) + Math.abs(py - y) < 2)) crossings.push([x, y]);
+    }
+  }
+  return crossings.flatMap(([x, y]) => [-1, 1].flatMap(sx => [-1, 1].map(sy => ({ at: [x, y] as Key, key: [x + sx * SEAM * 50, y + sy * SEAM * 50] as Key }))));
 }
 
 function fitNeeded(shape: FoldShape, t: number, frame: Frame, distance: number, points: readonly Key[]): number {
@@ -506,7 +535,8 @@ function crease(turned: boolean, ox: number, oy: number, nx: number, ny: number,
     const at = rolls > 0 ? (band * step) / rolls : 0;
     const x = ox + nx * at;
     const y = oy + ny * at;
-    lines.push(turned ? { ox: y, oy: -x, nx: ny, ny: -nx, ...part } : { ox: x, oy: y, nx, ny, ...part });
+    const banded = step > 0 ? { banded: true } : {};
+    lines.push(turned ? { ox: y, oy: -x, nx: ny, ny: -nx, ...part, ...banded } : { ox: x, oy: y, nx, ny, ...part, ...banded });
   }
   return lines;
 }

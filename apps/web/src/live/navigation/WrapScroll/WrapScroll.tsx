@@ -5,6 +5,7 @@ import { visibleLoop } from "@/live/kit/visibleLoop";
 import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoseAt, foldYaw, readyFold, type FoldPose, type FoldShape } from "./fold";
 import { creaseMesh } from "./mesh";
 import { paintSheet } from "./paint";
+import { isStageReady, readyStage, stageAt } from "./stage";
 import { BOX_VERTEX, CORE_FRAGMENT, CORE_VERTEX, ENVELOPE_VERTEX, SHEET_FRAGMENT, SHEET_VERTEX } from "./shader";
 import { camera, clamp01, poles, poseAt, RESTING, shownSpin, smoothstep, sphereRadius, stepSpin, type Frame, type Pose } from "./wrap";
 import styles from "./WrapScroll.module.css";
@@ -98,9 +99,16 @@ const UNDER_READABLE = 0.45;
 const READY_SHARE = 1;
 /** The longest the sheet waits for an idle moment to repaint, or a shape to ready itself: inside a swap's fade out. */
 const READY_WAIT = 150;
-const FOLDED: readonly FoldShape[] = ["box", "envelope"];
 const SHEET_BANDS = 8;
 const BANDS_PER_FRAME = 2;
+/** Antialiasing samples per pixel, as the browser's own antialiased canvas takes. */
+const SAMPLES = 4;
+/**
+ * From this far into the wrap the canvas covers only what the finished shape can reach, so while it idles the
+ * browser clears and composites only that much of the frame. A new canvas size costs a few milliseconds, so it
+ * happens only on the way into and out of the end of the wrap.
+ */
+const SETTLED = 0.85;
 
 function later(run: () => void) {
   if ("requestIdleCallback" in window) requestIdleCallback(run, { timeout: READY_WAIT });
@@ -150,6 +158,13 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   let foldMeshes: Partial<Record<FoldShape, Mesh>> = {};
   let texture: WebGLTexture | null = null;
   let size: CanvasSize | null = null;
+  /**
+   * Where the drawing is made, antialiased, before only the part of the frame it reaches is resolved onto the canvas:
+   * a canvas antialiased by the browser clears and resolves all of itself every frame, however little it shows.
+   */
+  let target: { framebuffer: WebGLFramebuffer | null; color: WebGLRenderbuffer | null; depth: WebGLRenderbuffer | null; width: number; height: number } | null = null;
+  /** The part of the frame the canvas covers once the shape has settled, in drawing-buffer pixels, and the camera that fills it; null while it covers the whole frame. */
+  let settled: { left: number; top: number; right: number; bottom: number; shape: Shape; frame: Frame; size: CanvasSize; camera: Float32Array } | null = null;
   let frame: Frame = { width: scroller.clientWidth, height: scroller.clientHeight };
   /** Scroll top where the page's last screen fills the frame, and the scroll the wrap takes after it. */
   let end = 0;
@@ -330,10 +345,10 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   }
 
   function shareUniforms(gl: WebGL2RenderingContext, uniforms: Uniforms<"uPage" | "uCamera" | "uSheet" | "uDistance" | "uLight" | "uPaper" | "uInk" | "uCorner">, light: number, rounded: number, still: boolean) {
-    const { matrix, distance } = viewFor();
     gl.uniform1i(uniforms.uSheet, 0);
     gl.uniform2f(uniforms.uPage, frame.width, frame.height);
-    gl.uniformMatrix4fv(uniforms.uCamera, false, matrix);
+    const { matrix, distance } = viewFor();
+    gl.uniformMatrix4fv(uniforms.uCamera, false, settled?.camera ?? matrix);
     gl.uniform1f(uniforms.uDistance, distance);
     gl.uniform1f(uniforms.uLight, still ? 1 : light);
     gl.uniform3f(uniforms.uPaper, ...PAPER);
@@ -375,13 +390,13 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
 
   function drawCore(gl: WebGL2RenderingContext, { program, uniforms }: CoreProgram, mesh: Mesh, pose: FoldPose, still: boolean) {
     const layout = boxLayout(frame);
-    const { matrix, distance } = viewFor();
     gl.useProgram(program);
     gl.bindVertexArray(mesh.vertexArray);
     placeUniforms(gl, uniforms, "box", pose, still, layout.turned);
     // A sheet's thickness inside the paper all round, the front just behind it.
     gl.uniform4f(uniforms.uBox, layout.width / 2 - layout.tuck, layout.height / 2 - layout.tuck, layout.depth - 2 * layout.tuck, layout.tuck);
-    gl.uniformMatrix4fv(uniforms.uCamera, false, matrix);
+    const { matrix, distance } = viewFor();
+    gl.uniformMatrix4fv(uniforms.uCamera, false, settled?.camera ?? matrix);
     gl.uniform1f(uniforms.uDistance, distance);
     gl.uniform1f(uniforms.uLight, still ? 1 : pose.light);
     gl.uniform3f(uniforms.uColor, ...CARDBOARD);
@@ -413,6 +428,97 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     shareUniforms(gl, uniforms, pose.light, pose.rounded, still);
   }
 
+  /** Where the drawing can reach at `at`, in drawing-buffer pixels from the frame's top left, on whole pixels of the frame. */
+  function reachFor(at: number, { pixelWidth, pixelHeight }: CanvasSize): { left: number; top: number; right: number; bottom: number } {
+    const { distance } = viewFor();
+    if (!isStageReady(shape, frame, distance)) return { left: 0, top: 0, right: pixelWidth, bottom: pixelHeight };
+    const reach = stageAt(shape, at, frame, distance);
+    // Whole pixels of the frame, where the browser places the canvas, so a canvas over part of it lines up pixel for pixel.
+    return {
+      left: Math.max(0, Math.round((Math.floor(reach.left) * pixelWidth) / frame.width)),
+      top: Math.max(0, Math.round((Math.floor(reach.top) * pixelHeight) / frame.height)),
+      right: Math.min(pixelWidth, Math.round((Math.ceil(reach.right) * pixelWidth) / frame.width)),
+      bottom: Math.min(pixelHeight, Math.round((Math.ceil(reach.bottom) * pixelHeight) / frame.height)),
+    };
+  }
+
+  /** Covers the whole frame with the canvas, or once the shape has settled, only what it can reach from there on. */
+  function placeCanvas(at: number, size: CanvasSize) {
+    const { distance } = viewFor();
+    const settling = at >= SETTLED && isStageReady(shape, frame, distance);
+    if (settling && settled?.shape === shape && settled.frame === frame && settled.size === size) return;
+    if (!settling && !settled) return;
+    if (!settling) {
+      settled = null;
+      canvas.width = size.pixelWidth;
+      canvas.height = size.pixelHeight;
+      for (const side of ["left", "top", "width", "height"] as const) canvas.style[side] = "";
+      return;
+    }
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (let step = SETTLED; step <= 1 + 1e-9; step += 1 / 96) {
+      const reach = reachFor(Math.min(step, 1), size);
+      left = Math.min(left, reach.left);
+      top = Math.min(top, reach.top);
+      right = Math.max(right, reach.right);
+      bottom = Math.max(bottom, reach.bottom);
+    }
+    canvas.width = right - left;
+    canvas.height = bottom - top;
+    const cssX = size.width / size.pixelWidth;
+    const cssY = size.height / size.pixelHeight;
+    canvas.style.left = `${left * cssX}px`;
+    canvas.style.top = `${top * cssY}px`;
+    canvas.style.width = `${(right - left) * cssX}px`;
+    canvas.style.height = `${(bottom - top) * cssY}px`;
+    // The frame's clip space, scaled and moved so this part of it fills the canvas.
+    const { matrix } = viewFor();
+    const spanX = (right - left) / size.pixelWidth;
+    const spanY = (bottom - top) / size.pixelHeight;
+    const offsetX = 1 - (left + right) / size.pixelWidth;
+    const offsetY = (top + bottom) / size.pixelHeight - 1;
+    const camera = new Float32Array(matrix);
+    for (let column = 0; column < 4; column++) {
+      const w = matrix[column * 4 + 3]!;
+      camera[column * 4] = (matrix[column * 4]! + offsetX * w) / spanX;
+      camera[column * 4 + 1] = (matrix[column * 4 + 1]! + offsetY * w) / spanY;
+    }
+    settled = { left, top, right, bottom, shape, frame, size, camera };
+  }
+
+  function makeTarget(gl: WebGL2RenderingContext) {
+    const made = { framebuffer: gl.createFramebuffer(), color: gl.createRenderbuffer(), depth: gl.createRenderbuffer(), width: 0, height: 0 };
+    sizeTarget(gl, made, 1, 1);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, made.framebuffer);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, made.color);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, made.depth);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return made;
+  }
+
+  function sizeTarget(gl: WebGL2RenderingContext, made: NonNullable<typeof target>, width: number, height: number) {
+    if (made.width === width && made.height === height) return;
+    const samples = Math.min(SAMPLES, gl.getParameter(gl.MAX_SAMPLES));
+    gl.bindRenderbuffer(gl.RENDERBUFFER, made.color);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, width, height);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, made.depth);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, width, height);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    made.width = width;
+    made.height = height;
+  }
+
+  function deleteTarget(gl: WebGL2RenderingContext) {
+    if (!target) return;
+    gl.deleteFramebuffer(target.framebuffer);
+    gl.deleteRenderbuffer(target.color);
+    gl.deleteRenderbuffer(target.depth);
+    target = null;
+  }
+
   /** The whole drawing fades as one, so where paper lies over paper neither shows through the other. */
   function writeOpacity(amount: number) {
     const next = amount >= 1 ? "" : amount.toFixed(3);
@@ -423,7 +529,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
 
   function draw() {
     const gl = glCanvas?.gl;
-    if (!gl || !glCanvas?.ready || !sphere || !box || !envelope || !core || !coreMesh || !size) return;
+    if (!gl || !glCanvas?.ready || !sphere || !box || !envelope || !core || !coreMesh || !target || !size) return;
     owed = false;
     if (!sheetDone() && !holding()) {
       // A sheet already showing can't wait, nor one the page has scrolled too far to stand in for. Otherwise it waits a
@@ -453,15 +559,29 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       return;
     }
     drawnClear = false;
-    const current = poseFor(still ? 1 : drawnAt());
+    const at = still ? 1 : drawnAt();
+    const current = poseFor(at);
     writeUnder(still ? arrive : current.pose.under);
-    gl.viewport(0, 0, size.pixelWidth, size.pixelHeight);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clearDepth(1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const program = current.kind === "sphere" ? sphere : current.kind === "box" ? box : envelope;
     const mesh = current.kind === "sphere" ? sphereMesh : foldMesh(gl, current.kind);
     if (!mesh) return;
+    // Only the part of the frame the drawing reaches is cleared, drawn and resolved; the canvas clears the rest itself.
+    placeCanvas(at, size);
+    const reach = reachFor(at, size);
+    const x = Math.max(0, reach.left - (settled?.left ?? 0));
+    const right = Math.min(canvas.width, reach.right - (settled?.left ?? 0));
+    const bottom = Math.min(canvas.height, reach.bottom - (settled?.top ?? 0));
+    const y = canvas.height - bottom;
+    const width = Math.max(0, right - x);
+    const height = Math.max(0, bottom - Math.max(0, reach.top - (settled?.top ?? 0)));
+    sizeTarget(gl, target, size.pixelWidth, size.pixelHeight);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(x, y, width, height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clearDepth(1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
@@ -474,6 +594,10 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (current.kind === "sphere") drawSphere(gl, sphere, current.pose, still);
     else drawFolded(gl, current.kind === "box" ? box : envelope, current.kind, current.pose, still);
     gl.drawElements(gl.TRIANGLES, mesh.count, mesh.type, 0);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(x, y, x + width, y + height, x, y, x + width, y + height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   function upload(gl: WebGL2RenderingContext, uv: Float32Array, index: Uint16Array | Uint32Array, key?: Float32Array): Mesh {
@@ -525,15 +649,15 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   }
 
   /**
-   * Repaints the sheet, and readies each folded shape for this frame, the chosen one first, in idle moments, one job
-   * per moment, so choosing a shape and scrolling straight into its fold finds it all done.
+   * Repaints the sheet, and readies each shape for this frame, the chosen one first: a folded one's mesh and fit, then
+   * any shape's reach. One job per idle moment, so choosing a shape and scrolling straight into its fold finds it all done.
    */
   function readySoon() {
     if (readyQueued) return;
     readyQueued = true;
     const step = () => {
       const gl = glCanvas?.ready ? glCanvas.gl : null;
-      const kind = [wanted, ...FOLDED].find(option => option !== "sphere" && !isReady(option));
+      const kind = [wanted, ...SHAPES.map(option => option.id)].find(option => !isReady(option) || !isStageReady(option, frame, viewFor().distance));
       const unsent = sentBands < SHEET_BANDS;
       const sheet = (stale || unsent) && !holding();
       if (!gl || listeners.signal.aborted || (!sheet && !kind)) {
@@ -544,13 +668,15 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       else if (sheet) {
         sendBand();
         if (sheetDone()) loop.wake();
-      } else if (kind) ready(gl, kind);
+      } else if (kind && isReady(kind)) readyStage(kind, frame, viewFor().distance);
+      else if (kind) ready(gl, kind);
       later(step);
     };
     later(step);
   }
 
-  function isReady(kind: FoldShape): boolean {
+  function isReady(kind: Shape): boolean {
+    if (kind === "sphere") return true;
     const kept = foldMeshes[kind];
     return !!kept && kept.width === frame.width && kept.height === frame.height;
   }
@@ -559,7 +685,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
    * Draws a few vertices with every program under the real draw's state and then clears them away, so the browser
    * finishes building each one now and not when its shape first shows.
    */
-  function warm(gl: WebGL2RenderingContext, plane: Mesh, cube: Mesh) {
+  function warm(gl: WebGL2RenderingContext, plane: Mesh, cube: Mesh, into: NonNullable<typeof target>) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, into.framebuffer);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
@@ -577,6 +704,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     gl.clearColor(0, 0, 0, 0);
     gl.clearDepth(1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   /** The folded shape's mesh, cut along its creases for this frame's size; made again only when the size changes. */
@@ -668,7 +796,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
 
   const glCanvas = startGlCanvas(canvas, {
     maxDpr: 2,
-    antialias: true,
+    antialias: false,
+    depth: false,
     build: gl => {
       sphere = link(gl, SHEET_VERTEX, SPHERE_UNIFORMS);
       box = link(gl, BOX_VERTEX, FOLD_UNIFORMS);
@@ -700,7 +829,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       }
       sphereMesh = upload(gl, uv, indices);
       coreMesh = uploadCube(gl);
-      if (sphereMesh) warm(gl, sphereMesh, coreMesh);
+      target = makeTarget(gl);
+      warm(gl, sphereMesh, coreMesh, target);
       foldMeshes = {};
       texture = gl.createTexture();
       textureWidth = textureHeight = 0;
@@ -713,11 +843,15 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       if (anisotropic) gl.texParameterf(gl.TEXTURE_2D, anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
       painted = false;
       plain = false;
+      settled = null;
       canvas.style.visibility = "";
       return true;
     },
+    sizeFrom: canvas.parentElement ?? canvas,
     resize: next => {
       size = next;
+      settled = null;
+      for (const side of ["left", "top", "width", "height"] as const) canvas.style[side] = "";
       measure();
       if (glCanvas?.ready && nearFold()) ready(glCanvas.gl, shape);
       paint();
@@ -728,6 +862,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     lost: () => {
       sphere = box = envelope = core = null;
       sphereMesh = coreMesh = null;
+      target = null;
       foldMeshes = {};
       painted = false;
       plain = true;
@@ -841,6 +976,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
         deleteMesh(gl, sphereMesh);
         deleteMesh(gl, coreMesh);
         for (const mesh of Object.values(foldMeshes)) deleteMesh(gl, mesh);
+        deleteTarget(gl);
         glCanvas.dispose();
       }
       delete root.dataset.still;
