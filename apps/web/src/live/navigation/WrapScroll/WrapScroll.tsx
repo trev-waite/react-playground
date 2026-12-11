@@ -90,8 +90,10 @@ const IDLE_EASE = 0.6;
 const SWAP_MS = 360;
 /** The scroll left before the wrap, as a share of the frame's height, from which the folded shape's mesh is made ready. */
 const READY_SHARE = 1;
-/** The longest the sheet waits for an idle moment to repaint, or a chosen shape to ready itself: inside a swap's fade out. */
+/** The longest the sheet waits for an idle moment to repaint, or a shape to ready itself: inside a swap's fade out. */
 const READY_WAIT = 150;
+const FOLDED: readonly FoldShape[] = ["box", "envelope"];
+const SHEET_BANDS = 8;
 
 function later(run: () => void) {
   if ("requestIdleCallback" in window) requestIdleCallback(run, { timeout: READY_WAIT });
@@ -125,7 +127,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   const listeners = new AbortController();
   const on = { signal: listeners.signal };
   const sheetCanvas = document.createElement("canvas");
-  const sheetContext = sheetCanvas.getContext("2d");
+  // Kept on the CPU: Safari reads a GPU canvas back before every upload, which costs twice as much.
+  const sheetContext = sheetCanvas.getContext("2d", { willReadFrequently: true });
 
   let sphere: SphereProgram | null = null;
   let box: FoldProgram | null = null;
@@ -151,7 +154,11 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   let shown = 1;
   let canvasOpacity = "";
   let painted = false;
+  /** The page's words are newer than the sheet's picture of them; of that picture, how many bands the GPU has. */
   let stale = true;
+  let sentBands = SHEET_BANDS;
+  let textureWidth = 0;
+  let textureHeight = 0;
   let paintedFor = "";
   let readyQueued = false;
   /** Drawing without the sheet: WebGL is missing, or its context was lost and has not come back. */
@@ -208,16 +215,42 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   }
 
   function repaint() {
-    const gl = glCanvas?.gl;
-    if (!gl || !sheetContext || !size || !texture) return;
+    if (stale) drawSheet();
+    while (sentBands < SHEET_BANDS) sendBand();
+  }
+
+  function drawSheet() {
+    if (!sheetContext || !size) return;
     paintSheet(sheetContext, page, end, frame.width, frame.height, size.dpr);
+    stale = false;
+    sentBands = 0;
+    paintedFor = sheetFor();
+  }
+
+  /** Sends the GPU the next band of rows of the sheet's picture, so an idle moment never has to take all of it. */
+  function sendBand() {
+    const gl = glCanvas?.gl;
+    if (!gl || !texture) {
+      sentBands = SHEET_BANDS;
+      return;
+    }
+    const { width, height } = sheetCanvas;
     gl.bindTexture(gl.TEXTURE_2D, texture);
+    if (width !== textureWidth || height !== textureHeight) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      textureWidth = width;
+      textureHeight = height;
+    }
+    const rows = Math.ceil(height / SHEET_BANDS);
+    const top = sentBands * rows;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, sheetCanvas);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, top);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, top, width, Math.max(0, Math.min(rows, height - top)), gl.RGBA, gl.UNSIGNED_BYTE, sheetCanvas);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    sentBands++;
+    if (sentBands < SHEET_BANDS) return;
     gl.generateMipmap(gl.TEXTURE_2D);
     painted = true;
-    stale = false;
-    paintedFor = sheetFor();
   }
 
   function writeUnder(amount: number) {
@@ -346,7 +379,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   function draw() {
     const gl = glCanvas?.gl;
     if (!gl || !glCanvas?.ready || !sphere || !box || !envelope || !core || !coreMesh || !size) return;
-    if (stale && nearFold()) repaint();
+    if ((stale || sentBands < SHEET_BANDS) && nearFold()) repaint();
     const still = reduced.matches;
     // Under reduced motion the page fades out and then the finished shape fades in, done before the page has scrolled far.
     const fadeOut = clamp01(m / STILL_FADE);
@@ -436,20 +469,22 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   }
 
   /**
-   * Repaints the sheet and readies the chosen shape for this frame in idle moments, one job per moment, so choosing a
-   * shape and scrolling straight into its fold finds both done.
+   * Repaints the sheet, and readies each folded shape for this frame, the chosen one first, in idle moments, one job
+   * per moment, so choosing a shape and scrolling straight into its fold finds it all done.
    */
   function readySoon() {
     if (readyQueued) return;
     readyQueued = true;
     const step = () => {
       const gl = glCanvas?.ready ? glCanvas.gl : null;
-      const kind = wanted !== "sphere" && !isReady(wanted) ? wanted : null;
-      if (!gl || listeners.signal.aborted || (!stale && !kind)) {
+      const kind = [wanted, ...FOLDED].find(option => option !== "sphere" && !isReady(option));
+      const unsent = sentBands < SHEET_BANDS;
+      if (!gl || listeners.signal.aborted || (!stale && !unsent && !kind)) {
         readyQueued = false;
         return;
       }
-      if (stale) repaint();
+      if (stale) drawSheet();
+      else if (unsent) sendBand();
       else if (kind) ready(gl, kind);
       later(step);
     };
@@ -599,6 +634,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       if (sphereMesh) warm(gl, sphereMesh, coreMesh);
       foldMeshes = {};
       texture = gl.createTexture();
+      textureWidth = textureHeight = 0;
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);

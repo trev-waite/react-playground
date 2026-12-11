@@ -171,18 +171,24 @@ void main() { color = vec4(1.0); }`;
       const copies = new Map<string, number[]>();
       let torn = 0;
       let drift = 0;
+      let lost = 0;
       for (let vertex = 0; vertex < uv.length / 2; vertex++) {
         const [u, v, ku, kv] = [uv[2 * vertex]!, uv[2 * vertex + 1]!, key[2 * vertex]!, key[2 * vertex + 1]!];
         const [x, y, z] = [world[3 * vertex]!, world[3 * vertex + 1]!, world[3 * vertex + 2]!];
         const { width, height } = run.frame;
         const fold = run.shape === "box" ? boxPoint : envelopePoint;
         const expected = fold((u - 0.5) * width, (0.5 - v) * height, folds, run.frame, [(ku - 0.5) * width, (0.5 - kv) * height]);
+        if (![x, y, z, expected.x, expected.y, expected.z].every(Number.isFinite)) {
+          lost++;
+          continue;
+        }
         drift = Math.max(drift, Math.hypot(x - expected.x, y - expected.y, z - expected.z));
         const at = `${u} ${v}`;
         const first = copies.get(at);
         if (first) torn = Math.max(torn, Math.hypot(x - first[0]!, y - first[1]!, z - first[2]!));
         else copies.set(at, [x, y, z]);
       }
+      if (lost > 0) failures.push(`${name}, ${lost} vertices fold to a place that is not a finite number.`);
       if (torn > TORN) failures.push(`${name}, two copies of a crease vertex land ${torn.toFixed(3)} px apart.`);
       if (drift > DRIFT) failures.push(`${name}, the shader folds a point ${drift.toFixed(3)} px from where fold.ts does.`);
     }
