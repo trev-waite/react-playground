@@ -1,3 +1,5 @@
+import { HEMS } from "./fold";
+
 /** Wraps the page, a grid in page pixels with y up, onto a ball from its middle out, and places it on screen; wrap.ts `sheetPoint`. */
 export const SHEET_VERTEX = `#version 300 es
 precision highp float;
@@ -345,8 +347,9 @@ vec3 bend(vec2 at, vec2 key) {
 }
 ${FOLD_MAIN}`;
 
-/** A letter folded into its own envelope; fold.ts `envelopePoint`. uLayout: across, long, pocket, flap. uLayout2: corner, crease, under. uFolds2.x: under. */
+/** A letter folded into its own envelope; fold.ts `envelopePoint`. uLayout: across, long, pocket, flap. uLayout2: corner, crease. uHems: where each hem folds, past the page's edge for those it hasn't, and uFolds2 their angles. */
 export const ENVELOPE_VERTEX = `${FOLD_COMMON}
+uniform vec4 uHems;
 vec3 bend(vec2 at, vec2 key) {
   vec2 q = intoLayout(at);
   vec2 k = intoLayout(key);
@@ -354,7 +357,7 @@ vec3 bend(vec2 at, vec2 key) {
   float crease = uLayout2.y;
   vec3 p = vec3(mirror * q.x, q.y, 0.0);
   if (k.y < uLayout.z) {
-    if (k.y < uLayout2.z) p = fold(p, vec2(0.0, uLayout2.z), vec2(0.0, -1.0), uFolds2.x, crease, 1.0);
+    for (int hem = ${HEMS - 1}; hem >= 0; hem--) if (k.y < uHems[hem]) p = fold(p, vec2(0.0, uHems[hem]), vec2(0.0, -1.0), uFolds2[hem], crease * float(${HEMS} - hem) / ${HEMS + 1}.0, 1.0);
     p = fold(p, vec2(0.0, uLayout.z), vec2(0.0, -1.0), uFolds.x, crease, 1.0);
   } else if (k.y > uLayout.w) {
     vec2 o = vec2(0.5 * uLayout.x, 0.5 * uLayout.y - uLayout2.x);

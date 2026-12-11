@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { linkProgram, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoseAt, foldYaw, readyFold, type FoldPose, type FoldShape } from "./fold";
+import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoseAt, foldYaw, hemUniform, readyFold, type FoldPose, type FoldShape } from "./fold";
 import { creaseMesh } from "./mesh";
 import { paintSheet } from "./paint";
 import { isStageReady, readyStage, stageAt } from "./stage";
@@ -37,7 +37,7 @@ const COPY: Record<Shape, { intro: string; verse: string; back: string }> = {
 };
 
 const SPHERE_UNIFORMS = ["uPage", "uHold", "uGather", "uCurl", "uRadius", "uPoles", "uSpin", "uPivot", "uScale", "uTilt", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uCorner"] as const;
-const FOLD_UNIFORMS = ["uPage", "uTurned", "uLayout", "uLayout2", "uFolds", "uFolds2", "uCenter", "uRoll", "uYaw", "uTilt", "uScale", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uCorner", "uContact", "uContact2"] as const;
+const FOLD_UNIFORMS = ["uPage", "uTurned", "uLayout", "uLayout2", "uFolds", "uFolds2", "uHems", "uCenter", "uRoll", "uYaw", "uTilt", "uScale", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uCorner", "uContact", "uContact2"] as const;
 const CORE_UNIFORMS = ["uBox", "uTurned", "uCenter", "uRoll", "uYaw", "uTilt", "uScale", "uShiftY", "uDepth", "uCamera", "uDistance", "uLight", "uColor"] as const;
 type Uniforms<Name extends string> = Record<Name, WebGLUniformLocation | null>;
 type Linked<Name extends string> = { program: WebGLProgram; uniforms: Uniforms<Name> };
@@ -414,7 +414,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       const layout = envelopeLayout(frame);
       placeUniforms(gl, uniforms, kind, pose, still, layout.turned);
       gl.uniform4f(uniforms.uLayout, layout.across, layout.long, layout.pocket, layout.flap);
-      gl.uniform4f(uniforms.uLayout2, layout.corner, layout.crease, layout.under, 0);
+      gl.uniform4f(uniforms.uLayout2, layout.corner, layout.crease, 0, 0);
+      gl.uniform4f(uniforms.uHems, ...hemUniform(layout));
       const contact = envelopeContact(frame, d);
       gl.uniform4f(uniforms.uContact, contact.strength, contact.from, contact.top, contact.slant);
       gl.uniform3f(uniforms.uContact2, contact.pocket, contact.width, 0);

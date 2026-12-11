@@ -7,6 +7,7 @@ import {
   envelopeLayout,
   envelopePoint,
   foldPoseAt,
+  hemUniform,
   type FoldShape,
 } from "../src/live/navigation/WrapScroll/fold.ts";
 import { creaseMesh } from "../src/live/navigation/WrapScroll/mesh.ts";
@@ -24,9 +25,12 @@ const FRAMES: Frame[] = [
   { width: 1280, height: 860 },
   { width: 390, height: 844 },
   { width: 844, height: 390 },
+  // Short windows, whose long pages hem their bottom edge over and over.
+  { width: 1360, height: 523 },
+  { width: 1360, height: 333 },
   { width: 600, height: 600 },
 ];
-// Through a long page's under fold, then the tuck, where the box's gussets and back sheet fold over each other, and on to rest.
+// Through a long page's hems, then the tuck, where the box's gussets and back sheet fold over each other, and on to rest.
 const MOMENTS = [0.1, 0.16, 0.3, 0.45, 0.52, 0.57, 0.58, 0.59, 0.64, 0.72, 0.8, 0.86, 0.93, 1];
 // As the component cuts it.
 const CELLS = 32;
@@ -42,6 +46,7 @@ type Run = {
   turned: boolean;
   layout: number[];
   layout2: number[];
+  hems: number[];
   folds: number[][];
   uv: string;
   key: string;
@@ -65,8 +70,9 @@ function runs(): Run[] {
         frame,
         turned: shape === "box" ? box.turned : envelope.turned,
         layout: shape === "box" ? [box.width, box.height, box.depth, box.end] : [envelope.across, envelope.long, envelope.pocket, envelope.flap],
-        layout2: shape === "box" ? [box.edge, box.tuck, 0] : [envelope.corner, envelope.crease, envelope.under],
-        // Eight a moment, as the shaders' two vec4s take them; an envelope has five.
+        layout2: shape === "box" ? [box.edge, box.tuck] : [envelope.corner, envelope.crease],
+        hems: hemUniform(envelope),
+        // Eight a moment, as the shaders' two vec4s take them; an envelope has four and one for each hem.
         folds: MOMENTS.map(moment => {
           const { folds } = foldPoseAt(shape, moment, frame, camera(frame, FOV).distance);
           return Array.from({ length: 8 }, (_, i) => folds[i] ?? 0);
@@ -125,7 +131,8 @@ void main() { color = vec4(1.0); }`;
         gl.uniform2f(at("uPage"), run.frame.width, run.frame.height);
         gl.uniform1f(at("uTurned"), run.turned ? 1 : 0);
         gl.uniform4f(at("uLayout"), run.layout[0]!, run.layout[1]!, run.layout[2]!, run.layout[3]!);
-        gl.uniform4f(at("uLayout2"), run.layout2[0]!, run.layout2[1]!, run.layout2[2]!, 0);
+        gl.uniform4f(at("uLayout2"), run.layout2[0]!, run.layout2[1]!, 0, 0);
+        gl.uniform4fv(at("uHems"), run.hems);
         // Placed where it was folded, so what comes back is the fold alone.
         gl.uniform1f(at("uScale"), 1);
         gl.uniformMatrix4fv(at("uCamera"), false, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);

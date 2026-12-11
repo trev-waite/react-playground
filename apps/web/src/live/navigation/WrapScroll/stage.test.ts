@@ -11,6 +11,8 @@ const FRAMES: Frame[] = [
   { width: 720, height: 450 },
   { width: 600, height: 600 },
   { width: 1988, height: 320 },
+  { width: 3360, height: 1200 },
+  { width: 4900, height: 320 },
 ];
 const FOV = (38 * Math.PI) / 180;
 /** Points of the wrap between the table's steps as well as on them. */
@@ -22,6 +24,8 @@ function drawn(shape: FoldShape | "sphere", at: number, frame: Frame): { left: n
   const { distance } = camera(frame, FOV);
   const reach = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
   const take = (x: number, y: number, z: number) => {
+    // Nearer than this the camera cuts the paper off.
+    if (distance - z < 0.1 * distance) return;
     const scale = distance / (distance - z);
     reach.left = Math.min(reach.left, Math.max(0, frame.width / 2 + x * scale));
     reach.right = Math.max(reach.right, Math.min(frame.width, frame.width / 2 + x * scale));

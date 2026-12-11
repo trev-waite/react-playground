@@ -9,6 +9,12 @@ const FRAMES: Frame[] = [
   { width: 720, height: 450 },
   { width: 600, height: 600 },
 ];
+/** Short laptop windows, whose long pages hem their bottom edge from twice to four times. */
+const HEMMED: Frame[] = [
+  { width: 1360, height: 523 },
+  { width: 1360, height: 433 },
+  { width: 1360, height: 333 },
+];
 const SHAPES: FoldShape[] = ["box", "envelope"];
 const FOV = (38 * Math.PI) / 180;
 const CELLS = 64;
@@ -74,10 +80,11 @@ describe("Wrap Scroll folds", () => {
       expect(box).toBeLessThan(2);
       expect(stretch(sheet("box", 1, frame), frame)).toBeLessThan(1.05);
     }
+    for (const frame of HEMMED) for (let step = 0; step <= 50; step++) expect(stretch(sheet("envelope", step / 50, frame), frame)).toBeLessThan(1.001);
   });
 
   test("the finished envelope lies flat within its outline, its flap just off the pocket", () => {
-    for (const frame of FRAMES) {
+    for (const frame of [...FRAMES, ...HEMMED]) {
       const layout = envelopeLayout(frame);
       for (const point of sheet("envelope", 1, frame).flat()) {
         const [across, up] = layout.turned ? [-point.y, point.x] : [point.x, point.y];
@@ -90,28 +97,31 @@ describe("Wrap Scroll folds", () => {
     }
   });
 
-  test("the envelope keeps a real envelope's proportions, a long page folding its bottom edge in out of sight first", () => {
+  test("the envelope keeps a real envelope's proportions, a long page hemming its bottom edge out of sight first", () => {
     // Laptop windows lay the card out long and low; a phone's portrait page and a square one lie either side.
-    for (const frame of [...FRAMES, { width: 1200, height: 453 }, { width: 1840, height: 693 }, { width: 1432, height: 613 }, { width: 310, height: 500 }]) {
+    for (const frame of [...FRAMES, { width: 1200, height: 453 }, { width: 1840, height: 693 }, { width: 1432, height: 613 }, ...HEMMED, { width: 310, height: 500 }]) {
       const layout = envelopeLayout(frame);
       const aspect = layout.across / (layout.flap - layout.pocket);
-      expect(aspect).toBeGreaterThan(1.33);
+      expect(aspect).toBeGreaterThan(1.48);
       expect(aspect).toBeLessThan(1.8 + 1e-6);
       const pose = foldPoseAt("envelope", 1, frame, camera(frame, FOV).distance);
-      for (let row = 0; row <= CELLS; row++) {
-        const qy = -layout.long / 2 + (layout.long * row) / CELLS;
-        if (qy >= layout.under) continue;
-        for (let column = 0; column <= CELLS; column++) {
-          const qx = layout.across * (column / CELLS - 0.5);
-          const [x, y] = layout.turned ? [qy, -qx] : [qx, qy];
-          // Under the pocket, which lies two crease radii up.
-          expect(foldPoint("envelope", x, y, pose, frame).z).toBeLessThan(layout.crease);
-        }
-      }
+      // The envelope's front, each hem and the pocket over them, every one at a height of its own so none shows through another.
+      const ends = [-layout.long / 2, ...[...layout.hems].reverse(), layout.pocket, layout.flap];
+      const heights = ends.slice(1).map((end, i) => {
+        const qy = (ends[i]! + end) / 2;
+        const folded = foldPoint("envelope", ...((layout.turned ? [qy, 0] : [0, qy]) as [number, number]), pose, frame);
+        const up = layout.turned ? folded.x : folded.y;
+        expect(up).toBeGreaterThan(layout.pocket);
+        expect(up).toBeLessThan(layout.flap);
+        return folded.z;
+      });
+      expect(Math.max(...heights)).toBe(heights.at(-2)!);
+      const stacked = [...heights].sort((a, b) => a - b);
+      for (let i = 1; i < stacked.length; i++) expect(stacked[i]! - stacked[i - 1]!).toBeGreaterThan(0.3 * layout.crease);
     }
     // A page already shaped for an envelope folds just as it always has.
     const kept = envelopeLayout({ width: 720, height: 450 });
-    expect(kept.under).toBe(-kept.long / 2);
+    expect(kept.hems).toEqual([]);
     expect(Math.abs(kept.pocket - (-kept.long / 2 + 0.35 * kept.long))).toBeLessThan(1);
     expect(Math.abs(kept.flap - kept.pocket - 0.37 * kept.long)).toBeLessThan(1);
   });
@@ -132,7 +142,7 @@ describe("Wrap Scroll folds", () => {
   });
 
   test("scrolling never makes the sheet jump: no step moves it far more than the steps either side", () => {
-    for (const frame of FRAMES) {
+    for (const frame of [...FRAMES, ...HEMMED]) {
       const { distance } = camera(frame, FOV);
       for (const shape of SHAPES) {
         const placed = (m: number) => {
@@ -181,7 +191,7 @@ describe("Wrap Scroll folds", () => {
   });
 
   test("once the paper has left the frame, the folding shape keeps clear of all four of its edges", () => {
-    for (const frame of [...FRAMES, { width: 844, height: 390 }]) {
+    for (const frame of [...FRAMES, ...HEMMED, { width: 844, height: 390 }]) {
       const { distance } = camera(frame, FOV);
       for (const shape of SHAPES) {
         let widest = 0;
@@ -226,7 +236,7 @@ describe("Wrap Scroll folds", () => {
   });
 
   test("the closed flap's shading follows the flap's own edge over the pocket", () => {
-    for (const frame of FRAMES) {
+    for (const frame of [...FRAMES, ...HEMMED]) {
       const layout = envelopeLayout(frame);
       const pose = foldPoseAt("envelope", 1, frame, camera(frame, FOV).distance);
       const contact = envelopeContact(frame, pose.folds[3]!);
@@ -240,7 +250,7 @@ describe("Wrap Scroll folds", () => {
           const [x, y] = layout.turned ? [qy, -qx] : [qx, qy];
           const folded = foldPoint("envelope", x, y, pose, frame);
           const [across, up] = layout.turned ? [-folded.y, folded.x] : [folded.x, folded.y];
-          if (qy < layout.pocket && qy > layout.under) expect(Math.abs(up - (contact.from - qy))).toBeLessThan(tolerance);
+          if (qy < layout.pocket && qy > (layout.hems[0] ?? -Infinity)) expect(Math.abs(up - (contact.from - qy))).toBeLessThan(tolerance);
           if (qy > layout.flap) {
             const margin = Math.min(up - contact.top, up - Math.abs(across) - contact.slant);
             expect(margin).toBeGreaterThan(-tolerance);
@@ -262,7 +272,7 @@ describe("Wrap Scroll folds", () => {
 
 describe("Wrap Scroll crease mesh", () => {
   test("every copy of a vertex on a crease folds to the same place, whichever piece it belongs to", () => {
-    for (const frame of FRAMES) {
+    for (const frame of [...FRAMES, ...HEMMED]) {
       const { distance } = camera(frame, FOV);
       for (const shape of SHAPES) {
         const mesh = creaseMesh(frame, shape === "box" ? boxCreases(frame) : envelopeCreases(frame), 32);

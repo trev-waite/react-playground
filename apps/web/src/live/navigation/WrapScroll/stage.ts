@@ -7,6 +7,8 @@ export type Stage = { left: number; top: number; right: number; bottom: number }
 const STEPS = 48;
 /** Room left round the drawing's reach, in frame pixels, for its antialiased edge and what falls between samples. */
 const MARGIN = 8;
+/** The same room as a share of the frame's long side, where that is more: what falls between samples grows with the frame. */
+const MARGIN_SHARE = 0.005;
 /** Page points sampled across and down for the sphere's free paper, besides those along its edges. */
 const ACROSS = 12;
 const DOWN = 16;
@@ -41,6 +43,7 @@ function stageTable(shape: FoldShape | "sphere", frame: Frame, distance: number)
   const reach = new Float64Array((STEPS + 2) * 4);
   for (let step = 0; step <= STEPS; step++) reach.set(reachAt(shape, step / STEPS, frame, distance), step * 4);
   reach.set(reach.subarray(STEPS * 4, STEPS * 4 + 4), (STEPS + 1) * 4);
+  const margin = Math.max(MARGIN, MARGIN_SHARE * Math.max(frame.width, frame.height));
   // A point of the wrap between two steps reaches no further than both, and the steps either side catch a reach that peaks between them.
   const table = new Float64Array((STEPS + 1) * 4);
   for (let step = 0; step <= STEPS; step++) {
@@ -49,7 +52,7 @@ function stageTable(shape: FoldShape | "sphere", frame: Frame, distance: number)
     const top = Math.min(...near.map(at => reach[at * 4 + 1]!));
     const right = Math.max(...near.map(at => reach[at * 4 + 2]!));
     const bottom = Math.max(...near.map(at => reach[at * 4 + 3]!));
-    table.set([Math.max(0, left - MARGIN), Math.max(0, top - MARGIN), Math.min(frame.width, right + MARGIN), Math.min(frame.height, bottom + MARGIN)], step * 4);
+    table.set([Math.max(0, left - margin), Math.max(0, top - margin), Math.min(frame.width, right + margin), Math.min(frame.height, bottom + margin)], step * 4);
   }
   stages = [{ shape, width: frame.width, height: frame.height, distance, table }, ...stages.filter(other => other.shape !== shape)];
   return table;
