@@ -1,5 +1,5 @@
 import { pageScript, type InPageCurve } from "./page.ts";
-import { readTrace, type Trace, type Track } from "./trace.ts";
+import { parseTrace, type Trace, type Track } from "./trace.ts";
 
 /** The part of a Playwright `Page` Curve uses. */
 export type Page = {
@@ -26,7 +26,7 @@ const STALL_MS = 5_000;
  * Puts Curve's clock in every document the page loads from now on, before the page's own scripts, and in the one it has
  * now. Call it before `goto`: a timer or frame a page asked for before Curve arrived runs on real time.
  */
-export async function install(page: Page): Promise<void> {
+export async function installClock(page: Page): Promise<void> {
   // Each call would add the script again to every page the tab loads, so calls share the first, even while it runs.
   let adding = installed.get(page);
   if (!adding) {
@@ -42,23 +42,23 @@ export async function install(page: Page): Promise<void> {
 const installed = new WeakMap<Page, Promise<unknown>>();
 
 /**
- * Holds the page's time, samples `track`, and runs `action`, which moves time with `time.advance` and `time.until`;
+ * Holds the page's time, samples `tracks`, and runs `action`, which moves time with `time.advance` and `time.until`;
  * then moves time on `tailMs` and hands it back. The page sees only Curve's time, so the same page and action give the
  * same trace every run, one frame every `frameMs` (60 Hz). Let the action wait for the motion's own sign that it is done;
- * the tail is where a late jump or drift shows. The page needs `install` first.
+ * the tail is where a late jump or drift shows. The page needs `installClock` first.
  */
 export async function record(
   page: Page,
   action: (time: Time) => Promise<unknown>,
-  { track, tailMs, frameMs = SIXTY_HZ }: { track: Track[]; tailMs: number; frameMs?: number },
+  { tracks, tailMs, frameMs = SIXTY_HZ }: { tracks: Track[]; tailMs: number; frameMs?: number },
 ): Promise<Trace> {
-  const names = track.map(({ name }) => name);
-  if (names.length === 0 || new Set(names).size !== names.length) throw new Error(`Curve: track needs one or more values with unique names; got ${JSON.stringify(names)}.`);
+  const names = tracks.map(({ name }) => name);
+  if (names.length === 0 || new Set(names).size !== names.length) throw new Error(`Curve: tracks need one or more values with unique names; got ${JSON.stringify(names)}.`);
   if (!(tailMs >= 0 && Number.isFinite(tailMs))) throw new Error(`Curve: tailMs should be 0 or more; got ${tailMs}.`);
   if (!(frameMs > 0 && Number.isFinite(frameMs))) throw new Error(`Curve: frameMs should be more than 0; got ${frameMs}.`);
-  if (!(await page.evaluate(() => "__curve" in window, undefined))) throw new Error("Curve: call install(page) before the page loads, so every timer and frame it asks for runs on Curve's clock.");
+  if (!(await page.evaluate(() => "__curve" in window, undefined))) throw new Error("Curve: call installClock(page) before the page loads, so every timer and frame it asks for runs on Curve's clock.");
 
-  const recording: string = await page.evaluate(([tracked, frame]) => (window as InPage).__curve!.start(tracked, frame), [track, frameMs] as const);
+  const recording: string = await page.evaluate(([tracked, frame]) => (window as InPage).__curve!.start(tracked, frame), [tracks, frameMs] as const);
   // Moving time is the only way the action progresses, so an action left waiting with time held is waiting for motion.
   let moving = 0;
   let still = Date.now();
@@ -95,7 +95,7 @@ export async function record(
     still = Date.now();
     await Promise.race([action(time), stalled]).finally(() => clearInterval(watch));
     ended = true;
-    return readTrace(await page.evaluate(([id, tail]) => (window as InPage).__curve!.finish(id, tail), [recording, tailMs] as const));
+    return parseTrace(await page.evaluate(([id, tail]) => (window as InPage).__curve!.finish(id, tail), [recording, tailMs] as const));
   } catch (error) {
     ended = true;
     // A page the action navigated away has no recording left to cancel; the action's own error is the one to see.

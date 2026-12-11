@@ -1,32 +1,32 @@
 import { expect, test } from "bun:test";
-import { frames, glide, one, snapped, spring, still, trace, twoStage, uneven, without, type Motion } from "./fixtures.ts";
-import { analyze, readTrace, type Check, type FailReason, type Finding, type InconclusiveReason } from "./index.ts";
+import { frames, glide, one, snapped, spring, still, trace, stalls, uneven, without, type Motion } from "./fixtures.ts";
+import { analyze, parseTrace, type Check, type FailReason, type Finding, type InconclusiveReason } from "./index.ts";
 
 /**
  * How every kind of finding reads, pinned in __snapshots__. A change to a
  * message shows up as a diff to review; accept it with `bun test --update-snapshots`.
  */
 
-const twoStageCheck: Check = { check: "two-stage", value: "x" };
-const snapCheck: Check = { check: "snap", value: "x", to: 100, within: 0.5 };
-const settleCheck: Check = { check: "settle", value: "x", to: 100, within: 0.5 };
-const overshootCheck: Check = { check: "overshoot", value: "x", to: 100, max: 2 };
+const stallCheck: Check = { check: "stall", track: "x" };
+const snapCheck: Check = { check: "snap", track: "x", to: 100, within: 0.5 };
+const settleCheck: Check = { check: "settle", track: "x", to: 100, within: 0.5 };
+const overshootCheck: Check = { check: "overshoot", track: "x", to: 100, max: 2 };
 const jumps: Motion = t => (t < 480 ? 46 + t * 0.1 : 100);
 
 const catalogue: Record<string, () => Finding> = {
-  "two-stage: one eased motion": () => one(glide, frames(800), twoStageCheck),
-  "two-stage: a stop part way": () => one(twoStage, frames(900), twoStageCheck),
-  "two-stage: a stop inside a gap": () => one(twoStage, without(frames(900), 260, 390), twoStageCheck),
-  "two-stage: a pause could hide between moves": () => one(t => (t < 200 ? t / 5 : t < 330 ? 40 + (t - 200) / 50 : Math.min(100, 42.6 + (t - 330) / 5)), without(frames(800), 201, 329), twoStageCheck),
-  "two-stage: frames stopped after a hold": () => analyze(trace(t => Math.min(40, t * 0.4), frames(400), 0, 700), [twoStageCheck])[0]!,
-  "two-stage: never moved": () => one(still, frames(600), twoStageCheck),
-  "two-stage: too few samples": () => one(still, [0, 20, 40], twoStageCheck),
-  "two-stage: samples too far apart": () => one(still, frames(600, 120), twoStageCheck),
+  "stall: one eased motion": () => one(glide, frames(800), stallCheck),
+  "stall: a stop part way": () => one(stalls, frames(900), stallCheck),
+  "stall: a stop inside a gap": () => one(stalls, without(frames(900), 260, 390), stallCheck),
+  "stall: a pause could hide between moves": () => one(t => (t < 200 ? t / 5 : t < 330 ? 40 + (t - 200) / 50 : Math.min(100, 42.6 + (t - 330) / 5)), without(frames(800), 201, 329), stallCheck),
+  "stall: frames stopped after a hold": () => analyze(trace(t => Math.min(40, t * 0.4), frames(400), 0, 700), [stallCheck])[0]!,
+  "stall: never moved": () => one(still, frames(600), stallCheck),
+  "stall: too few samples": () => one(still, [0, 20, 40], stallCheck),
+  "stall: samples too far apart": () => one(still, frames(600, 120), stallCheck),
   "snap: an eased landing": () => one(glide, frames(800), snapCheck),
   "snap: a jump into the band": () => one(snapped, frames(800), snapCheck),
   "snap: a landing inside a gap": () => one(glide, without(frames(800), 430, 510), snapCheck),
   "snap: a dropped frame before the landing": () => one(jumps, without(frames(800, 16), 464, 464), snapCheck),
-  "two-stage: frames too coarse to judge": () => one(twoStage, frames(900, 30), twoStageCheck),
+  "stall: frames too coarse to judge": () => one(stalls, frames(900, 30), stallCheck),
   "snap: frames too coarse to judge": () => one(snapped, frames(900, 30), snapCheck),
   "snap: never moved": () => one(still, frames(600), snapCheck),
   "snap: never reached the band": () => one(t => Math.min(80, t), frames(600), snapCheck),
@@ -36,7 +36,7 @@ const catalogue: Record<string, () => Finding> = {
   "settle: never reached its band": () => one(t => Math.min(90, glide(t)), frames(900), settleCheck, 520),
   "settle: a gap across its deadline": () => one(glide, without(frames(900), 470, 520), settleCheck, 510),
   "settle: last seen before its deadline": () => one(t => (t > 600 ? null : glide(t)), frames(900), settleCheck, 700),
-  "settle: first seen after its deadline": () => one(t => (t < 208 ? null : 100), frames(600), { ...settleCheck, by: 200 }),
+  "settle: first seen after its deadline": () => one(t => (t < 208 ? null : 100), frames(600), { ...settleCheck, byMs: 200 }),
   "settle: an unwatched end": () => analyze(trace(glide, frames(900), 520, 1100), [settleCheck])[0]!,
   "overshoot: within its limit": () => one(spring, frames(1200), { ...overshootCheck, max: 8 }),
   "overshoot: past its limit": () => one(spring, frames(1200), overshootCheck),
@@ -49,7 +49,7 @@ const catalogue: Record<string, () => Finding> = {
 
 /** Every reason a check can give; the type makes a new reason need a line here, and the test makes it need a case above. */
 const reasons = {
-  dip: true,
+  stall: true,
   snap: true,
   overshoot: true,
   "outside-band": true,
@@ -59,8 +59,8 @@ const reasons = {
   "coarse-frames": true,
   gap: true,
   "dropped-frame": true,
-  "no-landing": true,
-  "no-direction": true,
+  "never-landed": true,
+  "started-on-target": true,
   "unseen-at-deadline": true,
 } satisfies Record<FailReason | InconclusiveReason, true>;
 
@@ -84,11 +84,11 @@ test("the README's example findings are what analyze says of its janky motion", 
   const eased = (p: number) => 1 - (1 - p) ** 3;
   const janky = (t: number) => (t < 183 ? 0.8 + 0.08 * eased(t / 183) : t < 250 ? 0.88 : t < 300 ? 0.88 + 0.08 * ((t - 250) / 50) : 1);
   const times = frames(450);
-  const recorded = readTrace({ version: 1, names: ["panel.scale"], actionEnd: 320, end: times.at(-1)!, frames: times.map(t => ({ t, values: [janky(t)] })) });
+  const recorded = parseTrace({ version: 1, names: ["panel.scale"], actionEnd: 320, end: times.at(-1)!, frames: times.map(t => ({ t, values: [janky(t)] })) });
   const failed = analyze(recorded, [
-    { check: "two-stage", value: "panel.scale" },
-    { check: "snap", value: "panel.scale", to: 1, within: 0.001 },
-    { check: "settle", value: "panel.scale", to: 1, within: 0.001 },
+    { check: "stall", track: "panel.scale" },
+    { check: "snap", track: "panel.scale", to: 1, within: 0.001 },
+    { check: "settle", track: "panel.scale", to: 1, within: 0.001 },
   ]).flatMap(finding => (finding.status === "fail" ? [`${finding.reason} ${finding.message}`] : []));
   const readme = await Bun.file(new URL("../README.md", import.meta.url)).text();
   expect(readme).toContain(`\`\`\`text\n${failed.join("\n")}\n\`\`\``);

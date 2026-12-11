@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { chromium, webkit, type Browser, type Page } from "playwright";
-import { analyze, install, record, type Check, type Time, type Track } from "./index.ts";
+import { analyze, installClock, record, type Check, type Time, type Track } from "./index.ts";
 
-// Curve end to end, in a real browser: install, record a motion on Curve's clock, check it.
+// Curve end to end, in a real browser: installClock, record a motion on Curve's clock, check it.
 
 let browser: Browser;
 let page: Page;
@@ -16,13 +16,13 @@ beforeAll(() => {
 beforeEach(async () => {
   await page?.close();
   page = await browser.newPage();
-  await install(page);
+  await installClock(page);
 });
 
 afterAll(() => clearInterval(awake));
 
 const BOX = `<div id="box" style="position:absolute;left:0;top:0;width:100px;height:100px;background:#000"></div>`;
-const track: Track[] = [{ name: "box.x", selector: "#box", property: "x" }];
+const BOX_X: Track[] = [{ name: "box.x", selector: "#box", property: "x" }];
 
 /** Moves the box along x with `keyframes` over `ms`, and waits on the page's time until it is done. */
 const animate = (keyframes: Keyframe[], ms: number, easing = "linear") => async (time: Time) => {
@@ -93,7 +93,7 @@ async function everyClock(ranMs: number) {
       await time.advance(600);
       ended = await page.evaluate(() => performance.now());
     },
-    { track: EVERY_TRACK, tailMs: 100 },
+    { tracks: EVERY_TRACK, tailMs: 100 },
   );
   return { trace, ended };
 }
@@ -117,7 +117,7 @@ for (const engine of [chromium, webkit])
         for (const ranMs of [300, 1100, 2100, 4200]) {
           await page.close();
           page = await browser.newPage();
-          await install(page);
+          await installClock(page);
           expect(await everyClock(ranMs)).toEqual(first);
         }
       }, 60_000);
@@ -139,7 +139,7 @@ for (const engine of [chromium, webkit])
               await time.advance(2);
             }
           },
-          { track, tailMs: 0 },
+          { tracks: BOX_X, tailMs: 0 },
         );
         expect(await page.evaluate(() => (window as unknown as { seen: number[] }).seen)).toEqual([0, 2, 4, 6, 8, 10]);
       }, 20_000);
@@ -174,7 +174,7 @@ for (const engine of [chromium, webkit])
             });
             await time.advance(60);
           },
-          { track, tailMs: 0, frameMs: 10 },
+          { tracks: BOX_X, tailMs: 0, frameMs: 10 },
         );
         expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["ended 30", "timer 31", "resized 40"]);
       }, 20_000);
@@ -192,7 +192,7 @@ for (const engine of [chromium, webkit])
             });
             await time.advance(20);
           },
-          { track: [{ name: "late.x", selector: "#late", property: "x" }], tailMs: 0, frameMs: 10 },
+          { tracks: [{ name: "late.x", selector: "#late", property: "x" }], tailMs: 0, frameMs: 10 },
         );
         expect(trace.frames.map(({ values }) => values[0])).toEqual([null, 100, 100]);
       }, 20_000);
@@ -206,7 +206,7 @@ for (const engine of [chromium, webkit])
             await time.advance(30);
             expect(await page.evaluate(() => document.getAnimations().map(({ currentTime, playbackRate }) => [currentTime, playbackRate]))).toEqual([[980, -1]]);
           },
-          { track, tailMs: 0, frameMs: 10 },
+          { tracks: BOX_X, tailMs: 0, frameMs: 10 },
         );
       }, 20_000);
 
@@ -222,7 +222,7 @@ for (const engine of [chromium, webkit])
             });
             await time.advance(40);
           },
-          { track, tailMs: 0, frameMs: 10 },
+          { tracks: BOX_X, tailMs: 0, frameMs: 10 },
         );
         expect(trace.frames.map(({ values }) => values[0])).toEqual([0, 0, 50, 100, 100]);
       }, 20_000);
@@ -230,7 +230,7 @@ for (const engine of [chromium, webkit])
       test("an animation finished in one recording and reversed in the next plays back from its end, a frame after it turned", async () => {
         await page.setContent(BOX);
         const state = () => page.evaluate(() => document.getAnimations().map(({ playState, currentTime, playbackRate }) => [playState, Number(currentTime), playbackRate]));
-        await record(page, animate([{ transform: "none" }, { transform: "translateX(200px)" }], 1000), { track, tailMs: 50 });
+        await record(page, animate([{ transform: "none" }, { transform: "translateX(200px)" }], 1000), { tracks: BOX_X, tailMs: 50 });
         expect(await state()).toEqual([["finished", 1000, 1]]);
         await page.waitForTimeout(100);
         await record(
@@ -244,7 +244,7 @@ for (const engine of [chromium, webkit])
             // On the grid Curve keeps held times on, to the microsecond WebKit rounds an animation's time to.
             expect(currentTime).toBeCloseTo(1000 - 2 * (1000 / 60), 2);
           },
-          { track, tailMs: 0 },
+          { tracks: BOX_X, tailMs: 0 },
         );
       }, 20_000);
 
@@ -261,7 +261,7 @@ for (const engine of [chromium, webkit])
               await page.waitForTimeout(waitMs);
               await time.advance(30);
             },
-            { track, tailMs: 0, frameMs: 10 },
+            { tracks: BOX_X, tailMs: 0, frameMs: 10 },
           );
         };
         const first = await after(0);
@@ -281,7 +281,7 @@ for (const engine of [chromium, webkit])
               await page.waitForTimeout(waitMs);
               await time.advance(50);
             },
-            { track, tailMs: 0, frameMs: 10 },
+            { tracks: BOX_X, tailMs: 0, frameMs: 10 },
           );
         };
         const first = await after(0);
@@ -292,7 +292,7 @@ for (const engine of [chromium, webkit])
       test("hands time back afterwards, so the page runs on from where the recording left it", async () => {
         await page.setContent(BOX);
         const start = (time: Time) => page.evaluate(() => void document.querySelector("#box")!.animate([{ transform: "none" }, { transform: "translateX(200px)" }], 2000)).then(() => time.advance(500));
-        await record(page, start, { track, tailMs: 0 });
+        await record(page, start, { tracks: BOX_X, tailMs: 0 });
         const before = await page.evaluate(() => ({ now: performance.now(), x: document.querySelector("#box")!.getBoundingClientRect().x }));
         await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 200)));
         const after = await page.evaluate(() => ({ now: performance.now(), x: document.querySelector("#box")!.getBoundingClientRect().x }));
@@ -330,7 +330,7 @@ for (const engine of [chromium, webkit])
               await page.waitForTimeout(waitMs);
               await time.advance(100);
             },
-            { track: copy, tailMs: 0, frameMs: 10 },
+            { tracks: copy, tailMs: 0, frameMs: 10 },
           );
         };
         const first = await after(0);
@@ -347,7 +347,7 @@ for (const engine of [chromium, webkit])
             await page.evaluate(() => new ResizeObserver(() => Object.assign(window, { seen: ["resized"] })).observe(document.querySelector("#box")!));
             await time.until(() => (window as unknown as Seen).seen, undefined, { withinMs: 0 });
           },
-          { track, tailMs: 0 },
+          { tracks: BOX_X, tailMs: 0 },
         );
         expect(trace.end).toBe(0);
       }, 20_000);
@@ -380,7 +380,7 @@ for (const engine of [chromium, webkit])
             });
             await time.advance(10);
           },
-          { track, tailMs: 0 },
+          { tracks: BOX_X, tailMs: 0 },
         );
         expect(await seen()).toEqual(["detached 0 1", "buffer 8 1", "timer 2"]);
       }, 20_000);
@@ -396,9 +396,9 @@ for (const engine of [chromium, webkit])
           });
           await time.advance(10);
         };
-        await expect(record(page, loop, { track, tailMs: 0 })).rejects.toThrow("tasks without its time moving on");
+        await expect(record(page, loop, { tracks: BOX_X, tailMs: 0 })).rejects.toThrow("tasks without its time moving on");
         await page.evaluate(() => void ((window as unknown as { channel: MessageChannel }).channel.port1.onmessage = null));
-        expect((await record(page, time => time.advance(20), { track, tailMs: 0 })).end).toBe(20);
+        expect((await record(page, time => time.advance(20), { tracks: BOX_X, tailMs: 0 })).end).toBe(20);
       }, 60_000);
 
       test("an event Curve delivers says what the browser's said, once, with the page's times", async () => {
@@ -419,7 +419,7 @@ for (const engine of [chromium, webkit])
             });
             await time.advance(100);
           },
-          { track, tailMs: 0 },
+          { tracks: BOX_X, tailMs: 0 },
         );
         // Each engine orders the events of one frame its own way. Curve's copies are not the browser's, so not trusted.
         expect((await seen()).toSorted()).toEqual(["animationend fade 0.02 false", "finish 30 50", "finish CSSAnimation", "finish CSSTransition", "transitionend left 0.04 false"]);
@@ -441,7 +441,7 @@ for (const engine of [chromium, webkit])
             await page.evaluate(() => (window as unknown as { animation: Animation }).animation.cancel());
             await time.advance(20);
           },
-          { track, tailMs: 0 },
+          { tracks: BOX_X, tailMs: 0 },
         );
         expect(await seen()).toEqual(["cancel"]);
       }, 20_000);
@@ -450,12 +450,12 @@ for (const engine of [chromium, webkit])
     describe("checks on real motion", () => {
       test("passes a smooth eased move on every check", async () => {
         await page.setContent(BOX);
-        const trace = await record(page, animate([{ transform: "translateX(0)" }, { transform: "translateX(200px)" }], 500, "ease-in-out"), { track, tailMs: 200 });
+        const trace = await record(page, animate([{ transform: "translateX(0)" }, { transform: "translateX(200px)" }], 500, "ease-in-out"), { tracks: BOX_X, tailMs: 200 });
         const checks: Check[] = [
-          { check: "two-stage", value: "box.x" },
-          { check: "snap", value: "box.x", to: 200, within: 0.5 },
-          { check: "settle", value: "box.x", to: 200, within: 0.5 },
-          { check: "overshoot", value: "box.x", to: 200, max: 0.5 },
+          { check: "stall", track: "box.x" },
+          { check: "snap", track: "box.x", to: 200, within: 0.5 },
+          { check: "settle", track: "box.x", to: 200, within: 0.5 },
+          { check: "overshoot", track: "box.x", to: 200, max: 0.5 },
         ];
         expect(analyze(trace, checks).map(({ check, status, message }) => [check, status, message])).toEqual(checks.map(({ check }) => [check, "pass", expect.any(String)]));
       }, 10_000);
@@ -463,8 +463,8 @@ for (const engine of [chromium, webkit])
       test("fails a move that holds part way and then goes on", async () => {
         await page.setContent(BOX);
         const held = [{ transform: "translateX(0)" }, { transform: "translateX(100px)", offset: 0.35 }, { transform: "translateX(100px)", offset: 0.65 }, { transform: "translateX(200px)" }];
-        const trace = await record(page, animate(held, 700), { track, tailMs: 100 });
-        expect(analyze(trace, [{ check: "two-stage", value: "box.x" }])[0]).toMatchObject({ status: "fail", reason: "dip" });
+        const trace = await record(page, animate(held, 700), { tracks: BOX_X, tailMs: 100 });
+        expect(analyze(trace, [{ check: "stall", track: "box.x" }])[0]).toMatchObject({ status: "fail", reason: "stall" });
       }, 10_000);
 
       test("fails a move that eases most of the way and then jumps the rest", async () => {
@@ -477,8 +477,8 @@ for (const engine of [chromium, webkit])
             box.style.transform = "translateX(200px)";
           });
         };
-        const trace = await record(page, jump, { track, tailMs: 200 });
-        expect(analyze(trace, [{ check: "snap", value: "box.x", to: 200, within: 0.5 }])[0]).toMatchObject({ status: "fail", reason: "snap", observed: 20 });
+        const trace = await record(page, jump, { tracks: BOX_X, tailMs: 200 });
+        expect(analyze(trace, [{ check: "snap", track: "box.x", to: 200, within: 0.5 }])[0]).toMatchObject({ status: "fail", reason: "snap", observed: 20 });
       }, 10_000);
 
       test("reads a hidden element as missing, at every frame on the grid, as plain JSON", async () => {
@@ -487,7 +487,7 @@ for (const engine of [chromium, webkit])
           await time.advance(100);
           await page.evaluate(() => void (document.querySelector<HTMLElement>("#box")!.style.visibility = "hidden"));
         };
-        const trace = await record(page, hide, { track: [...track, { name: "none", selector: "#nothing", property: "y" }], tailMs: 150, frameMs: 10 });
+        const trace = await record(page, hide, { tracks: [...BOX_X, { name: "none", selector: "#nothing", property: "y" }], tailMs: 150, frameMs: 10 });
         const values = trace.frames.map(({ values }) => values);
         expect(values[0]).toEqual([0, null]);
         expect(values.at(-1)).toEqual([null, null]);
@@ -500,29 +500,29 @@ for (const engine of [chromium, webkit])
     describe("the recording", () => {
       test("surfaces the action's own error and leaves the page free to record again", async () => {
         await page.setContent(BOX);
-        await expect(record(page, () => Promise.reject(new Error("the button was not there")), { track, tailMs: 0 })).rejects.toThrow("the button was not there");
-        expect((await record(page, async () => {}, { track, tailMs: 0 })).frames.length).toBe(1);
+        await expect(record(page, () => Promise.reject(new Error("the button was not there")), { tracks: BOX_X, tailMs: 0 })).rejects.toThrow("the button was not there");
+        expect((await record(page, async () => {}, { tracks: BOX_X, tailMs: 0 })).frames.length).toBe(1);
       });
 
       test("refuses a second recording on a page that is still recording", async () => {
         await page.setContent(BOX);
-        const first = record(page, time => time.advance(100), { track, tailMs: 0 });
-        await expect(record(page, async () => {}, { track, tailMs: 0 })).rejects.toThrow("Curve is already recording");
+        const first = record(page, time => time.advance(100), { tracks: BOX_X, tailMs: 0 });
+        await expect(record(page, async () => {}, { tracks: BOX_X, tailMs: 0 })).rejects.toThrow("Curve is already recording");
         expect((await first).frames.length).toBe(7);
       });
 
       test("says how to wait when the action waits on motion with time held, and when until never comes true", async () => {
         await page.setContent(BOX);
-        await expect(record(page, time => time.until(() => false, undefined, { withinMs: 100 }), { track, tailMs: 0 })).rejects.toThrow("time.until's predicate was still false after 100 ms of page time");
+        await expect(record(page, time => time.until(() => false, undefined, { withinMs: 100 }), { tracks: BOX_X, tailMs: 0 })).rejects.toThrow("time.until's predicate was still false after 100 ms of page time");
         const waiting = () => page.evaluate(() => document.querySelector("#box")!.animate([{ opacity: 0 }, { opacity: 1 }], 100).finished.then(() => {}));
-        await expect(record(page, waiting, { track, tailMs: 0 })).rejects.toThrow("without moving the page's time");
+        await expect(record(page, waiting, { tracks: BOX_X, tailMs: 0 })).rejects.toThrow("without moving the page's time");
       }, 30_000);
 
       test("refuses to move time from a recording that has ended", async () => {
         await page.setContent(BOX);
         let kept: Time | undefined;
-        await record(page, async time => void (kept = time), { track, tailMs: 0 });
-        const next = record(page, time => time.advance(50), { track, tailMs: 0 });
+        await record(page, async time => void (kept = time), { tracks: BOX_X, tailMs: 0 });
+        const next = record(page, time => time.advance(50), { tracks: BOX_X, tailMs: 0 });
         await expect(kept!.advance(10)).rejects.toThrow("this recording has ended");
         expect((await next).end).toBe(50);
       });
@@ -541,7 +541,7 @@ for (const engine of [chromium, webkit])
             await resumed;
             await time.advance(10);
           },
-          { track, tailMs: 0 },
+          { tracks: BOX_X, tailMs: 0 },
         ).catch((error: Error) => error.message);
         await navigated;
         const second = record(
@@ -551,7 +551,7 @@ for (const engine of [chromium, webkit])
             await first;
             await time.advance(50);
           },
-          { track, tailMs: 0 },
+          { tracks: BOX_X, tailMs: 0 },
         );
         expect(await first).toContain("that recording has ended; another one is running now");
         expect((await second).end).toBe(50);
@@ -560,20 +560,20 @@ for (const engine of [chromium, webkit])
       test("puts Curve's clock in the pages a tab loads once, however many times it is installed", async () => {
         const scripts: string[] = [];
         const tab = { evaluate: <R,>() => Promise.resolve(undefined as R), addInitScript: ({ content }: { content: string }) => Promise.resolve(void scripts.push(content)) };
-        await Promise.all([install(tab), install(tab)]);
-        await install(tab);
+        await Promise.all([installClock(tab), installClock(tab)]);
+        await installClock(tab);
         expect(scripts.length).toBe(1);
       });
 
       test("refuses a page without Curve's clock, and tracks or times it could not record, before touching the page", async () => {
         const bare = await browser.newPage();
-        await expect(record(bare, async () => {}, { track, tailMs: 0 })).rejects.toThrow("call install(page) before the page loads");
+        await expect(record(bare, async () => {}, { tracks: BOX_X, tailMs: 0 })).rejects.toThrow("call installClock(page) before the page loads");
         await bare.close();
         const untouched = { evaluate: () => Promise.reject(new Error("touched the page")), addInitScript: () => Promise.reject(new Error("touched the page")) };
-        await expect(record(untouched, async () => {}, { track: [], tailMs: 0 })).rejects.toThrow("track needs one or more values with unique names");
-        await expect(record(untouched, async () => {}, { track: [...track, ...track], tailMs: 0 })).rejects.toThrow('got ["box.x","box.x"]');
-        await expect(record(untouched, async () => {}, { track, tailMs: -1 })).rejects.toThrow("tailMs should be 0 or more");
-        await expect(record(untouched, async () => {}, { track, tailMs: 0, frameMs: 0 })).rejects.toThrow("frameMs should be more than 0");
+        await expect(record(untouched, async () => {}, { tracks: [], tailMs: 0 })).rejects.toThrow("tracks need one or more values with unique names");
+        await expect(record(untouched, async () => {}, { tracks: [...BOX_X, ...BOX_X], tailMs: 0 })).rejects.toThrow('got ["box.x","box.x"]');
+        await expect(record(untouched, async () => {}, { tracks: BOX_X, tailMs: -1 })).rejects.toThrow("tailMs should be 0 or more");
+        await expect(record(untouched, async () => {}, { tracks: BOX_X, tailMs: 0, frameMs: 0 })).rejects.toThrow("frameMs should be more than 0");
       });
     });
   });

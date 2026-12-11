@@ -1,4 +1,4 @@
-import { analyze, readTrace, type Check, type Finding, type Trace } from "./index.ts";
+import { analyze, parseTrace, type Check, type Finding, type Trace } from "./index.ts";
 
 /** Motions and frame timings for the tests, made up so each shows one thing. */
 
@@ -6,7 +6,7 @@ export type Motion = (t: number) => number | null;
 
 /** `x` sampled at each of `times`, with the action done at `actionEnd` and sampling stopped at `end`. */
 export function trace(x: Motion, times: number[], actionEnd = 0, end = times.at(-1) ?? 0): Trace {
-  return readTrace({ version: 1, names: ["x"], actionEnd, end, frames: times.map(t => ({ t, values: [x(t)] })) });
+  return parseTrace({ version: 1, names: ["x"], actionEnd, end, frames: times.map(t => ({ t, values: [x(t)] })) });
 }
 
 /** Frames every `ms` to `until`, leaving out any `dropped` picks. */
@@ -32,7 +32,7 @@ const clamp = (t: number) => Math.min(1, Math.max(0, t));
 /** 0 to 100 over 400 ms from 100 ms, eased in and out, then held. */
 export const glide: Shape = t => 100 * smooth(clamp((t - 100) / 400));
 /** The same, but stopped at 40 for 150 ms on the way. */
-export const twoStage: Shape = t => (t < 250 ? glide(t) * (40 / glide(250)) : t < 400 ? 40 : 40 + 60 * smooth(clamp((t - 400) / 250)));
+export const stalls: Shape = t => (t < 250 ? glide(t) * (40 / glide(250)) : t < 400 ? 40 : 40 + 60 * smooth(clamp((t - 400) / 250)));
 /** An underdamped spring from 0 to 100 that peaks near 106.7 at 141 ms and rings down. */
 export const spring: Shape = t => 100 - 100 * Math.exp(-t / 60) * Math.cos(t / 60);
 /** Eases toward 100 but stops at 95, then jumps the rest of the way. */

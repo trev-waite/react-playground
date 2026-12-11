@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { frames, glide, one, smooth, snapped, spring, still, trace, twoStage, uneven, without } from "./fixtures.ts";
-import { analyze, readTrace, type Check } from "./index.ts";
+import { frames, glide, one, smooth, snapped, spring, still, trace, stalls, uneven, without } from "./fixtures.ts";
+import { analyze, parseTrace, type Check } from "./index.ts";
 
 // What each check decides. How a finding reads is pinned in golden.test.ts.
 
-describe("two-stage motion", () => {
-  const check: Check = { check: "two-stage", value: "x" };
+describe("a stall part way", () => {
+  const check: Check = { check: "stall", track: "x" };
 
   test("passes one eased motion, however the frames fall", () => {
     expect(one(glide, frames(800), check).status).toBe("pass");
@@ -19,18 +19,18 @@ describe("two-stage motion", () => {
   });
 
   test("fails a motion that stops part way and then goes on, saying when and how slow", () => {
-    const finding = one(twoStage, frames(900), check);
-    expect(finding).toMatchObject({ status: "fail", reason: "dip", observed: 0, limit: 0.15 });
+    const finding = one(stalls, frames(900), check);
+    expect(finding).toMatchObject({ status: "fail", reason: "stall", observed: 0, limit: 0.15 });
     expect(finding.at).toBeGreaterThan(200);
     expect(finding.at).toBeLessThan(260);
-    expect(one(twoStage, uneven(900), check)).toMatchObject({ status: "fail", reason: "dip" });
+    expect(one(stalls, uneven(900), check)).toMatchObject({ status: "fail", reason: "stall" });
   });
 
   test("calls a pause that falls in a gap between samples inconclusive, and never passes a gap between moves", () => {
-    expect(one(twoStage, without(frames(900), 260, 390), check)).toMatchObject({ status: "inconclusive", reason: "gap" });
-    expect(one(twoStage, without(frames(900), 200, 460), check)).toMatchObject({ status: "inconclusive", reason: "gap" });
+    expect(one(stalls, without(frames(900), 260, 390), check)).toMatchObject({ status: "inconclusive", reason: "gap" });
+    expect(one(stalls, without(frames(900), 200, 460), check)).toMatchObject({ status: "inconclusive", reason: "gap" });
     const resumedInGap = (t: number) => (t < 300 ? t / 5 : t < 520 ? 60 : Math.min(100, 60 + (t - 520) * 2));
-    expect(one(resumedInGap, frames(1000), check)).toMatchObject({ status: "fail", reason: "dip" });
+    expect(one(resumedInGap, frames(1000), check)).toMatchObject({ status: "fail", reason: "stall" });
     expect(one(resumedInGap, without(frames(1600), 290, 530), check)).toMatchObject({ status: "inconclusive", reason: "gap" });
   });
 
@@ -48,7 +48,7 @@ describe("two-stage motion", () => {
 });
 
 describe("snap at the end", () => {
-  const check: Check = { check: "snap", value: "x", to: 100, within: 0.5 };
+  const check: Check = { check: "snap", track: "x", to: 100, within: 0.5 };
 
   test("passes an eased landing, and one long frame that covers the motion it missed", () => {
     expect(one(glide, frames(800), check).status).toBe("pass");
@@ -86,13 +86,13 @@ describe("snap at the end", () => {
   });
 
   test("says when there was no landing to judge, and fails one that never moved", () => {
-    expect(one(t => Math.min(80, t), frames(600), check)).toMatchObject({ status: "inconclusive", reason: "no-landing" });
+    expect(one(t => Math.min(80, t), frames(600), check)).toMatchObject({ status: "inconclusive", reason: "never-landed" });
     expect(one(still, frames(600), check)).toMatchObject({ status: "fail", reason: "never-moved" });
   });
 });
 
 describe("reaches and holds its target", () => {
-  const check: Check = { check: "settle", value: "x", to: 100, within: 0.5 };
+  const check: Check = { check: "settle", track: "x", to: 100, within: 0.5 };
 
   test("passes a value that lands by the time the action resolves and stays", () => {
     expect(one(glide, uneven(900), check, 520)).toMatchObject({ status: "pass", at: 495 });
@@ -111,7 +111,7 @@ describe("reaches and holds its target", () => {
   });
 
   test("allows a spring to swing through the band before it settles, by when the scenario says", () => {
-    expect(one(spring, frames(1400), { ...check, within: 1, by: 800 }).status).toBe("pass");
+    expect(one(spring, frames(1400), { ...check, within: 1, byMs: 800 }).status).toBe("pass");
   });
 
   test("calls it inconclusive when the element was gone, a gap could hide a departure, or no sample shows it in place by its deadline", () => {
@@ -119,14 +119,14 @@ describe("reaches and holds its target", () => {
     expect(one(t => (t > 600 ? null : glide(t)), frames(900), check, 700)).toMatchObject(unsure("unseen-at-deadline"));
     expect(one(t => (t > 700 ? null : glide(t)), frames(900), check, 520)).toMatchObject(unsure("gap"));
     expect(one(glide, without(frames(900), 450, 540), check, 520)).toMatchObject(unsure("gap"));
-    expect(one(t => (t < 208 ? null : 100), frames(600), { ...check, by: 200 })).toMatchObject(unsure("unseen-at-deadline"));
+    expect(one(t => (t < 208 ? null : 100), frames(600), { ...check, byMs: 200 })).toMatchObject(unsure("unseen-at-deadline"));
     expect(analyze(trace(glide, frames(900), 520, 1100), [check])[0]).toMatchObject(unsure("gap"));
     expect(one(glide, without(frames(900), 650, 760), check, 520)).toMatchObject(unsure("gap"));
   });
 });
 
 describe("overshoot", () => {
-  const check: Check = { check: "overshoot", value: "x", to: 100, max: 2 };
+  const check: Check = { check: "overshoot", track: "x", to: 100, max: 2 };
 
   test("fails a spring that swings further past its target than allowed, and says how far and when", () => {
     const finding = one(spring, frames(1200), check);
@@ -158,46 +158,46 @@ describe("overshoot", () => {
   });
 
   test("has no direction to overshoot in when it starts on its target", () => {
-    expect(one(t => 100 + smooth(Math.min(1, t / 400)), frames(600), check)).toMatchObject({ status: "inconclusive", reason: "no-direction" });
+    expect(one(t => 100 + smooth(Math.min(1, t / 400)), frames(600), check)).toMatchObject({ status: "inconclusive", reason: "started-on-target" });
   });
 });
 
 test("a check on a value the trace does not have is a mistake in the script", () => {
-  expect(() => analyze(trace(glide, frames(100)), [{ check: "settle", value: "y", to: 1, within: 0 }])).toThrow('no value named "y"');
+  expect(() => analyze(trace(glide, frames(100)), [{ check: "settle", track: "y", to: 1, within: 0 }])).toThrow('no value named "y"');
 });
 
 test("runs each check on its own value, in the order given", () => {
-  const both = readTrace({ version: 1, names: ["a", "b"], actionEnd: 520, end: 900, frames: frames(900).map(t => ({ t, values: [glide(t), spring(t)] })) });
+  const both = parseTrace({ version: 1, names: ["a", "b"], actionEnd: 520, end: 900, frames: frames(900).map(t => ({ t, values: [glide(t), spring(t)] })) });
   const findings = analyze(both, [
-    { check: "settle", value: "b", to: 100, within: 2, by: 600 },
-    { check: "two-stage", value: "a" },
+    { check: "settle", track: "b", to: 100, within: 2, byMs: 600 },
+    { check: "stall", track: "a" },
   ]);
-  expect(findings.map(({ check, value, status }) => [check, value, status])).toEqual([
+  expect(findings.map(({ check, track, status }) => [check, track, status])).toEqual([
     ["settle", "b", "pass"],
-    ["two-stage", "a", "pass"],
+    ["stall", "a", "pass"],
   ]);
 });
 
 test("refuses an option no motion could meet, naming it, before judging anything", () => {
   const judged = trace(glide, frames(800));
-  expect(() => analyze(judged, [{ check: "two-stage", value: "x", windowMs: 0 }])).toThrow('Curve: two-stage on "x" needs windowMs more than 0 ms; got 0.');
-  expect(() => analyze(judged, [{ check: "two-stage", value: "x", dipBelow: 1.5 }])).toThrow("dipBelow between 0 and 1");
-  expect(() => analyze(judged, [{ check: "settle", value: "x", to: Number.NaN, within: 1 }])).toThrow("to a number; got NaN");
-  expect(() => analyze(judged, [{ check: "settle", value: "x", to: 1, within: 1 }, { check: "overshoot", value: "x", to: 1, max: -1 }])).toThrow("max 0 or more");
+  expect(() => analyze(judged, [{ check: "stall", track: "x", windowMs: 0 }])).toThrow('Curve: stall on "x" needs windowMs more than 0 ms; got 0.');
+  expect(() => analyze(judged, [{ check: "stall", track: "x", slowerThan: 1.5 }])).toThrow("slowerThan between 0 and 1");
+  expect(() => analyze(judged, [{ check: "settle", track: "x", to: Number.NaN, within: 1 }])).toThrow("to a number; got NaN");
+  expect(() => analyze(judged, [{ check: "settle", track: "x", to: 1, within: 1 }, { check: "overshoot", track: "x", to: 1, max: -1 }])).toThrow("max 0 or more");
 });
 
 describe("where each rule's edge lies", () => {
-  const twoStageCheck: Check = { check: "two-stage", value: "x" };
-  const snapCheck: Check = { check: "snap", value: "x", to: 100, within: 0.5 };
-  const settleCheck: Check = { check: "settle", value: "x", to: 100, within: 0.5 };
-  const overshootCheck: Check = { check: "overshoot", value: "x", to: 100, max: 1 };
+  const stallCheck: Check = { check: "stall", track: "x" };
+  const snapCheck: Check = { check: "snap", track: "x", to: 100, within: 0.5 };
+  const settleCheck: Check = { check: "settle", track: "x", to: 100, within: 0.5 };
+  const overshootCheck: Check = { check: "overshoot", track: "x", to: 100, max: 1 };
 
   test("judges a motion the same wherever its values start", () => {
     const at = (x: (t: number) => number | null) => (t: number) => (x(t) === null ? null : x(t)! + 300);
     const moved = (check: Check) => ({ ...check, ...("to" in check ? { to: check.to + 300 } : {}) }) as Check;
     for (const [x, check, status] of [
-      [glide, twoStageCheck, "pass"],
-      [twoStage, twoStageCheck, "fail"],
+      [glide, stallCheck, "pass"],
+      [stalls, stallCheck, "fail"],
       [glide, snapCheck, "pass"],
       [snapped, snapCheck, "fail"],
       [glide, settleCheck, "pass"],
@@ -212,35 +212,35 @@ describe("where each rule's edge lies", () => {
     // 0.2 per ms, then 0.02 for 100 ms (10% of the pace), then on: a dip only against the moving time's pace.
     const crawl = (t: number) => (t < 600 ? 0 : t < 800 ? (t - 600) * 0.2 : t < 900 ? 40 + (t - 800) * 0.02 : Math.min(100, 42 + (t - 900) * 0.2));
     for (const offset of [0, 300]) {
-      const finding = one(t => crawl(t) + offset, frames(2400), twoStageCheck);
-      expect(finding).toMatchObject({ status: "fail", reason: "dip" });
+      const finding = one(t => crawl(t) + offset, frames(2400), stallCheck);
+      expect(finding).toMatchObject({ status: "fail", reason: "stall" });
       expect(finding.observed).toBeCloseTo(0.12, 1);
     }
   });
 
   test("judges a motion out and back as one motion; a gap can hide a pause between moves only where it has time to go out or back and pause there", () => {
-    expect(one(t => (t < 600 ? 100 * Math.sin((Math.PI * t) / 600) : 0), frames(900), twoStageCheck).status).toBe("pass");
-    expect(one(glide, without(frames(800), 60, 100), twoStageCheck).status).toBe("pass");
+    expect(one(t => (t < 600 ? 100 * Math.sin((Math.PI * t) / 600) : 0), frames(900), stallCheck).status).toBe("pass");
+    expect(one(glide, without(frames(800), 60, 100), stallCheck).status).toBe("pass");
     // Out 25 and back to where the glide went on, slowly enough to count as a pause.
-    expect(one(glide, without(frames(800), 60, 160), twoStageCheck)).toMatchObject({ status: "inconclusive", reason: "gap", at: 50 });
+    expect(one(glide, without(frames(800), 60, 160), stallCheck)).toMatchObject({ status: "inconclusive", reason: "gap", at: 50 });
     // Held since it landed, and then back more than a tenth of the way before coming in again.
-    expect(one(glide, without(frames(800), 600, 650), twoStageCheck)).toMatchObject({ status: "inconclusive", reason: "gap" });
-    expect(one(glide, without(frames(800), 505, 560), twoStageCheck)).toMatchObject({ status: "inconclusive", reason: "gap" });
+    expect(one(glide, without(frames(800), 600, 650), stallCheck)).toMatchObject({ status: "inconclusive", reason: "gap" });
+    expect(one(glide, without(frames(800), 505, 560), stallCheck)).toMatchObject({ status: "inconclusive", reason: "gap" });
   });
 
   test("finds a dip shorter than its window, and none after a move too small to count", () => {
     const stop = (pause: number) => (t: number) => (t < 200 ? t * 0.2 : t < 200 + pause ? 40 : Math.min(100, 40 + (t - 200 - pause) * 0.2));
-    expect(one(stop(40), frames(900, 4), { ...twoStageCheck, dipMs: 30 })).toMatchObject({ status: "fail", reason: "dip" });
+    expect(one(stop(40), frames(900, 4), { ...stallCheck, forMs: 30 })).toMatchObject({ status: "fail", reason: "stall" });
     const nudge = (t: number) => (t < 25 ? t * 0.2 : t < 125 ? 5 : Math.min(100, 5 + (t - 125) * 0.2));
-    expect(one(nudge, frames(900), twoStageCheck).status).toBe("pass");
+    expect(one(nudge, frames(900), stallCheck).status).toBe("pass");
   });
 
   test("lets a gap pass where the motion was too fast to pause in it, but not one a seen slow spell runs into", () => {
-    expect(one(t => Math.min(100, t / 5), without(frames(800), 200, 260), twoStageCheck).status).toBe("pass");
+    expect(one(t => Math.min(100, t / 5), without(frames(800), 200, 260), stallCheck).status).toBe("pass");
     // 44 ms seen still, then a 32 ms gap that has time for the 4 ms more a dip needs.
     const held = (t: number) => (t < 100 ? t * 0.4 : t < 170 ? 40 : Math.min(100, 40 + (t - 170) * 0.4));
-    const watched = { ...twoStageCheck, maxGapMs: 20 };
-    expect(one(held, frames(600, 4), watched)).toMatchObject({ status: "fail", reason: "dip" });
+    const watched = { ...stallCheck, maxGapMs: 20 };
+    expect(one(held, frames(600, 4), watched)).toMatchObject({ status: "fail", reason: "stall" });
     expect(one(held, without(frames(600, 4), 145, 172), watched)).toMatchObject({ status: "inconclusive", reason: "gap", at: 144 });
     expect(one(held, without(frames(600, 4), 98, 125), watched)).toMatchObject({ status: "inconclusive", reason: "gap", at: 96 });
   });
@@ -248,8 +248,8 @@ describe("where each rule's edge lies", () => {
   test("calls a gap inconclusive where a pause could hide beyond both its ends, further along than either", () => {
     // Out to 12, held there for 60 ms, back to 6, then on to 100: both ends of the gap fall short of the 10 a first move needs.
     const outAndBack = (t: number) => (t < 30 ? t * 0.4 : t < 90 ? 12 : t < 105 ? 12 - (t - 90) * 0.4 : Math.min(100, 6 + (t - 105) * 0.4));
-    const watched = { ...twoStageCheck, maxGapMs: 20 };
-    expect(one(outAndBack, frames(600, 4), watched)).toMatchObject({ status: "fail", reason: "dip" });
+    const watched = { ...stallCheck, maxGapMs: 20 };
+    expect(one(outAndBack, frames(600, 4), watched)).toMatchObject({ status: "fail", reason: "stall" });
     expect(one(outAndBack, without(frames(600, 4), 10, 100), watched)).toMatchObject({ status: "inconclusive", reason: "gap", at: 8 });
   });
 
@@ -257,36 +257,36 @@ describe("where each rule's edge lies", () => {
     // Past 2 to 4.85 and back at 1 a frame, then the last 0.11 in: the window before it began at 2.12, where it ends.
     const back = [0, 0, 0, 0, 0, 0.76, 2.12, 3.48, 4.85, 4.11, 3.11, 2.11, 2, 2, 2, 2];
     const data = { version: 1 as const, names: ["x"], actionEnd: 0, end: 135, frames: back.map((x, index) => ({ t: index * 9, values: [x] })) };
-    const check: Check = { check: "snap", value: "x", to: 2, within: 0, times: 1, windowMs: 37, maxGapMs: 22.5 };
-    expect(analyze(readTrace(data), [check])[0]).toMatchObject({ status: "pass" });
+    const check: Check = { check: "snap", track: "x", to: 2, within: 0, allowedSpeedup: 1, windowMs: 37, maxGapMs: 22.5 };
+    expect(analyze(parseTrace(data), [check])[0]).toMatchObject({ status: "pass" });
   });
 
   test("judges a snap the same with a frame dropped from its approach, its landing, or its end: never a pass it would not get, nor a fail it might not", () => {
     const judged = (xs: number[], every: number, check: Check, keep: (index: number) => boolean = () => true, end = (xs.length - 1) * every) =>
-      analyze(readTrace({ version: 1, names: ["x"], actionEnd: 0, end, frames: xs.map((x, index) => ({ t: index * every, values: [x] })).filter((_, index) => keep(index)) }), [check])[0]!.status;
+      analyze(parseTrace({ version: 1, names: ["x"], actionEnd: 0, end, frames: xs.map((x, index) => ({ t: index * every, values: [x] })).filter((_, index) => keep(index)) }), [check])[0]!.status;
     // A dropped frame in a short window leaves no frame at the usual pace to bound the speed before the landing.
     const approach = [...Array<number>(20).fill(0), -0.7421722511217572, -1.1680290160938052, -1.0575550619582619, -0.9781046304867907, -0.9886112452319554, ...Array<number>(35).fill(-1)];
-    const tight: Check = { check: "snap", value: "x", to: -1, within: 0, minStep: 0, times: 1, windowMs: 8, maxGapMs: 45 };
+    const tight: Check = { check: "snap", track: "x", to: -1, within: 0, allowedStep: 0, allowedSpeedup: 1, windowMs: 8, maxGapMs: 45 };
     expect(judged(approach, 18, tight)).toBe("fail");
     expect(judged(approach, 18, tight, index => index !== 23)).not.toBe("pass");
     // Dropped just before the landing, the last step could have been half as big.
     const eased = [0, 10, 20, 30, 40, 50, 50, 51, 52, 52, 52];
-    const soft: Check = { check: "snap", value: "x", to: 52, within: 0.5, minStep: 1, times: 1, windowMs: 16 };
+    const soft: Check = { check: "snap", track: "x", to: 52, within: 0.5, allowedStep: 1, allowedSpeedup: 1, windowMs: 16 };
     expect(judged(eased, 16, soft)).toBe("pass");
     expect(judged(eased, 16, soft, index => index !== 7)).not.toBe("fail");
     // An unwatched end can hide the value leaving the band and snapping back in.
     const twice = [0, 20, 40, 60, 80, 90, 99, 100, 100, 100, 90, 100];
-    const watched: Check = { check: "snap", value: "x", to: 100, within: 0.5, minStep: 2, times: 0.8, windowMs: 16, maxGapMs: 40 };
+    const watched: Check = { check: "snap", track: "x", to: 100, within: 0.5, allowedStep: 2, allowedSpeedup: 0.8, windowMs: 16, maxGapMs: 40 };
     expect(judged(twice, 16, watched)).toBe("fail");
     expect(judged(twice, 16, watched, index => index < 9, 176)).toBe("inconclusive");
   });
 
   test("calls a pass inconclusive where a gap could hide a faster pace, by which a seen crawl is a pause", () => {
     const crawl = [0, 0, 0, 3, 5, 5, 7, 10, 10, 15, 15, 23, 25, 26, 28, 28, 28, 30, 30, 38, 46];
-    const strict: Check = { check: "two-stage", value: "x", maxGapMs: 40, dipMs: 80, dipBelow: 0.8, share: 0.25 };
+    const strict: Check = { check: "stall", track: "x", maxGapMs: 40, forMs: 80, slowerThan: 0.8, minMoveShare: 0.25 };
     const judged = (keep: (index: number) => boolean) =>
-      analyze(readTrace({ version: 1, names: ["x"], actionEnd: 0, end: 320, frames: crawl.map((x, index) => ({ t: index * 16, values: [x] })).filter((_, index) => keep(index)) }), [strict])[0]!;
-    expect(judged(() => true)).toMatchObject({ status: "fail", reason: "dip", at: 176 });
+      analyze(parseTrace({ version: 1, names: ["x"], actionEnd: 0, end: 320, frames: crawl.map((x, index) => ({ t: index * 16, values: [x] })).filter((_, index) => keep(index)) }), [strict])[0]!;
+    expect(judged(() => true)).toMatchObject({ status: "fail", reason: "stall", at: 176 });
     // Without the frames at 16 and 32 ms, it could have left as late as 42 ms.
     expect(judged(index => index !== 1 && index !== 2)).toMatchObject({ status: "inconclusive", reason: "gap" });
   });
@@ -296,21 +296,21 @@ describe("where each rule's edge lies", () => {
     // Down 23 at 2.3 per ms, then up: the 30 ms gap from -3 to 2 had time to go 30 up, further than the 23 down.
     const jagged = [[0, 4], [10, -19], [20, -3], [50, 2], [70, 9], [80, 12]];
     const data = { version: 1 as const, names: ["x"], actionEnd: 0, end: 80, frames: jagged.map(([t, x]) => ({ t: t!, values: [x!] })) };
-    expect(analyze(readTrace(data), [{ check: "two-stage", value: "x", maxGapMs: 25 }])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: 20 });
+    expect(analyze(parseTrace(data), [{ check: "stall", track: "x", maxGapMs: 25 }])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: 20 });
   });
 
   test("calls an unwatched end inconclusive only when frames stopped, not when they showed the value hidden", () => {
     const hold = (t: number) => (t < 100 ? t * 0.4 : 40);
-    const stalled = readTrace({ version: 1, names: ["x"], actionEnd: 0, end: 700, frames: [...frames(400).map(t => ({ t, values: [hold(t)] })), { t: 700, values: [null] }] });
-    expect(analyze(stalled, [twoStageCheck])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: frames(400).at(-1) });
-    expect(one(t => (t > 400 ? null : hold(t)), frames(700), twoStageCheck).status).toBe("pass");
+    const stalled = parseTrace({ version: 1, names: ["x"], actionEnd: 0, end: 700, frames: [...frames(400).map(t => ({ t, values: [hold(t)] })), { t: 700, values: [null] }] });
+    expect(analyze(stalled, [stallCheck])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: frames(400).at(-1) });
+    expect(one(t => (t > 400 ? null : hold(t)), frames(700), stallCheck).status).toBe("pass");
     // Too slow to make a second move of any size in the time left unwatched.
-    expect(analyze(trace(t => Math.min(100, t / 20), frames(2100), 0, 2200), [twoStageCheck])[0]!.status).toBe("pass");
+    expect(analyze(trace(t => Math.min(100, t / 20), frames(2100), 0, 2200), [stallCheck])[0]!.status).toBe("pass");
   });
 
   test("calls a value that never moved inconclusive when a gap or an unwatched end could hold a move and its return", () => {
-    expect(one(still, without(frames(600), 200, 300), twoStageCheck)).toMatchObject({ status: "inconclusive", reason: "gap" });
-    expect(analyze(trace(still, frames(400), 0, 600), [twoStageCheck])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: frames(400).at(-1) });
+    expect(one(still, without(frames(600), 200, 300), stallCheck)).toMatchObject({ status: "inconclusive", reason: "gap" });
+    expect(analyze(trace(still, frames(400), 0, 600), [stallCheck])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: frames(400).at(-1) });
     expect(one(still, frames(600), overshootCheck)).toMatchObject({ status: "fail", reason: "never-moved" });
     expect(one(() => 300, frames(600), { ...overshootCheck, to: 400 })).toMatchObject({ status: "fail", reason: "never-moved" });
   });
@@ -328,13 +328,13 @@ describe("where each rule's edge lies", () => {
     expect(one(t => 300 + (t < 48 ? t / 4 : 100), frames(300, 16), { ...snapCheck, to: 400 })).toMatchObject({ status: "fail", reason: "snap" });
     const leaves = (t: number) => (t < 100 ? 100 - t / 5 : 100 - 20 * (1 - smooth(Math.min(1, (t - 100) / 400))));
     expect(one(leaves, frames(800), snapCheck).status).toBe("pass");
-    expect(one(t => Math.max(80, 100 - t / 5), frames(800), snapCheck)).toMatchObject({ status: "inconclusive", reason: "no-landing" });
+    expect(one(t => Math.max(80, 100 - t / 5), frames(800), snapCheck)).toMatchObject({ status: "inconclusive", reason: "never-landed" });
   });
 
   test("lets a landing pass whose gaps and dropped frames fell before its approach, but not one with a gap after it landed", () => {
     expect(one(glide, without(frames(800), 120, 200), snapCheck).status).toBe("pass");
     expect(one(glide, without(frames(800), 600, 700), snapCheck)).toMatchObject({ status: "inconclusive", reason: "gap" });
-    expect(one(glide, frames(800, 1000 / 60, index => index === 9), { ...snapCheck, minStep: 0.1 }).status).toBe("pass");
+    expect(one(glide, frames(800, 1000 / 60, index => index === 9), { ...snapCheck, allowedStep: 0.1 }).status).toBe("pass");
   });
 
   test("passes a value that landed before its deadline, whatever gap came before, and one in place from the start", () => {
@@ -350,25 +350,25 @@ describe("where each rule's edge lies", () => {
   });
 
   test("names the values a trace has when a check asks for one it lacks", () => {
-    const both = readTrace({ version: 1, names: ["a", "b"], actionEnd: 0, end: 0, frames: [] });
-    expect(() => analyze(both, [{ check: "settle", value: "c", to: 1, within: 0 }])).toThrow('Curve: no value named "c" in the trace; it has a, b.');
+    const both = parseTrace({ version: 1, names: ["a", "b"], actionEnd: 0, end: 0, frames: [] });
+    expect(() => analyze(both, [{ check: "settle", track: "c", to: 1, within: 0 }])).toThrow('Curve: no value named "c" in the trace; it has a, b.');
   });
 
   test.each([
-    ["two-stage", "maxGapMs", 0, 0.001, "more than 0 ms"],
-    ["two-stage", "dipBelow", 0, 0.5, "between 0 and 1"],
-    ["two-stage", "dipBelow", 1, 0.99, "between 0 and 1"],
-    ["two-stage", "dipMs", 0, 1, "more than 0 ms"],
-    ["two-stage", "share", 0, 0.01, "more than 0 and at most 0.5"],
-    ["two-stage", "share", 0.51, 0.5, "more than 0 and at most 0.5"],
-    ["two-stage", "windowMs", 0, 1, "more than 0 ms"],
+    ["stall", "maxGapMs", 0, 0.001, "more than 0 ms"],
+    ["stall", "slowerThan", 0, 0.5, "between 0 and 1"],
+    ["stall", "slowerThan", 1, 0.99, "between 0 and 1"],
+    ["stall", "forMs", 0, 1, "more than 0 ms"],
+    ["stall", "minMoveShare", 0, 0.01, "more than 0 and at most 0.5"],
+    ["stall", "minMoveShare", 0.51, 0.5, "more than 0 and at most 0.5"],
+    ["stall", "windowMs", 0, 1, "more than 0 ms"],
     ["snap", "within", -0.1, 0, "0 or more"],
-    ["snap", "minStep", -1, 0, "0 or more"],
-    ["snap", "times", 0, 0.5, "more than 0"],
-    ["settle", "by", -1, 0, "a time of 0 ms or later"],
+    ["snap", "allowedStep", -1, 0, "0 or more"],
+    ["snap", "allowedSpeedup", 0, 0.5, "more than 0"],
+    ["settle", "byMs", -1, 0, "a time of 0 ms or later"],
     ["overshoot", "max", -1, 0, "0 or more"],
   ] as const)("%s refuses %s of %d, and takes %d", (check, name, refused, taken, expected) => {
-    const base = { check, value: "x", to: 100, within: 0.5, max: 1 } as Check;
+    const base = { check, track: "x", to: 100, within: 0.5, max: 1 } as Check;
     const judged = trace(glide, frames(800));
     expect(() => analyze(judged, [{ ...base, [name]: refused } as Check])).toThrow(`Curve: ${check} on "x" needs ${name} ${expected}; got ${refused}.`);
     expect(() => analyze(judged, [{ ...base, [name]: taken } as Check])).not.toThrow();
@@ -376,39 +376,39 @@ describe("where each rule's edge lies", () => {
 });
 
 describe("what an incomplete recording must never pass (review round 4)", () => {
-  const at = (points: [number, number | null][], end = points.at(-1)![0]) => readTrace({ version: 1, names: ["x"], actionEnd: 0, end, frames: points.map(([t, x]) => ({ t, values: [x] })) });
+  const at = (points: [number, number | null][], end = points.at(-1)![0]) => parseTrace({ version: 1, names: ["x"], actionEnd: 0, end, frames: points.map(([t, x]) => ({ t, values: [x] })) });
   const sixteen = (xs: (number | null)[]) => xs.map((x, index) => [index * 16, x] as [number, number | null]);
 
   test("snap: a frame dropped where the lookback begins does not lend the landing the faster motion before it", () => {
     const landing = sixteen([0, 30, 80, 93, 94, 94.5, 95, 100, 100, 100, 100, 100, 100]);
-    const check: Check = { check: "snap", value: "x", to: 100, within: 0.5 };
+    const check: Check = { check: "snap", track: "x", to: 100, within: 0.5 };
     expect(analyze(at(landing), [check])[0]).toMatchObject({ status: "fail", reason: "snap" });
     expect(analyze(at(landing.filter(([t]) => t !== 48)), [check])[0]).toMatchObject({ status: "inconclusive", reason: "dropped-frame" });
   });
 
   test("snap: a gap after the landing could hide the value leaving the band and snapping back", () => {
-    const check: Check = { check: "snap", value: "x", to: 100, within: 0.5 };
+    const check: Check = { check: "snap", track: "x", to: 100, within: 0.5 };
     const back = (t: number) => (t < 112 ? Math.min(100, t) : t < 160 ? 100 : t < 216 ? 100 - (t - 160) / 9 : 100);
     expect(one(back, without(frames(400, 16), 145, 239), check)).toMatchObject({ status: "inconclusive", reason: "gap", at: 144 });
   });
 
-  test("two-stage: a pause can run across two gaps, which neither could hide alone", () => {
+  test("stall: a pause can run across two gaps, which neither could hide alone", () => {
     const paused = (t: number) => (t < 120 ? t * 0.5 : t < 200 ? 60 : Math.min(120, 60 + (t - 200) * 0.5));
-    const check: Check = { check: "two-stage", value: "x" };
-    expect(one(paused, frames(480, 16), check)).toMatchObject({ status: "fail", reason: "dip" });
+    const check: Check = { check: "stall", track: "x" };
+    expect(one(paused, frames(480, 16), check)).toMatchObject({ status: "fail", reason: "stall" });
     const kept = frames(480, 16).filter(t => t <= 80 || t === 160 || t >= 240);
     expect(one(paused, kept, check)).toMatchObject({ status: "inconclusive", reason: "gap", at: 80 });
   });
 
-  test("two-stage: frames too far apart to time a pause are no basis for a pass", () => {
+  test("stall: frames too far apart to time a pause are no basis for a pass", () => {
     const paused = (t: number) => (t < 120 ? t * 0.5 : t < 197 ? 60 : Math.min(120, 60 + (t - 197) * 0.5));
     for (const phase of [0, 11, 22]) {
-      expect(one(paused, frames(560, 33).map(t => t + phase), { check: "two-stage", value: "x" }).status).not.toBe("pass");
+      expect(one(paused, frames(560, 33).map(t => t + phase), { check: "stall", track: "x" }).status).not.toBe("pass");
     }
   });
 
   test("never-moved: a value first seen after frames stopped coming could have moved before it", () => {
-    expect(analyze(at([[0, null], [128, 5], [144, 5], [160, 5], [176, 5]]), [{ check: "two-stage", value: "x" }])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: 0 });
-    expect(analyze(at(sixteen([null, null, 5, 5, 5, 5, 5])), [{ check: "two-stage", value: "x" }])[0]).toMatchObject({ status: "fail", reason: "never-moved" });
+    expect(analyze(at([[0, null], [128, 5], [144, 5], [160, 5], [176, 5]]), [{ check: "stall", track: "x" }])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: 0 });
+    expect(analyze(at(sixteen([null, null, 5, 5, 5, 5, 5])), [{ check: "stall", track: "x" }])[0]).toMatchObject({ status: "fail", reason: "never-moved" });
   });
 });

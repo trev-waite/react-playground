@@ -11,12 +11,12 @@ export type InPageCurve = {
    * frame every `frameMs`. Resolves to the recording's id. Rejects if a sample cannot be read (an invalid selector) or
    * the page paints nothing within 2 s. One recording runs at a time.
    */
-  start: (track: Track[], frameMs: number) => Promise<string>;
+  start: (tracks: Track[], frameMs: number) => Promise<string>;
   /** Moves the page's time on by `ms`: due timers fire at their own times, and every frame it crosses runs and is sampled. */
   advance: (recording: string, ms: number) => Promise<void>;
   /** Lets the browser run a frame, then runs what it delivered, such as input and observer reports, without moving the page's time. */
   flush: (recording: string) => Promise<void>;
-  /** Advances `tailMs`, then hands the page's time back to the real clock and returns the trace for `readTrace` to check. */
+  /** Advances `tailMs`, then hands the page's time back to the real clock and returns the trace for `parseTrace` to check. */
   finish: (recording: string, tailMs: number) => Promise<TraceData>;
   /** Ends the recording and hands time back, failing a start, advance or finish still running. */
   cancel: (recording: string) => void;
@@ -627,7 +627,7 @@ function installCurve() {
    */
   type Recording = {
     id: string;
-    track: Track[];
+    tracks: Track[];
     frameMs: number;
     since: number;
     elapsed: number;
@@ -651,7 +651,7 @@ function installCurve() {
     if (recording !== current) throw new Error("Curve: the recording was cancelled.");
   };
   const sample = (current: Recording) => {
-    current.frames.push({ t: current.count * current.frameMs, values: current.track.map(({ selector, property }) => read(document.querySelector(selector), property)) });
+    current.frames.push({ t: current.count * current.frameMs, values: current.tracks.map(({ selector, property }) => read(document.querySelector(selector), property)) });
   };
 
   type Unit = () => void;
@@ -802,10 +802,10 @@ function installCurve() {
   /** An id no other recording, in this document or another, will have. */
   const newId = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16)).join("-");
 
-  const start = async (track: Track[], frameMs: number) => {
+  const start = async (tracks: Track[], frameMs: number) => {
     if (recording) throw new Error("Curve is already recording; finish or cancel that recording first.");
     if (!(frameMs > 0 && Number.isFinite(frameMs))) throw new Error(`Curve: frameMs should be more than 0; got ${frameMs}.`);
-    const current: Recording = { id: newId(), track, frameMs, since: 0, elapsed: 0, count: 0, frames: [], owed: { ids: [], until: 0 }, moving: false };
+    const current: Recording = { id: newId(), tracks, frameMs, since: 0, elapsed: 0, count: 0, frames: [], owed: { ids: [], until: 0 }, moving: false };
     recording = current;
     await moving(current, async () => {
       // Whatever the browser queued before the recording lands before time is held.
@@ -840,7 +840,7 @@ function installCurve() {
     return moving(current, async (): Promise<TraceData> => {
       await advanceBy(current, tailMs);
       end(current);
-      return { version: 1, names: current.track.map(({ name }) => name), actionEnd, end: current.elapsed, frames: current.frames };
+      return { version: 1, names: current.tracks.map(({ name }) => name), actionEnd, end: current.elapsed, frames: current.frames };
     });
   };
 

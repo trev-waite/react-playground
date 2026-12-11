@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { frames, glide, spring } from "./fixtures.ts";
-import { analyze, readTrace, TraceError, type Check, type TraceData } from "./index.ts";
+import { analyze, parseTrace, TraceError, type Check, type TraceData } from "./index.ts";
 
 // The contract between any runner and `analyze`: what a trace must be, and that it survives JSON.
 
@@ -18,13 +18,13 @@ const good: TraceData = {
 
 test("reads a trace that keeps the contract, keeping only the contract's fields", () => {
   const data = { ...good, from: "a runner", frames: good.frames.map(frame => ({ ...frame, extra: 1 })) };
-  expect(readTrace(data)).toEqual(good as never);
-  expect(readTrace({ ...good, frames: [], actionEnd: 0, end: 0 }).frames).toEqual([]);
+  expect(parseTrace(data)).toEqual(good as never);
+  expect(parseTrace({ ...good, frames: [], actionEnd: 0, end: 0 }).frames).toEqual([]);
 });
 
 test("never sees later changes to the data it read", () => {
   const data = structuredClone(good);
-  const read = readTrace(data);
+  const read = parseTrace(data);
   data.frames[0]!.values[0] = 99;
   data.names.push("c");
   expect(read.frames[0]!.values[0]).toBe(0);
@@ -56,7 +56,7 @@ const bad: [string, unknown, string][] = [
 test.each(bad)("refuses %s, naming where", (_, data, path) => {
   let error: unknown;
   try {
-    readTrace(data);
+    parseTrace(data);
   } catch (thrown) {
     error = thrown;
   }
@@ -68,7 +68,7 @@ test.each(bad)("refuses %s, naming where", (_, data, path) => {
 test("says what each part of a bad trace should have been", () => {
   const said = bad.map(([name, data]) => {
     try {
-      readTrace(data);
+      parseTrace(data);
       return `${name}: read`;
     } catch (error) {
       return `${name}: ${(error as Error).message}`;
@@ -78,12 +78,12 @@ test("says what each part of a bad trace should have been", () => {
 });
 
 test("a trace sent as JSON gives the same findings as the one recorded", () => {
-  const recorded = readTrace({ version: 1, names: ["a", "b"], actionEnd: 520, end: 1200, frames: frames(1200).map(t => ({ t, values: [glide(t), spring(t)] })) });
+  const recorded = parseTrace({ version: 1, names: ["a", "b"], actionEnd: 520, end: 1200, frames: frames(1200).map(t => ({ t, values: [glide(t), spring(t)] })) });
   const checks: Check[] = [
-    { check: "two-stage", value: "a" },
-    { check: "snap", value: "a", to: 100, within: 0.5 },
-    { check: "settle", value: "b", to: 100, within: 1, by: 800 },
-    { check: "overshoot", value: "b", to: 100, max: 2 },
+    { check: "stall", track: "a" },
+    { check: "snap", track: "a", to: 100, within: 0.5 },
+    { check: "settle", track: "b", to: 100, within: 1, byMs: 800 },
+    { check: "overshoot", track: "b", to: 100, max: 2 },
   ];
-  expect(analyze(readTrace(JSON.parse(JSON.stringify(recorded))), checks)).toEqual(analyze(recorded, checks));
+  expect(analyze(parseTrace(JSON.parse(JSON.stringify(recorded))), checks)).toEqual(analyze(recorded, checks));
 });

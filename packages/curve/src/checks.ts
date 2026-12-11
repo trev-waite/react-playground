@@ -1,38 +1,38 @@
 import type { Gap, Point, Series } from "./series.ts";
 
 /**
- * Every check names one traced value. `maxGapMs` (default 50) is the longest
+ * Every check names one track. `maxGapMs` (default 50) is the longest
  * wait between samples that still counts as watching: a defect that could
  * fall inside a longer one is inconclusive, never a pass or a fail.
  */
-type On = { value: string; maxGapMs?: number };
+type On = { track: string; maxGapMs?: number };
 
-/** Speed along the motion, measured over `windowMs` (or `dipMs`, if shorter), stays below `dipBelow` of its average pace for less than `dipMs` between two moves that each cover `share` of the travel. */
-export type TwoStage = On & { check: "two-stage"; dipBelow?: number; dipMs?: number; share?: number; windowMs?: number };
-/** The last step into `to ± within` is no bigger than `minStep`, or than `times` what the speed over the `windowMs` before it covers in a normal frame. */
-export type Snap = On & { check: "snap"; to: number; within: number; minStep?: number; times?: number; windowMs?: number };
-/** The value is in `to ± within` by `by` (when the action resolved, unless set) and stays there to the end. */
-export type Settle = On & { check: "settle"; to: number; within: number; by?: number };
+/** Speed along the motion, measured over `windowMs` (or `forMs`, if shorter), stays below `slowerThan` of its average pace for less than `forMs` between two moves that each cover `minMoveShare` of the travel. */
+export type Stall = On & { check: "stall"; slowerThan?: number; forMs?: number; minMoveShare?: number; windowMs?: number };
+/** The last step into `to ± within` is no bigger than `allowedStep`, or than `allowedSpeedup` what the speed over the `windowMs` before it covers in a normal frame. */
+export type Snap = On & { check: "snap"; to: number; within: number; allowedStep?: number; allowedSpeedup?: number; windowMs?: number };
+/** The value is in `to ± within` by `byMs` (when the action resolved, unless set) and stays there to the end. */
+export type Settle = On & { check: "settle"; to: number; within: number; byMs?: number };
 /** The value goes no further than `max` past `to`. */
 export type Overshoot = On & { check: "overshoot"; to: number; max: number };
 
 /** One question about one traced value; `check` names which. */
-export type Check = TwoStage | Snap | Settle | Overshoot;
+export type Check = Stall | Snap | Settle | Overshoot;
 
 type NumberKeys<C> = C extends unknown ? { [K in keyof C]-?: NonNullable<C[K]> extends number ? K : never }[keyof C] : never;
 
 /** What each number a check takes must be. The type makes every new option say. */
 const OPTIONS = {
   maxGapMs: [v => v > 0, "more than 0 ms"],
-  dipBelow: [v => v > 0 && v < 1, "between 0 and 1"],
-  dipMs: [v => v > 0, "more than 0 ms"],
-  share: [v => v > 0 && v <= 0.5, "more than 0 and at most 0.5"],
+  slowerThan: [v => v > 0 && v < 1, "between 0 and 1"],
+  forMs: [v => v > 0, "more than 0 ms"],
+  minMoveShare: [v => v > 0 && v <= 0.5, "more than 0 and at most 0.5"],
   windowMs: [v => v > 0, "more than 0 ms"],
   to: [() => true, "a number"],
   within: [v => v >= 0, "0 or more"],
-  minStep: [v => v >= 0, "0 or more"],
-  times: [v => v > 0, "more than 0"],
-  by: [v => v >= 0, "a time of 0 ms or later"],
+  allowedStep: [v => v >= 0, "0 or more"],
+  allowedSpeedup: [v => v > 0, "more than 0"],
+  byMs: [v => v >= 0, "a time of 0 ms or later"],
   max: [v => v >= 0, "0 or more"],
 } satisfies Record<NumberKeys<Check>, [(value: number) => boolean, string]>;
 
@@ -42,15 +42,15 @@ export function validate(check: Check): void {
     const value: unknown = check[name as keyof Check];
     if (value === undefined) continue;
     if (typeof value !== "number" || !Number.isFinite(value) || !holds(value)) {
-      throw new Error(`Curve: ${check.check} on "${check.value}" needs ${name} ${expected}; got ${String(value)}.`);
+      throw new Error(`Curve: ${check.check} on "${check.track}" needs ${name} ${expected}; got ${String(value)}.`);
     }
   }
 }
 
 /** Why a check failed: the defect it saw. */
-export type FailReason = "dip" | "snap" | "overshoot" | "outside-band" | "late" | "never-moved";
+export type FailReason = "stall" | "snap" | "overshoot" | "outside-band" | "late" | "never-moved";
 /** Why a check could not tell: what it was missing. */
-export type InconclusiveReason = "few-samples" | "coarse-frames" | "gap" | "dropped-frame" | "no-landing" | "no-direction" | "unseen-at-deadline";
+export type InconclusiveReason = "few-samples" | "coarse-frames" | "gap" | "dropped-frame" | "never-landed" | "started-on-target" | "unseen-at-deadline";
 
 /** Whether a check held, and if not, why: a status that can't carry the wrong kind of reason. */
 export type Outcome = { status: "pass" } | { status: "fail"; reason: FailReason } | { status: "inconclusive"; reason: InconclusiveReason };
@@ -79,9 +79,9 @@ const neverMoved = (series: Series, expected: string) => {
   return fail("never-moved", series.last.t, series.first.x, null, `never moved from ${num(series.first.x)}; expected ${expected}`);
 };
 
-export function twoStage(series: Series, options: TwoStage): Verdict {
+export function stall(series: Series, options: Stall): Verdict {
   const { points, first, last, travel, fastest, maxGap } = series;
-  const dipBelow = options.dipBelow ?? 0.15;
+  const slowerThan = options.slowerThan ?? 0.15;
   const far = points.reduce((best, point) => (Math.abs(point.x - first.x) > Math.abs(best.x - first.x) ? point : best));
   const direction = Math.sign(far.x - first.x);
   if (direction === 0) return neverMoved(series, "a motion");
@@ -93,7 +93,7 @@ export function twoStage(series: Series, options: TwoStage): Verdict {
   const arrived = points.findLastIndex(({ x }) => Math.abs(x - last.x) > travel / 100) + 1;
   const path = pairs.slice(departed, arrived).reduce((sum, [a, b]) => sum + Math.abs(b.x - a.x), 0);
   const pace = path / (points[arrived]!.t - points[departed]!.t);
-  const verdict = dips(series, options, direction, dipBelow * pace, pace);
+  const verdict = dips(series, options, direction, slowerThan * pace, pace);
   if (verdict.status !== "pass") return verdict;
 
   // What a gap hid could change the motion itself. It could have gone further the other way than it went this way, and
@@ -110,15 +110,15 @@ export function twoStage(series: Series, options: TwoStage): Verdict {
   const start = left.t - leaving.t > maxGap ? left.t - Math.abs(left.x - leaving.x) / fastest : leaving.t;
   const stop = rested.t - resting.t > maxGap ? resting.t + Math.abs(rested.x - resting.x) / fastest : rested.t;
   const fastestPace = (path + hidden) / Math.max(stop - start, Number.MIN_VALUE);
-  if (dips(series, options, direction, dipBelow * fastestPace, fastestPace).status !== "pass") return unseen(series, widest, "the motion's pace, and so how slow a pause is, depends on what it hid");
+  if (dips(series, options, direction, slowerThan * fastestPace, fastestPace).status !== "pass") return unseen(series, widest, "the motion's pace, and so how slow a pause is, depends on what it hid");
   return verdict;
 }
 
 /** Whether the motion paused between moves, below `slowBelow` along `direction`, seen or possibly hidden in a gap. */
-function dips(series: Series, { dipBelow = 0.15, dipMs = 48, share = 0.1, windowMs = 48 }: TwoStage, direction: number, slowBelow: number, pace: number): Verdict {
+function dips(series: Series, { slowerThan = 0.15, forMs = 48, minMoveShare = 0.1, windowMs = 48 }: Stall, direction: number, slowBelow: number, pace: number): Verdict {
   const { first, last, travel, fastest } = series;
   // A window longer than the dip would blur it into the motion on either side.
-  const window = Math.min(windowMs, dipMs);
+  const window = Math.min(windowMs, forMs);
   const speeds = series.windowed(window).map(span => ({ ...span, speed: span.speed * direction }));
   for (let index = 0; index < speeds.length; index++) {
     if (speeds[index]!.speed >= slowBelow) continue;
@@ -128,20 +128,20 @@ function dips(series: Series, { dipBelow = 0.15, dipMs = 48, share = 0.1, window
     // nor cut short where a window edge mixed a held frame in with the move beside it.
     const slow = series.longestSlow(speeds[index]!.from - window, speeds[end]!.to + window, direction, slowBelow);
     index = end;
-    if (slow.ms < dipMs) continue;
+    if (slow.ms < forMs) continue;
     // The wait before a motion and the hold after it are slow too; a dip has a real move on each side.
     const before = (slow.start.x - first.x) * direction;
     const after = (last.x - slow.end.x) * direction;
-    if (before < share * travel || after < share * travel) continue;
+    if (before < minMoveShare * travel || after < minMoveShare * travel) continue;
     const gap = series.widest(slow.start.t, slow.end.t);
     if (gap.ms > series.maxGap) return unseen(series, gap, "the motion seemed to pause");
     const low = Math.max(0, slow.lowest / pace);
     return fail(
-      "dip",
+      "stall",
       slow.start.t,
       low,
-      dipBelow,
-      `speed fell to ${pct(low)} of its average at ${ms(slow.start.t)} for ${ms(slow.ms)} after moving ${num(before)}, then it moved ${num(after)} more; limit ${pct(dipBelow)} for ${ms(dipMs)}`,
+      slowerThan,
+      `speed fell to ${pct(low)} of its average at ${ms(slow.start.t)} for ${ms(slow.ms)} after moving ${num(before)}, then it moved ${num(after)} more; limit ${pct(slowerThan)} for ${ms(forMs)}`,
     );
   }
   // Where a pause could hide: slow frames count in full, and a gap for the time it had spare after moving the rest of its
@@ -173,9 +173,9 @@ function dips(series: Series, { dipBelow = 0.15, dipMs = 48, share = 0.1, window
   };
   const unbounded = (a: Point, b: Point) => Math.abs(b.x - a.x) / (b.t - a.t) > fastest;
   /** Furthest along a pause could start in a gap, holding on through what may follow it. */
-  const startsBy = (a: Point, b: Point, after: number) => (unbounded(a, b) ? Infinity : swing(along(a.x), along(b.x), b.t - a.t, dipMs - after));
+  const startsBy = (a: Point, b: Point, after: number) => (unbounded(a, b) ? Infinity : swing(along(a.x), along(b.x), b.t - a.t, forMs - after));
   /** Least far along a pause could end in a gap, having run since what came before it. */
-  const endsBy = (a: Point, b: Point, before: number) => (unbounded(a, b) ? -Infinity : -swing(-along(b.x), -along(a.x), b.t - a.t, dipMs - before));
+  const endsBy = (a: Point, b: Point, before: number) => (unbounded(a, b) ? -Infinity : -swing(-along(b.x), -along(a.x), b.t - a.t, forMs - before));
   type Run = { ms: number; low: number; high: number; gap?: Gap };
   let run: Run = { ms: 0, low: 0, high: 0 };
   for (const [index, [a, b]] of pairs.entries()) {
@@ -185,18 +185,18 @@ function dips(series: Series, { dipBelow = 0.15, dipMs = 48, share = 0.1, window
     const out = own ? startsBy(a, b, onward[index + 1]!) : -Infinity;
     const reach = { low: Math.min(low, along(a.x), along(b.x), own ? endsBy(a, b, run.ms) : Infinity), high: Math.max(high, along(spare === dt ? b.x : a.x), out) };
     const gap = run.gap ?? own;
-    if (gap && run.ms + spare >= dipMs && Math.min(reach.high, along(last.x) - reach.low) >= share * travel) return unseen(series, gap, "a pause between moves could hide");
+    if (gap && run.ms + spare >= forMs && Math.min(reach.high, along(last.x) - reach.low) >= minMoveShare * travel) return unseen(series, gap, "a pause between moves could hide");
     run = spare === dt ? { ms: run.ms + dt, ...reach, gap } : { ms: spare, low: Math.min(along(b.x), own ? endsBy(a, b, 0) : Infinity), high: Math.max(along(b.x), out), gap: own };
   }
   const tail = series.tail();
-  if (tail && run.ms + tail.ms - (share * travel) / fastest >= dipMs && along(last.x) >= share * travel) return unseen(series, tail, "a pause and a second move could follow");
-  return pass(null, null, dipBelow, `one continuous motion: no dip below ${pct(dipBelow)} of its average speed for ${ms(dipMs)} between moves`);
+  if (tail && run.ms + tail.ms - (minMoveShare * travel) / fastest >= forMs && along(last.x) >= minMoveShare * travel) return unseen(series, tail, "a pause and a second move could follow");
+  return pass(null, null, slowerThan, `one continuous motion: never below ${pct(slowerThan)} of its average speed for ${ms(forMs)} between moves`);
 }
 
 export function overshoot(series: Series, { to, max }: Overshoot): Verdict {
   const { points, first, fastest } = series;
   const direction = Math.sign(to - first.x);
-  if (direction === 0) return unsure("no-direction", first.t, first.x, to, `starts at its target ${num(to)}, so it has no direction to overshoot in`);
+  if (direction === 0) return unsure("started-on-target", first.t, first.x, to, `starts at its target ${num(to)}, so it has no direction to overshoot in`);
   if (series.still(0)) return neverMoved(series, `it to move to ${num(to)}`);
   const peak = points.reduce((best, point) => ((point.x - to) * direction > (best.x - to) * direction ? point : best));
   const past = Math.max(0, (peak.x - to) * direction);
@@ -210,7 +210,7 @@ export function overshoot(series: Series, { to, max }: Overshoot): Verdict {
   return pass(peak.t, past, max, `went ${num(past)} past ${num(to)}; limit ${num(max)}`);
 }
 
-export function snap(series: Series, { to, within, minStep = 2 * within, times = 3, windowMs = 48 }: Snap): Verdict {
+export function snap(series: Series, { to, within, allowedStep = 2 * within, allowedSpeedup = 3, windowMs = 48 }: Snap): Verdict {
   const { points, first, last, cadence } = series;
   const inside = (x: number) => Math.abs(x - to) <= within;
   const band = `${num(to)} ± ${num(within)}`;
@@ -218,7 +218,7 @@ export function snap(series: Series, { to, within, minStep = 2 * within, times =
   const blurred = coarse(series);
   if (blurred) return blurred;
   const into = points.findLastIndex((point, index) => index > 0 && inside(point.x) && !inside(points[index - 1]!.x));
-  if (into < 0) return unsure("no-landing", last.t, last.x, to, `never stepped into ${band}, so there is no landing to judge`);
+  if (into < 0) return unsure("never-landed", last.t, last.x, to, `never stepped into ${band}, so there is no landing to judge`);
   const [before, landed] = [points[into - 1]!, points[into]!];
   const from = series.windowed(windowMs, into).at(-1)?.from ?? first.t;
   const covered = series.widest(from, landed.t);
@@ -227,8 +227,8 @@ export function snap(series: Series, { to, within, minStep = 2 * within, times =
   // Along its path, so an overshoot coming back in moves as fast as it went, though it ends near where the window began.
   const recent = series.travelled(from, before.t) / (before.t - from || 1);
   const gap = landed.t - before.t;
-  const limit = Math.max(minStep, times * recent * gap);
-  const said = `stepped ${num(step)} into ${band} at ${ms(landed.t)}; limit ${num(limit)} (the larger of ${num(minStep)} and ${times}× the ${num(recent * gap)} its speed just before would cover)`;
+  const limit = Math.max(allowedStep, allowedSpeedup * recent * gap);
+  const said = `stepped ${num(step)} into ${band} at ${ms(landed.t)}; limit ${num(limit)} (the larger of ${num(allowedStep)} and ${allowedSpeedup}× the ${num(recent * gap)} its speed just before would cover)`;
   const lookback = series.pairs().filter(([a, b]) => a.t >= from && b.t <= landed.t);
   const dropped = lookback.find(([a, b]) => b.t - a.t > 1.5 * cadence);
   if (step > limit) {
@@ -245,7 +245,7 @@ export function snap(series: Series, { to, within, minStep = 2 * within, times =
   // With no frame seen at the usual pace there, nothing bounds that speed from below.
   const seen = lookback.filter(([a, b]) => b.t - a.t <= 1.5 * cadence && b !== landed).map(([a, b]) => Math.abs(b.x - a.x) / (b.t - a.t));
   const slowest = seen.length ? Math.min(recent, ...seen) : 0;
-  if (dropped && step > Math.max(minStep, times * slowest * cadence)) {
+  if (dropped && step > Math.max(allowedStep, allowedSpeedup * slowest * cadence)) {
     const [a, b] = dropped;
     return unsure("dropped-frame", a.t, step, limit, `${said}, but a frame was dropped at ${ms(a.t)} (${ms(b.t - a.t)}, where a frame usually takes ${ms(cadence)}), and without it the step could be a snap`);
   }
@@ -258,11 +258,11 @@ export function snap(series: Series, { to, within, minStep = 2 * within, times =
   return pass(landed.t, step, limit, said);
 }
 
-export function settle(series: Series, { to, within, by }: Settle, actionEnd: number): Verdict {
+export function settle(series: Series, { to, within, byMs }: Settle, actionEnd: number): Verdict {
   const { points, last, end } = series;
   const inside = (x: number) => Math.abs(x - to) <= within;
   const band = `${num(to)} ± ${num(within)}`;
-  const deadline = by ?? actionEnd;
+  const deadline = byMs ?? actionEnd;
   const due = points.find(({ t }) => t >= deadline);
   if (!due) return unsure("unseen-at-deadline", last.t, last.x, to, `last seen at ${ms(last.t)}, before the ${ms(deadline)} it had to settle by`);
   if (!inside(last.x)) {
@@ -296,6 +296,6 @@ export function ms(value: number): string {
   return `${Math.round(value)} ms`;
 }
 
-function pct(share: number): string {
-  return `${Math.round(share * 100)}%`;
+function pct(fraction: number): string {
+  return `${Math.round(fraction * 100)}%`;
 }

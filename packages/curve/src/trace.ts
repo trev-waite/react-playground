@@ -25,10 +25,10 @@ declare const read: unique symbol;
 
 type Frozen<T> = T extends object ? { readonly [K in keyof T]: Frozen<T[K]> } : T;
 
-/** A recording whose shape and timing `readTrace` has checked, read-only all the way down. Only `readTrace` makes one, so `analyze` never sees a malformed trace. */
+/** A recording whose shape and timing `parseTrace` has checked, read-only all the way down. Only `parseTrace` makes one, so `analyze` never sees a malformed trace. */
 export type Trace = Frozen<TraceData> & { readonly [read]: true };
 
-/** Thrown by `readTrace`, naming where in the data it went wrong and what was expected there. */
+/** Thrown by `parseTrace`, naming where in the data it went wrong and what was expected there. */
 export class TraceError extends Error {
   readonly path: string;
   readonly expected: string;
@@ -45,7 +45,7 @@ export class TraceError extends Error {
  * names, one value or null per name in every frame, and times that only go
  * forward and end no earlier than the last frame.
  */
-export function readTrace(data: unknown): Trace {
+export function parseTrace(data: unknown): Trace {
   const trace = data as Partial<TraceData> | null;
   if (typeof trace !== "object" || trace === null) throw new TraceError("", "an object");
   if (trace.version !== 1) throw new TraceError(".version", "1");

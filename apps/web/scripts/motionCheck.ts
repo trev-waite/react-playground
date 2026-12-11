@@ -1,5 +1,5 @@
 import path from "node:path";
-import { analyze, install, record, type Check, type Time, type Trace } from "@react-playground/curve";
+import { analyze, installClock, record, type Check, type Time, type Trace } from "@react-playground/curve";
 import { chromium, type Page } from "playwright";
 import { preview } from "vite";
 import { livePath } from "../src/lib/liveRoutes.ts";
@@ -36,7 +36,7 @@ async function scenario(name: string, capture: () => Promise<[string, Trace, Che
 
 async function open(slug: string): Promise<{ page: Page; card: string }> {
   const page = await browser.newPage({ viewport: VIEWPORT });
-  await install(page);
+  await installClock(page);
   await page.goto(`${origin}${livePath(slug)}`);
   const card = `article[data-deck-card=${JSON.stringify(slug)}]`;
   await page.waitForFunction(
@@ -69,15 +69,15 @@ try {
         }
         await time.until(layer => document.querySelector<HTMLElement>(layer)!.style.transform === "", arriving);
       },
-      { track: [{ name: "arriving.scale", selector: arriving, property: "scale" }], tailMs: 300 },
+      { tracks: [{ name: "arriving.scale", selector: arriving, property: "scale" }], tailMs: 300 },
     );
     await page.close();
     return [
       ["a slow scroll let go part way", trace, [
-        { check: "two-stage", value: "arriving.scale" },
-        { check: "snap", value: "arriving.scale", to: 1, within: 0.002 },
-        { check: "overshoot", value: "arriving.scale", to: 1, max: 0.002 },
-        { check: "settle", value: "arriving.scale", to: 1, within: 0.001 },
+        { check: "stall", track: "arriving.scale" },
+        { check: "snap", track: "arriving.scale", to: 1, within: 0.002 },
+        { check: "overshoot", track: "arriving.scale", to: 1, max: 0.002 },
+        { check: "settle", track: "arriving.scale", to: 1, within: 0.001 },
       ]],
     ];
   });
@@ -92,7 +92,7 @@ try {
       await avatar.click();
       await animationsDone(time, card);
     }, {
-      track: [
+      tracks: [
         { name: "portal.scale", selector: portal, property: "scale" },
         { name: "content.opacity", selector: `${card} [role="dialog"] > div:has(> button)`, property: "opacity" },
       ],
@@ -102,7 +102,7 @@ try {
       await page.locator(`${card} button[aria-label="Zoom back out"]`).click();
       await animationsDone(time, card);
     }, {
-      track: [
+      tracks: [
         { name: "portal.scale", selector: portal, property: "scale" },
         { name: "portal.width", selector: portal, property: "width" },
       ],
@@ -111,17 +111,17 @@ try {
     await page.close();
     return [
       ["zooming in", opened, [
-        { check: "two-stage", value: "portal.scale" },
-        { check: "overshoot", value: "portal.scale", to: 1, max: 0.001 },
-        { check: "snap", value: "portal.scale", to: 1, within: 0.001 },
-        { check: "settle", value: "portal.scale", to: 1, within: 0.001 },
-        { check: "snap", value: "content.opacity", to: 1, within: 0.01, minStep: 0.25 },
-        { check: "settle", value: "content.opacity", to: 1, within: 0.01 },
+        { check: "stall", track: "portal.scale" },
+        { check: "overshoot", track: "portal.scale", to: 1, max: 0.001 },
+        { check: "snap", track: "portal.scale", to: 1, within: 0.001 },
+        { check: "settle", track: "portal.scale", to: 1, within: 0.001 },
+        { check: "snap", track: "content.opacity", to: 1, within: 0.01, allowedStep: 0.25 },
+        { check: "settle", track: "content.opacity", to: 1, within: 0.01 },
       ]],
       ["zooming out", closed, [
-        { check: "two-stage", value: "portal.scale" },
-        { check: "overshoot", value: "portal.width", to: size, max: 0.5 },
-        { check: "snap", value: "portal.width", to: size, within: 0.5 },
+        { check: "stall", track: "portal.scale" },
+        { check: "overshoot", track: "portal.width", to: size, max: 0.5 },
+        { check: "snap", track: "portal.width", to: size, within: 0.5 },
       ]],
     ];
   });

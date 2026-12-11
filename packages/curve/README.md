@@ -2,12 +2,12 @@
 
 Tests for how UI motion feels. A test can check that a panel opened; Curve checks that it opened smoothly. It records named values frame by frame, then checks the shape of the motion, so a person or an agent can prove "one continuous motion, no snap at the end, lands and holds" without watching a video.
 
-![Two recordings of a panel opening. Smooth: one eased motion; every check passes. Janky: stalls halfway, then jumps into place; two-stage and snap fail.](docs/smooth-vs-janky.svg)
+![Two recordings of a panel opening. Smooth: one eased motion; every check passes. Janky: stalls halfway, then jumps into place; stall and snap fail.](docs/smooth-vs-janky.svg)
 
 Two made-up motions, checked by Curve. On the janky one, `analyze` reports:
 
 ```text
-dip panel.scale: speed fell to 0% of its average at 133 ms for 117 ms after moving 0.0784, then it moved 0.12 more; limit 15% for 48 ms (two-stage)
+stall panel.scale: speed fell to 0% of its average at 133 ms for 117 ms after moving 0.0784, then it moved 0.12 more; limit 15% for 48 ms (stall)
 snap panel.scale: snapped: stepped 0.06667 into 1 ± 0.001 at 300 ms; limit 0.05333 (the larger of 0.002 and 3× the 0.01778 its speed just before would cover) (snap)
 ```
 
@@ -18,9 +18,9 @@ A recording runs on Curve's clock, not the real one, so the same page and action
 No runtime dependencies, and no build: it is TypeScript source to import from a workspace or a checkout, with Bun, tsx, or Node 22.18 or later. It is not on npm, and Node won't strip types inside `node_modules`. Runs in Chromium and WebKit through Playwright.
 
 ```ts
-import { analyze, install, record } from "@react-playground/curve";
+import { analyze, installClock, record } from "@react-playground/curve";
 
-await install(page); // a Playwright Page; before the page loads, so its timers and frames run on Curve's clock
+await installClock(page); // a Playwright Page; before the page loads, so its timers and frames run on Curve's clock
 await page.goto(url);
 
 const trace = await record(
@@ -30,16 +30,16 @@ const trace = await record(
     await time.until(() => document.querySelector("#panel")!.getAnimations().length === 0); // wait for the motion's own end
   },
   {
-    track: [{ name: "panel.scale", selector: "#panel", property: "scale" }],
+    tracks: [{ name: "panel.scale", selector: "#panel", property: "scale" }],
     tailMs: 300, // keep recording this long after the action, where a late jump or drift shows
   },
 );
 
 for (const finding of analyze(trace, [
-  { check: "two-stage", value: "panel.scale" },
-  { check: "snap", value: "panel.scale", to: 1, within: 0.001 },
-  { check: "settle", value: "panel.scale", to: 1, within: 0.001 },
-  { check: "overshoot", value: "panel.scale", to: 1, max: 0.01 },
+  { check: "stall", track: "panel.scale" },
+  { check: "snap", track: "panel.scale", to: 1, within: 0.001 },
+  { check: "settle", track: "panel.scale", to: 1, within: 0.001 },
+  { check: "overshoot", track: "panel.scale", to: 1, max: 0.01 },
 ])) {
   if (finding.status === "fail") console.log(finding.reason, finding.message); // as above
 }
@@ -49,12 +49,12 @@ for (const finding of analyze(trace, [
 
 | export | what it does |
 | --- | --- |
-| `install(page)` | Puts a Playwright page on Curve's clock. Call it before `goto`; it covers every document the page loads after. |
-| `record(page, action, { track, tailMs, frameMs? })` | Holds the page's time, runs `action(time)`, samples each [track](#tracks) every frame (`frameMs`, default 1000 / 60), records `tailMs` more, and returns a `Trace`. |
+| `installClock(page)` | Puts a Playwright page on Curve's clock. Call it before `goto`; it covers every document the page loads after. |
+| `record(page, action, { tracks, tailMs, frameMs? })` | Holds the page's time, runs `action(time)`, samples each of the [tracks](#tracks) every frame (`frameMs`, default 1000 / 60), records `tailMs` more, and returns a `Trace`. |
 | `time.advance(ms)` | Moves the page's time on by `ms`, firing timers and frames on the way. |
 | `time.until(predicate, arg?, { withinMs? })` | Moves time a frame at a time until `predicate` returns true in the page; throws after `withinMs` (10 s) of page time. |
 | `analyze(trace, checks)` | Returns one [finding](#findings) per [check](#checks), in order. |
-| `readTrace(data)` | Checks a saved trace, or one from [another runner](#trace), against the contract; throws a `TraceError` naming the `path` that broke and what was `expected`. |
+| `parseTrace(data)` | Checks a saved trace, or one from [another runner](#trace), against the contract; throws a `TraceError` naming the `path` that broke and what was `expected`. |
 | `pageScript` | Curve's in-page half, for [another runner](#trace) to inject. |
 
 ## Common mistakes
@@ -63,7 +63,7 @@ for (const finding of analyze(trace, [
 - **A locator action on something still moving.** `page.click` waits on real time for the element to be visible, stable and enabled. If it needs page time to get there, it waits until that stall. Get there with `time.until` first, or use `page.mouse` and `page.keyboard`.
 - **Not awaiting a move.** Input sent while `time.advance` runs lands wherever the browser is in it.
 - **Recording a page that is still moving.** Motion under way, and timers set before `record`, depend on how long the page ran first. Start from a page at rest.
-- **Calling `install` after `goto`.** What the page asked for before Curve arrived runs on real time. `record` throws if `install` never ran.
+- **Calling `installClock` after `goto`.** What the page asked for before Curve arrived runs on real time. `record` throws if `installClock` never ran.
 
 ## Tracks
 
@@ -75,26 +75,26 @@ Each check names one value and takes its own tolerances; there is no global conf
 
 | check | passes when | options (defaults) |
 | --- | --- | --- |
-| `two-stage` | speed along the motion never stays below `dipBelow` of its average pace for `dipMs` between two moves that each cover `share` of the travel. The pace is the path from leaving the start to coming to rest, over that time. The wait before and the hold after don't count. Needs frames at most `maxGapMs / 2` apart at the median. | `dipBelow` 0.15, `dipMs` 48, `share` 0.1, `windowMs` 48 (at most `dipMs`) |
-| `snap` | the last step into `to ± within` is no bigger than `minStep`, or `times` what its speed over the `windowMs` before (along its path, so an overshoot coming back counts) would cover in that frame, and nothing after the landing could have left the band unseen. Needs frames at most `maxGapMs / 2` apart at the median: coarser ones blur a jump into an ease, and a dip into a crawl. | `minStep` 2 × `within`, `times` 3, `windowMs` 48 |
-| `settle` | the value is in `to ± within` by `by` and stays there to the end of the recording. | `by`: when the action resolved |
+| `stall` | speed along the motion never stays below `slowerThan` of its average pace for `forMs` between two moves that each cover `minMoveShare` of the travel. The pace is the path from leaving the start to coming to rest, over that time. The wait before and the hold after don't count. Needs frames at most `maxGapMs / 2` apart at the median. | `slowerThan` 0.15, `forMs` 48, `minMoveShare` 0.1, `windowMs` 48 (at most `forMs`) |
+| `snap` | the last step into `to ± within` is no bigger than `allowedStep`, or `allowedSpeedup` times what its speed over the `windowMs` before (along its path, so an overshoot coming back counts) would cover in that frame, and nothing after the landing could have left the band unseen. Needs frames at most `maxGapMs / 2` apart at the median: coarser ones blur a jump into an ease, and a dip into a crawl. | `allowedStep` 2 × `within`, `allowedSpeedup` 3, `windowMs` 48 |
+| `settle` | the value is in `to ± within` by `byMs` and stays there to the end of the recording. | `byMs`: when the action resolved |
 | `overshoot` | the value goes no further than `max` past `to`. | |
 
 ## Findings
 
-`analyze` returns one finding per check, in order: `status`, the `check` and `value`, `at` (ms since the first sample), `observed`, `limit`, and a one-line `message` that says all of them. A finding that did not pass has a `reason` to branch on; the type allows only the reasons that go with its status.
+`analyze` returns one finding per check, in order: `status`, the `check` and `track`, `at` (ms since the first sample), `observed`, `limit`, and a one-line `message` that says all of them. A finding that did not pass has a `reason` to branch on; the type allows only the reasons that go with its status.
 
 - **fail**: the defect was seen, or the value never moved although every moment was watched.
-  `dip`, `snap`, `overshoot`, `outside-band` (ended outside its band), `late` (landed after its deadline: `observed` is when it settled, `limit` the deadline), `never-moved` (the value is constant and no gap, nor the time before its first sample or after its last, went unwatched).
+  `stall`, `snap`, `overshoot`, `outside-band` (ended outside its band), `late` (landed after its deadline: `observed` is when it settled, `limit` the deadline), `never-moved` (the value is constant and no gap, nor the time before its first sample or after its last, went unwatched).
 - **inconclusive**: the samples can't tell. For a trace `record` made, record more of the motion, or at a finer `frameMs`; recording again as it was gives the same trace.
-  `gap` (a wait longer than `maxGapMs` covers where the defect would be), `dropped-frame` (a step passes only because a frame was dropped before it), `few-samples` (fewer than 4), `coarse-frames` (frames usually more than `maxGapMs` apart, or more than half that for `two-stage` and `snap`), `no-landing` (never stepped into its band), `no-direction` (started on its target), `unseen-at-deadline` (no sample shows where it was when it had to be in place).
+  `gap` (a wait longer than `maxGapMs` covers where the defect would be), `dropped-frame` (a step passes only because a frame was dropped before it), `few-samples` (fewer than 4), `coarse-frames` (frames usually more than `maxGapMs` apart, or more than half that for `stall` and `snap`), `never-landed` (never stepped into its band), `started-on-target` (it had no direction to judge), `unseen-at-deadline` (no sample shows where it was when it had to be in place).
 - **pass**: the samples cover the motion and it holds.
 
-Speeds come from the time between frames, so a trace from a recorder on real time, with uneven frames and dropped ones, is measured, not assumed. A missed frame is never read as a jump, and never allowed to hide one, under one assumption: inside a gap, the value moves no faster than it was seen to move between frames. A gap that moved faster than that on average has no such bound, so it is inconclusive for every check. Moving backwards counts as slow for `two-stage`, so a gap can hide a pause out past either end, as far as it could go and come back. A gap can also hide more motion, or a later start or earlier stop, which would make the pace faster and more of the motion slow; or a move further the other way than the motion went, which would turn it round. A pass either could change is inconclusive. For `snap`, a frame dropped just before the landing hides how big the last step was, and an unwatched end could hide the value leaving the band and snapping back. An instant jump inside a gap breaks the assumption and can't be told from a glide; record at a finer cadence if that matters. An element hidden while frames kept coming was watched; it was out of sight. A stretch with no frames at all was not watched.
+Speeds come from the time between frames, so a trace from a recorder on real time, with uneven frames and dropped ones, is measured, not assumed. A missed frame is never read as a jump, and never allowed to hide one, under one assumption: inside a gap, the value moves no faster than it was seen to move between frames. A gap that moved faster than that on average has no such bound, so it is inconclusive for every check. Moving backwards counts as slow for `stall`, so a gap can hide a pause out past either end, as far as it could go and come back. A gap can also hide more motion, or a later start or earlier stop, which would make the pace faster and more of the motion slow; or a move further the other way than the motion went, which would turn it round. A pass either could change is inconclusive. For `snap`, a frame dropped just before the landing hides how big the last step was, and an unwatched end could hide the value leaving the band and snapping back. An instant jump inside a gap breaks the assumption and can't be told from a glide; record at a finer cadence if that matters. An element hidden while frames kept coming was watched; it was out of sight. A stretch with no frames at all was not watched.
 
 ## Time
 
-`install` replaces every clock the page's scripts can read or wait on: `performance.now`, `Date`, `setTimeout` and `setInterval`, `requestAnimationFrame`, `requestIdleCallback` where the browser has it, each event's `timeStamp`, and every animation on the document's timeline (CSS transitions and animations, and Web Animations). Until a recording starts, they follow real time, and the page runs as it would without Curve.
+`installClock` replaces every clock the page's scripts can read or wait on: `performance.now`, `Date`, `setTimeout` and `setInterval`, `requestAnimationFrame`, `requestIdleCallback` where the browser has it, each event's `timeStamp`, and every animation on the document's timeline (CSS transitions and animations, and Web Animations). Until a recording starts, they follow real time, and the page runs as it would without Curve.
 
 `record` holds the page's time, and from then on only the action moves it. A document's first recording starts it at 2^24 ms (about 4.7 hours) after the page's time origin, however long the page ran first (up to then), and each later one at the next multiple of 2^18 ms (about 4.4 minutes). To the page, that is a tab coming back from the background: a timer waiting then waits on for what it had left, and a frame loop already running sees one long frame. Below 2^25 ms, doubles are spaced alike and every start is a multiple of far more than that spacing, so the page's arithmetic on times since a recording's start rounds the same way in each of a document's first 64 recordings: adding 0.2 ms to the time 10 ms in gives the same time in each. Held times are whole multiples of 1/65536 ms, so the difference between two is exact. A float32, such as a shader's time, still resolves 2 ms. `Date` goes on from the real date without a jump, in whole milliseconds, so the differences between dates are the same every run.
 
@@ -118,9 +118,9 @@ What Curve's clock doesn't cover, and so can make two recordings differ:
 { version: 1, names: ["panel.scale"], actionEnd: 416.7, end: 716.7, frames: [{ t: 0, values: [0.2] }, { t: 16.7, values: [0.21] }, …] }
 ```
 
-Times are ms of page time since the first sample, which is taken as `record` holds time, before the action; `actionEnd` is when the action resolved and `end` when recording stopped, the tail after it. `analyze` takes only a read-only `Trace` that `readTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
+Times are ms of page time since the first sample, which is taken as `record` holds time, before the action; `actionEnd` is when the action resolved and `end` when recording stopped, the tail after it. `analyze` takes only a read-only `Trace` that `parseTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
 
-Any runner can make one: inject `pageScript` before the page's scripts, await `window.__curve.start(track, frameMs)` for the recording's id, move time with `advance(id, ms)` (and `flush(id)` to let the browser run a frame, and what it delivered, without moving it), then `finish(id, tailMs)`, and pass what it returns to `readTrace`. `cancel(id)` hands time back early. Each call names its recording, so one left over from a recording that ended can't move the next. Each rejects if a sample cannot be read, the page paints no frame within 2 s, or the recording ends first, and a failure while it moves time ends the recording and hands time back; a call with an argument it can't take is refused, and leaves the recording as it was. Ids are random, so a call left over from another document can't match one either.
+Any runner can make one: inject `pageScript` before the page's scripts, await `window.__curve.start(tracks, frameMs)` for the recording's id, move time with `advance(id, ms)` (and `flush(id)` to let the browser run a frame, and what it delivered, without moving it), then `finish(id, tailMs)`, and pass what it returns to `parseTrace`. `cancel(id)` hands time back early. Each call names its recording, so one left over from a recording that ended can't move the next. Each rejects if a sample cannot be read, the page paints no frame within 2 s, or the recording ends first, and a failure while it moves time ends the recording and hands time back; a call with an argument it can't take is refused, and leaves the recording as it was. Ids are random, so a call left over from another document can't match one either.
 
 ## Working on Curve
 

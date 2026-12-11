@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { glide, snapped, spring, twoStage, type Motion } from "./fixtures.ts";
-import { analyze, readTrace, type Check, type Finding, type TraceData } from "./index.ts";
+import { glide, snapped, spring, stalls, type Motion } from "./fixtures.ts";
+import { analyze, parseTrace, type Check, type Finding, type TraceData } from "./index.ts";
 import { Series, type Point } from "./series.ts";
 
 // One seed, so every run tries the same cases and a case that fails fails every run; change it to try others.
@@ -40,9 +40,9 @@ const caseOf = fc
     actionEnd: fc.nat(900),
     tail: fc.nat(300),
     check: fc.oneof(
-      fc.record({ check: fc.constant("two-stage" as const), dipBelow: fc.double({ min: 0.05, max: 0.5, noNaN: true }), dipMs: fc.integer({ min: 16, max: 120 }), share: fc.double({ min: 0.05, max: 0.5, noNaN: true }), windowMs: fc.integer({ min: 8, max: 100 }) }),
-      fc.record({ check: fc.constant("snap" as const), within: fc.double({ min: 0, max: 5, noNaN: true }), minStep: fc.double({ min: 0, max: 10, noNaN: true }), times: fc.integer({ min: 1, max: 5 }), windowMs: fc.integer({ min: 8, max: 100 }) }),
-      fc.record({ check: fc.constant("settle" as const), within: fc.double({ min: 0, max: 5, noNaN: true }), by: fc.option(fc.nat(1200), { nil: undefined }) }),
+      fc.record({ check: fc.constant("stall" as const), slowerThan: fc.double({ min: 0.05, max: 0.5, noNaN: true }), forMs: fc.integer({ min: 16, max: 120 }), minMoveShare: fc.double({ min: 0.05, max: 0.5, noNaN: true }), windowMs: fc.integer({ min: 8, max: 100 }) }),
+      fc.record({ check: fc.constant("snap" as const), within: fc.double({ min: 0, max: 5, noNaN: true }), allowedStep: fc.double({ min: 0, max: 10, noNaN: true }), allowedSpeedup: fc.integer({ min: 1, max: 5 }), windowMs: fc.integer({ min: 8, max: 100 }) }),
+      fc.record({ check: fc.constant("settle" as const), within: fc.double({ min: 0, max: 5, noNaN: true }), byMs: fc.option(fc.nat(1200), { nil: undefined }) }),
       fc.record({ check: fc.constant("overshoot" as const), max: fc.double({ min: 0, max: 10, noNaN: true }) }),
     ),
     maxGapMs: fc.integer({ min: 20, max: 120 }),
@@ -54,19 +54,19 @@ const caseOf = fc
     const frames = times.map((t, index) => ({ t, values: [hidden[index] === 0 ? null : x(t)] }));
     const to = segments.at(-1)!.to + aimOff;
     const end = times.at(-1)! + tail;
-    const options = check.check === "settle" && check.by === undefined ? { check: check.check, within: check.within } : check;
-    return { x, data: { version: 1, names: ["x"], actionEnd: Math.min(actionEnd, end), end, frames }, check: { ...options, value: "x", to, maxGapMs } as Check };
+    const options = check.check === "settle" && check.byMs === undefined ? { check: check.check, within: check.within } : check;
+    return { x, data: { version: 1, names: ["x"], actionEnd: Math.min(actionEnd, end), end, frames }, check: { ...options, track: "x", to, maxGapMs } as Check };
   });
 
-const judge = ({ data, check }: Case): Finding => analyze(readTrace(data), [check])[0]!;
+const judge = ({ data, check }: Case): Finding => analyze(parseTrace(data), [check])[0]!;
 const verdict = (finding: Finding) => ({ status: finding.status, reason: "reason" in finding ? finding.reason : undefined });
 
 /** The same case with every time, and every option measured in time, mapped by `time`, and every value by `value`. */
 function transform({ data, check }: Case, time: (t: number) => number, value: (x: number) => number, timeScale: number, valueScale: number): Case {
   const scaled = { ...check } as Record<string, unknown>;
-  for (const key of ["maxGapMs", "dipMs", "windowMs"]) if (typeof scaled[key] === "number") scaled[key] = (scaled[key] as number) * timeScale;
-  for (const key of ["within", "minStep", "max"]) if (typeof scaled[key] === "number") scaled[key] = (scaled[key] as number) * valueScale;
-  if (typeof scaled.by === "number") scaled.by = time(scaled.by);
+  for (const key of ["maxGapMs", "forMs", "windowMs"]) if (typeof scaled[key] === "number") scaled[key] = (scaled[key] as number) * timeScale;
+  for (const key of ["within", "allowedStep", "max"]) if (typeof scaled[key] === "number") scaled[key] = (scaled[key] as number) * valueScale;
+  if (typeof scaled.byMs === "number") scaled.byMs = time(scaled.byMs);
   if (typeof scaled.to === "number") scaled.to = value(scaled.to);
   return {
     data: { ...data, actionEnd: time(data.actionEnd), end: time(data.end), frames: data.frames.map(({ t, values }) => ({ t: time(t), values: values.map(x => (x === null ? null : value(x))) })) },
@@ -124,7 +124,7 @@ describe("on any trace and check", () => {
   // A gap is judged by assuming nothing in it moved faster than anything seen: the one assumption a sampler has to make
   // about frames it missed. So the law holds wherever the missed frames moved no faster than the frames still seen.
   const fastest = ({ data, check }: Case) => {
-    const series = Series.of(readTrace(data), "x", check.maxGapMs ?? Infinity, 1);
+    const series = Series.of(parseTrace(data), "x", check.maxGapMs ?? Infinity, 1);
     return series instanceof Series ? series.fastest : Infinity;
   };
   test("never lets missed frames turn a fail into a pass, when they leave a gap longer than maxGapMs", () => {
@@ -154,17 +154,17 @@ describe("on real motions, however the frames fall", () => {
     timing(minHz, wobble).map(({ hz, phase, jitter }) => {
       const times = [phase * (1000 / hz)];
       while (times.at(-1)! < until) times.push(times.at(-1)! + (1000 / hz) * (1 + jitter[times.length % 400]!));
-      return readTrace({ version: 1, names: ["x"], actionEnd: 0, end: times.at(-1)!, frames: times.map(t => ({ t, values: [x(t)] })) });
+      return parseTrace({ version: 1, names: ["x"], actionEnd: 0, end: times.at(-1)!, frames: times.map(t => ({ t, values: [x(t)] })) });
     });
   const cases: [string, Motion, number, Check, Finding["status"]][] = [
-    ["an eased glide is one motion", glide, 900, { check: "two-stage", value: "x" }, "pass"],
-    ["an eased glide lands softly", glide, 900, { check: "snap", value: "x", to: 100, within: 0.5 }, "pass"],
-    ["an eased glide holds", glide, 900, { check: "settle", value: "x", to: 100, within: 0.5, by: 520 }, "pass"],
-    ["an eased glide never overshoots", glide, 900, { check: "overshoot", value: "x", to: 100, max: 0.1 }, "pass"],
-    ["a stop part way is two motions", twoStage, 900, { check: "two-stage", value: "x" }, "fail"],
-    ["a jump at the end is a snap", snapped, 900, { check: "snap", value: "x", to: 100, within: 0.5 }, "fail"],
-    ["a loose spring overshoots", spring, 1200, { check: "overshoot", value: "x", to: 100, max: 2 }, "fail"],
-    ["a loose spring is still one motion", spring, 1200, { check: "two-stage", value: "x" }, "pass"],
+    ["an eased glide is one motion", glide, 900, { check: "stall", track: "x" }, "pass"],
+    ["an eased glide lands softly", glide, 900, { check: "snap", track: "x", to: 100, within: 0.5 }, "pass"],
+    ["an eased glide holds", glide, 900, { check: "settle", track: "x", to: 100, within: 0.5, byMs: 520 }, "pass"],
+    ["an eased glide never overshoots", glide, 900, { check: "overshoot", track: "x", to: 100, max: 0.1 }, "pass"],
+    ["a stop part way is two motions", stalls, 900, { check: "stall", track: "x" }, "fail"],
+    ["a jump at the end is a snap", snapped, 900, { check: "snap", track: "x", to: 100, within: 0.5 }, "fail"],
+    ["a loose spring overshoots", spring, 1200, { check: "overshoot", track: "x", to: 100, max: 2 }, "fail"],
+    ["a loose spring is still one motion", spring, 1200, { check: "stall", track: "x" }, "pass"],
   ];
   test.each(cases)("%s, at 40 to 144 Hz with frames up to a fifth early or late", (_, x, until, check, status) => {
     fc.assert(
@@ -190,7 +190,7 @@ describe("the scans checks are built on agree with the slow, obvious way", () =>
     .record({ waits: fc.array(fc.integer({ min: 1, max: 60 }), { minLength: 4, maxLength: 60 }), xs: fc.array(fc.integer({ min: -50, max: 50 }), { minLength: 61, maxLength: 61 }) })
     .map(({ waits, xs }) => {
       const times = waits.reduce((at, wait) => [...at, at.at(-1)! + wait], [0]);
-      const series = Series.of(readTrace({ version: 1, names: ["x"], actionEnd: 0, end: times.at(-1)!, frames: times.map((t, index) => ({ t, values: [xs[index]!] })) }), "x", Infinity, 1);
+      const series = Series.of(parseTrace({ version: 1, names: ["x"], actionEnd: 0, end: times.at(-1)!, frames: times.map((t, index) => ({ t, values: [xs[index]!] })) }), "x", Infinity, 1);
       if (!(series instanceof Series)) throw new Error("expected a series");
       return series;
     });
