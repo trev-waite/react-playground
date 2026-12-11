@@ -6,6 +6,7 @@ import {
 } from "./promote";
 import { defaultIdeaDraft, buildSlug } from "@react-playground/api";
 import { format } from "@react-playground/format";
+import { IdeaError } from "../ideas/ideaError";
 
 describe("buildComponentModule / buildPreviewModule", () => {
   test("renames Example export and builds a live preview", () => {
@@ -81,5 +82,12 @@ describe("buildComponentModule / buildPreviewModule", () => {
     const artifact = buildLiveArtifact(project, "feedback/MorphBlob");
     expect(artifact.component).toBe(`const SLIDERS = { "speed": 50 };\nexport function MorphBlob() {\n  return <div className="blob" />;\n}\n`);
     expect(format("preview.tsx", artifact.preview)).toBe(artifact.preview);
+  });
+
+  test("refuses a draft that doesn't parse as the idea's own mistake, naming where", () => {
+    const draft = { ...defaultIdeaDraft(), portableSourceTemplate: "export function Example() {\n  return <div>\n}\n" };
+    const project = { schemaVersion: 3 as const, id: "11111111-1111-4111-8111-111111111111", revision: 1, name: "Morph Blob", componentName: "MorphBlob", draft, sourceFile: "source.tsx" as const, sourceDigest: "", createdAt: "", updatedAt: "" };
+    expect(() => buildLiveArtifact(project, "feedback/MorphBlob")).toThrow(IdeaError);
+    expect(() => buildLiveArtifact(project, "feedback/MorphBlob")).toThrow(expect.objectContaining({ code: "invalid_document", status: 422, message: expect.stringContaining("MorphBlob.tsx:3:") }));
   });
 });
