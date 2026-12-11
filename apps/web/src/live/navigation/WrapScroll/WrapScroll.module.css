@@ -222,6 +222,15 @@
   border-radius: var(--space-3);
 }
 
+.shapes[data-stacked="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.shapes[data-stacked="2"] .shape:last-of-type,
+.shapes[data-stacked="2"] .lit > span:last-child {
+  grid-column: 1 / -1;
+}
+
 /*
  * The highlight is a paper copy of the labels in ink, cut down to the chosen segment, so whatever it slides over
  * reads ink on paper and everything off it light on dark, all the way across. The segment's edges are measured

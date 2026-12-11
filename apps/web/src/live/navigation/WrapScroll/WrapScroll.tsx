@@ -82,8 +82,10 @@ const INK = [0x16 / 255, 0x15 / 255, 0x13 / 255] as const;
 const CARDBOARD = [0xb3 / 255, 0x9b / 255, 0x76 / 255] as const;
 /** The page beneath comes into focus from this blur, in pixels, as the sheet leaves it. */
 const UNDER_BLUR = 10;
-/** Under reduced motion the page fades out over this share of the wrap's scroll, then the shape and the page beneath fade in over the next. */
+/** Under reduced motion the page fades out over this share of the wrap's scroll as the shape and the page beneath fade in. */
 const STILL_FADE = 0.1;
+/** A keyboard scroll's length; its own rather than the browser's, so a resize partway re-aims it instead of stopping it. */
+const GLIDE_MS = 420;
 /** Seconds the finished shape takes to reach its full turning speed, and to stop. */
 const IDLE_EASE = 0.6;
 /** Changing shape on a finished one unwraps it to the flat page and wraps the new one over this many milliseconds; partway, over a share of them. */
@@ -125,7 +127,7 @@ function poseOf(shape: Shape, at: number, frame: Frame, distance: number): Posed
   return shape === "sphere" ? { kind: shape, pose: poseAt(at, frame, distance) } : { kind: shape, pose: foldPoseAt(shape, at, frame, distance) };
 }
 
-type WrapControls = { setShape: (shape: Shape) => void; stop: () => void };
+type WrapControls = { setShape: (shape: Shape) => void; scrollKey: (key: string) => boolean; stop: () => void };
 
 function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, under: HTMLElement, canvas: HTMLCanvasElement, showShape: (shape: Shape) => void): WrapControls {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -151,6 +153,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   let corner = 0;
   let scrolled = 0;
   let m = 0;
+  let measuredPage = 0;
   let spin = 0;
   let idle = 0;
   let shape: Shape = "sphere";
@@ -179,7 +182,9 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   let showing = false;
   let showIndex = 0;
   let showAt = Infinity;
-  let showLeg: { from: number; to: number; start: number; leg: ShowLeg } | null = null;
+  let showLeg: { from: number; start: number; leg: ShowLeg } | null = null;
+  /** A keyboard scroll under way, its destination read afresh each frame so a resize can't strand it. */
+  let keyGlide: { from: number; to: () => number; start: number } | null = null;
 
   /** The pose for a point of the wrap, kept for the frame so the loop and the draw share it. */
   let posed: { at: number; frame: Frame; shape: Shape; posed: Posed } | null = null;
@@ -199,7 +204,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     const kept = m > 0 ? m : null;
     frame = { width: scroller.clientWidth, height: scroller.clientHeight };
     travel = frame.height * TRAVEL_SHARE;
-    end = Math.max(0, page.offsetHeight - frame.height);
+    measuredPage = page.offsetHeight;
+    end = Math.max(0, measuredPage - frame.height);
     corner = parseFloat(getComputedStyle(scroller).borderTopLeftRadius) || 0;
     root.style.setProperty("--travel", `${travel}px`);
     if (kept !== null) scroller.scrollTop = end + kept * travel;
@@ -238,6 +244,11 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
 
   function sheetDone() {
     return !stale && sentBands === SHEET_BANDS;
+  }
+
+  /** The old shape is unwrapping: it keeps the old words, and the new ones wait for the flat page. */
+  function holding() {
+    return wanted !== shape && !plain;
   }
 
   function drawSheet() {
@@ -401,7 +412,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     const gl = glCanvas?.gl;
     if (!gl || !glCanvas?.ready || !sphere || !box || !envelope || !core || !coreMesh || !size) return;
     owed = false;
-    if (!sheetDone()) {
+    if (!sheetDone() && !holding()) {
       // A sheet already showing can't wait, nor one the page has scrolled too far to stand in for. Otherwise it waits a
       // few frames, the real page scrolling on meanwhile.
       if (wasLive || m * travel > (1 - PAGE_COVERS) * frame.height) repaint();
@@ -412,10 +423,10 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       }
     }
     const still = reduced.matches;
-    // Under reduced motion the page fades out and then the finished shape fades in, done before the page has scrolled far.
+    // Under reduced motion the page fades out as the finished shape fades in, done before the page has scrolled far.
     const fadeOut = clamp01(m / STILL_FADE);
-    const arrive = clamp01(m / STILL_FADE - 1);
-    const live = m > 0 && painted && sheetDone();
+    const arrive = fadeOut;
+    const live = m > 0 && painted && (sheetDone() || holding());
     wasLive = live;
     hidePage(live, fadeOut);
     writeOpacity(still ? arrive : 1);
@@ -511,12 +522,13 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       const gl = glCanvas?.ready ? glCanvas.gl : null;
       const kind = [wanted, ...FOLDED].find(option => option !== "sphere" && !isReady(option));
       const unsent = sentBands < SHEET_BANDS;
-      if (!gl || listeners.signal.aborted || (!stale && !unsent && !kind)) {
+      const sheet = (stale || unsent) && !holding();
+      if (!gl || listeners.signal.aborted || (!sheet && !kind)) {
         readyQueued = false;
         return;
       }
-      if (stale) drawSheet();
-      else if (unsent) {
+      if (sheet && stale) drawSheet();
+      else if (sheet) {
         sendBand();
         if (sheetDone()) loop.wake();
       } else if (kind) ready(gl, kind);
@@ -573,7 +585,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (!showing || reduced.matches) return null;
     if (showLeg) {
       const t = Math.min(1, (now - showLeg.start) / showLeg.leg.ms);
-      scroller.scrollTop = showLeg.from + (showLeg.to - showLeg.from) * easeInOut(t);
+      scroller.scrollTop = showLeg.from + (scrollTo(showLeg.leg.to) - showLeg.from) * easeInOut(t);
       if (t < 1) return 0;
       showAt = now + showLeg.leg.rest;
       // Back on the flat page, the next lap folds the next shape.
@@ -584,7 +596,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (now < showAt) return showAt - now;
     const leg = SHOW_LEGS[showIndex % SHOW_LEGS.length]!;
     showIndex++;
-    showLeg = { from: scrolled, to: scrollTo(leg.to), start: now, leg };
+    showLeg = { from: scrolled, start: now, leg };
     return 0;
   }
 
@@ -607,8 +619,17 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     return true;
   }
 
+  function stepKeyScroll(now: number): boolean {
+    if (!keyGlide) return false;
+    const t = Math.min(1, (now - keyGlide.start) / GLIDE_MS);
+    scroller.scrollTop = keyGlide.from + (keyGlide.to() - keyGlide.from) * easeInOut(t);
+    if (t >= 1) keyGlide = null;
+    return true;
+  }
+
   const loop = visibleLoop(root, (now, delta) => {
     const wait = show(now);
+    const keyScrolling = stepKeyScroll(now);
     const swapping = stepSwap(Math.min(delta, 64));
     const { pose } = poseFor(drawnAt());
     const seconds = Math.min(delta, 64) / 1000;
@@ -618,7 +639,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (pose.formed > 0) spin = stepSpin(spin, pose.formed, seconds, SPIN_SPEED * idle);
     else spin = 0;
     draw();
-    if (resting || idle > 0 || swapping || owed || wait === 0) return true;
+    if (resting || idle > 0 || swapping || owed || keyScrolling || wait === 0) return true;
     return wait ?? false;
   });
 
@@ -712,7 +733,9 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   scroller.addEventListener(
     "scroll",
     () => {
-      readScroll();
+      // A shorter page clamps the scroll before the observer hears of it; measuring now keeps the wrap's last good progress.
+      if (page.offsetHeight !== measuredPage || scroller.clientHeight !== frame.height) measure();
+      else readScroll();
       if (plain) drawPlain();
       else loop.wake();
     },
@@ -741,9 +764,39 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (!next) scroller.scrollTop = 0;
     loop.wake();
   });
-  reduced.addEventListener("change", () => loop.wake(), on);
+  reduced.addEventListener(
+    "change",
+    () => {
+      if (reduced.matches && wanted !== shape) {
+        shape = wanted;
+        wrapped = 1;
+        spin = 0;
+        paint();
+      }
+      keyGlide = null;
+      loop.wake();
+    },
+    on,
+  );
+
+  // Any scrolling of the reader's own takes over from a keyboard scroll.
+  for (const type of ["wheel", "touchstart", "pointerdown"] as const) scroller.addEventListener(type, () => (keyGlide = null), { ...on, passive: true });
 
   return {
+    scrollKey: key => {
+      const page = frame.height * 0.875;
+      const from = scrolled;
+      const to = { PageDown: () => from + page, PageUp: () => from - page, Home: () => 0, End: () => end + travel }[key];
+      if (!to) return false;
+      if (reduced.matches) {
+        keyGlide = null;
+        scroller.scrollTop = to();
+      } else {
+        keyGlide = { from, to, start: performance.now() };
+        loop.wake();
+      }
+      return true;
+    },
     setShape: next => {
       if (next === wanted) return;
       wanted = next;
@@ -782,8 +835,13 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
  * their row won't fit the frame.
  */
 function placeHighlight(shapes: HTMLFieldSetElement, index: number, line: HTMLElement) {
+  // One row if the labels fit, else two, the last option under the first two, else one under another.
   shapes.removeAttribute("data-stacked");
-  if (shapes.scrollWidth > shapes.clientWidth + 1) shapes.setAttribute("data-stacked", "");
+  if (shapes.scrollWidth > shapes.clientWidth + 1) {
+    shapes.setAttribute("data-stacked", "2");
+    const cut = Array.from(shapes.querySelectorAll("label > span")).some(name => name.scrollWidth > name.clientWidth + 1);
+    if (cut) shapes.setAttribute("data-stacked", "1");
+  }
   // Where large text stacks the picker in a small frame, the hint under the shape gives way to it; the heading stays.
   line.removeAttribute("data-crowded");
   if (line.offsetTop + line.offsetHeight > shapes.offsetTop) line.setAttribute("data-crowded", "");
@@ -802,13 +860,9 @@ function placeHighlight(shapes: HTMLFieldSetElement, index: number, line: HTMLEl
  * The page keys scroll the frame from the shape picker too: the picker is where the keyboard lands in WebKit, which
  * never focuses a scrolling box of its own, and the fold is reached only by scrolling.
  */
-function scrollFrame(event: KeyboardEvent, scroller: HTMLElement | null) {
-  if (!scroller || event.altKey || event.ctrlKey || event.metaKey) return;
-  const page = scroller.clientHeight * 0.875;
-  const top = { PageDown: scroller.scrollTop + page, PageUp: scroller.scrollTop - page, Home: 0, End: scroller.scrollHeight }[event.key];
-  if (top === undefined) return;
-  event.preventDefault();
-  scroller.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+function scrollFrame(event: KeyboardEvent, controls: WrapControls | null) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (controls?.scrollKey(event.key)) event.preventDefault();
 }
 
 export function WrapScroll() {
@@ -900,7 +954,7 @@ export function WrapScroll() {
               value={option.id}
               checked={shape === option.id}
               onChange={() => setShape(option.id)}
-              onKeyDown={event => scrollFrame(event, scrollerRef.current)}
+              onKeyDown={event => scrollFrame(event, controls.current)}
               aria-keyshortcuts="PageDown PageUp Home End"
             />
             <span className={styles.name}>{option.label}</span>
