@@ -3,7 +3,7 @@ import { Series } from "./series.ts";
 import type { Trace } from "./trace.ts";
 
 /**
- * One check's result on one value. `status` and `reason` say what happened
+ * One check's result on one track. `status` and `reason` say what happened
  * in a form code can branch on; `message` says the same in one line, with
  * the time, what was observed and the limit, for an agent or a person to act on.
  */

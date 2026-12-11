@@ -67,16 +67,16 @@ for (const finding of analyze(trace, [
 
 ## Tracks
 
-`property` is `x`, `y`, `width` or `height` from `getBoundingClientRect` (so it includes every transform on the way up), or the computed `opacity` or transform `scale` of the element itself. The first element matching `selector` is read each frame. A missing or hidden element reads `null`.
+A track is `{ name, selector, property }`. `name` is what checks and findings call it. `property` is `x`, `y`, `width` or `height` from `getBoundingClientRect` (so it includes every transform on the way up), or the computed `opacity` or transform `scale` of the element itself. The first element matching `selector` is read each frame. A missing or hidden element reads `null`.
 
 ## Checks
 
-Each check names one value and takes its own tolerances; there is no global config. Every check also takes `maxGapMs` (default 50), the longest wait between samples that still counts as watching: a trace `record` made has none, but one from another recorder may. An option no motion could meet, such as a `windowMs` of 0, throws before anything is judged.
+Each check names one track and takes its own tolerances; there is no global config. Every check also takes `maxGapMs` (default 50), the longest wait between samples that still counts as watching: a trace `record` made has none, but one from another recorder may. An option no motion could meet, such as a `windowMs` of 0, throws before anything is judged.
 
 | check | passes when | options (defaults) |
 | --- | --- | --- |
 | `stall` | speed along the motion never stays below `slowerThan` of its average pace for `forMs` between two moves that each cover `minMoveShare` of the travel. The pace is the path from leaving the start to coming to rest, over that time. The wait before and the hold after don't count. Needs frames at most `maxGapMs / 2` apart at the median. | `slowerThan` 0.15, `forMs` 48, `minMoveShare` 0.1, `windowMs` 48 (at most `forMs`) |
-| `snap` | the last step into `to ± within` is no bigger than `allowedStep`, or `allowedSpeedup` times what its speed over the `windowMs` before (along its path, so an overshoot coming back counts) would cover in that frame, and nothing after the landing could have left the band unseen. Needs frames at most `maxGapMs / 2` apart at the median: coarser ones blur a jump into an ease, and a dip into a crawl. | `allowedStep` 2 × `within`, `allowedSpeedup` 3, `windowMs` 48 |
+| `snap` | the last step into `to ± within` is no bigger than `allowedStep`, or `allowedSpeedup` times what its speed over the `windowMs` before (along its path, so an overshoot coming back counts) would cover in that frame, and nothing after the landing could have left the band unseen. Needs frames at most `maxGapMs / 2` apart at the median: coarser ones blur a jump into an ease, and a stall into a crawl. | `allowedStep` 2 × `within`, `allowedSpeedup` 3, `windowMs` 48 |
 | `settle` | the value is in `to ± within` by `byMs` and stays there to the end of the recording. | `byMs`: when the action resolved |
 | `overshoot` | the value goes no further than `max` past `to`. | |
 

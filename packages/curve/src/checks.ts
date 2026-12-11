@@ -16,7 +16,7 @@ export type Settle = On & { check: "settle"; to: number; within: number; byMs?: 
 /** The value goes no further than `max` past `to`. */
 export type Overshoot = On & { check: "overshoot"; to: number; max: number };
 
-/** One question about one traced value; `check` names which. */
+/** One question about one track; `check` names which. */
 export type Check = Stall | Snap | Settle | Overshoot;
 
 type NumberKeys<C> = C extends unknown ? { [K in keyof C]-?: NonNullable<C[K]> extends number ? K : never }[keyof C] : never;
@@ -93,7 +93,7 @@ export function stall(series: Series, options: Stall): Verdict {
   const arrived = points.findLastIndex(({ x }) => Math.abs(x - last.x) > travel / 100) + 1;
   const path = pairs.slice(departed, arrived).reduce((sum, [a, b]) => sum + Math.abs(b.x - a.x), 0);
   const pace = path / (points[arrived]!.t - points[departed]!.t);
-  const verdict = dips(series, options, direction, slowerThan * pace, pace);
+  const verdict = findStall(series, options, direction, slowerThan * pace, pace);
   if (verdict.status !== "pass") return verdict;
 
   // What a gap hid could change the motion itself. It could have gone further the other way than it went this way, and
@@ -110,12 +110,12 @@ export function stall(series: Series, options: Stall): Verdict {
   const start = left.t - leaving.t > maxGap ? left.t - Math.abs(left.x - leaving.x) / fastest : leaving.t;
   const stop = rested.t - resting.t > maxGap ? resting.t + Math.abs(rested.x - resting.x) / fastest : rested.t;
   const fastestPace = (path + hidden) / Math.max(stop - start, Number.MIN_VALUE);
-  if (dips(series, options, direction, slowerThan * fastestPace, fastestPace).status !== "pass") return unseen(series, widest, "the motion's pace, and so how slow a pause is, depends on what it hid");
+  if (findStall(series, options, direction, slowerThan * fastestPace, fastestPace).status !== "pass") return unseen(series, widest, "the motion's pace, and so how slow a pause is, depends on what it hid");
   return verdict;
 }
 
 /** Whether the motion paused between moves, below `slowBelow` along `direction`, seen or possibly hidden in a gap. */
-function dips(series: Series, { slowerThan = 0.15, forMs = 48, minMoveShare = 0.1, windowMs = 48 }: Stall, direction: number, slowBelow: number, pace: number): Verdict {
+function findStall(series: Series, { slowerThan = 0.15, forMs = 48, minMoveShare = 0.1, windowMs = 48 }: Stall, direction: number, slowBelow: number, pace: number): Verdict {
   const { first, last, travel, fastest } = series;
   // A window longer than the dip would blur it into the motion on either side.
   const window = Math.min(windowMs, forMs);
