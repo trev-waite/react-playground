@@ -535,6 +535,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     resize: next => {
       size = next;
       measure();
+      if (glCanvas?.ready && scrolled > end - frame.height * READY_SHARE) ready(glCanvas.gl, shape);
       paint();
       drawnClear = false;
       draw();
@@ -677,9 +678,10 @@ export function WrapScroll() {
     const index = SHAPES.findIndex(option => option.id === shape);
     const place = () => placeHighlight(shapes, index);
     place();
-    // The frame, not the switch, is watched: stacking resizes the switch itself.
+    // The frame and the labels' words are watched, not the switch: stacking resizes the switch itself.
     const resized = new ResizeObserver(place);
     resized.observe(root);
+    shapes.querySelectorAll("label > span").forEach(name => resized.observe(name));
     const done = new AbortController();
     document.fonts.ready.then(() => {
       if (!done.signal.aborted) place();

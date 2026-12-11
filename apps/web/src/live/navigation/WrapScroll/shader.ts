@@ -236,7 +236,7 @@ vec3 fold(vec3 p, vec2 o, vec2 n, float turn, float radius, float toward) {
   float h = side * p.z;
   // Paper standing well off the sheet, from a fold already made, can't roll round the cylinder; it turns with the crease as a whole.
   float rolled = clamp(d / radius, 0.0, angle);
-  float a = mix(rolled, d > 0.0 ? angle : 0.0, smoothstep(radius, 2.5 * radius, abs(h)));
+  float a = mix(rolled, angle, smoothstep(radius, 2.5 * radius, abs(h)));
   float beyond = max(d - radius * angle, 0.0);
   float across = (radius - h) * sin(a) + beyond * cos(angle) + min(d, 0.0);
   float up = radius - (radius - h) * cos(a) + beyond * sin(angle);
@@ -313,15 +313,13 @@ vec3 halfPoint(vec2 q, vec2 k, vec4 half_, float lap) {
   if (u <= 0.0) return wrapTop(vec3(q, 0.0), half_);
   bool front = u > v;
   vec3 p = front || u > depth - v ? triangle(q.x, q.y, front, half_) : wrapTop(tuckDown(vec3(q, 0.0), half_), half_);
-  vec3 nearFront = sideIn(vec3(q.x, hy - SEAM, 0.0));
-  vec3 farFront = triangle(q.x, hy + SEAM, true, half_);
-  vec3 nearBack = backSheet(q.x, hy + depth + SEAM, true, half_, lap);
-  vec3 farBack = triangle(q.x, hy + depth - SEAM, false, half_);
   float moving = smoothstep(0.0, MEND_START, uFolds2.x);
   float along = q.y - hy;
   float frontGive = moving * (1.0 - smoothstep(0.0, MEND * uLayout.w, along));
   float backGive = moving * (1.0 - smoothstep(0.0, MEND * uLayout.w, depth - along));
-  return p + (nearFront - farFront) * frontGive + (nearBack - farBack) * backGive;
+  if (frontGive > 0.0) p += (sideIn(vec3(q.x, hy - SEAM, 0.0)) - triangle(q.x, hy + SEAM, true, half_)) * frontGive;
+  if (backGive > 0.0) p += (backSheet(q.x, hy + depth + SEAM, true, half_, lap) - triangle(q.x, hy + depth - SEAM, false, half_)) * backGive;
+  return p;
 }
 
 vec3 bend(vec2 at, vec2 key) {

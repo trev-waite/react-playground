@@ -8,6 +8,8 @@ import { CARRY, clamp01, DEPTH, RESTING, smoothstep, sphereSpot, steady, TILT, t
 export type FoldShape = "box" | "envelope";
 
 export type Place = { x: number; y: number; z: number };
+/** A point of the page, in page pixels from its middle with y up. */
+type Key = readonly [number, number];
 
 /**
  * Both shapes are laid out along the page's long side, so a landscape page is turned a quarter first: in its
@@ -77,8 +79,8 @@ const MEND_START = 0.002;
 const FIT = 0.94;
 /** How quickly the shape may shrink to stay in frame and grow back, as the curvature of its scale against the wrap. */
 const FIT_EASE = 24;
-const FIT_STEPS = 32;
-/** The points along each of the page's edges whose reach the fit checks: folded paper reaches furthest at its edge. */
+const FIT_STEPS = 48;
+/** Points along each of the page's edges the fit checks, besides where each crease meets an edge. */
 const FIT_POINTS = 12;
 
 function ease(from: number, to: number, t: number): number {
@@ -142,7 +144,8 @@ export function envelopeLayout(frame: Frame): EnvelopeLayout {
 /**
  * Folds the paper beyond a crease through `turn` toward `toward` (1 toward the viewer, -1 away; a negative turn goes the other way), rolling it
  * over a cylinder of `radius` at the crease. The crease runs through `o` with `n` pointing to the moving side.
- * Paper already lying `h` up on that side, from folds made earlier, rolls on the inside of the bend.
+ * Paper already lying `h` up on that side, from folds made earlier, rolls on the inside of the bend. Only paper on
+ * the moving side is ever folded, so a point on the crease itself, a hair either side, folds as that side does.
  */
 export function fold(p: Place, ox: number, oy: number, nx: number, ny: number, turn: number, radius: number, toward: number): Place {
   const angle = Math.abs(turn);
@@ -156,7 +159,7 @@ export function fold(p: Place, ox: number, oy: number, nx: number, ny: number, t
   const h = side * p.z;
   // Paper standing well off the sheet, from a fold already made, can't roll round the cylinder; it turns with the crease as a whole.
   const rolled = Math.min(Math.max(d / radius, 0), angle);
-  const a = rolled + ((d > 0 ? angle : 0) - rolled) * smoothstep(radius, 2.5 * radius, Math.abs(h));
+  const a = rolled + (angle - rolled) * smoothstep(radius, 2.5 * radius, Math.abs(h));
   const beyond = Math.max(d - radius * angle, 0);
   const out = (radius - h) * Math.sin(a) + beyond * Math.cos(angle) + Math.min(d, 0);
   const up = radius - (radius - h) * Math.cos(a) + beyond * Math.sin(angle);
@@ -180,35 +183,40 @@ type Half = { wrap: number; back: number; tuck: number; radius: number; lap: num
  * fold in, which stands the top and bottom up with their corners folded flat behind them in triangles; then the
  * top tucks down and the bottom up over it. The tucks turn up, away from the box, when positive.
  */
-export function boxPoint(x: number, y: number, folds: readonly number[], frame: Frame): Place {
+export function boxPoint(x: number, y: number, folds: readonly number[], frame: Frame, key: Key = [x, y]): Place {
   const layout = boxLayout(frame);
   const [qx, qy] = intoLayout(x, y, layout.turned);
+  const [kx, ky] = intoLayout(key[0], key[1], layout.turned);
   const [top, topBack, bottom, bottomBack, sides, corners, topTuck, bottomTuck] = folds as [number, number, number, number, number, number, number, number];
-  const ax = Math.abs(qx);
+  const mirror = kx < 0 ? -1 : 1;
+  const ax = mirror * qx;
+  const akx = mirror * kx;
   let p: Place;
-  if (qy > layout.height / 2) {
-    p = halfPoint(ax, qy, { wrap: top, back: topBack, tuck: topTuck, radius: 4 * layout.tuck, lap: 0 }, sides, corners, layout);
-  } else if (qy < -layout.height / 2) {
-    p = halfPoint(ax, -qy, { wrap: bottom, back: bottomBack, tuck: bottomTuck, radius: 7 * layout.tuck, lap: 1 }, sides, corners, layout);
+  if (ky > layout.height / 2) {
+    p = halfPoint(ax, qy, akx, ky, { wrap: top, back: topBack, tuck: topTuck, radius: 4 * layout.tuck, lap: 0 }, sides, corners, layout);
+  } else if (ky < -layout.height / 2) {
+    p = halfPoint(ax, -qy, akx, -ky, { wrap: bottom, back: bottomBack, tuck: bottomTuck, radius: 7 * layout.tuck, lap: 1 }, sides, corners, layout);
     p.y = -p.y;
   } else {
-    p = ax > layout.width / 2 ? fold({ x: ax, y: qy, z: 0 }, layout.width / 2, 0, 1, 0, sides, layout.tuck, -1) : { x: ax, y: qy, z: 0 };
+    p = akx > layout.width / 2 ? fold({ x: ax, y: qy, z: 0 }, layout.width / 2, 0, 1, 0, sides, layout.tuck, -1) : { x: ax, y: qy, z: 0 };
   }
-  p.x *= Math.sign(qx) || 1;
+  p.x *= mirror;
   return outOfLayout(p, layout.turned);
 }
 
 /**
- * A point of the half above the front, `x` from the middle and `y` up. Beside the box's top, the corner triangles
+ * A point of the half above the front, `x` from the middle and `y` up, in the piece of paper holding `kx`, `ky`.
+ * Beside the box's top, the corner triangles
  * meet the side flaps along a crease each; the rounded creases carry the two sides along slightly different paths,
  * so the triangle gives a little near that crease to stay joined, the give fading over `MEND` of the end.
  */
-function halfPoint(x: number, y: number, half: Half, sides: number, corners: number, layout: BoxLayout): Place {
+function halfPoint(x: number, y: number, kx: number, ky: number, half: Half, sides: number, corners: number, layout: BoxLayout): Place {
   const { width, height, depth, edge, tuck, end } = layout;
   const hx = width / 2;
   const hy = height / 2;
-  const u = x - hx;
-  const v = y - hy;
+  const u = kx - hx;
+  const v = ky - hy;
+  const along = y - hy;
   const wrap = (p: Place) => fold(p, 0, hy, 0, 1, half.wrap, edge, -1);
   const sideIn = (p: Place) => fold(p, hx, 0, 1, 0, sides, tuck, -1);
   const triangle = (at: number, front: boolean) => {
@@ -227,41 +235,49 @@ function halfPoint(x: number, y: number, half: Half, sides: number, corners: num
   if (u <= 0) return wrap({ x, y, z: 0 });
   const front = u > v;
   const p = front || u > depth - v ? triangle(y, front) : wrap(fold({ x, y, z: 0 }, hx, 0, 1, 0, half.tuck, half.radius, 1));
-  // Each side of a crease is read just within its own piece: a crease turns paper standing off the sheet only past it.
-  const nearFront = sideIn({ x, y: hy - SEAM, z: 0 });
-  const farFront = triangle(hy + SEAM, true);
-  const nearBack = back(hy + depth + SEAM, true);
-  const farBack = triangle(hy + depth - SEAM, false);
   // The whole end strip gives together, so the triangles stay joined to the tuck between them as well.
   const moving = smoothstep(0, MEND_START, sides);
-  const frontGive = moving * (1 - smoothstep(0, MEND * end, v));
-  const backGive = moving * (1 - smoothstep(0, MEND * end, depth - v));
-  return {
-    x: p.x + (nearFront.x - farFront.x) * frontGive + (nearBack.x - farBack.x) * backGive,
-    y: p.y + (nearFront.y - farFront.y) * frontGive + (nearBack.y - farBack.y) * backGive,
-    z: p.z + (nearFront.z - farFront.z) * frontGive + (nearBack.z - farBack.z) * backGive,
-  };
+  const frontGive = moving * (1 - smoothstep(0, MEND * end, along));
+  const backGive = moving * (1 - smoothstep(0, MEND * end, depth - along));
+  // Each side of a crease is read just within its own piece.
+  if (frontGive > 0) {
+    const near = sideIn({ x, y: hy - SEAM, z: 0 });
+    const far = triangle(hy + SEAM, true);
+    p.x += (near.x - far.x) * frontGive;
+    p.y += (near.y - far.y) * frontGive;
+    p.z += (near.z - far.z) * frontGive;
+  }
+  if (backGive > 0) {
+    const near = back(hy + depth + SEAM, true);
+    const far = triangle(hy + depth - SEAM, false);
+    p.x += (near.x - far.x) * backGive;
+    p.y += (near.y - far.y) * backGive;
+    p.z += (near.z - far.z) * backGive;
+  }
+  return p;
 }
 
 /**
  * A letter folded into its own envelope, over its words: the bottom folds up into the pocket, the top's corners
  * fold in, and the top comes down over the pocket as the flap.
  */
-export function envelopePoint(x: number, y: number, folds: readonly number[], frame: Frame): Place {
+export function envelopePoint(x: number, y: number, folds: readonly number[], frame: Frame, key: Key = [x, y]): Place {
   const layout = envelopeLayout(frame);
   const [qx, qy] = intoLayout(x, y, layout.turned);
+  const [kx, ky] = intoLayout(key[0], key[1], layout.turned);
   const { across, long, pocket, flap, corner, crease } = layout;
   const [pocketFold, left, right, flapFold] = folds as [number, number, number, number];
-  let p: Place = { x: Math.abs(qx), y: qy, z: 0 };
-  if (qy < pocket) {
+  const mirror = kx < 0 ? -1 : 1;
+  let p: Place = { x: mirror * qx, y: qy, z: 0 };
+  if (ky < pocket) {
     p = fold(p, 0, pocket, 0, -1, pocketFold, crease, 1);
-  } else if (qy > flap) {
+  } else if (ky > flap) {
     const ox = across / 2;
     const oy = long / 2 - corner;
-    if ((p.x - ox) * R2 + (p.y - oy) * R2 > 0) p = fold(p, ox, oy, R2, R2, qx < 0 ? left : right, crease, 1);
+    if ((mirror * kx - ox) * R2 + (ky - oy) * R2 > 0) p = fold(p, ox, oy, R2, R2, mirror < 0 ? left : right, crease, 1);
     p = fold(p, 0, flap, 0, 1, flapFold, 3 * crease, 1);
   }
-  p.x *= Math.sign(qx) || 1;
+  p.x *= mirror;
   return outOfLayout(p, layout.turned);
 }
 
@@ -289,8 +305,9 @@ export function envelopeContact(frame: Frame, flapFold: number): { strength: num
   };
 }
 
-export function foldPoint(shape: FoldShape, x: number, y: number, pose: FoldPose, frame: Frame): Place {
-  return shape === "box" ? boxPoint(x, y, pose.folds, frame) : envelopePoint(x, y, pose.folds, frame);
+/** A point of the folded paper; `key`, a point of the same mesh piece, picks the panel a point on a crease folds with. */
+export function foldPoint(shape: FoldShape, x: number, y: number, pose: FoldPose, frame: Frame, key: Key = [x, y]): Place {
+  return shape === "box" ? boxPoint(x, y, pose.folds, frame, key) : envelopePoint(x, y, pose.folds, frame, key);
 }
 
 /** The finished shape's size in page pixels, as it faces you: across, up, and deep. */
@@ -337,11 +354,14 @@ function fitAt(shape: FoldShape, t: number, frame: Frame, distance: number): num
   let fit = fits.find(kept => kept.shape === shape && kept.width === frame.width && kept.height === frame.height && kept.distance === distance);
   if (!fit) {
     const raw = new Float64Array(FIT_STEPS + 1);
-    for (let step = 0; step <= FIT_STEPS; step++) raw[step] = fitNeeded(shape, step / FIT_STEPS, frame, distance);
+    const points = fitPoints(shape, frame);
+    for (let step = 0; step <= FIT_STEPS; step++) raw[step] = fitNeeded(shape, step / FIT_STEPS, frame, distance, points);
+    // Each step also takes its neighbours' need, so a corner that peaks between two steps is still caught.
+    const needed = raw.map((_, step) => Math.min(raw[Math.max(step - 1, 0)]!, raw[step]!, raw[Math.min(step + 1, FIT_STEPS)]!));
     const scale = new Float64Array(FIT_STEPS + 1);
     for (let step = 0; step <= FIT_STEPS; step++) {
       let lowest = 1;
-      for (let other = 0; other <= FIT_STEPS; other++) lowest = Math.min(lowest, raw[other]! + FIT_EASE * ((step - other) / FIT_STEPS) ** 2);
+      for (let other = 0; other <= FIT_STEPS; other++) lowest = Math.min(lowest, needed[other]! + FIT_EASE * ((step - other) / FIT_STEPS) ** 2);
       scale[step] = lowest;
     }
     fit = { shape, width: frame.width, height: frame.height, distance, scale };
@@ -353,24 +373,53 @@ function fitAt(shape: FoldShape, t: number, frame: Frame, distance: number): num
 }
 
 /** The scale that just keeps the shape at `t` within the frame, eased in as the paper leaves it. */
-function fitNeeded(shape: FoldShape, t: number, frame: Frame, distance: number): number {
+/**
+ * The points of the page whose reach decides the fit. Flat panels reach furthest at their corners, which lie on the
+ * page's edge, at the ends of its creases; points along each edge catch the rounded creases between.
+ */
+function fitPoints(shape: FoldShape, frame: Frame): Key[] {
+  const halfWidth = frame.width / 2;
+  const halfHeight = frame.height / 2;
+  const points: Key[] = [];
+  const add = (x: number, y: number) => {
+    if (Math.abs(x) > halfWidth + 1e-6 || Math.abs(y) > halfHeight + 1e-6) return;
+    if (!points.some(([px, py]) => Math.abs(px - x) + Math.abs(py - y) < 2)) points.push([x, y]);
+  };
+  for (let step = 0; step < FIT_POINTS; step++) {
+    const along = step / FIT_POINTS - 0.5;
+    add(along * frame.width, halfHeight);
+    add(halfWidth, -along * frame.height);
+    add(-along * frame.width, -halfHeight);
+    add(-halfWidth, along * frame.height);
+  }
+  for (const line of shape === "box" ? boxCreases(frame) : envelopeCreases(frame)) {
+    // The line runs along (−ny, nx) through its origin; where it crosses each edge, within the part it creases.
+    const [lowX, lowY] = line.low ?? [-Infinity, -Infinity];
+    const [highX, highY] = line.high ?? [Infinity, Infinity];
+    const at = (s: number) => {
+      const x = line.ox - line.ny * s;
+      const y = line.oy + line.nx * s;
+      if (x >= lowX - 1e-6 && x <= highX + 1e-6 && y >= lowY - 1e-6 && y <= highY + 1e-6) add(x, y);
+    };
+    if (Math.abs(line.ny) > 1e-9) for (const x of [-halfWidth, halfWidth]) at((line.ox - x) / line.ny);
+    if (Math.abs(line.nx) > 1e-9) for (const y of [-halfHeight, halfHeight]) at((y - line.oy) / line.nx);
+  }
+  return points;
+}
+
+function fitNeeded(shape: FoldShape, t: number, frame: Frame, distance: number, points: readonly Key[]): number {
   const pose = rawPoseAt(shape, t, frame, distance);
   const halfHeight = (FIT * frame.height) / 2;
   const halfWidth = (FIT * frame.width) / 2;
   let fit = 1;
-  for (let side = 0; side < 4; side++) {
-    for (let step = 0; step < FIT_POINTS; step++) {
-      const along = step / FIT_POINTS - 0.5;
-      const [u, v] = [[along, 0.5], [0.5, -along], [-along, -0.5], [-0.5, along]][side]!;
-      const folded = foldPoint(shape, u! * frame.width, v! * frame.height, pose, frame);
-      const placed = placeFolded(folded, pose, 0);
-      // Shrinking about the shape's own middle: the room it has above and below it, and either side, over how far it reaches.
-      const reach = distance / (distance - placed.z);
-      const up = (placed.y - pose.shiftY) * reach;
-      const room = up > 0 ? halfHeight - pose.shiftY * reach : halfHeight + pose.shiftY * reach;
-      if (Math.abs(up) > 1e-6) fit = Math.min(fit, Math.max(room, 0) / Math.abs(up));
-      fit = Math.min(fit, halfWidth / Math.max(Math.abs(placed.x) * reach, 1e-6));
-    }
+  for (const [x, y] of points) {
+    const placed = placeFolded(foldPoint(shape, x, y, pose, frame), pose, 0);
+    // Shrinking about the shape's own middle: the room it has above and below it, and either side, over how far it reaches.
+    const reach = distance / (distance - placed.z);
+    const up = (placed.y - pose.shiftY) * reach;
+    const room = up > 0 ? halfHeight - pose.shiftY * reach : halfHeight + pose.shiftY * reach;
+    if (Math.abs(up) > 1e-6) fit = Math.min(fit, Math.max(room, 0) / Math.abs(up));
+    fit = Math.min(fit, halfWidth / Math.max(Math.abs(placed.x) * reach, 1e-6));
   }
   const away = smoothstep(0.2, 0.35, t);
   return 1 - away * (1 - fit);

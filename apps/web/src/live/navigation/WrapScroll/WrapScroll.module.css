@@ -202,7 +202,8 @@
   transform: translateX(-50%);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
-  font: 500 14px/1 system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+  /* In rem, so the labels follow the reader's text size. */
+  font: 500 0.875rem/1 system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
 }
 
 /* When even that won't fit the frame, as with very large text in a narrow one, the options stack. */
@@ -283,7 +284,12 @@
   -webkit-appearance: none;
 }
 
-/* Stacked, the options sit edge to edge, so each one's hit area keeps to its own row. */
+/* Stacked, the options sit edge to edge, each a full finger tall, so each one's hit area keeps to its own row. */
+.shapes[data-stacked] .shape,
+.shapes[data-stacked] .lit > span {
+  min-height: var(--space-6);
+}
+
 .shapes[data-stacked] .radio {
   top: 0;
   height: 100%;
@@ -327,5 +333,14 @@
 @media (prefers-reduced-motion: reduce) {
   .lit {
     transition: none;
+  }
+}
+
+/* With forced colours the paper and the pill would match, so the highlight takes the system's own selection colours. */
+@media (forced-colors: active) {
+  .lit {
+    color: HighlightText;
+    background: Highlight;
+    forced-color-adjust: none;
   }
 }

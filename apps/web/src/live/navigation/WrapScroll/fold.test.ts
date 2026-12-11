@@ -154,13 +154,13 @@ describe("Wrap Scroll folds", () => {
   });
 
   test("once the paper has left the frame, the folding shape keeps clear of all four of its edges", () => {
-    for (const frame of FRAMES) {
+    for (const frame of [...FRAMES, { width: 844, height: 390 }]) {
       const { distance } = camera(frame, FOV);
       for (const shape of SHAPES) {
         let widest = 0;
         let tallest = 0;
-        for (let step = 14; step <= 40; step++) {
-          const t = step / 40;
+        for (let step = 28; step <= 80; step++) {
+          const t = step / 80;
           const pose = foldPoseAt(shape, t, frame, distance);
           for (const point of sheet(shape, t, frame).flat()) {
             const placed = placeFolded(point, pose, 0);
@@ -234,6 +234,31 @@ describe("Wrap Scroll folds", () => {
 });
 
 describe("Wrap Scroll crease mesh", () => {
+  test("every copy of a vertex on a crease folds to the same place, whichever piece it belongs to", () => {
+    for (const frame of FRAMES) {
+      const { distance } = camera(frame, FOV);
+      for (const shape of SHAPES) {
+        const mesh = creaseMesh(frame, shape === "box" ? boxCreases(frame) : envelopeCreases(frame), 32);
+        const copies = new Map<string, number[]>();
+        for (let vertex = 0; vertex < mesh.uv.length / 2; vertex++) {
+          const at = `${mesh.uv[vertex * 2]},${mesh.uv[vertex * 2 + 1]}`;
+          copies.set(at, [...(copies.get(at) ?? []), vertex]);
+        }
+        const shared = [...copies.values()].filter(group => group.length > 1);
+        const page = (values: Float32Array, vertex: number) => [(values[vertex * 2]! - 0.5) * frame.width, (0.5 - values[vertex * 2 + 1]!) * frame.height] as const;
+        let worst = 0;
+        for (const t of [0.3, 0.5, 0.58, 0.66, 0.74, 0.86, 1]) {
+          const pose = foldPoseAt(shape, t, frame, distance);
+          for (const group of shared) {
+            const [first, ...rest] = group.map(vertex => foldPoint(shape, ...page(mesh.uv, vertex), pose, frame, page(mesh.key, vertex)));
+            for (const other of rest) worst = Math.max(worst, Math.hypot(other.x - first!.x, other.y - first!.y, other.z - first!.z));
+          }
+        }
+        expect(worst).toBeLessThan(0.05);
+      }
+    }
+  });
+
   test("covers the whole page, and no piece straddles a crease", () => {
     for (const frame of FRAMES) {
       for (const lines of [boxCreases(frame), envelopeCreases(frame)]) {
