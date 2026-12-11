@@ -104,7 +104,7 @@ Any runner can make one: inject `pageScript` before the page's scripts, await `w
 - `properties.test.ts`: laws on made-up motions. Shifting or scaling time and mirroring or scaling values never change a verdict. Frame rate and jitter never flip a clear one. Missed frames never turn a fail into a pass. The scans agree with brute force.
 - `trace.test.ts`: the trace contract.
 - `page.test.ts`: the in-page clock in a browser whose real time the test drives, with frames that paint after uneven waits. Two runs of any page script, under different real timing and from different real start times, see the same times and record the same trace. Every timer, frame, idle callback and event comes at the time a model of the clock says, and animations move as a browser moves them.
-- `record.e2e.test.ts`: all of it in real Chromium, including a page that uses every clock at once recording the same trace five times, after the page ran for different lengths of real time, and an animation's end landing in the same place among timers and frames every run.
+- `record.e2e.test.ts`: all of it in real Chromium and in real WebKit, including a page that uses every clock at once recording the same trace five times, after the page ran for different lengths of real time, and an animation's end landing in the same place among timers and frames every run.
 - `architecture.test.ts`: the rules for the code itself. The in-page half uses nothing outside itself. There are no runtime dependencies and no unused exports, and the public API is pinned.
 
 `bun run mutate` runs Stryker over the checks to show what the tests would miss. It is slow, so it is not part of CI.

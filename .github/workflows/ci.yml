@@ -71,9 +71,9 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Install Chromium for the browser tests and checks
+      - name: Install Chromium and WebKit for the browser tests and checks
         working-directory: apps/web
-        run: bunx playwright install --with-deps --only-shell chromium
+        run: bunx playwright install --with-deps --only-shell chromium webkit
 
       - name: Test
         run: bun run test

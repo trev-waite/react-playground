@@ -404,12 +404,19 @@ function installCurve() {
       });
   }
 
-  /** Holds `animation` still from page time `from`, if time is held and it is running on the document's timeline. */
+  /**
+   * Holds `animation` still from page time `from`, if time is held and it is running on the document's timeline; one
+   * that is not running, Curve notes where it stands.
+   */
   const take = (animation: Animation, from: number) => {
     met.add(animation);
     hear(animation);
     const state = animations.get(animation);
-    if (state || held === null || animation.timeline !== document.timeline || animation.playState !== "running") return state;
+    if (state || held === null || animation.timeline !== document.timeline) return state;
+    if (animation.playState !== "running") {
+      if (typeof animation.currentTime === "number") resting.set(animation, animation.currentTime);
+      return undefined;
+    }
     const taken = { rate: pending.get(animation) ?? nativeRate(animation), seen: from };
     animations.set(animation, taken);
     pending.delete(animation);
@@ -424,15 +431,8 @@ function installCurve() {
   /** Takes every running animation Curve does not hold yet; one made while time is held starts at its beginning with the next frame. */
   const meet = () => {
     for (const animation of document.getAnimations()) {
-      if (animations.has(animation) || animation.timeline !== document.timeline) continue;
-      const fresh = !met.has(animation);
-      met.add(animation);
-      hear(animation);
-      if (animation.playState !== "running") {
-        if (typeof animation.currentTime === "number") resting.set(animation, animation.currentTime);
-        continue;
-      }
-      const back = resting.get(animation);
+      if (animations.has(animation)) continue;
+      const [fresh, back] = [!met.has(animation), resting.get(animation)];
       if (!take(animation, upcoming())) continue;
       if (fresh) animation.currentTime = 0;
       else if (back !== undefined) animation.currentTime = back;
