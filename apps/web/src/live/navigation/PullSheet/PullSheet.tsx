@@ -25,7 +25,8 @@ const SHOW_MOVES: readonly ShowMove[] = [
 ];
 const FIRST_SHOW_MS = 900;
 
-type Hold = { from: number; finger: number; clientY: number; id: number | null };
+/** `clientY` is where a pointer or finger last was; a wheel has none, and `last` is its latest travel. */
+type Hold = { from: number; finger: number; last: number; clientY: number | null; id: number | null };
 
 function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, grip: HTMLButtonElement, content: HTMLElement) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -68,19 +69,19 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     loop.wake();
   }
 
-  function grab(clientY: number, id: number | null) {
+  function grab(finger: number, id: number | null, clientY: number | null) {
     settling = false;
     showHand = null;
-    hold = { from: motion.y, finger: fingerUp(clientY), clientY, id };
+    hold = { from: motion.y, finger, last: finger, clientY, id };
     motion.velocity = 0;
     sheet.setAttribute("data-held", "");
     loop.wake();
   }
 
-  /** The finger is measured up from the card's bottom, so moving it up raises the sheet by the same amount. */
-  function follow(clientY: number, at: number) {
+  /** `finger` is measured up from the card's bottom, so moving it up raises the sheet by the same amount. */
+  function follow(finger: number, at: number, clientY: number | null) {
     if (!hold) return;
-    const finger = fingerUp(clientY);
+    hold.last = finger;
     hold.clientY = clientY;
     motion.y = heldAt(hold.from + finger - hold.finger, rests, height);
     flick.add({ x: 0, y: finger, at });
@@ -154,8 +155,9 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
       pressedBy = event.pointerType;
       if (event.pointerType === "touch" || event.button !== 0 || hold) return;
       pressedGrip = grip.contains(event.target as Node);
-      flick.reset({ x: 0, y: fingerUp(event.clientY), at: event.timeStamp });
-      grab(event.clientY, event.pointerId);
+      const finger = fingerUp(event.clientY);
+      flick.reset({ x: 0, y: finger, at: event.timeStamp });
+      grab(finger, event.pointerId, event.clientY);
       sheet.setPointerCapture(event.pointerId);
     },
     on,
@@ -163,7 +165,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   sheet.addEventListener(
     "pointermove",
     event => {
-      if (hold?.id === event.pointerId) follow(event.clientY, event.timeStamp);
+      if (hold?.id === event.pointerId) follow(fingerUp(event.clientY), event.timeStamp, event.clientY);
     },
     on,
   );
@@ -204,13 +206,14 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
         const listScrolls = rest === "full" && !settling && touch.inContent && (content.scrollTop > 0 || dy < 0);
         touch.owned = Math.abs(dy) >= Math.abs(dx) && !listScrolls;
         if (touch.owned) {
-          flick.reset({ x: 0, y: fingerUp(touch.y), at: event.timeStamp });
-          grab(touch.y, null);
+          const finger = fingerUp(touch.y);
+          flick.reset({ x: 0, y: finger, at: event.timeStamp });
+          grab(finger, null, touch.y);
         }
       }
       if (!touch.owned) return;
       event.preventDefault();
-      follow(point.clientY, event.timeStamp);
+      follow(fingerUp(point.clientY), event.timeStamp, point.clientY);
     },
     { ...on, passive: false },
   );
@@ -242,11 +245,11 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
       if (!wheel) {
         wheel = { travel: 0, lastAt: event.timeStamp };
         flick.reset({ x: 0, y: 0, at: event.timeStamp });
-        grab(0, null);
+        grab(0, null, null);
       }
       wheel.travel += delta;
       wheel.lastAt = event.timeStamp;
-      follow(wheel.travel, event.timeStamp);
+      follow(wheel.travel, event.timeStamp, null);
       clearTimeout(wheelTimer);
       wheelTimer = setTimeout(() => {
         const lastAt = wheel?.lastAt ?? performance.now();
@@ -308,15 +311,14 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     root.style.setProperty("--peek", `${rests.peek}px`);
     root.style.setProperty("--chrome", `${content.offsetTop}px`);
     if (hold) {
-      // The held sheet keeps its share of the new height and stays under the finger from there.
-      motion.y = (motion.y / Math.max(1, was.full)) * rests.full;
-      hold.from = motion.y;
-      hold.finger = fingerUp(hold.clientY);
-      flick.reset({ x: 0, y: hold.finger, at: performance.now() });
+      // A held sheet stays where the finger holds it in the new layout, just as the next move would put it.
+      const finger = hold.clientY === null ? hold.last : fingerUp(hold.clientY);
+      motion.y = heldAt(hold.from + finger - hold.finger, rests, height);
     } else if (showHand) {
       const share = rests.full / Math.max(1, was.full);
       showHand.from *= share;
       showHand.to *= share;
+      motion.y *= share;
     } else motion = { y: rests[rest], velocity: 0 };
     written.y = Infinity;
     render();
