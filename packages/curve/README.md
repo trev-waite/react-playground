@@ -1,6 +1,17 @@
 # Curve
 
-Checks for how UI motion feels. Record named values frame by frame, then check the shape of the motion, so an agent can prove "one continuous motion, no snap at the end, lands and holds" without watching a video.
+Tests for how UI motion feels. A test can check that a panel opened; Curve checks that it opened smoothly. It records named values frame by frame, then checks the shape of the motion, so a person or an agent can prove "one continuous motion, no snap at the end, lands and holds" without watching a video.
+
+![Two recordings of a panel opening. Smooth: one eased motion; every check passes. Janky: stalls halfway, then jumps into place; two-stage and snap fail.](docs/smooth-vs-janky.svg)
+
+Two made-up motions, checked by Curve. On the janky one, `analyze` reports:
+
+```text
+dip panel.scale: speed fell to 0% of its average at 133 ms for 117 ms after moving 0.0784, then it moved 0.12 more; limit 15% for 48 ms (two-stage)
+snap panel.scale: snapped: stepped 0.06667 into 1 ± 0.001 at 300 ms; limit 0.05333 (the larger of 0.002 and 3× the 0.01778 its speed just before would cover) (snap)
+```
+
+Run it wherever your Playwright tests run. In CI, a janky motion fails the build, as [`motionCheck.ts`](../../apps/web/scripts/motionCheck.ts) does for this repo's site. While building, an agent reads the finding instead of watching the screen.
 
 A recording runs on Curve's clock, not the real one, so the same page and action, from the same starting state, record the same trace, value for value, on every run, however busy the machine is and however long the page ran first. A check that passes once passes every time. That holds for what the page does through the clocks and tasks [Time](#time) lists, which is what UI motion is made of; the same section says what falls outside it. Real time limits only two things: the page must paint a frame within 2 s, and an action must move time within 5 s.
 

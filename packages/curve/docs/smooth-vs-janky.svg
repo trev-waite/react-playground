@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="288" viewBox="0 0 900 288" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Two recordings of a panel opening. Smooth: one eased motion that lands at 1; two-stage, snap and settle pass. Janky: stalls for 117 ms halfway, then jumps the last 0.067 into place; two-stage and snap fail, settle passes.">
+<style>
+text { fill: #1f2328; font-size: 12px; }
+.h { font-size: 15px; font-weight: 600; }
+.m, .tick { fill: #59636e; }
+.tick { font-size: 10px; }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.axis { stroke: #d1d9e0; }
+.target { stroke: #818b98; stroke-dasharray: 3 3; }
+.line { fill: none; stroke: #0969da; stroke-width: 2; stroke-linejoin: round; }
+.dot { fill: #0969da; stroke: #ffffff; stroke-width: 1.5; }
+.zone { fill: #cf222e; opacity: 0.12; }
+.zl { font-size: 11px; font-weight: 600; }
+.pass { fill: #1a7f37; } .fail { fill: #cf222e; }
+.icon { fill: #ffffff; font-size: 11px; font-weight: 700; }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc; } .m, .tick { fill: #9198a1; } .axis { stroke: #3d444d; } .target { stroke: #656c76; }
+  .line { stroke: #4493f8; } .dot { fill: #4493f8; stroke: #0d1117; } .zone { fill: #f85149; opacity: 0.18; }
+  .pass { fill: #238636; } .fail { fill: #da3633; } .icon { fill: #ffffff; }
+}
+</style>
+<text class="h" x="0" y="18">Smooth open</text><text class="m" x="420" y="18" text-anchor="end">panel scale · one dot per frame</text>
+<line class="target" x1="34" x2="410" y1="56.7" y2="56.7"/><line class="axis" x1="34" x2="410" y1="184" y2="184"/>
+<text class="tick" x="28" y="187" text-anchor="end">0.8</text><text class="tick" x="28" y="123.4" text-anchor="end">0.9</text><text class="tick" x="28" y="59.7" text-anchor="end">1.0</text><text class="tick" x="34" y="200" text-anchor="middle">0 ms</text><text class="tick" x="159.3" y="200" text-anchor="middle">150 ms</text><text class="tick" x="284.7" y="200" text-anchor="middle">300 ms</text><text class="tick" x="410" y="200" text-anchor="middle">450 ms</text>
+<polyline class="line" points="34,184 47.9,163.9 61.9,146.1 75.8,130.4 89.7,116.6 103.6,104.7 117.6,94.4 131.5,85.8 145.4,78.6 159.3,72.6 173.3,67.9 187.2,64.2 201.1,61.4 215,59.5 229,58.1 242.9,57.3 256.8,56.9 270.7,56.7 284.7,56.7 298.6,56.7 312.5,56.7 326.4,56.7 340.4,56.7 354.3,56.7 368.2,56.7 382.1,56.7 396.1,56.7 410,56.7"/>
+<circle class="dot" cx="34" cy="184" r="3"/><circle class="dot" cx="47.9" cy="163.9" r="3"/><circle class="dot" cx="61.9" cy="146.1" r="3"/><circle class="dot" cx="75.8" cy="130.4" r="3"/><circle class="dot" cx="89.7" cy="116.6" r="3"/><circle class="dot" cx="103.6" cy="104.7" r="3"/><circle class="dot" cx="117.6" cy="94.4" r="3"/><circle class="dot" cx="131.5" cy="85.8" r="3"/><circle class="dot" cx="145.4" cy="78.6" r="3"/><circle class="dot" cx="159.3" cy="72.6" r="3"/><circle class="dot" cx="173.3" cy="67.9" r="3"/><circle class="dot" cx="187.2" cy="64.2" r="3"/><circle class="dot" cx="201.1" cy="61.4" r="3"/><circle class="dot" cx="215" cy="59.5" r="3"/><circle class="dot" cx="229" cy="58.1" r="3"/><circle class="dot" cx="242.9" cy="57.3" r="3"/><circle class="dot" cx="256.8" cy="56.9" r="3"/><circle class="dot" cx="270.7" cy="56.7" r="3"/><circle class="dot" cx="284.7" cy="56.7" r="3"/><circle class="dot" cx="298.6" cy="56.7" r="3"/><circle class="dot" cx="312.5" cy="56.7" r="3"/><circle class="dot" cx="326.4" cy="56.7" r="3"/><circle class="dot" cx="340.4" cy="56.7" r="3"/><circle class="dot" cx="354.3" cy="56.7" r="3"/><circle class="dot" cx="368.2" cy="56.7" r="3"/><circle class="dot" cx="382.1" cy="56.7" r="3"/><circle class="dot" cx="396.1" cy="56.7" r="3"/><circle class="dot" cx="410" cy="56.7" r="3"/>
+<circle class="pass" cx="8" cy="224" r="8"/><text class="icon" x="8" y="228" text-anchor="middle">✓</text><text class="code" x="24" y="228">two-stage</text><text class="m" x="110" y="228">one continuous motion</text>
+<circle class="pass" cx="8" cy="248" r="8"/><text class="icon" x="8" y="252" text-anchor="middle">✓</text><text class="code" x="24" y="252">snap</text><text class="m" x="110" y="252">eases into place</text>
+<circle class="pass" cx="8" cy="272" r="8"/><text class="icon" x="8" y="276" text-anchor="middle">✓</text><text class="code" x="24" y="276">settle</text><text class="m" x="110" y="276">lands at 1 and holds</text>
+<text class="h" x="460" y="18">Janky open</text><text class="m" x="880" y="18" text-anchor="end">panel scale · one dot per frame</text>
+<rect class="zone" x="605.1" y="44" width="97.8" height="140" rx="3"/><text class="zl" x="654" y="176" text-anchor="middle">stall</text>
+<rect class="zone" x="730.5" y="44" width="14.2" height="140" rx="3"/><text class="zl" x="737.6" y="176" text-anchor="middle">snap</text>
+<line class="target" x1="494" x2="870" y1="56.7" y2="56.7"/><line class="axis" x1="494" x2="870" y1="184" y2="184"/>
+<text class="tick" x="488" y="187" text-anchor="end">0.8</text><text class="tick" x="488" y="123.4" text-anchor="end">0.9</text><text class="tick" x="488" y="59.7" text-anchor="end">1.0</text><text class="tick" x="494" y="200" text-anchor="middle">0 ms</text><text class="tick" x="619.3" y="200" text-anchor="middle">150 ms</text><text class="tick" x="744.7" y="200" text-anchor="middle">300 ms</text><text class="tick" x="870" y="200" text-anchor="middle">450 ms</text>
+<polyline class="line" points="494,184 507.9,171.3 521.9,160.9 535.8,152.6 549.7,146.2 563.6,141.3 577.6,137.8 591.5,135.5 605.4,134.1 619.3,133.4 633.3,133.1 647.2,133.1 661.1,133.1 675,133.1 689,133.1 702.9,133.1 716.8,116.1 730.7,99.2 744.7,56.7 758.6,56.7 772.5,56.7 786.4,56.7 800.4,56.7 814.3,56.7 828.2,56.7 842.1,56.7 856.1,56.7 870,56.7"/>
+<circle class="dot" cx="494" cy="184" r="3"/><circle class="dot" cx="507.9" cy="171.3" r="3"/><circle class="dot" cx="521.9" cy="160.9" r="3"/><circle class="dot" cx="535.8" cy="152.6" r="3"/><circle class="dot" cx="549.7" cy="146.2" r="3"/><circle class="dot" cx="563.6" cy="141.3" r="3"/><circle class="dot" cx="577.6" cy="137.8" r="3"/><circle class="dot" cx="591.5" cy="135.5" r="3"/><circle class="dot" cx="605.4" cy="134.1" r="3"/><circle class="dot" cx="619.3" cy="133.4" r="3"/><circle class="dot" cx="633.3" cy="133.1" r="3"/><circle class="dot" cx="647.2" cy="133.1" r="3"/><circle class="dot" cx="661.1" cy="133.1" r="3"/><circle class="dot" cx="675" cy="133.1" r="3"/><circle class="dot" cx="689" cy="133.1" r="3"/><circle class="dot" cx="702.9" cy="133.1" r="3"/><circle class="dot" cx="716.8" cy="116.1" r="3"/><circle class="dot" cx="730.7" cy="99.2" r="3"/><circle class="dot" cx="744.7" cy="56.7" r="3"/><circle class="dot" cx="758.6" cy="56.7" r="3"/><circle class="dot" cx="772.5" cy="56.7" r="3"/><circle class="dot" cx="786.4" cy="56.7" r="3"/><circle class="dot" cx="800.4" cy="56.7" r="3"/><circle class="dot" cx="814.3" cy="56.7" r="3"/><circle class="dot" cx="828.2" cy="56.7" r="3"/><circle class="dot" cx="842.1" cy="56.7" r="3"/><circle class="dot" cx="856.1" cy="56.7" r="3"/><circle class="dot" cx="870" cy="56.7" r="3"/>
+<circle class="fail" cx="468" cy="224" r="8"/><text class="icon" x="468" y="228" text-anchor="middle">✕</text><text class="code" x="484" y="228">two-stage</text><text class="m" x="570" y="228">stalls for 117 ms</text>
+<circle class="fail" cx="468" cy="248" r="8"/><text class="icon" x="468" y="252" text-anchor="middle">✕</text><text class="code" x="484" y="252">snap</text><text class="m" x="570" y="252">jumps the last 0.067</text>
+<circle class="pass" cx="468" cy="272" r="8"/><text class="icon" x="468" y="276" text-anchor="middle">✓</text><text class="code" x="484" y="276">settle</text><text class="m" x="570" y="276">lands at 1 and holds</text>
+</svg>
