@@ -34,13 +34,15 @@ export type EnvelopeLayout = {
   /** Where the pocket folds up and the flap folds down, up the page's long side from its middle. */
   pocket: number;
   flap: number;
+  /** Where a page too long for its envelope first folds its bottom edge up onto itself; the bottom edge when it needn't. */
+  under: number;
   /** How far down each side the flap's corners fold in. */
   corner: number;
   crease: number;
 };
 
 export type FoldPose = {
-  /** Crease angles. Box: top, top back, bottom, bottom back, end sides, end triangles, top tuck, bottom tuck. Envelope: pocket, left corner, right corner, flap. */
+  /** Crease angles. Box: top, top back, bottom, bottom back, end sides, end triangles, top tuck, bottom tuck. Envelope: pocket, left corner, right corner, flap, under. */
   folds: number[];
   /** The point of the folded paper the scene turns about, in page pixels, brought there as the shape forms. */
   center: Place;
@@ -59,6 +61,12 @@ export type FoldPose = {
 };
 
 const R2 = Math.SQRT1_2;
+/** A real envelope's width over its height, from a squarish card's to a long business envelope's. */
+const ENVELOPE_ASPECT = { square: 1.5, wide: 1.8 };
+/** The envelope's height as a share of the page, and its pocket and flap as shares of that height, when the page allows. */
+const ENVELOPE_SHARE = { tall: 0.37, pocket: 0.95, flap: 0.757 };
+/** How much of the pocket the bottom edge folded onto it may cover, clear of the pocket's own crease. */
+const UNDER_MOST = 0.9;
 /** How far the folding sheet tips back on the way, less than the sphere since its flaps come toward you. */
 const LEAN = 0.34;
 /** The finished shape's largest width on screen, as a share of the frame's width. */
@@ -137,9 +145,15 @@ export function envelopeLayout(frame: Frame): EnvelopeLayout {
   const turned = frame.width > frame.height;
   const long = Math.max(frame.width, frame.height);
   const across = Math.min(frame.width, frame.height);
-  const pocket = -long / 2 + 0.35 * long;
-  const flap = pocket + 0.37 * long;
-  return { turned, across, long, pocket, flap, corner: Math.min(across / 2, 0.85 * (long / 2 - flap)), crease: Math.max(0.8, 0.0012 * long) };
+  // As tall as the page's proportions give, within a real envelope's, and no shorter than the pocket and flap can fill.
+  const tall = Math.max(Math.min(Math.max(ENVELOPE_SHARE.tall * long, across / ENVELOPE_ASPECT.wide), across / ENVELOPE_ASPECT.square), long / (1 + ENVELOPE_SHARE.flap + (1 + UNDER_MOST) * ENVELOPE_SHARE.pocket));
+  const rest = long - tall;
+  const folded = rest > (ENVELOPE_SHARE.pocket + ENVELOPE_SHARE.flap) * tall;
+  const bottom = folded ? rest - ENVELOPE_SHARE.flap * tall : (rest * ENVELOPE_SHARE.pocket) / (ENVELOPE_SHARE.pocket + ENVELOPE_SHARE.flap);
+  const under = -long / 2 + (folded ? bottom - ENVELOPE_SHARE.pocket * tall : 0);
+  const pocket = -long / 2 + bottom;
+  const flap = pocket + tall;
+  return { turned, across, long, pocket, flap, under, corner: Math.min(across / 2, 0.85 * (long / 2 - flap)), crease: Math.max(0.8, 0.0012 * long) };
 }
 
 /**
@@ -266,11 +280,13 @@ export function envelopePoint(x: number, y: number, folds: readonly number[], fr
   const layout = envelopeLayout(frame);
   const [qx, qy] = intoLayout(x, y, layout.turned);
   const [kx, ky] = intoLayout(key[0], key[1], layout.turned);
-  const { across, long, pocket, flap, corner, crease } = layout;
-  const [pocketFold, left, right, flapFold] = folds as [number, number, number, number];
+  const { across, long, pocket, flap, under, corner, crease } = layout;
+  const [pocketFold, left, right, flapFold, underFold = 0] = folds as [number, number, number, number, number?];
   const mirror = kx < 0 ? -1 : 1;
   let p: Place = { x: mirror * qx, y: qy, z: 0 };
   if (ky < pocket) {
+    // Folded onto the pocket's inside, it ends up between the pocket and the envelope's front.
+    if (ky < under) p = fold(p, 0, under, 0, -1, underFold, crease, 1);
     p = fold(p, 0, pocket, 0, -1, pocketFold, crease, 1);
   } else if (ky > flap) {
     const ox = across / 2;
@@ -473,7 +489,7 @@ function rawPoseAt(shape: FoldShape, t: number, frame: Frame, distance: number):
   const folds =
     shape === "box"
       ? boxFolds(t)
-      : [Math.PI * ease(0, 0.3, t), Math.PI * ease(0.3, 0.5, t), Math.PI * ease(0.36, 0.56, t), FLAP_REST * Math.PI * ease(0.56, 0.86, t)];
+      : [Math.PI * ease(0, 0.3, t), Math.PI * ease(0.3, 0.5, t), Math.PI * ease(0.36, 0.56, t), FLAP_REST * Math.PI * ease(0.56, 0.86, t), Math.PI * ease(0, 0.2, t)];
   const turned = shape === "envelope" && envelopeLayout(frame).turned;
   return {
     folds,
@@ -565,8 +581,9 @@ export function boxCreases(frame: Frame): Line[] {
 
 /** Every line the envelope's paper folds along, for the mesh to follow. */
 export function envelopeCreases(frame: Frame): Line[] {
-  const { turned, across, long, pocket, flap, corner, crease: radius } = envelopeLayout(frame);
+  const { turned, across, long, pocket, flap, under, corner, crease: radius } = envelopeLayout(frame);
   return [
+    ...(under > -long / 2 ? crease(turned, 0, under, 0, -1, radius * Math.PI) : []),
     ...crease(turned, 0, pocket, 0, -1, radius * Math.PI),
     ...crease(turned, 0, flap, 0, 1, 3 * radius * Math.PI),
     ...crease(turned, across / 2, long / 2 - corner, R2, R2, radius * Math.PI),

@@ -414,7 +414,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       const layout = envelopeLayout(frame);
       placeUniforms(gl, uniforms, kind, pose, still, layout.turned);
       gl.uniform4f(uniforms.uLayout, layout.across, layout.long, layout.pocket, layout.flap);
-      gl.uniform4f(uniforms.uLayout2, layout.corner, layout.crease, 0, 0);
+      gl.uniform4f(uniforms.uLayout2, layout.corner, layout.crease, layout.under, 0);
       const contact = envelopeContact(frame, d);
       gl.uniform4f(uniforms.uContact, contact.strength, contact.from, contact.top, contact.slant);
       gl.uniform3f(uniforms.uContact2, contact.pocket, contact.width, 0);

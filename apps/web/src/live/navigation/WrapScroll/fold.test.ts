@@ -90,6 +90,32 @@ describe("Wrap Scroll folds", () => {
     }
   });
 
+  test("the envelope keeps a real envelope's proportions, a long page folding its bottom edge in out of sight first", () => {
+    // Laptop windows lay the card out long and low; a phone's portrait page and a square one lie either side.
+    for (const frame of [...FRAMES, { width: 1200, height: 453 }, { width: 1840, height: 693 }, { width: 1432, height: 613 }, { width: 310, height: 500 }]) {
+      const layout = envelopeLayout(frame);
+      const aspect = layout.across / (layout.flap - layout.pocket);
+      expect(aspect).toBeGreaterThan(1.33);
+      expect(aspect).toBeLessThan(1.8 + 1e-6);
+      const pose = foldPoseAt("envelope", 1, frame, camera(frame, FOV).distance);
+      for (let row = 0; row <= CELLS; row++) {
+        const qy = -layout.long / 2 + (layout.long * row) / CELLS;
+        if (qy >= layout.under) continue;
+        for (let column = 0; column <= CELLS; column++) {
+          const qx = layout.across * (column / CELLS - 0.5);
+          const [x, y] = layout.turned ? [qy, -qx] : [qx, qy];
+          // Under the pocket, which lies two crease radii up.
+          expect(foldPoint("envelope", x, y, pose, frame).z).toBeLessThan(layout.crease);
+        }
+      }
+    }
+    // A page already shaped for an envelope folds just as it always has.
+    const kept = envelopeLayout({ width: 720, height: 450 });
+    expect(kept.under).toBe(-kept.long / 2);
+    expect(Math.abs(kept.pocket - (-kept.long / 2 + 0.35 * kept.long))).toBeLessThan(1);
+    expect(Math.abs(kept.flap - kept.pocket - 0.37 * kept.long)).toBeLessThan(1);
+  });
+
   test("the finished box's paper lies on the box, never inside it or standing off it", () => {
     // Besides the usual frames, the very wide ones a short stage lays the card out at.
     for (const frame of [...FRAMES, { width: 1988, height: 320 }, { width: 731, height: 320 }]) {
@@ -214,7 +240,7 @@ describe("Wrap Scroll folds", () => {
           const [x, y] = layout.turned ? [qy, -qx] : [qx, qy];
           const folded = foldPoint("envelope", x, y, pose, frame);
           const [across, up] = layout.turned ? [-folded.y, folded.x] : [folded.x, folded.y];
-          if (qy < layout.pocket) expect(Math.abs(up - (contact.from - qy))).toBeLessThan(tolerance);
+          if (qy < layout.pocket && qy > layout.under) expect(Math.abs(up - (contact.from - qy))).toBeLessThan(tolerance);
           if (qy > layout.flap) {
             const margin = Math.min(up - contact.top, up - Math.abs(across) - contact.slant);
             expect(margin).toBeGreaterThan(-tolerance);
