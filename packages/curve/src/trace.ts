@@ -30,11 +30,13 @@ export type Trace = Frozen<TraceData> & { readonly [read]: true };
 
 /** Thrown by `readTrace`, naming where in the data it went wrong and what was expected there. */
 export class TraceError extends Error {
-  constructor(
-    readonly path: string,
-    readonly expected: string,
-  ) {
+  readonly path: string;
+  readonly expected: string;
+
+  constructor(path: string, expected: string) {
     super(`Curve: trace${path} should be ${expected}.`);
+    this.path = path;
+    this.expected = expected;
   }
 }
 

@@ -16,6 +16,7 @@ export type Settle = On & { check: "settle"; to: number; within: number; by?: nu
 /** The value goes no further than `max` past `to`. */
 export type Overshoot = On & { check: "overshoot"; to: number; max: number };
 
+/** One question about one traced value; `check` names which. */
 export type Check = TwoStage | Snap | Settle | Overshoot;
 
 type NumberKeys<C> = C extends unknown ? { [K in keyof C]-?: NonNullable<C[K]> extends number ? K : never }[keyof C] : never;

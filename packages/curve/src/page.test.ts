@@ -48,10 +48,12 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     hold: number | null = 0;
     paused = false;
     idle = false;
-    constructor(
-      readonly duration: number,
-      readonly timeline: object,
-    ) {}
+    readonly duration: number;
+    readonly timeline: object;
+    constructor(duration: number, timeline: object) {
+      this.duration = duration;
+      this.timeline = timeline;
+    }
     get currentTime(): number | null {
       if (this.idle) return null;
       const time = this.hold ?? (real - this.start!) * this.rate;
@@ -145,16 +147,20 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
   const box = { x: 0, shown: true };
   class FakeEvent {
     readonly created = real;
-    constructor(
-      readonly type = "",
-      readonly init: EventInit = {},
-    ) {}
+    readonly type: string;
+    readonly init: EventInit;
+    constructor(type = "", init: EventInit = {}) {
+      this.type = type;
+      this.init = init;
+    }
   }
   // The listeners Curve put on the window, by event type.
   const listeners = new Map<string, (event: unknown) => void>();
   const observers: { callback: (entries: unknown[], observer: unknown) => void }[] = [];
   class FakeObserver {
-    constructor(readonly callback: (entries: unknown[], observer: unknown) => void) {
+    readonly callback: (entries: unknown[], observer: unknown) => void;
+    constructor(callback: (entries: unknown[], observer: unknown) => void) {
+      this.callback = callback;
       observers.push(this);
     }
   }
@@ -186,11 +192,10 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     },
     MessagePort: FakePort,
     MessageEvent: class {
+      readonly type: string;
       readonly data: unknown;
-      constructor(
-        readonly type: string,
-        init: { data: unknown },
-      ) {
+      constructor(type: string, init: { data: unknown }) {
+        this.type = type;
         this.data = init.data;
       }
     },

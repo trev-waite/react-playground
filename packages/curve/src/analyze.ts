@@ -13,6 +13,7 @@ export type Finding = Outcome & Measure & { check: Check["check"]; value: string
 const MAX_GAP_MS = 50;
 const MIN_SAMPLES = 4;
 
+/** Runs each check on its value in `trace`, one `Finding` per check, in order. Throws before judging if a check has an option no motion could meet. */
 export function analyze(trace: Trace, checks: Check[]): Finding[] {
   checks.forEach(validate);
   return checks.map(check => {

@@ -26,14 +26,18 @@ export class Series {
   /** The fastest it was seen to move between two samples no more than `maxGap` apart. */
   readonly fastest: number;
 
-  private constructor(
-    readonly points: readonly Point[],
-    /** When the recording stopped, however long after the last sample. */
-    readonly end: number,
-    readonly maxGap: number,
-    /** The longest waits without any frame before the first sample and after the last: frames showing it hidden still watch it. */
-    private readonly unseen: { before: Gap; after: Gap },
-  ) {
+  readonly points: readonly Point[];
+  /** When the recording stopped, however long after the last sample. */
+  readonly end: number;
+  readonly maxGap: number;
+  /** The longest waits without any frame before the first sample and after the last: frames showing it hidden still watch it. */
+  private readonly unseen: { before: Gap; after: Gap };
+
+  private constructor(points: readonly Point[], end: number, maxGap: number, unseen: { before: Gap; after: Gap }) {
+    this.points = points;
+    this.end = end;
+    this.maxGap = maxGap;
+    this.unseen = unseen;
     this.first = points[0]!;
     this.last = points.at(-1)!;
     this.cadence = median(this.pairs().map(([a, b]) => b.t - a.t));

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { frames, glide, one, snapped, spring, still, trace, twoStage, uneven, without, type Motion } from "./fixtures.ts";
-import { analyze, type Check, type FailReason, type Finding, type InconclusiveReason } from "./index.ts";
+import { analyze, readTrace, type Check, type FailReason, type Finding, type InconclusiveReason } from "./index.ts";
 
 /**
  * How every kind of finding reads, pinned in __snapshots__. A change to a
@@ -78,4 +78,18 @@ test("every finding reads as pinned", () => {
 test("the catalogue shows every reason a check can give", () => {
   const shown = new Set(findings.flatMap(([, finding]) => ("reason" in finding ? [finding.reason] : [])));
   expect(Object.keys(reasons).filter(reason => !shown.has(reason as keyof typeof reasons))).toEqual([]);
+});
+
+test("the README's example findings are what analyze says of its janky motion", async () => {
+  const eased = (p: number) => 1 - (1 - p) ** 3;
+  const janky = (t: number) => (t < 183 ? 0.8 + 0.08 * eased(t / 183) : t < 250 ? 0.88 : t < 300 ? 0.88 + 0.08 * ((t - 250) / 50) : 1);
+  const times = frames(450);
+  const recorded = readTrace({ version: 1, names: ["panel.scale"], actionEnd: 320, end: times.at(-1)!, frames: times.map(t => ({ t, values: [janky(t)] })) });
+  const failed = analyze(recorded, [
+    { check: "two-stage", value: "panel.scale" },
+    { check: "snap", value: "panel.scale", to: 1, within: 0.001 },
+    { check: "settle", value: "panel.scale", to: 1, within: 0.001 },
+  ]).flatMap(finding => (finding.status === "fail" ? [`${finding.reason} ${finding.message}`] : []));
+  const readme = await Bun.file(new URL("../README.md", import.meta.url)).text();
+  expect(readme).toContain(`\`\`\`text\n${failed.join("\n")}\n\`\`\``);
 });
