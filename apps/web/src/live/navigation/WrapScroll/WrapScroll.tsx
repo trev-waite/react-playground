@@ -852,6 +852,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       size = next;
       settled = null;
       for (const side of ["left", "top", "width", "height"] as const) canvas.style[side] = "";
+      // Now rather than on the wrap's first frame, as the browser's own antialiased canvas would be.
+      if (glCanvas?.ready && target) sizeTarget(glCanvas.gl, target, next.pixelWidth, next.pixelHeight);
       measure();
       if (glCanvas?.ready && nearFold()) ready(glCanvas.gl, shape);
       paint();
