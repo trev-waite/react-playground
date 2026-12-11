@@ -500,15 +500,28 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   }
 
   function sizeTarget(gl: WebGL2RenderingContext, made: NonNullable<typeof target>, width: number, height: number) {
-    if (made.width === width && made.height === height) return;
+    if (made.width === width && made.height === height) return true;
     const samples = Math.min(SAMPLES, gl.getParameter(gl.MAX_SAMPLES));
     gl.bindRenderbuffer(gl.RENDERBUFFER, made.color);
     gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, width, height);
     gl.bindRenderbuffer(gl.RENDERBUFFER, made.depth);
     gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, width, height);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    // Storage that didn't fit keeps its old size without losing the context.
+    if (gl.getError() === gl.OUT_OF_MEMORY) return false;
     made.width = width;
     made.height = height;
+    return true;
+  }
+
+  /** Sizes the buffers the shape is drawn into; when they don't fit, the page scrolls on without WebGL, as after a lost context. */
+  function fitTarget(gl: WebGL2RenderingContext, width: number, height: number) {
+    if (target && sizeTarget(gl, target, width, height)) return true;
+    deleteTarget(gl);
+    plain = true;
+    drawPlain();
+    loop.sleep();
+    return false;
   }
 
   function deleteTarget(gl: WebGL2RenderingContext) {
@@ -574,7 +587,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     const y = canvas.height - bottom;
     const width = Math.max(0, right - x);
     const height = Math.max(0, bottom - Math.max(0, reach.top - (settled?.top ?? 0)));
-    sizeTarget(gl, target, size.pixelWidth, size.pixelHeight);
+    if (!fitTarget(gl, size.pixelWidth, size.pixelHeight)) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.framebuffer);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.enable(gl.SCISSOR_TEST);
@@ -853,7 +866,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       settled = null;
       for (const side of ["left", "top", "width", "height"] as const) canvas.style[side] = "";
       // Now rather than on the wrap's first frame, as the browser's own antialiased canvas would be.
-      if (glCanvas?.ready && target) sizeTarget(glCanvas.gl, target, next.pixelWidth, next.pixelHeight);
+      if (glCanvas?.ready && target) fitTarget(glCanvas.gl, next.pixelWidth, next.pixelHeight);
       measure();
       if (glCanvas?.ready && nearFold()) ready(glCanvas.gl, shape);
       paint();
