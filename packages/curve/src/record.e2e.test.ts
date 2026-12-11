@@ -481,6 +481,32 @@ for (const engine of [chromium, webkit])
         expect(analyze(trace, [{ check: "snap", track: "box.x", to: 200, within: 0.5 }])[0]).toMatchObject({ status: "fail", reason: "snap", observed: 20 });
       }, 10_000);
 
+      test("reads one box per frame and keeps track order when the element is replaced", async () => {
+        await page.setContent(BOX);
+        await page.evaluate(() => {
+          const box = document.querySelector("#box")!;
+          const measure = box.getBoundingClientRect.bind(box);
+          box.getBoundingClientRect = () => {
+            if (box.hasAttribute("measured")) throw new Error("measured twice");
+            box.setAttribute("measured", "");
+            return measure();
+          };
+        });
+        const tracks: Track[] = [
+          ...BOX_X,
+          { name: "missing", selector: "#missing", property: "y" },
+          { name: "width", selector: "#box", property: "width" },
+          { name: "opacity", selector: "#box", property: "opacity" },
+          { name: "scale", selector: "#box", property: "scale" },
+        ];
+        const replace = () => page.evaluate(() => {
+          document.querySelector("#box")!.outerHTML = '<div id="box" style="position:absolute;left:12px;width:40px;height:10px;opacity:0.5;transform-origin:left;transform:scale(2)"></div>';
+        });
+        const trace = await record(page, replace, { tracks, tailMs: 10, frameMs: 10 });
+        expect(trace.names).toEqual(tracks.map(track => track.name));
+        expect(trace.frames.map(frame => frame.values)).toEqual([[0, null, 100, 1, 1], [12, null, 80, 0.5, 2]]);
+      });
+
       test("reads a hidden element as missing, at every frame on the grid, as plain JSON", async () => {
         await page.setContent(BOX);
         const hide = async (time: Time) => {

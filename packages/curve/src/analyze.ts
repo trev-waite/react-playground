@@ -16,9 +16,14 @@ const MIN_SAMPLES = 4;
 /** Runs each check on its value in `trace`, one `Finding` per check, in order. Throws before judging if a check has an option no motion could meet. */
 export function analyze(trace: Trace, checks: Check[]): Finding[] {
   checks.forEach(validate);
+  // Keep just the current track so checking many long tracks costs one series at a time.
+  let previous: { track: string; maxGap: number; series: ReturnType<typeof Series.of> } | undefined;
   return checks.map(check => {
     const maxGap = check.maxGapMs ?? MAX_GAP_MS;
-    const series = Series.of(trace, check.track, maxGap, MIN_SAMPLES);
+    if (previous?.track !== check.track || previous.maxGap !== maxGap) {
+      previous = { track: check.track, maxGap, series: Series.of(trace, check.track, maxGap, MIN_SAMPLES) };
+    }
+    const { series } = previous;
     const { says, ...verdict }: Verdict =
       series instanceof Series
         ? judge(series, check, trace.actionEnd)

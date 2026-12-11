@@ -1,4 +1,4 @@
-import { largest, type Gap, type Point, type Series } from "./series.ts";
+import type { Gap, Point, Series } from "./series.ts";
 
 /**
  * Every check names one track. `maxGapMs` (default 50) is the longest
@@ -80,7 +80,7 @@ const neverMoved = (series: Series, expected: string) => {
 };
 
 export function stall(series: Series, options: Stall): Verdict {
-  const { points, first, last, travel, fastest, maxGap } = series;
+  const { points, first, last, travel, fastest, maxGap, gaps } = series;
   const slowerThan = options.slowerThan ?? 0.15;
   const far = points.reduce((best, point) => (Math.abs(point.x - first.x) > Math.abs(best.x - first.x) ? point : best));
   const direction = Math.sign(far.x - first.x);
@@ -88,25 +88,23 @@ export function stall(series: Series, options: Stall): Verdict {
   const blurred = coarse(series);
   if (blurred) return blurred;
   // The motion's own pace, from leaving its start to coming to rest: a stop falls far below it, a slow phase does not.
-  const pairs = series.pairs();
   const departed = Math.max(0, points.findIndex(({ x }) => Math.abs(x - first.x) > travel / 100) - 1);
   const arrived = points.findLastIndex(({ x }) => Math.abs(x - last.x) > travel / 100) + 1;
-  const path = pairs.slice(departed, arrived).reduce((sum, [a, b]) => sum + Math.abs(b.x - a.x), 0);
+  const path = series.travelled(departed, arrived);
   const pace = path / (points[arrived]!.t - points[departed]!.t);
   const verdict = findStall(series, options, direction, slowerThan * pace, pace);
   if (verdict.status !== "pass") return verdict;
 
   // What a gap hid could change the motion itself. It could have gone further the other way than it went this way, and
   // turned it round; or moved more, or left later and come to rest sooner, so its pace was faster and more of it slow.
-  const gaps = pairs.filter(([a, b]) => b.t - a.t > maxGap);
   if (!gaps.length) return verdict;
   const spare = ([a, b]: readonly [Point, Point]) => (Math.abs(b.x - a.x) / (b.t - a.t) > fastest ? Infinity : fastest * (b.t - a.t) - Math.abs(b.x - a.x));
-  const back = largest(gaps.map(([a, b]) => Math.max(-(a.x - first.x) * direction, -(b.x - first.x) * direction) + spare([a, b]) / 2));
+  const back = gaps.some(([a, b]) => Math.max(-(a.x - first.x) * direction, -(b.x - first.x) * direction) + spare([a, b]) / 2 >= travel);
   const widest = series.widest(first.t, last.t);
-  if (back >= Math.abs(far.x - first.x)) return unseen(series, widest, "the motion could have gone further the other way");
-  const hidden = pairs.slice(departed, arrived).reduce((sum, pair) => sum + (pair[1].t - pair[0].t > maxGap ? spare(pair) : 0), 0);
+  if (back) return unseen(series, widest, "the motion could have gone further the other way");
   const [leaving, left] = [points[departed]!, points[departed + 1]!];
   const [resting, rested] = [points[arrived - 1]!, points[arrived]!];
+  const hidden = gaps.reduce((sum, pair) => sum + (pair[0].t >= leaving.t && pair[1].t <= rested.t ? spare(pair) : 0), 0);
   const start = left.t - leaving.t > maxGap ? left.t - Math.abs(left.x - leaving.x) / fastest : leaving.t;
   const stop = rested.t - resting.t > maxGap ? resting.t + Math.abs(rested.x - resting.x) / fastest : rested.t;
   const fastestPace = (path + hidden) / Math.max(stop - start, Number.MIN_VALUE);
@@ -119,11 +117,11 @@ function findStall(series: Series, { slowerThan = 0.15, forMs = 48, minMoveShare
   const { first, last, travel, fastest } = series;
   // A window longer than the dip would blur it into the motion on either side.
   const window = Math.min(windowMs, forMs);
-  const speeds = series.windowed(window).map(span => ({ ...span, speed: span.speed * direction }));
+  const speeds = series.windowed(window);
   for (let index = 0; index < speeds.length; index++) {
-    if (speeds[index]!.speed >= slowBelow) continue;
+    if (speeds[index]!.speed * direction >= slowBelow) continue;
     let end = index;
-    while (end + 1 < speeds.length && speeds[end + 1]!.speed < slowBelow) end++;
+    while (end + 1 < speeds.length && speeds[end + 1]!.speed * direction < slowBelow) end++;
     // The windows find a slow spell; the frames time it, so it is neither stretched to a window's length
     // nor cut short where a window edge mixed a held frame in with the move beside it.
     const slow = series.longestSlow(speeds[index]!.from - window, speeds[end]!.to + window, direction, slowBelow);
@@ -144,6 +142,9 @@ function findStall(series: Series, { slowerThan = 0.15, forMs = 48, minMoveShare
       `speed fell to ${pct(low)} of its average at ${ms(slow.start.t)} for ${ms(slow.ms)} after moving ${num(before)}, then it moved ${num(after)} more; limit ${pct(slowerThan)} for ${ms(forMs)}`,
     );
   }
+  const clear = pass(null, null, slowerThan, `one continuous motion: never below ${pct(slowerThan)} of its average speed for ${ms(forMs)} between moves`);
+  if (!series.gaps.length && !series.tail()) return clear;
+
   // Where a pause could hide: slow frames count in full, and a gap for the time it had spare after moving the rest of its
   // distance at the fastest speed seen, creeping at the dip's speed (all of it, if it moved faster than anything seen).
   // A pause runs on across gaps and the slow frames between them, and needs a real move on each side of somewhere in it:
@@ -190,7 +191,7 @@ function findStall(series: Series, { slowerThan = 0.15, forMs = 48, minMoveShare
   }
   const tail = series.tail();
   if (tail && run.ms + tail.ms - (minMoveShare * travel) / fastest >= forMs && along(last.x) >= minMoveShare * travel) return unseen(series, tail, "a pause and a second move could follow");
-  return pass(null, null, slowerThan, `one continuous motion: never below ${pct(slowerThan)} of its average speed for ${ms(forMs)} between moves`);
+  return clear;
 }
 
 export function overshoot(series: Series, { to, max }: Overshoot): Verdict {
@@ -211,7 +212,7 @@ export function overshoot(series: Series, { to, max }: Overshoot): Verdict {
 }
 
 export function snap(series: Series, { to, within, allowedStep = 2 * within, allowedSpeedup = 3, windowMs = 48 }: Snap): Verdict {
-  const { points, first, last, cadence } = series;
+  const { points, last, cadence } = series;
   const inside = (x: number) => Math.abs(x - to) <= within;
   const band = `${num(to)} ± ${num(within)}`;
   if (series.still(within)) return neverMoved(series, `it to move into ${band}`);
@@ -220,16 +221,18 @@ export function snap(series: Series, { to, within, allowedStep = 2 * within, all
   const into = points.findLastIndex((point, index) => index > 0 && inside(point.x) && !inside(points[index - 1]!.x));
   if (into < 0) return unsure("never-landed", last.t, last.x, to, `never stepped into ${band}, so there is no landing to judge`);
   const [before, landed] = [points[into - 1]!, points[into]!];
-  const from = series.windowed(windowMs, into).at(-1)?.from ?? first.t;
+  let start = into - 1;
+  while (start > 0 && before.t - points[start]!.t < windowMs) start--;
+  const from = points[start]!.t;
   const covered = series.widest(from, landed.t);
   if (covered.ms > series.maxGap) return unseen(series, covered, `it approached and stepped into ${band}`);
   const step = Math.abs(landed.x - before.x);
   // Along its path, so an overshoot coming back in moves as fast as it went, though it ends near where the window began.
-  const recent = series.travelled(from, before.t) / (before.t - from || 1);
+  const recent = series.travelled(start, into - 1) / (before.t - from || 1);
   const gap = landed.t - before.t;
   const limit = Math.max(allowedStep, allowedSpeedup * recent * gap);
   const said = `stepped ${num(step)} into ${band} at ${ms(landed.t)}; limit ${num(limit)} (the larger of ${num(allowedStep)} and ${allowedSpeedup}× the ${num(recent * gap)} its speed just before would cover)`;
-  const lookback = series.pairs().filter(([a, b]) => a.t >= from && b.t <= landed.t);
+  const lookback = series.pairs(start, into);
   const dropped = lookback.find(([a, b]) => b.t - a.t > 1.5 * cadence);
   if (step > limit) {
     // A frame dropped just before the landing hides where the last step began: going the rest of the way at the fastest

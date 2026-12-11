@@ -1,49 +1,52 @@
-# Curve
+# <img src="docs/curve.png" width="40" height="40" align="absmiddle" alt=""> Curve
 
-Tests for how UI motion feels. A test can check that a panel opened; Curve checks that it opened smoothly. It records named values frame by frame, then checks the shape of the motion, so a person or an agent can prove "one continuous motion, no snap at the end, lands and holds" without watching a video.
+**Test how UI motion feels, frame by frame.** Curve records a Playwright interaction and tells you where an element stalled, snapped into place, overshot its target or drifted after landing.
 
-![Two recordings of a panel opening. Smooth: one eased motion; every check passes. Janky: stalls halfway, then jumps into place; stall and snap fail.](docs/smooth-vs-janky.svg)
+![Both panels grow from 0.8 to 1 and hold. The smooth panel eases into place. The other stalls for 117 ms starting at 133 ms, then jumps by 0.067 at 300 ms.](docs/smooth-vs-janky.svg)
 
-Two made-up motions, checked by Curve. On the janky one, `analyze` reports:
+Both panels pass `settle`. Only the smooth one passes `stall` and `snap`. Each marker is one frame of a synthetic motion. Curve produced these findings for the janky panel.
 
 ```text
 stall panel.scale: speed fell to 0% of its average at 133 ms for 117 ms after moving 0.0784, then it moved 0.12 more; limit 15% for 48 ms (stall)
 snap panel.scale: snapped: stepped 0.06667 into 1 ± 0.001 at 300 ms; limit 0.05333 (the larger of 0.002 and 3× the 0.01778 its speed just before would cover) (snap)
 ```
 
-Run it wherever your Playwright tests run. In CI, a janky motion fails the build, as [`motionCheck.ts`](../../apps/web/scripts/motionCheck.ts) does for this repo's site. While building, an agent reads the finding instead of watching the screen.
+## Quick start
 
-A recording runs on Curve's clock, not the real one, so the same page and action, from the same starting state, record the same trace, value for value, on every run, however busy the machine is and however long the page ran first. A check that passes once passes every time. That holds for what the page does through the clocks and tasks [Time](#time) lists, which is what UI motion is made of; the same section says what falls outside it. Real time limits only two things: the page must paint a frame within 2 s, and an action must move time within 5 s.
+Use a Playwright `page` in Chromium or WebKit. Start from a page at rest. Curve advances [its own clock](#time) during recording, so you can repeat the same motion locally and in CI.
 
-No runtime dependencies, and no build: it is TypeScript source to import from a workspace or a checkout, with Bun, tsx, or Node 22.18 or later. It is not on npm, and Node won't strip types inside `node_modules`. Runs in Chromium and WebKit through Playwright.
+Import Curve from this workspace or a checkout using Bun, tsx or Node 22.18+. It has no runtime dependencies or build step. It isn’t published on npm, and Node won’t strip types inside `node_modules`.
 
 ```ts
 import { analyze, installClock, record } from "@react-playground/curve";
 
-await installClock(page); // a Playwright Page; before the page loads, so its timers and frames run on Curve's clock
+await installClock(page); // Install before navigation so the page uses Curve's timers.
 await page.goto(url);
 
 const trace = await record(
   page,
   async time => {
     await page.click("#open");
-    await time.until(() => document.querySelector("#panel")!.getAnimations().length === 0); // wait for the motion's own end
+    await time.until(() => document.querySelector("#panel")!.getAnimations().every(a => a.playState === "finished"));
   },
   {
     tracks: [{ name: "panel.scale", selector: "#panel", property: "scale" }],
-    tailMs: 300, // keep recording this long after the action, where a late jump or drift shows
+    tailMs: 300, // Keep watching for drift after the animation ends.
   },
 );
 
-for (const finding of analyze(trace, [
+const findings = analyze(trace, [
   { check: "stall", track: "panel.scale" },
   { check: "snap", track: "panel.scale", to: 1, within: 0.001 },
   { check: "settle", track: "panel.scale", to: 1, within: 0.001 },
   { check: "overshoot", track: "panel.scale", to: 1, max: 0.01 },
-])) {
-  if (finding.status === "fail") console.log(finding.reason, finding.message); // as above
-}
+]);
+
+const issues = findings.filter(finding => finding.status !== "pass");
+if (issues.length) throw new Error(issues.map(finding => `${finding.reason} ${finding.message}`).join("\n"));
 ```
+
+`analyze` reports results. You decide which ones fail the build. This example and [the site’s motion check](../../apps/web/scripts/motionCheck.ts) require every check to pass. An `inconclusive` result means the recording needs a closer look.
 
 ## API
 
@@ -94,7 +97,7 @@ Speeds come from the time between frames, so a trace from a recorder on real tim
 
 ## Time
 
-`installClock` replaces every clock the page's scripts can read or wait on: `performance.now`, `Date`, `setTimeout` and `setInterval`, `requestAnimationFrame`, `requestIdleCallback` where the browser has it, each event's `timeStamp`, and every animation on the document's timeline (CSS transitions and animations, and Web Animations). Until a recording starts, they follow real time, and the page runs as it would without Curve.
+Curve controls `performance.now`, `Date`, `setTimeout` and `setInterval`, `requestAnimationFrame`, `requestIdleCallback` where the browser has it, each event's `timeStamp`, and every animation on the document's timeline (CSS transitions and animations, and Web Animations). These follow real time until recording starts. Two limits still use real time during recording. A frame must paint within 2 seconds, and an action waiting on the page must move time within 5 seconds.
 
 `record` holds the page's time, and from then on only the action moves it. A document's first recording starts it at 2^24 ms (about 4.7 hours) after the page's time origin, however long the page ran first (up to then), and each later one at the next multiple of 2^18 ms (about 4.4 minutes). To the page, that is a tab coming back from the background: a timer waiting then waits on for what it had left, and a frame loop already running sees one long frame. Below 2^25 ms, doubles are spaced alike and every start is a multiple of far more than that spacing, so the page's arithmetic on times since a recording's start rounds the same way in each of a document's first 64 recordings: adding 0.2 ms to the time 10 ms in gives the same time in each. Held times are whole multiples of 1/65536 ms, so the difference between two is exact. A float32, such as a shader's time, still resolves 2 ms. `Date` goes on from the real date without a jump, in whole milliseconds, so the differences between dates are the same every run.
 

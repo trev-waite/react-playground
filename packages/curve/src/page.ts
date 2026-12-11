@@ -1,4 +1,4 @@
-import type { Frame, Property, TraceData, Track } from "./trace.ts";
+import type { Frame, TraceData, Track } from "./trace.ts";
 
 /**
  * What Curve leaves on `window.__curve`: a clock the page runs on, and a recorder that holds it. Each call after
@@ -607,17 +607,34 @@ function installCurve() {
     animations.clear();
   };
 
-  const read = (element: Element | null, property: Property): number | null => {
-    // A hidden element's box is not what the reader saw, so it counts as missing.
-    if (!element || !element.checkVisibility({ visibilityProperty: true })) return null;
-    if (property === "opacity") return Number.parseFloat(getComputedStyle(element).opacity);
-    if (property === "scale") {
-      const style = getComputedStyle(element);
-      const { a, b } = new DOMMatrixReadOnly(style.transform === "none" ? undefined : style.transform);
-      const own = style.scale === "none" ? 1 : Number.parseFloat(style.scale);
-      return Math.hypot(a, b) * own;
-    }
-    return element.getBoundingClientRect()[property];
+  const scale = (style: CSSStyleDeclaration) => {
+    const { a, b } = new DOMMatrixReadOnly(style.transform === "none" ? undefined : style.transform);
+    const own = style.scale === "none" ? 1 : Number.parseFloat(style.scale);
+    return Math.hypot(a, b) * own;
+  };
+
+  // Group once, but resolve elements anew each frame so replacements and visibility changes show up.
+  const sampler = (tracks: Track[]) => {
+    const groups = Map.groupBy(tracks.map(({ selector, property }, index) => ({ selector, property, index })), track => track.selector);
+    return () => {
+      const values: Frame["values"] = tracks.map(() => null);
+      for (const [selector, group] of groups) {
+        const element = document.querySelector(selector);
+        if (!element?.checkVisibility({ visibilityProperty: true })) continue;
+        let box: DOMRect | undefined;
+        let style: CSSStyleDeclaration | undefined;
+        for (const { property, index } of group) {
+          if (property === "opacity" || property === "scale") {
+            style ??= getComputedStyle(element);
+            values[index] = property === "opacity" ? Number.parseFloat(style.opacity) : scale(style);
+          } else {
+            box ??= element.getBoundingClientRect();
+            values[index] = box[property];
+          }
+        }
+      }
+      return values;
+    };
   };
 
   /**
@@ -627,7 +644,8 @@ function installCurve() {
    */
   type Recording = {
     id: string;
-    tracks: Track[];
+    names: string[];
+    read: () => Frame["values"];
     frameMs: number;
     since: number;
     elapsed: number;
@@ -651,7 +669,7 @@ function installCurve() {
     if (recording !== current) throw new Error("Curve: the recording was cancelled.");
   };
   const sample = (current: Recording) => {
-    current.frames.push({ t: current.count * current.frameMs, values: current.tracks.map(({ selector, property }) => read(document.querySelector(selector), property)) });
+    current.frames.push({ t: current.count * current.frameMs, values: current.read() });
   };
 
   type Unit = () => void;
@@ -805,7 +823,7 @@ function installCurve() {
   const start = async (tracks: Track[], frameMs: number) => {
     if (recording) throw new Error("Curve is already recording; finish or cancel that recording first.");
     if (!(frameMs > 0 && Number.isFinite(frameMs))) throw new Error(`Curve: frameMs should be more than 0; got ${frameMs}.`);
-    const current: Recording = { id: newId(), tracks, frameMs, since: 0, elapsed: 0, count: 0, frames: [], owed: { ids: [], until: 0 }, moving: false };
+    const current: Recording = { id: newId(), names: tracks.map(({ name }) => name), read: sampler(tracks), frameMs, since: 0, elapsed: 0, count: 0, frames: [], owed: { ids: [], until: 0 }, moving: false };
     recording = current;
     await moving(current, async () => {
       // Whatever the browser queued before the recording lands before time is held.
@@ -840,7 +858,7 @@ function installCurve() {
     return moving(current, async (): Promise<TraceData> => {
       await advanceBy(current, tailMs);
       end(current);
-      return { version: 1, names: current.tracks.map(({ name }) => name), actionEnd, end: current.elapsed, frames: current.frames };
+      return { version: 1, names: current.names, actionEnd, end: current.elapsed, frames: current.frames };
     });
   };
 

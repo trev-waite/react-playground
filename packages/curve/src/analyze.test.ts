@@ -413,6 +413,18 @@ describe("what an incomplete recording must never pass", () => {
   });
 });
 
+test("checking tracks together preserves their order and each check's gap tolerance", () => {
+  const recorded = parseTrace({
+    version: 1, names: ["x", "y"], actionEnd: 100, end: 180,
+    frames: [0, 20, 40, 60, 80, 100, 180].map(t => ({ t, values: [Math.min(t, 100), 0] })),
+  });
+  const settle: Check = { check: "settle", track: "x", to: 100, within: 0 };
+  const checks: Check[] = [settle, { ...settle, maxGapMs: 80 }, { ...settle, track: "y", maxGapMs: 80 }, settle];
+  const together = analyze(recorded, checks);
+  expect(together.map(finding => finding.status)).toEqual(["inconclusive", "pass", "fail", "inconclusive"]);
+  expect(together).toEqual(checks.flatMap(check => analyze(recorded, [check])));
+});
+
 test("judges a recording of a million frames, more than can be spread into Math.max", () => {
   const long = trace(glide, frames(1_000_000 * (1000 / 60)));
   const checks: Check[] = [
