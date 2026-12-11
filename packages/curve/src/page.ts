@@ -533,23 +533,25 @@ function installCurve() {
     },
   });
 
-  // What the runner does between moves, its input or a script it runs, can change the document in a way that starts an
-  // animation, which WebKit runs on its own clock from the moment styles are next worked out, however long before the
-  // browser's next frame. So while time is held Curve meets one as soon as a browser could render it, holding it at its
-  // beginning: once the task that changed the document ends, and in each frame the browser renders. Curve's own frames
-  // meet them at their end.
+  // What the runner does between moves, its input or a script it runs, can start an animation: by changing the document,
+  // or by what it hovers, presses or focuses. WebKit runs one on its own clock from the moment styles are next worked
+  // out, however long before the browser's next frame. So while time is held Curve meets one as soon as a browser could
+  // render it, holding it at its beginning: once the task that changed the document or brought the input ends, and in
+  // each frame the browser renders. Curve's own frames meet them at their end.
   const outside = () => {
     if (held !== null && !rendering) call(meet);
   };
-  let changing = false;
-  const changed = new native.MutationObserver(() => {
-    if (changing) return;
-    changing = true;
+  let soon = false;
+  const meetSoon = () => {
+    if (soon || held === null || rendering) return;
+    soon = true;
     void task().then(() => {
-      changing = false;
+      soon = false;
       outside();
     });
-  });
+  };
+  const INPUT = ["pointermove", "pointerdown", "pointerup", "keydown", "keyup", "focusin", "focusout", "touchstart", "touchend"];
+  const changed = new native.MutationObserver(meetSoon);
   let guard = 0;
   const watch = () => {
     guard = native.requestAnimationFrame(() => {
@@ -580,6 +582,7 @@ function installCurve() {
     }
     setHeld(to);
     intercept();
+    for (const type of INPUT) native.listen.call(window, type, meetSoon, { capture: true });
     changed.observe(document, { subtree: true, childList: true, attributes: true });
     for (const animation of document.getAnimations()) take(animation, to);
     watch();
