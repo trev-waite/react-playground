@@ -266,52 +266,81 @@ void main() {
   gl_Position = uCamera * vec4(p, 1.0);
 }`;
 
-/** Gift wrap round a box behind the page; fold.ts `boxPoint`. uLayout: width, height, depth. uLayout2: edge, tuck. */
+/** Gift wrap round a box behind the page; fold.ts `boxPoint`. uLayout: width, height, depth, end. uLayout2: edge, tuck. */
 export const BOX_VERTEX = `${FOLD_COMMON}
-// fold.ts LAP_RISE.
+// fold.ts LAP_RISE, MEND, SEAM and MEND_START.
 const float LAP_RISE = 6.0;
+const float MEND = 0.6;
+const float SEAM = 0.01;
+const float MEND_START = 0.002;
+
+vec3 wrapTop(vec3 p, vec4 half_) {
+  return fold(p, vec2(0.0, 0.5 * uLayout.y), vec2(0.0, 1.0), half_.x, uLayout2.x, -1.0);
+}
+
+vec3 sideIn(vec3 p) {
+  return fold(p, vec2(0.5 * uLayout.x, 0.0), vec2(1.0, 0.0), uFolds2.x, uLayout2.y, -1.0);
+}
+
+vec3 tuckDown(vec3 p, vec4 half_) {
+  return fold(p, vec2(0.5 * uLayout.x, 0.0), vec2(1.0, 0.0), half_.z, half_.w, 1.0);
+}
+
+vec3 triangle(float x, float at, bool front, vec4 half_) {
+  float hx = 0.5 * uLayout.x;
+  float hy = 0.5 * uLayout.y;
+  vec3 p = vec3(x, at, 0.0);
+  p = front ? fold(p, vec2(hx, hy), vec2(R2, -R2), uFolds2.y, uLayout2.y, -1.0) : fold(p, vec2(hx, hy + uLayout.z), vec2(R2), uFolds2.y, uLayout2.y, -1.0);
+  return wrapTop(tuckDown(p, half_), half_);
+}
+
+vec3 backSheet(float x, float at, bool flap, vec4 half_, float lap) {
+  float hy = 0.5 * uLayout.y;
+  float rise = uLayout2.x * HALF_PI;
+  vec3 p = vec3(x, at, uLayout2.y * lap * (half_.y / HALF_PI) * smoothstep(rise, rise + LAP_RISE * uLayout2.y, at - hy - uLayout.z));
+  if (flap) p = sideIn(p);
+  return wrapTop(fold(p, vec2(0.0, hy + uLayout.z), vec2(0.0, 1.0), half_.y, uLayout2.x, -1.0), half_);
+}
+
+/** fold.ts halfPoint. half_: the half's wrap, back, tuck and tuck radius; lap: 1 where its back sheet laps over. */
+vec3 halfPoint(vec2 q, vec2 k, vec4 half_, float lap) {
+  float hx = 0.5 * uLayout.x;
+  float hy = 0.5 * uLayout.y;
+  float depth = uLayout.z;
+  float u = k.x - hx;
+  float v = k.y - hy;
+  if (v > depth) return backSheet(q.x, q.y, u > 0.0, half_, lap);
+  if (u <= 0.0) return wrapTop(vec3(q, 0.0), half_);
+  bool front = u > v;
+  vec3 p = front || u > depth - v ? triangle(q.x, q.y, front, half_) : wrapTop(tuckDown(vec3(q, 0.0), half_), half_);
+  vec3 nearFront = sideIn(vec3(q.x, hy - SEAM, 0.0));
+  vec3 farFront = triangle(q.x, hy + SEAM, true, half_);
+  vec3 nearBack = backSheet(q.x, hy + depth + SEAM, true, half_, lap);
+  vec3 farBack = triangle(q.x, hy + depth - SEAM, false, half_);
+  float moving = smoothstep(0.0, MEND_START, uFolds2.x);
+  float along = q.y - hy;
+  float frontGive = moving * (1.0 - smoothstep(0.0, MEND * uLayout.w, along));
+  float backGive = moving * (1.0 - smoothstep(0.0, MEND * uLayout.w, depth - along));
+  return p + (nearFront - farFront) * frontGive + (nearBack - farBack) * backGive;
+}
 
 vec3 bend(vec2 at, vec2 key) {
   vec2 q = intoLayout(at);
   vec2 k = intoLayout(key);
   float hx = 0.5 * uLayout.x;
   float hy = 0.5 * uLayout.y;
-  float depth = uLayout.z;
-  float edge = uLayout2.x;
   float tuck = uLayout2.y;
   float mirror = k.x < 0.0 ? -1.0 : 1.0;
-  vec3 p = vec3(mirror * q.x, q.y, 0.0);
-  float u = mirror * k.x - hx;
+  q.x *= mirror;
+  k.x *= mirror;
+  vec3 p;
   if (k.y > hy) {
-    float v = k.y - hy;
-    if (v <= depth) {
-      if (u > 0.0) {
-        if (u > v) p = fold(p, vec2(hx, hy), vec2(R2, -R2), uFolds2.y, tuck, -1.0);
-        else if (u > depth - v) p = fold(p, vec2(hx, hy + depth), vec2(R2, R2), uFolds2.y, tuck, -1.0);
-        p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.z, 4.0 * tuck, 1.0);
-      }
-    } else {
-      if (u > 0.0) p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.x, tuck, -1.0);
-      p = fold(p, vec2(0.0, hy + depth), vec2(0.0, 1.0), uFolds.y, edge, -1.0);
-    }
-    p = fold(p, vec2(0.0, hy), vec2(0.0, 1.0), uFolds.x, edge, -1.0);
+    p = halfPoint(q, k, vec4(uFolds.x, uFolds.y, uFolds2.z, 4.0 * tuck), 0.0);
   } else if (k.y < -hy) {
-    float v = -hy - k.y;
-    if (v <= depth) {
-      if (u > 0.0) {
-        if (u > v) p = fold(p, vec2(hx, -hy), vec2(R2, R2), uFolds2.y, tuck, -1.0);
-        else if (u > depth - v) p = fold(p, vec2(hx, -hy - depth), vec2(R2, -R2), uFolds2.y, tuck, -1.0);
-        p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.w, 7.0 * tuck, 1.0);
-      }
-    } else {
-      float rise = edge * HALF_PI;
-      p.z = tuck * (uFolds.w / HALF_PI) * smoothstep(rise, rise + LAP_RISE * tuck, -hy - q.y - depth);
-      if (u > 0.0) p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.x, tuck, -1.0);
-      p = fold(p, vec2(0.0, -hy - depth), vec2(0.0, -1.0), uFolds.w, edge, -1.0);
-    }
-    p = fold(p, vec2(0.0, -hy), vec2(0.0, -1.0), uFolds.z, edge, -1.0);
-  } else if (u > 0.0) {
-    p = fold(p, vec2(hx, 0.0), vec2(1.0, 0.0), uFolds2.x, tuck, -1.0);
+    p = halfPoint(vec2(q.x, -q.y), vec2(k.x, -k.y), vec4(uFolds.z, uFolds.w, uFolds2.w, 7.0 * tuck), 1.0);
+    p.y = -p.y;
+  } else {
+    p = k.x > hx ? sideIn(vec3(q, 0.0)) : vec3(q, 0.0);
   }
   p.x *= mirror;
   return outOfLayout(p);

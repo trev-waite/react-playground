@@ -184,9 +184,12 @@
   left: 50%;
   z-index: 3;
   display: grid;
-  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  /* Equal segments, unless a label needs more than its share; then it takes what it needs. */
+  grid-template-columns: repeat(var(--count), minmax(max-content, 1fr));
   width: max-content;
   max-width: calc(100% - var(--space-4));
+  /* A fieldset otherwise never narrows below its content, which would leave nothing to stack. */
+  min-inline-size: 0;
   margin: 0;
   /* The sliding highlight sits inset in the pill, as a segmented control's does. */
   padding: 4px;
@@ -202,9 +205,16 @@
   font: 500 14px/1 system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
 }
 
+/* When even that won't fit the frame, as with very large text in a narrow one, the options stack. */
+.shapes[data-stacked] {
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: var(--space-3);
+}
+
 /*
  * The highlight is a paper copy of the labels in ink, cut down to the chosen segment, so whatever it slides over
- * reads ink on paper and everything off it light on dark, all the way across.
+ * reads ink on paper and everything off it light on dark, all the way across. The segment's edges are measured
+ * (`--lit-*`); until then they assume equal segments in a row.
  */
 .lit {
   --segment: calc((100% - 8px) / var(--count));
@@ -212,12 +222,15 @@
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: repeat(var(--count), minmax(0, 1fr));
+  grid-template-columns: inherit;
   padding: 4px;
-  border-radius: 999px;
+  border-radius: inherit;
   color: var(--ink);
   background: var(--paper);
-  clip-path: inset(4px calc(4px + (var(--count) - 1 - var(--index)) * var(--segment)) 4px calc(4px + var(--index) * var(--segment)) round 999px);
+  clip-path: inset(
+    var(--lit-top, 4px) var(--lit-right, calc(4px + (var(--count) - 1 - var(--index)) * var(--segment))) var(--lit-bottom, 4px)
+      var(--lit-left, calc(4px + var(--index) * var(--segment))) round 999px
+  );
   pointer-events: none;
   transition: clip-path 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
@@ -236,11 +249,11 @@
   display: grid;
   place-items: center;
   min-width: 0;
-  height: var(--space-5);
+  min-height: var(--space-5);
   padding: 0 var(--space-2);
 }
 
-/* Very large text in a narrow frame trims a label rather than spilling into its neighbour. */
+/* Past even stacking, a label trims rather than spilling out of the pill. */
 .name {
   max-width: 100%;
   overflow: hidden;
@@ -270,6 +283,12 @@
   -webkit-appearance: none;
 }
 
+/* Stacked, the options sit edge to edge, so each one's hit area keeps to its own row. */
+.shapes[data-stacked] .radio {
+  top: 0;
+  height: 100%;
+}
+
 @container (width < 360px) {
   .shape,
   .lit > span {
@@ -290,7 +309,7 @@
 }
 
 .root[data-showcasing] .shapes {
-  display: none;
+  visibility: hidden;
 }
 
 .srOnly {

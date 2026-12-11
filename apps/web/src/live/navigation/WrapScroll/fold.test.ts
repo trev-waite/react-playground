@@ -153,20 +153,24 @@ describe("Wrap Scroll folds", () => {
     }
   });
 
-  test("once the paper has left the frame, no part of the folding shape does", () => {
+  test("once the paper has left the frame, the folding shape keeps clear of all four of its edges", () => {
     for (const frame of FRAMES) {
       const { distance } = camera(frame, FOV);
       for (const shape of SHAPES) {
-        for (let step = 7; step <= 20; step++) {
-          const t = step / 20;
+        let widest = 0;
+        let tallest = 0;
+        for (let step = 14; step <= 40; step++) {
+          const t = step / 40;
           const pose = foldPoseAt(shape, t, frame, distance);
           for (const point of sheet(shape, t, frame).flat()) {
             const placed = placeFolded(point, pose, 0);
             const reach = distance / (distance - placed.z);
-            expect(Math.abs(placed.x * reach)).toBeLessThan(frame.width / 2);
-            expect(placed.y * reach).toBeLessThan(frame.height / 2);
+            widest = Math.max(widest, Math.abs(placed.x * reach) / (frame.width / 2));
+            tallest = Math.max(tallest, Math.abs(placed.y * reach) / (frame.height / 2));
           }
         }
+        expect(widest).toBeLessThan(0.97);
+        expect(tallest).toBeLessThan(0.97);
       }
     }
   });

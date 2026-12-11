@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { linkProgram, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoseAt, foldYaw, type FoldPose, type FoldShape } from "./fold";
+import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoseAt, foldYaw, readyFold, type FoldPose, type FoldShape } from "./fold";
 import { creaseMesh } from "./mesh";
 import { paintSheet } from "./paint";
 import { BOX_VERTEX, CORE_FRAGMENT, CORE_VERTEX, ENVELOPE_VERTEX, SHEET_FRAGMENT, SHEET_VERTEX } from "./shader";
@@ -288,7 +288,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (kind === "box") {
       const layout = boxLayout(frame);
       placeUniforms(gl, uniforms, kind, pose, still, layout.turned);
-      gl.uniform4f(uniforms.uLayout, layout.width, layout.height, layout.depth, 0);
+      gl.uniform4f(uniforms.uLayout, layout.width, layout.height, layout.depth, layout.end);
       gl.uniform4f(uniforms.uLayout2, layout.edge, layout.tuck, 0, 0);
     } else {
       const layout = envelopeLayout(frame);
@@ -327,8 +327,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     hidePage(live, fadeOut);
     writeOpacity((still ? arrive : 1) * smoothstep(0, 1, shown));
     if (!live) {
-      // Cut the folded shape's paper while the page is still on its last screen, so the wrap's first frame needn't.
-      if (shape !== "sphere" && scrolled > end - frame.height * READY_SHARE) foldMesh(gl, shape);
+      if (scrolled > end - frame.height * READY_SHARE) ready(gl, shape);
       writeUnder(still ? arrive : 0);
       if (drawnClear) return;
       gl.clearColor(0, 0, 0, 0);
@@ -399,6 +398,13 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
     gl.bindVertexArray(null);
     return { vertexArray, buffers: [buffer], count: CUBE.length / 6, type: gl.FLOAT, width: 0, height: 0 };
+  }
+
+  /** Cuts a folded shape's paper and works out its fit ahead of drawing it, so the frame that first needs them needn't. */
+  function ready(gl: WebGL2RenderingContext, kind: Shape) {
+    if (kind === "sphere") return;
+    foldMesh(gl, kind);
+    readyFold(kind, frame, viewFor().distance);
   }
 
   /** The folded shape's mesh, cut along its creases for this frame's size; made again only when the size changes. */
@@ -589,6 +595,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     setShape: next => {
       if (next === wanted) return;
       wanted = next;
+      if (glCanvas?.ready && m > 0) ready(glCanvas.gl, next);
       // On the flat page, without the sheet, or without motion, the change needs no fade.
       if (m === 0 || plain || reduced.matches) {
         shown = 1;
@@ -618,12 +625,31 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   };
 }
 
+/**
+ * Measures where the chosen option sits in the switch, for its highlight to cut to, and stacks the options when
+ * their row won't fit the frame.
+ */
+function placeHighlight(shapes: HTMLFieldSetElement, index: number) {
+  shapes.removeAttribute("data-stacked");
+  if (shapes.scrollWidth > shapes.clientWidth + 1) shapes.setAttribute("data-stacked", "");
+  const chosen = shapes.querySelectorAll("label")[index];
+  if (!chosen) return;
+  const edges = {
+    "--lit-top": chosen.offsetTop,
+    "--lit-right": shapes.clientWidth - chosen.offsetLeft - chosen.offsetWidth,
+    "--lit-bottom": shapes.clientHeight - chosen.offsetTop - chosen.offsetHeight,
+    "--lit-left": chosen.offsetLeft,
+  };
+  for (const [name, value] of Object.entries(edges)) shapes.style.setProperty(name, `${value}px`);
+}
+
 export function WrapScroll() {
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const underRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const shapesRef = useRef<HTMLFieldSetElement>(null);
   const controls = useRef<WrapControls | null>(null);
   const [shape, setShape] = useState<Shape>("sphere");
   const name = useId();
@@ -643,6 +669,26 @@ export function WrapScroll() {
       controls.current = null;
     };
   }, []);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const shapes = shapesRef.current;
+    if (!root || !shapes) return;
+    const index = SHAPES.findIndex(option => option.id === shape);
+    const place = () => placeHighlight(shapes, index);
+    place();
+    // The frame, not the switch, is watched: stacking resizes the switch itself.
+    const resized = new ResizeObserver(place);
+    resized.observe(root);
+    const done = new AbortController();
+    document.fonts.ready.then(() => {
+      if (!done.signal.aborted) place();
+    });
+    return () => {
+      done.abort();
+      resized.disconnect();
+    };
+  }, [shape]);
 
   // After the render, so the page already carries the new shape's words when the sheet repaints them.
   useEffect(() => {
@@ -672,7 +718,7 @@ export function WrapScroll() {
           <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
         </div>
       </div>
-      <fieldset className={styles.shapes}>
+      <fieldset ref={shapesRef} className={styles.shapes}>
         <legend className={styles.srOnly}>Shape</legend>
         {SHAPES.map(option => (
           <label key={option.id} className={styles.shape}>
