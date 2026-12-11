@@ -142,7 +142,7 @@ function installCurve() {
     const level = nesting + 1;
     const delay = Math.max(0, Number(ms) || 0);
     const wait = level > 5 || repeat ? Math.max(delay, 4) : delay;
-    const run = typeof handler === "function" ? () => void handler(...args) : () => void window.eval(handler);
+    const run = typeof handler === "function" ? () => void handler.call(window, ...args) : () => void window.eval(handler);
     const id = ++ids;
     const timer: Timer = { due: onGrid(now() + wait), every: repeat ? wait : null, nesting: level, run };
     timers.set(id, timer);

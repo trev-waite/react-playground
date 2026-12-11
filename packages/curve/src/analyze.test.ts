@@ -375,7 +375,7 @@ describe("where each rule's edge lies", () => {
   });
 });
 
-describe("what an incomplete recording must never pass (review round 4)", () => {
+describe("what an incomplete recording must never pass", () => {
   const at = (points: [number, number | null][], end = points.at(-1)![0]) => parseTrace({ version: 1, names: ["x"], actionEnd: 0, end, frames: points.map(([t, x]) => ({ t, values: [x] })) });
   const sixteen = (xs: (number | null)[]) => xs.map((x, index) => [index * 16, x] as [number, number | null]);
 
@@ -411,4 +411,13 @@ describe("what an incomplete recording must never pass (review round 4)", () => 
     expect(analyze(at([[0, null], [128, 5], [144, 5], [160, 5], [176, 5]]), [{ check: "stall", track: "x" }])[0]).toMatchObject({ status: "inconclusive", reason: "gap", at: 0 });
     expect(analyze(at(sixteen([null, null, 5, 5, 5, 5, 5])), [{ check: "stall", track: "x" }])[0]).toMatchObject({ status: "fail", reason: "never-moved" });
   });
+});
+
+test("judges a recording of a million frames, more than can be spread into Math.max", () => {
+  const long = trace(glide, frames(1_000_000 * (1000 / 60)));
+  const checks: Check[] = [
+    { check: "stall", track: "x" },
+    { check: "snap", track: "x", to: 100, within: 0.5 },
+  ];
+  expect(analyze(long, checks).map(({ status }) => status)).toEqual(["pass", "pass"]);
 });

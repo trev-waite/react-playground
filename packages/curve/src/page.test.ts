@@ -707,6 +707,19 @@ describe("timers", () => {
     expect(seen).toEqual([0, 0, 0, 0, 0, 4, 8, 12, 16, 20]);
   });
 
+  test("a timer calls its function with the window as this, as browsers do", async () => {
+    const real = browser(1);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, FRAME_MS));
+    const seen: unknown[] = [];
+    page.setTimeout(function (this: unknown) {
+      seen.push(this);
+    }, 0);
+    await real.run(page.__curve.advance(id, 10));
+    // The page's own global, which the test sees through the context it made.
+    expect((seen[0] as typeof page | undefined)?.__curve).toBe(page.__curve);
+  });
+
   test("a timer set from a promise a timer settled fires in the same move, as deep in timers as if the timer set it", async () => {
     const real = browser(12);
     const { page } = real;

@@ -71,13 +71,13 @@ A track is `{ name, selector, property }`. `name` is what checks and findings ca
 
 ## Checks
 
-Each check names one track and takes its own tolerances; there is no global config. Every check also takes `maxGapMs` (default 50), the longest wait between samples that still counts as watching: a trace `record` made has none, but one from another recorder may. An option no motion could meet, such as a `windowMs` of 0, throws before anything is judged.
+Each check names one track and takes its own tolerances; there is no global config. Every check also takes `maxGapMs` (default 50), the longest wait between samples that still counts as watching: a trace `record` made at the default `frameMs` has none, but one at a coarser `frameMs`, or from another recorder, may. An option no motion could meet, such as a `windowMs` of 0, throws before anything is judged.
 
 | check | passes when | options (defaults) |
 | --- | --- | --- |
 | `stall` | speed along the motion never stays below `slowerThan` of its average pace for `forMs` between two moves that each cover `minMoveShare` of the travel. The pace is the path from leaving the start to coming to rest, over that time. The wait before and the hold after don't count. Needs frames at most `maxGapMs / 2` apart at the median. | `slowerThan` 0.15, `forMs` 48, `minMoveShare` 0.1, `windowMs` 48 (at most `forMs`) |
 | `snap` | the last step into `to ± within` is no bigger than `allowedStep`, or `allowedSpeedup` times what its speed over the `windowMs` before (along its path, so an overshoot coming back counts) would cover in that frame, and nothing after the landing could have left the band unseen. Needs frames at most `maxGapMs / 2` apart at the median: coarser ones blur a jump into an ease, and a stall into a crawl. | `allowedStep` 2 × `within`, `allowedSpeedup` 3, `windowMs` 48 |
-| `settle` | the value is in `to ± within` by `byMs` and stays there to the end of the recording. | `byMs`: when the action resolved |
+| `settle` | the value is in `to ± within` at the first frame at or after `byMs` and stays there to the end of the recording. | `byMs`: when the action resolved |
 | `overshoot` | the value goes no further than `max` past `to`. | |
 
 ## Findings
@@ -121,6 +121,8 @@ What Curve's clock doesn't cover, and so can make two recordings differ:
 Times are ms of page time since the first sample, which is taken as `record` holds time, before the action; `actionEnd` is when the action resolved and `end` when recording stopped, the tail after it. `analyze` takes only a read-only `Trace` that `parseTrace` made, which `record` does for you: it checks the data against this contract and keeps a copy, or throws a `TraceError` with the `path` that broke it and what was `expected` there. A trace survives JSON, so it can be saved and checked later.
 
 Any runner can make one: inject `pageScript` before the page's scripts, await `window.__curve.start(tracks, frameMs)` for the recording's id, move time with `advance(id, ms)` (and `flush(id)` to let the browser run a frame, and what it delivered, without moving it), then `finish(id, tailMs)`, and pass what it returns to `parseTrace`. `cancel(id)` hands time back early. Each call names its recording, so one left over from a recording that ended can't move the next. Each rejects if a sample cannot be read, the page paints no frame within 2 s, or the recording ends first, and a failure while it moves time ends the recording and hands time back; a call with an argument it can't take is refused, and leaves the recording as it was. Ids are random, so a call left over from another document can't match one either.
+
+The in-page half shares the page's window, so Curve trusts the page: a page could replace `window.__curve`, report samples it made up, or never answer. Check pages you control, as a test suite does.
 
 ## Working on Curve
 

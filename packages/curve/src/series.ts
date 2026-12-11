@@ -41,8 +41,8 @@ export class Series {
     this.first = points[0]!;
     this.last = points.at(-1)!;
     this.cadence = median(this.pairs().map(([a, b]) => b.t - a.t));
-    this.travel = Math.max(...points.map(({ x }) => Math.abs(x - this.first.x)));
-    this.fastest = Math.max(0, ...this.pairs().filter(([a, b]) => b.t - a.t <= maxGap).map(([a, b]) => Math.abs(b.x - a.x) / (b.t - a.t)));
+    this.travel = largest(points.map(({ x }) => Math.abs(x - this.first.x)));
+    this.fastest = largest(this.pairs().filter(([a, b]) => b.t - a.t <= maxGap).map(([a, b]) => Math.abs(b.x - a.x) / (b.t - a.t)), 0);
   }
 
   /** The samples of `name`, or why there are too few to judge: fewer than `minSamples`, or a usual wait longer than `maxGap`. */
@@ -143,4 +143,9 @@ function longest(times: number[]): Gap {
 
 function median(values: number[]): number {
   return values.toSorted((a, b) => a - b)[values.length >> 1] ?? Infinity;
+}
+
+/** The largest of `values`, or `floor` when there are none: spreading a long recording into Math.max would overflow the stack. */
+export function largest(values: readonly number[], floor = -Infinity): number {
+  return values.reduce((most, value) => (value > most ? value : most), floor);
 }

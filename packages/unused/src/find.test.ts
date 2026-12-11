@@ -9,7 +9,7 @@ import { findUnused, type Finding } from "./find.ts";
  * Each file says which it is; the test holds the finder to exactly the second.
  */
 const FILES: Record<string, string> = {
-  ".gitignore": "node_modules\n",
+  ".gitignore": "node_modules\nscripts/built/\n",
   "package.json": JSON.stringify({
     workspaces: { packages: ["packages/*"] },
     scripts: { lint: "oxtool .", start: "bun scripts/run.ts" },
@@ -23,8 +23,10 @@ const FILES: Record<string, string> = {
   "node_modules/tsconfig-base/tsconfig.json": JSON.stringify({ compilerOptions: {} }),
   "tsconfig.json": JSON.stringify({ extends: "tsconfig-base/tsconfig.json", compilerOptions: { module: "preserve", moduleResolution: "bundler", allowImportingTsExtensions: true, paths: { "~lib/*": ["./packages/lib/src/*"] } } }),
   ".github/workflows/ci.yml": "jobs:\n  check:\n    steps:\n      # bun packages/app/scripts/commentOnly.ts\n      - run: bun packages/app/scripts/ciOnly.ts\n",
-  "scripts/run.ts": 'import { helper } from "./helper.ts";\nhelper();\n',
+  "scripts/run.ts": 'import { helper } from "./helper.ts";\nimport { built } from "./built/generated.ts";\nhelper(built);\n',
   "scripts/helper.ts": "export function helper() {}\nexport function helperNoOneCalls() {}\n",
+  // Generated and ignored by git: the code it reaches counts, but it is no one's to tidy.
+  "scripts/built/generated.ts": "export const built = 1;\nexport const builtButNotTaken = 2;\n",
 
   "packages/lib/package.json": JSON.stringify({ name: "@x/lib", bin: { libcli: "./bin/cli.ts" }, exports: { ".": "./src/index.ts", "./features/*": "./src/features/*.ts" } }),
   "packages/lib/bin/cli.ts": 'import { binOnly } from "../src/binOnly.ts";\nbinOnly();\n',

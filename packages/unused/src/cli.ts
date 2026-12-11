@@ -1,3 +1,4 @@
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { findUnused, type Finding } from "./find.ts";
 import { unexport } from "./fix.ts";
@@ -45,6 +46,8 @@ export async function main(args: string[], cwd: string): Promise<number> {
       [...Map.groupBy(findings.filter(finding => finding.kind === "export"), finding => finding.file)].map(async ([file, exports]) => {
         const text = await Bun.file(path.join(root, file)).text();
         try {
+          // What a link points to may be outside the repo, and writing would change it there.
+          if ((await lstat(path.join(root, file))).isSymbolicLink()) throw new Error(`unused: ${file} is a symbolic link; it is left as it is.`);
           const { options } = ownerOf(repo!, file);
           const compiled = options.verbatimModuleSyntax ? "verbatim" : options.isolatedModules ? "isolated" : "whole";
           return { file, text, fixed: unexport(file, text, new Set(exports.map(({ name }) => name)), compiled) };

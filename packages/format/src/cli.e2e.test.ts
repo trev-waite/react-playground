@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { chmod, mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Report } from "./cli.ts";
@@ -106,6 +106,22 @@ test("reports a named file it cannot read, as data, and leaves a named ignored f
   expect(report.checked).toBe(1);
   expect(report.failed.map(({ file }) => file)).toEqual(["missing.ts"]);
   expect(report.failed[0]!.error).toContain("ENOENT");
+});
+
+test("never writes through a symbolic link, which could lead outside the repo", async () => {
+  const outside = await mkdtemp(path.join(tmpdir(), "format-outside-"));
+  try {
+    await Bun.write(path.join(outside, "shared.ts"), "const a='x'\n");
+    const cwd = await repoWith({ "src/tidy.ts": 'const b = "y";\n' });
+    await symlink(path.join(outside, "shared.ts"), path.join(cwd, "src/linked.ts"));
+    await Bun.$`git add -A`.cwd(cwd).quiet();
+    expect((await run(cwd)).code).toBe(0);
+    const named = await run(cwd, "--json", "src/linked.ts");
+    expect(JSON.parse(named.out).failed).toEqual([{ file: "src/linked.ts", error: "a symbolic link; name the file it points to" }]);
+    expect(await Bun.file(path.join(outside, "shared.ts")).text()).toBe("const a='x'\n");
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
 });
 
 test("lays out the files it is given outside a git repo", async () => {

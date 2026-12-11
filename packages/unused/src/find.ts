@@ -115,7 +115,8 @@ export async function findUnused(root: string): Promise<Finding[]> {
   }
   for (const [file, scanned] of scans) {
     const taken = asked.get(file);
-    if (isIgnored(file) || taken === "all") continue;
+    // A file git doesn't list, such as generated code, is reached through but no one's to tidy.
+    if (!fileSet.has(file) || isIgnored(file) || taken === "all") continue;
     const reported = new Set<string>();
     for (const { name, line } of scanned.exports) {
       if (taken?.has(name) || reported.has(name)) continue;

@@ -1,4 +1,4 @@
-import type { Gap, Point, Series } from "./series.ts";
+import { largest, type Gap, type Point, type Series } from "./series.ts";
 
 /**
  * Every check names one track. `maxGapMs` (default 50) is the longest
@@ -11,7 +11,7 @@ type On = { track: string; maxGapMs?: number };
 export type Stall = On & { check: "stall"; slowerThan?: number; forMs?: number; minMoveShare?: number; windowMs?: number };
 /** The last step into `to ± within` is no bigger than `allowedStep`, or than `allowedSpeedup` what the speed over the `windowMs` before it covers in a normal frame. */
 export type Snap = On & { check: "snap"; to: number; within: number; allowedStep?: number; allowedSpeedup?: number; windowMs?: number };
-/** The value is in `to ± within` by `byMs` (when the action resolved, unless set) and stays there to the end. */
+/** The value is in `to ± within` at the first frame at or after `byMs` (when the action resolved, unless set) and stays there to the end. */
 export type Settle = On & { check: "settle"; to: number; within: number; byMs?: number };
 /** The value goes no further than `max` past `to`. */
 export type Overshoot = On & { check: "overshoot"; to: number; max: number };
@@ -101,7 +101,7 @@ export function stall(series: Series, options: Stall): Verdict {
   const gaps = pairs.filter(([a, b]) => b.t - a.t > maxGap);
   if (!gaps.length) return verdict;
   const spare = ([a, b]: readonly [Point, Point]) => (Math.abs(b.x - a.x) / (b.t - a.t) > fastest ? Infinity : fastest * (b.t - a.t) - Math.abs(b.x - a.x));
-  const back = Math.max(...gaps.map(([a, b]) => Math.max(-(a.x - first.x) * direction, -(b.x - first.x) * direction) + spare([a, b]) / 2));
+  const back = largest(gaps.map(([a, b]) => Math.max(-(a.x - first.x) * direction, -(b.x - first.x) * direction) + spare([a, b]) / 2));
   const widest = series.widest(first.t, last.t);
   if (back >= Math.abs(far.x - first.x)) return unseen(series, widest, "the motion could have gone further the other way");
   const hidden = pairs.slice(departed, arrived).reduce((sum, pair) => sum + (pair[1].t - pair[0].t > maxGap ? spare(pair) : 0), 0);
@@ -244,7 +244,7 @@ export function snap(series: Series, { to, within, allowedStep = 2 * within, all
   // So it earns no allowance: a step past what a normal frame at the slowest seen speed there would cover passes only if every frame was seen.
   // With no frame seen at the usual pace there, nothing bounds that speed from below.
   const seen = lookback.filter(([a, b]) => b.t - a.t <= 1.5 * cadence && b !== landed).map(([a, b]) => Math.abs(b.x - a.x) / (b.t - a.t));
-  const slowest = seen.length ? Math.min(recent, ...seen) : 0;
+  const slowest = seen.length ? seen.reduce((least, speed) => Math.min(least, speed), recent) : 0;
   if (dropped && step > Math.max(allowedStep, allowedSpeedup * slowest * cadence)) {
     const [a, b] = dropped;
     return unsure("dropped-frame", a.t, step, limit, `${said}, but a frame was dropped at ${ms(a.t)} (${ms(b.t - a.t)}, where a frame usually takes ${ms(cadence)}), and without it the step could be a snap`);

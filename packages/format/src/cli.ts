@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import path from "node:path";
 import { format, languageOf } from "./format.ts";
 
@@ -51,7 +51,8 @@ export async function repoFiles(root: string): Promise<string[]> {
   const listed = (await Bun.$`git ls-files -z --cached --others --exclude-standard`.cwd(root).quiet().text()).split("\0");
   const ignored = (await ignoreGlobs(root)).map(glob => new Bun.Glob(glob));
   const files = [...new Set(listed)].filter(file => file && languageOf(file) && !ignored.some(glob => glob.match(file)));
-  const present = await Promise.all(files.map(file => Bun.file(path.join(root, file)).exists()));
+  // A symbolic link is left out: what it points to may be outside the repo, and writing would change it there.
+  const present = await Promise.all(files.map(async file => (await lstat(path.join(root, file)).catch(() => undefined))?.isFile()));
   return files.filter((_, n) => present[n]).sort();
 }
 
@@ -96,6 +97,7 @@ async function run(root: string, files: string[], check: boolean): Promise<Repor
     let text: string;
     let laidOut: string;
     try {
+      if ((await lstat(path.join(root, file)).catch(() => undefined))?.isSymbolicLink()) throw new Error("a symbolic link; name the file it points to");
       text = await Bun.file(path.join(root, file)).text();
       report.checked++;
       laidOut = format(file, text);

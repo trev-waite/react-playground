@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Finding } from "./find.ts";
@@ -62,6 +62,23 @@ test("--fix stops exporting what no one imports, after which nothing is unused",
   expect(fixed).toMatchObject({ code: 0, out: "Nothing unused.\n" });
   expect(await Bun.file(path.join(cwd, "src/lib.ts")).text()).toBe("export function used() {\n  helper();\n}\nfunction helper() {}\n");
   expect(await run(cwd)).toMatchObject({ code: 0, out: "Nothing unused.\n" });
+});
+
+test("--fix never writes through a symbolic link, which could lead outside the repo", async () => {
+  const outside = await mkdtemp(path.join(tmpdir(), "unused-outside-"));
+  try {
+    const shared = "export function used() {}\nexport function other() {}\n";
+    await Bun.write(path.join(outside, "shared.ts"), shared);
+    const cwd = await repoWith({ "package.json": files["package.json"], "src/main.ts": 'import { used } from "./linked.ts";\nused();\n' });
+    await symlink(path.join(outside, "shared.ts"), path.join(cwd, "src/linked.ts"));
+    await Bun.$`git add -A`.cwd(cwd).quiet();
+    const fixed = await run(cwd, "--fix");
+    expect(fixed.code).toBe(1);
+    expect(fixed.err).toContain("src/linked.ts is a symbolic link");
+    expect(await Bun.file(path.join(outside, "shared.ts")).text()).toBe(shared);
+  } finally {
+    await rm(outside, { recursive: true, force: true });
+  }
 });
 
 test("--fix leaves a file it cannot change safely as it was, says why, and still fails", async () => {
