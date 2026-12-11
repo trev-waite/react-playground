@@ -204,6 +204,10 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
         return this.made;
       }
     },
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
     EventTarget: class {
       addEventListener(this: unknown, type: string, listener: (event: unknown) => void) {
         if (!(this instanceof FakeAnimation)) listeners.set(type, listener);

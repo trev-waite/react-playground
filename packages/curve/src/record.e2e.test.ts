@@ -167,11 +167,46 @@ for (const engine of [chromium, webkit])
           async time => {
             await page.evaluate(() => void ((window as unknown as { since: number }).since = performance.now()));
             await page.mouse.click(50, 50);
+            // However long the browser then takes to render, as a slow machine's does, after styles were worked out.
+            await page.evaluate(() => {
+              void getComputedStyle(document.querySelector("#box")!).transform;
+              for (let spin = 0; spin < 3e8; spin++);
+            });
             await time.advance(60);
           },
           { track, tailMs: 0, frameMs: 10 },
         );
         expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["ended 30", "timer 31", "resized 40"]);
+      }, 20_000);
+
+      test("an animation reversed while held, before it has moved, plays back from its end", async () => {
+        await page.setContent(BOX);
+        await record(
+          page,
+          async time => {
+            await page.evaluate(() => void document.querySelector("#box")!.animate([{ opacity: 0 }, { opacity: 1 }], 1000).reverse());
+            await time.advance(30);
+            expect(await page.evaluate(() => document.getAnimations().map(({ currentTime, playbackRate }) => [currentTime, playbackRate]))).toEqual([[980, -1]]);
+          },
+          { track, tailMs: 0, frameMs: 10 },
+        );
+      }, 20_000);
+
+      test("a transition hovering starts begins with the next frame, however long the browser then takes to render", async () => {
+        await page.setContent(`<style>#box { transition: transform 20ms linear } #box:hover { transform: translateX(100px) }</style>${BOX}`);
+        const trace = await record(
+          page,
+          async time => {
+            await page.mouse.move(50, 50);
+            await page.evaluate(() => {
+              void getComputedStyle(document.querySelector("#box")!).transform;
+              for (let spin = 0; spin < 3e8; spin++);
+            });
+            await time.advance(40);
+          },
+          { track, tailMs: 0, frameMs: 10 },
+        );
+        expect(trace.frames.map(({ values }) => values[0])).toEqual([0, 0, 50, 100, 100]);
       }, 20_000);
 
       test("an animation finished in one recording and reversed in the next plays back from its end, a frame after it turned", async () => {

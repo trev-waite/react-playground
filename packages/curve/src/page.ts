@@ -65,6 +65,7 @@ function installCurve() {
     close: MessagePort.prototype.close,
     onmessage: Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage")!,
     listen: EventTarget.prototype.addEventListener,
+    MutationObserver,
   };
   const onGrid = (time: number) => Math.round(time * GRID) / GRID;
 
@@ -78,8 +79,6 @@ function installCurve() {
   const setHeld = (to: number | null) => {
     held = to === null ? null : onGrid(to);
     changes.push({ real: native.now(), held, lag });
-    // An event read this many changes after it came is read long after; the oldest give way.
-    if (changes.length > 10_000) changes.splice(0, 5_000);
   };
   const pageTime = (real: number) => {
     for (let index = changes.length - 1; index >= 0; index--) {
@@ -533,13 +532,18 @@ function installCurve() {
     },
   });
 
-  // While time is held, the browser still renders when something changes; a transition the runner's input made starts
-  // in that frame, so each frame Curve meets it first and holds it at its beginning. Curve's own frames meet them at
-  // their end, at the same place every run.
+  // What the runner does between moves, its input or a script it runs, can change the document in a way that starts an
+  // animation, which WebKit runs on its own clock from the moment styles are next worked out, however long before the
+  // browser's next frame. So while time is held Curve meets one at once, holding it at its beginning: after each change
+  // to the document, and in each frame the browser renders. Curve's own frames meet them at their end.
+  const outside = () => {
+    if (held !== null && !rendering) call(meet);
+  };
+  const changed = new native.MutationObserver(outside);
   let guard = 0;
   const watch = () => {
     guard = native.requestAnimationFrame(() => {
-      if (!rendering) meet();
+      outside();
       watch();
     });
   };
@@ -566,6 +570,7 @@ function installCurve() {
     }
     setHeld(to);
     intercept();
+    changed.observe(document, { subtree: true, childList: true, attributes: true });
     for (const animation of document.getAnimations()) take(animation, to);
     watch();
   };
@@ -577,6 +582,7 @@ function installCurve() {
     lag = native.now() - from;
     setHeld(null);
     native.cancelAnimationFrame(guard);
+    changed.disconnect();
     for (const [id, idle] of idles) {
       if (idle.timer !== undefined) timers.delete(idle.timer);
       idle.timer = undefined;
