@@ -28,7 +28,7 @@
   outline: none;
 }
 
-/* The frame's focus ring sits above the sticky canvas, in two tones so it reads on paper and on night. */
+/* The frame's focus ring sits above the canvas, in two tones so it reads on paper and on night. */
 .root:has(.scroller:focus-visible)::after {
   content: "";
   position: absolute;
@@ -45,14 +45,13 @@
   display: none;
 }
 
-/* Pinned over the whole scroll: the page beneath, and the canvas that draws the sheet once it lets go. */
-/* Last in reading order, after the paper, yet pinned over the frame from the first scroll to the last. */
+/* The page beneath, and the canvas that draws the sheet once it lets go: over the frame, not pinned in its scroll, which WebKit misplaces in a scaled card. */
 .overlay {
-  position: sticky;
-  bottom: 0;
+  position: absolute;
+  inset: 0;
   z-index: 1;
-  height: 100cqh;
-  margin-top: -100cqh;
+  overflow: hidden;
+  border-radius: 22px;
   pointer-events: none;
 }
 

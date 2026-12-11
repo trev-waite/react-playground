@@ -119,8 +119,9 @@ export function boxLayout(frame: Frame): BoxLayout {
   const across = Math.min(frame.width, frame.height);
   // The tucks only close if the paper past each end reaches half the front's height but not half the box's depth.
   const end = Math.min(0.115 * long, 0.3 * across);
-  const depth = 0.25 * long;
   const height = Math.min(0.2 * long, 2 * end);
+  // Each half of the paper covers the top or bottom and half the back, lapping the other half by a quarter of the height.
+  const depth = long / 2 - 1.25 * height;
   return {
     turned,
     width: across - 2 * end,

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { linkProgram, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
@@ -94,6 +94,7 @@ const READY_SHARE = 1;
 const READY_WAIT = 150;
 const FOLDED: readonly FoldShape[] = ["box", "envelope"];
 const SHEET_BANDS = 8;
+const BANDS_PER_FRAME = 2;
 
 function later(run: () => void) {
   if ("requestIdleCallback" in window) requestIdleCallback(run, { timeout: READY_WAIT });
@@ -164,6 +165,9 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   /** Drawing without the sheet: WebGL is missing, or its context was lost and has not come back. */
   let plain = false;
   let drawnClear = false;
+  /** The sheet showed last frame; and whether this frame left part of a new sheet still to send. */
+  let wasLive = false;
+  let owed = false;
   let underWritten = -1;
   /** Whether the paper is hidden behind the sheet, or null once reduced motion has set its opacity directly. */
   let pageHidden: boolean | null = false;
@@ -217,6 +221,10 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   function repaint() {
     if (stale) drawSheet();
     while (sentBands < SHEET_BANDS) sendBand();
+  }
+
+  function sheetDone() {
+    return !stale && sentBands === SHEET_BANDS;
   }
 
   function drawSheet() {
@@ -379,12 +387,22 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   function draw() {
     const gl = glCanvas?.gl;
     if (!gl || !glCanvas?.ready || !sphere || !box || !envelope || !core || !coreMesh || !size) return;
-    if ((stale || sentBands < SHEET_BANDS) && nearFold()) repaint();
+    owed = false;
+    if (!sheetDone()) {
+      // A sheet already showing can't wait. One about to show waits a few frames, the real page scrolling on meanwhile.
+      if (wasLive) repaint();
+      else if (nearFold()) {
+        if (stale) drawSheet();
+        for (let band = 0; band < BANDS_PER_FRAME && sentBands < SHEET_BANDS; band++) sendBand();
+        owed = !sheetDone();
+      }
+    }
     const still = reduced.matches;
     // Under reduced motion the page fades out and then the finished shape fades in, done before the page has scrolled far.
     const fadeOut = clamp01(m / STILL_FADE);
     const arrive = clamp01(m / STILL_FADE - 1);
-    const live = m > 0 && painted;
+    const live = m > 0 && painted && sheetDone();
+    wasLive = live;
     hidePage(live, fadeOut);
     writeOpacity((still ? arrive : 1) * smoothstep(0, 1, shown));
     if (!live) {
@@ -484,8 +502,10 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
         return;
       }
       if (stale) drawSheet();
-      else if (unsent) sendBand();
-      else if (kind) ready(gl, kind);
+      else if (unsent) {
+        sendBand();
+        if (sheetDone()) loop.wake();
+      } else if (kind) ready(gl, kind);
       later(step);
     };
     later(step);
@@ -583,7 +603,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     if (pose.formed > 0) spin = stepSpin(spin, pose.formed, seconds, SPIN_SPEED * idle);
     else spin = 0;
     draw();
-    if (resting || idle > 0 || swapping || wait === 0) return true;
+    if (resting || idle > 0 || swapping || owed || wait === 0) return true;
     return wait ?? false;
   });
 
@@ -760,6 +780,19 @@ function placeHighlight(shapes: HTMLFieldSetElement, index: number) {
   for (const [name, value] of Object.entries(edges)) shapes.style.setProperty(name, `${value}px`);
 }
 
+/**
+ * The page keys scroll the frame from the shape picker too: the picker is where the keyboard lands in WebKit, which
+ * never focuses a scrolling box of its own, and the fold is reached only by scrolling.
+ */
+function scrollFrame(event: KeyboardEvent, scroller: HTMLElement | null) {
+  if (!scroller || event.altKey || event.ctrlKey || event.metaKey) return;
+  const page = scroller.clientHeight * 0.875;
+  const top = { PageDown: scroller.scrollTop + page, PageUp: scroller.scrollTop - page, Home: 0, End: scroller.scrollHeight }[event.key];
+  if (top === undefined) return;
+  event.preventDefault();
+  scroller.scrollTo({ top, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
 export function WrapScroll() {
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -828,19 +861,28 @@ export function WrapScroll() {
           <p className={styles.foot}>Keep scrolling</p>
         </div>
         <div className={styles.travel} aria-hidden="true" />
-        <div className={styles.overlay}>
-          <div ref={underRef} className={styles.under}>
-            <h2 className={styles.underTitle}>Underneath.</h2>
-            <p className={styles.underLine}>The page is still up there. Scroll up to bring it back.</p>
-          </div>
-          <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
+      </div>
+      <div className={styles.overlay}>
+        <div ref={underRef} className={styles.under}>
+          <h2 className={styles.underTitle}>Underneath.</h2>
+          <p className={styles.underLine}>The page is still up there. Scroll up to bring it back.</p>
         </div>
+        <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
       </div>
       <fieldset ref={shapesRef} className={styles.shapes}>
         <legend className={styles.srOnly}>Shape</legend>
         {SHAPES.map(option => (
           <label key={option.id} className={styles.shape}>
-            <input className={styles.radio} type="radio" name={name} value={option.id} checked={shape === option.id} onChange={() => setShape(option.id)} />
+            <input
+              className={styles.radio}
+              type="radio"
+              name={name}
+              value={option.id}
+              checked={shape === option.id}
+              onChange={() => setShape(option.id)}
+              onKeyDown={event => scrollFrame(event, scrollerRef.current)}
+              aria-keyshortcuts="PageDown PageUp Home End"
+            />
             <span className={styles.name}>{option.label}</span>
           </label>
         ))}

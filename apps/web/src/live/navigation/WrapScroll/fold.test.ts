@@ -91,7 +91,8 @@ describe("Wrap Scroll folds", () => {
   });
 
   test("the finished box's paper lies on the box, never inside it or standing off it", () => {
-    for (const frame of FRAMES) {
+    // Besides the usual frames, the very wide ones a short stage lays the card out at.
+    for (const frame of [...FRAMES, { width: 1988, height: 320 }, { width: 731, height: 320 }]) {
       const layout = boxLayout(frame);
       const [halfX, halfY] = layout.turned ? [layout.height / 2, layout.width / 2] : [layout.width / 2, layout.height / 2];
       const off = 4 * layout.edge + 12 * layout.tuck;
