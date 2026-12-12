@@ -1,0 +1,408 @@
+.root {
+  --ground: #2448d8;
+  --ink: #0b0b0c;
+  --muted: #6e6e73;
+  --hairline: #ececef;
+  --full: calc(100cqh - var(--space-4));
+  --peek: 96px;
+  --edge: var(--space-1);
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 416px;
+  overflow: hidden;
+  container-type: size;
+  /* What the receding page's rounding corners show, whatever card or grid cell holds it. */
+  background: var(--ground);
+  font-family: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4) 0;
+  color: #ffffff;
+  background: var(--ground);
+  transform-origin: 50% 0;
+  will-change: transform;
+}
+
+.dim {
+  position: absolute;
+  inset: 0;
+  background: #000000;
+  opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+
+/*
+ * The page's corners round as it steps back: each piece is the ground outside a 22px quarter circle, scaled from 0
+ * about the page's corner with the recede, so the rounding is a transform rather than a repaint of the whole page.
+ * Each reaches a pixel past the page's edges, over the same ground, so no sliver of the dimmed page shows beyond it.
+ */
+.corner {
+  position: absolute;
+  width: 23px;
+  height: 23px;
+  pointer-events: none;
+  transform: scale(0);
+  will-change: transform;
+}
+
+.corner[data-corner="top-left"] {
+  top: -1px;
+  left: -1px;
+  transform-origin: 1px 1px;
+  background: radial-gradient(circle at 100% 100%, transparent 21.5px, var(--ground) 22px);
+}
+
+.corner[data-corner="top-right"] {
+  top: -1px;
+  right: -1px;
+  transform-origin: 22px 1px;
+  background: radial-gradient(circle at 0 100%, transparent 21.5px, var(--ground) 22px);
+}
+
+.corner[data-corner="bottom-left"] {
+  bottom: -1px;
+  left: -1px;
+  transform-origin: 1px 22px;
+  background: radial-gradient(circle at 100% 0, transparent 21.5px, var(--ground) 22px);
+}
+
+.corner[data-corner="bottom-right"] {
+  bottom: -1px;
+  right: -1px;
+  transform-origin: 22px 22px;
+  background: radial-gradient(circle at 0 0, transparent 21.5px, var(--ground) 22px);
+}
+
+.page > p {
+  margin: 0;
+}
+
+@container (min-width: 560px) {
+  .page {
+    padding: var(--space-7) var(--space-7) 0;
+  }
+}
+
+.headline {
+  max-width: 13ch;
+  font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: clamp(34px, 12.5cqw, 52px);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+.body {
+  max-width: 30ch;
+  font-size: 15px;
+  line-height: 1.45;
+  opacity: 0.82;
+  text-wrap: pretty;
+}
+
+/* The sheet floats clear of the edges, so it never ends in a cut at the bottom of the box. */
+.dock {
+  position: absolute;
+  top: 0;
+  bottom: var(--edge);
+  left: max(var(--edge), 50cqw - 280px);
+  right: max(var(--edge), 50cqw - 280px);
+  overflow: clip;
+  border-radius: 0 0 26px 26px;
+  pointer-events: none;
+}
+
+.sheet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 120cqh;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  background: #ffffff;
+  border-radius: 26px;
+  transform: translate3d(0, calc(100cqh - var(--edge) - var(--peek)), 0);
+  touch-action: pan-x pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  timeline-scope: --list;
+}
+
+.sheet[data-held] {
+  cursor: grabbing;
+}
+
+.grip {
+  position: relative;
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: var(--space-3);
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #898990;
+  background: transparent;
+  cursor: inherit;
+  transition: color 140ms ease;
+}
+
+/* A 48px target for a finger, reaching past the bar without moving the header. */
+.grip::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: calc((var(--space-3) - var(--space-6)) / 2) 0;
+}
+
+.grip:focus-visible {
+  outline: none;
+}
+
+.bar {
+  position: relative;
+  width: var(--space-5);
+  height: 5px;
+  border-radius: 3px;
+}
+
+/* The halves share a round end at the hinge and rotate through level on a reversal. */
+.bar::before,
+.bar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: calc(50% + 2.5px);
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+  transition: transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+}
+
+.bar::before {
+  left: 0;
+  transform-origin: calc(100% - 2.5px) center;
+}
+
+.bar::after {
+  right: 0;
+  transform-origin: 2.5px center;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .grip:hover {
+    color: var(--muted);
+  }
+}
+
+.grip[data-pull] {
+  color: #41424a;
+}
+
+.grip[data-pull="up"] {
+  --tilt: 8deg;
+}
+
+.grip[data-pull="down"] {
+  --tilt: -8deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .grip[data-pull] .bar::before,
+  .grip[data-pull] .bar::after {
+    transition-duration: 150ms;
+  }
+
+  .grip[data-pull] .bar::before {
+    transform: rotate(calc(-1 * var(--tilt, 0deg))) scaleX(1.4);
+  }
+
+  .grip[data-pull] .bar::after {
+    transform: rotate(var(--tilt, 0deg)) scaleX(1.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar::before,
+  .bar::after {
+    transition: none;
+  }
+}
+
+.sheet .grip:focus-visible {
+  color: var(--ground);
+}
+
+.grip:focus-visible .bar {
+  outline: 2px solid var(--ground);
+  outline-offset: 4px;
+}
+
+.header {
+  position: relative;
+  flex: none;
+  padding: 0 var(--space-3) var(--space-1);
+}
+
+/* A hairline under the title that draws in once the list has scrolled under it. */
+.header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--hairline);
+  opacity: 0;
+  animation: rule linear both;
+  animation-timeline: --list;
+  animation-range: 0 var(--space-4);
+}
+
+@keyframes rule {
+  to {
+    opacity: 1;
+  }
+}
+
+.title {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 650;
+  line-height: var(--space-3);
+  letter-spacing: -0.015em;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: var(--space-3);
+}
+
+.content {
+  max-height: calc(var(--full) - var(--chrome, 80px));
+  overflow-y: auto;
+  padding: 0 var(--space-3) var(--space-5);
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  scroll-timeline: --list block;
+}
+
+.content::-webkit-scrollbar {
+  display: none;
+}
+
+/*
+ * A band under the title where the list's lines soften and fade just before they slip behind it:
+ * stacked backdrop blurs, each masked to grow toward the edge. It appears only once the list has scrolled.
+ */
+.edge {
+  position: absolute;
+  top: var(--chrome, 80px);
+  left: 0;
+  right: 0;
+  height: var(--space-4);
+  pointer-events: none;
+  opacity: 0;
+  animation: rule linear both;
+  animation-timeline: --list;
+  animation-range: 0 var(--space-3);
+}
+
+.edge > span {
+  position: absolute;
+  inset: 0;
+}
+
+.edge > span:nth-child(1) {
+  backdrop-filter: blur(1px);
+  mask-image: linear-gradient(to bottom, #000 30%, transparent 100%);
+}
+
+.edge > span:nth-child(2) {
+  backdrop-filter: blur(3px);
+  mask-image: linear-gradient(to bottom, #000 20%, transparent 65%);
+}
+
+.edge > span:nth-child(3) {
+  backdrop-filter: blur(6px);
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 35%);
+}
+
+.edge > span:nth-child(4) {
+  background: linear-gradient(to bottom, #ffffff 0%, rgb(255 255 255 / 0.6) 30%, rgb(255 255 255 / 0) 100%);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: var(--space-7) 1fr;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 15px;
+  line-height: var(--space-3);
+}
+
+.label {
+  font-weight: 600;
+  transition: color 180ms ease;
+}
+
+.label[data-near] {
+  position: relative;
+  color: var(--ground);
+}
+
+.label[data-near]::before {
+  content: "";
+  position: absolute;
+  right: calc(100% + var(--space-1));
+  top: 10px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ground);
+}
+
+.detail {
+  color: var(--muted);
+}
+
+.section {
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.content:focus-visible {
+  outline: 2px solid var(--ground);
+  outline-offset: -2px;
+  border-radius: 12px;
+}

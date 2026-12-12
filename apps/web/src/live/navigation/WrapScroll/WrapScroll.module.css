@@ -1,0 +1,403 @@
+.root {
+  --paper: #eeeae1;
+  --ink: #161513;
+  --muted: #69645a;
+  --line: #d3cdc0;
+  --night-ink: #eeeae1;
+  --night-muted: #85817a;
+  --travel: 140cqh;
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  container-type: size;
+  color: var(--night-ink);
+  background: #000000;
+  font-family: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+}
+
+.scroller {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border-radius: 22px;
+  outline: none;
+}
+
+/* The frame's focus ring sits above the canvas, in two tones so it reads on paper and on night. */
+.root:has(.scroller:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: 22px;
+  box-shadow:
+    inset 0 0 0 2px #2448d8,
+    inset 0 0 0 4px #ffffff;
+  pointer-events: none;
+}
+
+.scroller::-webkit-scrollbar {
+  display: none;
+}
+
+/* The page beneath, and the canvas that draws the sheet once it lets go: over the frame, not pinned in its scroll, which WebKit misplaces in a scaled card. */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 22px;
+  pointer-events: none;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.under {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  /* Starts under the sphere, which is drawn as a share of the frame (wrap.ts SPHERE_TOP and SPHERE_SHARE). */
+  padding: calc(9cqh + 34cqmin + var(--space-4)) var(--space-4) 0;
+  text-align: center;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.underTitle {
+  margin: 0;
+  font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  /* In a short frame the title gives way, so the line under it stays clear of the switch. */
+  font-size: clamp(30px, min(7cqw, 11cqh), 64px);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+.underLine {
+  max-width: 30ch;
+  margin: 0;
+  color: var(--night-muted);
+  font-size: clamp(14px, 1.9cqw, 17px);
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.underLine[data-crowded] {
+  visibility: hidden;
+}
+
+/* A short frame is a wide one, with room to keep the line on one row above the switch. */
+@container (height < 400px) {
+  .underLine {
+    max-width: none;
+  }
+}
+
+.page {
+  --clearance: calc(var(--picker-height, var(--space-6)) + var(--space-4));
+
+  position: relative;
+  display: flex;
+  color: var(--ink);
+  background: var(--paper);
+  flex-direction: column;
+  min-height: 200cqh;
+  padding: 0 var(--space-4) var(--clearance);
+}
+
+@container (min-width: 720px) {
+  .page {
+    padding-inline: calc(12 * var(--space-1));
+  }
+}
+
+.cover {
+  display: flex;
+  flex-direction: column;
+  min-height: 100cqh;
+  padding-block: var(--space-4) var(--clearance);
+}
+
+:where(.page p, .page h2) {
+  margin: 0;
+}
+
+.mark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.mark > span {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.mark > svg {
+  color: var(--muted);
+}
+
+.hero {
+  margin-top: auto;
+  padding-top: var(--space-3);
+  text-wrap: balance;
+  max-width: 12ch;
+  font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: clamp(44px, min(16cqw, 20cqh), 128px);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 0.95;
+}
+
+.intro {
+  max-width: 34ch;
+  margin: var(--space-3) 0 auto;
+  color: var(--muted);
+  font-size: clamp(15px, 2cqw, 19px);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+
+@container (height < 360px) {
+  .cover {
+    padding-top: var(--space-2);
+  }
+
+  .hero {
+    padding-top: var(--space-1);
+  }
+
+  .intro {
+    margin-top: var(--space-2);
+  }
+}
+
+.rule {
+  display: block;
+  height: 1px;
+  margin-bottom: var(--space-4);
+  background: var(--line);
+}
+
+.verse {
+  margin-bottom: var(--space-3);
+  font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: clamp(26px, min(7.8cqw, 10cqh), 68px);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1.04;
+  text-wrap: balance;
+}
+
+.foot {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.verse + .rule {
+  margin: auto 0 var(--space-2);
+}
+
+.travel {
+  height: var(--travel);
+}
+
+/* The shape picker floats over the frame's foot, clear of the finished shape at the top, dark so it reads on paper and night alike. */
+.shapes {
+  --count: 3;
+  --index: 0;
+
+  position: absolute;
+  bottom: var(--space-2);
+  left: 50%;
+  z-index: 3;
+  display: grid;
+  /* Equal segments, unless a label needs more than its share; then it takes what it needs. */
+  grid-template-columns: repeat(var(--count), minmax(max-content, 1fr));
+  width: max-content;
+  max-width: calc(100% - var(--space-4));
+  /* A fieldset otherwise never narrows below its content, which would leave nothing to stack. */
+  min-inline-size: 0;
+  margin: 0;
+  /* The sliding highlight sits inset in the pill, as a segmented control's does. */
+  padding: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(22 21 19 / 0.82);
+  box-shadow:
+    inset 0 0 0 1px rgb(238 234 225 / 0.14),
+    0 1px 2px rgb(0 0 0 / 0.1),
+    0 6px 18px rgb(0 0 0 / 0.14);
+  transform: translateX(-50%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  /* In rem, so the labels follow the reader's text size. */
+  font: 500 0.875rem/1 system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+}
+
+/* When even that won't fit the frame, as with very large text in a narrow one, the options stack. */
+.shapes[data-stacked] {
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: var(--space-3);
+}
+
+.shapes[data-stacked="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.shapes[data-stacked="2"] .shape:last-of-type,
+.shapes[data-stacked="2"] .lit > span:last-child {
+  grid-column: 1 / -1;
+}
+
+/*
+ * The highlight is a paper copy of the labels in ink, cut down to the chosen segment, so whatever it slides over
+ * reads ink on paper and everything off it light on dark, all the way across. The segment's edges are measured
+ * (`--lit-*`); until then they assume equal segments in a row.
+ */
+.lit {
+  --segment: calc((100% - 8px) / var(--count));
+
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: inherit;
+  padding: 4px;
+  border-radius: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  clip-path: inset(
+    var(--lit-top, 4px) var(--lit-right, calc(4px + (var(--count) - 1 - var(--index)) * var(--segment))) var(--lit-bottom, 4px)
+    var(--lit-left, calc(4px + var(--index) * var(--segment))) round 999px
+  );
+  pointer-events: none;
+  transition: clip-path 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.shapes:has(.shape:nth-of-type(2) .radio:checked) {
+  --index: 1;
+}
+
+.shapes:has(.shape:nth-of-type(3) .radio:checked) {
+  --index: 2;
+}
+
+.shape,
+.lit > span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: var(--space-5);
+  padding: 0 var(--space-2);
+}
+
+/* Past even stacking, a label trims rather than spilling out of the pill. */
+.name {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.shape {
+  color: #d1ccc1;
+  cursor: pointer;
+  transition: color 160ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The hit area reaches over the pill's inset, so each option is 48px tall for a finger in every browser. */
+.radio {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 100%;
+  height: calc(100% + 8px);
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+/* Stacked, the options sit edge to edge, each a full finger tall, so each one's hit area keeps to its own row. */
+.shapes[data-stacked] .shape,
+.shapes[data-stacked] .lit > span {
+  min-height: var(--space-6);
+}
+
+.shapes[data-stacked] .radio {
+  top: 0;
+  height: 100%;
+}
+
+@container (width < 360px) {
+  .shape,
+  .lit > span {
+    padding: 0 var(--space-1);
+  }
+}
+
+.shape:has(.radio:focus-visible) {
+  border-radius: 999px;
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .shape:not(:has(.radio:checked)):hover {
+    color: var(--night-ink);
+  }
+}
+
+.root[data-showcasing] .shapes {
+  visibility: hidden;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lit {
+    transition: none;
+  }
+}
+
+/* With forced colours the paper and the pill would match, so the highlight takes the system's own selection colours. */
+@media (forced-colors: active) {
+  .lit {
+    color: HighlightText;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}

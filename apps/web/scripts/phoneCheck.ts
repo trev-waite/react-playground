@@ -328,6 +328,58 @@ try {
           "Give it a phone layout (a `@media (max-width: 48rem)` rule) so it fits unscaled.",
       );
     }
+    if (slug === "navigation/PullSheet") {
+      const grip = fit.getByRole("slider", { name: "Sheet height" });
+      const bounds = await grip.boundingBox();
+      if (!bounds) throw new Error("Pull Sheet has no grip.");
+      const x = bounds.x + bounds.width / 2;
+      const y = bounds.y + bounds.height / 2;
+      const waitForPull = async (direction: "up" | "down") => {
+        await grip.and(page.locator(`[data-pull='${direction}']`)).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+        // The right half slopes down from the hinge when the tip points up.
+        await page.waitForFunction(up => {
+          const bar = document.querySelector('[aria-label="Sheet height"] > span')!;
+          const transform = getComputedStyle(bar, "::after").transform;
+          if (transform === "none") return false;
+          const slope = new DOMMatrix(transform).b;
+          return up ? slope > 0 : slope < 0;
+        }, direction === "up", { timeout: SETTLE_TIMEOUT_MS });
+      };
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await waitForPull("up");
+      await grip.dispatchEvent("pointercancel", { pointerId: 1, pointerType: "mouse" });
+      await page.mouse.up();
+      if (await grip.getAttribute("aria-valuetext") !== "Peek") failures.push("A cancelled grip press must not advance Pull Sheet.");
+      await page.mouse.down();
+      await page.mouse.move(x, y - 120, { steps: 6 });
+      await waitForPull("up");
+      await page.mouse.move(x, y - 110);
+      await waitForPull("down");
+      await page.mouse.move(x, y - 109);
+      await page.mouse.move(x, y - 110);
+      if (await grip.getAttribute("data-pull") !== "down") failures.push("One pixel of jitter should not flip the grip.");
+      await page.mouse.move(x, y - 115, { steps: 5 });
+      await waitForPull("up");
+      await grip.dispatchEvent("pointercancel", { pointerId: 1, pointerType: "mouse" });
+      await page.mouse.up();
+      await page.waitForFunction(top => Math.abs(document.querySelector('[aria-label="Sheet height"]')!.getBoundingClientRect().top - top) < 0.5, bounds.y);
+      await grip.tap();
+      if (await grip.getAttribute("aria-valuetext") !== "Half") failures.push("A fresh tap after cancellation should raise Pull Sheet to half.");
+    }
+    if (slug === "navigation/WrapScroll") {
+      const frame = fit.getByRole("region", { name: /Wrap Scroll/ });
+      const picker = fit.getByRole("group", { name: "Shape" });
+      for (const shape of ["Sphere", "Box", "Envelope"]) {
+        await picker.getByRole("radio", { name: shape }).check();
+        await frame.evaluate(element => {
+          element.scrollTop = (element.firstElementChild as HTMLElement).offsetHeight - element.clientHeight;
+        });
+        const cue = await frame.getByText("Keep scrolling").boundingBox();
+        const controls = await picker.boundingBox();
+        if (!cue || !controls || cue.y + cue.height > controls.y - 8) failures.push(`Wrap Scroll's ${shape} should leave its scroll cue clear of the shape picker.`);
+      }
+    }
     if (slug === "particles/GandalfHologram") {
       const stage = await fit.boundingBox();
       const portrait = await fit.locator("canvas").boundingBox();
