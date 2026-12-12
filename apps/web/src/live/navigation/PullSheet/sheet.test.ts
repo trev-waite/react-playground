@@ -75,6 +75,7 @@ describe("Pull Sheet grip", () => {
     while (motion.y !== 1 && steps.length < 120) {
       const next = stepGrip(motion, 1, FRAME);
       steps.push(next.y - motion.y);
+      expect(next.y).toBeLessThanOrEqual(1);
       motion = next;
     }
     const fastest = steps.indexOf(Math.max(...steps));
@@ -94,12 +95,15 @@ describe("Pull Sheet grip", () => {
     for (let i = 0; i < 6; i++) motion = stepGrip(motion, 1, FRAME);
     const turned = stepGrip(motion, -1, 1 / 1000);
     expect(turned.velocity).toBeGreaterThan(0);
+    expect(Math.abs(turned.y - motion.y)).toBeLessThan(0.01);
     expect(Math.abs(turned.velocity - motion.velocity)).toBeLessThan(motion.velocity * 0.1);
   });
 
   test("moves the same at any frame rate", () => {
     let fine = { y: 0, velocity: 0 };
     for (let i = 0; i < 12; i++) fine = stepGrip(fine, 1, 1 / 120);
-    expect(stepGrip({ y: 0, velocity: 0 }, 1, 0.1).y).toBeCloseTo(fine.y, 10);
+    const coarse = stepGrip({ y: 0, velocity: 0 }, 1, 0.1);
+    expect(coarse.y).toBeCloseTo(fine.y, 10);
+    expect(coarse.velocity).toBeCloseTo(fine.velocity, 10);
   });
 });
