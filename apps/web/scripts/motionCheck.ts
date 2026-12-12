@@ -7,8 +7,8 @@ import { livePath } from "../src/lib/liveRoutes.ts";
 /**
  * Records components' motion frame by frame in the built app, on Curve's
  * clock, so every run records the same frames, and holds its shape with
- * Curve: one continuous move, no snap at the end, no overshoot, and a value
- * that lands and holds. Run it after `bun run build`; pass another build's
+ * Curve: one continuous move, no jump at the start or the end, no overshoot,
+ * and a value that lands and holds. Run it after `bun run build`; pass another build's
  * `apps/web` to check that one instead.
  */
 
@@ -27,6 +27,8 @@ let failed = false;
 /** A zoom multiplies its size at an even rate, so it has doubled within the first few percent of its travel; a pause there still shows. */
 const ZOOM_MOVE_SHARE = 0.02;
 
+const MAX_FIRST_STEP = 0.05;
+
 /** Records a scenario's traces and judges them; a finding that is not a pass fails the run. */
 async function scenario(name: string, capture: () => Promise<[string, Trace, Check[]][]>) {
   for (const [part, trace, checks] of await capture()) {
@@ -35,6 +37,16 @@ async function scenario(name: string, capture: () => Promise<[string, Trace, Che
       lines.push(`${status.toUpperCase().padEnd(12)} ${name}, ${part}: ${message}`);
     }
   }
+}
+
+/** Curve judges how a motion lands; this holds how it starts, from its trace: the first step a small share of the `travel`. */
+function startsGently(name: string, trace: Trace, travel: number) {
+  const values = trace.frames.map(frame => frame.values[0] ?? NaN);
+  const first = values.findIndex((value, index) => index > 0 && value !== values[index - 1]);
+  const share = Math.abs(values[first]! - values[first - 1]!) / travel;
+  const passed = share <= MAX_FIRST_STEP;
+  failed ||= !passed;
+  lines.push(`${(passed ? "PASS" : "FAIL").padEnd(12)} ${name}: first step was ${(share * 100).toFixed(1)}% of its travel; limit ${MAX_FIRST_STEP * 100}% (start)`);
 }
 
 async function open(slug: string): Promise<{ page: Page; card: string }> {
@@ -148,6 +160,31 @@ try {
       await time.advance(800);
     }, options);
     await page.close();
+    const travel = Math.abs(out - rest);
+    startsGently("Pull Sheet, the grip growing under a press", held, travel);
+    startsGently("Pull Sheet, the grip drawing back in", released, travel);
+
+    // In the grid its loop sleeps between moves, and the wait must not be spent as one big first step.
+    const grid = await browser.newPage({ viewport: VIEWPORT });
+    await installClock(grid);
+    await grid.goto(origin);
+    const tip = '[aria-label="Sheet height"] [data-arm="left"] [data-tip]';
+    const shown = grid.locator(tip);
+    await shown.waitFor({ state: "attached", timeout: SETTLE_TIMEOUT_MS });
+    await shown.evaluate(element => element.scrollIntoView({ block: "center" }));
+    const scale = await shown.evaluate(element => element.getBoundingClientRect().width / (element as HTMLElement).offsetWidth);
+    const pulled = (is: boolean) => (time: Time) =>
+      time.until(pulling => document.querySelector('[aria-label="Sheet height"]')!.hasAttribute("data-pull") === pulling, is);
+    const tracks = [{ name: "tip.x", selector: tip, property: "x" as const }];
+    // The first recording sees one move out, so the second starts with the grip at rest.
+    await record(grid, async time => {
+      await pulled(true)(time);
+      await pulled(false)(time);
+    }, { tracks, tailMs: 800 });
+    const demo = await record(grid, pulled(true), { tracks, tailMs: 200 });
+    await grid.close();
+    startsGently("Pull Sheet, the grip growing in the grid's demo", demo, travel * scale);
+
     const checks = (to: number): Check[] => [
       { check: "stall", track: "tip.x" },
       { check: "snap", track: "tip.x", to, within: 0.1 },
