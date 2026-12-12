@@ -13,9 +13,9 @@
     "mutate": "bunx --package @stryker-mutator/core@10.1.1 stryker run"
   },
   "devDependencies": {
-    "@types/bun": "1.4.0",
+    "@types/bun": "1.4.5",
     "fast-check": "^4.11.0",
-    "playwright": "1.62.1",
+    "playwright": "1.65.2",
     "typescript": "^5.9.2"
   }
 }
