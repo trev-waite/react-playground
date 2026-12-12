@@ -147,8 +147,10 @@
   cursor: grabbing;
 }
 
+/* The fade is here rather than on the bar, where Safari would cut the arms off at the bar's width while it ran. */
 .grip {
   position: relative;
+  z-index: 1;
   appearance: none;
   display: grid;
   place-items: center;
@@ -158,22 +160,18 @@
   margin: 0;
   padding: 0;
   border: 0;
-  color: #898990;
+  color: #41424a;
   background: transparent;
+  opacity: 0.62;
   cursor: inherit;
-  transition: color 140ms ease;
+  transition: opacity 320ms ease-in-out;
 }
 
 /* A 48px target for a finger, reaching past the bar without moving the header. */
 .grip::before {
   content: "";
   position: absolute;
-  z-index: 1;
   inset: calc((var(--space-3) - var(--space-6)) / 2) 0;
-}
-
-.grip:focus-visible {
-  outline: none;
 }
 
 .bar {
@@ -183,70 +181,53 @@
   border-radius: 3px;
 }
 
-/* The halves share a round end at the hinge and rotate through level on a reversal. */
-.bar::before,
-.bar::after {
-  content: "";
+/*
+ * Two arms share a round end at the bar's middle and turn about it. Each has a tip of its own length that slides out
+ * along it, so the bar grows without stretching its round ends. The clear border keeps their edges smooth as layers.
+ */
+.arm {
   position: absolute;
-  top: 0;
-  width: calc(50% + 2.5px);
-  height: 100%;
-  border-radius: inherit;
-  background: currentColor;
-  transition: transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
+  top: -1px;
+  width: calc(50% + 4.5px);
+  height: 7px;
 }
 
-.bar::before {
-  left: 0;
-  transform-origin: calc(100% - 2.5px) center;
+.arm,
+.tip {
+  border: 1px solid transparent;
+  border-radius: 3.5px;
+  background: currentColor padding-box;
+  will-change: transform;
 }
 
-.bar::after {
-  right: 0;
-  transform-origin: 2.5px center;
+.tip {
+  position: absolute;
+  inset: -1px;
+}
+
+.arm[data-arm="left"] {
+  left: -1px;
+  transform-origin: calc(100% - 3.5px) center;
+}
+
+.arm[data-arm="right"] {
+  right: -1px;
+  transform-origin: 3.5px center;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .grip:hover {
-    color: var(--muted);
+    opacity: 0.76;
   }
 }
 
-.grip[data-pull] {
-  color: #41424a;
+.grip[data-pull],
+.grip:focus-visible {
+  opacity: 1;
 }
 
-.grip[data-pull="up"] {
-  --tilt: 8deg;
-}
-
-.grip[data-pull="down"] {
-  --tilt: -8deg;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .grip[data-pull] .bar::before,
-  .grip[data-pull] .bar::after {
-    transition-duration: 150ms;
-  }
-
-  .grip[data-pull] .bar::before {
-    transform: rotate(calc(-1 * var(--tilt, 0deg))) scaleX(1.4);
-  }
-
-  .grip[data-pull] .bar::after {
-    transform: rotate(var(--tilt, 0deg)) scaleX(1.4);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bar::before,
-  .bar::after {
-    transition: none;
-  }
-}
-
-.sheet .grip:focus-visible {
+.grip:focus-visible {
+  outline: none;
   color: var(--ground);
 }
 

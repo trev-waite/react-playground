@@ -128,6 +128,37 @@ try {
       ]],
     ];
   });
+
+  // A press held on the grip slides its tips out as it bends; letting go draws them back in.
+  await scenario("Pull Sheet", async () => {
+    const { page, card } = await open("navigation/PullSheet");
+    const grip = (await page.locator(`${card} [aria-label="Sheet height"]`).boundingBox())!;
+    const selector = `${card} [data-arm="left"] [data-tip]`;
+    const left = async () => (await page.locator(selector).boundingBox())!.x;
+    const options = { tracks: [{ name: "tip.x", selector, property: "x" as const }], tailMs: 300 };
+    const rest = await left();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    const held = await record(page, async time => {
+      await page.mouse.down();
+      await time.advance(800);
+    }, options);
+    const out = await left();
+    const released = await record(page, async time => {
+      await page.mouse.up();
+      await time.advance(800);
+    }, options);
+    await page.close();
+    const checks = (to: number): Check[] => [
+      { check: "stall", track: "tip.x" },
+      { check: "snap", track: "tip.x", to, within: 0.1 },
+      { check: "overshoot", track: "tip.x", to, max: 0.1 },
+      { check: "settle", track: "tip.x", to, within: 0.1 },
+    ];
+    return [
+      ["the grip growing under a press", held, checks(out)],
+      ["the grip drawing back in", released, checks(rest)],
+    ];
+  });
 } finally {
   await browser.close();
   await server.close();

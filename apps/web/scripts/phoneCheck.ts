@@ -336,10 +336,10 @@ try {
       const y = bounds.y + bounds.height / 2;
       const waitForPull = async (direction: "up" | "down") => {
         await grip.and(page.locator(`[data-pull='${direction}']`)).waitFor({ timeout: SETTLE_TIMEOUT_MS });
-        // The right half slopes down from the hinge when the tip points up.
+        // The right arm slopes down from the hinge when the tip points up.
         await page.waitForFunction(up => {
-          const bar = document.querySelector('[aria-label="Sheet height"] > span')!;
-          const transform = getComputedStyle(bar, "::after").transform;
+          const arm = document.querySelector('[aria-label="Sheet height"] [data-arm="right"]')!;
+          const transform = getComputedStyle(arm).transform;
           if (transform === "none") return false;
           const slope = new DOMMatrix(transform).b;
           return up ? slope > 0 : slope < 0;

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { createFlick } from "@/live/kit/flick";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { heldAt, nextRest, recede, restAfter, restsFor, springSettled, stepSpring, type Motion, type Rests } from "./sheet";
+import { heldAt, nextRest, recede, restAfter, restsFor, springSettled, stepGrip, stepSpring, type Motion, type Rests } from "./sheet";
 import styles from "./PullSheet.module.css";
 
 type Rest = keyof Rests;
@@ -26,6 +26,8 @@ const SHOW_MOVES: readonly ShowMove[] = [
 const FIRST_SHOW_MS = 900;
 /** How the page behind steps back at full: down, smaller, and darker, as its corners round (`.corner`). */
 const RECEDE = { drop: 16, shrink: 0.07, dim: 0.34 };
+/** The held grip: each arm's tip slides out this far, and the arm leans this much to point the way the sheet moves. */
+const GRIP = { slide: 8, lean: 8 };
 const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
 
 /** `clientY` is where a pointer or finger last was; a wheel has none, and `last` is its latest travel. */
@@ -47,12 +49,19 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   const labels = Array.from(sheet.querySelectorAll<HTMLElement>("[data-rest]"));
   const page = root.querySelector<HTMLElement>("[data-page]");
   const dim = root.querySelector<HTMLElement>("[data-dim]");
+  const arms = Array.from(grip.querySelectorAll<HTMLElement>("[data-arm]"), arm => ({
+    arm,
+    tip: arm.querySelector<HTMLElement>("[data-tip]"),
+    side: arm.dataset.arm === "left" ? -1 : 1,
+  }));
   const corners = Array.from(root.querySelectorAll<HTMLElement>("[data-corner]"));
 
   let height = dock.clientHeight;
   let rests = restsFor(height);
   let rest: Rest = "peek";
   let motion: Motion = { y: rests.peek, velocity: 0 };
+  let grown: Motion = { y: 0, velocity: 0 };
+  let leaning: Motion = { y: 0, velocity: 0 };
   let hold: Hold | null = null;
   let settling = false;
   let pressedBy = "";
@@ -64,7 +73,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   let showIndex = 0;
   let showAt = Infinity;
   let showHand: { from: number; to: number; start: number; ms: number; move: ShowMove } | null = null;
-  const written = { y: Infinity, k: Infinity, near: "", pull: "" };
+  const written = { y: Infinity, k: Infinity, near: "", pull: "", turn: 0, slide: 0 };
 
   function stopWheel() {
     clearTimeout(wheelTimer);
@@ -149,6 +158,24 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     }
   }
 
+  /** Moves the grip's arms one frame on, and says whether they have further to go. */
+  function shapeGrip(seconds: number): boolean {
+    const shaped = written.pull !== "" && !reduced.matches;
+    const size = shaped ? 1 : 0;
+    const lean = !shaped || written.pull === "flat" ? 0 : written.pull === "up" ? 1 : -1;
+    grown = reduced.matches ? { y: size, velocity: 0 } : stepGrip(grown, size, seconds);
+    leaning = reduced.matches ? { y: lean, velocity: 0 } : stepGrip(leaning, lean, seconds);
+    const turn = Number((leaning.y * GRIP.lean).toFixed(3));
+    const slide = Number((grown.y * GRIP.slide).toFixed(3));
+    for (const { arm, tip, side } of arms) {
+      if (turn !== written.turn) arm.style.transform = `rotate(${side * turn}deg)`;
+      if (tip && slide !== written.slide) tip.style.transform = `translateX(${side * slide}px)`;
+    }
+    written.turn = turn;
+    written.slide = slide;
+    return grown.y !== size || leaning.y !== lean;
+  }
+
   function show(now: number): number | null {
     if (!showing || reduced.matches) return null;
     if (showHand) {
@@ -176,15 +203,17 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
 
   const loop = visibleLoop(root, (now, delta) => {
     const wait = show(now);
+    const seconds = Math.min(delta, 64) / 1000;
     if (settling) {
-      motion = stepSpring(motion, rests[rest], Math.min(delta, 64) / 1000);
+      motion = stepSpring(motion, rests[rest], seconds);
       if (springSettled(motion, rests[rest])) {
         motion = { y: rests[rest], velocity: 0 };
         settling = false;
       }
     }
     render();
-    if (settling || wait === 0) return true;
+    const shaping = shapeGrip(seconds);
+    if (settling || shaping || wait === 0) return true;
     return wait ?? false;
   });
 
@@ -367,6 +396,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     } else motion = { y: rests[rest], velocity: 0 };
     written.y = Infinity;
     render();
+    loop.wake();
   });
   resize.observe(dock);
 
@@ -440,7 +470,14 @@ export function PullSheet() {
             aria-valuenow={1}
             aria-valuetext="Peek"
           >
-            <span className={styles.bar} aria-hidden="true" />
+            <span className={styles.bar} aria-hidden="true">
+              <span className={styles.arm} data-arm="left">
+                <span className={styles.tip} data-tip="" />
+              </span>
+              <span className={styles.arm} data-arm="right">
+                <span className={styles.tip} data-tip="" />
+              </span>
+            </span>
           </button>
           <header className={styles.header}>
             <h2 className={styles.title}>Three rests</h2>
