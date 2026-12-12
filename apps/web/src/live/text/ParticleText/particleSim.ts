@@ -1,6 +1,6 @@
 import { applyBrush, isDetached, isResting, particleLift, stepParticle, type Brush, type Particle } from "./particleMath";
 
-export type SimFrame = { lifting: number; fullyLifted: number; busy: boolean };
+type SimFrame = { lifting: number; fullyLifted: number; busy: boolean };
 
 export class ParticleSim {
   readonly lift: Float32Array;

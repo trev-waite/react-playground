@@ -30,7 +30,7 @@ export function isAllowedOrigin(origin: string, allowed: string): boolean {
   }
 }
 
-export type HttpHelpers = {
+type HttpHelpers = {
   corsHeaders: (req: Request) => Record<string, string>;
   withCors: (req: Request, response: Response) => Response;
   handleOptions: (req: Request) => Response;

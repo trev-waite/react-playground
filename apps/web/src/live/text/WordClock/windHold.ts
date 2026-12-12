@@ -14,7 +14,7 @@ const browserTimers: HoldTimers = {
   clear: timer => clearTimeout(timer as ReturnType<typeof setTimeout>),
 };
 
-export type WindHold = {
+type WindHold = {
   press: () => void;
   release: () => void;
   cancel: () => void;

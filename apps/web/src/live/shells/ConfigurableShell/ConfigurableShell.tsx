@@ -11,7 +11,7 @@ const SWIPE_VELOCITY = 0.32;
 const TAP_DISTANCE = 10;
 const CLICK_AFTER_POINTER_MS = 500;
 
-export type ShellAction = {
+type ShellAction = {
   id: string;
   label: string;
   icon?: ReactNode;
@@ -20,7 +20,7 @@ export type ShellAction = {
   pressed?: boolean;
 };
 
-export type ConfigurableShellProps = {
+type ConfigurableShellProps = {
   children: ReactNode;
   actions?: readonly ShellAction[];
   controls?: readonly ShellControl[];
@@ -38,11 +38,7 @@ export type ConfigurableShellProps = {
   className?: string;
 };
 
-export type { ShellControl };
-export type { ValueScale } from "./scales";
-export { linearScale, logScale } from "./scales";
-export { ProximityControl } from "./ProximityControl";
-export { exportControlValues };
+export { linearScale } from "./scales";
 
 function IconSwap({
   state,
@@ -177,102 +173,102 @@ export function ConfigurableShell({
         data-expanded={expanded ? "true" : undefined}
         aria-label="Component configurator"
       >
-      <div
-        className={styles.preview}
-        data-panning={movePressed ? "true" : undefined}
-      >
-        <div className={styles.previewContent}>{children}</div>
-        <div className={styles.frost} aria-hidden="true" />
-        {(onMove || onExpand) && (
-          <div className={styles.tools}>
-            {onMove ? (
+        <div
+          className={styles.preview}
+          data-panning={movePressed ? "true" : undefined}
+        >
+          <div className={styles.previewContent}>{children}</div>
+          <div className={styles.frost} aria-hidden="true" />
+          {(onMove || onExpand) && (
+            <div className={styles.tools}>
+              {onMove ? (
+                <button
+                  type="button"
+                  className={styles.tool}
+                  aria-label="Pan preview"
+                  aria-pressed={movePressed}
+                  onClick={onMove}
+                >
+                  <MoveIcon />
+                </button>
+              ) : (
+                <span />
+              )}
+              {onExpand ? (
+                <button
+                  type="button"
+                  className={styles.tool}
+                  aria-label={expandPressed ? "Exit expanded preview" : "Expand preview"}
+                  aria-pressed={expandPressed}
+                  onClick={onExpand}
+                >
+                  <IconSwap
+                    state={expandPressed ? "b" : "a"}
+                    a={<ExpandIcon />}
+                    b={<CollapseIcon />}
+                  />
+                </button>
+              ) : null}
+            </div>
+          )}
+        </div>
+
+        {onExpand ? (
+          <button
+            type="button"
+            className={styles.handle}
+            aria-label={expanded ? "Show controls" : "Expand preview"}
+            aria-expanded={expanded}
+            onPointerDown={onHandlePointerDown}
+            onPointerUp={onHandlePointerUp}
+            onPointerCancel={() => {
+              swipe.current = null;
+            }}
+            onClick={onHandleClick}
+          >
+            <span className={styles.handleBar} />
+          </button>
+        ) : null}
+
+        <div className={styles.body} inert={expanded ? true : undefined} aria-hidden={expanded || undefined}>
+          <div className={styles.bodyInner}>
+            <div className={styles.actions}>
+              {actions.map(action => (
+                <button
+                  key={action.id}
+                  type="button"
+                  className={styles.action}
+                  onClick={action.onClick}
+                  disabled={action.disabled}
+                  aria-pressed={action.pressed}
+                >
+                  {action.icon ? <span className={styles.actionIcon}>{action.icon}</span> : null}
+                  <span>{action.label}</span>
+                </button>
+              ))}
               <button
                 type="button"
-                className={styles.tool}
-                aria-label="Pan preview"
-                aria-pressed={movePressed}
-                onClick={onMove}
-              >
-                <MoveIcon />
-              </button>
-            ) : (
-              <span />
-            )}
-            {onExpand ? (
-              <button
-                type="button"
-                className={styles.tool}
-                aria-label={expandPressed ? "Exit expanded preview" : "Expand preview"}
-                aria-pressed={expandPressed}
-                onClick={onExpand}
+                className={styles.copy}
+                aria-label={copied ? "Copied component" : "Copy component"}
+                onClick={onCopy}
               >
                 <IconSwap
-                  state={expandPressed ? "b" : "a"}
-                  a={<ExpandIcon />}
-                  b={<CollapseIcon />}
+                  state={copied ? "b" : "a"}
+                  a={<CopyIcon />}
+                  b={<CheckIcon />}
                 />
               </button>
+            </div>
+
+            {controls.length > 0 ? (
+              <div className={styles.controls}>
+                {controls.map(control => (
+                  <ProximityControl key={control.id} control={control} barCount={barCount} />
+                ))}
+              </div>
             ) : null}
           </div>
-        )}
-      </div>
-
-      {onExpand ? (
-        <button
-          type="button"
-          className={styles.handle}
-          aria-label={expanded ? "Show controls" : "Expand preview"}
-          aria-expanded={expanded}
-          onPointerDown={onHandlePointerDown}
-          onPointerUp={onHandlePointerUp}
-          onPointerCancel={() => {
-            swipe.current = null;
-          }}
-          onClick={onHandleClick}
-        >
-          <span className={styles.handleBar} />
-        </button>
-      ) : null}
-
-      <div className={styles.body} inert={expanded ? true : undefined} aria-hidden={expanded || undefined}>
-        <div className={styles.bodyInner}>
-          <div className={styles.actions}>
-            {actions.map(action => (
-              <button
-                key={action.id}
-                type="button"
-                className={styles.action}
-                onClick={action.onClick}
-                disabled={action.disabled}
-                aria-pressed={action.pressed}
-              >
-                {action.icon ? <span className={styles.actionIcon}>{action.icon}</span> : null}
-                <span>{action.label}</span>
-              </button>
-            ))}
-            <button
-              type="button"
-              className={styles.copy}
-              aria-label={copied ? "Copied component" : "Copy component"}
-              onClick={onCopy}
-            >
-              <IconSwap
-                state={copied ? "b" : "a"}
-                a={<CopyIcon />}
-                b={<CheckIcon />}
-              />
-            </button>
-          </div>
-
-          {controls.length > 0 ? (
-            <div className={styles.controls}>
-              {controls.map(control => (
-                <ProximityControl key={control.id} control={control} barCount={barCount} />
-              ))}
-            </div>
-          ) : null}
         </div>
-      </div>
       </section>
     </div>
   );

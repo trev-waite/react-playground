@@ -53,7 +53,7 @@ export function glidePath(from: number, velocity: number, to: number, ms: number
 }
 
 /** Where a `PageScroll` writes the column's scroll, and what runs once it rests. */
-export type PageScrollOutput = {
+type PageScrollOutput = {
   write: (top: number) => void;
   onSettle: () => void;
 };

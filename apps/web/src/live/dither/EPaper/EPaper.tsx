@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 
-const SLIDERS = {"ghosting":25,"refreshSpeed":50,"flashEvery":3};
+const SLIDERS = { "ghosting": 25, "refreshSpeed": 50, "flashEvery": 3 };
 
 const PANEL_WIDTH = 144;
 const PANEL_HEIGHT = 192;

@@ -7,7 +7,7 @@ import { HOVER_MS, TRACE_MARGIN, beadAt, gathered, meltIn, type Dot } from "./pr
 import { ROOM_COLOR, paintSilhouette } from "./silhouette";
 import styles from "./ProfileButton.module.css";
 
-export type Profile = { name: string; handle: string };
+type Profile = { name: string; handle: string };
 
 const VISIBILITY = ["Public", "Friends", "Only me"] as const;
 

@@ -62,8 +62,18 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      - name: Check formatting
+        run: bun run format:check
+
+      - name: Find unused code
+        run: bun run unused
+
       - name: Typecheck
         run: bun run typecheck
+
+      - name: Install Chromium and WebKit for the browser tests and checks
+        working-directory: apps/web
+        run: bunx playwright install --with-deps --only-shell chromium webkit
 
       - name: Test
         run: bun run test
@@ -84,10 +94,6 @@ jobs:
         timeout-minutes: 3
         run: bun run --cwd apps/web smoke:local --no-build
 
-      - name: Install Chromium for the browser checks
-        working-directory: apps/web
-        run: bunx playwright install --with-deps --only-shell chromium
-
       - name: Check every card fits a phone page unscaled
         timeout-minutes: 3
         run: bun run --cwd apps/web check:phone
@@ -99,6 +105,10 @@ jobs:
       - name: Check cards fly to their pages without a jump or a layout shift
         timeout-minutes: 3
         run: bun run --cwd apps/web check:flights
+
+      - name: Check components move in one motion that lands and holds
+        timeout-minutes: 3
+        run: bun run --cwd apps/web check:motion
 
       - name: Check the GPU library loads only where WebGPU exists
         timeout-minutes: 3

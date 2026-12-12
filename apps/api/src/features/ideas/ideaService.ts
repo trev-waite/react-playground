@@ -128,5 +128,3 @@ export function createIdeaService(ideasRoot: string) {
     },
   };
 }
-
-export type IdeaService = ReturnType<typeof createIdeaService>;

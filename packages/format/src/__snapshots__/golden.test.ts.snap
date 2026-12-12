@@ -1,0 +1,709 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`quotes: double, unless that needs more escapes 1`] = `
+"const a = 'plain';
+const b = 'say "hi"';
+const c = "it's";
+const d = 'both \\' and "';
+
+────────
+const a = "plain";
+const b = 'say "hi"';
+const c = "it's";
+const d = "both ' and \\"";
+"
+`;
+
+exports[`quotes: a JSX attribute switches only when it can 1`] = `
+"const a = <p title='plain' alt='say "hi"' />;
+
+────────
+const a = <p title="plain" alt='say "hi"' />;
+"
+`;
+
+exports[`semicolons: statements, class fields and multi-line type members end in one 1`] = `
+"let a = 1
+class B {
+  c = 2
+}
+type D = {
+  e: string,
+  f: number
+}
+export { a }
+
+────────
+let a = 1;
+class B {
+  c = 2;
+}
+type D = {
+  e: string;
+  f: number;
+};
+export { a };
+"
+`;
+
+exports[`semicolons: a one-line type literal separates its members and leaves the last bare 1`] = `
+"type A = { b: string, c: number; };
+
+────────
+type A = { b: string; c: number };
+"
+`;
+
+exports[`commas: a list closed on its own line ends in one, a list closed on its last line has none 1`] = `
+"call(
+  a,
+  b
+);
+const c = [1, 2,];
+const d = {
+  e: 1
+};
+function f(
+  ...rest: number[]
+) {}
+
+────────
+call(
+  a,
+  b,
+);
+const c = [1, 2];
+const d = {
+  e: 1,
+};
+function f(
+  ...rest: number[]
+) {}
+"
+`;
+
+exports[`commas: enum members and import lists take them too 1`] = `
+"enum E {
+A,
+B
+}
+import {
+a,
+b
+} from "x";
+
+────────
+enum E {
+  A,
+  B,
+}
+import {
+  a,
+  b,
+} from "x";
+"
+`;
+
+exports[`commas: never after a rest element, in a parameter, a binding or an assignment pattern 1`] = `
+"[
+  a,
+  ...rest
+] = values;
+({ ...others
+} = value);
+for ([
+  ...all
+] of lists);
+const kept = [
+  ...spread
+];
+
+────────
+[
+  a,
+  ...rest
+] = values;
+({ ...others
+} = value);
+for ([
+  ...all
+] of lists);
+const kept = [
+  ...spread,
+];
+"
+`;
+
+exports[`commas: holes in an array keep their place 1`] = `
+"const [, , third] = list;
+const [a,,b] = list;
+
+────────
+const [, , third] = list;
+const [a, , b] = list;
+"
+`;
+
+exports[`arrows: a lone, plain parameter goes bare 1`] = `
+"const a = (x) => x;
+const b = (x: number) => x;
+const c = (x): number => x;
+const d = async (x) => x;
+const e = (x = 1) => x;
+
+────────
+const a = x => x;
+const b = (x: number) => x;
+const c = (x): number => x;
+const d = async x => x;
+const e = (x = 1) => x;
+"
+`;
+
+exports[`arrows: parentheses that hold a line break or a comment stay 1`] = `
+"const a = (
+  x) => x;
+const b = async (
+  x) => x;
+const c = ( /* why */ x) => x;
+const d = ( x ) => x;
+
+────────
+const a = (
+  x) => x;
+const b = async (
+  x) => x;
+const c = ( /* why */ x) => x;
+const d = x => x;
+"
+`;
+
+exports[`spacing: tokens that would read as one keep a space 1`] = `
+"const a = + +b;
+const c = - -d;
+const e = 1 .toString();
+const f = a+ +b;
+
+────────
+const a = + +b;
+const c = - -d;
+const e = 1 .toString();
+const f = a + +b;
+"
+`;
+
+exports[`spacing: operators and keywords stand apart, punctuation hugs 1`] = `
+"const a=b+c*-d;
+if(a){return}
+for(let i=0;i<n;i++){}
+for(;;){}
+const e=f?.g!.h?.(i)[0];
+const { j,k } = l;
+
+────────
+const a = b + c * -d;
+if (a) { return; }
+for (let i = 0; i < n; i++) {}
+for (;;) {}
+const e = f?.g!.h?.(i)[0];
+const { j, k } = l;
+"
+`;
+
+exports[`spacing: types 1`] = `
+"type A<T>=Array<T>|{[K in keyof T]-?:T[K]};
+function b<T,>(c?:T):c is T{return true}
+const d=e as unknown satisfies F;
+
+────────
+type A<T> = Array<T> | { [K in keyof T]-?: T[K] };
+function b<T,>(c?: T): c is T { return true; }
+const d = e as unknown satisfies F;
+"
+`;
+
+exports[`spacing: JSX keeps its text and hugs its braces 1`] = `
+"const a = <div  className = { x }  {...rest}>{ y } text {z}<br/></div>;
+
+────────
+const a = <div className={x} {...rest}>{y} text {z}<br /></div>;
+"
+`;
+
+exports[`spacing: comments keep whether they were spaced 1`] = `
+"call(/* a */b, c /* d */);
+const e = 1;// f
+
+────────
+call(/* a */b, c /* d */);
+const e = 1; // f
+"
+`;
+
+exports[`indent: brackets step in one level from their opener's line 1`] = `
+"function a() {
+return call(
+b,
+{
+c: 1,
+},
+);
+}
+
+────────
+function a() {
+  return call(
+    b,
+    {
+      c: 1,
+    },
+  );
+}
+"
+`;
+
+exports[`indent: a block steps in from where its statement began 1`] = `
+"if (a &&
+    b) {
+        c();
+}
+
+────────
+if (a &&
+  b) {
+  c();
+}
+"
+`;
+
+exports[`indent: a continued expression steps in once; else and catch line up 1`] = `
+"const a =
+b
+.c()
+.d();
+if (e) f();
+else g();
+try {
+} catch {
+}
+
+────────
+const a =
+  b
+    .c()
+    .d();
+if (e) f();
+else g();
+try {
+} catch {
+}
+"
+`;
+
+exports[`indent: a chain that stands alone lines up; one in an argument steps in 1`] = `
+"return (
+      a &&
+      b
+);
+call(
+  a &&
+  b,
+);
+
+────────
+return (
+  a &&
+  b
+);
+call(
+  a &&
+    b,
+);
+"
+`;
+
+exports[`indent: operators of different precedence nest 1`] = `
+"const a =
+  b -
+  (c *
+  d) /
+  e;
+
+────────
+const a =
+  b -
+  (c *
+    d) /
+    e;
+"
+`;
+
+exports[`indent: ternary branches, and what opens inside them 1`] = `
+"const a = b
+? c
+: d
+? e
+: call(() => {
+f();
+});
+
+────────
+const a = b
+  ? c
+  : d
+    ? e
+    : call(() => {
+        f();
+      });
+"
+`;
+
+exports[`indent: unions and curried arrows line up 1`] = `
+"type A =
+| B
+    | C;
+const d =
+  (e) =>
+      (f) => {
+    g();
+  };
+
+────────
+type A =
+  | B
+  | C;
+const d =
+  e =>
+  f => {
+    g();
+  };
+"
+`;
+
+exports[`indent: JSX tags, attributes and children 1`] = `
+"const a = (
+<div
+className="x"
+id="y"
+>
+<span>
+text
+</span>
+</div>
+);
+
+────────
+const a = (
+  <div
+    className="x"
+    id="y"
+  >
+    <span>
+      text
+    </span>
+  </div>
+);
+"
+`;
+
+exports[`comments: a JSDoc moves with its stars lined up 1`] = `
+"    /**
+     * Doc.
+     */
+function a() {
+        // inside
+}
+
+────────
+/**
+ * Doc.
+ */
+function a() {
+  // inside
+}
+"
+`;
+
+exports[`blank lines: at most one, none just inside brackets, none at the start 1`] = `
+"
+
+const a = 1;
+
+
+
+function b() {
+
+  c();
+
+}
+
+────────
+const a = 1;
+
+function b() {
+  c();
+}
+"
+`;
+
+exports[`css: braces and parentheses step in, a value on its own lines steps in once 1`] = `
+".a,
+.b {
+color: red;
+--size: clamp(
+1px,
+2px
+);
+background:
+linear-gradient(
+red,
+blue
+),
+var(--x);
+}
+@media (width > 1px) {
+.c {
+/* note */
+margin: 0;
+}
+}
+
+────────
+.a,
+.b {
+  color: red;
+  --size: clamp(
+    1px,
+    2px
+  );
+  background:
+    linear-gradient(
+      red,
+      blue
+    ),
+    var(--x);
+}
+@media (width > 1px) {
+  .c {
+    /* note */
+    margin: 0;
+  }
+}
+"
+`;
+
+exports[`code: an arrow's one parameter with a trailing comma goes bare in one pass 1`] = `
+"const f = (x,) => x;
+const g = (x /* why */,) => x;
+
+────────
+const f = x => x;
+const g = (x /* why */) => x;
+"
+`;
+
+exports[`code: a line or paragraph separator ends a line comment and a line, as the parser reads them 1`] = `
+"// a\u2028b
+const c = \`\u2029\`;
+function d() {
+return 1;
+}
+
+────────
+// a
+b;
+const c = \`\u2029\`;
+function d() {
+  return 1;
+}
+"
+`;
+
+exports[`code: a template's } comes back to the line its \${ is on 1`] = `
+"const a = \`\${
+b
+    }c\${d(
+1,
+)}e\`;
+type T = \`\${
+A
+  }\`;
+
+────────
+const a = \`\${
+  b
+}c\${d(
+  1,
+)}e\`;
+type T = \`\${
+  A
+}\`;
+"
+`;
+
+exports[`css: a hex escape keeps the space that ends it, and the line after one the line break ends stays as written 1`] = `
+".\\61
+ b {}
+.\\62
+c {}
+.\\63  
+  d {}
+
+────────
+.\\61
+ b {}
+.\\62
+c {}
+.\\63 
+d {}
+"
+`;
+
+exports[`code: a block comment keeps its trailing spaces, and code after it lines up with where it moved 1`] = `
+"/**
+ * First line  
+ * Second line
+ */
+const a = {xx: () => /*a
+	*/({a:1
+})};
+
+────────
+/**
+ * First line  
+ * Second line
+ */
+const a = { xx: () => /*a
+  */({ a: 1,
+  }) };
+"
+`;
+
+exports[`css: a string's escaped line break and a comment's lines stay as written 1`] = `
+".a {
+content: "a\\
+      b";
+/* note
+   more */ color: red; }
+.b {
+x: y;
+}
+
+────────
+.a {
+  content: "a\\
+      b";
+  /* note
+   more */ color: red; }
+.b {
+  x: y;
+}
+"
+`;
+
+exports[`json: no trailing whitespace, one final newline, at most one blank line 1`] = `
+"{
+  "a": 1   
+
+
+}
+────────
+{
+  "a": 1
+
+}
+"
+`;
+
+exports[`text: all of it is content, so it only gains a final newline: a Markdown hard break stays 1`] = `
+"line  
+
+
+\`\`\`
+code   
+
+
+\`\`\`
+last  
+────────
+line  
+
+
+\`\`\`
+code   
+
+
+\`\`\`
+last  
+"
+`;
+
+exports[`yaml: block scalars keep their spaces and blank lines, a kept one's last ones too 1`] = `
+"run: |
+  one  
+
+
+  two
+keep: |+
+  three
+
+
+────────
+run: |
+  one  
+
+
+  two
+keep: |+
+  three
+
+"
+`;
+
+exports[`css: a no-break space and an escaped space end a name, and stay 1`] = `
+".a 
+{}
+.b\\ 
+{}
+.c\\\\ 
+{}
+
+────────
+.a 
+{}
+.b\\ 
+{}
+.c\\\\
+{}
+"
+`;
+
+exports[`css: a comment keeps its blank lines and trailing spaces, and a block after it steps in from the code 1`] = `
+"/* a  
+
+
+   b  */ .x {
+color: red;
+}
+
+────────
+/* a  
+
+
+   b  */ .x {
+  color: red;
+}
+"
+`;
+
+exports[`spacing: a < that begins its own expression or type stands apart, and a cast hugs what it casts 1`] = `
+"const a = {b:<R,>()=>c,d:<number> e,f:!<boolean> g};
+type H = {i:<T>()=>T;j:new<T>()=>T;k:Array<string>};
+const l:<T>(x:T)=>T = m;
+
+────────
+const a = { b: <R,>() => c, d: <number>e, f: !<boolean>g };
+type H = { i: <T>() => T; j: new <T>() => T; k: Array<string> };
+const l: <T>(x: T) => T = m;
+"
+`;

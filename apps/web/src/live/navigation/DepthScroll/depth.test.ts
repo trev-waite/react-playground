@@ -151,4 +151,3 @@ describe("wheel let-go", () => {
     expect(wheelLetGo(at([1, 1, 1]), last([1, 1, 1]))).toBe(false);
   });
 });
-

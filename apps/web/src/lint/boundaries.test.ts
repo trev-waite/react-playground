@@ -204,3 +204,44 @@ async function gpuSources() {
   const files = [...(await sources(["live", "gpu"], "**/*.{ts,tsx}")), ...(await ideaSources())];
   return files.filter(({ file, text }) => /from ["']vgpu["']|\bGPUTextureUsage\b/.test(text) && !file.includes("vgpuLibrary") && !file.includes("vgpuGate"));
 }
+
+describe("workspace packages", () => {
+  const ROOT = path.join(SRC, "../../..");
+
+  test("the site never ships Curve; only the scripts that drive a built page use it", async () => {
+    const violations: string[] = [];
+    for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan({ cwd: SRC })) {
+      const text = await Bun.file(path.join(SRC, file)).text();
+      for (const { line, specifier } of importsOf(file, text)) {
+        if (specifier.startsWith("@react-playground/curve")) violations.push(`src/${file}:${line} imports Curve, which records a page from outside it; use it from apps/web/scripts.`);
+      }
+    }
+    report(violations);
+  });
+
+  test("code outside a package reaches it only through what its package.json exports", async () => {
+    const violations: string[] = [];
+    for (const root of ["apps/web/src", "apps/web/scripts", "apps/web/vite", "apps/api/src"]) {
+      for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan({ cwd: path.join(ROOT, root) })) {
+        const text = await Bun.file(path.join(ROOT, root, file)).text();
+        for (const { line, specifier } of importsOf(file, text)) {
+          const [, name, subpath] = /^@react-playground\/([^/]+)(\/.*)?$/.exec(specifier) ?? [];
+          const manifest = name && Bun.file(path.join(ROOT, "packages", name, "package.json"));
+          const exported = manifest && (await manifest.exists()) ? Object.keys(((await manifest.json()) as { exports?: object }).exports ?? { ".": 0 }) : null;
+          if (/(^|\/)packages\//.test(specifier) || (exported && !exported.includes(`.${subpath ?? ""}`))) {
+            violations.push(`${root}/${file}:${line} imports "${specifier}", which its package does not export; use an export, or add one deliberately.`);
+          }
+        }
+      }
+    }
+    report(violations);
+  });
+
+  test("every check that check:built runs on a production build also runs in CI", async () => {
+    const scripts = ((await Bun.file(path.join(ROOT, "apps/web/package.json")).json()) as { scripts: Record<string, string> }).scripts;
+    const workflow = Bun.YAML.parse(await Bun.file(path.join(ROOT, ".github/workflows/ci.yml")).text()) as { jobs: Record<string, { steps: { run?: string }[] }> };
+    const inCi = Object.values(workflow.jobs).flatMap(({ steps }) => steps.flatMap(({ run }) => [...(run ?? "").matchAll(/\b(check:[\w-]+|smoke:local)\b/g)].map(match => match[1]!)));
+    const built = [...scripts["check:built"]!.matchAll(/bun run ([\w:-]+)/g)].map(match => match[1]!);
+    report(built.filter(name => !inCi.includes(name)).map(name => `check:built runs ${name}, but no CI step does; add one to .github/workflows/ci.yml.`));
+  });
+});

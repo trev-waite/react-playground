@@ -15,10 +15,11 @@
     "check:deploy": "bun scripts/checkDeploy.ts",
     "check:phone": "bun scripts/phoneCheck.ts",
     "check:flights": "bun scripts/flightCheck.ts",
+    "check:motion": "bun scripts/motionCheck.ts",
     "check:gpu": "bun scripts/gpuGateCheck.ts",
     "check:idle": "bun scripts/idleCheck.ts",
     "check:routes": "bun scripts/browserRoutes.ts",
-    "check:built": "bun run smoke:local && bun run check:deploy && bun run check:routes && bun run check:flights && bun run check:phone && bun run check:idle && bun run check:gpu",
+    "check:built": "bun run smoke:local && bun run check:deploy && bun run check:routes && bun run check:flights && bun run check:motion && bun run check:phone && bun run check:idle && bun run check:gpu",
     "prototype": "bun scripts/prototype/cli.ts"
   },
   "dependencies": {
@@ -33,6 +34,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.29.0",
+    "@react-playground/curve": "workspace:*",
     "@rolldown/plugin-babel": "^0.3.1",
     "@types/babel__core": "^7.20.5",
     "@types/bun": "1.4.0",

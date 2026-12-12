@@ -17,7 +17,7 @@ export type DialMotion = {
   cogged: boolean;
 };
 
-export type MotionSample = {
+type MotionSample = {
   angle: number;
   velocity: number;
   done: boolean;

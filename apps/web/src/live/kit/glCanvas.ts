@@ -75,7 +75,7 @@ export function showLive(root: HTMLElement, surface: HTMLButtonElement, live: bo
   surface.disabled = !live;
 }
 
-export type GlCanvasOptions = {
+type GlCanvasOptions = {
   maxDpr: number;
   antialias?: boolean;
   /** Builds the GPU resources. Runs at start and after a lost context comes back; return false when it cannot. */
@@ -85,7 +85,7 @@ export type GlCanvasOptions = {
   lost: () => void;
 };
 
-export type GlCanvas = {
+type GlCanvas = {
   readonly gl: WebGL2RenderingContext;
   readonly ready: boolean;
   readonly size: CanvasSize | null;

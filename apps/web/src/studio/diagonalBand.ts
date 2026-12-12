@@ -8,7 +8,7 @@ export const DEFAULT_BAND_COUNT = 12;
 export const DEFAULT_DURATION_MS = 720;
 export const REDUCED_MOTION_MS = 180;
 
-export function clamp01(n: number): number {
+function clamp01(n: number): number {
   return Math.min(1, Math.max(0, n));
 }
 

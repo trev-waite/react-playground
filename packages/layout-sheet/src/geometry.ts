@@ -27,7 +27,5 @@ export function overlap(a: Rect, b: Rect, axis: Axis): number {
 export const add = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y });
 export const subtract = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y });
 export const samePoint = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
-export const sameRect = (a: Rect, b: Rect) =>
-  samePoint(a, b) && a.width === b.width && a.height === b.height;
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));

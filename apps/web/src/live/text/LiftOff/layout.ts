@@ -1,6 +1,6 @@
-export type Measure = (text: string, fontSize: number) => number;
+type Measure = (text: string, fontSize: number) => number;
 
-export type PlacedWord = {
+type PlacedWord = {
   text: string;
   x: number;
   y: number;
@@ -16,7 +16,7 @@ export type Layout = {
 
 const LINE_HEIGHT = 1.18;
 
-export function fontSizeFor(width: number, height: number): number {
+function fontSizeFor(width: number, height: number): number {
   const upright = height >= width ? Math.min(28, width * 0.087) : 0;
   return Math.round(Math.max(22, Math.min(64, Math.max(upright, width * 0.062), height * 0.15)));
 }
@@ -63,7 +63,7 @@ export function layoutWords(text: string, width: number, height: number, measure
 
 export type Box = { left: number; top: number; right: number; bottom: number };
 
-export type MeasureInk = (char: string, fontSize: number) => Box;
+type MeasureInk = (char: string, fontSize: number) => Box;
 
 export type Glyph = {
   char: string;
@@ -88,7 +88,7 @@ export function glyphsOf(layout: Layout, measure: Measure, inkOf: MeasureInk): G
   return glyphs;
 }
 
-export type AtlasCell = { x: number; y: number };
+type AtlasCell = { x: number; y: number };
 
 /** Packs boxes of the given sizes in rows, `gap` apart, so a blurred read of one never reaches another. */
 export function packAtlas(sizes: readonly { width: number; height: number }[], gap: number, maxWidth: number): { cells: AtlasCell[]; width: number; height: number } {
