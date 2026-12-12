@@ -62,6 +62,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   let motion: Motion = { y: rests.peek, velocity: 0 };
   let grown: Motion = { y: 0, velocity: 0 };
   let leaning: Motion = { y: 0, velocity: 0 };
+  let shaping = false;
   let hold: Hold | null = null;
   let settling = false;
   let pressedBy = "";
@@ -212,7 +213,8 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
       }
     }
     render();
-    const shaping = shapeGrip(seconds);
+    // A grip at rest starts from this frame: the time since the last one, perhaps a long wait, was not spent moving.
+    shaping = shapeGrip(shaping ? seconds : 0);
     if (settling || shaping || wait === 0) return true;
     return wait ?? false;
   });
