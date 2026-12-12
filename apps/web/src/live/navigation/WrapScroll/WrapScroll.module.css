@@ -108,37 +108,60 @@
 }
 
 .page {
+  --clearance: calc(var(--picker-height, var(--space-6)) + var(--space-4));
+
   position: relative;
   display: flex;
   color: var(--ink);
   background: var(--paper);
   flex-direction: column;
-  min-height: 170cqh;
-  padding: var(--space-6) var(--space-4);
+  min-height: 200cqh;
+  padding: 0 var(--space-4) var(--clearance);
 }
 
 @container (min-width: 720px) {
   .page {
-    padding: var(--space-6) calc(12 * var(--space-1));
+    padding-inline: calc(12 * var(--space-1));
   }
 }
 
-:where(.page > p),
-:where(.page > h2) {
+.cover {
+  display: flex;
+  flex-direction: column;
+  min-height: 100cqh;
+  padding-block: var(--space-4) var(--clearance);
+}
+
+:where(.page p, .page h2) {
   margin: 0;
 }
 
 .mark {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.01em;
 }
 
+.mark > span {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.mark > svg {
+  color: var(--muted);
+}
+
 .hero {
-  margin-top: calc(12 * var(--space-1));
+  margin-top: auto;
+  padding-top: var(--space-3);
+  text-wrap: balance;
   max-width: 12ch;
   font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: clamp(44px, 12cqw, 128px);
+  font-size: clamp(44px, min(16cqw, 20cqh), 128px);
   font-weight: 400;
   letter-spacing: -0.02em;
   line-height: 0.95;
@@ -146,24 +169,38 @@
 
 .intro {
   max-width: 34ch;
-  margin-top: var(--space-4);
+  margin: var(--space-3) 0 auto;
   color: var(--muted);
   font-size: clamp(15px, 2cqw, 19px);
   line-height: 1.5;
-  text-wrap: pretty;
+  text-wrap: balance;
+}
+
+@container (height < 360px) {
+  .cover {
+    padding-top: var(--space-2);
+  }
+
+  .hero {
+    padding-top: var(--space-1);
+  }
+
+  .intro {
+    margin-top: var(--space-2);
+  }
 }
 
 .rule {
   display: block;
   height: 1px;
-  margin: calc(9 * var(--space-1)) 0 var(--space-4);
+  margin-bottom: var(--space-4);
   background: var(--line);
 }
 
 .verse {
   margin-bottom: var(--space-3);
   font-family: "Instrument Serif", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-  font-size: clamp(28px, 6.4cqw, 68px);
+  font-size: clamp(26px, min(7.8cqw, 10cqh), 68px);
   font-weight: 400;
   letter-spacing: -0.01em;
   line-height: 1.04;
@@ -176,8 +213,8 @@
   font-weight: 500;
 }
 
-.page > .rule + .foot {
-  margin-top: calc(-1 * var(--space-1));
+.verse + .rule {
+  margin: auto 0 var(--space-2);
 }
 
 .travel {
@@ -208,7 +245,8 @@
   background: rgb(22 21 19 / 0.82);
   box-shadow:
     inset 0 0 0 1px rgb(238 234 225 / 0.14),
-    0 8px 24px rgb(0 0 0 / 0.28);
+    0 1px 2px rgb(0 0 0 / 0.1),
+    0 6px 18px rgb(0 0 0 / 0.14);
   transform: translateX(-50%);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
@@ -282,7 +320,7 @@
 }
 
 .shape {
-  color: #b9b4aa;
+  color: #d1ccc1;
   cursor: pointer;
   transition: color 160ms ease;
   user-select: none;

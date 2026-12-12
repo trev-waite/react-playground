@@ -46,7 +46,7 @@ const CURL_DOWN = 0.4;
 /** The share of the way to the axis that paper hanging past the contact may run before the rows draw together. */
 const FIT = 0.85;
 /** How far up the sheet carries on from the scroll before it settles back under the top edge, as a share of the frame. */
-export const CARRY = 0.035;
+const CARRY = 0.035;
 /** The frame scrolls in whole pixels, so its very end can fall a pixel short of 1; the sphere counts as finished from here. */
 export const RESTING = 0.995;
 
@@ -62,7 +62,14 @@ export function smoothstep(from: number, to: number, value: number): number {
 /** Mostly linear, so each bit of scroll moves the sheet about as much as the last, with soft ends. */
 export function steady(t: number): number {
   const x = clamp01(t);
-  return 0.55 * x + 0.45 * x * x * (3 - 2 * x);
+  // Ease the linear part to zero velocity too, so a stage reaching its limit never stops short.
+  return 0.55 * (x + (1 - x) * x ** 6) + 0.45 * x * x * (3 - 2 * x);
+}
+
+/** Follow the scroll up, then let the lift die away with no change of speed where it ends. */
+export function carryAt(t: number, height: number): number {
+  const rise = t < 0.17 ? Math.sin(Math.PI * t / 0.34) : 1 - smoothstep(0.17, 0.34, t);
+  return CARRY * height * rise;
 }
 
 /** Radius of the closed sphere in page pixels: each line keeps its length around the equator. */
@@ -120,7 +127,7 @@ export function poseAt(m: number, frame: Frame, distance: number): Pose {
   const shown = 1 + (spot.radius / radius - 1) * steady(t / 0.92);
   const lean = LEAN * Math.sin(Math.PI * clamp01(t / 0.64)) ** 1.4;
   const top = frame.height / 2 + (spot.centerY + spot.radius - frame.height / 2) * steady(t);
-  const carry = CARRY * frame.height * Math.sin(Math.PI * clamp01(t / 0.34));
+  const carry = carryAt(t, frame.height);
   const pose: Pose = {
     // Round first, as paper goes round a can, then over the poles, the bottom first since you look up at the raised ball.
     holdX: (frame.width / 2 + SOFT * radius) * steady(t / 0.42),

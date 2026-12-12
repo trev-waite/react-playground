@@ -31,10 +31,6 @@ float latitude(float y) {
   return HALF_PI * tanh(uPoles.x * y / uRadius) / uPoles.y;
 }
 
-float gathered(float y) {
-  return mix(y, uRadius * latitude(y), uGather);
-}
-
 float within(float value, float limit, float soft) {
   float k = min(soft, limit);
   float size = abs(value);
@@ -63,7 +59,7 @@ vec3 bend(vec2 q) {
   float x = min(curlDown * c * b, 1.0);
   float shortness = (x < 1e-4 ? 1.0 : x / asin(x)) / (uRadius * c * b);
   // A row's way round the ball narrows toward the poles, so the flap's run across does too.
-  vec2 free = vec2((q.x - held.x) * cosPhi, gathered(q.y) - gathered(held.y));
+  vec2 free = vec2((q.x - held.x) * cosPhi, mix(q.y - held.y, uRadius * (latitude(q.y) - phi), uGather));
   // A flap headed for a pole bunches up short of the axis rather than passing through its neighbours; wrap.ts bunched.
   float over = free.y * shortness;
   over *= over;
@@ -98,12 +94,24 @@ vec3 place(vec3 p) {
 
 void main() {
   vec2 q = vec2((aUv.x - 0.5) * uPage.x, (0.5 - aUv.y) * uPage.y);
-  vec3 p = place(bend(q));
-  vec3 across = place(bend(q + vec2(1.0, 0.0))) - p;
-  vec3 down = place(bend(q + vec2(0.0, 1.0))) - p;
+  vec3 p;
+  // Paper already on the sphere needs no curl calculation. Its normal is radial even at the poles.
+  vec2 hold = vec2(uHold.x, q.y > 0.0 ? uHold.y : uHold.z);
+  if (all(lessThanEqual(abs(q), hold - SOFT * uRadius + 0.001))) {
+    float phi = latitude(q.y);
+    float lambda = q.x / uRadius + uSpin;
+    vec3 radial = vec3(cos(phi) * sin(lambda), sin(phi), cos(phi) * cos(lambda));
+    p = place(uRadius * (radial - vec3(0.0, 0.0, 1.0)));
+    vNormal = normalize(p - place(vec3(0.0, 0.0, -uRadius)));
+  } else {
+    p = place(bend(q));
+    vec3 across = place(bend(q + vec2(1.0, 0.0))) - p;
+    vec3 down = place(bend(q + vec2(0.0, 1.0))) - p;
+    vec3 normal = cross(across, down);
+    vNormal = normal / max(length(normal), 1e-7);
+  }
   vUv = aUv;
   vFlat = q;
-  vNormal = cross(across, down);
   vWorld = p;
   gl_Position = uCamera * vec4(p, 1.0);
 }`;
@@ -112,8 +120,8 @@ void main() {
  * The paper page and its words. The light comes in from the upper left once the sheet starts to bend,
  * measured against how the flat page faces it, so the first frames match the page exactly. The underside
  * is `uBackTone`, with the words showing faintly through, mirrored. Inside the ball (`uInside`) it is shaded
- * as the hollow it is; folded paper's underside is outside, lit like its face. The envelope's flap shades the
- * pocket just below its edge (`uContact`, fold.ts `envelopeContact`).
+ * as the hollow it is; folded paper's underside is outside, lit like its face. The envelope's flap and the
+ * box's tucks shade the layers beneath them.
  */
 export const SHEET_FRAGMENT = `#version 300 es
 precision highp float;
@@ -134,6 +142,8 @@ uniform float uCorner;
 uniform float uTurned;
 uniform vec4 uContact;
 uniform vec3 uContact2;
+uniform vec2 uTucks;
+uniform vec4 uLayout;
 out vec4 outColor;
 
 const vec3 KEY = vec3(-0.42, 0.62, 0.66);
@@ -147,14 +157,24 @@ float cornered(vec2 at) {
   return clamp(0.5 - past / soft, 0.0, 1.0);
 }
 
-/** How much the closed flap shades the pocket here: most at the flap's edge, fading over a short way below it. */
 float contact() {
-  if (uContact.x <= 0.0) return 0.0;
+  if (uContact.x == 0.0 && max(uTucks.x, uTucks.y) == 0.0) return 0.0;
   vec2 q = uTurned > 0.5 ? vec2(-vFlat.y, vFlat.x) : vFlat;
-  if (q.y >= uContact2.x) return 0.0;
-  float up = uContact.y - q.y;
-  float below = max(uContact.z - up, (abs(q.x) + uContact.w - up) * 0.70710678);
-  return below > 0.0 ? uContact.x * (1.0 - smoothstep(0.0, uContact2.y, below)) : 0.0;
+  if (uContact.x > 0.0 && q.y < uLayout.w) {
+    float up = q.y < uContact2.x ? uContact.y - q.y : q.y;
+    float below = max(uContact.z - up, (abs(q.x) * uContact2.z + uContact.w - up) * 0.70710678);
+    return uContact.x * (1.0 - smoothstep(-0.45, 1.0, below / uContact2.y));
+  }
+
+  // The box's end flaps meet along a diagonal. Their reach across the side changes as each tucks down.
+  float reach = q.y > 0.0 ? uTucks.x : uTucks.y;
+  if (reach <= 0.0) return 0.0;
+  vec2 past = abs(q) - 0.5 * uLayout.xy;
+  if (past.x <= 0.0 || (past.y > 0.0 && past.y < uLayout.z)) return 0.0;
+  float distance = max(-past.y, past.y - uLayout.z);
+  float below = distance - reach * min(past.x, uLayout.w);
+  float width = uLayout.w * (0.06 + 0.32 * (1.0 - reach));
+  return 0.18 * reach * (1.0 - smoothstep(-0.4, 1.0, below / width));
 }
 
 void main() {
@@ -168,7 +188,7 @@ void main() {
   float lit = max(dot(normal, key), 0.0) - key.z;
   float shade = 1.0 + uLight * (0.34 * lit - 0.22 * (1.0 - pow(facing, 0.6)));
   // Inside the ball the paper catches light through the opening, so it reads as paper rather than a hole.
-  if (!gl_FrontFacing) shade = mix(shade, 1.0 - uLight * (0.2 + 0.12 * (1.0 - facing)), uInside);
+  if (!gl_FrontFacing) shade = mix(shade, 1.0 - uLight * (0.38 + 0.16 * (1.0 - facing)), uInside);
   vec3 color = page.rgb / page.a;
   if (!gl_FrontFacing) {
     float inkAmount = clamp(dot(uPaper - color, vec3(0.333)) / max(dot(uPaper - uInk, vec3(0.333)), 1e-3), 0.0, 1.0);

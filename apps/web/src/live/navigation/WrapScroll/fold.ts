@@ -1,5 +1,5 @@
 import type { Line } from "./mesh";
-import { CARRY, clamp01, DEPTH, RESTING, smoothstep, sphereSpot, steady, TILT, type Frame } from "./wrap";
+import { carryAt, clamp01, DEPTH, RESTING, smoothstep, sphereSpot, steady, TILT, type Frame } from "./wrap";
 
 /**
  * The shapes the page can fold into rather than wrap round a ball. Each is paper folded along creases, flat
@@ -103,8 +103,9 @@ function ease(from: number, to: number, t: number): number {
  */
 function boxFolds(t: number): number[] {
   const quarter = Math.PI / 2;
-  const sides = quarter * ease(0.42, 0.6, t);
-  const corners = Math.acos(clampUnit(1 - 2 * Math.sin(sides)));
+  // Ease the corners directly. Solving for them with acos gives the tips a sudden kick at the start.
+  const corners = Math.PI * ease(0.42, 0.6, t);
+  const sides = Math.asin((1 - Math.cos(corners)) / 2);
   const stand = Math.atan2(Math.SQRT2 * Math.sin(corners / 2), Math.cos(corners / 2));
   return [
     quarter * ease(0, 0.22, t),
@@ -118,10 +119,6 @@ function boxFolds(t: number): number[] {
   ];
 }
 
-function clampUnit(value: number): number {
-  return Math.min(1, Math.max(-1, value));
-}
-
 /** The envelope's crease angles at `t`. The hems fold from the page's edge up, each starting before the last is done, and more of them hold the pocket back. */
 function envelopeFolds(t: number, hems: number): number[] {
   const more = Math.max(hems - 1, 0);
@@ -132,7 +129,8 @@ function envelopeFolds(t: number, hems: number): number[] {
     Math.PI * ease(wait, 0.3 + wait, t),
     Math.PI * ease(0.3, 0.5, t),
     Math.PI * ease(0.36, 0.56, t),
-    FLAP_REST * Math.PI * ease(0.56, 0.86, t),
+    // Press it shut, then let the unsealed edge lift a little from the pocket.
+    Math.PI * (ease(0.56, 0.86, t) - (1 - FLAP_REST) * ease(0.86, 0.96, t)),
     ...Array.from({ length: hems }, (_, hem) => {
       const from = more > 0 ? ((more - hem) / more) * (done - each) : 0;
       return Math.PI * ease(from, from + each, t);
@@ -339,27 +337,23 @@ export function envelopePoint(x: number, y: number, folds: readonly number[], fr
   return outOfLayout(p, layout.turned);
 }
 
-/** How dark the closed flap's edge shades the pocket just below it, and how far below, as a share of the page's long side. */
-const CONTACT = 0.14;
-const CONTACT_WIDTH = 0.01;
-
 /**
- * Where the closed flap's edge lies over the pocket, for the fragment shader's `contact`: in the layout's own frame,
- * a pocket point (x, y) lies at `up` = `from` − y once folded, and the flap covers it where `up` reaches both `top`
- * and |x| + `slant`. `strength` grows as the flap comes down.
+ * Project the flap onto the pocket. Its cut corners foreshorten as the flap lifts, and its shadow
+ * spreads with the gap. Only the closing half of the turn crosses the pocket.
  */
-export function envelopeContact(frame: Frame, flapFold: number): { strength: number; from: number; top: number; slant: number; pocket: number; width: number } {
+export function envelopeContact(frame: Frame, flapFold: number) {
   const { across, long, pocket, flap, corner, crease } = envelopeLayout(frame);
-  // Folded over, paper lands past its crease by its way from it, less the arc it rolls round.
-  const flapArc = 3 * crease * Math.PI;
-  const tip = across / 2 + long / 2 - corner;
+  const edge = fold({ x: 0, y: long / 2, z: 0 }, 0, flap, 0, 1, flapFold, 3 * crease, 1);
+  const slope = Math.max(0, -Math.cos(flapFold));
+  const gap = Math.max(0, edge.z - 2 * crease);
   return {
-    strength: CONTACT * smoothstep(0.8 * Math.PI, FLAP_REST * Math.PI, flapFold),
+    strength: 0.24 * smoothstep(0, 0.85, slope) / (1 + 6 * gap / long),
     from: 2 * pocket - crease * Math.PI,
-    top: 2 * flap + flapArc - long / 2,
-    slant: 2 * flap + flapArc - tip,
+    top: edge.y,
+    slant: edge.y - (across / 2 - corner) * slope,
+    slope,
     pocket,
-    width: CONTACT_WIDTH * long,
+    width: 0.006 * long + 0.42 * gap,
   };
 }
 
@@ -522,7 +516,7 @@ function rawPoseAt(shape: FoldShape, t: number, frame: Frame, distance: number):
   const depth = -DEPTH * distance * steady(t / 0.9);
   const shown = 1 + (target - 1) * steady(t / 0.92);
   const lean = LEAN * Math.sin(Math.PI * clamp01(t / 0.64)) ** 1.4;
-  const carry = CARRY * frame.height * Math.sin(Math.PI * clamp01(t / 0.34));
+  const carry = carryAt(t, frame.height);
   const screenY = spot.centerY * steady(t) + carry;
   const center = finishedCenter(shape, frame);
   const gather = smoothstep(0.08, 0.9, t);
@@ -543,7 +537,8 @@ function rawPoseAt(shape: FoldShape, t: number, frame: Frame, distance: number):
     depth,
     light: smoothstep(0.02, 0.35, t),
     formed: smoothstep(0.86, RESTING, t),
-    under: smoothstep(0.28, 0.95, t),
+    // Keep the heading out of focus until the lowest corner has swept past it.
+    under: smoothstep(0.71, 1, t),
     rounded: 1 - smoothstep(0, 0.3, t),
   };
 }

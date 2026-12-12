@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { camera, poles, poseAt, RESTING, sheetPoint, shownSpin, sphereRadius, sphereSpot, stepSpin, upperOutline, type Frame } from "./wrap";
+import { camera, carryAt, poles, poseAt, RESTING, sheetPoint, shownSpin, sphereRadius, sphereSpot, steady, stepSpin, upperOutline, type Frame } from "./wrap";
 
 const FRAMES: Frame[] = [
   { width: 1200, height: 612 },
@@ -75,6 +75,14 @@ describe("Wrap Scroll pose", () => {
         });
       }
     }
+  });
+
+  test("the initial lift and the final approach both ease to a stop", () => {
+    const dt = 0.0001;
+    expect(carryAt(0.17, 1)).toBeGreaterThan(0);
+    expect(carryAt(0.34, 1)).toBe(0);
+    expect(carryAt(0.34 - dt, 1) / dt).toBeLessThan(0.001);
+    expect((steady(1) - steady(1 - dt)) / dt).toBeLessThan(0.001);
   });
 
   test("the sheet's top carries on a little with the scroll, then stays inside the frame", () => {

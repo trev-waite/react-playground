@@ -235,6 +235,37 @@ describe("Wrap Scroll folds", () => {
     }
   });
 
+  test("the envelope shadow tracks the moving edge and tightens as the paper presses flat", () => {
+    for (const frame of FRAMES) {
+      const layout = envelopeLayout(frame);
+      const at = (time: number) => {
+        const pose = foldPoseAt("envelope", time, frame, camera(frame, FOV).distance);
+        const contact = envelopeContact(frame, pose.folds[3]!);
+        const tip = layout.long / 2;
+        const edge = foldPoint("envelope", layout.turned ? tip : 0, layout.turned ? 0 : tip, pose, frame);
+        expect(contact.top).toBeCloseTo(layout.turned ? edge.x : edge.y, 5);
+        return contact;
+      };
+      const closing = at(0.77);
+      const pressed = at(0.86);
+      const resting = at(1);
+      expect(closing.strength).toBeGreaterThan(0);
+      expect(closing.strength).toBeLessThan(pressed.strength);
+      expect(closing.width).toBeGreaterThan(resting.width);
+      expect(resting.width).toBeGreaterThan(pressed.width);
+      expect(closing.top).toBeGreaterThan(pressed.top);
+    }
+  });
+
+  test("the box's corner tips start moving gently as the sides fold in", () => {
+    const frame = FRAMES[0]!;
+    const { distance } = camera(frame, FOV);
+    const corner = (time: number) => foldPoseAt("box", time, frame, distance).folds[5]!;
+    expect(corner(0.42)).toBe(0);
+    expect(corner(0.421)).toBeLessThan(0.001);
+    expect(corner(0.6)).toBeCloseTo(Math.PI);
+  });
+
   test("the closed flap's shading follows the flap's own edge over the pocket", () => {
     for (const frame of [...FRAMES, ...HEMMED]) {
       const layout = envelopeLayout(frame);

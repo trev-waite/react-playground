@@ -20,24 +20,24 @@ const SHAPES: readonly { id: Shape; label: string }[] = [
 
 const COPY: Record<Shape, { intro: string; verse: string; back: string }> = {
   sphere: {
-    intro: "Scroll to the end and keep going. The page lets go of the screen, wraps itself around a sphere, and drifts up out of the way.",
+    intro: "Scroll past the end to wrap these words around a sphere.",
     verse: "Every line you read here turns into a ring of words around the ball.",
     back: "Scroll back up at any point and it unwraps, the same way it came.",
   },
   box: {
-    intro: "Scroll to the end and keep going. The page lets go of the screen, wraps itself around a box like a present, and drifts up out of the way.",
+    intro: "Scroll past the end to wrap a box in this page.",
     verse: "Every line you read here ends up on the box, creased over its edges.",
     back: "Scroll back up at any point and it unwraps, the same way it came.",
   },
   envelope: {
-    intro: "Scroll to the end and keep going. The page lets go of the screen, folds itself into an envelope, and drifts up out of the way.",
+    intro: "Scroll past the end to fold this page into an envelope.",
     verse: "Every line you read here folds away inside, the way a letter goes.",
     back: "Scroll back up at any point and it unfolds, the same way it came.",
   },
 };
 
 const SPHERE_UNIFORMS = ["uPage", "uHold", "uGather", "uCurl", "uRadius", "uPoles", "uSpin", "uPivot", "uScale", "uTilt", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uCorner"] as const;
-const FOLD_UNIFORMS = ["uPage", "uTurned", "uLayout", "uLayout2", "uFolds", "uFolds2", "uHems", "uCenter", "uRoll", "uYaw", "uTilt", "uScale", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uCorner", "uContact", "uContact2"] as const;
+const FOLD_UNIFORMS = ["uPage", "uTurned", "uLayout", "uLayout2", "uFolds", "uFolds2", "uHems", "uCenter", "uRoll", "uYaw", "uTilt", "uScale", "uShiftY", "uDepth", "uCamera", "uSheet", "uDistance", "uLight", "uPaper", "uBackTone", "uInside", "uShowThrough", "uInk", "uCorner", "uContact", "uContact2", "uTucks"] as const;
 const CORE_UNIFORMS = ["uBox", "uTurned", "uCenter", "uRoll", "uYaw", "uTilt", "uScale", "uShiftY", "uDepth", "uCamera", "uDistance", "uLight", "uColor"] as const;
 type Uniforms<Name extends string> = Record<Name, WebGLUniformLocation | null>;
 type Linked<Name extends string> = { program: WebGLProgram; uniforms: Uniforms<Name> };
@@ -45,7 +45,7 @@ type SphereProgram = Linked<(typeof SPHERE_UNIFORMS)[number]>;
 type FoldProgram = Linked<(typeof FOLD_UNIFORMS)[number]>;
 type CoreProgram = Linked<(typeof CORE_UNIFORMS)[number]>;
 
-const GRID = 128;
+const GRID = 96;
 /** The folded shapes are flat between their creases, which the mesh follows, so a coarse grid serves them. */
 const FOLD_CELLS = 32;
 
@@ -410,6 +410,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       placeUniforms(gl, uniforms, kind, pose, still, layout.turned);
       gl.uniform4f(uniforms.uLayout, layout.width, layout.height, layout.depth, layout.end);
       gl.uniform4f(uniforms.uLayout2, layout.edge, layout.tuck, 0, 0);
+      gl.uniform2f(uniforms.uTucks, Math.max(0, -Math.sin(g)), Math.max(0, -Math.sin(h)));
     } else {
       const layout = envelopeLayout(frame);
       placeUniforms(gl, uniforms, kind, pose, still, layout.turned);
@@ -418,7 +419,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       gl.uniform4f(uniforms.uHems, ...hemUniform(layout));
       const contact = envelopeContact(frame, d);
       gl.uniform4f(uniforms.uContact, contact.strength, contact.from, contact.top, contact.slant);
-      gl.uniform3f(uniforms.uContact2, contact.pocket, contact.width, 0);
+      gl.uniform3f(uniforms.uContact2, contact.pocket, contact.width, contact.slope);
     }
     gl.uniform4f(uniforms.uFolds, a, b, c, d);
     gl.uniform4f(uniforms.uFolds2, e, f, g, h);
@@ -786,13 +787,16 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     const wait = show(now);
     const keyScrolling = stepKeyScroll(now);
     const swapping = stepSwap(Math.min(delta, 64));
-    const { pose } = poseFor(drawnAt());
     const seconds = Math.min(delta, 64) / 1000;
     // Only the finished shape idles round, easing in and out, so wherever the scroll stops short of it the pose holds still.
     const resting = m >= RESTING && !reduced.matches;
-    idle = clamp01(idle + (resting ? seconds : -seconds) / IDLE_EASE);
-    if (pose.formed > 0) spin = stepSpin(spin, pose.formed, seconds, SPIN_SPEED * idle);
-    else spin = 0;
+    if (reduced.matches || m === 0) {
+      idle = spin = 0;
+    } else {
+      const { formed } = poseFor(drawnAt()).pose;
+      idle = clamp01(idle + (resting ? seconds : -seconds) / IDLE_EASE);
+      spin = formed > 0 ? stepSpin(spin, formed, seconds, SPIN_SPEED * idle) : 0;
+    }
     draw();
     if (resting || idle > 0 || swapping || owed || keyScrolling || wait === 0) return true;
     return wait ?? false;
@@ -897,11 +901,13 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   scroller.addEventListener(
     "scroll",
     () => {
+      const wasStill = reduced.matches && m >= STILL_SWITCH;
       // A shorter page clamps the scroll before the observer hears of it; measuring now keeps the wrap's last good progress.
       if (page.offsetHeight !== measuredPage || scroller.clientHeight !== frame.height) measure();
       else readScroll();
       if (plain) drawPlain();
-      else loop.wake();
+      // Past the cut the reduced-motion drawing is identical at every scroll offset.
+      else if (!wasStill || m < STILL_SWITCH) loop.wake();
     },
     { ...on, passive: true },
   );
@@ -931,7 +937,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   reduced.addEventListener(
     "change",
     () => {
-      if (reduced.matches && wanted !== shape) {
+      if (reduced.matches && (wanted !== shape || wrapped < 1)) {
         shape = wanted;
         wrapped = 1;
         spin = 0;
@@ -1024,6 +1030,8 @@ function placeHighlight(shapes: HTMLFieldSetElement, index: number, line: HTMLEl
     "--lit-bottom": shapes.clientHeight - chosen.offsetTop - chosen.offsetHeight,
     "--lit-left": chosen.offsetLeft,
   };
+  // The fold starts with the last line clear of the picker, including when its options stack.
+  shapes.parentElement?.style.setProperty("--picker-height", `${shapes.offsetHeight}px`);
   for (const [name, value] of Object.entries(edges)) shapes.style.setProperty(name, `${value}px`);
 }
 
@@ -1034,6 +1042,28 @@ function placeHighlight(shapes: HTMLFieldSetElement, index: number, line: HTMLEl
 function scrollFrame(event: KeyboardEvent, controls: WrapControls | null) {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
   if (controls?.scrollKey(event.key)) event.preventDefault();
+}
+
+function PaperMark({ shape }: { shape: Shape }) {
+  return (
+    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeLinejoin="round" aria-hidden="true">
+      {shape === "sphere" && (
+        <g transform="rotate(-20 20 20)">
+          <circle cx="20" cy="20" r="17" />
+          <ellipse cx="20" cy="20" rx="9" ry="17" />
+          <ellipse cx="20" cy="20" rx="17" ry="6" />
+          <path d="M20 3v34M6 10.4c6 5 22 5 28 0M6 29.6c6 -5 22 -5 28 0" />
+        </g>
+      )}
+      {shape === "box" && (
+        <>
+          <path d="M20 2 36 11v18L20 38 4 29V11ZM4 11l16 9 16-9M20 20v18" />
+          <path d="m12 6.5 16 9v18M28 6.5l-16 9v18" />
+        </>
+      )}
+      {shape === "envelope" && <path d="M2 8h36v24H2zM2 8l18 15L38 8M2 32l14.4-12M38 32 23.6 20" />}
+    </svg>
+  );
 }
 
 export function WrapScroll() {
@@ -1095,22 +1125,28 @@ export function WrapScroll() {
     <div ref={rootRef} className={styles.root}>
       <div ref={scrollerRef} className={styles.scroller} role="region" aria-label="Wrap Scroll. Scroll inside this frame.">
         <div ref={pageRef} className={styles.page}>
-          <p className={styles.mark}>Wrap Scroll</p>
-          <h2 className={styles.hero}>This page is a sheet.</h2>
-          <p className={styles.intro}>{copy.intro}</p>
+          <div className={styles.cover}>
+            <div className={styles.mark}>
+              Wrap Scroll
+              <span data-rule="" />
+              <PaperMark shape={shape} />
+            </div>
+            <h2 className={styles.hero}>This page is a sheet.</h2>
+            <p className={styles.intro}>{copy.intro}</p>
+          </div>
           <span className={styles.rule} data-rule="" />
           <p className={styles.verse}>{copy.verse}</p>
           <p className={styles.verse}>Under it, the next page was waiting all along.</p>
           <p className={styles.verse}>{copy.back}</p>
           <span className={styles.rule} data-rule="" />
-          <p className={styles.foot}>Keep scrolling</p>
+          <p className={styles.foot}>Keep scrolling ↓</p>
         </div>
         <div className={styles.travel} aria-hidden="true" />
       </div>
       <div className={styles.overlay}>
         <div ref={underRef} className={styles.under}>
           <h2 className={styles.underTitle}>Underneath.</h2>
-          <p ref={lineRef} className={styles.underLine}>The page is still up there. Scroll up to bring it back.</p>
+          <p ref={lineRef} className={styles.underLine}>Scroll up to bring the page back.</p>
         </div>
         <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
       </div>
