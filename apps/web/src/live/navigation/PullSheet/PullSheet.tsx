@@ -29,7 +29,15 @@ const RECEDE = { drop: 16, shrink: 0.07, dim: 0.34 };
 const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
 
 /** `clientY` is where a pointer or finger last was; a wheel has none, and `last` is its latest travel. */
-type Hold = { from: number; finger: number; last: number; clientY: number | null; id: number | null };
+type Hold = {
+  from: number;
+  finger: number;
+  last: number;
+  clientY: number | null;
+  id: number | null;
+  turnAt: number;
+  direction: "up" | "down" | null;
+};
 
 function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, grip: HTMLButtonElement, content: HTMLElement) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -48,18 +56,23 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   let hold: Hold | null = null;
   let settling = false;
   let pressedBy = "";
-  let pressedGrip = false;
+  let tapCandidate = false;
   let touch: { id: number; x: number; y: number; owned: boolean | null; inContent: boolean; onGrip: boolean } | null = null;
-  let wheel: { travel: number; lastAt: number } | null = null;
   let wheelTimer: ReturnType<typeof setTimeout> | undefined;
   let listWheelAt = -Infinity;
   let showing = false;
   let showIndex = 0;
   let showAt = Infinity;
   let showHand: { from: number; to: number; start: number; ms: number; move: ShowMove } | null = null;
-  let written = { y: NaN, k: NaN, near: "" as Rest | "", lit: false };
+  const written = { y: Infinity, k: Infinity, near: "", pull: "" };
+
+  function stopWheel() {
+    clearTimeout(wheelTimer);
+    wheelTimer = undefined;
+  }
 
   function settleTo(next: Rest) {
+    stopWheel();
     rest = next;
     hold = null;
     sheet.removeAttribute("data-held");
@@ -75,9 +88,10 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   }
 
   function grab(finger: number, id: number | null, clientY: number | null) {
+    if (clientY !== null) stopWheel();
     settling = false;
     showHand = null;
-    hold = { from: motion.y, finger, last: finger, clientY, id };
+    hold = { from: motion.y, finger, last: finger, clientY, id, turnAt: finger, direction: null };
     motion.velocity = 0;
     sheet.setAttribute("data-held", "");
     loop.wake();
@@ -86,6 +100,12 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   /** `finger` is measured up from the card's bottom, so moving it up raises the sheet by the same amount. */
   function follow(finger: number, at: number, clientY: number | null) {
     if (!hold) return;
+    if (Math.abs(finger - hold.finger) > TOUCH_SLOP) tapCandidate = false;
+    // Measure reversals from the furthest point so slow movement counts and a pixel of jitter doesn't.
+    const travel = finger - hold.turnAt;
+    if (Math.abs(travel) >= 2) hold.direction = travel > 0 ? "up" : "down";
+    if (hold.direction === "up") hold.turnAt = Math.max(hold.turnAt, finger);
+    if (hold.direction === "down") hold.turnAt = Math.min(hold.turnAt, finger);
     hold.last = finger;
     hold.clientY = clientY;
     motion.y = heldAt(hold.from + finger - hold.finger, rests, height);
@@ -102,19 +122,31 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
 
   function render() {
     const k = recede(motion.y, rests);
-    const near = (["peek", "half", "full"] as const).reduce((best, name) => (Math.abs(rests[name] - motion.y) < Math.abs(rests[best] - motion.y) ? name : best), "peek" as Rest);
-    if (Math.abs(written.y - motion.y) > 0.01) sheet.style.transform = `translate3d(0, ${(height - motion.y).toFixed(2)}px, 0)`;
+    const near = restAfter(motion.y, 0, rests);
+    if (Math.abs(written.y - motion.y) > 0.01) {
+      sheet.style.transform = `translate3d(0, ${(height - motion.y).toFixed(2)}px, 0)`;
+      written.y = motion.y;
+    }
     // Only transforms and an opacity, so stepping back never repaints the page.
-    if (Math.abs(written.k - k) > 0.0005) {
+    if (k !== written.k && (k === 0 || k === 1 || Math.abs(written.k - k) > 0.0005)) {
+      written.k = k;
       if (page) page.style.transform = `translate3d(0, ${(k * RECEDE.drop).toFixed(2)}px, 0) scale(${(1 - k * RECEDE.shrink).toFixed(4)})`;
       if (dim) dim.style.opacity = (k * RECEDE.dim).toFixed(4);
       for (const corner of corners) corner.style.transform = `scale(${k.toFixed(4)})`;
     }
-    if (near !== written.near) labels.forEach(label => label.toggleAttribute("data-near", label.dataset.rest === near));
-    // The grip lights while a finger or pointer holds the sheet, or the grid's unseen hand does; a wheel's pull doesn't.
-    const lit = (hold !== null && hold.clientY !== null) || (touch !== null && touch.onGrip && touch.owned !== false) || showHand !== null;
-    if (lit !== written.lit) sheet.toggleAttribute("data-lit", lit);
-    written = { y: motion.y, k, near, lit };
+    if (near !== written.near) {
+      labels.forEach(label => label.toggleAttribute("data-near", label.dataset.rest === near));
+      written.near = near;
+    }
+    // A finger can rest on the grip before it moves far enough to own the drag.
+    const pulling = (hold !== null && hold.clientY !== null) || (touch?.onGrip && touch.owned !== false);
+    const hint = near === "peek" ? "up" : near === "full" ? "down" : "flat";
+    const pull = showHand ? (showHand.to > showHand.from ? "up" : "down") : pulling ? hold?.direction ?? hint : "";
+    if (pull !== written.pull) {
+      if (pull) grip.dataset.pull = pull;
+      else delete grip.dataset.pull;
+      written.pull = pull;
+    }
   }
 
   function show(now: number): number | null {
@@ -166,8 +198,8 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     "pointerdown",
     event => {
       pressedBy = event.pointerType;
-      if (event.pointerType === "touch" || event.button !== 0 || hold) return;
-      pressedGrip = grip.contains(event.target as Node);
+      if (event.pointerType === "touch" || event.button !== 0 || touch || (hold && !wheelTimer)) return;
+      tapCandidate = grip.contains(event.target as Node);
       const finger = fingerUp(event.clientY);
       flick.reset({ x: 0, y: finger, at: event.timeStamp });
       grab(finger, event.pointerId, event.clientY);
@@ -184,23 +216,23 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
   );
   const pointerEnd = (event: PointerEvent) => {
     if (hold?.id !== event.pointerId) return;
-    const moved = Math.abs(motion.y - hold.from) > TOUCH_SLOP;
-    // Capture sends the release to the sheet, so a tap is judged by where the press began.
-    if (!moved && pressedGrip) {
-      hold = null;
-      sheet.removeAttribute("data-held");
-      return cycle();
+    if (event.type !== "pointerup") {
+      motion.velocity = 0;
+      return settleTo(rest);
     }
+    // Capture sends the release to the sheet. A drag back to its starting point is still a drag.
+    if (tapCandidate) return cycle();
     release(event.timeStamp);
   };
   sheet.addEventListener("pointerup", pointerEnd, on);
   sheet.addEventListener("pointercancel", pointerEnd, on);
+  sheet.addEventListener("lostpointercapture", pointerEnd, on);
 
   sheet.addEventListener(
     "touchstart",
     event => {
       const point = event.changedTouches[0];
-      if (touch || !point) return;
+      if (touch || !point || (hold && !wheelTimer)) return;
       touch = { id: point.identifier, x: point.clientX, y: point.clientY, owned: null, inContent: content.contains(event.target as Node), onGrip: grip.contains(event.target as Node) };
       loop.wake();
     },
@@ -237,7 +269,9 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     const owned = touch.owned;
     touch = null;
     loop.wake();
-    if (owned) release(event.timeStamp);
+    if (!owned) return;
+    if (event.type === "touchcancel") settleTo(rest);
+    else release(event.timeStamp);
   };
   sheet.addEventListener("touchend", touchEnd, on);
   sheet.addEventListener("touchcancel", touchEnd, on);
@@ -246,7 +280,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     "wheel",
     event => {
       if (event.ctrlKey || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
-      if (!wheel) {
+      if (!wheelTimer) {
         const stillListing = event.timeStamp - listWheelAt < LIST_WHEEL_MS;
         const listScrolls = rest === "full" && !hold && !settling && content.contains(event.target as Node) && (content.scrollTop > 0 || event.deltaY > 0);
         if (stillListing || listScrolls) {
@@ -258,22 +292,15 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
       }
       event.preventDefault();
       // A pointer or finger already holding the sheet keeps it.
-      if (hold && !wheel) return;
+      if (hold && !wheelTimer) return;
       const delta = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 16 : event.deltaY;
-      if (!wheel) {
-        wheel = { travel: 0, lastAt: event.timeStamp };
+      if (!wheelTimer) {
         flick.reset({ x: 0, y: 0, at: event.timeStamp });
         grab(0, null, null);
       }
-      wheel.travel += delta;
-      wheel.lastAt = event.timeStamp;
-      follow(wheel.travel, event.timeStamp, null);
+      follow((hold?.last ?? 0) + delta, event.timeStamp, null);
       clearTimeout(wheelTimer);
-      wheelTimer = setTimeout(() => {
-        const lastAt = wheel?.lastAt ?? performance.now();
-        wheel = null;
-        release(lastAt);
-      }, WHEEL_LET_GO_MS);
+      wheelTimer = setTimeout(() => release(event.timeStamp), WHEEL_LET_GO_MS);
     },
     { ...on, passive: false },
   );
@@ -355,7 +382,7 @@ function startSheet(root: HTMLElement, dock: HTMLElement, sheet: HTMLElement, gr
     "change",
     () => {
       showHand = null;
-      if (showing && reduced.matches && !hold) settleTo("half");
+      if (reduced.matches && !hold && (showing || settling)) settleTo(showing ? "half" : rest);
       loop.wake();
     },
     on,
@@ -413,13 +440,11 @@ export function PullSheet() {
           aria-valuenow={1}
           aria-valuetext="Peek"
         >
-          <span className={styles.beam} data-side="left" aria-hidden="true" />
-          <span className={styles.beam} data-side="right" aria-hidden="true" />
           <span className={styles.bar} aria-hidden="true" />
         </button>
         <header className={styles.header}>
           <h2 className={styles.title}>Three rests</h2>
-          <p className={styles.subtitle}>Drag the grip, or flick it.</p>
+          <p className={styles.subtitle}>Drag, flick, or tap the grip.</p>
         </header>
         <div className={styles.edge} aria-hidden="true">
           <span />
@@ -433,19 +458,19 @@ export function PullSheet() {
               <span className={styles.label} data-rest="peek">
                 Peek
               </span>
-              <span className={styles.detail}>Only the grip and its title.</span>
+              <span className={styles.detail}>Grip and title.</span>
             </li>
             <li className={styles.row}>
               <span className={styles.label} data-rest="half">
                 Half
               </span>
-              <span className={styles.detail}>Room to choose without leaving the page.</span>
+              <span className={styles.detail}>Both layers in view.</span>
             </li>
             <li className={styles.row}>
               <span className={styles.label} data-rest="full">
                 Full
               </span>
-              <span className={styles.detail}>Everything, while the page steps back.</span>
+              <span className={styles.detail}>The page steps back.</span>
             </li>
           </ul>
           <h3 className={styles.section}>Moves</h3>
@@ -464,7 +489,7 @@ export function PullSheet() {
             </li>
             <li className={styles.row}>
               <span className={styles.label}>Scroll</span>
-              <span className={styles.detail}>At full the list scrolls; from its top, the sheet comes down.</span>
+              <span className={styles.detail}>At full, scroll to the top, then pull down.</span>
             </li>
             <li className={styles.row}>
               <span className={styles.label}>Escape</span>

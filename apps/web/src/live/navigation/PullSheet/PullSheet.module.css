@@ -3,9 +3,6 @@
   --ink: #0b0b0c;
   --muted: #6e6e73;
   --hairline: #ececef;
-  /* Lift Off's fringe as its letters come back, for the held grip's beams. */
-  --cool: #4285ff;
-  --warm: #ff8f29;
   --full: calc(100cqh - var(--space-4));
   --peek: 96px;
   --edge: var(--space-1);
@@ -161,10 +158,10 @@
   margin: 0;
   padding: 0;
   border: 0;
-  color: #94949b;
+  color: #898990;
   background: transparent;
   cursor: inherit;
-  transition: color 160ms ease;
+  transition: color 140ms ease;
 }
 
 /* A 48px target for a finger, reaching past the bar without moving the header. */
@@ -184,76 +181,69 @@
   width: var(--space-5);
   height: 5px;
   border-radius: 3px;
-  background: currentColor;
 }
 
-/*
- * While the sheet is held, a beam as thin as the bar runs out of each end: the bar's own colour into the cool or
- * warm, fading at its tip, with a faint glow. It grows by its transform alone, and draws back faster when let go.
- */
-.beam {
-  position: absolute;
-  top: 50%;
-  width: calc(9 * var(--space-1));
-  height: 5px;
-  border-radius: 3px;
-  pointer-events: none;
-  transform: translateY(-50%) scaleX(0);
-  transition: transform 220ms cubic-bezier(0.5, 0, 0.9, 0.6);
-}
-
-.beam::after {
+/* The halves share a round end at the hinge and rotate through level on a reversal. */
+.bar::before,
+.bar::after {
   content: "";
   position: absolute;
-  inset: -2px 0;
+  top: 0;
+  width: calc(50% + 2.5px);
+  height: 100%;
   border-radius: inherit;
-  background: inherit;
-  filter: blur(3px);
-  opacity: 0.5;
+  background: currentColor;
+  transition: transform 200ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-/* Each starts a little under its end of the bar, so the two read as one line. */
-.beam[data-side="left"] {
-  right: calc(50% + var(--space-5) / 2 - 3px);
-  transform-origin: 100% 50%;
-  background: linear-gradient(to left, currentColor, var(--cool) 40%, rgb(66 133 255 / 0));
+.bar::before {
+  left: 0;
+  transform-origin: calc(100% - 2.5px) center;
 }
 
-.beam[data-side="right"] {
-  left: calc(50% + var(--space-5) / 2 - 3px);
-  transform-origin: 0 50%;
-  background: linear-gradient(to right, currentColor, var(--warm) 40%, rgb(255 143 41 / 0));
+.bar::after {
+  right: 0;
+  transform-origin: 2.5px center;
 }
 
-.sheet[data-lit] .beam {
-  transform: translateY(-50%) scaleX(1);
-  transition: transform 380ms cubic-bezier(0.16, 1, 0.3, 1);
+@media (hover: hover) and (pointer: fine) {
+  .grip:hover {
+    color: var(--muted);
+  }
+}
+
+.grip[data-pull] {
+  color: #41424a;
+}
+
+.grip[data-pull="up"] {
+  --tilt: 8deg;
+}
+
+.grip[data-pull="down"] {
+  --tilt: -8deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .grip[data-pull] .bar::before,
+  .grip[data-pull] .bar::after {
+    transition-duration: 150ms;
+  }
+
+  .grip[data-pull] .bar::before {
+    transform: rotate(calc(-1 * var(--tilt, 0deg))) scaleX(1.4);
+  }
+
+  .grip[data-pull] .bar::after {
+    transform: rotate(var(--tilt, 0deg)) scaleX(1.4);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .beam,
-  .sheet[data-lit] .beam {
-    transform: translateY(-50%);
-    transition: opacity 120ms ease;
+  .bar::before,
+  .bar::after {
+    transition: none;
   }
-
-  .beam {
-    opacity: 0;
-  }
-
-  .sheet[data-lit] .beam {
-    opacity: 1;
-  }
-}
-
-@media (hover: hover) {
-  .grip:hover {
-    color: #7a7a82;
-  }
-}
-
-.sheet[data-held] .grip {
-  color: #66666e;
 }
 
 .sheet .grip:focus-visible {
@@ -261,7 +251,8 @@
 }
 
 .grip:focus-visible .bar {
-  box-shadow: 0 0 0 3px rgb(36 72 216 / 0.22);
+  outline: 2px solid var(--ground);
+  outline-offset: 4px;
 }
 
 .header {
@@ -368,7 +359,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: calc(10 * var(--space-1)) 1fr;
+  grid-template-columns: var(--space-7) 1fr;
   gap: var(--space-2);
   padding: var(--space-2) 0;
   border-top: 1px solid var(--hairline);
@@ -382,7 +373,19 @@
 }
 
 .label[data-near] {
+  position: relative;
   color: var(--ground);
+}
+
+.label[data-near]::before {
+  content: "";
+  position: absolute;
+  right: calc(100% + var(--space-1));
+  top: 10px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ground);
 }
 
 .detail {
