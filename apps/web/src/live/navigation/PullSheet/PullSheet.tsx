@@ -427,77 +427,77 @@ export function PullSheet() {
         ))}
       </div>
       <div ref={dockRef} className={styles.dock}>
-      <section ref={sheetRef} className={styles.sheet} aria-label="Pull Sheet">
-        <button
-          ref={gripRef}
-          type="button"
-          className={styles.grip}
-          role="slider"
-          aria-label="Sheet height"
-          aria-orientation="vertical"
-          aria-valuemin={1}
-          aria-valuemax={3}
-          aria-valuenow={1}
-          aria-valuetext="Peek"
-        >
-          <span className={styles.bar} aria-hidden="true" />
-        </button>
-        <header className={styles.header}>
-          <h2 className={styles.title}>Three rests</h2>
-          <p className={styles.subtitle}>Drag, flick, or tap the grip.</p>
-        </header>
-        <div className={styles.edge} aria-hidden="true">
-          <span />
-          <span />
-          <span />
-          <span />
-        </div>
-        <div ref={contentRef} className={styles.content}>
-          <ul className={styles.list}>
-            <li className={styles.row}>
-              <span className={styles.label} data-rest="peek">
-                Peek
-              </span>
-              <span className={styles.detail}>Grip and title.</span>
-            </li>
-            <li className={styles.row}>
-              <span className={styles.label} data-rest="half">
-                Half
-              </span>
-              <span className={styles.detail}>Both layers in view.</span>
-            </li>
-            <li className={styles.row}>
-              <span className={styles.label} data-rest="full">
-                Full
-              </span>
-              <span className={styles.detail}>The page steps back.</span>
-            </li>
-          </ul>
-          <h3 className={styles.section}>Moves</h3>
-          <ul className={styles.list}>
-            <li className={styles.row}>
-              <span className={styles.label}>Drag</span>
-              <span className={styles.detail}>The sheet stays under your finger, both ways.</span>
-            </li>
-            <li className={styles.row}>
-              <span className={styles.label}>Flick</span>
-              <span className={styles.detail}>Your speed carries it to the next rest.</span>
-            </li>
-            <li className={styles.row}>
-              <span className={styles.label}>Overpull</span>
-              <span className={styles.detail}>Past the top it gives a little, then springs back.</span>
-            </li>
-            <li className={styles.row}>
-              <span className={styles.label}>Scroll</span>
-              <span className={styles.detail}>At full, scroll to the top, then pull down.</span>
-            </li>
-            <li className={styles.row}>
-              <span className={styles.label}>Escape</span>
-              <span className={styles.detail}>Drops it back to the peek.</span>
-            </li>
-          </ul>
-        </div>
-      </section>
+        <section ref={sheetRef} className={styles.sheet} aria-label="Pull Sheet">
+          <button
+            ref={gripRef}
+            type="button"
+            className={styles.grip}
+            role="slider"
+            aria-label="Sheet height"
+            aria-orientation="vertical"
+            aria-valuemin={1}
+            aria-valuemax={3}
+            aria-valuenow={1}
+            aria-valuetext="Peek"
+          >
+            <span className={styles.bar} aria-hidden="true" />
+          </button>
+          <header className={styles.header}>
+            <h2 className={styles.title}>Three rests</h2>
+            <p className={styles.subtitle}>Drag, flick, or tap the grip.</p>
+          </header>
+          <div className={styles.edge} aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+          <div ref={contentRef} className={styles.content}>
+            <ul className={styles.list}>
+              <li className={styles.row}>
+                <span className={styles.label} data-rest="peek">
+                  Peek
+                </span>
+                <span className={styles.detail}>Grip and title.</span>
+              </li>
+              <li className={styles.row}>
+                <span className={styles.label} data-rest="half">
+                  Half
+                </span>
+                <span className={styles.detail}>Both layers in view.</span>
+              </li>
+              <li className={styles.row}>
+                <span className={styles.label} data-rest="full">
+                  Full
+                </span>
+                <span className={styles.detail}>The page steps back.</span>
+              </li>
+            </ul>
+            <h3 className={styles.section}>Moves</h3>
+            <ul className={styles.list}>
+              <li className={styles.row}>
+                <span className={styles.label}>Drag</span>
+                <span className={styles.detail}>The sheet stays under your finger, both ways.</span>
+              </li>
+              <li className={styles.row}>
+                <span className={styles.label}>Flick</span>
+                <span className={styles.detail}>Your speed carries it to the next rest.</span>
+              </li>
+              <li className={styles.row}>
+                <span className={styles.label}>Overpull</span>
+                <span className={styles.detail}>Past the top it gives a little, then springs back.</span>
+              </li>
+              <li className={styles.row}>
+                <span className={styles.label}>Scroll</span>
+                <span className={styles.detail}>At full, scroll to the top, then pull down.</span>
+              </li>
+              <li className={styles.row}>
+                <span className={styles.label}>Escape</span>
+                <span className={styles.detail}>Drops it back to the peek.</span>
+              </li>
+            </ul>
+          </div>
+        </section>
       </div>
     </div>
   );

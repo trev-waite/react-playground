@@ -15,7 +15,7 @@ type Key = readonly [number, number];
  * Both shapes are laid out along the page's long side, so a landscape page is turned a quarter first: in its
  * own frame, the long side runs up.
  */
-export type BoxLayout = {
+type BoxLayout = {
   turned: boolean;
   /** The box's front, across and up, its depth back from the page, and the paper past each end of the front. */
   width: number;
@@ -27,7 +27,7 @@ export type BoxLayout = {
   tuck: number;
 };
 
-export type EnvelopeLayout = {
+type EnvelopeLayout = {
   turned: boolean;
   across: number;
   long: number;
@@ -201,7 +201,7 @@ export function envelopeLayout(frame: Frame): EnvelopeLayout {
  * Paper already lying `h` up on that side, from folds made earlier, rolls on the inside of the bend. Only paper on
  * the moving side is ever folded, so a point on the crease itself, a hair either side, folds as that side does.
  */
-export function fold(p: Place, ox: number, oy: number, nx: number, ny: number, turn: number, radius: number, toward: number): Place {
+function fold(p: Place, ox: number, oy: number, nx: number, ny: number, turn: number, radius: number, toward: number): Place {
   const angle = Math.abs(turn);
   const side = turn < 0 ? -toward : toward;
   const tx = -ny;
@@ -561,7 +561,7 @@ export function placeFolded(p: Place, pose: FoldPose, yaw: number): Place {
 }
 
 /** How far the finished envelope sways either way as it idles; the box turns right round, as the sphere does. */
-export const SWAY = 0.22;
+const SWAY = 0.22;
 
 /** The idle turn on top of the pose's own, unwinding as the shape opens. */
 export function foldYaw(shape: FoldShape, spin: number, formed: number): number {

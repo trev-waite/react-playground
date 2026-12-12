@@ -12,7 +12,7 @@ import {
   revealDelay,
 } from "./revealTiming";
 
-export type MenuPillItem = {
+type MenuPillItem = {
   id: string;
   label: ReactNode;
   /** Needed when the label is an icon. */

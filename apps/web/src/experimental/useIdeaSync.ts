@@ -24,7 +24,8 @@ function syncIdeas(
   latest: () => Options,
   refreshRef: RefObject<() => void>,
   setChange: (change: IdeaChange) => void,
-): () => void {  const sync: { sequence: number; timer: ReturnType<typeof setTimeout> | undefined } = {
+): () => void {
+  const sync: { sequence: number; timer: ReturnType<typeof setTimeout> | undefined } = {
     sequence: 0,
     timer: undefined,
   };

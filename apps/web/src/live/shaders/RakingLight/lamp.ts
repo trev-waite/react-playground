@@ -3,7 +3,7 @@ import { followPointer, type PointerPlace } from "@/live/kit/Stage/tone";
 
 const FOLLOW_RATE = 6;
 export const LAMP_RISE_MS = MOTION.enterMs * 2;
-export const RESTING_LAMP: PointerPlace = { x: 0.2, y: 0.3 };
+const RESTING_LAMP: PointerPlace = { x: 0.2, y: 0.3 };
 
 export function idleLamp(seconds: number): PointerPlace {
   return { x: 0.5 + 0.42 * Math.sin(seconds * 0.35 - 1.2), y: 0.42 + 0.2 * Math.sin(seconds * 0.23 + 0.4) };

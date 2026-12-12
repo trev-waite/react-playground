@@ -32,8 +32,8 @@ export type Pose = {
 export type Frame = { width: number; height: number };
 
 /** The sphere's place on the finished page: its diameter as a share of the frame's shorter side, and its top as a share of its height. */
-export const SPHERE_SHARE = 0.34;
-export const SPHERE_TOP = 0.09;
+const SPHERE_SHARE = 0.34;
+const SPHERE_TOP = 0.09;
 export const TILT = 0.3;
 /** How far back the finished sphere sits, in camera distances, and how far the sheet tips back on the way. */
 export const DEPTH = 0.9;

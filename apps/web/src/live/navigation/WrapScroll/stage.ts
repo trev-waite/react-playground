@@ -2,7 +2,7 @@ import { creaseCorners, fitPoints, foldPoint, foldPoseAt, foldYaw, placeFolded, 
 import { poseAt, sheetPoint, sphereRadius, type Frame } from "./wrap";
 
 /** A part of the frame in its own pixels, from its top left. */
-export type Stage = { left: number; top: number; right: number; bottom: number };
+type Stage = { left: number; top: number; right: number; bottom: number };
 
 const STEPS = 48;
 /** Room left round the drawing's reach, in frame pixels, for its antialiased edge and what falls between samples. */

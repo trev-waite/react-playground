@@ -75,7 +75,7 @@ export function showLive(root: HTMLElement, surface: HTMLButtonElement, live: bo
   surface.disabled = !live;
 }
 
-export type GlCanvasOptions = {
+type GlCanvasOptions = {
   maxDpr: number;
   antialias?: boolean;
   /** Whether the canvas's own drawing buffer has a depth buffer; true by default. */
@@ -89,7 +89,7 @@ export type GlCanvasOptions = {
   sizeFrom?: Element;
 };
 
-export type GlCanvas = {
+type GlCanvas = {
   readonly gl: WebGL2RenderingContext;
   readonly ready: boolean;
   readonly size: CanvasSize | null;

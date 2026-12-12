@@ -287,7 +287,7 @@
   background: var(--paper);
   clip-path: inset(
     var(--lit-top, 4px) var(--lit-right, calc(4px + (var(--count) - 1 - var(--index)) * var(--segment))) var(--lit-bottom, 4px)
-      var(--lit-left, calc(4px + var(--index) * var(--segment))) round 999px
+    var(--lit-left, calc(4px + var(--index) * var(--segment))) round 999px
   );
   pointer-events: none;
   transition: clip-path 320ms cubic-bezier(0.2, 0.8, 0.2, 1);

@@ -580,7 +580,7 @@ try {
   const beforeManualSwipe = await scrollTop();
   const duringManualSwipe = await swipe(90);
   if (await play.getAttribute("data-playing") !== null || duringManualSwipe !== beforeManualSwipe ||
-      await playbackProgress() <= beforeManualProgress) {
+    await playbackProgress() <= beforeManualProgress) {
     failures.push("A phone swipe during playback should advance from the current Letterpress frame.");
   }
   await openPage(page, "text/Letterpress");

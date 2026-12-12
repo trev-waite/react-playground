@@ -1,6 +1,6 @@
 import path from "node:path";
 
-export type ApiConfig = {
+type ApiConfig = {
   port: number;
   hostname: string;
   corsOrigin: string;

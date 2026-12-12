@@ -198,7 +198,6 @@ void main() {
   outColor = vec4(clamp(color * shade, 0.0, 1.0), 1.0) * page.a;
 }`;
 
-
 /** Placing the folded shape in the scene, from its layout's own frame; fold.ts `placeFolded`. */
 const PLACE = `
 uniform float uTurned;

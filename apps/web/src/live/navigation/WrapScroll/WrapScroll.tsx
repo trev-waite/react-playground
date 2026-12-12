@@ -10,7 +10,7 @@ import { BOX_VERTEX, CORE_FRAGMENT, CORE_VERTEX, ENVELOPE_VERTEX, SHEET_FRAGMENT
 import { camera, clamp01, poles, poseAt, RESTING, shownSpin, smoothstep, sphereRadius, stepSpin, type Frame, type Pose } from "./wrap";
 import styles from "./WrapScroll.module.css";
 
-export type Shape = "sphere" | FoldShape;
+type Shape = "sphere" | FoldShape;
 
 const SHAPES: readonly { id: Shape; label: string }[] = [
   { id: "sphere", label: "Sphere" },
@@ -906,7 +906,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       if (page.offsetHeight !== measuredPage || scroller.clientHeight !== frame.height) measure();
       else readScroll();
       if (plain) drawPlain();
-      // Past the cut the reduced-motion drawing is identical at every scroll offset.
+        // Past the cut the reduced-motion drawing is identical at every scroll offset.
       else if (!wasStill || m < STILL_SWITCH) loop.wake();
     },
     { ...on, passive: true },

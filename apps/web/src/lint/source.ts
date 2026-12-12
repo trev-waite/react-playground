@@ -16,7 +16,7 @@ export const PORTABLE_IMPORTS = [
   /^vgpu$/,
 ];
 
-export type SourceFile = { file: string; text: string };
+type SourceFile = { file: string; text: string };
 
 /** Files under `src/<dir>` matching `pattern`, skipping tests and Experimental's WIP ideas. */
 export async function sources(dirs: string[], pattern: string): Promise<SourceFile[]> {
@@ -50,7 +50,7 @@ export function stripCssComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "");
 }
 
-export type CssRule = { selector: string; body: string; line: number; allowed: boolean };
+type CssRule = { selector: string; body: string; line: number; allowed: boolean };
 
 /** Innermost `selector { body }` blocks, which covers rules inside @media and keyframe steps. */
 export function cssRules(text: string): CssRule[] {

@@ -7,7 +7,7 @@ import type { Frame } from "./wrap";
  */
 export type Line = { ox: number; oy: number; nx: number; ny: number; low?: [number, number]; high?: [number, number]; banded?: boolean };
 
-export type CreaseMesh = {
+type CreaseMesh = {
   /** Each vertex's place on the page, 0 to 1 across and down, as the texture reads it. */
   uv: Float32Array;
   /** The middle of the piece each vertex belongs to, which decides the panel it folds with. */

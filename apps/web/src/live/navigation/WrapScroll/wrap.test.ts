@@ -20,7 +20,7 @@ function grid(frame: Frame, cells: number): [number, number][] {
 function screenTop(m: number, frame: Frame): number {
   const { distance } = camera(frame, FOV);
   const pose = poseAt(m, frame, distance);
-  return Math.max(...upperOutline(pose, frame).map((point) => ((point.y + pose.shiftY) * distance) / (distance - point.z)));
+  return Math.max(...upperOutline(pose, frame).map(point => ((point.y + pose.shiftY) * distance) / (distance - point.z)));
 }
 
 describe("Wrap Scroll pose", () => {
