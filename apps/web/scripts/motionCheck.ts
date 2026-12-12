@@ -24,6 +24,9 @@ const browser = await chromium.launch();
 const lines: string[] = [];
 let failed = false;
 
+/** A zoom multiplies its size at an even rate, so it has doubled within the first few percent of its travel; a pause there still shows. */
+const ZOOM_MOVE_SHARE = 0.02;
+
 /** Records a scenario's traces and judges them; a finding that is not a pass fails the run. */
 async function scenario(name: string, capture: () => Promise<[string, Trace, Check[]][]>) {
   for (const [part, trace, checks] of await capture()) {
@@ -111,7 +114,7 @@ try {
     await page.close();
     return [
       ["zooming in", opened, [
-        { check: "stall", track: "portal.scale" },
+        { check: "stall", track: "portal.scale", minMoveShare: ZOOM_MOVE_SHARE },
         { check: "overshoot", track: "portal.scale", to: 1, max: 0.001 },
         { check: "snap", track: "portal.scale", to: 1, within: 0.001 },
         { check: "settle", track: "portal.scale", to: 1, within: 0.001 },
@@ -119,7 +122,7 @@ try {
         { check: "settle", track: "content.opacity", to: 1, within: 0.01 },
       ]],
       ["zooming out", closed, [
-        { check: "stall", track: "portal.scale" },
+        { check: "stall", track: "portal.scale", minMoveShare: ZOOM_MOVE_SHARE },
         { check: "overshoot", track: "portal.width", to: size, max: 0.5 },
         { check: "snap", track: "portal.width", to: size, within: 0.5 },
       ]],
