@@ -12,6 +12,9 @@ const PROJECT_SECONDS = 0.18;
 const STIFFNESS = 260;
 const DAMPING_RATIO = 0.88;
 const SETTLED = 0.2;
+/** How quickly the grip changes shape, per second: halfway in about 140ms. */
+const GRIP_RATE = 12;
+const GRIP_SETTLED = 0.002;
 
 export function restsFor(height: number): Rests {
   const full = height - TOP_GAP;
@@ -64,6 +67,20 @@ export function stepSpring(motion: Motion, target: number, seconds: number): Mot
 
 export function springSettled(motion: Motion, target: number): boolean {
   return Math.abs(target - motion.y) < SETTLED && Math.abs(motion.velocity) < SETTLED * 10;
+}
+
+/**
+ * One step of the grip's shape toward `target`: it starts gently, never overshoots, and carries its speed through a
+ * change of target. Critically damped and solved exactly, so it moves the same at any frame rate.
+ */
+export function stepGrip(motion: Motion, target: number, seconds: number): Motion {
+  const away = motion.y - target;
+  const lead = motion.velocity + GRIP_RATE * away;
+  const decay = Math.exp(-GRIP_RATE * seconds);
+  const y = target + (away + lead * seconds) * decay;
+  const velocity = (motion.velocity - GRIP_RATE * lead * seconds) * decay;
+  const settled = Math.abs(y - target) < GRIP_SETTLED && Math.abs(velocity) < GRIP_SETTLED * GRIP_RATE;
+  return settled ? { y: target, velocity: 0 } : { y, velocity };
 }
 
 /** How far the sheet has climbed from half toward full: the page behind steps back by this much. */
