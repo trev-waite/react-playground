@@ -36,5 +36,7 @@ export const cardOrder: readonly string[] = [
   "navigation/DepthScroll",
   "hairlines",
   "text/WordClock",
+  "inputs/TimeFold",
+  "inputs/WaveTrim",
   "buttons/SwellButton",
 ];

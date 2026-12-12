@@ -40,6 +40,8 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 
 Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere). Lift Off, Orbs ("look great") and Glass Tile ("the glass tile itself looks great"). Asked for "a retro styled race like art / text effect", the owner picked "Both" pitches, Night Drive (a line painted on a hairline night road) and Speed Type (striped italic letters that lap the card), then left polish to "your best judgement based on my previous decisions". Tried on a phone: "So good! Speed type looks good." Night Drive with its moon: "Looks good", then "put an Easter egg after 60 seconds of viewing": a minute in, a chequered flag stands at the roadside as you pass. Depth Scroll ("looks great"), once the pages followed the finger and the copy stopped being a design poster. Swell Button ("the button one we can move forward with").
 
+Picked Time Fold and Wave Trim together. “Build both! Take both through polish”
+
 | Rejected | Why |
 |---|---|
 | 3D mid-century comic scene | "I don't like this." |

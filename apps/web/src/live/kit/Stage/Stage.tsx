@@ -40,6 +40,8 @@ type StageProps = {
   label?: string;
   role?: "img" | "group" | "region";
   className?: string;
+  /** Reserve room for a size container when the host has no explicit height. */
+  intrinsicHeight?: string;
   /**
    * Runs once, the first time the stage is mostly on screen (at once under
    * reduced motion). Play the opening here with `play` from the choreography;
@@ -49,7 +51,7 @@ type StageProps = {
   children: ReactNode;
 };
 
-export function Stage({ label, role, className, onOpen, children }: StageProps) {
+export function Stage({ label, role, className, intrinsicHeight, onOpen, children }: StageProps) {
   const ref = useRef<HTMLDivElement>(null);
   const open = useEffectEvent((root: HTMLDivElement) => onOpen?.(root));
 
@@ -59,17 +61,18 @@ export function Stage({ label, role, className, onOpen, children }: StageProps) 
     return watchOpening(root, () => open(root));
   }, []);
 
-  return (
+  const stage = (
     <div
       ref={ref}
       className={className ? `${stageStyles.root} ${className}` : stageStyles.root}
-      style={MOTION_VARIABLES}
+      style={intrinsicHeight ? { ...MOTION_VARIABLES, containIntrinsicBlockSize: intrinsicHeight } : MOTION_VARIABLES}
       role={role}
       aria-label={label}
     >
       {children}
     </div>
   );
+  return intrinsicHeight ? <div className={stageStyles.host}>{stage}</div> : stage;
 }
 
 export function Words({ text }: { text: string }) {
