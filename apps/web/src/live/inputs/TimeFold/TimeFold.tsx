@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "r
 import { Stage } from "@/live/kit/Stage/Stage";
 import { visibleLoop, type VisibleLoop } from "@/live/kit/visibleLoop";
 import { useShowcase } from "@/live/kit/useShowcase";
+import { clockDigits } from "./clockDigits";
 import { cityClock, DAY, QUARTER, ribbon, snap } from "./time";
 import styles from "./TimeFold.module.css";
 
@@ -43,35 +44,43 @@ export function TimeFold({ cities = CITIES, initialTime, onChange }: TimeFoldPro
   const position = useRef(0);
   const drag = useRef<{ id: number; x: number; start: number; width: number; seek: boolean; moved: boolean } | null>(null);
   const settle = useRef<VisibleLoop | null>(null);
-  const rows = cities.map(city => {
+  const rows = useMemo(() => cities.map(city => {
     const read = cityClock(city.timeZone);
     return { ...city, read, ...read(origin) };
-  });
+  }), [cities, origin]);
   const paint = useRef<(value: number) => void>(() => {});
 
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
     const tapes = Array.from(element.querySelectorAll<HTMLElement>(`.${styles.tape}`));
-    const times = element.querySelectorAll<HTMLElement>(`.${styles.time}`);
+    const clocks = clockDigits(element, Array.from(element.querySelectorAll<HTMLElement>(`.${styles.time}`)));
     const dates = element.querySelectorAll<HTMLElement>(`.${styles.date}`);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let last: number | undefined;
+    let changedAt = -Infinity;
     paint.current = value => {
       const transform = `translate3d(${-value / (DAY * 3) * 100}%, 0, 0)`;
       for (const tape of tapes) tape.style.transform = transform;
       const step = snap(value);
       if (last === step) return;
+      const now = performance.now();
+      const direction = step - (last ?? step);
+      const elapsed = Math.abs(direction) > 1 ? Math.min(150, now - changedAt) : now - changedAt;
+      const interval = elapsed / Math.max(1, Math.abs(direction));
+      changedAt = now;
       last = step;
       const text = rows.map(({ name, read }, i) => {
         const { date, time } = read(origin + step * QUARTER);
         if (dates[i]!.textContent !== date) dates[i]!.textContent = date;
-        times[i]!.textContent = time;
+        clocks.update(i, time, reduced.matches ? 0 : direction, interval);
         return `${name} ${date} ${time}`;
       });
       element.setAttribute("aria-valuenow", String(step));
       element.setAttribute("aria-valuetext", text.join(", "));
     };
     paint.current(position.current);
+    return clocks.stop;
   }, [origin, rows]);
 
   useLayoutEffect(() => () => settle.current?.stop(), []);
@@ -173,7 +182,11 @@ export function TimeFold({ cities = CITIES, initialTime, onChange }: TimeFoldPro
           <div key={`${row.name}:${row.timeZone}`} aria-hidden="true">
             <div className={styles.heading}>
               {row.name}<span className={styles.date}>{row.date}</span>
-              <span className={styles.time}>{row.time}</span>
+              <span className={styles.time}>
+                {row.time.split("").map((digit, i) => digit === ":" ? digit : (
+                  <span key={i} className={styles.digit}><span>{digit}</span><span /></span>
+                ))}
+              </span>
             </div>
             <Ribbon timeZone={row.timeZone} origin={origin} />
           </div>

@@ -1,0 +1,322 @@
+import { describe, expect, test } from "bun:test";
+import { Mesh, STRIDE } from "./mesh";
+import { worlds } from "./worlds";
+import { solstice } from "./solstice";
+import { halftone } from "./halftone";
+import { actionClock, framing, openingView, viewScale, type Diorama } from "./scene";
+import { route, town } from "./town";
+import { flight, ride, trails, vehicles } from "./traffic";
+
+describe("Diorama", () => {
+  for (const scene of worlds) {
+    test(`${scene.name} has finite, repeatable geometry and reuses its animation buffer`, () => {
+      const mesh = new Mesh(scene.triangles ?? 25000);
+      const buffer = mesh.vertices().buffer;
+      scene.build(mesh);
+      const world = mesh.vertices().slice();
+      mesh.place(0, 0);
+      mesh.material = 0;
+      scene.glass?.(mesh);
+      for (const body of scene.bodies ?? []) {
+        mesh.place(0, 0);
+        body.build(mesh);
+      }
+      expect(mesh.vertices().buffer).toBe(buffer);
+      expect(world.length).toBeGreaterThan(0);
+      expect(world.length % (STRIDE * 3)).toBe(0);
+      expect(world.every(Number.isFinite)).toBe(true);
+      mesh.clear();
+      scene.build(mesh);
+      expect(mesh.vertices().every((n, i) => n === world[i])).toBe(true);
+      const moving = new Mesh(4800);
+      const initialBuffer = moving.vertices().buffer;
+      scene.animate!(moving, 0);
+      const first = moving.vertices();
+      const start = first.slice();
+      moving.clear();
+      scene.animate!(moving, 1);
+      const next = moving.vertices();
+      expect(next.buffer).toBe(first.buffer);
+      expect(next.every(Number.isFinite)).toBe(true);
+      expect(next.some((n, i) => n !== start[i])).toBe(true);
+      for (const progress of [0.08, 0.27, 0.45, 0.52, 0.73, 0.97]) {
+        moving.clear();
+        scene.animate!(moving, 1.71, progress);
+        expect(moving.vertices().buffer).toBe(initialBuffer);
+        expect(moving.vertices().every(Number.isFinite)).toBe(true);
+        for (const part of scene.bodies ?? [])
+          expect(Object.values(part.pose(1.71, progress)).every(Number.isFinite)).toBe(true);
+      }
+    });
+  }
+
+  test("a shot finishes without restarting on a second tap or jumping at the loop boundary", () => {
+    const clock = actionClock(halftone);
+    const duration = halftone.action!.duration;
+    clock.trigger(false);
+    clock.advance(duration / 2, false);
+    clock.trigger(false);
+    expect(clock.value).toBeCloseTo(0.5);
+    expect(clock.active).toBe(true);
+    clock.advance(duration, false);
+    expect(clock.active).toBe(false);
+    expect(clock.value).toBe(0);
+    const mesh = new Mesh(4800);
+    halftone.animate!(mesh, 0, 0);
+    const rest = mesh.vertices().slice();
+    mesh.clear();
+    halftone.animate!(mesh, 0, 1);
+    expect(mesh.vertices().length).toBe(rest.length);
+    expect(mesh.vertices().every((n, i) => Math.abs(n - rest[i]!) < 0.0001)).toBe(true);
+    clock.trigger(true);
+    expect(clock.active).toBe(false);
+    expect(clock.value).toBeGreaterThan(0);
+    clock.trigger(true);
+    expect(clock.value).toBe(0);
+  });
+
+  test("sunset can reverse in flight, then settle immediately with reduced motion", () => {
+    const clock = actionClock(solstice);
+    const duration = solstice.action!.duration;
+    expect(clock.trigger(false)).toBe(true);
+    clock.advance(duration * 0.66, false);
+    expect(clock.trigger(false)).toBe(false);
+    expect(clock.value).toBeCloseTo(0.66);
+    clock.advance(duration * 0.1, false);
+    expect(clock.value).toBeCloseTo(0.56);
+    clock.advance(0, true);
+    expect(clock.value).toBe(0);
+    expect(clock.trigger(true)).toBe(true);
+    expect(clock.value).toBe(1);
+    expect(clock.active).toBe(false);
+  });
+
+  test("a static scene needs only its camera, name, and build function", () => {
+    const third: Diorama = {
+      name: "Obelisk",
+      camera: { yaw: 1, tilt: 0.4, centerY: 5, centerDepth: 0, focus: 0 },
+      build: mesh => mesh.box(0, 0, 0, 1, 10, 1, 0x878679),
+    };
+    const mesh = new Mesh(1);
+    third.build(mesh);
+    expect(mesh.vertices().length).toBe(12 * 3 * STRIDE);
+    expect(openingView(third)).toEqual({ yaw: 1, tilt: 0.4, zoom: 1, x: 0, y: 0 });
+  });
+
+  test("the opening views fit the desktop and phone viewports", () => {
+    for (const scene of worlds) {
+      const mesh = new Mesh(58000);
+      scene.build(mesh);
+      const vertices = mesh.vertices();
+      const { yaw, tilt, centerY, centerDepth } = scene.camera;
+      let wide = 0,
+        high = 0;
+      for (let i = 0; i < vertices.length; i += STRIDE) {
+        const x = vertices[i]!,
+          y = vertices[i + 1]!,
+          z = vertices[i + 2]!;
+        const depth = x * Math.sin(yaw) + z * Math.cos(yaw);
+        wide = Math.max(wide, Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)));
+        high = Math.max(high, Math.abs((y - centerY) * Math.cos(tilt) - (depth - centerDepth) * Math.sin(tilt)));
+      }
+      for (const [w, h] of [
+        [1280, 648],
+        [320, 542],
+      ] as const) {
+        expect(wide * viewScale(w, h, scene)).toBeLessThan(w / 2);
+        expect(high * viewScale(w, h, scene)).toBeLessThan(h / 2);
+      }
+    }
+  });
+
+  test("the high and reverse orbits include the whole plinth and canopy", () => {
+    for (const scene of worlds) {
+      const mesh = new Mesh(scene.triangles!);
+      scene.build(mesh);
+      const v = mesh.vertices();
+      const fit = framing(v);
+      for (let j = 0; j < 12; j++) {
+        const view = { ...openingView(scene), tilt: j % 2 ? 0.94 : 0.52, yaw: (j * Math.PI) / 6 };
+        let radius = 0;
+        const dx = Math.sin(view.yaw),
+          dz = Math.cos(view.yaw);
+        for (let i = 0; i < v.length; i += STRIDE) {
+          const d = dx * v[i]! + dz * v[i + 2]! - scene.camera.centerDepth;
+          const y = (v[i + 1]! - scene.camera.centerY) * Math.cos(view.tilt) - d * Math.sin(view.tilt);
+          radius = Math.max(radius, Math.abs(y));
+        }
+        expect(fit(view, scene)).toBeGreaterThan(2 * radius);
+      }
+    }
+  });
+
+  test("the elevated train keeps its spacing and speed around the bends", () => {
+    const cars = halftone.bodies!;
+    let min = Infinity,
+      max = 0,
+      drift = 0;
+    for (let i = 0; i < 1800; i++) {
+      const time = i / 100;
+      const head = cars[0]!.pose(time),
+        next = cars[0]!.pose(time + 0.01);
+      drift = Math.max(drift, Math.abs(Math.hypot(head.x - next.x, head.z - next.z) * 100 - 2.59));
+      for (let j = 1; j < cars.length; j++) {
+        const a = cars[j - 1]!.pose(time),
+          b = cars[j]!.pose(time);
+        const gap = Math.hypot(a.x - b.x, a.z - b.z);
+        min = Math.min(min, gap);
+        max = Math.max(max, gap);
+      }
+    }
+    expect(min).toBeGreaterThan(3.4);
+    expect(max).toBeLessThan(3.58);
+    expect(drift).toBeLessThan(0.02);
+  });
+
+  test("both bike lanes stay clear of the plazas and carry the light walls around bends at constant speed", () => {
+    for (const lane of [0, 1]) {
+      const speed = lane === 0 ? 6.2 : 7.5;
+      let drift = 0,
+        clearance = Infinity;
+      for (let i = -100; i < 2400; i++) {
+        const p = ride(lane, i / 100),
+          next = ride(lane, (i + 1) / 100);
+        const step = Math.hypot(next.x - p.x, next.z - p.z);
+        drift = Math.max(drift, Math.abs(step * 100 - speed));
+        clearance = Math.min(clearance, Math.max(Math.abs(p.x), Math.abs(p.z)));
+      }
+      expect(drift).toBeLessThan(0.001);
+      expect(clearance).toBeGreaterThan(14.9);
+    }
+    const mesh = new Mesh(4800);
+    trails(mesh, 0);
+    const start = mesh.vertices();
+    mesh.clear();
+    trails(mesh, 7);
+    expect(mesh.vertices().buffer).toBe(start.buffer);
+    expect(mesh.vertices().every(Number.isFinite)).toBe(true);
+  });
+
+  test("prebuilt vehicles use the same transform as their trails and keep tires on the road while leaning", () => {
+    const mesh = new Mesh(town.triangles!);
+    town.build(mesh);
+    const buffer = mesh.vertices().buffer;
+    const transform = new Float32Array(16);
+    for (const body of vehicles) {
+      mesh.place(0, 0);
+      const start = mesh.vertices().length;
+      body.build(mesh);
+      const v = mesh.vertices().subarray(start);
+      expect(v.buffer).toBe(buffer);
+      expect(v.length).toBeGreaterThan(0);
+      expect(v.every(Number.isFinite)).toBe(true);
+      for (const time of [0, 1.7, 2.13, 2.54, 2.98, 4.23]) {
+        const p = body.pose(time);
+        mesh.place(p.x, p.z, p.heading, p.altitude, p.bank, p.pitch);
+        mesh.writeTransform(transform);
+        const point = mesh.point(0.5, 0.3, -0.9);
+        for (let axis = 0; axis < 3; axis++) {
+          const world =
+            transform[axis]! * 0.5 + transform[4 + axis]! * 0.3 - transform[8 + axis]! * 0.9 + transform[12 + axis]!;
+          expect(world).toBeCloseTo(point[axis]!, 5);
+        }
+        let lowest = Infinity;
+        for (let i = 0; i < v.length; i += STRIDE) {
+          const y = transform[1]! * v[i]! + transform[5]! * v[i + 1]! + transform[9]! * v[i + 2]! + transform[13]!;
+          lowest = Math.min(lowest, y);
+        }
+        if (body.pose === flight) expect(lowest).toBeGreaterThan(8);
+        else expect(lowest).toBeCloseTo(0, 5);
+      }
+    }
+  });
+
+  test("the plane clears the entire skyline over a full orbit", () => {
+    const mesh = new Mesh(town.triangles!);
+    town.build(mesh);
+    const v = mesh.vertices();
+    const path = Array.from({ length: 250 }, (_, i) => flight(i / 10));
+    let clearance = Infinity;
+    for (let i = 0; i < v.length; i += 3 * STRIDE) {
+      const j = i + STRIDE,
+        k = j + STRIDE;
+      const high = Math.max(v[i + 1]!, v[j + 1]!, v[k + 1]!);
+      if (high < 8) continue;
+      const l = Math.min(v[i]!, v[j]!, v[k]!),
+        r = Math.max(v[i]!, v[j]!, v[k]!);
+      const front = Math.max(v[i + 2]!, v[j + 2]!, v[k + 2]!),
+        back = Math.min(v[i + 2]!, v[j + 2]!, v[k + 2]!);
+      for (const p of path) {
+        const dx = Math.max(0, l - p.x, p.x - r),
+          dz = Math.max(0, back - p.z, p.z - front);
+        const dy = Math.max(0, p.altitude - high);
+        clearance = Math.min(clearance, dx * dx + dy * dy + dz * dz);
+      }
+    }
+    expect(Math.sqrt(clearance)).toBeGreaterThan(2.53);
+  });
+
+  test("the plane banks around the tower, following the tangent of its path", () => {
+    let clearance = Infinity;
+    for (let i = 0; i < 250; i++) {
+      const t = i * 0.1;
+      const p = flight(t),
+        next = flight(t + 0.001);
+      const dx = next.x - p.x,
+        dz = next.z - p.z;
+      expect(dx * Math.sin(p.heading) + dz * Math.cos(p.heading)).toBeCloseTo(Math.hypot(dx, dz), 7);
+      clearance = Math.min(
+        clearance,
+        Math.hypot(Math.max(0, Math.abs(p.x + 4.95) - 2.16), Math.max(0, Math.abs(p.z + 6.18) - 2.16))
+      );
+    }
+    expect(clearance).toBeGreaterThan(2.53);
+  });
+
+  test("pedestrians stay inside the inner circuit and walk continuously", () => {
+    let longestStep = 0;
+    for (let id = 0; id < 18; id++) {
+      let previous = route(id, 0);
+      for (let tick = 1; tick <= 800; tick++) {
+        const p = route(id, tick / 10);
+        longestStep = Math.max(longestStep, Math.hypot(previous.x - p.x, previous.z - p.z));
+        if (Math.abs(p.x - 1.3) < 1.8) expect(Math.abs(p.z - 3.58)).toBeLessThan(0.56);
+        if (Math.abs(p.z - 1) < 1.9) expect(Math.abs(p.x + 1.28)).toBeLessThan(0.56);
+        expect(Math.max(Math.abs(p.x), Math.abs(p.z))).toBeLessThan(13.5);
+        previous = p;
+      }
+    }
+    expect(longestStep).toBeLessThan(0.09);
+  });
+});
+
+test("the painted gradient keeps the same corner colors across both triangles", () => {
+  const mesh = new Mesh(2);
+  mesh.face([0xff0000, 0x00ff00, 0x0000ff, 0xffffff], [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]);
+  const vertices = mesh.vertices();
+  const colors = [];
+  for (let i = 3; i < vertices.length; i += STRIDE) {
+    colors.push(Array.from(vertices.subarray(i, i + 3)));
+  }
+  expect(colors).toEqual([
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+    [1, 0, 0],
+    [0, 0, 1],
+    [1, 1, 1],
+  ]);
+});
+
+test("cockpits fit the reusable scratch mesh on consecutive vehicle changes", () => {
+  const mesh = new Mesh(4800);
+  const original = mesh.vertices().buffer;
+  for (const body of vehicles) {
+    mesh.clear();
+    body.pilot!.cockpit(mesh);
+    const vertices = mesh.vertices();
+    expect(vertices.buffer).toBe(original);
+    expect(vertices.length).toBeGreaterThan(0);
+    expect(vertices.every(Number.isFinite)).toBe(true);
+  }
+});

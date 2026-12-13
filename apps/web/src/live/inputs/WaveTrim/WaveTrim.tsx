@@ -1,8 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { useShowcase } from "@/live/kit/useShowcase";
-import { BAR_COUNT, bars, initialSelection, overviewPeaks, phrase, timestamp, trim, type Clip, type Selection } from "./clip";
+import { BAR_COUNT, bars, initialSelection, overviewPeaks, timestamp, trim, type Clip, type Selection } from "./clip";
 import { usePlayback } from "./usePlayback";
+import { useRecording } from "./example";
+import { pour, STEPS, TONES } from "./connector";
 import styles from "./WaveTrim.module.css";
 
 type WaveTrimProps = {
@@ -19,12 +21,18 @@ function Wave({ path, className }: { path?: string; className?: string }) {
   );
 }
 
+const dots = Array.from({ length: STEPS }, (_, step) => (
+  <g key={step}>
+    {Array.from({ length: TONES }, (_, tone) => <path key={tone} style={{ "--tone": (tone + 1) / TONES } as CSSProperties} />)}
+  </g>
+));
+
 export function WaveTrim({ clip, onChange }: WaveTrimProps) {
-  const audio = useMemo(() => clip ?? phrase(), [clip]);
-  const duration = audio.samples.length / audio.sampleRate;
+  const audio = useRecording(clip);
+  const duration = audio ? audio.samples.length / audio.sampleRate : 0;
   return (
     <Stage className={styles.stage} intrinsicHeight="18rem">
-      {duration > 0 && Number.isFinite(duration)
+      {!audio ? null : duration > 0 && Number.isFinite(duration)
         ? <Editor key={duration} audio={audio} duration={duration} onChange={onChange} />
         : <span role="status">No audio</span>}
     </Stage>
@@ -34,18 +42,28 @@ export function WaveTrim({ clip, onChange }: WaveTrimProps) {
 function Editor({ audio, duration, onChange }: { audio: Clip; duration: number; onChange?: WaveTrimProps["onChange"] }) {
   const root = useRef<HTMLDivElement>(null);
   const source = useRef<HTMLDivElement>(null);
+  const bridge = useRef<SVGSVGElement>(null);
   const [selection, setSelection] = useState(() => initialSelection(duration));
-  const segment = useRef<HTMLDivElement>(null);
-  const crop = useRef<HTMLDivElement>(null);
-  const bridge = useRef<SVGPathElement>(null);
   const detail = useRef<HTMLDivElement>(null);
   const readout = useRef<HTMLSpanElement>(null);
   const length = useRef<HTMLSpanElement>(null);
   const held = useRef<{ id: number; edge: keyof Selection; x: number; width: number; origin: number } | null>(null);
   const range = { start: selection.start * duration, end: selection.end * duration };
-  const audioPlayer = usePlayback(root, audio);
+  const flow = useRef<ReturnType<typeof pour>>(null);
+  // Set on the waves alone: every dot would restyle each frame if the editor held it.
+  const showProgress = useCallback((progress: number) => {
+    for (const wave of [detail.current, source.current]) wave?.style.setProperty("--progress", `${progress * 100}%`);
+    flow.current?.setProgress(progress);
+  }, []);
+  const audioPlayer = usePlayback(root, detail, audio, range, showProgress);
+  const active = audioPlayer.status === "playing" || audioPlayer.status === "cued";
   const waveform = useMemo(() => overviewPeaks(audio.samples), [audio.samples]);
   const overview = useMemo(() => bars(waveform), [waveform]);
+
+  useLayoutEffect(() => {
+    const current = flow.current = pour(bridge.current!);
+    return current.stop;
+  }, []);
 
   const draw = useRef<(range: Selection) => void>(() => {});
   useLayoutEffect(() => {
@@ -54,12 +72,9 @@ function Editor({ audio, duration, onChange }: { audio: Clip; duration: number; 
       const x = start * 100;
       const y = end * 100;
       line?.setAttribute("d", bars(waveform, start, end, audio.samples));
-      bridge.current?.setAttribute("d", `M0 0C0 48 ${x} 52 ${x} 100H${y}C${y} 52 100 48 100 0Z`);
-      if (segment.current) {
-        segment.current.style.left = `${x}%`;
-        segment.current.style.right = `${100 - y}%`;
-      }
-      if (crop.current) crop.current.style.clipPath = `inset(0 ${100 - y}% 0 ${x}%)`;
+      source.current?.style.setProperty("--start", `${x}%`);
+      source.current?.style.setProperty("--end", `${y}%`);
+      flow.current?.to({ start, end });
       if (readout.current) readout.current.textContent = `${timestamp(start * duration)}  –  ${timestamp(end * duration)}`;
       if (length.current) length.current.textContent = `${((end - start) * duration).toFixed(2)} s`;
     };
@@ -86,11 +101,12 @@ function Editor({ audio, duration, onChange }: { audio: Clip; duration: number; 
   }
 
   function begin(event: PointerEvent<HTMLDivElement>, edge: keyof Selection) {
-    if (!source.current || held.current || event.button !== 0) return;
+    if (!source.current || held.current || !event.isPrimary || event.button !== 0) return;
     audioPlayer.stop();
     const width = source.current.getBoundingClientRect().width;
     held.current = { id: event.pointerId, edge, x: event.clientX, width, origin: range[edge] };
     event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.dataset.held = "";
   }
 
   function handle(edge: keyof Selection) {
@@ -115,7 +131,9 @@ function Editor({ audio, duration, onChange }: { audio: Clip; duration: number; 
           adjust(drag.edge, drag.origin + (event.clientX - drag.x) / drag.width * duration);
         }}
         onLostPointerCapture={event => {
-          if (event.pointerId === held.current?.id) held.current = null;
+          if (event.pointerId !== held.current?.id) return;
+          held.current = null;
+          delete event.currentTarget.dataset.held;
         }}
         onKeyDown={event => {
           const by = event.shiftKey ? 1 : 0.1;
@@ -128,31 +146,31 @@ function Editor({ audio, duration, onChange }: { audio: Clip; duration: number; 
           event.preventDefault();
           adjust(edge, range[edge] + delta);
         }}
-      />
+      >
+        <span className={styles.grip} />
+      </div>
     );
   }
 
   return (
-    <div ref={root} className={styles.editor} data-playing={audioPlayer.status === "playing" || undefined}>
-      <div ref={detail} className={styles.detail}>
+    <div ref={root} className={styles.editor} data-active={active || undefined}>
+      <div ref={detail} className={styles.detail} {...audioPlayer.slider}>
         <Wave />
-        {audioPlayer.status === "playing" && <Wave path={bars(waveform, selection.start, selection.end, audio.samples)} className={styles.played} />}
+        {active && <Wave path={bars(waveform, selection.start, selection.end, audio.samples)} className={styles.played} />}
       </div>
-      <svg className={styles.bridge} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <path ref={bridge} />
+      <svg ref={bridge} className={styles.bridge} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {dots}
       </svg>
       <div ref={source} className={styles.source}>
-        <Wave path={overview} />
-        <div ref={segment} className={styles.segment}>
+        <Wave path={overview} className={styles.outside} />
+        <div className={styles.segment}>
           {handle("start")}
           {handle("end")}
         </div>
-        <div ref={crop} className={styles.crop}>
-          <Wave path={overview} />
-        </div>
+        <Wave path={overview} className={styles.crop} />
       </div>
       <div className={styles.controls}>
-        <button type="button" aria-label={audioPlayer.status === "playing" ? "Stop clip" : "Play clip"} onClick={() => void audioPlayer.toggle(range)}>
+        <button type="button" aria-label={audioPlayer.status === "playing" ? "Stop clip" : "Play clip"} onClick={audioPlayer.toggle}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
             {audioPlayer.status === "playing" ? <rect x="5" y="5" width="14" height="14" rx="2" /> : <path d="M6 4.6Q6 2.4 8 3.5L21 11Q22.6 12 21 13L8 20.5Q6 21.6 6 19.4Z" />}
           </svg>

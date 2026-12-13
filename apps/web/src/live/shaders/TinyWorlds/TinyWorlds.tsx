@@ -1,0 +1,690 @@
+import { useEffect, useRef, useState } from "react";
+import { SegmentedControl } from "@/live/controls/SegmentedControl/SegmentedControl";
+import { roomCamera } from "./interior";
+import { Instruments } from "./Instruments";
+import { pick, pilot, type Cockpit } from "./pilot";
+import { Stage } from "@/live/kit/Stage/Stage";
+import { createFlick } from "@/live/kit/flick";
+import { startGlCanvas, type GlCanvas } from "@/live/kit/glCanvas";
+import { watchShowcase } from "@/live/kit/showcase";
+import { visibleLoop } from "@/live/kit/visibleLoop";
+import { renderer } from "./render";
+import { actionClock, openingView, viewScale, type Camera, type Diorama } from "./scene";
+import { worlds } from "./worlds";
+import styles from "./TinyWorlds.module.css";
+
+const limit = (n: number, max: number) => Math.max(-max, Math.min(max, n));
+
+function explore(
+  root: HTMLButtonElement,
+  canvas: HTMLCanvasElement,
+  initial: Diorama,
+  onDrive: (driver?: Cockpit) => void,
+  onToggle: (on: boolean) => void,
+  onRoom: (i: number) => void
+) {
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let active = initial;
+  let clock = actionClock(active);
+  const view = openingView(active);
+  const goal = { ...view };
+  const flick = createFlick();
+  let engine: ReturnType<typeof renderer> = null;
+  let surface: GlCanvas | null = null;
+  let budget = 2_100_000;
+  let slowFrames = 0;
+  let continuous = false;
+  let idleTime = 0;
+
+  function adjustResolution(busy: boolean, delta: number) {
+    if (!surface?.size || !engine) return;
+    let next = budget;
+    // Ignore the intentional wait between idle frames, including the first frame of a drag.
+    if (busy && continuous && !reduced.matches) {
+      const threshold = budget === 2_100_000 ? 25 : 42;
+      slowFrames = Math.max(0, slowFrames + (delta > threshold ? 1 : -2));
+      if (slowFrames >= 12) {
+        next = budget === 2_100_000 ? 1_200_000 : 600_000;
+        slowFrames = 0;
+      }
+    } else slowFrames = 0;
+    continuous = busy;
+    idleTime = busy ? 0 : idleTime + delta;
+    if (idleTime > 480 || reduced.matches) next = showing ? 600_000 : 2_100_000;
+    if (next !== budget) {
+      budget = next;
+      engine.resize(surface.size, budget);
+    }
+  }
+  let seconds = 0;
+  let spin = 0;
+  let showing = false;
+  let driver: Cockpit | undefined;
+  const paths = new Map<number, Cockpit>();
+  function advanceTraffic(dt: number) {
+    seconds += dt;
+    for (const path of paths.values()) if (path !== driver) path.advance(dt, 0, 0, reduced.matches);
+  }
+  const keys = new Set<string>();
+  let boostHeld = false;
+  let stickX = 0,
+    stickY = 0;
+  let held: {
+    hit: ReturnType<typeof pick>;
+    id: number;
+    x: number;
+    y: number;
+    scale: number;
+    start: Camera;
+    moved: boolean;
+  } | null = null;
+
+  const loop = visibleLoop(
+    root,
+    (_, delta) => {
+      if (!engine) return;
+      const dt = Math.min(delta / 1000, 0.1);
+      if (driver) {
+        const x = stickX + Number(keys.has("right")) - Number(keys.has("left"));
+        const y = stickY + Number(keys.has("up")) - Number(keys.has("down"));
+        const fast = boostHeld || keys.has("shift");
+        if (!reduced.matches || x || y || fast) {
+          advanceTraffic(dt);
+          driver.advance(dt, x, y, reduced.matches, fast);
+        }
+        adjustResolution(true, delta);
+        engine.paint(view, seconds, true, driver, 0, paths);
+        return !reduced.matches || !!x || !!y || fast;
+      }
+      if (!reduced.matches) {
+        advanceTraffic(dt);
+        if (showing) goal.yaw += dt * 0.085;
+        if (!held) {
+          goal.yaw += spin * dt;
+          spin *= Math.exp(-dt * 4.7);
+          if (Math.abs(spin) < 0.001) spin = 0;
+        }
+      }
+      let moving = view.inside?.advance(dt, reduced.matches || !!held?.moved) ?? false;
+      const ease = 1 - Math.exp(-dt * 11);
+      for (const key of ["x", "y", "yaw", "tilt", "zoom"] as const) {
+        const diff = goal[key] - view[key];
+        if (!diff) continue;
+        moving = true;
+        const direct = held?.moved && key !== "zoom";
+        view[key] = direct || reduced.matches || Math.abs(diff) < 0.0001 ? goal[key] : view[key] + diff * ease;
+      }
+      clock.advance(dt, reduced.matches);
+      adjustResolution(!showing && (moving || !!held || clock.active), delta);
+      engine.paint(view, seconds, moving, undefined, clock.value, paths);
+      if (reduced.matches) return;
+      if (showing) return 28;
+      if (moving || held || clock.active) return true;
+      if (active.animate || active.bodies?.length) return 28;
+    },
+    {
+      initiallyVisible: false,
+      onVisibleChange(visible) {
+        if (!visible || surface) return;
+        surface = startGlCanvas(canvas, {
+          maxDpr: 2,
+          build(gl) {
+            engine = renderer(gl, active);
+            return !!engine;
+          },
+          resize(size) {
+            if (!engine) return;
+            delete root.dataset.unavailable;
+            root.disabled = false;
+            engine.resize(size, budget);
+            if (loop.visible) engine.paint(view, seconds, false, driver, clock.value, paths);
+            loop.wake();
+          },
+          lost() {
+            engine = null;
+            root.disabled = true;
+            root.dataset.unavailable = "";
+            loop.sleep();
+          },
+        });
+        if (!surface) root.dataset.unavailable = "";
+      },
+    }
+  );
+
+  function boost(held: boolean) {
+    boostHeld = held;
+    root.toggleAttribute("data-boost", held || keys.has("shift"));
+    loop.wake();
+  }
+
+  function release() {
+    boostHeld = false;
+    delete root.dataset.boost;
+    keys.clear();
+    held = null;
+    stickX = stickY = 0;
+  }
+
+  function drive(index: number) {
+    const body = active.bodies?.[index];
+    if (index >= 0 && !body?.pilot) return;
+    release();
+    delete root.dataset.hit;
+    spin = 0;
+    driver = undefined;
+    if (body) {
+      driver = paths.get(index) ?? pilot(body, index, seconds);
+      paths.set(index, driver);
+      driver.startLap();
+    }
+    onDrive(driver);
+    if (!reduced.matches) canvas.animate([{ opacity: 0.36 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+    root.focus({ preventScroll: true });
+    loop.wake();
+  }
+
+  let room = -1;
+  let pendingRoom = -1;
+  function visit(index: number, scene = active) {
+    if (scene !== active) {
+      pendingRoom = index;
+      return;
+    }
+    const tour = active.interior;
+    if (!tour) return;
+    release();
+    delete root.dataset.hit;
+    spin = 0;
+    room = index < 0 ? -1 : index % tour.views.length;
+    view.inside = room < 0 ? undefined : roomCamera(tour.views[room]!);
+    onRoom(room);
+    if (!reduced.matches) canvas.animate([{ opacity: 0.31 }, { opacity: 1 }], { duration: 315, easing: "ease-out" });
+    root.focus({ preventScroll: true });
+    loop.wake();
+  }
+
+  let pendingAction = false;
+  function activate(scene = active) {
+    if (scene !== active) {
+      pendingAction = true;
+      return;
+    }
+    if (driver) return drive(-1);
+    if (!active.action) {
+      const plane = active.bodies?.findIndex(body => body.pilot?.kind === "plane") ?? -1;
+      if (plane >= 0) drive(plane);
+      return;
+    }
+    spin = 0;
+    const on = clock.trigger(reduced.matches);
+    if (active.action.reverseLabel) onToggle(on);
+    loop.wake();
+  }
+
+  let transition: Animation | undefined;
+  function select(next: Diorama) {
+    pendingRoom = -1;
+    pendingAction = false;
+    if (transition) {
+      transition.onfinish = null;
+      transition.cancel();
+    }
+    if (next === active) return;
+    if (room >= 0) {
+      room = -1;
+      view.inside = undefined;
+      onRoom(-1);
+    }
+    release();
+    if (driver) {
+      driver = undefined;
+      onDrive();
+    }
+    function enter() {
+      delete root.dataset.hit;
+      paths.clear();
+      active = next;
+      clock = actionClock(next);
+      onToggle(false);
+      root.dataset.lighting = next.lighting ?? "daylight";
+      root.toggleAttribute("data-art", !!next.art);
+      spin = seconds = 0;
+      held = null;
+      root.setAttribute("aria-pressed", "false");
+      Object.assign(view, openingView(next));
+      Object.assign(goal, view);
+      engine?.load(next);
+      if (loop.visible) engine?.paint(view, seconds, false);
+      if (pendingRoom >= 0) visit(pendingRoom);
+      if (pendingAction) {
+        pendingAction = false;
+        activate();
+      }
+      loop.wake();
+    }
+    if (reduced.matches || !loop.visible || !engine) return enter();
+    engine.prepare(next);
+    const away = { opacity: 0, transform: "scale(.97)" };
+    transition = root.animate([{ opacity: 1, transform: "scale(1)" }, away], { duration: 140, easing: "ease-in" });
+    transition.onfinish = () => {
+      enter();
+      transition = root.animate([away, { opacity: 1, transform: "scale(1)" }], {
+        duration: 320,
+        easing: "cubic-bezier(.18,.76,.22,1)",
+      });
+    };
+  }
+
+  function tilt(angle: number) {
+    return Math.max(Math.min(0.32, active.camera.tilt), Math.min(0.94, angle));
+  }
+
+  function pan(x: number, y: number) {
+    const frame = active.camera.frame;
+    goal.x = limit(x, frame ? frame[0] * 0.45 : 14);
+    goal.y = limit(y, frame ? frame[1] * 0.48 : 13);
+  }
+
+  function zoom(x: number, y: number) {
+    spin = 0;
+    const closer = goal.zoom === 1;
+    goal.zoom = closer ? 2.35 : 1;
+    pan(closer ? x : 0, closer ? y : 0);
+    root.setAttribute("aria-pressed", String(closer));
+    loop.wake();
+  }
+
+  function scaleFor(box: DOMRect) {
+    return engine?.scaleFor(box.width, box.height, view) ?? viewScale(box.width, box.height, active);
+  }
+
+  function target(event: PointerEvent, box: DOMRect, scale: number) {
+    if (driver || view.inside || (!active.bodies && !active.action && !active.interior)) return -1;
+    return pick(
+      active,
+      view,
+      seconds,
+      (event.clientX - box.left - box.width / 2) / scale,
+      (box.top + box.height / 2 - event.clientY) / scale,
+      (event.pointerType === "touch" ? 23 : 15) / scale,
+      clock.value,
+      paths
+    );
+  }
+
+  const events = new AbortController();
+  const options = { signal: events.signal };
+  root.addEventListener(
+    "pointerdown",
+    event => {
+      // A second finger can steer while the first holds Boost.
+      if (event.button !== 0 || held || (!event.isPrimary && !(driver && event.pointerType === "touch"))) return;
+      spin = 0;
+      const box = canvas.getBoundingClientRect();
+      const scale = scaleFor(box);
+      held = {
+        hit: target(event, box, scale),
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        scale,
+        start: view.inside ? { ...view, yaw: view.inside.target.yaw, tilt: view.inside.target.pitch } : { ...view },
+        moved: false,
+      };
+      flick.reset({ x: event.clientX, y: event.clientY, at: event.timeStamp });
+      root.setPointerCapture(event.pointerId);
+    },
+    options
+  );
+  root.addEventListener(
+    "pointermove",
+    event => {
+      if (!held && !driver && event.pointerType === "mouse" && (active.bodies || active.action || active.interior)) {
+        const box = canvas.getBoundingClientRect();
+        root.toggleAttribute("data-hit", target(event, box, scaleFor(box)) !== -1);
+      }
+      if (!held || event.pointerId !== held.id) return;
+      const dx = event.clientX - held.x;
+      const dy = event.clientY - held.y;
+      if (!held.moved && Math.hypot(dx, dy) < (event.pointerType === "touch" ? 6 : 3)) return;
+      held.moved = true;
+      if (driver) {
+        const reach = Math.max(48, Math.min(96, held.scale * 8));
+        stickX = limit(dx / reach, 1);
+        stickY = limit(-dy / reach, 1);
+        loop.wake();
+        return;
+      }
+      if (view.inside) {
+        const distance = Math.max(142, held.scale * 12);
+        view.inside.aim(held.start.yaw + dx / distance, held.start.tilt + dy / distance);
+      } else if (goal.zoom > 1) {
+        pan(held.start.x - dx / (held.scale * goal.zoom), held.start.y + dy / (held.scale * goal.zoom));
+      } else {
+        goal.yaw = held.start.yaw - dx / (held.scale * 7.5);
+        goal.tilt = tilt(held.start.tilt + dy / (held.scale * 28));
+      }
+      flick.add({ x: event.clientX, y: event.clientY, at: event.timeStamp });
+      loop.wake();
+    },
+    options
+  );
+
+  function finish(event: PointerEvent) {
+    if (!held || held.id !== event.pointerId) return;
+    const drag = held;
+    held = null;
+    if (driver) {
+      stickX = stickY = 0;
+      return;
+    }
+    if (event.type !== "pointerup") return;
+    if (view.inside) {
+      if (!drag.moved) visit(room + 1);
+      return;
+    }
+    if (!drag.moved) {
+      if (drag.hit === "interior") return visit(0);
+      if (drag.hit === "action") return activate();
+      if (drag.hit !== -1) return drive(drag.hit);
+      const rect = canvas.getBoundingClientRect();
+      zoom((drag.x - rect.left - rect.width / 2) / drag.scale, (rect.top + rect.height / 2 - drag.y) / drag.scale);
+    } else if (goal.zoom === 1 && !reduced.matches) {
+      spin = limit(-flick.velocity(event.timeStamp).x / (drag.scale * 7.5), 3.5);
+    }
+  }
+
+  // Two fingers on the viewport can still zoom the page. Reserve a two-handed
+  // gesture for driving only while one finger is holding the throttle button.
+  root.addEventListener(
+    "touchmove",
+    event => {
+      if (driver && boostHeld && held && event.cancelable) event.preventDefault();
+    },
+    { ...options, passive: false }
+  );
+  root.addEventListener("pointerup", finish, options);
+  root.addEventListener("pointercancel", finish, options);
+  root.addEventListener("lostpointercapture", finish, options);
+  root.addEventListener(
+    "click",
+    event => {
+      // WebKit can transfer focus to the scroll container after a touch pointerup.
+      if (event.detail) {
+        if (driver) root.focus({ preventScroll: true });
+      } else if (driver) drive(-1);
+      else if (view.inside) visit(room + 1);
+      else zoom(0, -2);
+    },
+    options
+  );
+  const directions: Record<string, string> = {
+    arrowright: "right",
+    arrowleft: "left",
+    arrowup: "up",
+    arrowdown: "down",
+    d: "right",
+    a: "left",
+    w: "up",
+    s: "down",
+  };
+  root.addEventListener("blur", release, options);
+  window.addEventListener("blur", release, options);
+  root.addEventListener(
+    "keyup",
+    event => {
+      keys.delete(directions[event.key.toLowerCase()] ?? "");
+      if (event.key === "Shift" && keys.delete("shift")) boost(boostHeld);
+    },
+    options
+  );
+  root.addEventListener(
+    "keydown",
+    event => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (/^[123]$/.test(event.key) && !event.repeat) return drive(Number(event.key) - 1);
+      if (driver) {
+        if (event.key === "Shift" && !event.repeat) {
+          keys.add("shift");
+          boost(boostHeld);
+          return;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          return drive(-1);
+        }
+        const direction = directions[event.key.toLowerCase()];
+        if (direction) {
+          event.preventDefault();
+          event.stopPropagation();
+          keys.add(direction);
+          loop.wake();
+        }
+        return;
+      }
+      const x = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
+      const y = Number(event.key === "ArrowUp") - Number(event.key === "ArrowDown");
+      if (view.inside) {
+        if (event.key === "Escape" || x || y) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === "Escape") return visit(-1);
+          const aim = view.inside.target;
+          view.inside.aim(aim.yaw - x * 0.227, aim.pitch + y * 0.134);
+          loop.wake();
+        }
+        return;
+      }
+      if (event.key === "Escape" && goal.zoom > 1) {
+        event.preventDefault();
+        event.stopPropagation();
+        zoom(0, 0);
+      }
+      if (!x && !y) return;
+      event.stopPropagation();
+      event.preventDefault();
+      spin = 0;
+      if (goal.zoom > 1) {
+        pan(goal.x + x * 2, goal.y + y * 2);
+      } else {
+        goal.yaw += (x * Math.PI) / 8;
+        goal.tilt = tilt(goal.tilt + y * 0.1);
+      }
+      loop.wake();
+    },
+    options
+  );
+  reduced.addEventListener(
+    "change",
+    () => {
+      spin = 0;
+      loop.wake();
+    },
+    options
+  );
+  const unwatch = watchShowcase(root, value => {
+    showing = value;
+    budget = showing ? 600_000 : 2_100_000;
+    if (surface?.size && loop.visible) engine?.resize(surface.size, budget);
+    loop.wake();
+  });
+  return {
+    select,
+    visit,
+    activate,
+    boost,
+    dispose() {
+      transition?.cancel();
+      unwatch();
+      events.abort();
+      loop.stop();
+      engine?.dispose();
+      surface?.dispose();
+    },
+  };
+}
+
+type TinyWorldsProps = { scenes?: readonly [Diorama, ...Diorama[]] };
+
+export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
+  const root = useRef<HTMLButtonElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const controller = useRef<ReturnType<typeof explore> | null>(null);
+  const [room, setRoom] = useState(-1);
+  const [driver, setDriver] = useState<Cockpit>();
+  const [toggled, setToggled] = useState(false);
+  const [index, setIndex] = useState(0);
+  const first = scenes[0];
+  const selected = scenes[index] ?? first;
+  const views = selected.interior?.views;
+  const inside = views?.[room];
+  const action = selected.action;
+  const canFly = selected.bodies?.some(body => body.pilot?.kind === "plane");
+  const label = driver
+    ? "Overview"
+    : toggled && action?.reverseLabel
+      ? action.reverseLabel
+      : (action?.label ?? "Take flight");
+  const icon = driver ? "M9 5 4 10l5 5M4 10h12" : (action?.icon ?? "m2 10 16-8-6 16-2-7-8-1Zm8 1 8-9");
+  useEffect(() => {
+    if (!root.current || !canvas.current) return;
+    const session = explore(root.current, canvas.current, first, setDriver, setToggled, setRoom);
+    controller.current = session;
+    return () => {
+      session.dispose();
+      controller.current = null;
+    };
+  }, [first]);
+  useEffect(() => {
+    controller.current?.select(selected);
+  }, [selected]);
+
+  return (
+    <Stage className={styles.stage} intrinsicHeight="26rem">
+      <button
+        ref={root}
+        className={styles.viewport}
+        data-lighting={first.lighting ?? "daylight"}
+        type="button"
+        disabled
+        data-art={first.art ? "" : undefined}
+        data-driving={driver?.kind}
+        data-inside={inside?.name}
+        aria-label={
+          inside
+            ? `${inside.name}. Drag or use arrows to look around. Tap for next view. Escape to exit.`
+            : driver
+              ? `Control ${driver.kind} with arrow keys or drag. Hold Shift to boost. Escape to exit.`
+              : `Zoom into ${selected.name}`
+        }
+        aria-pressed="false"
+        aria-keyshortcuts={
+          canFly
+            ? "ArrowLeft ArrowRight ArrowUp ArrowDown 1 2 3 Escape"
+            : "ArrowLeft ArrowRight ArrowUp ArrowDown Escape"
+        }
+      >
+        <canvas ref={canvas} aria-hidden="true" />
+        {driver && <Instruments driver={driver} />}
+        <span>WebGL 2 is needed to explore this miniature.</span>
+      </button>
+      {scenes.length > 1 && (
+        <div className={styles.switcher}>
+          <SegmentedControl
+            label="Scene"
+            options={scenes.map(scene => scene.name)}
+            defaultValue={first.name}
+            onChange={name => setIndex(scenes.findIndex(scene => scene.name === name))}
+          />
+        </div>
+      )}
+      {views && (
+        <button
+          type="button"
+          className={`${styles.action} ${styles.entry}`}
+          aria-label={inside ? "Return to model" : "Step inside"}
+          onClick={() => controller.current?.visit(inside ? -1 : 0, selected)}
+        >
+          <svg
+            viewBox="0 0 20 20"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d={inside ? "M9 5 4 10l5 5M4 10h12" : "M9 5V3h8v14H9v-2M3 10h9M8 6l4 4-4 4"} />
+          </svg>
+          {inside ? "Overview" : "Step inside"}
+        </button>
+      )}
+      {inside && views && views.length > 1 && (
+        <div className={styles.tour}>
+          {[-1, 1].map(dir => (
+            <button
+              type="button"
+              key={dir}
+              aria-label={dir < 0 ? "Previous view" : "Next view"}
+              onClick={() => controller.current?.visit(room + views.length + dir)}
+            >
+              <svg
+                viewBox="0 0 16 16"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d={dir < 0 ? "M10 4l-4 4 4 4" : "M6 4l4 4-4 4"} />
+              </svg>
+            </button>
+          ))}
+          <span aria-live="polite">{inside.name}</span>
+        </div>
+      )}
+      {driver && (
+        <button
+          type="button"
+          className={`${styles.action} ${styles.boost}`}
+          aria-label="Hold to boost"
+          aria-keyshortcuts="Shift"
+          onPointerDown={event => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            controller.current?.boost(true);
+          }}
+          onPointerUp={() => controller.current?.boost(false)}
+          onPointerCancel={() => controller.current?.boost(false)}
+          onLostPointerCapture={() => controller.current?.boost(false)}
+          onKeyDown={event => {
+            if (event.key === " " || event.key === "Enter") controller.current?.boost(true);
+          }}
+          onKeyUp={() => controller.current?.boost(false)}
+          onBlur={() => controller.current?.boost(false)}
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d="M3 5l5 5-5 5M10 5l5 5-5 5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          Boost
+        </button>
+      )}
+      {(action || canFly || driver) && (
+        <button type="button" className={styles.action} onClick={() => controller.current?.activate(selected)}>
+          <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" aria-hidden="true">
+            <path d={icon} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          {label}
+        </button>
+      )}
+    </Stage>
+  );
+}

@@ -40,7 +40,9 @@ What the owner keeps and rejects. Judge every pitch and build against it. Add ea
 
 Kept: Gandalf's Hat (the dots are the hat, in black and white; a tap drops them), Quote Lens, Focus Pull, Found Poem, Word Clock, Cinder Text, Shatter Notice, Detent Dial, Flow Lines, Contour Form, Slit Type. Analog instruments and 3D line art land well. All three Hairline Loaders kept, as one family card (Line Wave, Tick Ring, Wire Sphere). Lift Off, Orbs ("look great") and Glass Tile ("the glass tile itself looks great"). Asked for "a retro styled race like art / text effect", the owner picked "Both" pitches, Night Drive (a line painted on a hairline night road) and Speed Type (striped italic letters that lap the card), then left polish to "your best judgement based on my previous decisions". Tried on a phone: "So good! Speed type looks good." Night Drive with its moon: "Looks good", then "put an Easter egg after 60 seconds of viewing": a minute in, a chequered flag stands at the roadside as you pass. Depth Scroll ("looks great"), once the pages followed the finger and the copy stopped being a design poster. Swell Button ("the button one we can move forward with").
 
-Picked Time Fold and Wave Trim together. “Build both! Take both through polish”
+Picked Time Fold and Wave Trim together. “Build both! Take both through polish” Kept both: “Love both!”
+
+For Time Fold, roll changing digits “like my primary button numbers do” and “keep the layout from shifting”. For Wave Trim, keep the flat blue handles and waveform fades. The connecting gradient is still open for comparison. “our current solution looks fine but idk, my taste, something about it doesn't fit.”
 
 | Rejected | Why |
 |---|---|
@@ -95,3 +97,20 @@ Picked Time Fold and Wave Trim together. “Build both! Take both through polish
 | E-Paper's screen corners far tighter than its bezel | Should match the outer corner "or slightly less like an Apple device would be." The screen radius is now the bezel radius less the bezel width, so the two stay concentric. |
 | Letterpress showing its play bar and "Hold to drag" in the grid | The hint belongs on its own page only, and in the grid it "should look like the others": the controls hide there and the letters assemble, hold, and scatter on a loop. |
 | Slide Rule | "Also delete the slide rule component." Removed. |
+| Wave Trim’s flat blue grips where they meet the waveform | “I like how minimal and its current "theme" it is” and “add some depth to the component, and polish this area up”. |
+| Wave Trim’s raised, shaded grips | “I like the fades but like the old blue buttons. just make sure the light blue gradient attaches to them cleanly” |
+| Wave Trim’s Taper, Threads, and Fade connectors | “I want to see these options with the original. get rid of your others that you build” The references show a stepped gradient and ordered dithering. |
+| Time Fold’s first rolling digits | “don't fade at the edges softly and are very linear currently” |
+| Tiny Town’s blue cast | “instead of blue I meant blur like that film effect where it makes the things in the scene look mini.” |
+| The Reach’s first clearing | “Have mountain or hill in the back. Less cartoonish” |
+| The Reach’s original proportions | “the tree is huge compared to everything else” and “where and how the bridge connects but don’t focus on that completely, look at things like this” |
+| Tiny Town’s daylight city | “inspired by the movie tron” and “Minimal and clean it with surrealism.” “Should not look cartoonish if that makes sense.” |
+| Meridian’s floating city and orange halo | “More this feel. Less ai gradient / slop” with a low street view, a dark central spire, and a clouded teal horizon. |
+| Time Fold during fast scrubbing | “Numbers should be a little more blurred in fast changes” and the layout should stay still. |
+| Wave Trim’s connector | “I like the dither option” and “move the dots closer when the time frame gets smaller and reverse when bigger.” Keep the squares whole. |
+| Meridian framing and controls | Match The Reach’s square miniature and blur, retain the sky, and let people take the controls of a bike or plane. Use the shared scene selector like Morph / Rest. |
+| Koi’s pond | Stronger water pulses and direct dragging to rotate in three dimensions. |
+| Wave Trim’s straight dither rows | “Dots should feel more free flowing” between the two waveforms. |
+| Koi | “Delete Koi but that tail effect is pretty cool.” Keep the tail motion as inspiration for a loading indicator. |
+| Wave Trim playback | “Can the dither dots change to black as we play along with the top wave trim? No solid line like fade with it with the dither.” |
+| Wave Trim’s waveform | “Like the sound, but make it so it have more highs and lows in the sound wave, right now its a little too consistent looking in the Ui” |

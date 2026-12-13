@@ -39,4 +39,6 @@ export const cardOrder: readonly string[] = [
   "inputs/TimeFold",
   "inputs/WaveTrim",
   "buttons/SwellButton",
+  "shaders/TinyWorlds",
+  "loaders/SilkTrail",
 ];

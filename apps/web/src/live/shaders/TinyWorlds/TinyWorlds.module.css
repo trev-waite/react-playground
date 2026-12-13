@@ -1,0 +1,275 @@
+.stage {
+  color-scheme: dark;
+  background: #000000;
+  overflow: hidden;
+}
+
+.viewport {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  border-radius: 22px;
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  cursor: grab;
+}
+
+.viewport[data-lighting="daylight"] {
+  color-scheme: light;
+  background: #efece4;
+}
+
+.viewport[data-inside],
+.viewport[aria-pressed="true"] {
+  touch-action: pinch-zoom;
+}
+.viewport:active {
+  cursor: grabbing;
+}
+
+.stage .viewport:focus-visible {
+  outline: none;
+}
+.viewport:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  outline: 2px solid var(--stage-accent);
+  border-radius: 12px;
+  pointer-events: none;
+}
+
+.viewport canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100%, 155cqh);
+  height: min(100%, 125cqw);
+  pointer-events: none;
+}
+
+.viewport > span {
+  display: none;
+}
+.viewport[data-unavailable] > span {
+  display: block;
+}
+.viewport:disabled {
+  cursor: default;
+}
+
+.viewport:has(+ .switcher) {
+  height: calc(100% - 64px);
+}
+
+.switcher {
+  display: flex;
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  transform: translateX(-50%);
+}
+
+[data-showcase] .switcher {
+  display: none;
+}
+[data-showcase] .viewport:has(+ .switcher) {
+  height: 100%;
+}
+
+.viewport[data-lighting="emissive"] canvas {
+  width: 100%;
+  height: 100%;
+}
+.viewport[data-hit] {
+  cursor: pointer;
+}
+.viewport[data-driving] {
+  container-type: size;
+  touch-action: pinch-zoom;
+  cursor: crosshair;
+}
+
+.dash,
+.compass {
+  position: absolute;
+  pointer-events: none;
+  font-family: var(--stage-ui-font);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.dash {
+  bottom: 0;
+  width: min(100%, 107.99cqh);
+}
+.compass {
+  top: 14px;
+  width: min(32cqw, 240px);
+  mask-image: linear-gradient(90deg, transparent, black 17% 83%, transparent);
+}
+@container (width < 480px) {
+  .compass {
+    top: 19px;
+    width: 36cqw;
+  }
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  border-radius: 999px;
+  padding: 0 15px;
+  min-height: 40px;
+  background: #131723d9;
+  color: #f1fcff;
+  border: 1px solid #a6e9ff42;
+  font: 550 13px/1 var(--stage-ui-font);
+  transition:
+    background-color 160ms,
+    transform 180ms;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .action:hover {
+    background: #152c3e;
+  }
+}
+
+.viewport[data-art] canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.switcher {
+  width: min(100% - 12px, 660px);
+  justify-content: center;
+  color-scheme: light;
+}
+
+.switcher [role="radiogroup"] {
+  max-width: 100%;
+}
+.switcher label {
+  padding-inline: clamp(4px, 1.2cqw, 16px);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+@container (width < 570px) {
+  .switcher [role="radiogroup"]:has(label:nth-of-type(4)) {
+    grid-template-columns: repeat(3, 1fr);
+    border-radius: 24px;
+    font-size: 14px;
+    width: min(100%, 372px);
+  }
+
+  .switcher [role="radiogroup"]:has(label:nth-of-type(4)) > span {
+    width: calc((100% - 8px) / 3);
+    height: 44px;
+    transform: translate(calc(mod(var(--index), 3) * 100%), calc(round(down, var(--index) / 3, 1) * 100%));
+  }
+
+  .viewport:has(+ .switcher label:nth-of-type(4)) {
+    height: calc(100% - 108px);
+  }
+}
+
+[data-showcase] .action,
+.viewport:disabled ~ .action {
+  display: none;
+}
+
+.action:active {
+  transform: scale(0.96);
+}
+.action::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+@container (width < 460px) {
+  .action {
+    top: 8px;
+    left: 8px;
+    padding-inline: 11px;
+    min-height: 36px;
+    font-size: 12px;
+  }
+}
+
+.action.entry,
+.action.boost {
+  left: auto;
+  right: 12px;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.stage:has([data-boost]) .boost {
+  background: #defaff;
+  color: #082031;
+}
+@container (width < 460px) {
+  .action.entry,
+  .action.boost {
+    right: 8px;
+  }
+}
+
+.tour {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 76px;
+  background: #241b15df;
+  border: 1px solid #ffedd945;
+  color: #fff9ed;
+  border-radius: 999px;
+  font: 550 13px/1 var(--stage-ui-font);
+  white-space: nowrap;
+}
+.tour span {
+  min-width: 7.4em;
+  text-align: center;
+}
+.tour button {
+  display: grid;
+  place-items: center;
+  color: inherit;
+  width: 40px;
+  height: 38px;
+  border: none;
+  background: none;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.tour button:last-of-type {
+  order: 1;
+}
+.tour button:active {
+  background: #fff2;
+}
+@container (width < 570px) {
+  .tour {
+    bottom: 118px;
+  }
+}
+[data-showcase] .tour,
+.viewport:disabled ~ .tour {
+  display: none;
+}

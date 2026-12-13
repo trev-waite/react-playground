@@ -31,11 +31,8 @@ function compile(gl: WebGL2RenderingContext, stage: number, source: string): Web
   return shader;
 }
 
-/**
- * Asks only whether the program linked, which waits on the GPU once: a shader
- * that failed to compile fails the link too, and its log is read then.
- */
-export function linkProgram(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string): WebGLProgram | null {
+/** Submit both shaders now. Call finish once when the program is needed, or dispose if superseded. */
+export function beginLink(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string) {
   const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource);
   const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
   const program = gl.createProgram();
@@ -48,18 +45,32 @@ export function linkProgram(gl: WebGL2RenderingContext, vertexSource: string, fr
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
-  const linked = gl.getProgramParameter(program, gl.LINK_STATUS) || gl.isContextLost();
-  if (!linked) {
-    for (const shader of [vertex, fragment]) {
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(shader));
-    }
-    console.error(gl.getProgramInfoLog(program));
+  function dispose() {
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    gl.deleteProgram(program);
   }
-  gl.deleteShader(vertex);
-  gl.deleteShader(fragment);
-  if (linked) return program;
-  gl.deleteProgram(program);
-  return null;
+  return {
+    dispose,
+    finish() {
+      // Querying LINK_STATUS is the synchronization point. Read individual logs only on failure.
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
+        for (const shader of [vertex, fragment]) {
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(shader));
+        }
+        console.error(gl.getProgramInfoLog(program));
+        dispose();
+        return null;
+      }
+      gl.deleteShader(vertex);
+      gl.deleteShader(fragment);
+      return program;
+    },
+  };
+}
+
+export function linkProgram(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string): WebGLProgram | null {
+  return beginLink(gl, vertexSource, fragmentSource)?.finish() ?? null;
 }
 
 export function uniformsOf<Name extends string>(gl: WebGL2RenderingContext, program: WebGLProgram, names: readonly Name[]): Record<Name, WebGLUniformLocation | null> {
