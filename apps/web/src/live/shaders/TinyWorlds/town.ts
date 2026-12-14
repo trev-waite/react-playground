@@ -1,6 +1,6 @@
 import type { Diorama } from "./scene";
 import type { Mesh } from "./mesh";
-import { skyPanels } from "./horizon";
+import { plinth, skyPanels } from "./horizon";
 import { guideway, skyline } from "./buildings";
 import { trails, vehicles } from "./traffic";
 
@@ -68,16 +68,17 @@ export const town: Diorama = {
     },
   },
   camera: {
-    yaw: 0.43,
-    tilt: 0.52,
-    centerY: 6.6,
-    centerDepth: 3.6,
-    focus: -0.12,
-    frame: [64, 46],
+    yaw: 0.56,
+    tilt: 0.433,
+    centerY: 4.25,
+    centerDepth: 1.6,
+    focus: -0.063,
+    frame: [64, 40],
   },
   build(mesh) {
     skyline(mesh);
     guideway(mesh);
+    plinth(mesh);
     skyPanels(mesh);
   },
   bodies: vehicles,

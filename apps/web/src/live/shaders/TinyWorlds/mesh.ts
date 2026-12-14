@@ -119,7 +119,7 @@ export class Mesh {
     b: XYZ,
     c: XYZ,
     d?: XYZ,
-    normals?: readonly XYZ[]
+    normals?: readonly XYZ[],
   ) {
     const ux = b[0] - a[0],
       uy = b[1] - a[1],
@@ -203,7 +203,7 @@ export class Mesh {
               ring[next]!,
               ring[i]!,
               undefined,
-              upper.length ? [lower[i]!, upper[next]!, upper[i]!] : undefined
+              upper.length ? [lower[i]!, upper[next]!, upper[i]!] : undefined,
             );
           else if (j === rings)
             this.face(
@@ -212,7 +212,7 @@ export class Mesh {
               previous[next]!,
               ring[i]!,
               undefined,
-              upper.length ? [lower[i]!, lower[next]!, upper[i]!] : undefined
+              upper.length ? [lower[i]!, lower[next]!, upper[i]!] : undefined,
             );
           else
             this.face(
@@ -221,7 +221,7 @@ export class Mesh {
               previous[next]!,
               ring[next]!,
               ring[i]!,
-              upper.length ? [lower[i]!, lower[next]!, upper[next]!, upper[i]!] : undefined
+              upper.length ? [lower[i]!, lower[next]!, upper[next]!, upper[i]!] : undefined,
             );
         }
       }

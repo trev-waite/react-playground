@@ -207,7 +207,7 @@ export function freeThrows(): Activity {
               0.025 * pulse,
               0xffdc74,
               0.003,
-              3
+              3,
             );
           }
         }
@@ -229,7 +229,7 @@ export function freeThrows(): Activity {
             r,
             pigment,
             8,
-            4
+            4,
           );
         }
         ball(m, start[0] + side * 0.23, 6.799 + range * 0.09, 3.32, 0);

@@ -53,7 +53,7 @@ def bake(module, name, corner, width, height, density, light):
             pixels.extend((round(255 * (1-occlusion/len(hemi))), round(255*visible/len(sun))))
     (worlds / (name + ".ts")).write_text(
         "// Baked with scripts/bakeVisibility.py. Ambient visibility and sunlight, RG8.\n"
-        f'export const {name} = {{width:{nx},height:{nz},pixels:"{base64.b64encode(pixels).decode()}"}};\n')
+        f'export const {name} = {{ width: {nx}, height: {nz}, pixels: "{base64.b64encode(pixels).decode()}" }};\n')
 
 
 bake("solstice", "loungeLight", (-8, 3.525, -6.75), 16, 9, 12, (.73, .328, 1))

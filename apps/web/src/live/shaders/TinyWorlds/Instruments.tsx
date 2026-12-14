@@ -48,7 +48,7 @@ export function Instruments({ driver }: { driver: Cockpit }) {
           compass.current?.setAttribute("transform", `translate(${-degrees * 2},0)`);
           horizon.current?.setAttribute(
             "transform",
-            `rotate(${(data.bank * 180) / Math.PI}) translate(0 ${data.pitch * 23})`
+            `rotate(${(data.bank * 180) / Math.PI}) translate(0 ${data.pitch * 23})`,
           );
         } else {
           write(label.current, `LAP ${String(data.lap).padStart(2, "0")}`);
@@ -57,7 +57,7 @@ export function Instruments({ driver }: { driver: Cockpit }) {
           location.current?.setAttribute("cy", data.z.toFixed(2));
         }
       }),
-    [driver, flying]
+    [driver, flying],
   );
 
   return (

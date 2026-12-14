@@ -55,7 +55,7 @@ function bezel(m: Mesh) {
       [1.413, 0.563, 0.142],
       [1.508, 0.35, 0.142],
     ],
-    0.008
+    0.008,
   );
   for (const [x, y] of [
     [0.964, 0.529],
@@ -79,7 +79,7 @@ export function handlebars(m: Mesh) {
       [2.11, 0.896, 0.316],
       [2.28, 0.67, 0.116],
     ],
-    0.015
+    0.015,
   );
   rod(m, [1.796, 0.58, 0.181], [3.5, -0.12, 0.45], 0.24, carbon, 0.248, 20);
   for (let i = 0; i < 17; i++) {
@@ -99,7 +99,7 @@ export function handlebars(m: Mesh) {
       [1.88, 0.674, 0.487],
       [1.992, 0.628, 0.469],
     ],
-    0.014
+    0.014,
   );
   for (let i = 0; i < 4; i++) {
     const a = i * 0.063;
@@ -109,7 +109,7 @@ export function handlebars(m: Mesh) {
         [1.705 + a, 0.153, 0.491],
         [1.803 + a, 0.373, 0.57],
       ],
-      0.014
+      0.014,
     );
   }
   // Knuckles wrap around the grip, with a recessed luminous strip at the wrist.
@@ -127,7 +127,7 @@ export function handlebars(m: Mesh) {
         [x - 0.056, y - 0.214, 0.766],
         [x + 0.021, y - 0.26, 0.758],
       ],
-      0.011
+      0.011,
     );
   }
   rod(m, [2.501, 0.2, 0.609], [2.87, -0.157, 0.766], 0.254, carbon, 0.335, 14);
@@ -139,7 +139,7 @@ export function handlebars(m: Mesh) {
       [2.78, 0.069, 0.996],
       [2.957, 0.044, 0.96],
     ],
-    0.021
+    0.021,
   );
   stroke(
     m,
@@ -151,7 +151,7 @@ export function handlebars(m: Mesh) {
     ],
     0.041,
     titanium,
-    8
+    8,
   );
 }
 
@@ -171,7 +171,7 @@ export function canopy(m: Mesh) {
     m,
     seam.map(([x, y, z]): XYZ => [x + 0.119, y - 0.123, z + 0.027]),
     0.029,
-    titanium
+    titanium,
   );
   m.face(carbon, [1.41, -0.43, -0.138], [1.81, 0.44, -0.138], [4.4, 1.23, -0.138], [6, -0.43, -0.138]);
   for (let j = 0; j < 8; j++) {
@@ -185,7 +185,7 @@ export function canopy(m: Mesh) {
           [x, h, 0.36],
           [x + 0.077, h + 0.172, 0.36],
         ],
-        0.011
+        0.011,
       );
   }
   for (let i = 0; i < 3; i++) {
@@ -198,7 +198,7 @@ export function canopy(m: Mesh) {
         [4, y + 0.7, 0.12],
       ],
       0.022,
-      graphite
+      graphite,
     );
   }
 }
@@ -265,7 +265,7 @@ export function desertDash(m: Mesh) {
     frame.map(([x, y, z]): XYZ => [x - 0.071, y + 0.069, z + 0.068]),
     0.029,
     copper,
-    6
+    6,
   );
   for (let j = 0; j < 6; j++) {
     const x = 1.748 + j * 0.143,
@@ -279,7 +279,7 @@ export function desertDash(m: Mesh) {
           [x - 0.032, y - 0.085, 0.111],
           [x + 0.079, y - 0.052, 0.111],
         ],
-        0.014
+        0.014,
       );
   }
   stroke(
@@ -290,7 +290,7 @@ export function desertDash(m: Mesh) {
       [1.68, 0.374, 0.019],
     ],
     0.031,
-    copper
+    copper,
   );
   stroke(
     m,
@@ -300,6 +300,6 @@ export function desertDash(m: Mesh) {
       [5, 0.52, 0.12],
     ],
     0.069,
-    carbon
+    carbon,
   );
 }

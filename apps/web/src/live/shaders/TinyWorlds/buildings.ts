@@ -57,7 +57,7 @@ function needle(m: Mesh) {
         1.258,
         k % 13 === 0 ? 0.192 : 0.122,
         k % 11 === 4 ? 0.042 : 0.12,
-        k % 13 === 0 ? ice : k < 28 ? 0x39778b : 0x86e9f4
+        k % 13 === 0 ? ice : k < 28 ? 0x39778b : 0x86e9f4,
       );
     }
     for (const s of [-1, 1]) {
@@ -114,28 +114,28 @@ function buttress(m: Mesh, x: number, z: number, width: number, h: number) {
       [-a * 0.66, h + 0.254, f * 0.78],
       [a * 0.66, h + 0.254, f * 0.78],
       [a * 0.66, h, f * 0.78],
-      [-a * 0.66, h, f * 0.78]
+      [-a * 0.66, h, f * 0.78],
     );
     m.face(
       0x29647a,
       [a * 0.66, h + 0.254, f * 0.78],
       [a * 0.78, h + 0.254, f * 0.66],
       [a * 0.78, h, f * 0.66],
-      [a * 0.66, h, f * 0.78]
+      [a * 0.66, h, f * 0.78],
     );
     m.face(
       black,
       [-e, h * 0.13, f],
       [-e * 0.36, h * 0.13, f + 0.224],
       [-e * 0.36, h * 0.58, f + 0.224],
-      [-e, h * 0.78, f]
+      [-e, h * 0.78, f],
     );
     m.face(
       0x144455,
       [-e * 0.36, h * 0.13, f + 0.224],
       [-e * 0.29, h * 0.13, f],
       [-e * 0.29, h * 0.58, f],
-      [-e * 0.36, h * 0.58, f + 0.224]
+      [-e * 0.36, h * 0.58, f + 0.224],
     );
     m.face(0x245269, [-e, h * 0.78, f], [-e * 0.36, h * 0.58, f + 0.224], [-e * 0.29, h * 0.58, f]);
     inlay(m, e * 0.86, h * 0.51, f + 0.006, 0.041, h * 0.44, 0x387b8e);
@@ -149,7 +149,7 @@ function buttress(m: Mesh, x: number, z: number, width: number, h: number) {
         f + 0.015,
         0.052,
         j % 5 === 1 ? 0.165 : 0.05,
-        j % 6 === 2 ? ice : 0x25707e
+        j % 6 === 2 ? ice : 0x25707e,
       );
     }
   }
@@ -171,7 +171,7 @@ function wing(m: Mesh, inner: number, outer: number, z: number, h: number) {
       [inner, h + 0.014, z + u],
       [outer, 0.554, z + u],
       [outer, 0.554, z + u + 0.051],
-      [inner, h + 0.014, z + u + 0.051]
+      [inner, h + 0.014, z + u + 0.051],
     );
   }
   for (let j = 0; j < 8; j++) {
@@ -183,7 +183,7 @@ function wing(m: Mesh, inner: number, outer: number, z: number, h: number) {
       [x, y, z + 0.19],
       [x, y, z + 0.42],
       [x + (outer - inner) * 0.01, y + (0.54 - h) * 0.01, z + 0.42],
-      [x + (outer - inner) * 0.01, y + (0.54 - h) * 0.01, z + 0.19]
+      [x + (outer - inner) * 0.01, y + (0.54 - h) * 0.01, z + 0.19],
     );
   }
   m.face(0x194455, [inner, h - 0.11, z + 1.61], [outer, 0.43, z + 1.61], c, d);
@@ -243,7 +243,7 @@ export function guideway(m: Mesh) {
             [x, y, 20.382],
             [x, y + 0.066, 20.382],
             [u, y + 0.184 * s + 0.066, 20.382],
-            [u, y + 0.184 * s, 20.382]
+            [u, y + 0.184 * s, 20.382],
           );
         }
       }

@@ -567,7 +567,7 @@ function brooklyn(m: Mesh) {
           [p - 0.27, y, q],
           [p + 0.29, y + 0.14, q + 0.12],
           [p + 0.17, y + 0.21, q - 0.25],
-          [p - 0.12, y - 0.08, q - 0.27]
+          [p - 0.12, y - 0.08, q - 0.27],
         );
       }
     }
@@ -630,7 +630,7 @@ function jumper(m: Mesh, a: number) {
         point(0.66 + 1.35 * v + (j % 2 ? 0.67 : 0.23) * (1 - v)),
         0.057 * (1 - v),
         j % 2 ? 0xffce32 : 0xffffff,
-        0.006
+        0.006,
       );
     }
 }
@@ -668,7 +668,7 @@ export const halftone: Diorama = {
                 [u, a + 0.87, 16.48],
                 [u + 0.32, a + 0.87, 16.48],
                 [u + 0.32, a + 1.36, 16.48],
-                [u, a + 1.36, 16.48]
+                [u, a + 1.36, 16.48],
               );
             }
         }
@@ -714,7 +714,7 @@ export const halftone: Diorama = {
         [side * 0.083, 0.062 + Math.max(0, side * Math.cos(step)) * 0.109, foot],
         0.084,
         ink,
-        0.058
+        0.058,
       );
       rod(m, [side * 0.15, 1.09, 0], [side * 0.2, 0.64, -foot], 0.077, iron, 0.052);
     }
@@ -732,7 +732,7 @@ export const halftone: Diorama = {
         i % 2 ? 0xff9e13 : 0xff461a,
         [x - 0.125, y, z],
         [x + 0.216, y + 0.14 * Math.sin(t * 3 + i), z],
-        [x + 0.02, y + 0.04, z + 0.194]
+        [x + 0.02, y + 0.04, z + 0.194],
       );
     }
   },

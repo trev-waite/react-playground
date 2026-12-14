@@ -1,8 +1,40 @@
 import type { Mesh } from "./mesh";
 
 const halfWidth = 20.8;
-const panelHeight = 12.5;
+const panelHeight = 10.4;
+const baseDepth = 3.65;
+export const PLINTH = 2;
 export const SKY_PANEL = 1;
+
+// The street is a reflection plane. Only the return edges and the four outside walls are solid.
+const profile = [
+  [0.12, 0.12, 0x275872],
+  [0.12, 0.37, 0x0d273b],
+  [0, 0.47, 0x28788b],
+  [0, 0.54, 0x56e9ff],
+  [0, 0.635, 0x0b2437],
+  [0.12, 0.72, 0x22495f],
+  [0.12, 3.06, 0x102e43],
+  [0.02, 3.18, 0x071627],
+  [0.02, 3.33, 0x24536a],
+  [-0.09, baseDepth, 0x0b202e],
+] as const;
+
+export function plinth(mesh: Mesh) {
+  mesh.material = PLINTH;
+  for (let side = 0; side < 4; side++) {
+    mesh.place(0, 0, (side * Math.PI) / 2);
+    let a = halfWidth, top = 0;
+    for (const [offset, bottom, color] of profile) {
+      const b = halfWidth + offset;
+      mesh.face(color, [-a, -top, a], [-b, -bottom, b], [b, -bottom, b], [a, -top, a]);
+      a = b;
+      top = bottom;
+    }
+  }
+  mesh.place(0, 0);
+  mesh.material = 0;
+}
 
 export function skyPanels(mesh: Mesh) {
   mesh.material = SKY_PANEL;
@@ -13,7 +45,7 @@ export function skyPanels(mesh: Mesh) {
       [-halfWidth, 0, -halfWidth],
       [halfWidth, 0, -halfWidth],
       [halfWidth, panelHeight, -halfWidth],
-      [-halfWidth, panelHeight, -halfWidth]
+      [-halfWidth, panelHeight, -halfWidth],
     );
   }
   mesh.material = 0;
@@ -89,23 +121,35 @@ vec4 island(vec2 offset) {
   vec2 side = vec2(view.x,-view.y);
   float depth = center.y - (offset.y + center.x*view.z)/view.w;
   vec2 p = side*offset.x + view.yx*depth;
-  vec3 road = street(p,0.);
+
   float edge = outside(p);
   if (edge <= 0.) {
     float trim = .17*exp(6.*edge) + .29*exp(-abs(edge+.42)*18.);
-    return vec4(road + vec3(.1,.77,.89)*trim,1.);
+    return vec4(street(p,0.) + vec3(.1,.77,.89)*trim,1.);
   }
-  // Intersect the view line with the vertical faces of the plinth.
-  vec2 direction = mix(vec2(.00001),view.yx,greaterThan(abs(view.yx),vec2(.00001)));
-  vec2 farSide = (sign(direction)*${halfWidth}-p)/direction;
-  float wall = min(farSide.x,farSide.y);
-  vec2 hit = p + wall*view.yx;
-  float drop = -wall*view.w/view.z;
-  if (outside(hit) <= .001 && drop >= 0. && drop < 1.52) {
-    float groove = exp(-abs(drop-.32)*15.)*.21 + exp(-abs(drop-1.36)*20.)*.16;
-    return vec4(vec3(.008,.031,.049) + vec3(.02,.41,.47)*(groove + (farSide.x < farSide.y ? .06 : 0.)),1.);
+  vec2 foot = p - view.yx*(${baseDepth}*view.z/view.w);
+  float shadow = max(0.,outside(foot));
+  return vec4(vec3(.052,.072,.116)*(1.-.76*exp(-shadow*.82)),1.);
+}
+vec3 casing(vec3 p, vec3 ink){
+  bool end=abs(p.x)>abs(p.z);
+  float u=end?p.z:p.x;
+  float depth=-p.y;
+  float key=end?.72:1.16;
+  float grainy=texture(grain,vec2(u*.013,depth*.42)).r-.5;
+  vec3 c=ink*(key+.045*grainy);
+  if(depth>.72&&depth<3.06){
+    float joint=abs(fract(u/5.2+.5)-.5)*5.2;
+    float aa=clamp(fwidth(u),.01,.19);
+    float edge=1.-smoothstep(.018,.041+aa,joint);
+    c*=1.-.58*edge;
+    c+=vec3(.012,.064,.082)*exp(-2.2*(depth-.72));
+    float mark=abs(abs(u)-18.4);
+    float cut=abs(depth-1.84);
+    float dash=1.-smoothstep(.042,.061+aa,abs(mod(mark+.14,.28)-.14));
+    c+=vec3(.14,.57,.66)*dash*(1.-smoothstep(.5,.61,mark))*(1.-smoothstep(.17,.27,cut));
   }
-  return vec4(0.);
+  return c;
 }
 vec3 skylineAt(vec3 ray, float altitude) {
   vec3 sky = storm(ray);

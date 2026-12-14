@@ -72,7 +72,7 @@ describe("layer boundaries", () => {
       const source = parse(file, text);
       for (const node of descendants(source)) {
         if ((ts.isIdentifier(node) && ambient.has(node.text)) ||
-            (ts.isPropertyAccessExpression(node) && node.expression.getText(source) === "Math" && node.name.text === "random")) {
+          (ts.isPropertyAccessExpression(node) && node.expression.getText(source) === "Math" && node.name.text === "random")) {
           const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
           violations.push(`${file}:${line} uses ${node.getText(source)}. Use scene time, the shared controller or seeded dice.`);
         }

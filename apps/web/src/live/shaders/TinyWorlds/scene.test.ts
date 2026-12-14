@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { packGeometry, STATIC_BYTES } from "./geometry";
 import { Mesh, STRIDE } from "./mesh";
+import { PLINTH, SKY_PANEL } from "./horizon";
 import { worlds } from "./worlds";
 import { solstice } from "./solstice";
 import { halftone } from "./halftone";
@@ -188,6 +189,27 @@ describe("Diorama", () => {
     }
   });
 
+  test("Meridian has four solid sides meeting the sky panels at street level", () => {
+    const mesh = new Mesh(town.triangles!);
+    town.build(mesh);
+    const vertices = mesh.vertices();
+    const corners = new Set<string>();
+    const rim = new Set<string>();
+    const bottom = new Set<string>();
+    for (let i = 0; i < vertices.length; i += STRIDE) {
+      const material = Math.round(vertices[i + 6]! / 4);
+      const x = vertices[i]!, y = vertices[i + 1]!, z = vertices[i + 2]!;
+      if (material === SKY_PANEL && y === 0) corners.add(`${x},${z}`);
+      if (material !== PLINTH) continue;
+      expect(y).toBeLessThanOrEqual(0);
+      if (y === 0) rim.add(`${x},${z}`);
+      if (y < -3.5) bottom.add(`${Math.sign(x)},${Math.sign(z)}`);
+    }
+    expect(bottom.size).toBe(4);
+    expect(corners.size).toBe(4);
+    expect(rim).toEqual(corners);
+  });
+
   test("the elevated train keeps its spacing and speed around the bends", () => {
     const cars = halftone.bodies!;
     let min = Infinity,
@@ -305,7 +327,7 @@ describe("Diorama", () => {
       expect(dx * Math.sin(p.heading) + dz * Math.cos(p.heading)).toBeCloseTo(Math.hypot(dx, dz), 7);
       clearance = Math.min(
         clearance,
-        Math.hypot(Math.max(0, Math.abs(p.x + 4.95) - 2.16), Math.max(0, Math.abs(p.z + 6.18) - 2.16))
+        Math.hypot(Math.max(0, Math.abs(p.x + 4.95) - 2.16), Math.max(0, Math.abs(p.z + 6.18) - 2.16)),
       );
     }
     expect(clearance).toBeGreaterThan(2.53);

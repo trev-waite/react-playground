@@ -100,7 +100,7 @@ type GlCanvasOptions = {
   sizeFrom?: Element;
 };
 
-type GlCanvas = {
+export type GlCanvas = {
   readonly gl: WebGL2RenderingContext;
   readonly ready: boolean;
   readonly size: CanvasSize | null;

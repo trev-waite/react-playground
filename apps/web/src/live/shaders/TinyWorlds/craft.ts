@@ -34,7 +34,7 @@ export function turned(
   center: XYZ,
   stations: readonly (readonly [number, number])[],
   color: number,
-  sides = 24
+  sides = 24,
 ) {
   let prev: XYZ[] = [],
     lower: XYZ[] = [];
@@ -107,7 +107,7 @@ export function slab(
   h: number,
   d: number,
   r: number,
-  color: number
+  color: number,
 ) {
   const radius = Math.min(r, w * 0.49, d * 0.49),
     bevel = Math.min(radius * 0.65, h * 0.28, 0.11);
@@ -154,7 +154,7 @@ export function boulder(
   h: number,
   d: number,
   color: number,
-  sides = 9
+  sides = 9,
 ) {
   let prev: XYZ[] = [];
   for (const [t, s] of [
@@ -210,9 +210,9 @@ export function carving(m: Mesh, asset: string, color: number, scale: number) {
   }
 }
 
-export type Cascade = { x: number; y: number; z: number; width: number; drop: number; run: number };
+type Cascade = { x: number; y: number; z: number; width: number; drop: number; run: number };
 
-export function chute(f: Cascade, u: number, t: number): XYZ {
+function chute(f: Cascade, u: number, t: number): XYZ {
   return [f.x + u * f.width * (1 + 0.08 * t), f.y - f.drop * t * t, f.z + f.run * t];
 }
 

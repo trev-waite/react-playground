@@ -14,7 +14,7 @@ export interface Walkway {
 
 const footprint = Array.from(
   { length: 8 },
-  (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)] as const
+  (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)] as const,
 );
 
 export function person(path: Walkway) {

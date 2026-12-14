@@ -113,7 +113,7 @@ function wake(
   offset: XYZ,
   step: number,
   halfHeight: number,
-  tire = false
+  tire = false,
 ) {
   const section = (t: number, scale: number, attach = false) => {
     const p = path(t);

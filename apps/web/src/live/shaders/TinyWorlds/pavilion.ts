@@ -38,7 +38,7 @@ export function loungeChair(m: Mesh, x: number, z: number, angle: number) {
   m.place(0, 0);
 }
 
-export function coffeeTable(m: Mesh) {
+function coffeeTable(m: Mesh) {
   m.place(-0.42, -0.54, 0.32, 3.516);
   // The rolled edge and undercut share a softly triangular plan.
   m.material = 5;
@@ -94,7 +94,7 @@ export function coffeeTable(m: Mesh) {
       [0.169, 0.119],
     ],
     0xf3deb9,
-    28
+    28,
   );
   m.material = 0;
   rod(m, [0.409, 0.834, -0.047], [0.409, 0.845, -0.047], 0.124, 0x27170e, 0.124, 28);
@@ -133,7 +133,7 @@ function vase(m: Mesh, x: number, y: number, z: number, h: number, color: number
     [x, y, z],
     profile.map(([v, r]) => [v! * h, r! * h] as const),
     color,
-    18
+    18,
   );
   m.material = 0;
 }
@@ -168,7 +168,7 @@ function hiFi(m: Mesh) {
       0.056,
       0.316 + random() * 0.051,
       0.201,
-      [0xe6b775, rust, linen, steel][i % 4]!
+      [0xe6b775, rust, linen, steel][i % 4]!,
     );
 
   m.material = 5;

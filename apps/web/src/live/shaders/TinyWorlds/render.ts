@@ -2,7 +2,7 @@ import { NORMAL_VERTEX, NORMAL_FRAGMENT, FINISHES } from "./surface";
 import { FULLSCREEN_VERTEX, beginLink, linkProgram, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { COCKPIT_FRAGMENT, COCKPIT_VERTEX } from "./cockpit";
 import type { Cockpit } from "./pilot";
-import { HORIZON, SKY_PANEL } from "./horizon";
+import { HORIZON, PLINTH, SKY_PANEL } from "./horizon";
 import { packGeometry, STATIC_BYTES } from "./geometry";
 import { Mesh, STRIDE } from "./mesh";
 import { framing, viewScale, type ArtDirection, type Camera, type Diorama, type Motion, type RigidBody } from "./scene";
@@ -59,7 +59,7 @@ void main() {
   }
   material = int(floor(light*.25+.5));
   // Skip the enclosure in first person and in the mirrored instance below the road.
-  if (emissive && material == ${SKY_PANEL} && (riding || gl_InstanceID == 1)) {
+  if (emissive && (material == ${SKY_PANEL} || material == ${PLINTH}) && (riding || gl_InstanceID == 1)) {
     gl_Position = vec4(0.,0.,0.,1.);
     return;
   }
@@ -147,6 +147,11 @@ void main() {
       c=mix(hue,c,smoothstep(ridge-.002,ridge+.002,h));
     }
     result=vec4(c,1.);
+    return;
+  }
+  if (emissive && !backdrop && material == ${PLINTH}) {
+    if (!gl_FrontFacing) discard;
+    result=vec4(casing(worldPos,albedo),1.);
     return;
   }
   if (emissive && !backdrop && material == ${SKY_PANEL}) {
@@ -339,7 +344,7 @@ void main() {
   if (mirror) n = -n;
   result = surface(n, material);
 }`
-      : SCENE_FRAGMENT
+      : SCENE_FRAGMENT,
   );
   const lens = beginLink(
     gl,
@@ -351,7 +356,7 @@ void main() {
   vec2 uv = gl_FragCoord.xy / size;
   result = vec4(finish(uv,miniature(uv).rgb),1.);
 }`
-      : LENS
+      : LENS,
   );
   return {
     art,
@@ -495,14 +500,14 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       part?.size ?? count,
       scenery.type,
       (part?.first ?? 0) * scenery.stride,
-      current.lighting === "emissive" ? 2 : 1
+      current.lighting === "emissive" ? 2 : 1,
     );
   }
   function stream(
     buffer: WebGLBuffer | null,
     vertices?: Float32Array,
     size = 0,
-    copies = current.lighting === "emissive" ? 2 : 1
+    copies = current.lighting === "emissive" ? 2 : 1,
   ) {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -513,13 +518,13 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
 
   let dash:
     | {
-        program: WebGLProgram;
-        buffer: WebGLBuffer;
-        build: (mesh: Mesh) => void;
-        size: number;
-        mount: WebGLUniformLocation | null;
-        accent: WebGLUniformLocation | null;
-      }
+      program: WebGLProgram;
+      buffer: WebGLBuffer;
+      build: (mesh: Mesh) => void;
+      size: number;
+      mount: WebGLUniformLocation | null;
+      accent: WebGLUniformLocation | null;
+    }
     | undefined;
 
   function cockpit(driver: Cockpit) {
@@ -637,7 +642,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         0,
         gl.RG,
         gl.UNSIGNED_BYTE,
-        Uint8Array.from(atob(atlas.pixels), c => c.charCodeAt(0))
+        Uint8Array.from(atob(atlas.pixels), c => c.charCodeAt(0)),
       );
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -806,7 +811,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         (2 * scale * view.zoom) / width,
         (2 * scale * view.zoom) / height,
         view.x,
-        view.y - height * (view.footer ?? 0) * 0.5 * units
+        view.y - height * (view.footer ?? 0) * 0.5 * units,
       );
     }
     gl.uniform1f(camera.textureStrength, current.textureStrength ?? 0);
@@ -950,7 +955,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       post.lens,
       scale * (screenHeight / height) * (current.camera.frame?.[1] ?? 37.5),
       perspective ? 1 : Math.min(1, view.zoom - 1),
-      current.camera.focus
+      current.camera.focus,
     );
     gl.uniform1f(post.action, action);
     gl.uniform1i(post.sceneDepth, 5);

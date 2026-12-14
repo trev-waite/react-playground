@@ -125,7 +125,7 @@ function roof(m: Mesh, x: number, y: number, z: number, w: number, d: number, h:
         point(a, v * 0.72, -0.2),
         point(b, v * 0.72, -0.2),
         [x + b * w * 0.5, y - 0.2, z + v * d * 0.36],
-        [x + a * w * 0.5, y - 0.2, z + v * d * 0.36]
+        [x + a * w * 0.5, y - 0.2, z + v * d * 0.36],
       );
     }
     for (let j = 1; j < 5; j++) {
@@ -193,7 +193,7 @@ function bathhouse(m: Mesh) {
         [x, 2.44, 3.59],
       ],
       0.027,
-      cream
+      cream,
     );
   for (const x of [-2.53, 2.53]) {
     for (const z of [-1.86, -1.13, -0.4, 0.33, 1.06, 1.79]) m.box(x, 3.12, z, 1.54, 0.19, 0.17, bark);
@@ -379,7 +379,7 @@ function village(m: Mesh) {
       0.96,
       4.68 - Math.floor(i / 5) * 1.22,
       0.94,
-      i % 2 ? 0x977666 : 0xb19077
+      i % 2 ? 0x977666 : 0xb19077,
     );
   }
   for (let i = 0; i < 20; i++) {
@@ -392,7 +392,7 @@ function village(m: Mesh) {
       0.76,
       1.31 + 0.39 * rng(),
       0.73,
-      i % 3 ? 0xbc9579 : 0x967563
+      i % 3 ? 0xbc9579 : 0x967563,
     );
   }
   m.material = 2;
@@ -427,7 +427,7 @@ function village(m: Mesh) {
         0.58 + 0.34 * rng(),
         0.52 + 0.53 * rng(),
         0.62,
-        i % 2 ? 0xa77d64 : 0x876453
+        i % 2 ? 0xa77d64 : 0x876453,
       );
     }
   }
@@ -581,7 +581,7 @@ export const onsen: Diorama = {
           z,
           w,
           w * 0.68,
-          9
+          9,
         );
         if (i) strip(m, i > 19 ? 0xf5e2cb : 0xffedcf, prev, layer);
         prev = layer;

@@ -21,7 +21,7 @@ export function pick(
   y: number,
   tolerance: number,
   progress = 0,
-  paths?: Motion
+  paths?: Motion,
 ) {
   if (hitsInterior(scene, view, x, y)) return "interior";
   const action = scene.action;

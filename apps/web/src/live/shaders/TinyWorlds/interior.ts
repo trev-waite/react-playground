@@ -1,7 +1,7 @@
 import type { XYZ } from "./mesh";
 import type { Camera, Diorama } from "./scene";
 
-export type Viewpoint = { name: string; eye: XYZ; toward: XYZ; focal: number };
+type Viewpoint = { name: string; eye: XYZ; toward: XYZ; focal: number };
 export type Interior = {
   bounds: readonly [min: XYZ, max: XYZ];
   views: readonly [Viewpoint, ...Viewpoint[]];

@@ -229,7 +229,7 @@ function pine(m: Mesh, x: number, y: number, z: number, scale: number, autumn = 
       p(Math.sin(j) * 1.36, -0.17, Math.cos(j) * 1.15),
       0.23 * scale,
       0x533925,
-      0.09 * scale
+      0.09 * scale,
     );
   for (const [u, v, w, stem, size] of [
     [-2.77, 5.62, -0.22, 3, 1.73],
@@ -470,7 +470,7 @@ function garden(m: Mesh) {
           c,
           [x, y + 0.181 * h, z],
           [x + Math.sin(a) * d, y - 0.14, z + Math.cos(a) * d],
-          [x + Math.sin(a + 0.93) * w, y + 0.14, z + Math.cos(a + 0.93) * w]
+          [x + Math.sin(a + 0.93) * w, y + 0.14, z + Math.cos(a + 0.93) * w],
         );
       }
     }
@@ -501,7 +501,7 @@ function garden(m: Mesh) {
         0.27,
         r * 0.41,
         j % 2 ? 0x777225 : 0x555421,
-        8
+        8,
       );
     if (i % 4 === 0)
       for (let j = 0; j < 17; j++) {
@@ -510,7 +510,7 @@ function garden(m: Mesh) {
           j % 2 ? 0xa2a060 : 0x575b2d,
           [x - 0.17, h, z],
           [x + 0.17, h, z],
-          [x + Math.sin(a) * 0.83, h + 0.62 + rng() * 0.65, z + Math.cos(a) * 0.83]
+          [x + Math.sin(a) * 0.83, h + 0.62 + rng() * 0.65, z + Math.cos(a) * 0.83],
         );
       }
   }
@@ -531,7 +531,7 @@ function garden(m: Mesh) {
         0.58,
         0.28,
         0.47,
-        j % 2 ? 0x596022 : 0x727124
+        j % 2 ? 0x596022 : 0x727124,
       );
   }
   boulder(m, -8.61, 0, 2.37, 2.19, 3.29, 2.56, ash);
@@ -595,7 +595,7 @@ function garden(m: Mesh) {
           point(0, -0.291, 0),
           point(l * 0.53, h * 0.48, 0.116 * side),
           point(l, h, 0),
-          point(l * 0.46, h * 0.54, 0)
+          point(l * 0.46, h * 0.54, 0),
         );
       }
     }
@@ -613,7 +613,7 @@ function garden(m: Mesh) {
         width: width * (i % 7 < 2 ? 0.22 : 0.73 + 0.52 * rng()),
         run: spout.run + 0.34 * rng(),
       },
-      [0x7e8678, 0x5d655c, 0xbfbda4, 0x929488][i % 4]!
+      [0x7e8678, 0x5d655c, 0xbfbda4, 0x929488][i % 4]!,
     );
   }
 }

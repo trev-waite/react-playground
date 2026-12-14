@@ -73,7 +73,7 @@ function oak(m: Mesh, ground: Ground, random: () => number) {
         0.078,
         0.032,
         j % 2 ? 0x483427 : 0x86644b,
-        4
+        4,
       );
     }
   }
@@ -315,7 +315,7 @@ function verges(m: Mesh, ground: Ground, random: () => number) {
         j % 2 ? 0x6b7b3b : 0x8c923f,
         [x - 0.042, y - 0.16, z],
         [x + 0.042, y - 0.16, z],
-        [x + j * 0.098, y + h, z + Math.sin(j) * 0.17]
+        [x + j * 0.098, y + h, z + Math.sin(j) * 0.17],
       );
     }
   }
@@ -348,7 +348,7 @@ function oakLeaf(
   roll: number,
   size: number,
   color: number,
-  eye?: Float32Array
+  eye?: Float32Array,
 ) {
   if (eye) size *= Math.min(1, Math.max(0, (Math.hypot(eye[0]! - x, eye[1]! - y, eye[2]! - z) - 0.22) / 1.28));
   if (size < 0.003) return;
@@ -422,7 +422,7 @@ function breeze(m: Mesh, time: number, gust = 0, view?: AnimationView) {
       [x - width, 0.016, z],
       [x, 0.016, z + 0.052],
       [x + width, 0.016, z],
-      [x, 0.016, z - 0.052]
+      [x, 0.016, z - 0.052],
     );
   }
   for (let i = 0; i < 12; i++) {
@@ -467,7 +467,7 @@ function woodland(m: Mesh) {
             water(b[2], j),
             water(b[2], j + 1),
             water(a[2], j + 1),
-            water(a[2], j)
+            water(a[2], j),
           );
         m.material = 0;
       }

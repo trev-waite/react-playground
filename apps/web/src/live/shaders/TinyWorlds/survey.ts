@@ -380,7 +380,7 @@ function sanctum(m: Mesh) {
         at(1.94, y + 0.068, 0.096),
         at(4.659, y + 0.068, 0.096),
         at(4.659, y + 0.151, 0.01),
-        at(1.94, y + 0.151, 0.01)
+        at(1.94, y + 0.151, 0.01),
       );
     }
   }
@@ -490,7 +490,7 @@ function travellers(m: Mesh) {
         0.021,
         0x382a21,
         0.018,
-        7
+        7,
       );
       rod(m, [s * 0.043, -0.058, s * 0.081], [s * 0.04, 0.25, 0], 0.035, 0x271c17);
     }
@@ -604,7 +604,7 @@ function drift(m: Mesh, time: number, a: number) {
         [x - dx, y - 0.29, z - dz],
         [x + dx, y - 0.29, z + dz],
         [x + dx + 0.11, y + size, z + dz],
-        [x - dx + 0.11, y + size, z - dz]
+        [x - dx + 0.11, y + size, z - dz],
       );
     }
   }

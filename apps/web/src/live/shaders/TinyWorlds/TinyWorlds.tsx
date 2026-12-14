@@ -37,7 +37,7 @@ function explore(
   initial: Diorama,
   onMode: (mode: Mode) => void,
   onToggle: (on: boolean) => void,
-  strip: HTMLDivElement | null
+  strip: HTMLDivElement | null,
 ) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let active = initial;
@@ -149,7 +149,7 @@ function explore(
           reduced.matches,
           stickX + axis("d", "a"),
           stickY + axis("w", "s"),
-          keys.has("shift")
+          keys.has("shift"),
         );
       } else moving = view.inside?.advance(dt, reduced.matches || !!held?.moved) ?? false;
       const ease = 1 - Math.exp(-dt * 11);
@@ -200,7 +200,7 @@ function explore(
         });
         if (!surface) root.dataset.unavailable = "";
       },
-    }
+    },
   );
 
   function boost(held: boolean) {
@@ -430,7 +430,7 @@ function explore(
       (box.top + (box.height * (1 - (view.footer ?? 0))) / 2 - event.clientY) / scale,
       (event.pointerType === "touch" ? 23 : 15) / scale,
       clock.value,
-      paths
+      paths,
     );
   }
 
@@ -463,7 +463,7 @@ function explore(
       flick.reset({ x: event.clientX, y: event.clientY, at: event.timeStamp });
       root.setPointerCapture(event.pointerId);
     },
-    options
+    options,
   );
   root.addEventListener(
     "pointermove",
@@ -509,7 +509,7 @@ function explore(
       flick.add({ x: event.clientX, y: event.clientY, at: event.timeStamp });
       loop.wake();
     },
-    options
+    options,
   );
 
   function finish(event: PointerEvent) {
@@ -537,7 +537,7 @@ function explore(
       const rect = canvas.getBoundingClientRect();
       zoom(
         (drag.x - rect.left - rect.width / 2) / drag.scale,
-        (rect.top + (rect.height * (1 - (view.footer ?? 0))) / 2 - drag.y) / drag.scale
+        (rect.top + (rect.height * (1 - (view.footer ?? 0))) / 2 - drag.y) / drag.scale,
       );
     } else if (goal.zoom === 1 && !reduced.matches) {
       spin = limit(-flick.velocity(event.timeStamp).x / (drag.scale * 7.5), 3.5);
@@ -551,7 +551,7 @@ function explore(
       const navigating = walker && (stickX || stickY);
       if ((navigating || (driver && boostHeld)) && held && event.cancelable) event.preventDefault();
     },
-    { ...options, passive: false }
+    { ...options, passive: false },
   );
   root.addEventListener("pointerup", finish, options);
   root.addEventListener("pointercancel", finish, options);
@@ -570,7 +570,7 @@ function explore(
       else if (view.inside) visit(room + 1);
       else zoom(0, -2);
     },
-    options
+    options,
   );
   const directions: Record<string, string> = {
     arrowright: "right",
@@ -594,7 +594,7 @@ function explore(
       keys.delete(directions[event.key.toLowerCase()] ?? "");
       if (event.key === "Shift" && keys.delete("shift")) boost(boostHeld);
     },
-    options
+    options,
   );
   root.addEventListener(
     "keydown",
@@ -675,7 +675,7 @@ function explore(
       }
       loop.wake();
     },
-    options
+    options,
   );
   reduced.addEventListener(
     "change",
@@ -683,7 +683,7 @@ function explore(
       spin = 0;
       loop.wake();
     },
-    options
+    options,
   );
   // During expansion the host is inert and repeatedly resizes the canvas.
   // Draw once per resize and reserve supersampling for the interactive surface.

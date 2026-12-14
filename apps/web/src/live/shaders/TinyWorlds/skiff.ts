@@ -52,7 +52,7 @@ function body(m: Mesh) {
       ],
       0.032,
       bronze,
-      7
+      7,
     );
     stroke(
       m,
@@ -63,7 +63,7 @@ function body(m: Mesh) {
         [0, 0.452, 0.55],
       ],
       0.039,
-      carbon
+      carbon,
     );
     stroke(
       m,
@@ -74,7 +74,7 @@ function body(m: Mesh) {
         [0, 0.457, 1.086],
       ],
       0.022,
-      titanium
+      titanium,
     );
     rod(m, chin, [0, -0.114, 1.756], 0.025, carbon);
     rod(m, crown, [0, 0.204, 1.764], 0.027, bronze);
@@ -105,7 +105,7 @@ function body(m: Mesh) {
       [s * 0.043, 0.112, -2.57],
       [s * 0.061, 0.168, -2.14],
       [s * 0.55, 0.427, -2.6],
-      [s * 0.6, 0.427, -2.81]
+      [s * 0.6, 0.427, -2.81],
     );
     m.face(bronze, [0, 0.12, -2.48], [s * 0.716, 0.136, -2.76], [s * 0.679, 0.136, -2.88], [0, 0.125, -2.61]);
     for (let j = 0; j < 7; j++) {
@@ -117,7 +117,7 @@ function body(m: Mesh) {
       [s * 0.23, 0.245, -2.31],
       [s * 0.185, 0.212, -2.411],
       [s * 0.492, 0.364, -2.605],
-      [s * 0.46, 0.373, -2.51]
+      [s * 0.46, 0.373, -2.51],
     );
     rod(m, [s * 0.197, -0.154, 1.39], [s * 0.227, -0.139, 1.99], 0.016, carbon);
   }
@@ -190,7 +190,7 @@ export function wings(m: Mesh, time: number, a: number) {
           at(u, 0.025),
           at(b, 0.025),
           at(b, -w(b) * 0.56),
-          at(u, -w(u) * 0.56)
+          at(u, -w(u) * 0.56),
         );
         m.face(0x8f806c, at(u, -w(u) * 0.56), at(b, -w(b) * 0.56), at(b, -w(b)), at(u, -w(u)));
         m.face(titanium, at(u, 0.025), at(b, 0.025), at(b, 0.048), at(u, 0.048));
