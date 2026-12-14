@@ -1,5 +1,5 @@
 import { basket, board, roof, support } from "./basketball";
-import { freeThrows, net } from "./hoops";
+import { basketball, freeThrows, net } from "./hoops";
 import { carriage } from "./carvings";
 import { carving, dice, ring, rod, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
@@ -64,24 +64,50 @@ vec3 background(vec2 p) {
   }
   return c;
 }
+vec3 leather(vec3 n, vec3 eyeDir) {
+  vec2 spin=albedo.rg*2.-1.;
+  vec3 b=vec3(n.x,mat2(spin.x,-spin.y,spin.y,spin.x)*n.yz);
+  b.xy=mat2(.819,.574,-.574,.819)*b.xy;
+  b.xz=mat2(.98,.199,-.199,.98)*b.xz;
+  b.yz=mat2(.94,.342,-.342,.94)*b.yz;
+
+  // Two great circles and a bowed channel around each side divide the leather into eight panels.
+  float arch=abs(b.x)-.48-.63*b.y*b.y;
+  float slope=abs(b.x)-1.26*b.y*b.y;
+  float bow=abs(arch)*inversesqrt(max(.24,1.+1.5876*b.y*b.y-slope*slope));
+  float seam=min(min(abs(b.x),abs(b.y)),bow);
+  vec2 grad=vec2(dFdx(seam),dFdy(seam));
+  float aa=clamp(.63*length(grad),.002,.095);
+  float channel=1.-smoothstep(.026-aa,.026+aa,seam);
+  float bevel=1.-smoothstep(.025,.064+aa,seam);
+  float lip=dot(grad,vec2(.46,.89))/max(.003,length(grad));
+
+  // Stagger the pebbles on the spinning surface and filter them away below pixel scale.
+  vec3 axis=abs(b);
+  vec2 uv=axis.z>max(axis.x,axis.y)?b.xy:(axis.x>axis.y?b.zy:b.xz);
+  vec2 st=uv*vec2(29.,33.);
+  float detail=1.-smoothstep(.24,.62,max(length(dFdx(st)),length(dFdy(st))));
+  st.x+=.5*mod(floor(st.y),2.);
+  float grainValue=textureLod(grain,(floor(st)+.5)/128.,0.).r-.5;
+  vec2 pebble=fract(st)-.5;
+  float bump=(1.-smoothstep(.27,.5,length(pebble)))*detail;
+  float key=dot(n,normalize(vec3(.38,.79,.48)));
+  float front=clamp(dot(n,eyeDir),0.,1.);
+  vec3 c=mix(vec3(.26,.036,.113),vec3(.78,.186,.042),smoothstep(-.42,.29,key));
+  c+=vec3(.14,.157,.032)*smoothstep(.29,.83,key);
+  c*=1.+detail*(.12*grainValue-.105)+bump*(.16+.35*pebble.y);
+  float shine=pow(max(0.,dot(n,normalize(eyeDir+vec3(.42,.79,.48)))),19.);
+  c+=vec3(.17,.143,.094)*shine*(1.+bump*.72);
+  c*=1.-.33*dots(gl_FragCoord.xy*.23,.32-.22*key)*(1.-smoothstep(.02,.65,key));
+  c+=vec3(.07,.38,.79)*smoothstep(.22,.85,-n.x)*(1.-front);
+  c+=vec3(.51,.045,.143)*smoothstep(.4,.87,n.x)*(1.-front);
+  c*=1.-bevel*(.38+.46*lip);
+  c=mix(c,vec3(.055,.022,.067)+vec3(.083,.056,.077)*max(0.,key)*(1.-.42*lip),channel);
+  return mix(vec3(.07,.022,.086),c,smoothstep(.14,.29,front));
+}
 vec4 surface(vec3 n,int k) {
   vec3 p=worldPos;
-  if(k==11){
-    float front=clamp(dot(n,directionToEye(p)),0.,1.);
-    float key=dot(n,normalize(vec3(.39,.77,.57)));
-    vec3 c=mix(vec3(.51,.046,.14),vec3(1.,.34,.039),smoothstep(-.3,.28,key));
-    c+=vec3(.12,.294,.13)*smoothstep(.497,.85,key);
-    c+=vec3(.08,.41,.78)*smoothstep(.1,.68,-n.x)*(1.-front);
-    c=mix(vec3(.071,.018,.09),c,smoothstep(.18,.42,front));
-    vec2 spin=albedo.rg*2.-1.;
-    vec3 b=vec3(n.x,mat2(spin.x,-spin.y,spin.y,spin.x)*n.yz);
-    b.xy=mat2(.946,.324,-.324,.946)*b.xy;
-    float bend=abs(b.y)-abs(b.z)*tan(.29+.49*b.x*b.x);
-    float seam=min(min(abs(b.y),abs(b.z)),abs(bend));
-    float aa=min(.13,.55*fwidth(seam));
-    c=mix(vec3(.094,.029,.076),c,smoothstep(.033-aa*.46,.034+aa,seam));
-    return vec4(c*(1.-.21*dots(gl_FragCoord.xy*.236,.36-.19*key)),1.);
-  }
+  if(k==11)return vec4(leather(n,directionToEye(p)),1.);
   if(k==1) {
     vec3 light=albedo;
     if(albedo.r>.95 && albedo.b<.48) light*=vec3(1.,.89,.76)+vec3(.22,.38,.28)*(1.-fract(p.y*.57));
@@ -221,10 +247,11 @@ function tank(m: Mesh, x: number, h: number, z: number, s: number) {
   m.place(0, 0);
 }
 
-function block(m: Mesh, x: number, z: number, w: number, d: number, floors: number, shop = false) {
+function block(m: Mesh, x: number, z: number, w: number, d: number, floors: number, frontage: "shop" | "street" | "rear") {
+  const shop = frontage === "shop";
   const rng = dice(724 + floors);
   const h = floors * 2.46;
-  m.place(x, z);
+  m.place(x, z, frontage === "rear" ? Math.PI : 0);
   m.material = 4;
   m.box(0, 0, 0, w, h, d, shop ? 0x6a3657 : 0x413267);
   m.material = 7;
@@ -244,7 +271,8 @@ function block(m: Mesh, x: number, z: number, w: number, d: number, floors: numb
           m.material = 7;
           m.box(u, y + 0.11, (d * 0.5 + 0.131) * s, 0.048, 1.39, 0.041, ink);
           m.box(u, y + 0.91, (d * 0.5 + 0.134) * s, 1.01, 0.088, 0.066, ink);
-          m.box(u, y - 0.1, (d * 0.5 + 0.11) * s, 1.21, 0.13, 0.3, iron);
+          const sill = frontage === "rear" && s < 0 ? 0.18 : 0.3;
+          m.box(u, y - 0.1, (d * 0.5 + sill * 0.5 - 0.04) * s, 1.21, 0.13, sill, iron);
         }
         m.material = 7;
         m.box(s * w * 0.5, y, v, 0.13, 1.62, 1, ink);
@@ -484,9 +512,9 @@ function brooklyn(m: Mesh) {
     m.box(-7.45 + i * 0.81, 7.65, -2.81, 0.74, 0.84, 0.78, 0x524258);
     for (let j = 0; j < 4; j++) m.box(-7.45 + i * 0.81, 7.79 + j * 0.14, -2.41, 0.61, 0.056, 0.04, ink);
   }
-  block(m, -6.89, 1.59, 6.56, 6.62, 2, true);
-  block(m, -6.84, -5.14, 6.44, 6.58, 3);
-  block(m, 3.49, -1.77, 5.15, 6.27, 4);
+  block(m, -6.89, 1.59, 6.56, 6.62, 2, "shop");
+  block(m, -6.84, -5.14, 6.44, 6.58, 3, "rear");
+  block(m, 3.49, -1.77, 5.15, 6.27, 4, "street");
   tank(m, -6.21, 7.65, -4.61, 1.17);
   tank(m, 3.53, 10.13, -2.66, 0.63);
   court(m);
@@ -617,12 +645,7 @@ function jumper(m: Mesh, a: number) {
   rod(m, [0, 0.61, 0], [0, 1.23, 0], 0.22, 0x25dffe, 0.26, 9);
   m.oval(0, 1.39, 0, 0.19, 0.231, 0.19, 0x482137);
   m.oval(0, 1.53, -0.036, 0.207, 0.145, 0.213, ink);
-  m.place(bx, bz, turn * 2 * a, y, 0, turn * 3 * a);
-  m.material = 1;
-  m.oval(0, 0, 0, 0.224, 0.224, 0.224, 0xffcd24, 12, 8);
-  const seam = ring(0, 0, 0, 0.226, 0.226, 14);
-  m.material = 7;
-  stroke(m, [...seam, seam[0]!], 0.024, ink);
+  basketball(m, bx, y, bz, turn * 3 * a, 0.224, false);
   m.place(0, 0);
   m.material = 1;
   if (u > 0 && u < 1)
@@ -735,15 +758,17 @@ export const halftone: Diorama = {
     m.oval(0, 0.928, -0.162, 0.171, 0.223, 0.094, pink);
     m.place(0, 0);
     m.material = 6;
+    const eye = active !== "pilot" ? active?.inside?.eye : undefined;
     for (let i = 0; i < 41; i++) {
       const y = 5.7 - (((t + i * 0.88) * 0.73) % 5.68);
       const x = (i % 2 ? -9.44 : 0.04) + Math.sin(i * 14.1 + t) * 1.46;
       const z = 4.97 + Math.cos(i * 8.56) * 2.16 + (5.7 - y) * 0.43;
+      const size = eye ? Math.min(1, ((eye[0]! - x) ** 2 + (eye[1]! - y) ** 2 + (eye[2]! - z) ** 2) / 12) : 1;
       m.face(
         i % 2 ? 0xff9e13 : 0xff461a,
-        [x - 0.125, y, z],
-        [x + 0.216, y + 0.14 * Math.sin(t * 3 + i), z],
-        [x + 0.02, y + 0.04, z + 0.194],
+        [x - 0.125 * size, y, z],
+        [x + 0.216 * size, y + 0.14 * size * Math.sin(t * 3 + i), z],
+        [x + 0.02 * size, y + 0.04 * size, z + 0.194 * size],
       );
     }
   },

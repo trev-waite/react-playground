@@ -60,35 +60,46 @@ test("a fast shot rebounds from the backboard and its post", () => {
   }
 });
 
-test("the camera keeps a short shot and its first bounce in frame, then returns to aim", () => {
+test("the camera follows a short bounce and stays clear of a full-power rebound", () => {
   const game = freeThrows();
   const mesh = new Mesh(2400);
   const pitch = game.camera.target.pitch;
-  let low = Infinity, height = 0, bottom = Infinity;
-  game.release();
-  for (let i = 0; i < 150; i++) {
-    game.advance(1 / 60, false);
-    game.camera.advance(1 / 60, false);
-    if (i < 74 || i > 108) continue;
-    mesh.clear();
-    game.draw(mesh);
-    const v = mesh.vertices();
-    let feet = Infinity;
-    for (let j = 0; j < v.length; j += STRIDE) {
-      if (Math.round(v[j + 6]! / 4) !== 11) continue;
-      feet = Math.min(feet, v[j + 1]!);
-      const { basis, eye, focal } = game.camera;
-      const y = v[j + 1]! - eye[1]!, z = v[j + 2]! - eye[2]!;
-      const screen = focal * (y * basis[4]! + z * basis[5]!) / (y * basis[7]! + z * basis[8]!);
-      bottom = Math.min(bottom, screen);
+  function follow(from: number, to: number) {
+    let low = Infinity, height = 0, bottom = Infinity, nearest = Infinity;
+    game.release();
+    for (let i = 0; i < 150; i++) {
+      game.advance(1 / 60, false);
+      game.camera.advance(1 / 60, false);
+      if (i < from || i > to) continue;
+      mesh.clear();
+      game.draw(mesh);
+      const v = mesh.vertices();
+      let feet = Infinity;
+      for (let j = 0; j < v.length; j += STRIDE) {
+        if (Math.round(v[j + 6]! / 4) !== 11) continue;
+        feet = Math.min(feet, v[j + 1]!);
+        const { basis, eye, focal } = game.camera;
+        const y = v[j + 1]! - eye[1]!, z = v[j + 2]! - eye[2]!;
+        nearest = Math.min(nearest, Math.hypot(v[j]! - eye[0]!, y, z));
+        const screen = focal * (y * basis[4]! + z * basis[5]!) / (y * basis[7]! + z * basis[8]!);
+        bottom = Math.min(bottom, screen);
+      }
+      low = Math.min(low, feet);
+      height = feet;
     }
-    low = Math.min(low, feet);
-    height = feet;
+    expect(game.camera.target.pitch).toBe(pitch);
+    return { bottom, low, height, nearest };
   }
+
+  const { bottom, low, height } = follow(74, 108);
   expect(bottom).toBeGreaterThan(-0.4);
   expect(low).toBeWithin(floor - 0.001, floor + 0.09);
   expect(height - low).toBeGreaterThan(1.1);
-  expect(game.camera.target.pitch).toBe(pitch);
   expect(game.status()).toBe("Short · 0 / 1");
   expect(basket.y).toBeGreaterThan(height);
+
+  game.aim(0, 2);
+  const rebound = follow(108, 127);
+  expect(rebound.nearest).toBeWithin(0.55, 0.8);
+  expect(game.status()).toBe("Rim · 0 / 2");
 });

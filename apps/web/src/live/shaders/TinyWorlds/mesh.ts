@@ -20,6 +20,30 @@ export class Mesh {
   vertices() {
     return this.buffer.subarray(0, this.cursor);
   }
+
+  private grow(required: number) {
+    const larger = new Float32Array(Math.max(required, this.buffer.length * 2));
+    larger.set(this.buffer);
+    this.buffer = larger;
+  }
+
+  // A translated, uniformly scaled copy keeps the original packed normals and lighting.
+  stamp(source: Mesh, x: number, y: number, z: number, scale: number, red: number, green: number, blue: number) {
+    const count = source.cursor;
+    if (this.cursor + count > this.buffer.length) this.grow(this.cursor + count);
+    const data = source.buffer, out = this.buffer;
+    for (let i = 0, j = this.cursor; i < count; i += STRIDE, j += STRIDE) {
+      out[j] = x + data[i]! * scale;
+      out[j + 1] = y + data[i + 1]! * scale;
+      out[j + 2] = z + data[i + 2]! * scale;
+      out[j + 3] = red;
+      out[j + 4] = green;
+      out[j + 5] = blue;
+      out[j + 6] = data[i + 6]!;
+      out[j + 7] = data[i + 7]!;
+    }
+    this.cursor += count;
+  }
   private x = 0;
   private y = 0;
   private z = 0;
@@ -84,11 +108,7 @@ export class Mesh {
   }
 
   private vertex([x, y, z]: XYZ, color: number, light: number, normal?: XYZ) {
-    if (this.cursor === this.buffer.length) {
-      const larger = new Float32Array(this.buffer.length * 2);
-      larger.set(this.buffer);
-      this.buffer = larger;
-    }
+    if (this.cursor === this.buffer.length) this.grow(this.cursor + STRIDE);
     const out = this.buffer;
     const i = this.cursor;
     out[i] = this.x + this.xx * x + this.xy * y + this.xz * z;

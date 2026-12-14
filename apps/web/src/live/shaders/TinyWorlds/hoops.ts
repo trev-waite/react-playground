@@ -1,6 +1,6 @@
 import { rod, turn } from "./craft";
 import { roomCamera } from "./interior";
-import type { Mesh, XYZ } from "./mesh";
+import { Mesh, type XYZ } from "./mesh";
 import type { Activity } from "./scene";
 import { Basketball, basket, floor, gravity, radius, tick } from "./basketball";
 
@@ -26,6 +26,21 @@ export function net(m: Mesh, tug: number) {
   m.place(0, 0);
 }
 
+function shell(sides: number) {
+  const mesh = new Mesh(sides * (sides - 2));
+  mesh.material = 11;
+  mesh.oval(0, 0, 0, 1, 1, 1, 0, sides, sides / 2);
+  return mesh;
+}
+
+let closeUp: Mesh | undefined, distant: Mesh | undefined;
+
+export function basketball(m: Mesh, x: number, y: number, z: number, angle: number, size: number, near: boolean) {
+  const skin = near ? (closeUp ??= shell(36)) : (distant ??= shell(20));
+  // Pigment carries backspin at full precision. Seams and grain turn together in the ink shader.
+  m.stamp(skin, x, y, z, size, Math.cos(angle) * 0.5 + 0.5, Math.sin(angle) * 0.5 + 0.5, 0);
+}
+
 function ball(m: Mesh, x: number, y: number, z: number, angle: number) {
   const height = y - floor - radius;
   if (height < 1.65) {
@@ -35,12 +50,7 @@ function ball(m: Mesh, x: number, y: number, z: number, angle: number) {
     const fade = Math.round(255 * Math.max(0, height) / 1.65);
     m.face([fade, 0x00ff00 + fade, 0xffff00 + fade, 0xff0000 + fade], [-r, 0, -r], [-r, 0, r], [r, 0, r], [r, 0, -r]);
   }
-  m.place(x, z, 0, y);
-  m.material = 11;
-  // Pack the orientation into the pigment channels. The ink shader draws the four seams.
-  const red = Math.round(127.5 * (1 + Math.cos(angle)));
-  const green = Math.round(127.5 * (1 + Math.sin(angle)));
-  m.oval(0, 0, 0, radius, radius, radius, (red << 16) | (green << 8), 22, 14);
+  basketball(m, x, y, z, angle, radius, z > 2.2);
   m.place(0, 0);
 }
 
@@ -53,13 +63,17 @@ export function freeThrows(): Activity {
   });
   camera.advance(0, true);
   const start: XYZ = [basket.x, 7.01, 3.39];
+  const restRange = -0.57;
+  const heldY = start[1] - 0.211 + restRange * 0.09;
+  const heldZ = start[2] - 0.07;
   let side = 0,
-    range = -0.57,
+    range = restRange,
     t = 0,
     attempts = 0,
     points = 0;
   const openingPitch = camera.target.pitch;
   let shot: Basketball | undefined;
+  let caughtAt = 0;
   let hit = 0;
   let accumulated = 0;
   let feedback = "";
@@ -75,7 +89,12 @@ export function freeThrows(): Activity {
   function step(body: Basketball) {
     t += tick;
     if (t <= 0) return;
-    body.advance();
+    if (!caughtAt) {
+      body.advance();
+      // Catch a rebound within arm's reach before it reaches the first-person camera.
+      if (body.grounded && body.vz > 0 && body.z >= heldZ && Math.abs(body.x - basket.x) < 0.72 && Math.abs(body.y - heldY) < 0.65)
+        caughtAt = t;
+    }
     if (body.made && !hit) {
       points++;
       hit = t;
@@ -86,7 +105,7 @@ export function freeThrows(): Activity {
     if (t >= resetAt) {
       shot = undefined;
       side = 0;
-      range = -0.57;
+      range = restRange;
     }
   }
   return {
@@ -109,7 +128,7 @@ export function freeThrows(): Activity {
       [shot.x, shot.y, shot.z] = start;
       [shot.vx, shot.vy, shot.vz] = launch();
       t = -0.105;
-      hit = accumulated = 0;
+      caughtAt = hit = accumulated = 0;
       attempts++;
       feedback = "";
       update();
@@ -136,8 +155,16 @@ export function freeThrows(): Activity {
       const pulse = shot?.made ? Math.max(0, 1 - (t - hit) * 2.45) : 0;
       net(m, Math.sin(pulse * Math.PI));
       if (shot) {
+        if (caughtAt) {
+          const u = Math.min(1, (t - caughtAt) / Math.min(0.18, resetAt - caughtAt));
+          const settle = (1 - u) ** 2;
+          const angle = shot.angle - Math.round(shot.angle / turn) * turn;
+          ball(m, basket.x + (shot.x - basket.x) * settle, heldY + (shot.y - heldY) * settle, heldZ + (shot.z - heldZ) * settle, angle * settle);
+          return;
+        }
         const ready = Math.max(0, -t / 0.105);
-        ball(m, shot.x + side * 0.23 * ready, shot.y - (0.211 - range * 0.09) * ready, shot.z - 0.07 * ready, shot.angle);
+        const lift = heldY + (range - restRange) * 0.09 - start[1];
+        ball(m, shot.x + side * 0.23 * ready, shot.y + lift * ready, shot.z + (heldZ - start[2]) * ready, shot.angle);
         if (pulse) {
           m.material = 1;
           for (let j = 0; j < 11; j++) {
@@ -178,7 +205,7 @@ export function freeThrows(): Activity {
             4,
           );
         }
-        ball(m, start[0] + side * 0.23, 6.799 + range * 0.09, 3.32, 0);
+        ball(m, start[0] + side * 0.23, heldY + (range - restRange) * 0.09, heldZ, 0);
       }
     },
   };
