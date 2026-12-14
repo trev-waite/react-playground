@@ -1,5 +1,5 @@
 import path from "node:path";
-import { chromium, type BrowserContextOptions, type Page } from "playwright";
+import { chromium, type Browser, type BrowserContextOptions, type Page } from "playwright";
 import { preview } from "vite";
 import { judgeFlight } from "./flight/judge.ts";
 import { installFlightRecorder, type Flight, type FlightRecorder } from "./flight/recorder.ts";
@@ -29,12 +29,11 @@ const server = await preview({ root: webRoot, preview: { port: 0 }, logLevel: "w
 const url = server.resolvedUrls?.local[0] ?? "";
 if (!url) throw new Error("vite preview did not report a local URL.");
 
-const browser = await chromium.launch();
 const failures: string[] = [];
 let shiftInAll = 0;
 
 /** A page in a context of its own, with the flight recorder. */
-async function recordingPage(options: BrowserContextOptions) {
+async function recordingPage(browser: Browser, options: BrowserContextOptions) {
   const page = await browser.newPage(options);
   await page.addInitScript(installFlightRecorder);
   return page;
@@ -128,8 +127,8 @@ async function turnBackWhilePlacing(page: Page, title: string, where: string) {
   }
 }
 
-async function desktopPage() {
-  const page = await recordingPage(DESKTOP);
+async function desktopPage(browser: Browser) {
+  const page = await recordingPage(browser, DESKTOP);
   await page.goto(url);
   await atRest(page, "grid");
   return page;
@@ -158,12 +157,12 @@ async function checkLastCardsAndResize(page: Page, cards: string[]) {
   await page.close();
 }
 
-async function checkFirstCardsAndPhones(cards: string[]) {
-  const page = await desktopPage();
+async function checkFirstCardsAndPhones(browser: Browser, cards: string[]) {
+  const page = await desktopPage(browser);
   for (const title of cards) await roundTrip(page, title);
   await page.close();
 
-  const phone = await recordingPage(PHONE);
+  const phone = await recordingPage(browser, PHONE);
   await phone.goto(url);
   await atRest(phone, "grid");
   await roundTrip(phone, STEPPED, " on a phone");
@@ -173,20 +172,20 @@ async function checkFirstCardsAndPhones(cards: string[]) {
   await turnBackWhilePlacing(phone, "controls", "On a phone");
   await phone.close();
 
-  const landscape = await recordingPage({ ...PHONE, viewport: { width: 667, height: 375 } });
+  const landscape = await recordingPage(browser, { ...PHONE, viewport: { width: 667, height: 375 } });
   await landscape.goto(url);
   await atRest(landscape, "grid");
   await roundTrip(landscape, "particles/GandalfHologram", " on a landscape phone");
   await landscape.close();
 
-  const shortLandscape = await recordingPage({ ...PHONE, viewport: { width: 568, height: 320 } });
+  const shortLandscape = await recordingPage(browser, { ...PHONE, viewport: { width: 568, height: 320 } });
   await shortLandscape.goto(url);
   await atRest(shortLandscape, "grid");
   await roundTrip(shortLandscape, "buttons/ProfileButton", " on a short landscape phone");
   await roundTrip(shortLandscape, "buttons/ProfileButton", " on a short landscape phone, reopened");
   await shortLandscape.close();
 
-  const compact = await recordingPage({ ...PHONE, viewport: { width: 320, height: 280 } });
+  const compact = await recordingPage(browser, { ...PHONE, viewport: { width: 320, height: 280 } });
   await compact.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
     document.documentElement.style.fontSize = "32px";
   }, { once: true }));
@@ -197,14 +196,18 @@ async function checkFirstCardsAndPhones(cards: string[]) {
   await compact.close();
 }
 
+// Separate contexts still share a GPU process. One slow canvas can starve the other recorder.
+const desktop = await chromium.launch();
+let other: Browser | undefined;
 try {
-  const page = await desktopPage();
+  other = await chromium.launch();
+  const page = await desktopPage(desktop);
   const cards = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.map(article => article.getAttribute("data-deck-card") ?? ""));
   // The first page keeps the last row for the wheel and resize checks. The other also covers phones.
   const split = Math.floor(cards.length / 2);
-  await Promise.all([checkLastCardsAndResize(page, cards.slice(split)), checkFirstCardsAndPhones(cards.slice(0, split))]);
+  await Promise.all([checkLastCardsAndResize(page, cards.slice(split)), checkFirstCardsAndPhones(other, cards.slice(0, split))]);
 } finally {
-  await browser.close();
+  await Promise.all([desktop.close(), other?.close()]);
   await server.close();
 }
 

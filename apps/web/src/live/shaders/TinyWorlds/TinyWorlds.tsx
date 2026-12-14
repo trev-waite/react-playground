@@ -15,6 +15,7 @@ import { worlds } from "./worlds";
 import styles from "./TinyWorlds.module.css";
 
 const limit = (n: number, max: number) => Math.max(-max, Math.min(max, n));
+const FLIGHT_ASPECT_TOLERANCE = 0.02;
 
 type Mode =
   | { kind: "overview" | "zoom" | "walk" }
@@ -199,6 +200,7 @@ function explore(
           },
         });
         if (!surface) root.dataset.unavailable = "";
+        else if (staging) surface.holdAspect(FLIGHT_ASPECT_TOLERANCE);
       },
     },
   );
@@ -685,15 +687,15 @@ function explore(
     },
     options,
   );
-  // During expansion the host is inert and repeatedly resizes the canvas.
-  // Draw once per resize and reserve supersampling for the interactive surface.
+  // The grid flag returns before the card shrinks. Let the compositor scale until the framing changes.
   const activation = new MutationObserver(syncSurface);
   function syncSurface() {
     activation.disconnect();
-    const host = showing ? null : root.closest("[inert]");
+    const host = root.closest("[data-flying]") ?? (showing ? null : root.closest("[inert]"));
     staging = !!host;
-    if (host) activation.observe(host, { attributes: true, attributeFilter: ["inert"] });
-    budget = staging ? 320_000 : showing ? 600_000 : 2_100_000;
+    if (host) activation.observe(host, { attributes: true, attributeFilter: ["data-flying", "inert"] });
+    budget = staging ? 180_000 : showing ? 600_000 : 2_100_000;
+    surface?.holdAspect(staging ? FLIGHT_ASPECT_TOLERANCE : 0);
     if (staging) {
       loop.sleep();
       return;

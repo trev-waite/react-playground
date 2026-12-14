@@ -104,6 +104,8 @@ export type GlCanvas = {
   readonly gl: WebGL2RenderingContext;
   readonly ready: boolean;
   readonly size: CanvasSize | null;
+  /** Let CSS scale the last frame during a transition. Zero flushes any deferred resize. */
+  holdAspect(tolerance: number): void;
   dispose(): void;
 };
 
@@ -123,11 +125,13 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
   let size: CanvasSize | null = null;
   let cssWidth = 0;
   let cssHeight = 0;
+  let tolerance = 0;
 
   const apply = () => {
     if (!ready || !cssWidth || !cssHeight) return;
     const next = canvasSize(cssWidth, cssHeight, window.devicePixelRatio, options.maxDpr);
     if (size && next.pixelWidth === size.pixelWidth && next.pixelHeight === size.pixelHeight && next.width === size.width && next.height === size.height) return;
+    if (size && tolerance > 0 && Math.abs((next.width * size.height) / (next.height * size.width) - 1) <= tolerance) return;
     size = next;
     canvas.width = next.pixelWidth;
     canvas.height = next.pixelHeight;
@@ -165,6 +169,10 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
     },
     get size() {
       return size;
+    },
+    holdAspect(value) {
+      tolerance = value;
+      if (!value) apply();
     },
     dispose() {
       observer.disconnect();
