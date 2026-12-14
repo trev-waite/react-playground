@@ -99,7 +99,8 @@ function player(element: HTMLElement, slider: HTMLElement, clip: Clip, setStatus
         loop.wake();
         change("playing");
       }
-      if (audio.state !== "running") void audio.resume().catch(() => {
+      // WebKit still reports "running" while the last clip's suspend is landing, so resume whatever the state says.
+      void audio.resume().catch(() => {
         if (release === fadeOut && !stopped) failed();
       });
     } catch {
