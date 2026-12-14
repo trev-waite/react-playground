@@ -18,6 +18,7 @@ type CatalogHeaderProps = {
 export function CatalogHeader({ active, category, query, filterRef, onCategory, onQuery, onOpenFirst }: CatalogHeaderProps) {
   const field = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const filterId = useId();
   const [open, setOpen] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
@@ -30,13 +31,19 @@ export function CatalogHeader({ active, category, query, filterRef, onCategory, 
   }
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !panel.current) return;
     function outside(event: Event) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
+    // Scrolled out of sight, the panel has nothing left to dismiss, so it must not take the next click.
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.at(-1)!.isIntersecting) setOpen(false);
+    });
+    observer.observe(panel.current);
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("focusin", outside);
     return () => {
+      observer.disconnect();
       window.removeEventListener("pointerdown", outside, true);
       window.removeEventListener("focusin", outside);
     };
@@ -108,7 +115,7 @@ export function CatalogHeader({ active, category, query, filterRef, onCategory, 
             <path d="m5 5 10 10M15 5 5 15" />
           </svg>
         </button>
-        <div className={styles.panel} inert={!open} id={filterId} role="group" aria-label="Filter components">
+        <div className={styles.panel} ref={panel} inert={!open} id={filterId} role="group" aria-label="Filter components">
           <div className={styles.surface}>
             <div className={styles.options}>
               {categories.map(name => (

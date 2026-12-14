@@ -344,6 +344,25 @@ try {
   if (kept !== 180) failures.push(`Choosing a category should leave the scroll at 180px, not move it to ${kept}px.`);
   await page.getByRole("button", { name: "Filter components, Graphics" }).tap();
   await page.getByRole("button", { name: "All", exact: true }).tap();
+  // Filters left open and swiped out of sight must not take the next tap.
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.getByRole("button", { name: "Filter components, All" }).tap();
+  const finger = await context.newCDPSession(page);
+  await finger.send("Input.synthesizeScrollGesture", { x: 200, y: 700, yDistance: -600, speed: 1200, gestureSourceType: "touch" });
+  await page.waitForFunction(() => new Promise<boolean>(resolve => {
+    const top = scrollY;
+    setTimeout(() => resolve(top > 400 && scrollY === top), 100);
+  }));
+  const swiped = await page.locator("article[data-deck-card] > a").evaluateAll(links => {
+    const boxes = links.map(link => link.getBoundingClientRect());
+    const box = boxes.find(box => box.top >= 100 && box.bottom <= innerHeight)!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  });
+  await page.touchscreen.tap(...swiped);
+  const tapOpened = await page.waitForFunction(() => location.pathname !== "/", undefined, { timeout: 2000 }).then(() => true, () => false);
+  if (!tapOpened) failures.push("After the open filters are swiped off screen, the first tap on a card should open it.");
+  await page.goto(url);
+
   // With no results the page is at its shortest, and the open filters must still fit on it.
   await search.fill("no-such-component-123");
   await page.getByRole("button", { name: "Filter components, All" }).tap();

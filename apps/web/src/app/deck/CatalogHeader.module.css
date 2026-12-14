@@ -67,7 +67,7 @@
   outline-offset: 2px;
 }
 
-/* Reaches past every edge of the grid, whose content clips it. */
+/* Covers the screen wherever the panel is in view. The grid clips the rest. */
 .backdrop {
   position: absolute;
   inset: -200lvh -100vw;
