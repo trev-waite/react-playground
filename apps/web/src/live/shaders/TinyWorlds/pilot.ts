@@ -308,9 +308,9 @@ export function pilot(body: RigidBody, index: number, time: number) {
       pitch = (airspace ? -0.33 : -0.28) + climb * 0.42;
       roll = -pose.bank * 0.57;
     } else {
-      const look = route(phase + 0.31 * speed);
+      const ahead = route(phase + 0.31 * speed);
       const anticipate = free ? 0 : join ? smooth(joinTime / 0.63) : 1;
-      gaze += (0.48 * wrap(look.heading - heading) * anticipate - gaze) * (1 - Math.exp(-dt * 14));
+      gaze += (0.48 * wrap(ahead.heading - heading) * anticipate - gaze) * (1 - Math.exp(-dt * 14));
       pitch = -0.066;
       roll = -pose.bank * 0.51 * Math.min(1, speed);
     }

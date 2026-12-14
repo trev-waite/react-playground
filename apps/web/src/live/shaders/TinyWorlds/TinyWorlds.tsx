@@ -16,6 +16,8 @@ import styles from "./TinyWorlds.module.css";
 
 const limit = (n: number, max: number) => Math.max(-max, Math.min(max, n));
 const FLIGHT_ASPECT_TOLERANCE = 0.02;
+/** Most pixels the scene is drawn at before the canvas scales it, by how much of the GPU it may take. */
+const PIXELS = { full: 2_100_000, slow: 1_200_000, least: 600_000, flight: 180_000 };
 
 type Mode =
   | { kind: "overview" | "zoom" | "walk" }
@@ -60,7 +62,7 @@ function explore(
   const flick = createFlick();
   let engine: ReturnType<typeof renderer> = null;
   let surface: GlCanvas | null = null;
-  let budget = 2_100_000;
+  let budget = PIXELS.full;
   let slowFrames = 0;
   let continuous = false;
   let idleTime = 0;
@@ -70,16 +72,16 @@ function explore(
     let next = budget;
     // Ignore the intentional wait between idle frames, including the first frame of a drag.
     if (busy && continuous && !reduced.matches) {
-      const threshold = budget === 2_100_000 ? 25 : 42;
+      const threshold = budget === PIXELS.full ? 25 : 42;
       slowFrames = Math.max(0, slowFrames + (delta > threshold ? 1 : -2));
       if (slowFrames >= 12) {
-        next = budget === 2_100_000 ? 1_200_000 : 600_000;
+        next = budget === PIXELS.full ? PIXELS.slow : PIXELS.least;
         slowFrames = 0;
       }
     } else slowFrames = 0;
     continuous = busy;
     idleTime = busy ? 0 : idleTime + delta;
-    if (idleTime > 480 || reduced.matches) next = showing ? 600_000 : 2_100_000;
+    if (idleTime > 480 || reduced.matches) next = showing ? PIXELS.least : PIXELS.full;
     if (next !== budget) {
       budget = next;
       engine.resize(surface.size, budget);
@@ -694,7 +696,7 @@ function explore(
     const host = root.closest("[data-flying]") ?? (showing ? null : root.closest("[inert]"));
     staging = !!host;
     if (host) activation.observe(host, { attributes: true, attributeFilter: ["data-flying", "inert"] });
-    budget = staging ? 180_000 : showing ? 600_000 : 2_100_000;
+    budget = staging ? PIXELS.flight : showing ? PIXELS.least : PIXELS.full;
     surface?.holdAspect(staging ? FLIGHT_ASPECT_TOLERANCE : 0);
     if (staging) {
       loop.sleep();

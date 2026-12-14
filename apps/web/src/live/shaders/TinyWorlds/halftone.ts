@@ -9,7 +9,8 @@ const ink = 0x16102f,
   iron = 0x302445,
   gold = 0xffa33a,
   azure = 0x26caff,
-  pink = 0xff236e;
+  pink = 0xff236e,
+  walnut = 0x663020;
 const press = `
 float dots(vec2 p,float amount) {
   vec2 cell=fract(mat2(.8,.6,-.6,.8)*p)-.5;
@@ -306,7 +307,7 @@ function block(m: Mesh, x: number, z: number, w: number, d: number, floors: numb
     }
     m.material = 7;
     for (const u of [-0.44, -0.22, 0, 0.16, 0.44]) m.box(u * w, 0.05, d / 2 + 0.28, 0.134, 2.33, 0.17, ink);
-    for (const y of [0.2, 1.12, 1.88]) m.box(0, y, d / 2 + 0.3, w * 0.91, 0.081, 0.08, walnutShop);
+    for (const y of [0.2, 1.12, 1.88]) m.box(0, y, d / 2 + 0.3, w * 0.91, 0.081, 0.08, walnut);
     m.material = 6;
     for (let i = 0; i < 11; i++) {
       const a = w * (i / 11 - 0.5),
@@ -320,7 +321,6 @@ function block(m: Mesh, x: number, z: number, w: number, d: number, floors: numb
   m.material = 0;
   m.place(0, 0);
 }
-const walnutShop = 0x663020;
 
 function court(m: Mesh) {
   m.place(roof.x, roof.z, 0, roof.deck);
