@@ -15,13 +15,11 @@ beforeAll(() => {
 
 afterAll(() => clearInterval(awake));
 
-/** Gives each test in the group a new page on Curve's clock. */
-const onNewPages = () =>
-  beforeEach(async () => {
-    await page?.close();
-    page = await browser.newPage();
-    await installClock(page);
-  });
+async function openPage() {
+  await page?.close();
+  page = await browser.newPage();
+  await installClock(page);
+}
 
 const BOX = `<div id="box" style="position:absolute;left:0;top:0;width:100px;height:100px;background:#000"></div>`;
 const BOX_X: Track[] = [{ name: "box.x", selector: "#box", property: "x" }];
@@ -86,6 +84,7 @@ const EVERY_TRACK: Track[] = ["css", "waapi", "spring", "flick"].map(id => ({ na
 
 /** Records EVERY_CLOCK after the page has run for `ranMs` of real time, with the page's own time when the action ended. */
 async function everyClock(ranMs: number) {
+  await openPage();
   await page.setContent(EVERY_CLOCK);
   await page.waitForTimeout(ranMs);
   let ended = 0;
@@ -114,23 +113,21 @@ for (const engine of [chromium, webkit])
     });
     afterAll(() => browser.close());
 
-    describe("on Curve's clock", () => {
-      onNewPages();
+    // All five fresh pages, including the first cold page, share the recording test's time budget.
+    test("the same page and action record the same trace, value for value, every run, however long the page ran first", async () => {
+      const first = await everyClock(0);
+      const { frames, end } = first.trace;
+      expect(frames.length).toBe(Math.floor((end + 1e-9) / (1000 / 60)) + 1);
+      // Every clock moved: none is still where it started.
+      expect(frames.at(-1)!.values.every((value, index) => value !== frames[0]!.values[index])).toBe(true);
+      // Real time crosses powers of two between these, where arithmetic on it would round differently.
+      for (const ranMs of [300, 1100, 2100, 4200]) {
+        expect(await everyClock(ranMs)).toEqual(first);
+      }
+    }, 60_000);
 
-      test("the same page and action record the same trace, value for value, every run, however long the page ran first", async () => {
-        const first = await everyClock(0);
-        const { frames, end } = first.trace;
-        expect(frames.length).toBe(Math.floor((end + 1e-9) / (1000 / 60)) + 1);
-        // Every clock moved: none is still where it started.
-        expect(frames.at(-1)!.values.every((value, index) => value !== frames[0]!.values[index])).toBe(true);
-        // Real time crosses powers of two between these, where arithmetic on it would round differently.
-        for (const ranMs of [300, 1100, 2100, 4200]) {
-          await page.close();
-          page = await browser.newPage();
-          await installClock(page);
-          expect(await everyClock(ranMs)).toEqual(first);
-        }
-      }, 60_000);
+    describe("on Curve's clock", () => {
+      beforeEach(openPage);
 
       test("what the browser does in the frame after an input or a script's change, such as a resize observer, happens at the time it came", async () => {
         await page.setContent(`${BOX}<script>
@@ -312,7 +309,7 @@ for (const engine of [chromium, webkit])
     });
 
     describe("what the browser does on its own", () => {
-      onNewPages();
+      beforeEach(openPage);
 
       type Seen = { seen: string[] };
       const seen = () => page.evaluate(() => (window as unknown as Seen).seen);
@@ -495,7 +492,7 @@ for (const engine of [chromium, webkit])
     });
 
     describe("checks on real motion", () => {
-      onNewPages();
+      beforeEach(openPage);
 
       test("passes a smooth eased move on every check", async () => {
         await page.setContent(BOX);
@@ -573,7 +570,7 @@ for (const engine of [chromium, webkit])
     });
 
     describe("the recording", () => {
-      onNewPages();
+      beforeEach(openPage);
 
       test("surfaces the action's own error and leaves the page free to record again", async () => {
         await page.setContent(BOX);
