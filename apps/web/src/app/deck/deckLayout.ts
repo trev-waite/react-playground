@@ -33,6 +33,7 @@ export const PAGE_INSET = 16;
 const PAGE_RADIUS = 32;
 const GRID_RADIUS = 24;
 export const GRID_GAP = 16;
+/** The catalog header's height at desktop size, until CardDeck measures the real one. */
 export const GRID_TOP = 152;
 const GRID_BOTTOM = 48;
 export const GRID_MAX_WIDTH = 1200;

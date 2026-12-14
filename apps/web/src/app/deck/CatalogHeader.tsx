@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type RefObject } from "react";
 import { SITE_TITLE } from "../../lib/liveRoutes";
 import { categories, type Category } from "./catalogFilter";
 import styles from "./CatalogHeader.module.css";
@@ -7,15 +7,16 @@ type CatalogHeaderProps = {
   active: boolean;
   category: Category;
   query: string;
-  count: number;
+  /** The filter button, so whoever clears the filters can hand it focus. */
+  filterRef: RefObject<HTMLButtonElement | null>;
   onCategory: (category: Category) => void;
   onQuery: (query: string) => void;
-  onOpen: () => void;
+  /** Enter in the search. */
+  onOpenFirst: () => void;
 };
 
-export function CatalogHeader({ active, category, query, count, onCategory, onQuery, onOpen }: CatalogHeaderProps) {
+export function CatalogHeader({ active, category, query, filterRef, onCategory, onQuery, onOpenFirst }: CatalogHeaderProps) {
   const field = useRef<HTMLInputElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const filterId = useId();
   const [open, setOpen] = useState(false);
@@ -25,7 +26,7 @@ export function CatalogHeader({ active, category, query, count, onCategory, onQu
 
   function dismiss() {
     setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
+    filterRef.current?.focus({ preventScroll: true });
   }
 
   useEffect(() => {
@@ -41,27 +42,28 @@ export function CatalogHeader({ active, category, query, count, onCategory, onQu
     };
   }, [open]);
 
+  const onWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.key === "Tab") setKeyboard(true);
+    if (open && event.key === "Escape") {
+      event.preventDefault();
+      dismiss();
+      return;
+    }
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable], dialog")) return;
+    event.preventDefault();
+    setKeyboard(true);
+    field.current?.scrollIntoView({ block: "center" });
+    field.current?.focus({ preventScroll: true });
+    field.current?.select();
+  });
+
   useEffect(() => {
     if (!active) return;
-    function search(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing) return;
-      if (event.key === "Tab") setKeyboard(true);
-      if (open && event.key === "Escape") {
-        event.preventDefault();
-        dismiss();
-        return;
-      }
-      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable], dialog")) return;
-      event.preventDefault();
-      setKeyboard(true);
-      field.current?.scrollIntoView({ block: "center" });
-      field.current?.focus({ preventScroll: true });
-      field.current?.select();
-    }
-    window.addEventListener("keydown", search, true);
-    return () => window.removeEventListener("keydown", search, true);
-  }, [active, open]);
+    window.addEventListener("keydown", onWindowKeyDown, true);
+    return () => window.removeEventListener("keydown", onWindowKeyDown, true);
+  }, [active]);
 
   function clear() {
     onQuery("");
@@ -85,9 +87,11 @@ export function CatalogHeader({ active, category, query, count, onCategory, onQu
         data-keyboard={keyboard || undefined}
         onPointerDownCapture={() => setKeyboard(false)}
       >
+        {/* Tiles fill the grid, so the click that closes the panel must not reach the one under it. */}
+        {open && <div className={styles.backdrop} role="presentation" onMouseDown={event => event.preventDefault()} onClick={dismiss} />}
         <button
           className={styles.trigger}
-          ref={trigger}
+          ref={filterRef}
           type="button"
           aria-label={`Filter components, ${category}`}
           aria-expanded={open}
@@ -150,7 +154,11 @@ export function CatalogHeader({ active, category, query, count, onCategory, onQu
                 if (query) clear();
                 else event.currentTarget.blur();
               }
-              if (event.key === "Enter" && count) onOpen();
+              if (event.key === "Enter") {
+                // Left alone, the key scrolls the field back into view under the camera as it flies to the page.
+                event.preventDefault();
+                if (query.trim()) onOpenFirst();
+              }
             }}
           />
           <kbd aria-hidden="true">

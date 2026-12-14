@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { liveRoutes, type LiveRoute, type RouteCard } from "../src/lib/liveRoutes";
-import { HEAD_SLOT, routeHead, stampHead, type HeadContext } from "../vite/routeHead";
+import { HEAD_SLOT, renderHead, routeHead, stampHead, type HeadContext } from "../vite/routeHead";
 import { deployProblems, PUBLIC_FILES } from "./checkDeploy";
 
 const ROOT = '<div id="root"></div>';
@@ -110,6 +110,19 @@ describe("deploy allowlist", () => {
     const tagsOnly = page(MEMBER).replace(ROOT, "");
     expect(await build({ "controls/Switch.html": tagsOnly })).toEqual([
       "dist/controls/Switch.html is not the app page with /controls/Switch's own title and link preview",
+    ]);
+  });
+
+  test("lets each page preload its own previews, but only files the build emitted", async () => {
+    const preloading = (file: string) => `${page(CARD).split("</head>")[0]}${renderHead([
+      { tag: "link", attrs: { rel: "modulepreload", crossorigin: "", fetchpriority: "low", href: `/${file}` } },
+    ])}</head>${page(CARD).split("</head>")[1]}`;
+    expect(await build({ "controls.html": preloading("assets/index-AbCd1234.js") })).toEqual([]);
+    expect(await build({ "controls.html": preloading("assets/gone-AbCd1234.js") })).toEqual([
+      "dist/controls.html preloads /assets/gone-AbCd1234.js, which the build did not emit",
+    ]);
+    expect(await build({ "controls.html": preloading("/elsewhere.example/x.js") })).toEqual([
+      "dist/controls.html preloads //elsewhere.example/x.js, which the build did not emit",
     ]);
   });
 

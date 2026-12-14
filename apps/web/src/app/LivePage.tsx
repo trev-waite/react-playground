@@ -1,4 +1,4 @@
-import { useContext, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cardIndexForSlug } from "../lib/catalog";
 import { useLiveCards } from "../lib/liveCatalog";
@@ -44,6 +44,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
   const catalog = useLiveCards();
   const [category, setCategory] = useState<Category>("All");
   const [query, setQuery] = useState("");
+  const filterRef = useRef<HTMLButtonElement>(null);
   const matches = useMemo(() => filterCatalog(catalog, category, query), [catalog, category, query]);
   // A history entry or family deep link may point outside the current results.
   const outside = cardIndexForSlug(catalog, slug) >= 0 && cardIndexForSlug(matches, slug) < 0;
@@ -143,10 +144,10 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
             active={active && view === "grid"}
             category={category}
             query={query}
-            count={cards.length}
+            filterRef={filterRef}
             onCategory={setCategory}
             onQuery={setQuery}
-            onOpen={() => open(activeIndex)}
+            onOpenFirst={() => open(0)}
           />
         }
         empty={
@@ -158,6 +159,8 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
               onClick={() => {
                 setQuery("");
                 setCategory("All");
+                // This button goes with the empty grid. The search field would raise a phone's keyboard.
+                filterRef.current?.focus({ preventScroll: true });
               }}
             >
               Clear filters

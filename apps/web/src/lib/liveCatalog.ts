@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
-import { cardFromPlan, planCards, type LiveCard } from "./catalog";
+import { cardFromPlan, openingCards, planCards, type LiveCard } from "./catalog";
 import { liveCatalog } from "./discover";
 import { requestCatalogRefresh } from "./devRefresh";
 import { moduleStore } from "./moduleStore";
@@ -37,10 +37,20 @@ export function useLiveEntries() {
   return useLiveCatalog().entries;
 }
 
+function liveCards(snapshot: LiveCatalog): LiveCard[] {
+  return planCards(snapshot).map(plan => cardFromPlan(plan, previewModule));
+}
+
 /** Every card, straight away. Each preview loads on its own inside its card. */
 export function useLiveCards(): LiveCard[] {
   const snapshot = useLiveCatalog();
-  return useMemo(() => planCards(snapshot).map(plan => cardFromPlan(plan, previewModule)), [snapshot]);
+  return useMemo(() => liveCards(snapshot), [snapshot]);
+}
+
+/** Imports the previews the app opens on at `slug`; settles when every one has arrived or failed. */
+export function loadOpeningCards(slug: string | null): Promise<unknown> {
+  const members = openingCards(liveCards(catalog.getSnapshot()), slug).flatMap(card => card.members);
+  return Promise.allSettled(members.map(member => member.load()));
 }
 
 export async function refreshLiveCatalog(slug?: string): Promise<void> {

@@ -144,15 +144,15 @@ body {
    and keep any fixed shell at the screen's top or bottom edge transparent: paint
    its fill on an absolute child or pseudo-element instead. */
 :root[data-scroll="document"],
-:root[data-scroll="document"] body {
-  overscroll-behavior-y: none;
-}
-
-:root[data-scroll="document"],
 :root[data-scroll="document"] body,
 :root[data-scroll="document"] #root {
   height: auto;
   overflow: visible;
+}
+
+:root[data-scroll="document"],
+:root[data-scroll="document"] body {
+  overscroll-behavior-y: none;
 }
 
 button,

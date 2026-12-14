@@ -333,6 +333,31 @@ try {
   if (await page.locator("article[data-deck-card]").count() !== cards.length) {
     failures.push("Tapping All should restore the full grid.");
   }
+  // New results keep the reader's place: the card they had at the top may have moved or gone.
+  await page.getByRole("button", { name: "Filter components, All" }).tap();
+  await page.evaluate(() => new Promise<void>(resolve => {
+    addEventListener("scroll", () => requestAnimationFrame(() => resolve()), { once: true });
+    scrollTo(0, 180);
+  }));
+  await page.getByRole("button", { name: "Graphics", exact: true }).tap();
+  const kept = await page.evaluate(() => scrollY);
+  if (kept !== 180) failures.push(`Choosing a category should leave the scroll at 180px, not move it to ${kept}px.`);
+  await page.getByRole("button", { name: "Filter components, Graphics" }).tap();
+  await page.getByRole("button", { name: "All", exact: true }).tap();
+  // With no results the page is at its shortest, and the open filters must still fit on it.
+  await search.fill("no-such-component-123");
+  await page.getByRole("button", { name: "Filter components, All" }).tap();
+  const filters = page.getByRole("group", { name: "Filter components" });
+  await filters.evaluate(panel => Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => undefined));
+  const unreachable = await filters.getByRole("button").evaluateAll(options => options
+    .filter(option => {
+      const { left, right, top, bottom } = option.getBoundingClientRect();
+      return !option.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+    })
+    .map(option => option.textContent));
+  if (unreachable.length > 0) failures.push(`With no results, these filters are cut off: ${unreachable.join(", ")}.`);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Clear filters" }).tap();
 
   for (const { slug, title } of cards) {
     const card = await openPage(page, slug);

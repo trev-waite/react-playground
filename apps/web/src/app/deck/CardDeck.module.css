@@ -59,6 +59,11 @@
   overflow: visible;
 }
 
+/* The scroller has no height of its own here for a percentage to fill. */
+:global(:root[data-scroll="document"]) .content {
+  min-height: 100svh;
+}
+
 :global(:root[data-scroll="document"]):has(.scroller[data-layout="pages"]:not([data-gliding])) {
   scroll-snap-type: y mandatory;
 }

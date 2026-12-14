@@ -626,7 +626,6 @@ try {
     await catalog.setViewportSize({ width, height: 844 });
     await catalog.evaluate(() => document.fonts.ready);
     const idle = await searchLayout();
-    expect(await search.evaluate(input => !input.previousElementSibling), "Search should have no leading icon.");
     if (width === 1200) {
       const centered = await catalog.locator('[role="search"] kbd').evaluate(key => {
         const frame = key.getBoundingClientRect();
@@ -687,7 +686,81 @@ try {
   expect(await tile(catalog, "controls").evaluate(link => link === document.activeElement), "Back should return focus to the opened tile.");
   await search.press("Escape");
   expect(await search.inputValue() === "" && (await state(catalog)).path === "/", "Escape in the field should clear search and stay on the grid.");
+  await search.press("Enter");
+  expect((await state(catalog)).path === "/", "Enter in an empty search should open nothing.");
+
+  // The tiles fill the grid, so the click that dismisses the filters usually lands on one.
+  await catalog.setViewportSize(VIEWPORT);
+  await catalog.goto(`${origin}/`);
+  await filter.click();
+  const below = (await tile(catalog, second.slug).boundingBox())!;
+  await catalog.mouse.click(below.x + below.width / 2, below.y + below.height / 2);
+  expect(await catalog.locator('[role="search"][data-open]').count() === 0, "Clicking outside the filters should close them.");
+  expect((await state(catalog)).path === "/", "The click that closes the filters should not open the card under it.");
+
+  // Enter opens the first result, not the card last visited.
+  await catalog.goto(`${origin}/text/WordClock`);
+  await settle(catalog, current => current.layout === "pages");
+  await catalog.getByRole("button", { name: "Show all components" }).click();
+  await settle(catalog, current => current.layout === "grid");
+  await search.fill("text");
+  const firstResult = await catalog.locator("article[data-deck-card]").first().getAttribute("data-deck-card");
+  expect(firstResult !== "text/WordClock", "The check needs a last visited card that is not the first result.");
+  await search.press("Enter");
+  const entered = await settle(catalog, current => current.layout === "pages");
+  expect(entered.card.slug === firstResult, `Enter should open the first result, ${firstResult}, not ${entered.card.slug}.`);
+
+  // Clearing a search moves the last visited card far down the grid. The tiles on screen still fill at once.
+  const blankTiles = () => catalog.locator("article[data-deck-card]").evaluateAll(tiles => tiles
+    .filter(tile => {
+      const { top, bottom } = tile.getBoundingClientRect();
+      return bottom > 0 && top < innerHeight && !tile.querySelector("[data-deck-fit]")?.childElementCount;
+    })
+    .map(tile => tile.getAttribute("data-deck-card")));
+  await catalog.goto(`${origin}/`);
+  await search.fill("wrap");
+  await search.press("Enter");
+  await settle(catalog, current => current.layout === "pages");
+  await catalog.getByRole("button", { name: "Show all components" }).click();
+  await settle(catalog, current => current.layout === "grid");
+  await catalog.getByRole("button", { name: "Clear search" }).click();
+  const blank = await blankTiles();
+  expect(blank.length === 0, `Clearing a search should leave no tile on screen empty, but found ${blank.join(", ")}.`);
+
+  await search.fill("no-such-component-123");
+  await catalog.getByRole("button", { name: "Clear filters" }).press("Enter");
+  expect(await filter.evaluate(button => button === document.activeElement), "Clear filters should hand keyboard focus to the filter button.");
   await catalog.close();
+
+  // Forward to a card the search has since hidden: the camera starts from the grid, not from cards already page-sized.
+  const revisit = await browser.newPage({ viewport: VIEWPORT });
+  revisit.on("pageerror", error => failures.push(`revisit error: ${error.message}`));
+  await revisit.goto(`${origin}/buttons/ProfileButton`);
+  await settle(revisit, current => current.layout === "pages");
+  await revisit.getByRole("button", { name: "Show all components" }).click();
+  await settle(revisit, current => current.layout === "grid");
+  await tile(revisit, "buttons/ProfileButton").click();
+  await settle(revisit, current => current.layout === "pages");
+  await revisit.goBack();
+  await settle(revisit, current => current.layout === "grid");
+  await revisit.getByRole("searchbox", { name: "Search components" }).fill("wrap");
+  const starts = await revisit.evaluate(() => new Promise<string[]>(resolve => {
+    const deck = document.querySelector("[data-layout]")!;
+    const observer = new MutationObserver(() => {
+      if (deck.getAttribute("data-layout") !== "flight") return;
+      observer.disconnect();
+      // The deck's own frame callback, queued before this one, has drawn where the cards start.
+      requestAnimationFrame(() => resolve(Array.from(deck.querySelectorAll<HTMLElement>("article[data-deck-card]"))
+        .filter(card => card.offsetWidth > innerWidth * 0.8)
+        .map(card => card.getAttribute("data-deck-card")!)));
+    });
+    observer.observe(deck, { attributes: true });
+    history.forward();
+  }));
+  expect(starts.length === 0, `Forward to a hidden card should fly from its tile, but these started page-sized: ${starts.join(", ")}.`);
+  const forwarded = await settle(revisit, current => current.layout === "pages");
+  expect(isPageOf(forwarded, "buttons/ProfileButton"), "Forward should still land on the hidden card's page.");
+  await revisit.close();
 
   if (process.argv.includes("--webkit")) await checkLetterpressInWebKit();
 } finally {

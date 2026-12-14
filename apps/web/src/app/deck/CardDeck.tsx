@@ -200,6 +200,12 @@ function pagesHeight(count: number, pageHeight: number, scrollsDocument: boolean
   return scrollsDocument ? `max(${column}px, calc(${column - pageHeight}px + 100lvh))` : column;
 }
 
+/** A grid scroll to the nearest quarter screen, so scrolling renders the deck only as cards come near. */
+function quarterScreen(top: number, height: number): number {
+  const step = height / 4;
+  return Math.round(top / step) * step;
+}
+
 /** The element whose scroll the reader sees: the document on phones, the deck's scroller elsewhere. */
 function scrollHost(scrollsDocument: boolean, scroller: HTMLElement | null): HTMLElement | null {
   return scrollsDocument ? document.documentElement : scroller;
@@ -245,8 +251,8 @@ export function CardDeck({
   const [paged, setPaged] = useState(view === "page");
   // Leaving a view hands it to the camera: the page column only returns once a flight lands.
   const [shownView, setShownView] = useState(view);
-  /** Where the reader scrolled the grid to, in quarter screens; null until they scroll it, when it centers the open card. */
-  const [gridTop, setGridTop] = useState<number | null>(null);
+  /** Where the grid is scrolled to, to the quarter screen, which tells the cards near the reader. */
+  const [gridTop, setGridTop] = useState(0);
   /**
    * The camera is at rest: no flight since the view last changed has yet to
    * land. The page column takes over before the open card stops settling, so
@@ -257,7 +263,6 @@ export function CardDeck({
     setShownView(view);
     setPaged(false);
     setLanded(false);
-    if (view === "grid") setGridTop(null);
   }
   const [nearIndex, setNearIndex] = useState(activeIndex);
   /** The page whose neighbors mount: it trails `nearIndex` in a background render, so a new neighbor never blocks a glide. */
@@ -307,12 +312,7 @@ export function CardDeck({
   useLayoutEffect(() => {
     latest.current = { cards, grid, frame, viewport, activeIndex, transition, scrollsDocument, reducedMotion };
   });
-  const focusRect = grid.rects[activeIndex];
-  const gridWindow: GridWindow = {
-    rects: grid.rects,
-    top: gridTop ?? (focusRect ? centeredScrollTop(focusRect, viewport, grid.height) : 0),
-    height: viewport.height,
-  };
+  const gridWindow: GridWindow = { rects: grid.rects, top: gridTop, height: viewport.height };
   const place: DeckPlace = !landed
     ? { layout: "flight" }
     : layout === "pages"
@@ -406,7 +406,7 @@ export function CardDeck({
     [pages],
   );
 
-  const previous = useRef<{ view: DeckView; paged: boolean; grid: typeof grid } | null>(null);
+  const previous = useRef<{ view: DeckView; paged: boolean; grid: typeof grid; cards: LiveCard[] } | null>(null);
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -416,7 +416,7 @@ export function CardDeck({
     const hostChanged = scrolled.current.host !== null && scrolled.current.host !== (scrollsDocument ? "document" : "deck");
     const { cards, grid, frame, viewport, activeIndex, transition } = latest.current;
     const prior = previous.current;
-    previous.current = { view, paged, grid };
+    previous.current = { view, paged, grid, cards };
     const motionOf = (card: LiveCard, index: number) =>
       motions.for(card.slug, pagePose(offsetRect(frame, index * viewport.height)));
     const each = (place: (motion: CardMotion, index: number) => void) =>
@@ -547,12 +547,19 @@ export function CardDeck({
             ),
           );
         }
+        setGridTop(quarterScreen(host.scrollTop, viewport.height));
         fly(
           id,
           (card, index) => moveCard(motionOf(card, index), gridPose(grid.rects[index]!), transition.toGrid),
           () => setFlying(false),
         );
       } else {
+        if (prior.cards !== cards) {
+          // The reader went to a card their search had hidden, which brings every card back: start from its tile.
+          each((motion, index) => jumpCard(motion, gridPose(grid.rects[index]!)));
+          jumpScroll(host, centeredScrollTop(focus, viewport, grid.height), scrolled.current.top);
+          scrolled.current = scrollPlace(host, grid);
+        }
         flyToPage(id);
       }
       return;
@@ -574,10 +581,14 @@ export function CardDeck({
     if (view === "grid") {
       each((motion, index) => jumpCard(motion, gridPose(grid.rects[index]!)));
       // A resize, or crossing the phone breakpoint (which swaps the scrolling element), keeps the top card in place.
-      const anchor = scrolled.current.anchor;
-      const top = anchor && scrolled.current.top > 0 ? anchoredScrollTop(grid.rects, anchor) : 0;
-      if (prior && top !== null) host.scrollTop = top;
+      // Other cards, as a search brings, leave the scroll alone: the top card may have moved or gone.
+      if (prior?.cards === cards) {
+        const anchor = scrolled.current.anchor;
+        const top = anchor && scrolled.current.top > 0 ? anchoredScrollTop(grid.rects, anchor) : 0;
+        if (top !== null) host.scrollTop = top;
+      }
       scrolled.current = scrollPlace(host, grid);
+      setGridTop(quarterScreen(host.scrollTop, viewport.height));
     } else if (paged) {
       showPages();
     } else if (focus) {
@@ -709,10 +720,7 @@ export function CardDeck({
     const host = pageHost();
     if (!host) return;
     scrolled.current = scrollPlace(host, layout === "grid" ? latest.current.grid : undefined);
-    if (layout === "grid") {
-      const step = viewport.height / 4;
-      setGridTop(Math.round(host.scrollTop / step) * step);
-    }
+    if (layout === "grid") setGridTop(quarterScreen(host.scrollTop, viewport.height));
     if (layout !== "pages") return;
     if (touch.current.down) mountUnderTouch(host.scrollTop);
     const index = Math.round(host.scrollTop / viewport.height);
