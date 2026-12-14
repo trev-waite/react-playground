@@ -26,7 +26,7 @@ type InPage = { flightRecorder: FlightRecorder; turnedBack?: boolean };
 
 const webRoot = path.resolve(import.meta.dirname, "..");
 const server = await preview({ root: webRoot, preview: { port: 0 }, logLevel: "warn" });
-const url = server.resolvedUrls?.local[0];
+const url = server.resolvedUrls?.local[0] ?? "";
 if (!url) throw new Error("vite preview did not report a local URL.");
 
 const browser = await chromium.launch();
@@ -35,7 +35,7 @@ let shiftInAll = 0;
 
 /** A page in a context of its own, with the flight recorder. */
 async function recordingPage(options: BrowserContextOptions) {
-  const page = await (await browser.newContext(options)).newPage();
+  const page = await browser.newPage(options);
   await page.addInitScript(installFlightRecorder);
   return page;
 }
@@ -128,12 +128,14 @@ async function turnBackWhilePlacing(page: Page, title: string, where: string) {
   }
 }
 
-try {
+async function desktopPage() {
   const page = await recordingPage(DESKTOP);
   await page.goto(url);
   await atRest(page, "grid");
-  // Every card, so a new one is flown wherever it joins the order.
-  const cards = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.map(article => article.getAttribute("data-deck-card") ?? ""));
+  return page;
+}
+
+async function checkLastCardsAndResize(page: Page, cards: string[]) {
   const newest = cards.at(-1);
   if (!newest) throw new Error("The deck has no cards.");
   for (const title of cards) await roundTrip(page, title);
@@ -153,6 +155,13 @@ try {
   await atRest(page, "grid");
   for (const title of AFTER_RESIZE) await roundTrip(page, title, " after the window grew shorter in the grid");
   await turnBackWhilePlacing(page, "controls", "On a desktop");
+  await page.close();
+}
+
+async function checkFirstCardsAndPhones(cards: string[]) {
+  const page = await desktopPage();
+  for (const title of cards) await roundTrip(page, title);
+  await page.close();
 
   const phone = await recordingPage(PHONE);
   await phone.goto(url);
@@ -162,17 +171,20 @@ try {
   await roundTrip(phone, "text/Letterpress", " on a phone");
   await roundTrip(phone, "text/Letterpress", " on a phone after its page has been measured");
   await turnBackWhilePlacing(phone, "controls", "On a phone");
+  await phone.close();
 
   const landscape = await recordingPage({ ...PHONE, viewport: { width: 667, height: 375 } });
   await landscape.goto(url);
   await atRest(landscape, "grid");
   await roundTrip(landscape, "particles/GandalfHologram", " on a landscape phone");
+  await landscape.close();
 
   const shortLandscape = await recordingPage({ ...PHONE, viewport: { width: 568, height: 320 } });
   await shortLandscape.goto(url);
   await atRest(shortLandscape, "grid");
   await roundTrip(shortLandscape, "buttons/ProfileButton", " on a short landscape phone");
   await roundTrip(shortLandscape, "buttons/ProfileButton", " on a short landscape phone, reopened");
+  await shortLandscape.close();
 
   const compact = await recordingPage({ ...PHONE, viewport: { width: 320, height: 280 } });
   await compact.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
@@ -182,6 +194,15 @@ try {
   await atRest(compact, "grid");
   await roundTrip(compact, "particles/GandalfHologram", " at 200% text");
   await roundTrip(compact, "particles/GandalfHologram", " at 200% text, in steps");
+  await compact.close();
+}
+
+try {
+  const page = await desktopPage();
+  const cards = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.map(article => article.getAttribute("data-deck-card") ?? ""));
+  // The first page keeps the last row for the wheel and resize checks. The other also covers phones.
+  const split = Math.floor(cards.length / 2);
+  await Promise.all([checkLastCardsAndResize(page, cards.slice(split)), checkFirstCardsAndPhones(cards.slice(0, split))]);
 } finally {
   await browser.close();
   await server.close();
