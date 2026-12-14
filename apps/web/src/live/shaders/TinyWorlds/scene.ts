@@ -1,6 +1,6 @@
 import type { Walkway } from "./person";
-import type { Interior, RoomCamera } from "./interior";
-import { STRIDE, type Mesh } from "./mesh";
+import type { FixedCamera } from "./camera";
+import { STRIDE, type Mesh, type XYZ } from "./mesh";
 
 export type Pose = {
   x: number;
@@ -13,18 +13,19 @@ export type Pose = {
 
 export type Motion = ReadonlyMap<number, { sample(seconds: number): Pose }>;
 
-export type Airspace = {
+/** Where a free flyer takes over, and how far, low and high its eye may go. */
+type Airspace = {
+  start: XYZ;
+  toward: XYZ;
   radius: number;
-  minimum: (x: number, z: number) => number;
+  floor(x: number, z: number): number;
   ceiling: number;
-  orbit: (seconds: number) => Pose;
-  entry: number;
 };
 
 export type Activity = {
   readonly hint: string;
   readonly instructions: string;
-  camera: RoomCamera;
+  camera: FixedCamera;
   aim(x: number, y: number): void;
   release(): void;
   advance(dt: number, reduced: boolean): boolean;
@@ -37,17 +38,21 @@ type Interaction =
   | { reverseLabel: string; reverseIcon: string; firstPerson?: never }
   | { firstPerson?: Entry; reverseLabel?: never; reverseIcon?: never };
 
+type Helm = { color: string; cruise: number; cockpit: (mesh: Mesh) => void };
+/** Keeps to the body's own path, and returns to it when the pilot lets go. */
+export type Route = Helm & {
+  kind: "bike" | "plane";
+  height: number;
+  period: number;
+  phaseAt(x: number, z: number): number;
+};
+/** Goes only where the pilot takes it. */
+export type Flyer = Helm & { kind: "skiff"; airspace: Airspace };
+
 export type RigidBody = {
   /** Stationary mount with small rotations. Bake its shadow once from pose(0). */
   shadowAtRest?: boolean;
-  pilot?: ({ kind: "bike" | "plane"; airspace?: never } | { kind: "skiff"; airspace: Airspace }) & {
-    height: number;
-    color: string;
-    cruise: number;
-    period: number;
-    phaseAt(x: number, z: number): number;
-    cockpit: (mesh: Mesh) => void;
-  };
+  pilot?: Route | Flyer;
   build(mesh: Mesh): void;
   pose(seconds: number, action?: number): Pose;
 };
@@ -73,7 +78,6 @@ export interface Diorama {
   readonly name: string;
   readonly tint?: `#${string}`;
   readonly art?: ArtDirection;
-  readonly interior?: Interior;
   readonly walk?: Walkway;
   /** A timed gesture or reversible transition, shared by the control and an object in the model. */
   readonly action?: Interaction & {
@@ -151,11 +155,11 @@ export function actionClock(scene: Diorama) {
   };
 }
 
-export type AnimationView = "pilot" | { inside?: Pick<RoomCamera, "eye">; activity?: Pick<Activity, "draw"> };
+export type AnimationView = "pilot" | { inside?: Pick<FixedCamera, "eye">; activity?: Pick<Activity, "draw"> };
 export type Camera = {
   footer?: number;
   activity?: Activity;
-  inside?: RoomCamera;
+  inside?: FixedCamera;
   yaw: number;
   tilt: number;
   zoom: number;

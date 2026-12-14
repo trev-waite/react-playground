@@ -2,7 +2,7 @@ import { skiff, skiffGlass, skiffBrow, skiffDrive, runner } from "./carvings";
 import { desertDash } from "./cockpit";
 import { carving, rod, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
-import type { Pose, RigidBody } from "./scene";
+import type { Flyer, Pose, RigidBody } from "./scene";
 
 const carbon = 0x242322,
   bronze = 0x766656,
@@ -128,36 +128,22 @@ function body(m: Mesh) {
   m.material = 0;
 }
 
-const spin = 0.412;
-const patrolRadius = 15.4;
-export const glider: RigidBody = {
+export const glider: RigidBody & { pilot: Flyer } = {
   build: body,
   pose: flight,
   pilot: {
     kind: "skiff",
-    height: 0.265,
     color: "#ffd291",
     cockpit: desertDash,
-    cruise: patrolRadius * spin,
-    period: turn / spin,
-    phaseAt: (x, z) => Math.atan2(z, x) / spin,
+    cruise: 6.34,
     airspace: {
+      start: [5.86, 11.1, 14.24],
+      toward: [1.7, 5.9, 0],
       radius: 31,
-      ceiling: 19,
-      entry: 1.18 / spin,
-      minimum(x, z) {
+      ceiling: 19.3,
+      floor(x, z) {
         const edge = Math.hypot(Math.max(0, Math.abs(x + 0.77) - 9.8), Math.max(0, Math.abs(z + 5) - 5.7));
-        return 4.12 + 6.63 * Math.max(0, 1 - edge / 6.7);
-      },
-      orbit(seconds) {
-        const a = seconds * spin;
-        return {
-          x: patrolRadius * Math.cos(a),
-          z: patrolRadius * Math.sin(a),
-          heading: -a,
-          altitude: 10.83 + 1.56 * Math.cos(2 * a),
-          bank: 0.146 + 0.06 * Math.sin(a),
-        };
+        return 4.39 + 6.63 * Math.max(0, 1 - edge / 6.7);
       },
     },
   },

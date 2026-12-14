@@ -1,7 +1,7 @@
 import { NORMAL_VERTEX, NORMAL_FRAGMENT, FINISHES } from "./surface";
 import { FULLSCREEN_VERTEX, beginLink, linkProgram, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { COCKPIT_FRAGMENT, COCKPIT_VERTEX } from "./cockpit";
-import type { Cockpit } from "./pilot";
+import type { Cockpit } from "./hover";
 import { HORIZON, PLINTH, SKY_PANEL } from "./horizon";
 import { packGeometry, STATIC_BYTES } from "./geometry";
 import { Mesh, STRIDE } from "./mesh";

@@ -27,7 +27,6 @@
 }
 
 .viewport[data-walking],
-.viewport[data-inside],
 .viewport[aria-pressed="true"] {
   touch-action: pinch-zoom;
 }
@@ -122,7 +121,6 @@
 }
 .switcher,
 .action,
-.tour,
 .hint,
 .navigation span {
   border-radius: 999px;
@@ -135,7 +133,6 @@
 }
 .switcher,
 .hint,
-.tour,
 .navigation span {
   position: absolute;
   left: 50%;
@@ -266,36 +263,10 @@ button.action:active {
   }
 }
 [data-showcase] .stage > :not(.viewport),
-.viewport:is([data-activity], [data-inside], [data-driving]) ~ .switcher,
+.viewport:is([data-activity], [data-driving]) ~ .switcher,
 .viewport:disabled ~ * {
   display: none;
 }
-.tour {
-  display: flex;
-  align-items: center;
-}
-.tour span {
-  min-width: 7.4em;
-  text-align: center;
-}
-.tour button {
-  display: grid;
-  place-items: center;
-  color: inherit;
-  width: 44px;
-  height: 44px;
-  border: none;
-  background: none;
-  border-radius: inherit;
-  cursor: pointer;
-}
-.tour button:last-of-type {
-  order: 1;
-}
-.tour button:active {
-  background: #fff2;
-}
-
 .navigation {
   position: absolute;
   inset: 0;
@@ -309,6 +280,10 @@ button.action:active {
 .navigation span {
   bottom: 72px;
   transition: opacity 240ms;
+}
+.viewport[data-driving] ~ .navigation span {
+  top: 80px;
+  bottom: auto;
 }
 .viewport[data-moved] ~ .navigation span {
   opacity: 0;

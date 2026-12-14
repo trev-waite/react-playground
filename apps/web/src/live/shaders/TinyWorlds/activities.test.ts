@@ -2,14 +2,15 @@ import { expect, test } from "bun:test";
 import { halftone } from "./halftone";
 import { freeThrows } from "./hoops";
 import { Mesh } from "./mesh";
-import { pilot } from "./pilot";
+import { hover } from "./hover";
 import { actionClock } from "./scene";
+import { glider } from "./skiff";
 import { survey } from "./survey";
 import { worlds } from "./worlds";
 
 test("each selector identifies one scene and each shortcut addresses a real interaction", () => {
   const names = new Set<string>();
-  for (const { name, action, bodies, camera, art, interior } of worlds) {
+  for (const { name, action, bodies, camera, art } of worlds) {
     expect(name).toMatch(/^\S.{0,10}\S$/);
     expect(names.has(name.toLowerCase())).toBe(false);
     names.add(name.toLowerCase());
@@ -20,14 +21,9 @@ test("each selector identifies one scene and each shortcut addresses a real inte
       expect(action.target.every(Number.isFinite)).toBe(true);
       const entry = action.firstPerson;
       if (entry?.kind === "pilot") {
-        expect(bodies?.[entry.body]?.pilot?.airspace).toBeDefined();
+        expect(bodies?.[entry.body]?.pilot?.kind).toBe("skiff");
         expect(entry.landing).toBeWithin(0, 1);
       }
-    }
-    if (interior) {
-      const [min, max] = interior.bounds;
-      expect(min.every((n, i) => n < max[i]!)).toBe(true);
-      for (const point of interior.views) expect(point.focal).toBeGreaterThan(0);
     }
     if (!art) continue;
     expect(art.fragment).toMatch(/vec3\s+background\s*\(\s*vec2\s+\w+\s*\)/);
@@ -38,25 +34,47 @@ test("each selector identifies one scene and each shortcut addresses a real inte
   }
 });
 
-test("skiff steering and boost stay clear of the outpost, rejoin the orbit and land", () => {
-  const craft = survey.bodies![0]!;
-  const spec = craft.pilot!;
-  if (!spec.airspace) throw new Error("Missing flight envelope");
-  const path = pilot(craft, 0, 0);
+test("the skiff stays put without input, flies where it looks and stops when let go", () => {
+  const craft = hover(glider.pilot, 0);
+  const { start } = glider.pilot.airspace;
+  const at = () => [...craft.eye];
+  const opening = at();
+  for (let i = 0; i < 600; i++) expect(craft.advance(1 / 60, false)).toBe(false);
+  expect(at()).toEqual(opening);
+  expect(craft.instruments.kmh).toBe(0);
+  craft.aim(craft.target.yaw + 1, 0.3);
+  while (craft.advance(1 / 60, false));
+  expect(at()).toEqual(opening);
+  for (let i = 0; i < 60; i++) craft.advance(1 / 60, false, 0, 1);
+  const travel = at().map((n, i) => n - start[i]!);
+  const distance = Math.hypot(...travel);
+  expect(distance).toBeGreaterThan(3);
+  for (let i = 0; i < 3; i++) expect(travel[i]! / distance).toBeCloseTo(craft.basis[6 + i]!, 4);
+  let frames = 0;
+  while (craft.advance(1 / 60, false)) frames++;
+  expect(frames).toBeLessThan(150);
+  const rest = at();
+  for (let i = 0; i < 600; i++) craft.advance(1 / 60, false);
+  expect(at()).toEqual(rest);
+});
+
+test("a boosted skiff stays clear of the outpost and inside its airspace", () => {
+  const craft = hover(glider.pilot, 0);
+  const { floor, radius, ceiling } = glider.pilot.airspace;
   let peak = 0;
-  for (let i = 0; i < 1500; i++) {
-    const flying = i < 1100;
-    path.advance(1 / 60, flying ? Math.sin(i * 0.013) : 0, flying ? (i < 400 ? 1 : -1) : 0, false, flying);
-    const [x, y, z] = path.eye;
-    peak = Math.max(peak, path.instruments.kmh);
-    expect(Math.hypot(x!, z!)).toBeLessThanOrEqual(spec.airspace.radius + 0.001);
-    expect(y! - spec.height + 0.001).toBeGreaterThanOrEqual(spec.airspace.minimum(x!, z!));
-    expect(y! - spec.height).toBeLessThanOrEqual(spec.airspace.ceiling + 0.001);
+  for (let i = 0; i < 6000; i++) {
+    craft.aim(i * 0.004, Math.sin(i * 0.0021) * 1.1);
+    craft.advance(1 / 60, false, Math.sin(i * 0.013), 1, true);
+    const [x, y, z] = craft.eye;
+    peak = Math.max(peak, craft.instruments.kmh);
+    expect(Math.hypot(x!, z!)).toBeLessThanOrEqual(radius + 0.001);
+    expect(y! + 0.001).toBeGreaterThanOrEqual(floor(x!, z!));
+    expect(y!).toBeLessThanOrEqual(ceiling + 0.001);
   }
-  expect(peak).toBeGreaterThan(spec.cruise * 7.2 * 1.5);
-  const [x, y, z] = path.eye;
-  const expected = spec.airspace.orbit(spec.phaseAt(x!, z!));
-  expect(Math.hypot(expected.x - x!, expected.z - z!, expected.altitude + spec.height - y!)).toBeLessThan(0.001);
+  expect(peak).toBeGreaterThan(glider.pilot.cruise * 7.2 * 1.5);
+});
+
+test("leaving the skiff lands it on its pad", () => {
   const clock = actionClock(survey);
   clock.land(false);
   expect(clock.active).toBe(true);

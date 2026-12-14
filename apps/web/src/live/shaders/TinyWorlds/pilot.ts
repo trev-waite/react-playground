@@ -1,6 +1,6 @@
-import { hitsInterior, look } from "./interior";
+import { look } from "./camera";
 import { tireLift } from "./vehicles";
-import type { Camera, Diorama, Airspace, Motion, Pose, RigidBody } from "./scene";
+import type { Camera, Diorama, Motion, Pose, RigidBody, Route } from "./scene";
 
 export function project(scene: Diorama, view: Camera, point: Pick<Pose, "x" | "z" | "altitude">) {
   const c = Math.cos(view.yaw),
@@ -23,7 +23,6 @@ export function pick(
   progress = 0,
   paths?: Motion,
 ) {
-  if (hitsInterior(scene, view, x, y)) return "interior";
   const action = scene.action;
   if (action) {
     const [u, altitude, v] = action.target;
@@ -98,13 +97,13 @@ function history(body: RigidBody, start: number) {
 
 // The road is a continuous two-way strip. The inner square contains the buildings.
 // Guide a glancing hit along the edge, leaving the driver free to reverse direction.
-function contain(p: Pose, flying: boolean, dt: number, previous?: Pose, air?: Airspace) {
+function contain(p: Pose, flying: boolean, dt: number, previous?: Pose) {
   const x = p.x,
     z = p.z;
   const square = Math.max(Math.abs(x), Math.abs(z));
-  const outer = air?.radius ?? (flying ? 29.8 : 20.08),
+  const outer = flying ? 29.8 : 20.08,
     inner = flying ? 9.1 : 14.08;
-  const outside = !!air || (flying ? Math.hypot(x, z) : square) > (outer + inner) / 2;
+  const outside = (flying ? Math.hypot(x, z) : square) > (outer + inner) / 2;
   const sign = outside ? 1 : -1;
   // Offset the corner centres separately for the inside and outside kerbs.
   const core = flying ? 0 : sign > 0 ? 15.5 : 12.82;
@@ -138,18 +137,37 @@ function contain(p: Pose, flying: boolean, dt: number, previous?: Pose, air?: Ai
   }
 }
 
-export type Cockpit = ReturnType<typeof pilot>;
-
-export function pilot(body: RigidBody, index: number, time: number) {
-  const { kind, height, color, cruise, period, phaseAt, airspace } = body.pilot!;
-  const flying = kind !== "bike";
-  const route = airspace?.orbit ?? body.pose;
-  const boundHeight = (p: Pose, y: number) =>
-    Math.max(airspace?.minimum(p.x, p.z) ?? 8, Math.min(airspace?.ceiling ?? 20, y));
+export function accentOf(color: string) {
   const rgb = Number.parseInt(color.slice(1), 16);
-  const accent = new Float32Array([rgb >> 16, (rgb >> 8) & 255, rgb & 255]).map(v => v / 255);
-  const path = history(airspace ? { ...body, pose: t => route(t - time + airspace.entry) } : body, time);
-  let phase = airspace?.entry ?? time,
+  return new Float32Array([rgb >> 16, (rgb >> 8) & 255, rgb & 255]).map(v => v / 255);
+}
+
+export const compass = (basis: Float32Array) =>
+  ((Math.atan2(basis[6]!, -basis[8]!) * 180) / Math.PI + 360) % 360;
+
+/** One dashboard at a time redraws as its vehicle moves. */
+export function dashboard() {
+  let observer: (() => void) | undefined;
+  function observe(update: () => void) {
+    observer = update;
+    update();
+    return () => {
+      if (observer === update) observer = undefined;
+    };
+  }
+  return { observe, refresh: () => observer?.() };
+}
+
+export type Vehicle = RigidBody & { pilot: Route };
+export type Ride = ReturnType<typeof pilot>;
+
+export function pilot(body: Vehicle, index: number, time: number) {
+  const { kind, height, color, cruise, period, phaseAt } = body.pilot;
+  const flying = kind === "plane";
+  const route = body.pose;
+  const boundHeight = (y: number) => Math.max(8, Math.min(20, y));
+  const path = history(body, time);
+  let phase = time,
     lapStart = time;
   let speed = 1,
     steer = 0,
@@ -185,14 +203,7 @@ export function pilot(body: RigidBody, index: number, time: number) {
     x: pose.x,
     z: pose.z,
   };
-  let observer: (() => void) | undefined;
-  function observe(update: () => void) {
-    observer = update;
-    update();
-    return () => {
-      if (observer === update) observer = undefined;
-    };
-  }
+  const { observe, refresh } = dashboard();
 
   function startLap() {
     lapStart = phase;
@@ -238,11 +249,11 @@ export function pilot(body: RigidBody, index: number, time: number) {
       p.heading += limit(error, dt * (flying ? 2.52 : 4.6)) * correction;
       p.x += Math.sin(p.heading) * dt * pace;
       p.z += Math.cos(p.heading) * dt * pace;
-      contain(p, flying, dt, previous, airspace);
+      contain(p, flying, dt, previous);
       const yaw = dt > 0 ? wrap(p.heading - previous.heading) / dt : 0;
       p.bank += (limit(-yaw * 0.29, 0.61) - p.bank) * ease;
       if (flying) {
-        p.altitude = boundHeight(p, p.altitude + climb * dt * 6);
+        p.altitude = boundHeight(p.altitude + climb * dt * 6);
         p.pitch = -climb * 0.48;
       } else p.altitude = tireLift(p.bank);
       phase += wrap(phaseAt(p.x, p.z) - phase, period);
@@ -279,10 +290,10 @@ export function pilot(body: RigidBody, index: number, time: number) {
         pose.heading = previous.heading + limit(difference, (flying ? 2.45 : 4.76) * dt);
         pose.bank += (join.bank - pose.bank) * (1 - smooth(t * 1.9));
         if (flying) {
-          pose.altitude = boundHeight(pose, pose.altitude + offsetY * carry + dvy * momentum);
+          pose.altitude = boundHeight(pose.altitude + offsetY * carry + dvy * momentum);
           pose.pitch = (pose.pitch ?? 0) * smooth(t) + (join.pitch ?? 0) * carry;
         } else pose.altitude = tireLift(pose.bank);
-        contain(pose, flying, 0, undefined, airspace);
+        contain(pose, flying, 0);
         if (t >= 1) join = undefined;
       }
     }
@@ -305,7 +316,7 @@ export function pilot(body: RigidBody, index: number, time: number) {
     let pitch: number, roll: number;
     if (flying) {
       if (!free) gaze += (-1.19 - gaze) * (1 - Math.exp(-dt * 1.45));
-      pitch = (airspace ? -0.33 : -0.28) + climb * 0.42;
+      pitch = -0.28 + climb * 0.42;
       roll = -pose.bank * 0.57;
     } else {
       const ahead = route(phase + 0.31 * speed);
@@ -321,14 +332,14 @@ export function pilot(body: RigidBody, index: number, time: number) {
     look(basis, heading + gaze, pitch, roll);
     if (dt > 0) instruments.kmh = (Math.hypot(x - previous.x, z - previous.z, altitude - previous.altitude) * 7.2) / dt;
     instruments.metres = altitude * 2;
-    instruments.heading = ((Math.atan2(basis[6]!, -basis[8]!) * 180) / Math.PI + 360) % 360;
+    instruments.heading = compass(basis);
     instruments.pitch = pitch;
     instruments.bank = roll;
     instruments.steer = steer;
     instruments.x = x;
     instruments.z = z;
-    observer?.();
+    refresh();
   }
   advance(0, 0, 0, false);
-  return { index, kind, color, accent, eye, basis, advance, instruments, observe, startLap, sample: path.sample };
+  return { index, kind, color, accent: accentOf(color), eye, basis, advance, instruments, observe, startLap, sample: path.sample };
 }

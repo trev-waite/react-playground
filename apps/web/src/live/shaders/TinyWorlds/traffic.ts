@@ -1,6 +1,7 @@
 import { handlebars, canopy } from "./cockpit";
 import type { Mesh, XYZ } from "./mesh";
-import type { Motion, Pose, RigidBody } from "./scene";
+import type { Motion, Pose } from "./scene";
+import type { Vehicle } from "./pilot";
 import { axle, cycle, engineOffset, exhaust, jet, tireLift, tireRadius } from "./vehicles";
 
 const aqua = [0xb4ffff, 0x18a5c6, 0x014868] as const;
@@ -69,7 +70,7 @@ function trackPhase(lane: 0 | 1, x: number, z: number) {
 
 const inner = (seconds: number) => ride(0, seconds);
 const outer = (seconds: number) => ride(1, seconds);
-function bike(lane: 0 | 1, color: string, trim: number, core: number): RigidBody {
+function bike(lane: 0 | 1, color: string, trim: number, core: number): Vehicle {
   const { cruise, lapSeconds } = tracks[lane];
   return {
     build: m => cycle(m, trim, core),
@@ -85,7 +86,7 @@ function bike(lane: 0 | 1, color: string, trim: number, core: number): RigidBody
     },
   };
 }
-export const vehicles: readonly RigidBody[] = [
+export const vehicles: readonly Vehicle[] = [
   bike(0, "#77faff", 0x30edff, aqua[0]),
   bike(1, "#ffac58", 0xff701c, ember[0]),
   {

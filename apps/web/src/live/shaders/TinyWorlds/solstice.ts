@@ -622,17 +622,6 @@ export const solstice: Diorama = {
   tint: "#ffc069",
   name: "Solstice",
   triangles: 85000,
-  interior: {
-    bounds: [
-      [-7.75, 3.13, -6.04],
-      [5.86, 7.62, 1.38],
-    ],
-    views: [
-      { name: "Lounge", eye: [4.15, 5.27, 0.69], toward: [-1.1, 4.86, -3.34], focal: 0.898 },
-      { name: "Listening nook", eye: [-4.279, 5.57, -2.145], toward: [-5.47, 5.079, -5.18], focal: 0.877 },
-      { name: "Terrace", eye: [6.883, 5.17, 1.22], toward: [0.43, 4.02, 4.12], focal: 0.815 },
-    ],
-  },
   action: {
     label: "Watch sunset",
     reverseIcon: "M2 14h16M5 17h10M5 14a5 5 0 1 1 10 0M10 6V1M7.5 3.5 10 1l2.5 2.5",

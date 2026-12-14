@@ -111,6 +111,8 @@ For Time Fold, roll changing digits “like my primary button numbers do” and 
 | Time Fold during fast scrubbing | “Numbers should be a little more blurred in fast changes” and the layout should stay still. |
 | Wave Trim’s connector | “I like the dither option” and “move the dots closer when the time frame gets smaller and reverse when bigger.” Keep the squares whole. |
 | Meridian framing and controls | Match The Reach’s square miniature and blur, retain the sky, and let people take the controls of a bike or plane. Use the shared scene selector like Morph / Rest. |
+| Solstice’s tour of fixed room views | “Remove the solstace option to change views, our first person walking functionality it that but better.” |
+| Survey’s skiff circling on its own | “it moves without my input. I only want to control the flying thing when in first person mode flying it.” It now hovers until flown, with the same controls as walking. |
 | Koi’s pond | Stronger water pulses and direct dragging to rotate in three dimensions. |
 | Wave Trim’s straight dither rows | “Dots should feel more free flowing” between the two waveforms. |
 | Koi | “Delete Koi but that tail effect is pretty cool.” Keep the tail motion as inspiration for a loading indicator. |

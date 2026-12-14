@@ -1,4 +1,4 @@
-import { look } from "./interior";
+import { look } from "./camera";
 import type { Mesh, XYZ } from "./mesh";
 
 export interface Walkway {

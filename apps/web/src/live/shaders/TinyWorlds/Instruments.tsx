@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import type { Cockpit } from "./pilot";
+import type { Cockpit } from "./hover";
 import styles from "./TinyWorlds.module.css";
 
 const polar = (r: number, degrees: number) => {
@@ -41,7 +41,7 @@ export function Instruments({ driver }: { driver: Cockpit }) {
           write(velocity.current, String(kmh));
           bar.current?.setAttribute("stroke-dashoffset", String(200 - Math.min(200, kmh)));
         }
-        if (flying) {
+        if (driver.kind !== "bike") {
           write(value.current, String(Math.round(data.metres)));
           const degrees = Math.round(data.heading) % 360;
           write(heading.current, String(degrees).padStart(3, "0") + "°");
@@ -51,10 +51,11 @@ export function Instruments({ driver }: { driver: Cockpit }) {
             `rotate(${(data.bank * 180) / Math.PI}) translate(0 ${data.pitch * 23})`,
           );
         } else {
-          write(label.current, `LAP ${String(data.lap).padStart(2, "0")}`);
-          write(value.current, time(data.elapsed));
-          location.current?.setAttribute("cx", data.x.toFixed(2));
-          location.current?.setAttribute("cy", data.z.toFixed(2));
+          const { lap, elapsed, x, z } = driver.instruments;
+          write(label.current, `LAP ${String(lap).padStart(2, "0")}`);
+          write(value.current, time(elapsed));
+          location.current?.setAttribute("cx", x.toFixed(2));
+          location.current?.setAttribute("cy", z.toFixed(2));
         }
       }),
     [driver, flying],

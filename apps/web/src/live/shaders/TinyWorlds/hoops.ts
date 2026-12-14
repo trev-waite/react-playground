@@ -1,5 +1,5 @@
 import { rod, turn } from "./craft";
-import { roomCamera } from "./interior";
+import { fixedCamera } from "./camera";
 import { Mesh, type XYZ } from "./mesh";
 import type { Activity } from "./scene";
 import { Basketball, basket, floor, gravity, radius, tick } from "./basketball";
@@ -55,13 +55,7 @@ function ball(m: Mesh, x: number, y: number, z: number, angle: number) {
 }
 
 export function freeThrows(): Activity {
-  const camera = roomCamera({
-    name: "Free throw",
-    eye: [basket.x, 6.94, 4.16],
-    toward: [basket.x, 8.07, basket.z],
-    focal: 0.97,
-  });
-  camera.advance(0, true);
+  const camera = fixedCamera([basket.x, 6.94, 4.16], [basket.x, 8.07, basket.z], 0.97);
   const start: XYZ = [basket.x, 7.01, 3.39];
   const restRange = -0.57;
   const heldY = start[1] - 0.211 + restRange * 0.09;
