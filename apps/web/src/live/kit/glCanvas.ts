@@ -86,17 +86,21 @@ export function showLive(root: HTMLElement, surface: HTMLButtonElement, live: bo
   surface.disabled = !live;
 }
 
-export type GlCanvasOptions = {
+type GlCanvasOptions = {
   maxDpr: number;
   antialias?: boolean;
+  /** Whether the canvas's own drawing buffer has a depth buffer; true by default. */
+  depth?: boolean;
   /** Builds the GPU resources. Runs at start and after a lost context comes back; return false when it cannot. */
   build: (gl: WebGL2RenderingContext) => boolean;
   /** Runs when the canvas takes a new size, after its backing store is resized. Draw here: resizing cleared it. */
   resize: (size: CanvasSize) => void;
   lost: () => void;
+  /** The element whose box sets the drawing buffer's size, when the canvas is placed over only part of it; the canvas by default. */
+  sizeFrom?: Element;
 };
 
-export type GlCanvas = {
+type GlCanvas = {
   readonly gl: WebGL2RenderingContext;
   readonly ready: boolean;
   readonly size: CanvasSize | null;
@@ -109,7 +113,7 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
     alpha: true,
     premultipliedAlpha: true,
     antialias: options.antialias ?? false,
-    depth: true,
+    depth: options.depth ?? true,
     stencil: false,
     powerPreference: "default",
   });
@@ -136,7 +140,7 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
     cssHeight = entry.contentRect.height;
     apply();
   });
-  observer.observe(canvas);
+  observer.observe(options.sizeFrom ?? canvas);
 
   const ratio = () => apply();
   window.addEventListener("resize", ratio);

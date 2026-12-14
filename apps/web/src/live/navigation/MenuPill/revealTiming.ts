@@ -1,4 +1,4 @@
-export type CubicBezier = readonly [number, number, number, number];
+type CubicBezier = readonly [number, number, number, number];
 
 export const PILL_CLOSED_WIDTH = 78;
 export const OPEN_MS = 350;

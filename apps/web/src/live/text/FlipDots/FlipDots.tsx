@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 
-const SLIDERS = {"flipSpeed":55,"sweep":45,"hold":40};
+const SLIDERS = { "flipSpeed": 55, "sweep": 45, "hold": 40 };
 
 export const COLUMNS = 31;
 export const ROWS = 17;

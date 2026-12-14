@@ -591,7 +591,7 @@ function isStateSetter(checker: ts.TypeChecker, callee: ts.Identifier): boolean 
   return ts.isCallExpression(init) && /^use(?:State|Reducer)$/.test(calledName(init) ?? "");
 }
 
-export type FrameFinding = { index: number; code: string; fnStart: number };
+type FrameFinding = { index: number; code: string; fnStart: number };
 
 /** What the frame code in a file does that it should not: layout reads, font changes, and React state updates. */
 export function frameFindings(file: string, text: string): { reads: FrameFinding[]; setters: FrameFinding[] } {

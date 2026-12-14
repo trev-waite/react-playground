@@ -18,7 +18,7 @@ export type Playback = {
   cancel: () => void;
 };
 
-export type CascadeOptions = {
+type CascadeOptions = {
   delayMs?: number;
   durationMs?: number;
   staggerMs?: number;

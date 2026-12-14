@@ -1,6 +1,6 @@
 export type FrameRequest = boolean | number | void;
 
-export type LoopFrame = (now: number, delta: number) => FrameRequest;
+type LoopFrame = (now: number, delta: number) => FrameRequest;
 
 export type VisibleLoop = {
   readonly visible: boolean;
@@ -9,7 +9,7 @@ export type VisibleLoop = {
   stop(): void;
 };
 
-export type VisibleLoopOptions = {
+type VisibleLoopOptions = {
   initiallyVisible?: boolean;
   onVisibleChange?: (visible: boolean) => void;
 };

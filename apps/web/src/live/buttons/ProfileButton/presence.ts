@@ -92,7 +92,7 @@ export function meltIn(held: number, ms: number): number {
   return 1 - Math.pow(1 - clamp01(at + ms / HOVER_MS), MELT_IN_POWER / 3);
 }
 
-export type Bead = { path: string; stroke: number };
+type Bead = { path: string; stroke: number };
 
 export function beadAt(g: Geometry, dot: Dot, ms: number, held = 0): Bead {
   const t = ms / OPEN_MS;

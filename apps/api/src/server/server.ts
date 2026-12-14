@@ -9,7 +9,7 @@ import { createIdeaService } from "../features/ideas/ideaService";
 import { publishIdeaToDisk } from "../features/promote/promoteDisk";
 import { createHttp, isLoopbackRequest, isTrustedWrite } from "./http";
 
-export type PlaygroundApiServerOptions = {
+type PlaygroundApiServerOptions = {
   experimentalRoot: string;
   liveRoot: string;
   corsOrigin: string;

@@ -1,10 +1,10 @@
 /** One frame or short timer that ran while the check watched, by the code that scheduled it. */
 export type IdleRecord = { kind: "frame" | "timer"; source: string };
 
-export type IdleOffender = { source: string; kind: IdleRecord["kind"]; perSecond: number };
+type IdleOffender = { source: string; kind: IdleRecord["kind"]; perSecond: number };
 
 /** More often than this, and work is recurring rather than finishing up. */
-export const MAX_PER_SECOND = 1;
+const MAX_PER_SECOND = 1;
 
 /**
  * Whether a page whose cards are all off screen but one still one stayed idle: no source may schedule

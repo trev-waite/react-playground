@@ -4,7 +4,7 @@ const CX = 210;
 const CY = 136;
 const POINT_COUNT = 6;
 
-export function blobPoints(
+function blobPoints(
   form: number,
   soft: number,
   drift: number,

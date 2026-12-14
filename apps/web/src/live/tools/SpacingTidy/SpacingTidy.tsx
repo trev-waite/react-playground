@@ -13,7 +13,7 @@ import { snapLineHeight, tidy, type SheetPlanner } from "@react-playground/layou
 import { SheetGuides, useSheet, useSheetState } from "@react-playground/layout-sheet/react";
 import { Switch } from "@/live/controls/Switch/Switch";
 
-const SLIDERS = {"squareSize":64,"fontSize":22,"columns":3};
+const SLIDERS = { "squareSize": 64, "fontSize": 22, "columns": 3 };
 
 const QUOTE_WIDTH = 248;
 const COMPACT_QUERY = "(max-width: 48rem)";

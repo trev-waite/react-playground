@@ -1,4 +1,6 @@
 import type { IdeaProject } from "@react-playground/api";
+import { format } from "@react-playground/format";
+import { IdeaError } from "../ideas/ideaError";
 
 /**
  * The idea's source as its Live component. An idea brought in from Live
@@ -63,16 +65,23 @@ export default function ${componentName}Preview() {
 `;
 }
 
+/**
+ * The idea's two Live files, laid out the way the repo writes code, since an idea's draft is free-form. A draft that
+ * can't be laid out, such as one that doesn't parse, can't go Live as written; the error says where, by the draft's
+ * own lines.
+ */
 export function buildLiveArtifact(document: IdeaProject, slug: string, family = false): {
   component: string;
   preview: string;
 } {
+  const draft = document.draft.portableSourceTemplate;
+  try {
+    format(document.sourceFile, draft);
+  } catch (error) {
+    throw new IdeaError("invalid_document", `The idea can't go Live as written: ${error instanceof Error ? error.message : String(error)}`, 422);
+  }
   return {
-    component: buildComponentModule(
-      document.componentName,
-      document.draft.portableSourceTemplate,
-      slug,
-    ),
-    preview: buildPreviewModule(document.componentName, document.name, family),
+    component: format(`${document.componentName}.tsx`, buildComponentModule(document.componentName, draft, slug)),
+    preview: format("preview.tsx", buildPreviewModule(document.componentName, document.name, family)),
   };
 }

@@ -1,0 +1,21 @@
+{
+  "name": "@react-playground/format",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lays out TypeScript, CSS and text the one way this repo writes them, keeping every line break the author chose.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "typescript": "^5.9.2"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.0",
+    "fast-check": "^4.11.0"
+  }
+}

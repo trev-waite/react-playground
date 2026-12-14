@@ -166,8 +166,8 @@ export function parseIdeaSummary(input: unknown): IdeaSummary | null {
   const componentName = nonEmptyString(value.componentName);
   const updatedAt = isoDate(value.updatedAt);
   if (!id || !isSafeIdeaId(id) || revision == null || !name ||
-      !componentName ||
-      !isSafeComponentName(componentName) || !updatedAt) {
+    !componentName ||
+    !isSafeComponentName(componentName) || !updatedAt) {
     return null;
   }
   return { id, revision, name, componentName, updatedAt };

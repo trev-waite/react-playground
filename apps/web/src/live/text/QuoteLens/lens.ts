@@ -1,6 +1,6 @@
 export type Point = { x: number; y: number };
 export type Size = { width: number; height: number };
-export type LensPart = "glass" | "rim" | "handle";
+type LensPart = "glass" | "rim" | "handle";
 
 export const LENS_SHAPE = { rim: 1.1, handle: { angle: Math.PI / 4, from: 1.04, to: 2.62, halfWidth: 0.13 } };
 export const MIN_GRIP = 44;

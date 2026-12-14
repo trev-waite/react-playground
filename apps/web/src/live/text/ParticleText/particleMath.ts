@@ -11,7 +11,7 @@ const DAMPING_ADRIFT = 0.94;
 const DAMPING_HOME = 0.76;
 const SPRING = 0.05;
 const RETURN_CURL = 0.45;
-export const RETURN_RAMP_MS = 520;
+const RETURN_RAMP_MS = 520;
 const MAX_SPEED = 14;
 const SETTLE_EPS = 0.12;
 const HINT_WANDER_X = 4.5;
@@ -33,7 +33,7 @@ export type Particle = {
   gate: number;
 };
 
-export type BrushShape = {
+type BrushShape = {
   rx: number;
   ry: number;
   push: number;

@@ -104,71 +104,71 @@ export function FoundPoem({ passage = PASSAGE, source = SOURCE, suggested = SUGG
 
   return (
     <Stage className={styles.stage} onOpen={open}>
-        <div ref={sheetRef} className={styles.sheet} data-mode={mode}>
-          <div className={styles.text} data-reveal>
-            <div
-              ref={passageRef}
-              className={`${stageStyles.display} ${styles.passage}`}
-              role="toolbar"
-              tabIndex={-1}
-              aria-label="Passage. Choose the words to keep."
-              data-passage
-              inert={mode === "poem" || undefined}
-              onKeyDown={onKeyDown}
-            >
-              {words.map((word, index) => (
+      <div ref={sheetRef} className={styles.sheet} data-mode={mode}>
+        <div className={styles.text} data-reveal>
+          <div
+            ref={passageRef}
+            className={`${stageStyles.display} ${styles.passage}`}
+            role="toolbar"
+            tabIndex={-1}
+            aria-label="Passage. Choose the words to keep."
+            data-passage
+            inert={mode === "poem" || undefined}
+            onKeyDown={onKeyDown}
+          >
+            {words.map((word, index) => (
+              <span key={index}>
+                {index > 0 ? " " : null}
+                <button
+                  type="button"
+                  className={styles.word}
+                  data-index={index}
+                  data-kept={kept.has(index) || undefined}
+                  aria-pressed={kept.has(index)}
+                  tabIndex={index === active ? 0 : -1}
+                  onFocus={() => setActive(index)}
+                  onClick={() => setKept(current => toggle(current, index))}
+                >
+                  {word}
+                </button>
+              </span>
+            ))}
+          </div>
+          <div className={styles.poemFrame} aria-hidden={mode === "passage" || undefined}>
+            <p ref={poemRef} className={`${stageStyles.display} ${styles.poem}`}>
+              {poem.map(({ index, text }, position) => (
                 <span key={index}>
-                  {index > 0 ? " " : null}
-                  <button
-                    type="button"
-                    className={styles.word}
-                    data-index={index}
-                    data-kept={kept.has(index) || undefined}
-                    aria-pressed={kept.has(index)}
-                    tabIndex={index === active ? 0 : -1}
-                    onFocus={() => setActive(index)}
-                    onClick={() => setKept(current => toggle(current, index))}
-                  >
-                    {word}
-                  </button>
+                  {position > 0 ? " " : null}
+                  <span className={stageStyles.word} data-index={index}>
+                    {text}
+                  </span>
                 </span>
               ))}
-            </div>
-            <div className={styles.poemFrame} aria-hidden={mode === "passage" || undefined}>
-              <p ref={poemRef} className={`${stageStyles.display} ${styles.poem}`}>
-                {poem.map(({ index, text }, position) => (
-                  <span key={index}>
-                    {position > 0 ? " " : null}
-                    <span className={stageStyles.word} data-index={index}>
-                      {text}
-                    </span>
-                  </span>
-                ))}
-              </p>
-            </div>
+            </p>
           </div>
-          <p className={`${stageStyles.support} ${styles.source}`} data-after-words data-reveal>
-            {source}
-          </p>
         </div>
-        <div className={styles.controls} data-after-words data-reveal>
-          <button
-            type="button"
-            className={styles.primary}
-            disabled={mode === "passage" && kept.size === 0}
-            onClick={() => switchTo(mode === "passage" ? "poem" : "passage")}
-          >
-            {mode === "passage" ? "Erase the rest" : "Bring the words back"}
+        <p className={`${stageStyles.support} ${styles.source}`} data-after-words data-reveal>
+          {source}
+        </p>
+      </div>
+      <div className={styles.controls} data-after-words data-reveal>
+        <button
+          type="button"
+          className={styles.primary}
+          disabled={mode === "passage" && kept.size === 0}
+          onClick={() => switchTo(mode === "passage" ? "poem" : "passage")}
+        >
+          {mode === "passage" ? "Erase the rest" : "Bring the words back"}
+        </button>
+        {mode === "passage" ? (
+          <button type="button" className={styles.quiet} disabled={kept.size === 0} onClick={() => setKept(new Set())}>
+            Clear
           </button>
-          {mode === "passage" ? (
-            <button type="button" className={styles.quiet} disabled={kept.size === 0} onClick={() => setKept(new Set())}>
-              Clear
-            </button>
-          ) : null}
-          <p className={`${stageStyles.support} ${styles.count}`} aria-live="polite">
-            {kept.size === 1 ? "1 word kept" : `${kept.size} words kept`}
-          </p>
-        </div>
-      </Stage>
+        ) : null}
+        <p className={`${stageStyles.support} ${styles.count}`} aria-live="polite">
+          {kept.size === 1 ? "1 word kept" : `${kept.size} words kept`}
+        </p>
+      </div>
+    </Stage>
   );
 }

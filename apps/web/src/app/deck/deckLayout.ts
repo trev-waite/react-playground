@@ -22,7 +22,7 @@ export type CardPose = {
 };
 
 /** The footer shows only over the last stretch of `chrome`, so it is gone early in a flight back to the grid and arrives as a page lands. */
-export const FOOTER_FADE_FROM = 0.85;
+const FOOTER_FADE_FROM = 0.85;
 
 export function footerOpacity(chrome: number): number {
   return Math.min(1, Math.max(0, (chrome - FOOTER_FADE_FROM) / (1 - FOOTER_FADE_FROM)));
@@ -30,11 +30,11 @@ export function footerOpacity(chrome: number): number {
 
 /** Keep in sync with the `--page-*` and `--grid-*` tokens in app.css. */
 export const PAGE_INSET = 16;
-export const PAGE_RADIUS = 32;
-export const GRID_RADIUS = 24;
+const PAGE_RADIUS = 32;
+const GRID_RADIUS = 24;
 export const GRID_GAP = 16;
 export const GRID_TOP = 96;
-export const GRID_BOTTOM = 48;
+const GRID_BOTTOM = 48;
 export const GRID_MAX_WIDTH = 1200;
 /**
  * Neighbors follow the full camera path but stop growing past this scale.

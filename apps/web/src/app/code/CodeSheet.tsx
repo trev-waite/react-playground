@@ -216,7 +216,6 @@ function Files({ card }: { card: PromptCard }) {
   );
 }
 
-
 function Code({ lines }: { lines: Run[][] }) {
   // A file's final newline is not a line of its own.
   const shown = lines.at(-1)?.every(run => run.content === "") ? lines.slice(0, -1) : lines;

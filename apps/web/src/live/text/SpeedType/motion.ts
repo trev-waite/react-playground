@@ -10,7 +10,7 @@ export function linesFor(width: number, height: number): readonly string[] {
 export const SENTENCE_GAP = 0.3;
 
 /** Extra room after each space, as a share of the type size: heavy italics set their spaces tight. */
-export const WORD_SPACE = 0.12;
+const WORD_SPACE = 0.12;
 
 /** Where each character of a line starts, from the line's left edge, and the line's full width. */
 export function setLine(line: string, measure: (text: string) => number, size: number): { starts: number[]; width: number } {
@@ -57,7 +57,7 @@ const AT_REST = 0.4;
 /** A streak is as long as the ground the letter covers in this time, up to its tail. */
 const TRAIL_SECONDS = 0.075;
 
-export type Phase = "rest" | "out" | "in";
+type Phase = "rest" | "out" | "in";
 
 export type Runner = {
   phase: Phase;

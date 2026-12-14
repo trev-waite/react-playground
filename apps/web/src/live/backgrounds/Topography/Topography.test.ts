@@ -17,5 +17,4 @@ describe("Topography relief", () => {
   test("the heightmap reaches past the bottom edge by more than the tallest lift", () => {
     expect(EXTENT).toBeGreaterThan(1 + LIFT * (LAYERS - 1) * nearness(1));
   });
-
 });

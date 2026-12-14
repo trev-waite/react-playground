@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="344" viewBox="0 0 800 344" role="img" aria-labelledby="title desc">
+  <title id="title">Two ways to open the same panel</title>
+  <desc id="desc">Both panels scale from 0.8 to 1 by 300 ms and hold. One eases smoothly. The other stalls for 117 ms starting at 133 ms, then snaps the last 0.067 in one frame.</desc>
+  <style>
+    svg {
+      --paper: #f6f8fc; --ink: #15233c; --muted: #54627a; --grid: #d9e0ed;
+      --smooth: #254ff5; --janky: #c33928; --both: #00796e;
+      font: 19px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      svg {
+        --paper: #131b29; --ink: #edf3ff; --muted: #acbbd2; --grid: #344157;
+        --smooth: #82a5ff; --janky: #ff9281; --both: #38dec2;
+      }
+    }
+    text { fill: var(--muted); font-variant-numeric: tabular-nums }
+    .key { font-weight: 600; fill: var(--ink) }
+    .note { font-size: 21px; font-weight: 650; fill: var(--janky) }
+    .trace { fill: none; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round }
+    marker { overflow: visible }
+    circle, marker path { stroke: var(--paper); stroke-width: 1.5 }
+  </style>
+  <defs>
+    <marker id="blue" markerUnits="userSpaceOnUse"><circle r="4.5" fill="var(--smooth)"/></marker>
+    <marker id="red" markerUnits="userSpaceOnUse"><path d="M0 -6.5 6.5 0 0 6.5 -6.5 0Z" fill="var(--janky)"/></marker>
+    <marker id="green" markerUnits="userSpaceOnUse"><circle r="4.5" fill="var(--both)"/></marker>
+  </defs>
+  <rect width="800" height="344" rx="16" fill="var(--paper)"/>
+  <text x="27" y="40" class="key">Panel scale</text>
+  <g class="trace">
+    <path d="M316 34h16h16" stroke="var(--smooth)" marker-mid="url(#blue)"/>
+    <path d="M469 34h16h16" stroke="var(--janky)" marker-mid="url(#red)"/>
+    <path d="M604 34h16h16" stroke="var(--both)" marker-mid="url(#green)"/>
+  </g>
+  <text x="360" y="40" class="key">Smooth</text>
+  <text x="513" y="40" class="key">Janky</text>
+  <text x="648" y="40" class="key">Both hold</text>
+  <path d="M80 86H755M80 182H755M80 278H755" stroke="var(--grid)"/>
+  <path d="M80 86V278M305 86V278M530 86V278M755 86V278" stroke="var(--grid)" stroke-dasharray="4 5"/>
+  <g text-anchor="end">
+    <text x="62" y="92">1.0</text>
+    <text x="62" y="188">0.9</text>
+    <text x="62" y="284">0.8</text>
+  </g>
+  <g text-anchor="middle">
+    <text x="80" y="315">0 ms</text>
+    <text x="305" y="315">150 ms</text>
+    <text x="530" y="315">300 ms</text>
+    <text x="755" y="315">450 ms</text>
+  </g>
+  <g class="trace">
+    <polyline stroke="var(--smooth)" marker-mid="url(#blue)" points="80,278 105,247.7 130,220.8 155,197.1 180,176.3 205,158.3 230,142.9 255,129.8 280,118.9 305,110 330,102.9 355,97.3 380,93.1 405,90.1 430,88.1 455,86.9 480,86.3 505,86 530,86"/>
+    <polyline stroke="var(--janky)" marker-mid="url(#red)" points="80,278 105,258.9 130,243.2 155,230.7 180,220.9 205,213.6 230,208.4 255,204.9 280,202.7 305,201.7 330,201.3 355,201.2 380,201.2 405,201.2 430,201.2 455,201.2 480,175.6 505,150 530,86"/>
+    <polyline stroke="var(--both)" marker-start="url(#green)" marker-mid="url(#green)" marker-end="url(#green)" points="530,86 555,86 580,86 605,86 630,86 655,86 680,86 705,86 730,86 755,86"/>
+    <circle cx="80" cy="278" r="5.5" fill="var(--both)"/>
+  </g>
+  <path d="M280 216v8h175v-8M525 121h31" stroke="var(--janky)" stroke-width="1.8" fill="none"/>
+  <text class="note" x="367.5" y="254" text-anchor="middle">117 ms stall</text>
+  <text class="note" x="567" y="128">Snap at 300 ms</text>
+  <text x="567" y="153">+0.067 in one frame</text>
+</svg>

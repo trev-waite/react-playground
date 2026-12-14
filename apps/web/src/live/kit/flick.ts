@@ -1,4 +1,4 @@
-export type FlickSample = { x: number; y: number; at: number };
+type FlickSample = { x: number; y: number; at: number };
 
 const WINDOW_MS = 90;
 const STALE_MS = 60;
@@ -33,5 +33,3 @@ export function createFlick() {
     },
   };
 }
-
-export type Flick = ReturnType<typeof createFlick>;

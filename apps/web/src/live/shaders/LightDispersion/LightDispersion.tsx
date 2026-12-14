@@ -14,7 +14,7 @@ import {
   WGSL_TONEMAP,
 } from "@/gpu";
 
-const SLIDERS = {"slider1":80,"slider2":68,"slider3":35};
+const SLIDERS = { "slider1": 80, "slider2": 68, "slider3": 35 };
 const RESIZE_SETTLE_MS = 120;
 const TEXT = "Hello There";
 const FONT_FAMILY = 'system-ui, "SF Pro Display", "Segoe UI", Arial, Helvetica, sans-serif';

@@ -6,7 +6,7 @@ import stageStyles from "@/live/kit/Stage/Stage.module.css";
 import { approach, clampCenter, cloneTransform, driftAt, follow, grabOffset, heldAt, lensPart, MIN_GRIP, type Point, type Size } from "./lens";
 import styles from "./QuoteLens.module.css";
 
-export type Quote = { text: string; author: string; source: string; href?: string };
+type Quote = { text: string; author: string; source: string; href?: string };
 
 /** Dan Campbell on the Lions' injuries, November 17, 2026, as NFL.com reported it (it printed "s---"), joined where it left lines out. */
 const QUOTE: Quote = {

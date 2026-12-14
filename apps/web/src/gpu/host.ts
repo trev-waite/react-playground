@@ -1,4 +1,4 @@
-export type HostLayerState = {
+type HostLayerState = {
   inert: boolean;
   ariaHidden: string | null;
 };
@@ -33,7 +33,7 @@ export function isLayerRenderable(layer: HostLayerState | null): boolean {
   return true;
 }
 
-export function readHostLayer(element: Element): HostLayerState | null {
+function readHostLayer(element: Element): HostLayerState | null {
   const layer = element.closest("[data-layer]");
   if (!(layer instanceof HTMLElement)) return null;
   return {

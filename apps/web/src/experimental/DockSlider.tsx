@@ -50,7 +50,6 @@ type BarsSetup = {
 };
 
 function animateBars({ svg, barsPath, valueText, count, latestRef, measureRef, wakeRef }: BarsSetup): () => void {
-
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const textContext = document.createElement("canvas").getContext("2d");
   const bars: LiquidBar[] = [];

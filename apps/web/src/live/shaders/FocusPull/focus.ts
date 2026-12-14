@@ -1,5 +1,5 @@
 export const CAMERA = { tan: 0.5, distance: 2.4 } as const;
-export function tiltFor(aspect: number): number {
+function tiltFor(aspect: number): number {
   return Math.min(0.95, Math.max(0.3, 0.2 + 0.33 * aspect));
 }
 
@@ -42,7 +42,7 @@ export function pageRowAt(page: Page, aspect: number, screenX: number, screenY: 
   return Math.min(1, Math.max(0, v));
 }
 
-export type Content = { left: number; right: number; top: number; bottom: number };
+type Content = { left: number; right: number; top: number; bottom: number };
 
 const WHOLE_PAGE: Content = { left: 0, right: 1, top: 0, bottom: 1 };
 

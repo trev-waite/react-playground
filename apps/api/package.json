@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@react-playground/api": "workspace:*"
+    "@react-playground/api": "workspace:*",
+    "@react-playground/format": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "1.4.0"

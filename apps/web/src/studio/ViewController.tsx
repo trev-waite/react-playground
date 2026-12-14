@@ -13,7 +13,7 @@ import { useLocation, useNavigate } from "react-router";
 import { livePath, liveSlugFromPath } from "../lib/liveRoutes";
 import { DEFAULT_DURATION_MS, REDUCED_MOTION_MS } from "./diagonalBand";
 
-export type ViewMode = "live" | "experimental";
+type ViewMode = "live" | "experimental";
 
 type ViewContextValue = {
   mode: ViewMode;

@@ -42,7 +42,7 @@ type Phase = "hold" | "swell" | "full" | "settle";
 /** Where the morph stands: `fill` 0 is the word itself, 1 the whole button. */
 export type Morph = { word: number; phase: Phase; at: number; from: number };
 
-export type Pose = { word: number; fill: number };
+type Pose = { word: number; fill: number };
 
 /** Fast from the first frame, so the ink is already moving while the pressed button springs back. */
 const burst = (t: number) => 1 - (1 - t) ** 2;

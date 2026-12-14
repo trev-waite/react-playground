@@ -16,8 +16,9 @@ export type Flight = { frames: Frame[]; shift: number; shiftInAll: number };
 export type FlightRecorder = { record: (slug: string, detail?: PreviewDetail) => void; stop: () => Flight };
 
 /**
- * Runs in the page, handed over as source, so it stands alone. Each recording
- * owns its sampler: one left waiting on a frame would add to the next.
+ * Runs in the page, handed over as source, so it uses nothing from outside
+ * itself. Each recording owns its frame loop: one left waiting on a frame
+ * would add to the next.
  */
 export function installFlightRecorder() {
   type Shift = PerformanceEntry & { value: number; hadRecentInput: boolean; sources: { node: Node | null }[] };
@@ -32,6 +33,30 @@ export function installFlightRecorder() {
 
   let current: { since: number; card: Element; frames: Frame[]; end: () => void } | null = null;
 
+  /** Calls `sample` once per painted frame until the returned stop is called. */
+  const everyFrame = (sample: () => void) => {
+    let active = true;
+    let request = 0;
+    // A message posted from a frame is handled once that frame has painted, so each sample is what the reader saw.
+    const painted = new MessageChannel();
+    const next = () => {
+      request = requestAnimationFrame(() => painted.port2.postMessage(null));
+    };
+    painted.port1.onmessage = () => {
+      if (!active) return;
+      sample();
+      // The sample may have stopped the loop.
+      if (active) next();
+    };
+    next();
+    return () => {
+      active = false;
+      cancelAnimationFrame(request);
+      painted.port1.close();
+      painted.port2.close();
+    };
+  };
+
   const record = (slug: string, detail?: PreviewDetail) => {
     current?.end();
     const card = Array.from(document.querySelectorAll("article[data-deck-card]")).find(each => each.getAttribute("data-deck-card") === slug);
@@ -44,15 +69,7 @@ export function installFlightRecorder() {
     if (detail && (!stage || targets?.some(target => !target))) throw new Error(`Preview details for ${slug} are missing.`);
     const frames: Frame[] = [];
     let last = card.getBoundingClientRect();
-    let active = true;
-    let request = 0;
-    // A message posted from a frame is handled once that frame has painted, so each sample is what the reader saw.
-    const painted = new MessageChannel();
-    const nextFrame = () => {
-      request = requestAnimationFrame(() => painted.port2.postMessage(null));
-    };
-    painted.port1.onmessage = () => {
-      if (!active) return;
+    const end = everyFrame(() => {
       const box = card.getBoundingClientRect();
       const preview = stage && stage.getBoundingClientRect();
       frames.push({
@@ -70,20 +87,8 @@ export function installFlightRecorder() {
         }) : undefined,
       });
       last = box;
-      nextFrame();
-    };
-    nextFrame();
-    current = {
-      since: performance.now(),
-      card,
-      frames,
-      end: () => {
-        active = false;
-        cancelAnimationFrame(request);
-        painted.port1.close();
-        painted.port2.close();
-      },
-    };
+    });
+    current = { since: performance.now(), card, frames, end };
   };
 
   const stop = (): Flight => {

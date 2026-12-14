@@ -1,0 +1,208 @@
+import path from "node:path";
+import { analyze, installClock, record, type Check, type Time, type Trace } from "@react-playground/curve";
+import { chromium, type Page } from "playwright";
+import { preview } from "vite";
+import { livePath } from "../src/lib/liveRoutes.ts";
+
+/**
+ * Records components' motion frame by frame in the built app, on Curve's
+ * clock, so every run records the same frames, and holds its shape with
+ * Curve: one continuous move, no jump at the start or the end, no overshoot,
+ * and a value that lands and holds. Run it after `bun run build`; pass another build's
+ * `apps/web` to check that one instead.
+ */
+
+const VIEWPORT = { width: 1280, height: 800 };
+const SETTLE_TIMEOUT_MS = 10_000;
+
+const webRoot = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, ".."));
+const server = await preview({ root: webRoot, preview: { port: 0 }, logLevel: "warn" });
+const origin = server.resolvedUrls?.local[0]?.replace(/\/$/, "");
+if (!origin) throw new Error("vite preview did not report a local URL.");
+
+const browser = await chromium.launch();
+const lines: string[] = [];
+let failed = false;
+
+/** A zoom multiplies its size at an even rate, so it has doubled within the first few percent of its travel; a pause there still shows. */
+const ZOOM_MOVE_SHARE = 0.02;
+
+const MAX_FIRST_STEP = 0.05;
+
+/** Records a scenario's traces and judges them; a finding that is not a pass fails the run. */
+async function scenario(name: string, capture: () => Promise<[string, Trace, Check[]][]>) {
+  for (const [part, trace, checks] of await capture()) {
+    for (const { status, message } of analyze(trace, checks)) {
+      failed ||= status !== "pass";
+      lines.push(`${status.toUpperCase().padEnd(12)} ${name}, ${part}: ${message}`);
+    }
+  }
+}
+
+/** Curve judges how a motion lands; this holds how it starts, from its trace: the first step a small share of the `travel`. */
+function startsGently(name: string, trace: Trace, travel: number) {
+  const values = trace.frames.map(frame => frame.values[0] ?? NaN);
+  const first = values.findIndex((value, index) => index > 0 && value !== values[index - 1]);
+  const share = Math.abs(values[first]! - values[first - 1]!) / travel;
+  const passed = share <= MAX_FIRST_STEP;
+  failed ||= !passed;
+  lines.push(`${(passed ? "PASS" : "FAIL").padEnd(12)} ${name}: first step was ${(share * 100).toFixed(1)}% of its travel; limit ${MAX_FIRST_STEP * 100}% (start)`);
+}
+
+async function open(slug: string): Promise<{ page: Page; card: string }> {
+  const page = await browser.newPage({ viewport: VIEWPORT });
+  await installClock(page);
+  await page.goto(`${origin}${livePath(slug)}`);
+  const card = `article[data-deck-card=${JSON.stringify(slug)}]`;
+  await page.waitForFunction(
+    selector => document.querySelector(`${selector} [data-deck-members]`) && document.querySelector('[data-layout="pages"]:not([data-flying])'),
+    card,
+    { timeout: SETTLE_TIMEOUT_MS },
+  );
+  return { page, card };
+}
+
+/** Waits on the page's time until the card's own animations have all finished or been cancelled. */
+function animationsDone(time: Time, card: string) {
+  return time.until(selector => document.querySelector(selector)!.getAnimations({ subtree: true }).every(animation => animation.playState !== "running"), card);
+}
+
+try {
+  // A slow trackpad scroll past the dead zone, let go part way: the pages carry on into the turn without stopping first.
+  await scenario("Depth Scroll", async () => {
+    const { page, card } = await open("navigation/DepthScroll");
+    const zone = page.locator(`${card} [role="region"]`);
+    const box = (await zone.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const arriving = `${card} [data-page]:nth-of-type(2) [data-layer]`;
+    const trace = await record(
+      page,
+      async time => {
+        for (let event = 0; event < 40; event++) {
+          await page.mouse.wheel(0, 6);
+          await time.advance(10);
+        }
+        await time.until(layer => document.querySelector<HTMLElement>(layer)!.style.transform === "", arriving);
+      },
+      { tracks: [{ name: "arriving.scale", selector: arriving, property: "scale" }], tailMs: 300 },
+    );
+    await page.close();
+    return [
+      ["a slow scroll let go part way", trace, [
+        { check: "stall", track: "arriving.scale" },
+        { check: "snap", track: "arriving.scale", to: 1, within: 0.002 },
+        { check: "overshoot", track: "arriving.scale", to: 1, max: 0.002 },
+        { check: "settle", track: "arriving.scale", to: 1, within: 0.001 },
+      ]],
+    ];
+  });
+
+  // The window zooms out of the avatar into the room and back, its contents fading in after it.
+  await scenario("Profile Button", async () => {
+    const { page, card } = await open("buttons/ProfileButton");
+    const portal = `${card} div:has(> [role="dialog"])`;
+    const avatar = page.locator(`${card} button[aria-haspopup="dialog"][aria-label^="Open"]`);
+    const size = (await avatar.boundingBox())!.width;
+    const opened = await record(page, async time => {
+      await avatar.click();
+      await animationsDone(time, card);
+    }, {
+      tracks: [
+        { name: "portal.scale", selector: portal, property: "scale" },
+        { name: "content.opacity", selector: `${card} [role="dialog"] > div:has(> button)`, property: "opacity" },
+      ],
+      tailMs: 300,
+    });
+    const closed = await record(page, async time => {
+      await page.locator(`${card} button[aria-label="Zoom back out"]`).click();
+      await animationsDone(time, card);
+    }, {
+      tracks: [
+        { name: "portal.scale", selector: portal, property: "scale" },
+        { name: "portal.width", selector: portal, property: "width" },
+      ],
+      tailMs: 300,
+    });
+    await page.close();
+    return [
+      ["zooming in", opened, [
+        { check: "stall", track: "portal.scale", minMoveShare: ZOOM_MOVE_SHARE },
+        { check: "overshoot", track: "portal.scale", to: 1, max: 0.001 },
+        { check: "snap", track: "portal.scale", to: 1, within: 0.001 },
+        { check: "settle", track: "portal.scale", to: 1, within: 0.001 },
+        { check: "snap", track: "content.opacity", to: 1, within: 0.01, allowedStep: 0.25 },
+        { check: "settle", track: "content.opacity", to: 1, within: 0.01 },
+      ]],
+      ["zooming out", closed, [
+        { check: "stall", track: "portal.scale", minMoveShare: ZOOM_MOVE_SHARE },
+        { check: "overshoot", track: "portal.width", to: size, max: 0.5 },
+        { check: "snap", track: "portal.width", to: size, within: 0.5 },
+      ]],
+    ];
+  });
+
+  // A press held on the grip slides its tips out as it bends; letting go draws them back in.
+  await scenario("Pull Sheet", async () => {
+    const { page, card } = await open("navigation/PullSheet");
+    const grip = (await page.locator(`${card} [aria-label="Sheet height"]`).boundingBox())!;
+    const selector = `${card} [data-arm="left"] [data-tip]`;
+    const left = async () => (await page.locator(selector).boundingBox())!.x;
+    const options = { tracks: [{ name: "tip.x", selector, property: "x" as const }], tailMs: 300 };
+    const rest = await left();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    const held = await record(page, async time => {
+      await page.mouse.down();
+      await time.advance(800);
+    }, options);
+    const out = await left();
+    const released = await record(page, async time => {
+      await page.mouse.up();
+      await time.advance(800);
+    }, options);
+    await page.close();
+    const travel = Math.abs(out - rest);
+    startsGently("Pull Sheet, the grip growing under a press", held, travel);
+    startsGently("Pull Sheet, the grip drawing back in", released, travel);
+
+    // In the grid its loop sleeps between moves, and the wait must not be spent as one big first step.
+    const grid = await browser.newPage({ viewport: VIEWPORT });
+    await installClock(grid);
+    await grid.goto(origin);
+    const tip = '[aria-label="Sheet height"] [data-arm="left"] [data-tip]';
+    const shown = grid.locator(tip);
+    await shown.waitFor({ state: "attached", timeout: SETTLE_TIMEOUT_MS });
+    await shown.evaluate(element => element.scrollIntoView({ block: "center" }));
+    const scale = await shown.evaluate(element => element.getBoundingClientRect().width / (element as HTMLElement).offsetWidth);
+    const pulled = (is: boolean) => (time: Time) =>
+      time.until(pulling => document.querySelector('[aria-label="Sheet height"]')!.hasAttribute("data-pull") === pulling, is);
+    const tracks = [{ name: "tip.x", selector: tip, property: "x" as const }];
+    // The first recording sees one move out, so the second starts with the grip at rest.
+    await record(grid, async time => {
+      await pulled(true)(time);
+      await pulled(false)(time);
+    }, { tracks, tailMs: 800 });
+    const demo = await record(grid, pulled(true), { tracks, tailMs: 200 });
+    await grid.close();
+    startsGently("Pull Sheet, the grip growing in the grid's demo", demo, travel * scale);
+
+    const checks = (to: number): Check[] => [
+      { check: "stall", track: "tip.x" },
+      { check: "snap", track: "tip.x", to, within: 0.1 },
+      { check: "overshoot", track: "tip.x", to, max: 0.1 },
+      { check: "settle", track: "tip.x", to, within: 0.1 },
+    ];
+    return [
+      ["the grip growing under a press", held, checks(out)],
+      ["the grip drawing back in", released, checks(rest)],
+    ];
+  });
+} finally {
+  await browser.close();
+  await server.close();
+}
+
+console.log(lines.join("\n"));
+if (failed) {
+  console.error("Motion: a check above failed or could not tell.");
+  process.exit(1);
+}

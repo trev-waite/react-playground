@@ -1,0 +1,21 @@
+{
+  "name": "@react-playground/unused",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Finds the files, exports and dependencies nothing uses, and the imports of packages no manifest lists.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "typescript": "^5.9.2"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.0",
+    "fast-check": "^4.11.0"
+  }
+}

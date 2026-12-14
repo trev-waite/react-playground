@@ -28,7 +28,7 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-export type PagingInput = {
+type PagingInput = {
   /** Wheel travel that commits to the next page. */
   commitAt: number;
   /** The page follows the wheel this far (px, signed) before committing. */

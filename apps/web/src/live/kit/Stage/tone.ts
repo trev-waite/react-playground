@@ -1,4 +1,4 @@
-export function isDarkTone(element: Element): boolean {
+function isDarkTone(element: Element): boolean {
   const match = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(getComputedStyle(element).color);
   if (!match) return false;
   const [red, green, blue] = match.slice(1, 4).map(Number) as [number, number, number];

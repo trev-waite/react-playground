@@ -4,7 +4,7 @@ const NUMBERS = [
 ];
 const TENS = ["", "", "twenty"];
 
-export function numberWord(value: number): string {
+function numberWord(value: number): string {
   if (value < 20) return NUMBERS[value]!;
   const ones = value % 10;
   return ones ? `${TENS[Math.floor(value / 10)]}-${NUMBERS[ones]}` : TENS[Math.floor(value / 10)]!;
@@ -48,7 +48,7 @@ export function dayPart(hour24: number, minute: number): string {
 
 export type Word = { id: number; text: string };
 
-export type WordChange = { words: Word[]; removed: Word[]; nextId: number };
+type WordChange = { words: Word[]; removed: Word[]; nextId: number };
 
 export function changeWords(previous: readonly Word[], texts: readonly string[], nextId: number): WordChange {
   const rows = previous.length + 1;

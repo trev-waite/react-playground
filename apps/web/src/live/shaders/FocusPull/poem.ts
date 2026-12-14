@@ -19,7 +19,7 @@ const STANZA = 0.5;
 /** The largest type, as a share of the page's width: a narrow face set larger would make the page tall enough to crowd the credit. */
 const MAX_SIZE = 0.07;
 
-export type PoemLayout = {
+type PoemLayout = {
   aspect: number;
   rows: number[];
   size: number;

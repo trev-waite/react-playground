@@ -10,7 +10,7 @@ export type CodeCard = {
 };
 
 /** What a component's files import that they do not include. */
-export type ComponentImports = {
+type ComponentImports = {
   /** npm packages, other than React itself. */
   packages: string[];
   /** The studio's own modules, which the published code leaves out, with the names taken from each. */

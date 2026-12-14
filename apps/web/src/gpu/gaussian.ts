@@ -1,4 +1,4 @@
-export type BilinearTap = {
+type BilinearTap = {
   /** Distance from the centre in source texels. Sample at `uv + offset` and `uv - offset`. */
   offset: number;
   weight: number;

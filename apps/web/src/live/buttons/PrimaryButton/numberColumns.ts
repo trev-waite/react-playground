@@ -1,4 +1,4 @@
-export type NumberColumn = {
+type NumberColumn = {
   from: string | null;
   to: string | null;
   changed: boolean;

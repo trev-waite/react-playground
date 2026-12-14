@@ -65,7 +65,7 @@ export function familiesFromModules(
 }
 
 /** Which entries share a card, before any preview module has loaded. */
-export type CardPlan<Entry extends CatalogEntry = PlaygroundEntry> = {
+type CardPlan<Entry extends CatalogEntry = PlaygroundEntry> = {
   slug: string;
   family?: FamilyMeta;
   entries: Entry[];

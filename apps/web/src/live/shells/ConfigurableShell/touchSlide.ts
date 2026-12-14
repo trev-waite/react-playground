@@ -5,7 +5,7 @@
  */
 export const TOUCH_SLOP = 6;
 
-export type TouchIntent = "slide" | "scroll";
+type TouchIntent = "slide" | "scroll";
 
 export function touchIntent(dx: number, dy: number): TouchIntent | null {
   if (Math.hypot(dx, dy) < TOUCH_SLOP) return null;

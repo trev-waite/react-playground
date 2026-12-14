@@ -3,7 +3,7 @@ import { Glob } from "bun";
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-export type SmokeOptions = {
+type SmokeOptions = {
   /** Where the requests go. */
   origin: string;
   /** The origin the build was made for, which its og:url names. */

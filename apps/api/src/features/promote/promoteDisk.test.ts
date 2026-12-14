@@ -67,8 +67,8 @@ describe("publishIdeaToDisk", () => {
     await publishIdeaToDisk(playground, idea, "shapes");
     const card = path.join(playground, "shapes", "MorphBlob");
     const kept = {
-      "preview.tsx": "export const meta = { title: \"Tuned\" };\n",
-      "MorphBlob.test.ts": "test(\"morphs\", () => {});\n",
+      "preview.tsx": 'export const meta = { title: "Tuned" };\n',
+      "MorphBlob.test.ts": 'test("morphs", () => {});\n',
       "MorphBlobPreview.module.css": ".stage { color: #fff; }\n",
     };
     for (const [name, content] of Object.entries(kept)) await writeFile(path.join(card, name), content);
@@ -93,8 +93,8 @@ describe("publishIdeaToDisk", () => {
     const playground = await root();
     await publishIdeaToDisk(playground, idea, "shapes");
     const card = path.join(playground, "shapes", "MorphBlob");
-    await writeFile(path.join(card, "preview.tsx"), "export const meta = { title: \"Tuned\" };\n");
-    await writeFile(path.join(card, "MorphBlob.test.ts"), "test(\"morphs\", () => {});\n");
+    await writeFile(path.join(card, "preview.tsx"), 'export const meta = { title: "Tuned" };\n');
+    await writeFile(path.join(card, "MorphBlob.test.ts"), 'test("morphs", () => {});\n');
     const before = await stat(path.join(card, "MorphBlob.tsx"));
 
     expect((await publishIdeaToDisk(playground, idea, "shapes")).reused).toBe(true);

@@ -1,6 +1,6 @@
 export type Point = { x: number; y: number };
 
-export type Orb = {
+type Orb = {
   x: number;
   y: number;
   vx: number;
@@ -49,8 +49,8 @@ const CLING = 0.35;
 const REST_SPEED = 4;
 
 /** Blend reach of the neck between the two, in radii, apart and joined. A neck exists while the gap is under half of it. */
-export const LOOSE_BLEND = 0.3;
-export const BONDED_BLEND = 1.6;
+const LOOSE_BLEND = 0.3;
+const BONDED_BLEND = 1.6;
 const JOIN_GAP = 0.1;
 const BREAK_GAP = BONDED_BLEND / 2;
 const MERGED_SPACING = 0.5;

@@ -5,10 +5,10 @@ export type Spring = { value: number; velocity: number };
 export type Zone = { left: number; right: number; bottom: number; top: number };
 
 /** A bar's lower piece runs from the floor to `lower`; its upper piece from `gapTop` to `top`. */
-export type BarTargets = { lower: number; gapTop: number; top: number };
+type BarTargets = { lower: number; gapTop: number; top: number };
 
-export const PINCH_DISTANCE = 6;
-export const SNAP_DISTANCE = 1.2;
+const PINCH_DISTANCE = 6;
+const SNAP_DISTANCE = 1.2;
 const MIN_UPPER = 3;
 const MAX_BULGE = 0.45;
 

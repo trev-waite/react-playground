@@ -1,6 +1,6 @@
 import type { Gpu } from "vgpu";
 
-export type TextMaskOptions = {
+type TextMaskOptions = {
   text: string;
   /** CSS font shorthand for a given pixel size, e.g. `size => \`800 ${size}px system-ui\``. */
   font: (size: number) => string;
@@ -15,7 +15,7 @@ export type TextMaskOptions = {
   softness?: number;
 };
 
-export type TextMask = {
+type TextMask = {
   /** White text on black, `rgba8unorm`. Replaced by `update`; old textures are destroyed. */
   readonly texture: GPUTexture;
   /** Texel size of `texture`. */
