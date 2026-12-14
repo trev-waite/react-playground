@@ -1,13 +1,10 @@
-import { ring, rod, stroke, turn } from "./craft";
+import { rod, turn } from "./craft";
 import { roomCamera } from "./interior";
 import type { Mesh, XYZ } from "./mesh";
 import type { Activity } from "./scene";
+import { Basketball, basket, floor, gravity, radius, tick } from "./basketball";
 
-export const basket = { x: -6.89, y: 7.68, z: -0.82, radius: 0.36, wire: 0.035, board: -1.185 };
-const radius = 0.154,
-  floor = 5.28,
-  gravity = 10.2,
-  duration = 0.94;
+const duration = 0.94, resetAt = 2.03;
 const clamp = (v: number) => Math.min(1, Math.max(-1, v));
 
 export function net(m: Mesh, tug: number) {
@@ -29,23 +26,21 @@ export function net(m: Mesh, tug: number) {
   m.place(0, 0);
 }
 
-function ball(m: Mesh, x: number, y: number, z: number, t: number) {
-  m.place(x, z, 0.31, y, 0.33, t * 7);
-  m.material = 11;
-  m.oval(0, 0, 0, radius, radius, radius, 0xff7829, 22, 14);
-  m.material = 7;
-  for (let j = 0; j < 4; j++) {
-    const seam = ring(0, 0, 0, radius, radius, 24);
-    for (const p of seam) {
-      if (j === 1) [p[1], p[2]] = [p[2], 0];
-      if (j >= 2) {
-        const bend = (j === 2 ? 1 : -1) * (0.29 + 0.49 * (p[0] / radius) ** 2);
-        p[1] = p[2] * Math.cos(bend);
-        p[2] *= Math.sin(bend);
-      }
-    }
-    stroke(m, [...seam, seam[0]!], 0.005, 0x1b0b19, 4);
+function ball(m: Mesh, x: number, y: number, z: number, angle: number) {
+  const height = y - floor - radius;
+  if (height < 1.65) {
+    const r = radius * (0.92 + height * 0.31);
+    m.place(x, z, 0, floor + 0.005);
+    m.material = 12;
+    const fade = Math.round(255 * Math.max(0, height) / 1.65);
+    m.face([fade, 0x00ff00 + fade, 0xffff00 + fade, 0xff0000 + fade], [-r, 0, -r], [-r, 0, r], [r, 0, r], [r, 0, -r]);
   }
+  m.place(x, z, 0, y);
+  m.material = 11;
+  // Pack the orientation into the pigment channels. The ink shader draws the four seams.
+  const red = Math.round(127.5 * (1 + Math.cos(angle)));
+  const green = Math.round(127.5 * (1 + Math.sin(angle)));
+  m.oval(0, 0, 0, radius, radius, radius, (red << 16) | (green << 8), 22, 14);
   m.place(0, 0);
 }
 
@@ -63,17 +58,10 @@ export function freeThrows(): Activity {
     t = 0,
     attempts = 0,
     points = 0;
-  let x = 0,
-    y = 0,
-    z = 0,
-    vx = 0,
-    vy = 0,
-    vz = 0;
-  let made = false,
-    bank = false,
-    iron = false,
-    hit = 0,
-    live = false;
+  const openingPitch = camera.target.pitch;
+  let shot: Basketball | undefined;
+  let hit = 0;
+  let accumulated = 0;
   let feedback = "";
   let status = "0 / 0";
   function update() {
@@ -84,66 +72,19 @@ export function freeThrows(): Activity {
     (basket.y - start[1]) / duration + gravity * duration * 0.5,
     (basket.z - start[2] - 1.37 * range) / duration,
   ];
-  function step(dt: number) {
-    const prev = y;
-    t += dt;
+  function step(body: Basketball) {
+    t += tick;
     if (t <= 0) return;
-    dt = Math.min(t, dt);
-    x += vx * dt;
-    y += vy * dt - 0.5 * gravity * dt * dt;
-    z += vz * dt;
-    vy -= gravity * dt;
-    if (
-      vz < 0 &&
-      z - radius < basket.board &&
-      z > basket.board - 0.15 &&
-      Math.abs(x - basket.x) < 0.85 &&
-      y > 7.37 &&
-      y < 8.67
-    ) {
-      z = basket.board + radius;
-      vz *= -0.66;
-      vy *= 0.84;
-      bank = true;
-    }
-    const dx = x - basket.x,
-      dz = z - basket.z;
-    const d = Math.hypot(dx, dz);
-    const gap = d - basket.radius,
-      dy = y - basket.y;
-    const dist = Math.hypot(gap, dy);
-    if (dist < radius + basket.wire && d > 0.001 && dist > 0.00001) {
-      const nx = ((dx / d) * gap) / dist,
-        nz = ((dz / d) * gap) / dist,
-        ny = dy / dist;
-      const push = radius + basket.wire - dist;
-      x += push * nx;
-      y += push * ny;
-      z += push * nz;
-      const bounce = Math.min(0, vx * nx + vy * ny + vz * nz) * 1.62;
-      vx -= bounce * nx;
-      vy -= bounce * ny;
-      vz -= bounce * nz;
-      iron = true;
-    }
-    if (!made && prev > basket.y && y <= basket.y && d < basket.radius) {
-      made = true;
+    body.advance();
+    if (body.made && !hit) {
       points++;
       hit = t;
-      feedback = bank ? "Banked" : iron ? "In" : "Swish";
-      vx *= 0.28;
-      vz *= 0.16;
+      feedback = body.bank ? "Banked" : body.iron ? "In" : "Swish";
     }
-    if (y < floor + radius && vy < 0) {
-      y = floor + radius;
-      vy *= -0.53;
-      vx *= 0.67;
-      vz *= 0.67;
-    }
-    if (!made && ((vy < 0 && y < basket.y - 0.39) || t > 1.8))
-      feedback = iron ? "Rim" : bank ? "Backboard" : range < -0.15 ? "Short" : "Miss";
-    if (t >= 2.03) {
-      live = false;
+    if (!body.made && !feedback && ((body.vy < 0 && body.y < basket.y - 0.39) || t > 1.8))
+      feedback = body.iron ? "Rim" : body.bank ? "Backboard" : range < -0.15 ? "Short" : "Miss";
+    if (t >= resetAt) {
+      shot = undefined;
       side = 0;
       range = -0.57;
     }
@@ -153,7 +94,7 @@ export function freeThrows(): Activity {
     hint: "Drag up to aim · Release to shoot",
     instructions: "Aim with the arrows or drag. Release or press Space to shoot. Escape to exit.",
     aim(x, y) {
-      if (!live) {
+      if (!shot) {
         side = clamp(side + x);
         range = clamp(range + y);
         if (feedback) {
@@ -163,35 +104,40 @@ export function freeThrows(): Activity {
       }
     },
     release() {
-      if (live) return;
-      [x, y, z] = start;
-      [vx, vy, vz] = launch();
+      if (shot) return;
+      shot = new Basketball();
+      [shot.x, shot.y, shot.z] = start;
+      [shot.vx, shot.vy, shot.vz] = launch();
       t = -0.105;
-      hit = 0;
-      live = true;
+      hit = accumulated = 0;
       attempts++;
-      made = bank = iron = false;
       feedback = "";
       update();
     },
     advance(dt, reduced) {
-      if (!live) return false;
+      if (!shot) return false;
       const prior = feedback;
-      const elapsed = reduced ? 2.2 : Math.min(dt, 0.1);
-      const n = Math.ceil(elapsed * 180);
-      for (let i = 0; i < n && live; i++) step(elapsed / n);
+      accumulated += reduced ? 2.2 : Math.min(dt, 0.1);
+      while (shot && accumulated >= tick) {
+        step(shot);
+        accumulated -= tick;
+      }
+      const follow = shot ? Math.max(0, Math.min(1, (t - 0.82) / 0.38, (resetAt - t) / 0.33)) : 0;
+      const ease = follow * follow * (3 - 2 * follow);
+      const pan = shot ? clamp((shot.x - basket.x) * 0.4) : 0;
+      camera.aim(Math.PI - pan * 0.24 * ease, openingPitch - 0.34 * ease);
       if (prior !== feedback) update();
-      return live;
+      return !!shot;
     },
     status() {
       return status;
     },
     draw(m) {
-      const pulse = made && live ? Math.max(0, 1 - (t - hit) * 2.45) : 0;
+      const pulse = shot?.made ? Math.max(0, 1 - (t - hit) * 2.45) : 0;
       net(m, Math.sin(pulse * Math.PI));
-      if (live) {
+      if (shot) {
         const ready = Math.max(0, -t / 0.105);
-        ball(m, x + side * 0.23 * ready, y - (0.211 - range * 0.09) * ready, z - 0.07 * ready, Math.max(0, t));
+        ball(m, shot.x + side * 0.23 * ready, shot.y - (0.211 - range * 0.09) * ready, shot.z - 0.07 * ready, shot.angle);
         if (pulse) {
           m.material = 1;
           for (let j = 0; j < 11; j++) {

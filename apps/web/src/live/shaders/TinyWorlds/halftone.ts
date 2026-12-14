@@ -1,4 +1,5 @@
-import { basket, freeThrows, net } from "./hoops";
+import { basket, board, roof, support } from "./basketball";
+import { freeThrows, net } from "./hoops";
 import { carriage } from "./carvings";
 import { carving, dice, ring, rod, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
@@ -71,7 +72,14 @@ vec4 surface(vec3 n,int k) {
     vec3 c=mix(vec3(.51,.046,.14),vec3(1.,.34,.039),smoothstep(-.3,.28,key));
     c+=vec3(.12,.294,.13)*smoothstep(.497,.85,key);
     c+=vec3(.08,.41,.78)*smoothstep(.1,.68,-n.x)*(1.-front);
-    c*=.48+.52*smoothstep(.0,.19,front);
+    c=mix(vec3(.071,.018,.09),c,smoothstep(.18,.42,front));
+    vec2 spin=albedo.rg*2.-1.;
+    vec3 b=vec3(n.x,mat2(spin.x,-spin.y,spin.y,spin.x)*n.yz);
+    b.xy=mat2(.946,.324,-.324,.946)*b.xy;
+    float bend=abs(b.y)-abs(b.z)*tan(.29+.49*b.x*b.x);
+    float seam=min(min(abs(b.y),abs(b.z)),abs(bend));
+    float aa=min(.13,.55*fwidth(seam));
+    c=mix(vec3(.094,.029,.076),c,smoothstep(.033-aa*.46,.034+aa,seam));
     return vec4(c*(1.-.21*dots(gl_FragCoord.xy*.236,.36-.19*key)),1.);
   }
   if(k==1) {
@@ -150,11 +158,12 @@ vec4 surface(vec3 n,int k) {
     fill*=1.-.71*dots(st*1.36,.34*smoothstep(.33,2.6,length(q)));
     return vec4(fill,1.);
   }
-  if(k==9)fill=vec3(.63,.09,.11)+.85*court*vec3(1.,.68,.17);
+  if(k==9||k==12)fill=vec3(.63,.09,.11)+.85*court*vec3(1.,.68,.17);
   if(k!=7)fill+=vec3(.76,.283,.043)*shop+vec3(.69,.18,.03)*court*.35;
   if(k==4||k==8)fill*=1.-.45*smoothstep(.69,.929,paper);
   fill+=vec3(.62,.041,.28)*max(n.z,0.)*smoothstep(3.,8.,p.y)*.42;
   if(k==4||k==7)fill+=vec3(.063,.056,.158)*pow(max(0.,1.-abs(dot(n.xz,view.yx))),2.);
+  if(k==12)fill*=1.-vec3(.77,.82,.36)*(1.-albedo.b)*(1.-smoothstep(.36,1.,length(albedo.rg*2.-1.)));
   return vec4(fill*(1.-.28*key-.355*hatch+.21*(paper-.5)),1.);
 }`;
 
@@ -286,26 +295,28 @@ function block(m: Mesh, x: number, z: number, w: number, d: number, floors: numb
 const walnutShop = 0x663020;
 
 function court(m: Mesh) {
-  m.place(-6.89, 1.59, 0, 5.21);
+  m.place(roof.x, roof.z, 0, roof.deck);
   m.material = 9;
-  m.box(0, 0, 0, 6.75, 0.07, 6.71, 0xa54c5d);
+  m.box(0, 0, 0, 6.75, roof.slab, 6.71, 0xa54c5d);
   for (const side of [-1, 1]) {
+    const height = side < 0 ? 3.42 : 2.48;
     for (let i = 0; i <= 6; i++) {
       const u = i * 1.1 - 3.3;
       m.material = 7;
-      m.box(u, 0, side * 3.31, 0.063, 2.51, 0.063, ink);
-      m.box(side * 3.31, 0, u, 0.063, 2.51, 0.063, ink);
+      m.box(u, 0, side * roof.fence, roof.post, height + 0.03, roof.post, ink);
+      m.box(side * roof.fence, 0, u, roof.post, 2.51, roof.post, ink);
     }
-    m.box(0, 2.46, 3.31 * side, 6.71, 0.054, 0.065, ink);
-    m.box(side * 3.31, 2.46, 0, 0.065, 0.054, 6.71, ink);
-    for (let i = -15; i < 15; i++) {
+    m.box(0, height - 0.02, roof.fence * side, 6.71, 0.054, 0.065, ink);
+    m.box(side * roof.fence, 2.46, 0, 0.065, 0.054, 6.71, ink);
+    for (let i = -17; i < 15; i++) {
       const u = i * 0.3;
       for (const s of [-1, 1]) {
         const a = Math.max(0, (-3.3 - u) * 2),
-          b = Math.min(2.48, (3.3 - u) * 2);
+          b = Math.min(height, (3.3 - u) * 2);
         if (a >= b) continue;
-        rod(m, [s * (u + a * 0.5), a, 3.31 * side], [s * (u + b * 0.5), b, 3.31 * side], 0.013, iron, 0.013, 3);
-        rod(m, [3.31 * side, a, s * (u + a * 0.5)], [3.31 * side, b, s * (u + b * 0.5)], 0.013, iron, 0.013, 3);
+        rod(m, [s * (u + a * 0.5), a, roof.fence * side], [s * (u + b * 0.5), b, roof.fence * side], 0.013, iron, 0.013, 3);
+        const top = Math.min(2.48, b);
+        if (a < top) rod(m, [roof.fence * side, a, s * (u + a * 0.5)], [roof.fence * side, top, s * (u + top * 0.5)], 0.013, iron, 0.013, 3);
       }
     }
     m.material = 1;
@@ -318,9 +329,9 @@ function court(m: Mesh) {
     stroke(m, [...rim, rim[0]!], 0.032, 0xffce92);
   }
   m.material = 7;
-  m.box(0, 0.05, -3, 0.14, 2.82, 0.17, ink);
+  m.box(0, support.bottom, support.z, support.width, support.height, support.depth, ink);
   m.material = 6;
-  m.box(0, 2.31, -2.83, 1.7, 1, 0.11, 0xe69688);
+  m.box(0, board.bottom, board.z, board.width, board.height, board.depth, 0xe69688);
   for (const x of [-0.848, 0.848]) m.box(x, 2.31, -2.83, 0.038, 1, 0.156, ink);
   for (const y of [2.29, 3.29]) m.box(0, y, -2.83, 1.735, 0.043, 0.156, ink);
   for (const x of [-0.33, 0.33]) m.box(x, 2.47, -2.76, 0.048, 0.48, 0.031, ink);
