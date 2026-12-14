@@ -69,11 +69,9 @@ function Editor({ audio, duration, onChange }: { audio: Clip; duration: number; 
   useLayoutEffect(() => {
     const line = detail.current?.querySelector("path");
     draw.current = ({ start, end }) => {
-      const x = start * 100;
-      const y = end * 100;
       line?.setAttribute("d", bars(waveform, start, end, audio.samples));
-      source.current?.style.setProperty("--start", `${x}%`);
-      source.current?.style.setProperty("--end", `${y}%`);
+      source.current?.style.setProperty("--from", String(start));
+      source.current?.style.setProperty("--to", String(end));
       flow.current?.to({ start, end });
       if (readout.current) readout.current.textContent = `${timestamp(start * duration)}  –  ${timestamp(end * duration)}`;
       if (length.current) length.current.textContent = `${((end - start) * duration).toFixed(2)} s`;
@@ -163,10 +161,8 @@ function Editor({ audio, duration, onChange }: { audio: Clip; duration: number; 
       </svg>
       <div ref={source} className={styles.source}>
         <Wave path={overview} className={styles.outside} />
-        <div className={styles.segment}>
-          {handle("start")}
-          {handle("end")}
-        </div>
+        {handle("start")}
+        {handle("end")}
         <Wave path={overview} className={styles.crop} />
       </div>
       <div className={styles.controls}>

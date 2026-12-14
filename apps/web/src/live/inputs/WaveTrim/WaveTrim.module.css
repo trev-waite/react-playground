@@ -10,7 +10,8 @@
   --ink: #2448d8;
   --wash: #e6ecff;
   --grip: clamp(14px, 3.5cqw, 20px);
-  width: min(88%, 672px);
+  --track: min(88cqw, 672px);
+  width: var(--track);
   user-select: none;
 }
 
@@ -41,13 +42,17 @@
 }
 
 .editor[data-active] .detail::after,
-.editor[data-active] .segment::after {
+.editor[data-active] .source::after {
   content: "";
   position: absolute;
   inset: 0;
   background: linear-gradient(#16171b 0 0) var(--progress, 0%) 0 / 2px 100% no-repeat;
   pointer-events: none;
   z-index: 1;
+}
+
+.editor[data-active] .source::after {
+  inset-inline: var(--start) calc(100% - var(--end));
 }
 
 .bridge {
@@ -73,6 +78,8 @@
 }
 
 .source {
+  --start: calc(var(--from) * var(--track));
+  --end: calc(var(--to) * var(--track));
   --fade: clamp(6px, 1.6cqw, 10px);
   height: clamp(44px, 12cqh, 64px);
   color: #858994;
@@ -91,9 +98,11 @@
     transparent var(--right), black calc(var(--right) + var(--fade)));
 }
 
-.segment {
+.source::before {
+  content: "";
   position: absolute;
-  inset: 0 calc(100% - var(--end)) 0 var(--start);
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--end)) 0 var(--start));
   background: linear-gradient(var(--wash), #f2f5ff 65%, #e8edff);
   box-shadow: inset 0 -1px #2448d833;
 }
@@ -117,8 +126,8 @@
   align-items: center;
 }
 
-.handle[data-edge="start"] { right: 100%; justify-items: end; }
-.handle[data-edge="end"] { left: 100%; justify-items: start; }
+.handle[data-edge="start"] { right: 100%; translate: var(--start); justify-items: end; }
+.handle[data-edge="end"] { left: 0; translate: var(--end); justify-items: start; }
 
 .grip {
   display: grid;
