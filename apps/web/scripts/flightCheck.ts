@@ -203,9 +203,11 @@ try {
   other = await chromium.launch();
   const page = await desktopPage(desktop);
   const cards = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.map(article => article.getAttribute("data-deck-card") ?? ""));
-  // The first page keeps the last row for the wheel and resize checks. The other also covers phones.
+  // Reopen the resize cases on the page that measured them at the original viewport.
   const split = Math.floor(cards.length / 2);
-  await Promise.all([checkLastCardsAndResize(page, cards.slice(split)), checkFirstCardsAndPhones(other, cards.slice(0, split))]);
+  const first = new Set(cards.slice(0, -1).filter(title => !AFTER_RESIZE.includes(title)).slice(0, split));
+  const last = cards.filter(title => !first.has(title));
+  await Promise.all([checkLastCardsAndResize(page, last), checkFirstCardsAndPhones(other, [...first])]);
 } finally {
   await Promise.all([desktop.close(), other?.close()]);
   await server.close();
