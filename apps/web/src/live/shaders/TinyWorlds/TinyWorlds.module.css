@@ -202,8 +202,7 @@
 }
 .action {
   position: relative;
-  min-height: 40px;
-  padding: 0 16px;
+  height: 40px;
   font-variant-numeric: tabular-nums;
   transition:
     background-color 160ms,
@@ -215,11 +214,21 @@
 .action svg {
   color: var(--tint, white);
 }
+.action[role="status"] {
+  padding-inline: 12px;
+}
 button.action {
+  aspect-ratio: 1;
+  justify-content: center;
+  padding: 0;
   cursor: pointer;
   pointer-events: auto;
 }
-.action:after {
+button.action svg {
+  width: 20px;
+  height: 20px;
+}
+button.action::after {
   content: "";
   position: absolute;
   inset: -4px;
@@ -247,22 +256,13 @@ button.action:active {
     inset: 8px 8px auto;
   }
   .action {
-    padding-inline: 12px;
+    height: 38px;
     font-size: 12px;
-    min-height: 36px;
     gap: 4px;
   }
   .switcher {
     bottom: 12px;
     max-width: calc(100% - 16px);
-  }
-}
-@container (width<380px) {
-  .toolbar:has(.right button:nth-child(2)) .action {
-    padding-inline: 8px;
-  }
-  .toolbar:has(.right button:nth-child(2)) .right button:first-child svg {
-    display: none;
   }
 }
 [data-showcase] .stage > :not(.viewport),

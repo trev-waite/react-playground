@@ -785,6 +785,7 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
     e.currentTarget.style.setProperty("--dy", `${(r * y) / length}px`);
     controller.current?.stride(x / length, -y / length);
   }
+  const sceneAction = <CornerButton label={label} icon={icon} onClick={() => controller.current?.activate(selected)} />;
   return (
     <Stage className={styles.stage} intrinsicHeight="26rem">
       <button
@@ -837,36 +838,25 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
       )}
       <div className={styles.toolbar} style={{ "--tint": selected.tint } as React.CSSProperties}>
         {back ? (
-          <button type="button" className={styles.action} onClick={() => controller.current?.overview()}>
-            <Glyph d="M9 5 4 10l5 5M4 10h12" />
-            Overview
-          </button>
+          <CornerButton label="Overview" icon="M9 5 4 10l5 5M4 10h12" onClick={() => controller.current?.overview()} />
         ) : (
-          (action || canFly) && (
-            <button type="button" className={styles.action} onClick={() => controller.current?.activate(selected)}>
-              <Glyph d={icon} />
-              {label}
-            </button>
-          )
+          (action || canFly) && sceneAction
         )}
         <div className={styles.right}>
-          {back && !driver && !score && action && (
-            <button type="button" className={styles.action} onClick={() => controller.current?.activate(selected)}>
-              <Glyph d={icon} />
-              {label}
-            </button>
-          )}
+          {back && !driver && !score && action && sceneAction}
           {views && !back && (
-            <button type="button" className={styles.action} onClick={() => controller.current?.visit(0, selected)}>
-              <Glyph d="M9 5V3h8v14H9v-2M3 10h9M8 6l4 4-4 4" />
-              Step inside
-            </button>
+            <CornerButton
+              label="Step inside"
+              icon="M9 5V3h8v14H9v-2M3 10h9M8 6l4 4-4 4"
+              onClick={() => controller.current?.visit(0, selected)}
+            />
           )}
           {selected.walk && !back && (
-            <button type="button" className={styles.action} onClick={() => controller.current?.walk(selected)}>
-              <Glyph d="M13 3.1a1.4 1.4 0 1 1-2.8 0 1.4 1.4 0 1 1 2.8 0M4.4 10.1 6 7.3l4-1.35 2.36 3.18L16 10m-6-4.05-1.28 5.4 3.82 2.21L14 18m-5.16-6.79L7.3 15.3 4 18" />
-              Walk
-            </button>
+            <CornerButton
+              label="Walk"
+              icon="M13 3.1a1.4 1.4 0 1 1-2.8 0 1.4 1.4 0 1 1 2.8 0M4.4 10.1 6 7.3l4-1.35 2.36 3.18L16 10m-6-4.05-1.28 5.4 3.82 2.21L14 18m-5.16-6.79L7.3 15.3 4 18"
+              onClick={() => controller.current?.walk(selected)}
+            />
           )}
           {score && (
             <span className={styles.action} role="status">
@@ -875,10 +865,10 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
             </span>
           )}
           {driver && (
-            <button
-              type="button"
-              className={`${styles.action} ${styles.boost}`}
-              aria-label="Hold to boost"
+            <CornerButton
+              className={styles.boost}
+              label="Hold to boost"
+              icon="M3 5l5 5-5 5M10 5l5 5-5 5"
               aria-keyshortcuts="Shift"
               onPointerDown={event => {
                 if (event.button !== 0) return;
@@ -894,10 +884,7 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
               }}
               onKeyUp={() => controller.current?.boost(false)}
               onBlur={() => controller.current?.boost(false)}
-            >
-              <Glyph d="M3 5l5 5-5 5M10 5l5 5-5 5" />
-              Boost
-            </button>
+            />
           )}
         </div>
       </div>
@@ -968,6 +955,22 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
         </div>
       )}
     </Stage>
+  );
+}
+
+type CornerProps = Omit<React.ComponentPropsWithoutRef<"button">, "children"> & { label: string; icon: string };
+
+function CornerButton({ label, icon, className, ...props }: CornerProps) {
+  return (
+    <button
+      {...props}
+      type="button"
+      className={className ? `${styles.action} ${className}` : styles.action}
+      aria-label={label}
+      title={label}
+    >
+      <Glyph d={icon} />
+    </button>
   );
 }
 
