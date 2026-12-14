@@ -80,6 +80,7 @@ export class Animation {
   readonly finished: Promise<void>;
   private resolve!: () => void;
   private startTime = now();
+  private lastTime = this.startTime;
   private running = true;
 
   constructor(
@@ -88,6 +89,7 @@ export class Animation {
     private readonly target: number,
     private readonly onUpdate?: (value: number) => void,
     private readonly onComplete?: () => void,
+    private readonly maxStepMs = Infinity,
   ) {
     this.finished = new Promise(resolve => (this.resolve = resolve));
     value.animation = this;
@@ -96,6 +98,9 @@ export class Animation {
 
   private tick = (timestamp: number) => {
     if (!this.running) return;
+    const gap = timestamp - this.lastTime;
+    if (gap > this.maxStepMs) this.startTime += gap - this.maxStepMs;
+    this.lastTime = timestamp;
     this.startTime = Math.min(this.startTime, timestamp);
     const elapsed = Math.round(timestamp - this.startTime);
     const done = elapsed >= this.generator.duration;
@@ -129,6 +134,8 @@ export class Animation {
 }
 
 type AnimateOptions = Transition & {
+  /** Limit the curve time skipped by a stalled frame. By default animations follow wall time. */
+  maxStepMs?: number;
   onUpdate?: (value: number) => void;
   onComplete?: () => void;
 };
@@ -140,7 +147,8 @@ type AnimateOptions = Transition & {
  */
 export function animate(subject: MotionValue | number, target: number, options: AnimateOptions): Animation {
   const value = typeof subject === "number" ? new MotionValue(subject) : subject;
-  const { onUpdate, onComplete, ...transition } = options;
+  const { onUpdate, onComplete, maxStepMs, ...transition } = options;
+  if (maxStepMs !== undefined && !(maxStepMs > 0)) throw new RangeError("maxStepMs must be positive");
   value.stop();
   const from = value.get();
   const velocity = value.getVelocity();
@@ -160,7 +168,7 @@ export function animate(subject: MotionValue | number, target: number, options: 
       : tweenGenerator(from, target, transition);
   }
 
-  const animation = new Animation(value, generator, target, onUpdate, onComplete);
+  const animation = new Animation(value, generator, target, onUpdate, onComplete, maxStepMs);
   if (instant) animation.land();
   return animation;
 }

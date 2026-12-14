@@ -105,7 +105,9 @@ export function moveCard(
   pose: CardPose,
   transition: Transition,
 ): Promise<void> {
+  // A long canvas paint must not skip the part of the spring where the preview settles into its page layout.
+  const options = { ...transition, maxStepMs: 40 };
   return Promise.all(
-    entries(pose).map(([key, value]) => animate(motion[key], value, transition).finished),
+    entries(pose).map(([key, value]) => animate(motion[key], value, options).finished),
   ).then(() => undefined);
 }
