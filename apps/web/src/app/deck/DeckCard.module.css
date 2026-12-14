@@ -2,7 +2,7 @@
   --card-ink: var(--shell-ink);
   --card-on-ink: #ffffff;
   --card-ink-muted: var(--shell-ink-muted);
-  --card-bar: rgba(255, 255, 255, 0.72);
+  --card-bar: rgba(255, 255, 255, 0.9);
   --card-bar-border: rgba(28, 36, 48, 0.06);
   /* A one-line footer, until DeckCard measures the real one. */
   --footer-height: 60px;
@@ -28,7 +28,7 @@
   --card-ink: #f5f7fa;
   --card-on-ink: #1c2430;
   --card-ink-muted: rgba(245, 247, 250, 0.74);
-  --card-bar: rgba(255, 255, 255, 0.1);
+  --card-bar: rgba(32, 35, 42, 0.84);
   --card-bar-border: rgba(255, 255, 255, 0.08);
 }
 
@@ -434,6 +434,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .reset:active,
+  .code:active {
+    transform: none;
+  }
+
   .reset,
   .code,
   .open {

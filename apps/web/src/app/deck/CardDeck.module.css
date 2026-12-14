@@ -112,3 +112,26 @@
 .scroller:not([data-flying]) .content > [data-raised] {
   transition: box-shadow 200ms var(--ease-out);
 }
+
+.header {
+  position: absolute;
+  z-index: 3;
+  container-type: inline-size;
+  margin-inline: auto;
+  transition: opacity 180ms ease, transform 240ms var(--ease-out);
+}
+
+.header[inert] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: visibility 100ms, opacity 100ms ease, transform 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header,
+  .header[inert] {
+    transform: none;
+    transition: none;
+  }
+}

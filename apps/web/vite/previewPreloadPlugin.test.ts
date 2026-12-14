@@ -27,4 +27,16 @@ describe("previewPreloads", () => {
     const bundle = Object.fromEntries(files.map(file => [file.fileName, file])) as Rolldown.OutputBundle;
     expect(previewPreloads(bundle)).toEqual(["assets/Switch.js", "assets/preview-b.js", "assets/preview-a.js"]);
   });
+
+  test("a preload selection includes the whole family and shared imports, leaving later cards lazy", () => {
+    const files = [
+      chunk("controls-a.js", { facade: "/src/live/controls/Switch/preview.tsx", imports: ["shared.js"] }),
+      chunk("controls-b.js", { facade: "/src/live/controls/Stepper/preview.tsx", imports: ["shared.js"] }),
+      chunk("shared.js"),
+      chunk("other.js", { facade: "/src/live/controlsExtra/Card/preview.tsx" }),
+      chunk("more.js", { facade: "/src/live/text/WordClock/preview.tsx" }),
+    ];
+    const bundle = Object.fromEntries(files.map(file => [file.fileName, file])) as Rolldown.OutputBundle;
+    expect(previewPreloads(bundle, ["controls"]).sort()).toEqual(["controls-a.js", "controls-b.js", "shared.js"]);
+  });
 });

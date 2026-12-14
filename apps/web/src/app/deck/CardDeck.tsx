@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { startTransition, useCallback, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { LiveCard } from "../../lib/catalog";
 import { frame as frameLoop } from "../motion/frameLoop";
 import { useReducedMotion } from "../motion/hooks";
@@ -15,6 +15,9 @@ import {
   anchoredScrollTop,
   cameraPose,
   centeredScrollTop,
+  GRID_MAX_WIDTH,
+  GRID_TOP,
+  gridGutter,
   gridAnchor,
   gridLayout,
   gridPose,
@@ -31,6 +34,8 @@ import styles from "./CardDeck.module.css";
 export type DeckView = "page" | "grid";
 
 type CardDeckProps = {
+  header: ReactNode;
+  empty: ReactNode;
   cards: LiveCard[];
   view: DeckView;
   activeIndex: number;
@@ -118,7 +123,7 @@ function jumpScroll(host: HTMLElement, top: number, seen: number) {
   host.style.setProperty("--shell-dot-shift", `${shift + host.scrollTop - seen}px`);
 }
 
-type Viewport = Size & { insets: Insets };
+type Viewport = Size & { insets: Insets; headerHeight: number };
 type GridLayout = ReturnType<typeof gridLayout>;
 
 /** Which element scrolled: the document on phones, the deck's own scroller elsewhere. */
@@ -127,6 +132,7 @@ type ScrollPlace = { host: ScrollHost | null; top: number; anchor: GridAnchor | 
 
 function sameViewport(a: Viewport, b: Viewport): boolean {
   return (
+    a.headerHeight === b.headerHeight &&
     a.width === b.width &&
     a.height === b.height &&
     a.insets.top === b.insets.top &&
@@ -144,21 +150,25 @@ function sameViewport(a: Viewport, b: Viewport): boolean {
 function useViewport(
   scrollerRef: RefObject<HTMLElement | null>,
   probeRef: RefObject<HTMLElement | null>,
+  headerRef: RefObject<HTMLElement | null>,
   scrollsDocument: boolean,
 ): Viewport {
   const [viewport, setViewport] = useState<Viewport>(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
     insets: NO_INSETS,
+    headerHeight: GRID_TOP,
   }));
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
     const probe = probeRef.current;
-    if (!scroller || !probe) return;
+    const header = headerRef.current;
+    if (!scroller || !probe || !header) return;
     const measure = () => {
       const style = getComputedStyle(probe);
       const next: Viewport = {
         width: scroller.clientWidth,
+        headerHeight: header.offsetHeight,
         height: scrollsDocument ? probe.clientHeight : scroller.clientHeight,
         insets: {
           top: parseFloat(style.paddingTop) || 0,
@@ -174,8 +184,9 @@ function useViewport(
     const observer = new ResizeObserver(measure);
     observer.observe(scroller);
     observer.observe(probe);
+    observer.observe(header);
     return () => observer.disconnect();
-  }, [scrollerRef, probeRef, scrollsDocument]);
+  }, [scrollerRef, probeRef, headerRef, scrollsDocument]);
   return viewport;
 }
 
@@ -212,6 +223,8 @@ function scrollPlace(host: HTMLElement, grid?: GridLayout): ScrollPlace {
  * state) survives every change of layout.
  */
 export function CardDeck({
+  header,
+  empty,
   cards,
   view,
   activeIndex,
@@ -223,9 +236,10 @@ export function CardDeck({
   documentScroll = false,
 }: CardDeckProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   const scrollsDocument = useDocumentScroll(documentScroll);
-  const viewport = useViewport(scrollerRef, probeRef, scrollsDocument);
+  const viewport = useViewport(scrollerRef, probeRef, headerRef, scrollsDocument);
   const reducedMotion = useReducedMotion();
   /** The page column has taken over from the zoom. False in the grid and in flight. */
   const [paged, setPaged] = useState(view === "page");
@@ -277,9 +291,10 @@ export function CardDeck({
   const [pages] = useState(() => new PageScroll());
 
   const grid = useMemo(
-    () => gridLayout(cards.map(card => card.size), viewport, viewport.insets),
+    () => gridLayout(cards.map(card => card.size), viewport, viewport.insets, viewport.headerHeight),
     [cards, viewport],
   );
+  const gutter = gridGutter(viewport.width);
   const frame = pageFrame(viewport, viewport.insets);
   const layout = view === "grid" ? "grid" : paged ? "pages" : "flight";
   const transition = reducedMotion ? { toGrid: INSTANT, toPage: INSTANT } : { toGrid: SPRING.morph, toPage: SPRING.morphToPage };
@@ -307,7 +322,15 @@ export function CardDeck({
         : { layout: "flight" };
   const near = nearCards(place, cards.length);
   const nearSlugs = [...near].map(index => cards[index]!.slug);
-  if (nearSlugs.some(slug => !warm.has(slug))) setWarm(new Set([...warm, ...nearSlugs]));
+  // Filtering unmounts excluded previews. Warm them again gradually when the filter clears.
+  const [warmFor, setWarmFor] = useState(cards);
+  if (warmFor !== cards) {
+    const visible = new Set(cards.map(card => card.slug));
+    setWarmFor(cards);
+    setWarm(new Set([...warm, ...nearSlugs].filter(slug => visible.has(slug))));
+  } else if (nearSlugs.some(slug => !warm.has(slug))) {
+    setWarm(new Set([...warm, ...nearSlugs]));
+  }
   const warmNext = nextToWarm(place, cards.length, index => warm.has(cards[index]!.slug));
   const warmNextSlug = warmNext === null ? null : cards[warmNext]!.slug;
   const [nearFor, setNearFor] = useState({ activeIndex, layout });
@@ -507,6 +530,7 @@ export function CardDeck({
       clearTimeout(settleTimer.current);
       const id = ++flight.current;
       if (view === "grid") {
+        scroller.querySelector<HTMLElement>("article[data-current] > a")?.focus({ preventScroll: true });
         if (prior.paged) {
           // Hand over from the page column to the grid's scroll without a visible jump.
           const visibleTop = motionOf(cards[activeIndex]!, activeIndex).top.get() - scrolled.current.top;
@@ -551,7 +575,7 @@ export function CardDeck({
       each((motion, index) => jumpCard(motion, gridPose(grid.rects[index]!)));
       // A resize, or crossing the phone breakpoint (which swaps the scrolling element), keeps the top card in place.
       const anchor = scrolled.current.anchor;
-      const top = anchor ? anchoredScrollTop(grid.rects, anchor) : null;
+      const top = anchor && scrolled.current.top > 0 ? anchoredScrollTop(grid.rects, anchor) : 0;
       if (prior && top !== null) host.scrollTop = top;
       scrolled.current = scrollPlace(host, grid);
     } else if (paged) {
@@ -734,8 +758,22 @@ export function CardDeck({
       >
         <div
           className={styles.content}
-          style={{ height: layout === "pages" ? pagesHeight(cards.length, viewport.height, scrollsDocument) : grid.height }}
+          style={{ height: layout === "pages" ? pagesHeight(cards.length, viewport.height, scrollsDocument) : grid.height || "auto" }}
         >
+          <div
+            className={styles.header}
+            ref={headerRef}
+            inert={view !== "grid"}
+            style={{
+              left: Math.max(gutter, viewport.insets.left),
+              right: Math.max(gutter, viewport.insets.right),
+              top: viewport.insets.top,
+              maxWidth: GRID_MAX_WIDTH,
+            }}
+          >
+            {header}
+          </div>
+          {!cards.length && <div style={{ paddingTop: viewport.headerHeight + viewport.insets.top }}>{empty}</div>}
           {layout === "pages"
             ? cards.map(card => (
                 <div key={card.slug} className={styles.snap} style={{ height: viewport.height }} />

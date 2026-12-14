@@ -316,6 +316,24 @@ try {
   if (cards.length === 0) throw new Error("The deck rendered no cards.");
   await checkGlassToolbars(page, "the grid");
 
+  const search = page.getByRole("searchbox", { name: "Search components" });
+  await search.tap();
+  if (await search.evaluate(field => parseFloat(getComputedStyle(field).fontSize) < 16)) {
+    failures.push("The search field is small enough to trigger zoom on iOS.");
+  }
+  await search.fill("dots");
+  await page.getByRole("button", { name: "Clear search" }).tap();
+  if (await search.inputValue() || !(await search.evaluate(field => document.activeElement === field))) {
+    failures.push("Tapping Clear should empty the search while keeping the keyboard open.");
+  }
+  await page.getByRole("button", { name: "Filter components, All" }).tap();
+  await page.getByRole("button", { name: "Graphics", exact: true }).tap();
+  await page.getByRole("button", { name: "Filter components, Graphics" }).tap();
+  await page.getByRole("button", { name: "All", exact: true }).tap();
+  if (await page.locator("article[data-deck-card]").count() !== cards.length) {
+    failures.push("Tapping All should restore the full grid.");
+  }
+
   for (const { slug, title } of cards) {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);

@@ -1,12 +1,12 @@
 import type { Plugin, Rolldown } from "vite";
-
-const PREVIEW = /\/live\/.+\/preview\.tsx$/;
+import { cardOrder } from "../src/live/order.ts";
+import { slugFromPreviewPath } from "../src/lib/catalog.ts";
 
 /**
- * Chunks to fetch alongside the entry: every Live preview and what it imports,
+ * Chunks to fetch alongside the entry: the requested previews and their imports,
  * minus what the entry already loads. Lazy imports inside a preview stay lazy.
  */
-export function previewPreloads(bundle: Rolldown.OutputBundle): string[] {
+export function previewPreloads(bundle: Rolldown.OutputBundle, cards?: readonly string[]): string[] {
   const chunks = Object.values(bundle).filter((file): file is Rolldown.OutputChunk => file.type === "chunk");
   const entry = chunks.find(chunk => chunk.isEntry);
   const seen = new Set(entry ? [entry.fileName, ...entry.imports] : []);
@@ -19,7 +19,9 @@ export function previewPreloads(bundle: Rolldown.OutputBundle): string[] {
     chunk.imports.forEach(visit);
   };
   for (const chunk of chunks) {
-    if (chunk.facadeModuleId && PREVIEW.test(chunk.facadeModuleId)) visit(chunk.fileName);
+    const slug = chunk.facadeModuleId && slugFromPreviewPath(chunk.facadeModuleId);
+    if (!slug || (cards && !cards.some(card => slug === card || slug.startsWith(`${card}/`)))) continue;
+    visit(chunk.fileName);
   }
   // Same-priority scripts arrive in request order, so light cards fill in before heavy ones.
   const size = (fileName: string) => (bundle[fileName] as Rolldown.OutputChunk).code.length;
@@ -27,9 +29,8 @@ export function previewPreloads(bundle: Rolldown.OutputBundle): string[] {
 }
 
 /**
- * Each card loads its own preview, and the entry only asks for them after it
- * runs. Preloading them from the HTML starts every download at once, at low
- * priority so the app shell and styles still arrive first.
+ * Give the first two rows a head start. The deck requests the rest as they
+ * approach the viewport or when it has time to warm another preview.
  */
 export function previewPreloadPlugin(): Plugin {
   let base = "/";
@@ -43,7 +44,7 @@ export function previewPreloadPlugin(): Plugin {
       order: "post",
       handler(_html, { bundle }) {
         if (!bundle) return;
-        return previewPreloads(bundle).map(fileName => ({
+        return previewPreloads(bundle, cardOrder.slice(0, 5)).map(fileName => ({
           tag: "link",
           attrs: { rel: "modulepreload", crossorigin: true, fetchpriority: "low", href: `${base}${fileName}` },
           injectTo: "head",

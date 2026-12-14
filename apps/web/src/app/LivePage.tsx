@@ -1,8 +1,10 @@
-import { useContext, useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useContext, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cardIndexForSlug } from "../lib/catalog";
 import { useLiveCards } from "../lib/liveCatalog";
 import { routeTitle } from "../lib/liveRoutes";
+import { CatalogHeader } from "./deck/CatalogHeader";
+import { filterCatalog, type Category } from "./deck/catalogFilter";
 import { CardDeck, type DeckView } from "./deck/CardDeck";
 import { BackPill, ChromeBar, DeckChromeSlot, DeckPager, DeckViewButton, ThemeButton } from "./deck/DeckChrome";
 import { RefreshCatalogButton } from "./RefreshCatalogButton";
@@ -32,14 +34,24 @@ type LivePageProps = {
 
 export function LivePage({ slug, active = true, onNavigate, documentScroll = false }: LivePageProps) {
   return (
-    <div className={styles.page}>
+    <main className={styles.page}>
       <LiveDeck slug={slug} active={active} onNavigate={onNavigate} documentScroll={documentScroll} />
-    </div>
+    </main>
   );
 }
 
 function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePageProps>) {
-  const cards = useLiveCards();
+  const catalog = useLiveCards();
+  const [category, setCategory] = useState<Category>("All");
+  const [query, setQuery] = useState("");
+  const matches = useMemo(() => filterCatalog(catalog, category, query), [catalog, category, query]);
+  // A history entry or family deep link may point outside the current results.
+  const outside = cardIndexForSlug(catalog, slug) >= 0 && cardIndexForSlug(matches, slug) < 0;
+  const cards = outside ? catalog : matches;
+  if (outside) {
+    setCategory("All");
+    setQuery("");
+  }
   const slot = useContext(DeckChromeSlot);
   const theme = useTheme();
   const found = cardIndexForSlug(cards, slug);
@@ -80,13 +92,13 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
   useEffect(() => {
     if (view !== "grid" || !active) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) reopen();
+      if (event.key === "Escape" && !event.repeat && !event.isComposing && !event.defaultPrevented) reopen();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [view, active]);
 
-  if (!card) {
+  if (!catalog.length) {
     return (
       <Status>
         No Live components yet.
@@ -98,7 +110,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
   const viewButton = (
     <DeckViewButton
       view={view}
-      title={card.title}
+      title={card?.title}
       onToggle={() => (view === "grid" ? open(activeIndex) : onNavigate(null, "push"))}
     />
   );
@@ -106,7 +118,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
   return (
     <div
       className={styles.deck}
-      data-chrome={active && view === "page" ? card.surface[theme].theme : undefined}
+      data-chrome={active && view === "page" ? card?.surface[theme].theme : undefined}
     >
       {slot ? (
         createPortal(viewButton, slot)
@@ -123,9 +135,35 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
         onStep={delta => page(activeIndex + delta)}
       />
       <p className={styles.srOnly} aria-live="polite">
-        {view === "grid" ? "All components" : card.title}
+        {view === "grid" ? `${cards.length} ${cards.length === 1 ? "component" : "components"}` : card?.title}
       </p>
       <CardDeck
+        header={
+          <CatalogHeader
+            active={active && view === "grid"}
+            category={category}
+            query={query}
+            count={cards.length}
+            onCategory={setCategory}
+            onQuery={setQuery}
+            onOpen={() => open(activeIndex)}
+          />
+        }
+        empty={
+          <Status>
+            No matching components.
+            <button
+              className={styles.action}
+              type="button"
+              onClick={() => {
+                setQuery("");
+                setCategory("All");
+              }}
+            >
+              Clear filters
+            </button>
+          </Status>
+        }
         cards={cards}
         view={view}
         activeIndex={activeIndex}

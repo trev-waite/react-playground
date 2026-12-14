@@ -80,6 +80,12 @@
   }
 }
 
+@media (max-width: 359px) {
+  .segment {
+    padding-inline: var(--space-1);
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .track {
     background: #f4f5f7;

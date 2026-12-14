@@ -167,13 +167,13 @@ function ThemeToggle() {
 
 type DeckViewButtonProps = {
   view: DeckView;
-  title: string;
+  title?: string;
   onToggle: () => void;
 };
 
 export function DeckViewButton({ view, title, onToggle }: DeckViewButtonProps) {
   const grid = view === "grid";
-  const hint = grid ? `Back to ${title}` : "Show all components";
+  const hint = !grid ? "Show all components" : title ? `Back to ${title}` : "No matching components";
   const hintId = useId();
 
   return (
@@ -183,6 +183,7 @@ export function DeckViewButton({ view, title, onToggle }: DeckViewButtonProps) {
         className={`${styles.iconButton} ${styles.viewButton}`}
         aria-label={hint}
         aria-describedby={hintId}
+        disabled={grid && !title}
         aria-pressed={grid}
         onClick={onToggle}
       >
@@ -190,7 +191,7 @@ export function DeckViewButton({ view, title, onToggle }: DeckViewButtonProps) {
       </button>
       <span id={hintId} role="tooltip" className={styles.hint}>
         {hint}
-        {grid ? <kbd className={styles.key}>Esc</kbd> : null}
+        {grid && title ? <kbd className={styles.key}>Esc</kbd> : null}
       </span>
     </span>
   );

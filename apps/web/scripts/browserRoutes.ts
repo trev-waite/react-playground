@@ -607,6 +607,88 @@ try {
   const between = widths.filter(width => Math.abs(width - tileWidth) > SNAP && Math.abs(width - pageWidth) > SNAP);
   expect(pageWidth > tileWidth * 2, `with reduced motion the card should still grow from a tile to a page: ${tileWidth}px to ${pageWidth}px`);
   expect(between.length === 0, `with reduced motion the card should jump between tile and page, but ${between.length} frames showed it in between (first: ${between[0]}px)`);
+
+  const catalog = await still.newPage();
+  catalog.on("pageerror", error => failures.push(`catalog error: ${error.message}`));
+  await catalog.setViewportSize({ width: 390, height: 844 });
+  await catalog.goto(`${origin}/`);
+  const search = catalog.getByRole("searchbox", { name: "Search components" });
+  await search.waitFor();
+  const filter = catalog.getByRole("button", { name: /^Filter components,/ });
+  const searchLayout = () => search.evaluate(input => {
+    const box = input.closest('[role="search"]')!;
+    return [box, box.querySelector("kbd svg")!, input].map(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height].join(",");
+    }).join(" ");
+  });
+  for (const width of [1200, 390]) {
+    await catalog.setViewportSize({ width, height: 844 });
+    await catalog.evaluate(() => document.fonts.ready);
+    const idle = await searchLayout();
+    expect(await search.evaluate(input => !input.previousElementSibling), "Search should have no leading icon.");
+    if (width === 1200) {
+      const centered = await catalog.locator('[role="search"] kbd').evaluate(key => {
+        const frame = key.getBoundingClientRect();
+        const slash = key.querySelector("path")!.getBoundingClientRect();
+        return Math.abs(frame.x + frame.width / 2 - slash.x - slash.width / 2) < 0.5 &&
+          Math.abs(frame.y + frame.height / 2 - slash.y - slash.height / 2) < 0.5;
+      });
+      expect(centered, "The search shortcut should be centered inside its keycap.");
+    }
+    await search.hover();
+    expect(await searchLayout() === idle, `Hovering search should not move it at ${width}px.`);
+    await search.click();
+    expect(await searchLayout() === idle, `Focusing search should not move it at ${width}px.`);
+    expect(await search.evaluate(input => [input, input.closest('[role="search"]')!].every(element =>
+      getComputedStyle(element).outlineStyle === "none",
+    )), "Clicking search should not draw an outline.");
+    await search.fill("dots");
+    expect(await searchLayout() === idle, `Showing Clear should not move the search field at ${width}px.`);
+    await catalog.getByRole("button", { name: "Clear search" }).click();
+    expect(await searchLayout() === idle, `Clearing search should not move the field at ${width}px.`);
+    await search.press("Escape");
+    await filter.click();
+    expect(await filter.getAttribute("aria-expanded") === "true", "The left button should open filters.");
+    expect(await searchLayout() === idle, `Opening filters should not shift search at ${width}px.`);
+    await catalog.keyboard.press("Tab");
+    expect(await catalog.getByRole("button", { name: "All", exact: true }).evaluate(option => document.activeElement === option),
+      "Tab should enter the filter options.");
+    await catalog.keyboard.press("Escape");
+    expect(await filter.evaluate(button => button === document.activeElement && button.getAttribute("aria-expanded") === "false"),
+      "Escape should close filters and return focus to their trigger.");
+    expect((await state(catalog)).path === "/", "Closing filters should keep the grid open.");
+  }
+  const view = catalog.getByRole("button", { name: `Back to ${first.title}`, exact: true });
+  expect(await catalog.getByRole("link", { name: "Back to trevorwaite.com" }).isVisible(), "The back link should be visible in the grid.");
+  await view.click();
+  expect(isPageOf(await settle(catalog, current => current.layout === "pages"), first.slug), "The top view button should open the current card.");
+  await catalog.getByRole("button", { name: "Show all components" }).click();
+  await settle(catalog, current => current.layout === "grid");
+  await catalog.keyboard.press("/");
+  expect(await search.evaluate(input => input === document.activeElement), "Slash should focus catalog search.");
+  expect(await search.evaluate(input => getComputedStyle(input.closest('[role="search"]')!).outlineStyle !== "none"),
+    "The keyboard shortcut should give search a visible focus cue.");
+  await search.fill("no-such-component-123");
+  expect(await catalog.getByRole("button", { name: "No matching components" }).isDisabled(), "With no results the view button should be disabled.");
+  await catalog.getByRole("button", { name: "Clear filters" }).click();
+  expect(await catalog.locator("article[data-deck-card]").count() === cards.length, "Clearing an empty search should restore the phone grid.");
+  await filter.click();
+  await catalog.getByRole("button", { name: "Interface", exact: true }).click();
+  expect(await filter.getAttribute("aria-expanded") === "false", "Choosing a category should close filters.");
+  expect(await catalog.locator("article[data-deck-card]").count() < cards.length, "Interface should narrow the grid.");
+  await search.fill("switch");
+  await search.press("Enter");
+  const match = await settle(catalog, current => current.layout === "pages");
+  expect(isPageOf(match, "controls"), "Searching for a switch should open its Controls family.");
+  await catalog.goBack();
+  await settle(catalog, current => current.layout === "grid");
+  expect(await search.inputValue() === "switch", "Back should keep the search.");
+  expect(await tile(catalog, "controls").evaluate(link => link === document.activeElement), "Back should return focus to the opened tile.");
+  await search.press("Escape");
+  expect(await search.inputValue() === "" && (await state(catalog)).path === "/", "Escape in the field should clear search and stay on the grid.");
+  await catalog.close();
+
   if (process.argv.includes("--webkit")) await checkLetterpressInWebKit();
 } finally {
   await browser.close();

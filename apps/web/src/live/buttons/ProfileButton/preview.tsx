@@ -13,5 +13,5 @@ export const meta: CardMeta = {
 const PROFILE = { name: "Bruce Wayne", handle: "@blurryface" };
 
 export default function ProfileButtonPreview() {
-  return <ProfileButton profile={PROFILE} size={88} />;
+  return <ProfileButton profile={PROFILE} size={112} />;
 }
