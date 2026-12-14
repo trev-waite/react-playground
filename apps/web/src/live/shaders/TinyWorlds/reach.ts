@@ -2,7 +2,7 @@ import { cascade } from "./falls";
 import { anduril } from "./anduril";
 import { dunkShield } from "./crest";
 import type { Mesh, XYZ } from "./mesh";
-import type { Diorama } from "./scene";
+import type { AnimationView, Diorama } from "./scene";
 import { bank, bend, crossing, lip, pool, radius, trailDistance, valley, waterLevel, type Ground } from "./valley";
 
 const bark = 0x684b36;
@@ -149,11 +149,14 @@ function keepsakes(m: Mesh, ground: Ground) {
   m.intensity = 1;
 }
 
+function deckHeight(t: number) {
+  return crossing.level + 0.46 * (1 - (t / crossing.halfSpan) ** 2);
+}
 function bridge(m: Mesh) {
   const { x, z, halfWidth, halfSpan, level } = crossing;
   const wood = 0x735336;
   const rise = 0.46;
-  const arch = (t: number) => level + rise * (1 - (t / halfSpan) ** 2);
+  const arch = deckHeight;
   const planks = 26,
     length = (halfSpan * 2) / planks;
   for (let i = 0; i < planks; i++) {
@@ -205,7 +208,11 @@ function fir(m: Mesh, x: number, y: number, z: number, h: number, random: () => 
       const size = r * (0.68 + random() * 0.42);
       const a: XYZ = [x + Math.sin(t) * size, high - random() * r * 0.39, z + Math.cos(t) * size];
       const b: XYZ = [x + Math.sin(t + 0.94) * r, high + r * 0.16, z + Math.cos(t + 0.94) * r];
-      m.face([0x284436, 0x314933, 0x334f34, 0x3b5a39, 0x4c632e, 0x496138, 0x536336][i]!, a, b, tip);
+      const needles = [0x284436, 0x314933, 0x334f34, 0x3b5a39, 0x4c632e, 0x496138, 0x536336][i]!;
+      const spine: XYZ = [x + Math.sin(t + 0.35) * size * 0.57, high + h * 0.091, z + Math.cos(t + 0.35) * size * 0.57];
+      const fork: XYZ = [x + Math.sin(t + 0.48) * size * 0.75, high + r * 0.076, z + Math.cos(t + 0.48) * size * 0.75];
+      m.face(needles, a, fork, spine, tip);
+      m.face(needles - 0x080601, fork, b, tip, spine);
     }
   }
 }
@@ -314,9 +321,12 @@ function verges(m: Mesh, ground: Ground, random: () => number) {
   }
 }
 
+let landscape: ReturnType<typeof valley> | undefined;
+const land = () => (landscape ??= valley());
+
 function clearing(m: Mesh) {
   const random = randomSource();
-  const { ground, draw } = valley();
+  const { ground, draw } = land();
   m.intensity = 1.05;
   draw(m, random);
   meadow(m, ground, random);
@@ -329,7 +339,32 @@ function clearing(m: Mesh) {
   keepsakes(m, ground);
 }
 
-function swallows(m: Mesh, gust: number) {
+function oakLeaf(
+  m: Mesh,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  roll: number,
+  size: number,
+  color: number,
+  eye?: Float32Array
+) {
+  if (eye) size *= Math.min(1, Math.max(0, (Math.hypot(eye[0]! - x, eye[1]! - y, eye[2]! - z) - 0.22) / 1.28));
+  if (size < 0.003) return;
+  m.place(x, z, yaw, y, roll);
+  for (const side of [-1, 1]) {
+    const at = (u: number, v: number): XYZ => [side * u * size, (0.27 * u + 0.08 * v * v) * size, v * size];
+    const base = at(0, -1.8),
+      rib = at(0, 0.12),
+      tip = at(0, 2);
+    const notch = at(0.52, 0.19);
+    m.face(color, base, at(0.84, -0.87), notch, rib);
+    m.face(color, rib, notch, at(1, 0.97), tip);
+  }
+}
+
+function swallows(m: Mesh, gust: number, eye?: Float32Array) {
   m.intensity = 1.23;
   for (let i = 0; i < 7; i++) {
     const t = (gust - 0.027 * i) / 0.817;
@@ -368,13 +403,13 @@ function swallows(m: Mesh, gust: number) {
     const x = treeX + 3.64 * Math.sin(i * 5.32) + t * 8.1 + Math.sin(phase) * 0.81;
     const y = (8.31 + Math.cos(i) * 2.78) * (1 - t * t) + 0.19 * Math.cos(phase);
     const z = treeZ + 3.1 * Math.cos(i * 9.1) + 4.2 * t + Math.cos(phase) * 0.73;
-    m.place(x, z, phase, y, 1.8 * phase);
-    const w = 0.126 * Math.min(1, (1 - t) * 8, t * 12);
-    m.face(i % 3 ? 0xe59327 : 0xd4501e, [0, 0, -w * 1.92], [-w, 0.022, 0], [0, 0.047, w * 1.92], [w, 0.022, 0]);
+    const w = 0.091 * Math.min(1, (1 - t) * 8, t * 12);
+    oakLeaf(m, x, y, z, phase, 1.8 * phase, w, i % 3 ? 0xe59327 : 0xd4501e, eye);
   }
 }
 
-function breeze(m: Mesh, time: number, gust = 0) {
+function breeze(m: Mesh, time: number, gust = 0, view?: AnimationView) {
+  const eye = view !== "pilot" ? view?.inside?.eye : undefined;
   cascade(m, time);
   m.intensity = 1.25;
   for (let i = 0; i < 114; i++) {
@@ -395,21 +430,101 @@ function breeze(m: Mesh, time: number, gust = 0) {
     const y = 9.2 - ((time * 0.85 + 4.11 * i) % 8.65);
     const x = treeX + 4.63 * Math.sin(i * 11.12) + Math.sin(t) * 0.93;
     const z = treeZ + 3.62 * Math.cos(i * 5.14) + Math.cos(t * 1.27);
-    m.place(x, z, t * 1.71, y, t);
-    m.face(i % 2 ? 0xc18a2d : 0xbf5d17, [0, 0, -0.1], [-0.058, 0.024, 0], [0, 0, 0.1], [0.058, 0.024, 0]);
+    oakLeaf(m, x, y, z, t * 1.71, t, 0.061, i % 2 ? 0xc18a2d : 0xbf5d17, eye);
   }
-  if (gust) swallows(m, gust);
+  if (gust) swallows(m, gust, eye);
+}
+
+function woodland(m: Mesh) {
+  const random = randomSource();
+  // Keep the first row on the cut edge. The floodplain rolls up into a distant wood.
+  for (const side of [-1, 1]) {
+    const row = (i: number, j: number): XYZ => {
+      const z = 12 + i * 1.25;
+      const rim = bank(z, side);
+      const x = rim + side * [0, 0.72, 2.2, 4, 6.6, 9, 13, 18, 26, 46][j]!;
+      const y =
+        i === 0 && Math.abs(x) <= 14
+          ? land().ground(x, z)
+          : 0.13 + Math.min(j / 3, 1) * (1.56 + 0.57 * Math.cos(x * 0.61 + z * 0.34) + 0.5 * Math.cos(z * 0.6));
+      return [x, y, z];
+    };
+    for (let i = 0; i < 24; i++) {
+      for (let j = 0; j < 9; j++) {
+        const low = side === 1 ? j : j + 1,
+          high = side === 1 ? j + 1 : j;
+        m.face(j === 0 ? 0x868749 : 0x768349, row(i, low), row(i + 1, low), row(i + 1, high), row(i, high));
+      }
+      const a = row(i, 0),
+        b = row(i + 1, 0);
+      m.face(0x736743, a, b, [b[0], 0, b[2]], [a[0], 0, a[2]]);
+      if (side === 1) {
+        m.material = 2;
+        const water = (z: number, j: number): XYZ => [bend(z) + radius(z) * (j / 3 - 1), 0, z];
+        for (let j = 0; j < 6; j++)
+          m.face(
+            j === 0 || j === 5 ? 0x619186 : 0x49817c,
+            water(b[2], j),
+            water(b[2], j + 1),
+            water(a[2], j + 1),
+            water(a[2], j)
+          );
+        m.material = 0;
+      }
+    }
+  }
+  m.face(0x75834b, [-48, -0.045, 12], [48, -0.045, 12], [48, -0.045, -48], [-48, -0.045, -48]);
+  for (let i = 0; i < 176; i++) {
+    const angle = i * 2.4;
+    const radius = 19 + random() * 13;
+    const x = Math.sin(angle) * radius,
+      z = Math.cos(angle) * radius;
+    if (z > 11 && Math.abs(x - bend(z)) < 5) continue;
+    const h = 3.4 + random() * 6.81;
+    const spread = h * (0.116 + random() * 0.11);
+    const color = [0x384c3c, 0x56664a, 0x3e5538, 0x626f48][i % 4]!;
+    m.place(x, z, angle);
+    for (let j = 0; j < 7; j++) {
+      const y = h * (0.076 + j * 0.113),
+        r = spread * (1 - j * 0.113);
+      const top: XYZ = [0, y + h * (0.29 - j * 0.012), 0];
+      for (const d of [-1, 1]) {
+        const dx = r * d * (0.83 + random() * 0.28),
+          dy = y + random() * 0.31;
+        m.face(color, top, [dx, dy, 0], [0, y + r * 0.18, 0.29 * r]);
+        m.face(color, top, [0, y + r * 0.18, 0], [0, dy, dx]);
+      }
+    }
+  }
 }
 
 export const reach: Diorama = {
+  tint: "#c1dd88",
   name: "The Reach",
-  triangles: 67000,
+  triangles: 83000,
   action: {
     label: "Stir the oak",
     icon: "M2 10h13a3 3 0 1 0-3-3M3 7h4a2 2 0 1 0-2-2M4 13h7a2 2 0 1 1-2 2",
     duration: 6.21,
     target: [treeX, 9.36, treeZ],
     radius: 4.4,
+  },
+  walk: {
+    beyond: woodland,
+    start: [-2.72, 6.99],
+    toward: [-4, 3, -1],
+    height: 1.86,
+    floor(x, z) {
+      if (Math.abs(x) > 12.76 || z > 10.62 || z < -5.17) return;
+      const d = x - crossing.x,
+        w = Math.abs(z - crossing.z);
+      if (Math.abs(d) < crossing.halfSpan + 0.19 && w < crossing.halfWidth + 0.09)
+        return w < crossing.halfWidth - 0.12 ? deckHeight(d) : undefined;
+      if (Math.abs(x - bend(z)) < radius(z) + 0.69 || Math.hypot(x - treeX, z - treeZ) < 1.35) return;
+      if ((x > 7.8 && z > 6) || x < -10.14 || (x > 9 && z < -4.65)) return;
+      if (Math.abs(x - treeX - 0.39) < 1.87 && Math.abs(z - treeZ - 1.48) < 0.84) return;
+      return land().ground(x, z);
+    },
   },
   camera: { yaw: 0.42, tilt: 0.52, centerY: 6.72, centerDepth: 3.23, focus: -0.055, frame: [39, 30] },
   textureStrength: 0.18,

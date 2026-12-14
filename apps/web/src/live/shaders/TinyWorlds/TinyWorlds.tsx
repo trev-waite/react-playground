@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SegmentedControl } from "@/live/controls/SegmentedControl/SegmentedControl";
+import { person } from "./person";
 import { roomCamera } from "./interior";
 import { Instruments } from "./Instruments";
 import { pick, pilot, type Cockpit } from "./pilot";
@@ -15,19 +16,46 @@ import styles from "./TinyWorlds.module.css";
 
 const limit = (n: number, max: number) => Math.max(-max, Math.min(max, n));
 
+type Mode =
+  | { kind: "overview" | "zoom" | "walk" }
+  | { kind: "drive"; driver: Cockpit }
+  | { kind: "tour"; room: number }
+  | { kind: "activity"; score: string; hint: string; instructions: string };
+
+function centerPicker(strip: HTMLDivElement | null, animate: boolean) {
+  const item = strip?.querySelector<HTMLElement>("label[data-active]");
+  if (!strip || !item || !strip.clientWidth) return;
+  strip.scrollTo({
+    left: item.offsetLeft + (item.offsetWidth - strip.clientWidth) / 2,
+    behavior: animate && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant",
+  });
+}
+
 function explore(
   root: HTMLButtonElement,
   canvas: HTMLCanvasElement,
   initial: Diorama,
-  onDrive: (driver?: Cockpit) => void,
+  onMode: (mode: Mode) => void,
   onToggle: (on: boolean) => void,
-  onRoom: (i: number) => void
+  strip: HTMLDivElement | null
 ) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let active = initial;
   let clock = actionClock(active);
   const view = openingView(active);
   const goal = { ...view };
+  function orbitMode() {
+    onMode({ kind: goal.zoom > 1 ? "zoom" : "overview" });
+  }
+  let score = "";
+  function report() {
+    const next = view.activity?.status() ?? "";
+    if (score !== next) {
+      score = next;
+      if (view.activity)
+        onMode({ kind: "activity", score, hint: view.activity.hint, instructions: view.activity.instructions });
+    }
+  }
   const flick = createFlick();
   let engine: ReturnType<typeof renderer> = null;
   let surface: GlCanvas | null = null;
@@ -59,13 +87,16 @@ function explore(
   let seconds = 0;
   let spin = 0;
   let showing = false;
+  let staging = false;
   let driver: Cockpit | undefined;
+  let walker: ReturnType<typeof person> | undefined;
   const paths = new Map<number, Cockpit>();
   function advanceTraffic(dt: number) {
     seconds += dt;
     for (const path of paths.values()) if (path !== driver) path.advance(dt, 0, 0, reduced.matches);
   }
   const keys = new Set<string>();
+  const axis = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
   let boostHeld = false;
   let stickX = 0,
     stickY = 0;
@@ -75,6 +106,8 @@ function explore(
     x: number;
     y: number;
     scale: number;
+    width: number;
+    height: number;
     start: Camera;
     moved: boolean;
   } | null = null;
@@ -82,7 +115,7 @@ function explore(
   const loop = visibleLoop(
     root,
     (_, delta) => {
-      if (!engine) return;
+      if (!engine || staging) return;
       const dt = Math.min(delta / 1000, 0.1);
       if (driver) {
         const x = stickX + Number(keys.has("right")) - Number(keys.has("left"));
@@ -105,7 +138,20 @@ function explore(
           if (Math.abs(spin) < 0.001) spin = 0;
         }
       }
-      let moving = view.inside?.advance(dt, reduced.matches || !!held?.moved) ?? false;
+      const playing = view.activity?.advance(dt, reduced.matches);
+      if (view.activity) report();
+      let moving = false;
+      if (walker) {
+        const { yaw, pitch } = walker.target;
+        walker.aim(yaw + dt * 1.95 * axis("arrowleft", "arrowright"), pitch + dt * 1.23 * axis("arrowup", "arrowdown"));
+        moving = walker.advance(
+          dt,
+          reduced.matches,
+          stickX + axis("d", "a"),
+          stickY + axis("w", "s"),
+          keys.has("shift")
+        );
+      } else moving = view.inside?.advance(dt, reduced.matches || !!held?.moved) ?? false;
       const ease = 1 - Math.exp(-dt * 11);
       for (const key of ["x", "y", "yaw", "tilt", "zoom"] as const) {
         const diff = goal[key] - view[key];
@@ -117,6 +163,9 @@ function explore(
       clock.advance(dt, reduced.matches);
       adjustResolution(!showing && (moving || !!held || clock.active), delta);
       engine.paint(view, seconds, moving, undefined, clock.value, paths);
+      if (walker && (stickX || stickY || keys.size || held?.moved) && !root.hasAttribute("data-moved"))
+        root.dataset.moved = "";
+      if (playing || (walker && (moving || keys.size || stickX || stickY))) return true;
       if (reduced.matches) return;
       if (showing) return 28;
       if (moving || held || clock.active) return true;
@@ -136,9 +185,11 @@ function explore(
             if (!engine) return;
             delete root.dataset.unavailable;
             root.disabled = false;
+            view.footer = showing || !strip ? 0 : Math.min(0.14, 52 / size.height);
+            if (!showing) centerPicker(strip, false);
             engine.resize(size, budget);
-            if (loop.visible) engine.paint(view, seconds, false, driver, clock.value, paths);
-            loop.wake();
+            if (loop.visible) engine.paint(view, seconds, staging, driver, clock.value, paths);
+            if (!staging) loop.wake();
           },
           lost() {
             engine = null;
@@ -166,19 +217,47 @@ function explore(
     stickX = stickY = 0;
   }
 
+  let pendingWalk = false;
+  function walk(scene = active) {
+    if (scene !== active) {
+      pendingWalk = true;
+      return;
+    }
+    if (!active.walk || driver || room >= 0 || view.activity) return;
+    release();
+    spin = 0;
+    delete root.dataset.hit;
+    walker = walker ? undefined : person(active.walk);
+    view.inside = walker;
+    root.setAttribute("aria-pressed", String(!walker && goal.zoom > 1));
+    delete root.dataset.moved;
+    if (walker) onMode({ kind: "walk" });
+    else orbitMode();
+    if (!reduced.matches) canvas.animate([{ opacity: 0.36 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+    root.focus({ preventScroll: true });
+    loop.wake();
+  }
+  function stride(x: number, y: number) {
+    if (!walker) return;
+    stickX = x;
+    stickY = y;
+    loop.wake();
+  }
   function drive(index: number) {
     const body = active.bodies?.[index];
-    if (index >= 0 && !body?.pilot) return;
+    if (view.inside || (index >= 0 && !body?.pilot)) return;
     release();
     delete root.dataset.hit;
     spin = 0;
+    if (driver && index < 0) clock.land(reduced.matches);
     driver = undefined;
     if (body) {
       driver = paths.get(index) ?? pilot(body, index, seconds);
-      paths.set(index, driver);
+      if (!body.pilot?.airspace) paths.set(index, driver);
       driver.startLap();
     }
-    onDrive(driver);
+    if (driver) onMode({ kind: "drive", driver });
+    else orbitMode();
     if (!reduced.matches) canvas.animate([{ opacity: 0.36 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
     root.focus({ preventScroll: true });
     loop.wake();
@@ -192,16 +271,31 @@ function explore(
       return;
     }
     const tour = active.interior;
-    if (!tour) return;
+    if (!tour || walker || driver || view.activity) return;
     release();
     delete root.dataset.hit;
     spin = 0;
     room = index < 0 ? -1 : index % tour.views.length;
     view.inside = room < 0 ? undefined : roomCamera(tour.views[room]!);
-    onRoom(room);
+    if (room >= 0) onMode({ kind: "tour", room });
+    else orbitMode();
     if (!reduced.matches) canvas.animate([{ opacity: 0.31 }, { opacity: 1 }], { duration: 315, easing: "ease-out" });
     root.focus({ preventScroll: true });
     loop.wake();
+  }
+
+  function overview() {
+    if (driver) return drive(-1);
+    if (walker) return walk();
+    if (room >= 0) return visit(-1);
+    if (view.activity) {
+      release();
+      view.activity = view.inside = undefined;
+      report();
+      orbitMode();
+      loop.wake();
+    } else if (goal.zoom > 1) zoom(0, 0);
+    root.focus({ preventScroll: true });
   }
 
   let pendingAction = false;
@@ -210,13 +304,32 @@ function explore(
       pendingAction = true;
       return;
     }
-    if (driver) return drive(-1);
+    if (driver || view.activity) return overview();
+    const entry = active.action?.firstPerson;
+    if (entry) {
+      if (walker) {
+        walker = undefined;
+        view.inside = undefined;
+      }
+      if (entry.kind === "pilot") return drive(entry.body);
+      release();
+      spin = 0;
+      delete root.dataset.hit;
+      view.activity = entry.create();
+      view.inside = view.activity.camera;
+      report();
+      root.focus({ preventScroll: true });
+      loop.wake();
+      return;
+    }
+    if (walker && !active.action) return;
     if (!active.action) {
       const plane = active.bodies?.findIndex(body => body.pilot?.kind === "plane") ?? -1;
       if (plane >= 0) drive(plane);
       return;
     }
     spin = 0;
+    if (walker) root.focus({ preventScroll: true });
     const on = clock.trigger(reduced.matches);
     if (active.action.reverseLabel) onToggle(on);
     loop.wake();
@@ -225,22 +338,22 @@ function explore(
   let transition: Animation | undefined;
   function select(next: Diorama) {
     pendingRoom = -1;
+    pendingWalk = false;
     pendingAction = false;
     if (transition) {
       transition.onfinish = null;
       transition.cancel();
     }
     if (next === active) return;
-    if (room >= 0) {
-      room = -1;
+    room = -1;
+    view.activity = undefined;
+    report();
+    if (!walker) {
       view.inside = undefined;
-      onRoom(-1);
+      onMode({ kind: "overview" });
     }
     release();
-    if (driver) {
-      driver = undefined;
-      onDrive();
-    }
+    driver = undefined;
     function enter() {
       delete root.dataset.hit;
       paths.clear();
@@ -248,15 +361,22 @@ function explore(
       clock = actionClock(next);
       onToggle(false);
       root.dataset.lighting = next.lighting ?? "daylight";
-      root.toggleAttribute("data-art", !!next.art);
+      delete root.dataset.moved;
       spin = seconds = 0;
       held = null;
       root.setAttribute("aria-pressed", "false");
       Object.assign(view, openingView(next));
+      if (walker) {
+        walker = next.walk ? person(next.walk) : undefined;
+        view.inside = walker;
+        if (!walker) orbitMode();
+        else root.focus({ preventScroll: true });
+      }
       Object.assign(goal, view);
       engine?.load(next);
       if (loop.visible) engine?.paint(view, seconds, false);
-      if (pendingRoom >= 0) visit(pendingRoom);
+      if (pendingWalk) walk();
+      else if (pendingRoom >= 0) visit(pendingRoom);
       if (pendingAction) {
         pendingAction = false;
         activate();
@@ -290,6 +410,7 @@ function explore(
     spin = 0;
     const closer = goal.zoom === 1;
     goal.zoom = closer ? 2.35 : 1;
+    orbitMode();
     pan(closer ? x : 0, closer ? y : 0);
     root.setAttribute("aria-pressed", String(closer));
     loop.wake();
@@ -306,7 +427,7 @@ function explore(
       view,
       seconds,
       (event.clientX - box.left - box.width / 2) / scale,
-      (box.top + box.height / 2 - event.clientY) / scale,
+      (box.top + (box.height * (1 - (view.footer ?? 0))) / 2 - event.clientY) / scale,
       (event.pointerType === "touch" ? 23 : 15) / scale,
       clock.value,
       paths
@@ -318,8 +439,13 @@ function explore(
   root.addEventListener(
     "pointerdown",
     event => {
-      // A second finger can steer while the first holds Boost.
-      if (event.button !== 0 || held || (!event.isPrimary && !(driver && event.pointerType === "touch"))) return;
+      if (event.button !== 0 || held || (!event.isPrimary && !((driver || walker) && event.pointerType === "touch")))
+        return;
+      // WebKit blurs a focused button on mousedown, cancelling the captured drag.
+      if (event.pointerType === "mouse") {
+        event.preventDefault();
+        root.focus({ preventScroll: true });
+      }
       spin = 0;
       const box = canvas.getBoundingClientRect();
       const scale = scaleFor(box);
@@ -329,6 +455,8 @@ function explore(
         x: event.clientX,
         y: event.clientY,
         scale,
+        width: box.width,
+        height: box.height,
         start: view.inside ? { ...view, yaw: view.inside.target.yaw, tilt: view.inside.target.pitch } : { ...view },
         moved: false,
       };
@@ -340,7 +468,13 @@ function explore(
   root.addEventListener(
     "pointermove",
     event => {
-      if (!held && !driver && event.pointerType === "mouse" && (active.bodies || active.action || active.interior)) {
+      if (
+        !held &&
+        !driver &&
+        !view.inside &&
+        event.pointerType === "mouse" &&
+        (active.bodies || active.action || active.interior)
+      ) {
         const box = canvas.getBoundingClientRect();
         root.toggleAttribute("data-hit", target(event, box, scaleFor(box)) !== -1);
       }
@@ -349,6 +483,13 @@ function explore(
       const dy = event.clientY - held.y;
       if (!held.moved && Math.hypot(dx, dy) < (event.pointerType === "touch" ? 6 : 3)) return;
       held.moved = true;
+      if (view.activity) {
+        view.activity.aim(dx / (held.width * 0.4), -dy / (held.height * 0.33));
+        held.x = event.clientX;
+        held.y = event.clientY;
+        loop.wake();
+        return;
+      }
       if (driver) {
         const reach = Math.max(48, Math.min(96, held.scale * 8));
         stickX = limit(dx / reach, 1);
@@ -379,7 +520,12 @@ function explore(
       stickX = stickY = 0;
       return;
     }
-    if (event.type !== "pointerup") return;
+    if (event.type !== "pointerup" || walker) return;
+    if (view.activity) {
+      view.activity.release();
+      loop.wake();
+      return;
+    }
     if (view.inside) {
       if (!drag.moved) visit(room + 1);
       return;
@@ -389,18 +535,21 @@ function explore(
       if (drag.hit === "action") return activate();
       if (drag.hit !== -1) return drive(drag.hit);
       const rect = canvas.getBoundingClientRect();
-      zoom((drag.x - rect.left - rect.width / 2) / drag.scale, (rect.top + rect.height / 2 - drag.y) / drag.scale);
+      zoom(
+        (drag.x - rect.left - rect.width / 2) / drag.scale,
+        (rect.top + (rect.height * (1 - (view.footer ?? 0))) / 2 - drag.y) / drag.scale
+      );
     } else if (goal.zoom === 1 && !reduced.matches) {
       spin = limit(-flick.velocity(event.timeStamp).x / (drag.scale * 7.5), 3.5);
     }
   }
 
-  // Two fingers on the viewport can still zoom the page. Reserve a two-handed
-  // gesture for driving only while one finger is holding the throttle button.
-  root.addEventListener(
+  // A second finger can turn the view while the first holds the walk pad or throttle.
+  root.parentElement?.addEventListener(
     "touchmove",
     event => {
-      if (driver && boostHeld && held && event.cancelable) event.preventDefault();
+      const navigating = walker && (stickX || stickY);
+      if ((navigating || (driver && boostHeld)) && held && event.cancelable) event.preventDefault();
     },
     { ...options, passive: false }
   );
@@ -412,8 +561,12 @@ function explore(
     event => {
       // WebKit can transfer focus to the scroll container after a touch pointerup.
       if (event.detail) {
-        if (driver) root.focus({ preventScroll: true });
-      } else if (driver) drive(-1);
+        if (driver || walker || view.activity) root.focus({ preventScroll: true });
+      } else if (view.activity) {
+        view.activity.release();
+        loop.wake();
+      } else if (walker) walk();
+      else if (driver) drive(-1);
       else if (view.inside) visit(room + 1);
       else zoom(0, -2);
     },
@@ -434,6 +587,10 @@ function explore(
   root.addEventListener(
     "keyup",
     event => {
+      if (walker) {
+        keys.delete(event.key.toLowerCase());
+        return;
+      }
       keys.delete(directions[event.key.toLowerCase()] ?? "");
       if (event.key === "Shift" && keys.delete("shift")) boost(boostHeld);
     },
@@ -443,6 +600,19 @@ function explore(
     "keydown",
     event => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (walker) {
+        const key = event.key.toLowerCase();
+        if (key === "escape" || directions[key] || key === "shift") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (key === "escape") return walk();
+          if (!keys.has(key)) {
+            keys.add(key);
+            loop.wake();
+          }
+        }
+        return;
+      }
       if (/^[123]$/.test(event.key) && !event.repeat) return drive(Number(event.key) - 1);
       if (driver) {
         if (event.key === "Shift" && !event.repeat) {
@@ -466,6 +636,17 @@ function explore(
       }
       const x = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
       const y = Number(event.key === "ArrowUp") - Number(event.key === "ArrowDown");
+      if (view.activity) {
+        if (event.key === "Escape" || x || y || event.key === " " || event.key === "Enter") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.key === "Escape") return overview();
+          if (x || y) view.activity.aim(x * 0.055, y * 0.057);
+          else if (!event.repeat) view.activity.release();
+          loop.wake();
+        }
+        return;
+      }
       if (view.inside) {
         if (event.key === "Escape" || x || y) {
           event.preventDefault();
@@ -504,20 +685,42 @@ function explore(
     },
     options
   );
-  const unwatch = watchShowcase(root, value => {
-    showing = value;
-    budget = showing ? 600_000 : 2_100_000;
+  // During expansion the host is inert and repeatedly resizes the canvas.
+  // Draw once per resize and reserve supersampling for the interactive surface.
+  const activation = new MutationObserver(syncSurface);
+  function syncSurface() {
+    activation.disconnect();
+    const host = showing ? null : root.closest("[inert]");
+    staging = !!host;
+    if (host) activation.observe(host, { attributes: true, attributeFilter: ["inert"] });
+    budget = staging ? 320_000 : showing ? 600_000 : 2_100_000;
+    if (staging) {
+      loop.sleep();
+      return;
+    }
     if (surface?.size && loop.visible) engine?.resize(surface.size, budget);
     loop.wake();
+  }
+  const unwatch = watchShowcase(root, value => {
+    showing = value;
+    view.footer = showing || !strip ? 0 : Math.min(0.14, 52 / canvas.clientHeight);
+    syncSurface();
   });
   return {
+    prepare(scene: Diorama) {
+      if (scene !== active && transition?.playState !== "running") engine?.prepare(scene);
+    },
     select,
+    overview,
+    walk,
+    stride,
     visit,
     activate,
     boost,
     dispose() {
       transition?.cancel();
       unwatch();
+      activation.disconnect();
       events.abort();
       loop.stop();
       engine?.dispose();
@@ -532,8 +735,14 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
   const root = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const controller = useRef<ReturnType<typeof explore> | null>(null);
-  const [room, setRoom] = useState(-1);
-  const [driver, setDriver] = useState<Cockpit>();
+  const picker = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState<Mode>({ kind: "overview" });
+  const walking = mode.kind === "walk";
+  const room = mode.kind === "tour" ? mode.room : -1;
+  const driver = mode.kind === "drive" ? mode.driver : undefined;
+  const score = mode.kind === "activity" ? mode.score : "";
+  const back = mode.kind !== "overview";
+  const hasPicker = scenes.length > 1;
   const [toggled, setToggled] = useState(false);
   const [index, setIndex] = useState(0);
   const first = scenes[0];
@@ -542,25 +751,40 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
   const inside = views?.[room];
   const action = selected.action;
   const canFly = selected.bodies?.some(body => body.pilot?.kind === "plane");
-  const label = driver
-    ? "Overview"
-    : toggled && action?.reverseLabel
-      ? action.reverseLabel
-      : (action?.label ?? "Take flight");
-  const icon = driver ? "M9 5 4 10l5 5M4 10h12" : (action?.icon ?? "m2 10 16-8-6 16-2-7-8-1Zm8 1 8-9");
+  const label = toggled && action?.reverseLabel ? action.reverseLabel : (action?.label ?? "Take flight");
+  const icon = (toggled && action?.reverseIcon) || action?.icon || "m2 10 16-8-6 16-2-7-8-1Zm8 1 8-9";
   useEffect(() => {
     if (!root.current || !canvas.current) return;
-    const session = explore(root.current, canvas.current, first, setDriver, setToggled, setRoom);
+    const session = explore(root.current, canvas.current, first, setMode, setToggled, picker.current);
     controller.current = session;
     return () => {
       session.dispose();
       controller.current = null;
     };
-  }, [first]);
+  }, [first, hasPicker]);
   useEffect(() => {
     controller.current?.select(selected);
+    centerPicker(picker.current, true);
   }, [selected]);
 
+  function prepare(event: React.SyntheticEvent<HTMLDivElement>) {
+    if (!(event.target instanceof Element)) return;
+    const option = event.target.closest("label")?.control;
+    if (!(option instanceof HTMLInputElement)) return;
+    const scene = scenes.find(item => item.name === option.value);
+    if (scene) controller.current?.prepare(scene);
+  }
+
+  function moveStick(e: React.PointerEvent<HTMLButtonElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - box.left - box.width / 2,
+      y = e.clientY - box.top - box.height / 2;
+    const r = box.width * 0.305;
+    const length = Math.max(r, Math.hypot(x, y));
+    e.currentTarget.style.setProperty("--dx", `${(r * x) / length}px`);
+    e.currentTarget.style.setProperty("--dy", `${(r * y) / length}px`);
+    controller.current?.stride(x / length, -y / length);
+  }
   return (
     <Stage className={styles.stage} intrinsicHeight="26rem">
       <button
@@ -569,59 +793,152 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
         data-lighting={first.lighting ?? "daylight"}
         type="button"
         disabled
-        data-art={first.art ? "" : undefined}
+        data-activity={!!score || undefined}
         data-driving={driver?.kind}
+        data-walking={walking || undefined}
         data-inside={inside?.name}
         aria-label={
-          inside
-            ? `${inside.name}. Drag or use arrows to look around. Tap for next view. Escape to exit.`
-            : driver
-              ? `Control ${driver.kind} with arrow keys or drag. Hold Shift to boost. Escape to exit.`
-              : `Zoom into ${selected.name}`
+          mode.kind === "activity"
+            ? mode.instructions
+            : walking
+              ? `Walk in ${selected.name}. WASD to move. Drag or use arrow keys to look. Hold Shift to run. Escape to exit.`
+              : inside
+                ? `${inside.name}. Drag or use arrows to look around. Tap for next view. Escape to exit.`
+                : driver
+                  ? `Control ${driver.kind} with arrow keys or drag. Hold Shift to boost. Escape to exit.`
+                  : `Zoom into ${selected.name}`
         }
-        aria-pressed="false"
+        aria-pressed={mode.kind === "zoom"}
         aria-keyshortcuts={
-          canFly
-            ? "ArrowLeft ArrowRight ArrowUp ArrowDown 1 2 3 Escape"
-            : "ArrowLeft ArrowRight ArrowUp ArrowDown Escape"
+          score
+            ? "ArrowLeft ArrowRight ArrowUp ArrowDown Space Enter Escape"
+            : walking
+              ? "W A S D ArrowLeft ArrowRight ArrowUp ArrowDown Escape"
+              : canFly
+                ? "ArrowLeft ArrowRight ArrowUp ArrowDown 1 2 3 Escape"
+                : "ArrowLeft ArrowRight ArrowUp ArrowDown Escape"
         }
       >
         <canvas ref={canvas} aria-hidden="true" />
         {driver && <Instruments driver={driver} />}
         <span>WebGL 2 is needed to explore this miniature.</span>
       </button>
-      {scenes.length > 1 && (
+      {hasPicker && (
         <div className={styles.switcher}>
-          <SegmentedControl
-            label="Scene"
-            options={scenes.map(scene => scene.name)}
-            defaultValue={first.name}
-            onChange={name => setIndex(scenes.findIndex(scene => scene.name === name))}
-          />
+          <div ref={picker} className={styles.strip} onPointerOver={prepare} onFocus={prepare}>
+            <SegmentedControl
+              label="Scene"
+              options={scenes.map(scene => scene.name)}
+              defaultValue={first.name}
+              onChange={name => setIndex(scenes.findIndex(scene => scene.name === name))}
+            />
+          </div>
         </div>
       )}
-      {views && (
-        <button
-          type="button"
-          className={`${styles.action} ${styles.entry}`}
-          aria-label={inside ? "Return to model" : "Step inside"}
-          onClick={() => controller.current?.visit(inside ? -1 : 0, selected)}
-        >
-          <svg
-            viewBox="0 0 20 20"
-            width="17"
-            height="17"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-            aria-hidden="true"
+      <div className={styles.toolbar} style={{ "--tint": selected.tint } as React.CSSProperties}>
+        {back ? (
+          <button type="button" className={styles.action} onClick={() => controller.current?.overview()}>
+            <Glyph d="M9 5 4 10l5 5M4 10h12" />
+            Overview
+          </button>
+        ) : (
+          (action || canFly) && (
+            <button type="button" className={styles.action} onClick={() => controller.current?.activate(selected)}>
+              <Glyph d={icon} />
+              {label}
+            </button>
+          )
+        )}
+        <div className={styles.right}>
+          {back && !driver && !score && action && (
+            <button type="button" className={styles.action} onClick={() => controller.current?.activate(selected)}>
+              <Glyph d={icon} />
+              {label}
+            </button>
+          )}
+          {views && !back && (
+            <button type="button" className={styles.action} onClick={() => controller.current?.visit(0, selected)}>
+              <Glyph d="M9 5V3h8v14H9v-2M3 10h9M8 6l4 4-4 4" />
+              Step inside
+            </button>
+          )}
+          {selected.walk && !back && (
+            <button type="button" className={styles.action} onClick={() => controller.current?.walk(selected)}>
+              <Glyph d="M13 3.1a1.4 1.4 0 1 1-2.8 0 1.4 1.4 0 1 1 2.8 0M4.4 10.1 6 7.3l4-1.35 2.36 3.18L16 10m-6-4.05-1.28 5.4 3.82 2.21L14 18m-5.16-6.79L7.3 15.3 4 18" />
+              Walk
+            </button>
+          )}
+          {score && (
+            <span className={styles.action} role="status">
+              <Glyph d={icon} />
+              {score}
+            </span>
+          )}
+          {driver && (
+            <button
+              type="button"
+              className={`${styles.action} ${styles.boost}`}
+              aria-label="Hold to boost"
+              aria-keyshortcuts="Shift"
+              onPointerDown={event => {
+                if (event.button !== 0) return;
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                controller.current?.boost(true);
+              }}
+              onPointerUp={() => controller.current?.boost(false)}
+              onPointerCancel={() => controller.current?.boost(false)}
+              onLostPointerCapture={() => controller.current?.boost(false)}
+              onKeyDown={event => {
+                if (event.key === " " || event.key === "Enter") controller.current?.boost(true);
+              }}
+              onKeyUp={() => controller.current?.boost(false)}
+              onBlur={() => controller.current?.boost(false)}
+            >
+              <Glyph d="M3 5l5 5-5 5M10 5l5 5-5 5" />
+              Boost
+            </button>
+          )}
+        </div>
+      </div>
+      {mode.kind === "activity" && <div className={styles.hint}>{mode.hint}</div>}
+      {walking && (
+        <div className={styles.navigation}>
+          <button
+            type="button"
+            aria-label="Drag to walk"
+            className={styles.stick}
+            onPointerDown={e => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              root.current?.focus({ preventScroll: true });
+              moveStick(e);
+            }}
+            onPointerMove={e => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) moveStick(e);
+            }}
+            onLostPointerCapture={e => {
+              e.currentTarget.style.removeProperty("--dx");
+              e.currentTarget.style.removeProperty("--dy");
+              controller.current?.stride(0, 0);
+            }}
+            onClick={() => root.current?.focus({ preventScroll: true })}
           >
-            <path d={inside ? "M9 5 4 10l5 5M4 10h12" : "M9 5V3h8v14H9v-2M3 10h9M8 6l4 4-4 4"} />
-          </svg>
-          {inside ? "Overview" : "Step inside"}
-        </button>
+            <svg
+              viewBox="0 0 80 80"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m36 12 4-4 4 4M36 68l4 4 4-4M12 36l-4 4 4 4m56-8 4 4-4 4" />
+            </svg>
+          </button>
+          <span>WASD to move · Drag to look</span>
+        </div>
       )}
       {inside && views && views.length > 1 && (
         <div className={styles.tour}>
@@ -638,7 +955,7 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
                 height="16"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="1.6"
+                strokeWidth="1.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
@@ -650,41 +967,24 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
           <span aria-live="polite">{inside.name}</span>
         </div>
       )}
-      {driver && (
-        <button
-          type="button"
-          className={`${styles.action} ${styles.boost}`}
-          aria-label="Hold to boost"
-          aria-keyshortcuts="Shift"
-          onPointerDown={event => {
-            if (event.button !== 0) return;
-            event.preventDefault();
-            event.currentTarget.setPointerCapture(event.pointerId);
-            controller.current?.boost(true);
-          }}
-          onPointerUp={() => controller.current?.boost(false)}
-          onPointerCancel={() => controller.current?.boost(false)}
-          onLostPointerCapture={() => controller.current?.boost(false)}
-          onKeyDown={event => {
-            if (event.key === " " || event.key === "Enter") controller.current?.boost(true);
-          }}
-          onKeyUp={() => controller.current?.boost(false)}
-          onBlur={() => controller.current?.boost(false)}
-        >
-          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d="M3 5l5 5-5 5M10 5l5 5-5 5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          Boost
-        </button>
-      )}
-      {(action || canFly || driver) && (
-        <button type="button" className={styles.action} onClick={() => controller.current?.activate(selected)}>
-          <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" aria-hidden="true">
-            <path d={icon} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          {label}
-        </button>
-      )}
     </Stage>
+  );
+}
+
+function Glyph({ d }: { d: string }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
   );
 }

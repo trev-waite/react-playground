@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { packGeometry, STATIC_BYTES } from "./geometry";
 import { Mesh, STRIDE } from "./mesh";
 import { worlds } from "./worlds";
 import { solstice } from "./solstice";
@@ -14,6 +15,15 @@ describe("Diorama", () => {
       const buffer = mesh.vertices().buffer;
       scene.build(mesh);
       const world = mesh.vertices().slice();
+      if (scene.art?.reflection) {
+        let mirrorVertices = 0;
+        for (let i = 0; i < world.length; i += STRIDE) {
+          if (Math.round(world[i + 6]! / 4) !== 2) continue;
+          expect(world[i + 1]).toBe(0);
+          mirrorVertices++;
+        }
+        expect(mirrorVertices).toBeGreaterThanOrEqual(3);
+      }
       mesh.place(0, 0);
       mesh.material = 0;
       scene.glass?.(mesh);
@@ -21,7 +31,29 @@ describe("Diorama", () => {
         mesh.place(0, 0);
         body.build(mesh);
       }
+      mesh.place(0, 0);
+      mesh.material = 0;
+      scene.walk?.beyond?.(mesh);
+      expect(mesh.vertices().every(Number.isFinite)).toBe(true);
       expect(mesh.vertices().buffer).toBe(buffer);
+      const original = mesh.vertices().slice();
+      const { bytes, indices } = packGeometry(mesh.vertices());
+      expect(indices.length).toBe(original.length / STRIDE);
+      expect(bytes.byteLength + indices.byteLength).toBeLessThan(original.byteLength);
+      const floats = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+      let error = 0;
+      const exact = indices.every((element, i) => {
+        const a = (element * STATIC_BYTES) / 4,
+          b = i * STRIDE;
+        const gain = 2 - bytes[a * 4 + 15]! / 255;
+        for (let k = 0; k < 3; k++) {
+          if (floats[a + k] !== original[b + k]) return false;
+          error = Math.max(error, Math.abs((bytes[a * 4 + 12 + k]! / 255) * gain - original[b + 3 + k]!));
+        }
+        return floats[a + 4] === original[b + 6] && floats[a + 5] === original[b + 7];
+      });
+      expect(exact).toBe(true);
+      expect(error).toBeLessThan(1 / 255);
       expect(world.length).toBeGreaterThan(0);
       expect(world.length % (STRIDE * 3)).toBe(0);
       expect(world.every(Number.isFinite)).toBe(true);
@@ -44,6 +76,12 @@ describe("Diorama", () => {
         scene.animate!(moving, 1.71, progress);
         expect(moving.vertices().buffer).toBe(initialBuffer);
         expect(moving.vertices().every(Number.isFinite)).toBe(true);
+        if (scene.mist) {
+          moving.clear();
+          scene.mist(moving, 1.71, progress);
+          expect(moving.vertices().buffer).toBe(initialBuffer);
+          expect(moving.vertices().every(Number.isFinite)).toBe(true);
+        }
         for (const part of scene.bodies ?? [])
           expect(Object.values(part.pose(1.71, progress)).every(Number.isFinite)).toBe(true);
       }

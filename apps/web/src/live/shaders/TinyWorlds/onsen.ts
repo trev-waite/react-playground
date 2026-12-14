@@ -2,7 +2,7 @@ import { kumo, mapleLeaf } from "./carvings";
 import { boulder, carving, currentLines, curtain, dice, disc, ring, rod, slab, strip, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { Diorama } from "./scene";
-import { paper, tabletop } from "./studio";
+import { paperGrain, tabletop } from "./studio";
 
 const walnut = 0x824226,
   cedar = 0xbc6737,
@@ -17,6 +17,19 @@ const falls = { x: 2.8, y: 5.98, z: -3.98, width: 1.88, run: 1.91, drop: 4.02 };
 
 const varnish = `${tabletop}
 vec3 background(vec2 p) {
+  if(riding){
+    vec3 d=normalize(worldPos);
+    float a=atan(d.x,d.z);
+    vec3 c=mix(vec3(.974,.897,.735),vec3(.721,.856,.797),smoothstep(.05,.69,d.y));
+    for(int i=0;i<4;i++){
+      float k=float(i);
+      float ridge=.12-.088*k+.094*cos(5.*a+k*1.97)+.051*sin(9.*a+.78*k)+.025*cos(14.*a-k);
+      vec3 layer=mix(vec3(.841,.795,.644),vec3(.317,.391,.254),k*.306);
+      layer+=.038*(textureLod(grain,vec2(a*.31,d.y*.47)+k*.26,0.).r-.5);
+      c=mix(layer,c,smoothstep(ridge-.003,ridge+.003,d.y));
+    }
+    return c;
+  }
   return vec3(.954,.922,.897)-vec3(.97,1.,1.)*tableShadow(p,-1.9);
 }
 vec4 surface(vec3 n,int k) {
@@ -25,9 +38,10 @@ vec4 surface(vec3 n,int k) {
     float opacity=.21+.21*(1.-abs(n.y));
     return vec4(mix(vec3(.79,.88,.81),vec3(1.,.944,.805),smoothstep(2.,4.1,p.y)),opacity*(1.-smoothstep(2.68,4.6,p.y)));
   }
-  float sunlit=exposure(1.6);
+  float sunlit=exposure(1.24);
   float light=max(0.,dot(n,normalize(vec3(-.55,1.,.38))));
-  float grainy=timber(p,n);
+  vec2 chip=vec2(p.x+p.z*.57,p.y+.36*p.z-.18*p.x);
+  float grainy=k==9?.147*(texture(grain,chip*vec2(.067,.098)).r-.5):timber(p,n);
   vec3 c=albedo;
   if(k==1) return vec4(vec3(1.,.65,.19)+vec3(.17,.29,.36)*max(0.,1.-abs(n.y)),1.);
   if(k==6) {
@@ -43,16 +57,24 @@ vec4 surface(vec3 n,int k) {
     c=mix(vec3(.031,.332,.328),vec3(.51,.815,.712),.33+.156*flow+.37*ripple);
     c*=.68+.32*sunlit;
     c+=vec3(.014,.084,.105)*max(0.,n.y);
+    n=reliefNormal(p,n,.005*flow+.004*ripple);
+    vec3 toEye=directionToEye(p);
+    vec3 skyRay=reflect(-toEye,n);
+    float fresnel=fifth(1.-clamp(dot(n,toEye),0.,1.));
+    c+=vec3(.48,.62,.53)*(.13+.55*fresnel)*smoothstep(-.28,.21,skyRay.y);
     return vec4(c,1.);
   }
-  
+
   if(k==4)return vec4(c,1.);
-  vec3 eyeDir=vec3(view.y*view.z,view.w,view.x*view.z);
-  float rim=pow(1.-max(0.,dot(n,eyeDir)),3.);
+  vec3 eyeDir=directionToEye(p);
+  n=reliefNormal(p,n,.013*grainy);
+  float rim=pow(1.-clamp(dot(n,eyeDir),0.,1.),3.);
   float ao=cover(p,n);
   c*=1.+grainy*(albedo.g>albedo.r*.91&&albedo.b<.4?.45:1.);
   c*=vec3(.72,.62,.59)+.14*n.y+.33*light*sunlit+vec3(.05,.06,.08)*sunlit;
   c*=.73+.27*ao;
+  vec3 lacquer=studioLight(albedo,n,eyeDir,normalize(vec3(-.55,1.,.38)),vec3(1.27,1.04,.83)*sunlit,vec3(.53,.431,.383),.414+.087*grainy,0.);
+  c=mix(c,lacquer*(1.+grainy*.63)*(.67+.33*ao),.29);
   c+=vec3(.14,.095,.06)*rim+.018;
   vec3 porch=vec3(abs(p.x+5.64)-1.96,p.y-2.93,p.z-4.87);
   float lantern=exp(-1.87*length(porch))+exp(-1.66*length(p-vec3(6.91,3.88,.34)));
@@ -60,6 +82,14 @@ vec4 surface(vec3 n,int k) {
   float bank=exp(-abs(length((p.xz-vec2(2.97,-.95))*vec2(.81,1.1))-2.169)-abs(p.y-1.93));
   c+=vec3(.016,.095,.082)*bank;
   return vec4(c,1.);
+}`;
+
+const evening = `${paperGrain}
+vec3 finish(vec2 uv,vec3 c){
+  float dusk=smoothstep(.0,.19,action)*(1.-smoothstep(.68,1.,action));
+  float lit=smoothstep(.78,.97,c.r)*(1.-smoothstep(.42,.81,c.b));
+  c*=mix(vec3(1.),vec3(.733,.733,.815),dusk*(1.-lit));
+  return printWood(uv,c);
 }`;
 
 function roof(m: Mesh, x: number, y: number, z: number, w: number, d: number, h: number, paint: number) {
@@ -71,7 +101,21 @@ function roof(m: Mesh, x: number, y: number, z: number, w: number, d: number, h:
   for (let i = 0; i < 24; i++) {
     const a = i / 12 - 1,
       b = (i + 1) / 12 - 1;
-    m.face(paint, point(a, 1, 0), point(b, 1, 0), point(b, -1, 0), point(a, -1, 0));
+    const tilt = (u: number, v: number): XYZ => [
+      (2 * h * (0.49 * Math.PI * Math.sin(Math.PI * u) - 0.84 * u ** 5)) / w,
+      1,
+      (-0.26 * h * v) / d,
+    ];
+    for (let j = 0; j < 5; j++) {
+      const front = 1 - j * 0.4,
+        back = front - 0.4;
+      m.face(paint, point(a, front, 0), point(b, front, 0), point(b, back, 0), point(a, back, 0), [
+        tilt(a, front),
+        tilt(b, front),
+        tilt(b, back),
+        tilt(a, back),
+      ]);
+    }
     m.face(walnut, point(a, 1, -0.22), point(a, -1, -0.22), point(b, -1, -0.22), point(b, 1, -0.22));
     for (const v of [-1, 1]) {
       m.face(paint, point(a, v, 0), point(b, v, 0), point(b, v, -0.24), point(a, v, -0.24));
@@ -88,7 +132,11 @@ function roof(m: Mesh, x: number, y: number, z: number, w: number, d: number, h:
       const v = j * 0.4 - 1;
       rod(m, point(a, v, 0.016), point(b, v, 0.016), 0.026, 0x372426);
     }
-    if (i % 3 === 0) rod(m, point(a, -1, 0.01), point(a, 1, 0.01), 0.048, bark);
+    if (i % 3 === 0)
+      for (let j = 0; j < 5; j++) {
+        const at = (k: number) => point(a, -1 + 0.4 * k, 0.012);
+        rod(m, at(j), at(j + 1), 0.044, bark, 0.044, 4);
+      }
   }
   for (const u of [-1, 1]) rod(m, point(u, -1, -0.1), point(u, 1, -0.1), 0.15, paint, 0.15, 10);
   rod(m, point(0, -1.05, 0.03), point(0, 1.05, 0.03), 0.23, paint, 0.23, 14);
@@ -202,14 +250,30 @@ function tree(m: Mesh, x: number, y: number, z: number, s: number, color: number
       const point = (l: number, b: number, h: number) =>
         p(u + l * Math.sin(t) + b * Math.cos(t), v + h, w + l * Math.cos(t) - b * Math.sin(t));
       const tip = point(1.11, 0, -0.16 - rng() * 0.31);
-      const mid = point(0.6, 0, 0.31);
+      const mid = point(0.57, 0, 0.32);
       const top = point(0.09, 0, 0.39);
+      const notch = point(0.9, 0, 0.098);
+      const normal = (a: number, b: number): XYZ => [
+        a * Math.sin(t) + b * Math.cos(t),
+        1,
+        a * Math.cos(t) - b * Math.sin(t),
+      ];
       for (const side of [-1, 1]) {
-        const edge = point(0.83, 0.32 * side, 0.06);
+        const first = point(0.48, 0.195 * side, 0.23);
+        const edge = point(0.82, 0.31 * side, 0.036);
+        const flank = point(0.99, 0.168 * side, -0.134);
         const shade = j % 3 ? color : color - 0x0b0804;
-        m.face(shade, top, mid, edge);
-        m.face(shade, mid, tip, edge);
-        m.face(shade, edge, tip, point(0.55, 0.14 * side, -0.23), top);
+        const crown = normal(0.03, 0.22 * side),
+          n1 = normal(0.245, 0.41 * side),
+          n2 = normal(0.796, 0.5 * side);
+        const n3 = normal(1.84, 0.57 * side),
+          n4 = normal(2.49, 0.51 * side);
+        m.face(shade, top, mid, first, undefined, [crown, n1, normal(0.31, side)]);
+        m.face(shade, mid, notch, edge, first, [n1, n2, normal(0.8, side), normal(0.31, side)]);
+        m.face(shade, notch, tip, flank, edge, [n2, n4, n3, normal(0.8, side)]);
+        const keel = point(0.51, 0.12 * side, -0.23);
+        m.face(shade, first, edge, keel, top);
+        m.face(shade, edge, flank, tip, keel);
       }
     }
     m.oval(cx, cy + 0.26 * s, cz, 0.48 * s, 0.25 * s, 0.48 * s, color, 12);
@@ -228,12 +292,12 @@ function bridge(m: Mesh) {
     m.face(i % 2 ? maple : 0xe5a161, p(a, 1e-3, 1.2), p(b - 0.003, 0, 1.2), p(b - 0.003, 0, -1.2), p(a, 0, -1.2));
     for (const v of [-1.2, 1.2]) {
       m.face(red, p(a, 0, v), p(b, 0, v), p(b, -0.44, v), p(a, -0.44, v));
-      rod(m, p(a, 0.9, v), p(b, 0.9, v), 0.112, red);
+      rod(m, p(a, 0.9, v), p(b, 0.9, v), 0.112, red, 0.112, 8);
       rod(m, p(a, 0, v), p(b, 0, v), 0.075, red);
       if (i % 5 === 0 || i === 9) {
         const u = i === 9 ? 1 : a;
         rod(m, p(u, 0, v), p(u, 1.08, v), 0.14, red, 0.14, 10);
-        m.oval(...p(u, 1.15, v), 0.18, 0.18, 0.18, brass, 12);
+        m.oval(...p(u, 1.15, v), 0.163, 0.163, 0.163, brass, 16, 8);
       }
     }
   }
@@ -303,6 +367,7 @@ function village(m: Mesh) {
   tree(m, -9.48, 1, 2.05, 1.17, 0xed4420);
   tree(m, 8.16, 1, 7.45, 0.91, 0xea451b);
   bathhouse(m);
+  m.material = 9;
   for (let i = 0; i < 13; i++) {
     const x = 0.02 + (i % 5) * 1.38;
     if (i >= 5 && Math.abs(x - 2.8) < 1.26) continue;
@@ -350,7 +415,7 @@ function village(m: Mesh) {
   const spout = (t: number): XYZ => [1.59 + 0.61 * t, 3.51 - 0.14 * t - 1.42 * t * t, -1.78 + 0.41 * t];
   for (let j = 0; j < 10; j++)
     rod(m, spout(j / 10), spout((j + 1) / 10), 0.12 - j * 0.003, 0x96efe1, 0.12 - (j + 1) * 0.003);
-  m.material = 0;
+  m.material = 9;
   for (let i = 0; i < 11; i++) {
     const z = 2.96 + i * 0.63;
     for (const x of [-0.96, 4.83]) {
@@ -366,6 +431,7 @@ function village(m: Mesh) {
       );
     }
   }
+  m.material = 0;
   for (let i = 0; i < 8; i++) {
     const x = 5.7 + Math.sin(i * 0.63) * 1.21;
     rod(m, [x, 1, 6.45 - i * 0.65], [x, 1.14, 6.45 - i * 0.65], 0.53, 0xe1bf98, 0.48, 10);
@@ -444,17 +510,48 @@ function village(m: Mesh) {
 }
 
 export const onsen: Diorama = {
+  tint: "#ff8867",
   name: "Onsen",
-  triangles: 62000,
+  triangles: 78000,
   action: {
     label: "Release lanterns",
-    icon: "M6 3h8M7 5c-5 1-5 9 0 10h6c5-1 5-9 0-10H7Zm0 0c-2 3-2 7 0 10m6-10c2 3 2 7 0 10M7 17h6m-3 0v2",
+    icon: "M7 3h6M10 5a8 5.5 0 1 1 0 11 8 5.5 0 1 1 0-11M3 9h14M3 12h14M10 16v2.5",
     target: [1.81, 1.74, 6.3],
     radius: 2.6,
     duration: 6.7,
   },
+  walk: {
+    beyond(m) {
+      m.material = 2;
+      m.face(0x3acbbc, [-44, 0.24, 44], [44, 0.24, 44], [44, 0.24, -44], [-44, 0.24, -44]);
+    },
+    start: [7.43, 6.36],
+    toward: [-4.45, 2.46, 3.01],
+    height: 1.51,
+    floor(x, z) {
+      if (z > 9.38 || z < -2 || Math.abs(x) > 10) return;
+      if (
+        Math.hypot(x + 7.34, z - 7.41) < 0.56 ||
+        Math.hypot(x - 6.22, z - 8.56) < 0.56 ||
+        Math.hypot(x - 4.93, z - 2.08) < 0.62
+      )
+        return;
+      if (Math.abs(x - 1.81) < 3.21) {
+        if (Math.abs(z - 6.3) > 1.01) return;
+        return 1.02 + 0.91 * (1 - ((x - 1.81) / 3.21) ** 2);
+      }
+      if (x < 0) {
+        if (z < 4.98 || z > 8.23) return;
+        if (Math.abs(x + 5.64) < 2.36 && z < 5.52) return 1.29;
+      } else {
+        if (Math.hypot((x - 3.03) * 0.93, z + 0.68) < 3.52 || Math.hypot(x - 8.16, z - 7.45) < 0.58) return;
+        if (z < 0.51 || (x > 8.7 && z < 4.6)) return;
+      }
+      return 1.1;
+    },
+  },
   camera: { yaw: -0.57, tilt: 0.416, centerY: 4.48, centerDepth: 1.32, focus: -0.058, frame: [32.9, 24.3] },
-  art: { fragment: varnish, post: paper, blendAnimation: true },
+  art: { prepass: true, fragment: varnish, post: evening, blendAnimation: true },
   build: village,
   animate(m, t, action = 0) {
     m.material = 4;

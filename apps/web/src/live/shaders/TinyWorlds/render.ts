@@ -1,14 +1,17 @@
+import { NORMAL_VERTEX, NORMAL_FRAGMENT, FINISHES } from "./surface";
 import { FULLSCREEN_VERTEX, beginLink, linkProgram, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { COCKPIT_FRAGMENT, COCKPIT_VERTEX } from "./cockpit";
 import type { Cockpit } from "./pilot";
 import { HORIZON, SKY_PANEL } from "./horizon";
+import { packGeometry, STATIC_BYTES } from "./geometry";
 import { Mesh, STRIDE } from "./mesh";
 import { framing, viewScale, type ArtDirection, type Camera, type Diorama, type Motion, type RigidBody } from "./scene";
 
 const SHADOW_SIZE = 1536;
 const LIGHT = `
+uniform vec2 sunSlope;
 vec3 sunlight(vec3 p) {
-  return vec3((p.x + 0.55*p.y) / 25., (p.z - 0.38*p.y) / 21., (11.-p.y)/16.);
+  return vec3((p.x - sunSlope.x*p.y) / 25., (p.z - sunSlope.y*p.y) / 21., (11.-p.y)/16.);
 }`;
 
 const SUN_VERTEX = `#version 300 es
@@ -25,8 +28,9 @@ void main() {
 
 const SCENE_VERTEX = `#version 300 es
 layout(location=0) in vec3 vertex;
-layout(location=1) in vec3 pigment;
+layout(location=1) in vec4 pigment;
 layout(location=2) in float light;
+${NORMAL_VERTEX}
 uniform vec4 view;
 uniform mat4 model;
 uniform bool mirror;
@@ -59,6 +63,9 @@ void main() {
     gl_Position = vec4(0.,0.,0.,1.);
     return;
   }
+  sculpt = unpackNormal();
+  if(rigid)sculpt=mat3(model)*sculpt;
+  if(gl_InstanceID==1)sculpt.y*=-1.;
   vec3 position = rigid ? (model * vec4(vertex,1.)).xyz : vertex;
   if (mirror || gl_InstanceID == 1) position.y *= -1.;
   float distance = dot(position.xz, view.yx);
@@ -73,7 +80,7 @@ void main() {
   if (mirror) position.y *= -1.;
   uvShadow = sunlight(position)*0.5 + 0.5;
   worldPos = position;
-  albedo = pigment;
+  albedo = pigment.rgb * (2. - pigment.a);
   shade = vec3(light - float(material)*4., position.y, depth);
 }`;
 
@@ -84,9 +91,12 @@ in vec3 albedo;
 in vec3 uvShadow;
 in vec3 shade;
 in vec3 worldPos;
+${NORMAL_FRAGMENT}
+${FINISHES}
 uniform sampler2DShadow sun;
 uniform sampler2DShadow overhead;
 uniform sampler2D grain;
+uniform sampler2D lightMap;
 uniform float textureStrength;
 uniform bool emissive;
 uniform bool riding;
@@ -98,14 +108,22 @@ uniform bool additive;
 uniform float action;
 uniform bool rigid;
 out vec4 result;
+vec3 directionToEye(vec3 p){
+  return riding?normalize(eye-p):vec3(view.y*view.z,view.w,view.x*view.z);
+}
 const vec3 sky = vec3(239.,236.,228.)/255.;
 float exposure(float width) {
   vec2 blur = vec2(width / ${SHADOW_SIZE}.);
   vec3 q = uvShadow - vec3(0., 0., shade.x > .9 ? .0011 : .0046);
-  return 0.25*(texture(sun, q + vec3(blur.x, blur.y*.35, 0.))
+  float visibility = 0.25*(texture(sun, q + vec3(blur.x, blur.y*.35, 0.))
     + texture(sun, q + vec3(-blur.y*.35, blur.x, 0.))
     + texture(sun, q - vec3(blur.x, blur.y*.35, 0.))
     + texture(sun, q - vec3(-blur.y*.35, blur.x, 0.)));
+  // Resolve only penumbrae. The inner taps smooth out the gaps between the four wide PCF samples.
+  if(visibility<=.001||visibility>=.999||width>3.)return visibility;
+  vec3 u=vec3(.26,.59,0.)*blur.x;
+  vec3 v=vec3(-u.y,u.x,0.);
+  return .5*visibility+.125*(texture(sun,q+u)+texture(sun,q-u)+texture(sun,q+v)+texture(sun,q-v));
 }
 `;
 
@@ -113,6 +131,24 @@ const SCENE_FRAGMENT = `${COMMON}
 flat in int material;
 ${HORIZON}
 void main() {
+  if (backdrop && !emissive) {
+    vec3 ray=normalize(worldPos);
+    float h=ray.y;
+    float a=atan(ray.x,ray.z);
+    vec2 st=ray.xz/max(.09,h+.15);
+    float clouds=textureLod(grain,st*.035,0.).r*.65+textureLod(grain,st*.11,0.).r*.35;
+    vec3 c=mix(vec3(1.,.917,.739),vec3(.398,.627,.75),smoothstep(-.06,.59,h));
+    c+=.082*smoothstep(.29,.81,clouds)*smoothstep(.12,.49,h);
+    for(int i=0;i<4;i++){
+      float j=float(i);
+      float ridge=.21-.073*j+.043*sin(7.*a+j)+.026*cos(13.*a-j*3.);
+      ridge+=.012*cos(37.*a+j)+.009*sin(69.*a-j*5.)+.014*clouds;
+      vec3 hue=mix(vec3(.678,.72,.674),vec3(.232,.332,.226),j/3.);
+      c=mix(hue,c,smoothstep(ridge-.002,ridge+.002,h));
+    }
+    result=vec4(c,1.);
+    return;
+  }
   if (emissive && !backdrop && material == ${SKY_PANEL}) {
     // Only the inward faces behind the city are visible in the cutaway.
     if (!gl_FrontFacing) discard;
@@ -134,7 +170,7 @@ void main() {
     result = vec4(backdrop ? horizon(normalize(worldPos),eye) : night(worldPos,eye,albedo), 1.);
     return;
   }
-  vec3 normal = normalize(cross(dFdx(worldPos), dFdy(worldPos)));
+  vec3 normal = surfaceNormal(worldPos);
   bool ground = shade.y < -1.305;
 
   if (ground) {
@@ -142,7 +178,7 @@ void main() {
     result = vec4(mix(vec3(.778,.75,.72), sky, penumbra),1.);
     return;
   }
-  float sunlit = exposure(.84);
+  float sunlit = exposure(1.28);
   // The overhead depth map estimates how much nearby geometry blocks ambient light.
   vec3 q = worldPos + normal*.22;
   vec3 sampleAt = vec3(.5 + q.xz / 32., (26.86 - q.y) / 32.);
@@ -155,7 +191,8 @@ void main() {
   // Allow some bounced light below tall overhangs.
   float cover = 1. - open / 8.;
   float bounce = .18 * cover * (1. - sunlit);
-  float brightness = max(0., shade.x)*sunlit;
+  float exposureN = dot(normal,vec3(-.55,1.13,.38));
+  float brightness = max(0.,dot(sculpt,sculpt)>.01 ? exposureN : shade.x)*sunlit;
   vec3 ambient = vec3(.71,.73,.77) * (.85 + .15*sunlit);
   vec3 paint = albedo * (ambient + brightness*vec3(.36,.35,.27));
   paint += vec3(.025,.029,.048) * (1.-brightness);
@@ -165,7 +202,20 @@ void main() {
     float roughness = texture(grain, st * .107).r + texture(grain, st * .032).r - 1.;
     paint *= 1. + textureStrength * roughness;
   }
+  if(material==2){
+    vec2 q=worldPos.xz;
+    float waves=texture(grain,q*vec2(.043,.37)).r-.5;
+    float wake=texture(grain,q*vec2(.13,.051)).r-.5;
+    vec3 incident=-directionToEye(worldPos);
+    vec3 ripple=normalize(vec3(.18*wake,1.,.38*waves));
+    vec3 reflection=reflect(incident,ripple);
+    float glancing=fifth(1.-clamp(-dot(incident,ripple),0.,1.));
+    vec3 mirrored=mix(vec3(.203,.31,.241),vec3(.88,.887,.766),smoothstep(.08,.39,reflection.y));
+    float sparkle=smoothstep(.985,.999,dot(reflection,normalize(vec3(-.55,1.,.38))));
+    paint=mix(paint,mirrored,.12+.49*glancing)+(.046*waves+.62*sparkle)*sunlit;
+  }
   paint = mix(paint,sky,clamp(-shade.z * .0045,0.,.11));
+  if(riding)paint=mix(paint,vec3(.694,.738,.669),.82*smoothstep(11.,46.,length(eye-worldPos)));
   result = vec4(paint,1.);
 }`;
 
@@ -175,9 +225,42 @@ precision highp float;
 uniform sampler2D picture;
 uniform vec2 size;
 uniform vec3 lens;
+uniform float action;
 uniform bool emissive;
 uniform bool riding;
 out vec4 result;
+uniform highp sampler2D sceneDepth;
+uniform vec2 contact;
+float linearDepth(vec2 uv) {
+  float z=textureLod(sceneDepth,uv,0.).x;
+  return riding?.04/max(.00001,1.-z):240.*z;
+}
+// Estimate the angle enclosed by opposite samples. Slopes cancel on a plane.
+// Reject discontinuities before they can draw a dark rim around a silhouette.
+float cavity(vec2 uv,vec2 delta,float z,float radius){
+  vec2 dz=(z-vec2(linearDepth(uv+delta),linearDepth(uv-delta)))/radius;
+  float nearby=1.-smoothstep(2.,5.,max(abs(dz.x),abs(dz.y)));
+  vec2 slope=dz*inversesqrt(1.+dz*dz);
+  return nearby*max(0.,slope.x+slope.y-.08);
+}
+float occlusion(vec2 uv,float blur) {
+  if(contact.y==0.||blur>1.25)return 1.;
+  vec2 pixelsTotal=vec2(textureSize(sceneDepth,0));
+  uv=(floor(uv*pixelsTotal)+.5)/pixelsTotal;
+  float z=linearDepth(uv);
+  if(z>=(riding?70.:239.99))return 1.;
+  vec2 texel=1./pixelsTotal;
+  float unit=contact.x*(riding?z:1.);
+  float pixels=clamp(floor(.064/unit+.5),2.,8.);
+  vec2 stepUV=texel*pixels;
+  float radius=unit*pixels;
+  vec2 diagonal=texel*floor(pixels*1.5+.5);
+  float sum=cavity(uv,vec2(stepUV.x,0.),z,radius)
+           +cavity(uv,vec2(0.,stepUV.y),z,radius)
+           +cavity(uv,diagonal,z,radius*2.12)
+           +cavity(uv,diagonal*vec2(-1.,1.),z,radius*2.12);
+  return 1.-min(.31,contact.y*sum)*(1.-smoothstep(.21,1.25,blur));
+}
 vec4 miniature(vec2 uv) {
   float height = (uv.y - 0.5) * size.y / lens.x;
   float focus = mix(lens.z, 0., lens.y);
@@ -193,7 +276,23 @@ vec4 miniature(vec2 uv) {
       r = mat2(0.5,0.8660254,-0.8660254,0.5)*r;
     }
     color /= 7.;
+  } else if(level<.55) {
+    // At native resolution follow high-contrast edges. The 2x render already resolves its own coverage.
+    vec2 texel=1./vec2(textureSize(picture,0));
+    vec3 luma=vec3(.299,.587,.114);
+    float nw=dot(textureLod(picture,uv+texel*vec2(-.5,.5),0.).rgb,luma);
+    float ne=dot(textureLod(picture,uv+.5*texel,0.).rgb,luma);
+    float sw=dot(textureLod(picture,uv-.5*texel,0.).rgb,luma);
+    float se=dot(textureLod(picture,uv+texel*vec2(.5,-.5),0.).rgb,luma);
+    vec2 along=vec2(nw+ne-sw-se,nw+sw-ne-se);
+    float contrast=max(abs(along.x),abs(along.y));
+    if(contrast>.105) {
+      vec2 d=.72*texel*along/contrast;
+      vec3 pair=textureLod(picture,uv+d,0.).rgb+textureLod(picture,uv-d,0.).rgb;
+      color.rgb=mix(color.rgb,.5*pair,.65*smoothstep(.105,.48,contrast));
+    }
   }
+  color.rgb*=occlusion(uv,radius);
   return color;
 }`;
 const LENS = `${OUTPUT}
@@ -228,13 +327,15 @@ function pipeline(gl: WebGL2RenderingContext, art?: ArtDirection) {
 flat in int material;
 uniform bool mirror;
 uniform sampler2D reflected;
+uniform bool depthOnly;
 uniform vec2 resolution;
 ${art.fragment}
 void main() {
   if (backdrop) { result = vec4(background(worldPos.xy), 1.); return; }
+  if(depthOnly){ result=vec4(0.);return; }
   if (mirror && (worldPos.y <= 0. || material == 2)) discard;
   if (additive) { result = vec4(albedo,1.); return; }
-  vec3 n = normalize(cross(dFdx(worldPos),dFdy(worldPos)));
+  vec3 n = surfaceNormal(worldPos);
   if (mirror) n = -n;
   result = surface(n, material);
 }`
@@ -272,9 +373,12 @@ void main() {
         "rigid",
         "center",
         "frame",
+        "depthOnly",
         "sun",
+        "sunSlope",
         "overhead",
         "grain",
+        "lightMap",
         "textureStrength",
         "emissive",
         "eye",
@@ -287,7 +391,16 @@ void main() {
         "reflected",
         "resolution",
       ] as const);
-      const post = uniformsOf(gl, finish, ["size", "lens", "picture", "emissive", "riding"] as const);
+      const post = uniformsOf(gl, finish, [
+        "size",
+        "lens",
+        "action",
+        "picture",
+        "emissive",
+        "riding",
+        "sceneDepth",
+        "contact",
+      ] as const);
       return { scene, finish, camera, post };
     },
   };
@@ -317,35 +430,85 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.activeTexture(gl.TEXTURE0);
   type Part = { first: number; size: number; pose: RigidBody["pose"] };
+  type Span = Pick<Part, "first" | "size">;
+  let beyond: Span | undefined;
   const cache = new Map<
     Diorama,
-    { buffer: WebGLBuffer; count: number; glazing: number; fit?: ReturnType<typeof framing>; parts: Part[] }
+    {
+      geometry: ReturnType<typeof upload>;
+      count: number;
+      glazing: number;
+      beyond?: Span;
+      fit?: ReturnType<typeof framing>;
+      parts: Part[];
+    }
   >();
   let fit: ReturnType<typeof framing> | undefined;
   let parts: Part[] = [];
   const transform = new Float32Array(16);
   const animated = gl.createBuffer();
-  let scenery: WebGLBuffer;
+  let scenery: ReturnType<typeof upload>;
   let current = initial;
   let count = 0,
     glazing = 0;
   const actors = new Mesh(4800);
-  const vao = gl.createVertexArray();
-  gl.bindVertexArray(vao);
-  for (let i = 0; i < 3; i++) gl.enableVertexAttribArray(i);
-  function draw(buffer: WebGLBuffer | null, vertices?: Float32Array, part?: Pick<Part, "first" | "size">) {
+  function attributes(compact: boolean) {
+    const size = compact ? STATIC_BYTES : STRIDE * 4;
+    for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, size, 0);
+    if (compact) gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, size, 12);
+    else gl.vertexAttribPointer(1, 3, gl.FLOAT, false, size, 12);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, size, size - 8);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, size, size - 4);
+  }
+  function upload(source: Float32Array) {
+    const { bytes, indices } = packGeometry(source);
+    const vao = gl.createVertexArray();
+    const buffer = gl.createBuffer(),
+      elements = gl.createBuffer();
+    gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    if (vertices) gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STREAM_DRAW);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, STRIDE * 4, 0);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, STRIDE * 4, 12);
-    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, STRIDE * 4, 24);
-    // A second instance below the street supplies a planar reflection in the same draw.
-    gl.drawArraysInstanced(
+    gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW);
+    attributes(true);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    const type = indices instanceof Uint16Array ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
+    const stride = indices.BYTES_PER_ELEMENT;
+    return {
+      vao,
+      type,
+      stride,
+      dispose() {
+        gl.deleteVertexArray(vao);
+        gl.deleteBuffer(buffer);
+        gl.deleteBuffer(elements);
+      },
+    };
+  }
+
+  const vao = gl.createVertexArray();
+  function draw(part?: Span) {
+    gl.bindVertexArray(scenery.vao);
+    // The second instance supplies the planar reflection below Meridian's streets.
+    gl.drawElementsInstanced(
       gl.TRIANGLES,
-      part?.first ?? 0,
-      vertices ? vertices.length / STRIDE : (part?.size ?? count),
+      part?.size ?? count,
+      scenery.type,
+      (part?.first ?? 0) * scenery.stride,
       current.lighting === "emissive" ? 2 : 1
     );
+  }
+  function stream(
+    buffer: WebGLBuffer | null,
+    vertices?: Float32Array,
+    size = 0,
+    copies = current.lighting === "emissive" ? 2 : 1
+  ) {
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    if (vertices) gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STREAM_DRAW);
+    attributes(false);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices ? vertices.length / STRIDE : size, copies);
   }
 
   let dash:
@@ -388,9 +551,10 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     const { bank, steer, boost } = driver.instruments;
     gl.uniform4f(dash.mount, unit / width, unit / height, driver.kind === "plane" ? bank : -steer, boost);
     gl.uniform3fv(dash.accent, driver.accent);
-    draw(dash.buffer, undefined, { first: 0, size: dash.size });
+    stream(dash.buffer, undefined, dash.size, 2);
   }
 
+  const shadowSlope = gl.getUniformLocation(shadow, "sunSlope");
   const overheadUniform = gl.getUniformLocation(shadow, "overhead");
   const shadowTransform = gl.getUniformLocation(shadow, "model");
   function shadowMap(side: number) {
@@ -415,7 +579,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     composite = gl.createFramebuffer();
   const baseColor = gl.createRenderbuffer(),
     baseDepth = gl.createRenderbuffer(),
-    compositeDepth = gl.createRenderbuffer();
+    compositeDepth = gl.createTexture();
   const picture = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, picture);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -445,6 +609,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     if (!programs.has(next.art)) pending ??= pipeline(gl, next.art);
   }
 
+  let baked: WebGLTexture | null = null;
+  let uploaded: ArtDirection["lightMap"];
   function load(next: Diorama) {
     prepare(next);
     let program = programs.get(next.art);
@@ -455,6 +621,30 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       programs.set(next.art, program);
     }
     active = program;
+    const atlas = next.art?.lightMap;
+    if (atlas && uploaded !== atlas) {
+      uploaded = atlas;
+      baked ??= gl.createTexture();
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, baked);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RG8,
+        atlas.width,
+        atlas.height,
+        0,
+        gl.RG,
+        gl.UNSIGNED_BYTE,
+        Uint8Array.from(atob(atlas.pixels), c => c.charCodeAt(0))
+      );
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     if (!next.art?.reflection) releaseMirror();
     current = next;
     let model = cache.get(next);
@@ -462,7 +652,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       // Bound GPU residency when a host supplies a larger gallery.
       if (cache.size >= 2) {
         const oldest = cache.keys().next().value!;
-        gl.deleteBuffer(cache.get(oldest)!.buffer);
+        cache.get(oldest)!.geometry.dispose();
         cache.delete(oldest);
       }
       const mesh = new Mesh(next.triangles ?? 25000);
@@ -484,21 +674,28 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         body.build(mesh);
         return { first, size: mesh.vertices().length / STRIDE - first, pose: body.pose };
       });
+      const first = mesh.vertices().length / STRIDE;
+      mesh.place(0, 0);
+      mesh.material = 0;
+      mesh.intensity = 1;
+      next.walk?.beyond?.(mesh);
       const vertices = mesh.vertices();
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
-      model = { buffer, count: fixed, glazing, fit, parts };
+      const extension = next.walk?.beyond ? { first, size: vertices.length / STRIDE - first } : undefined;
+      model = { geometry: upload(vertices), count: fixed, glazing, fit, parts, beyond: extension };
     } else cache.delete(next);
     cache.set(next, model);
+    beyond = model.beyond;
     fit = model.fit;
     glazing = model.glazing;
     parts = model.parts;
-    scenery = model.buffer;
+    scenery = model.geometry;
     count = model.count;
-    gl.bindVertexArray(vao);
     if (next.lighting !== "emissive" && next.art?.shadows !== false) {
+      const [sx, sz] = next.art?.sun ?? [-0.55, 0.38];
+      gl.useProgram(active.scene);
+      gl.uniform2f(active.camera.sunSlope, sx, sz);
       gl.useProgram(shadow);
+      gl.uniform2f(shadowSlope, sx, sz);
       gl.enable(gl.DEPTH_TEST);
       for (const pass of [depth, canopy]) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, pass.target);
@@ -508,14 +705,14 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         actors.place(0, 0);
         actors.writeTransform(transform);
         gl.uniformMatrix4fv(shadowTransform, false, transform);
-        draw(scenery);
+        draw();
         for (const [i, part] of parts.entries()) {
           if (!next.bodies?.[i]?.shadowAtRest) continue;
           const p = part.pose(0);
           actors.place(p.x, p.z, p.heading, p.altitude, p.bank, p.pitch);
           actors.writeTransform(transform);
           gl.uniformMatrix4fv(shadowTransform, false, transform);
-          draw(scenery, undefined, part);
+          draw(part);
         }
       }
     }
@@ -546,7 +743,15 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     attach(baseColor, gl.COLOR_ATTACHMENT0, gl.RGBA8);
     attach(baseDepth, gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24);
     gl.bindFramebuffer(gl.FRAMEBUFFER, composite);
-    attach(compositeDepth, gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, compositeDepth);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, width, height, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, compositeDepth, 0);
+    gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, picture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
@@ -554,6 +759,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
   }
 
   function scaleFor(w: number, h: number, view: Camera) {
+    h *= 1 - (view.footer ?? 0);
     const scale = viewScale(w, h, current);
     return fit ? Math.min(scale, h / fit(view, current)) : scale;
   }
@@ -571,29 +777,37 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     cachedAction = action;
     gl.viewport(0, 0, width, height);
     gl.useProgram(scene);
-    gl.bindVertexArray(vao);
     gl.enable(gl.DEPTH_TEST);
     gl.bindTexture(gl.TEXTURE_2D, depth.map);
     gl.uniform1f(camera.action, action);
     gl.uniform1i(camera.sun, 0);
     gl.uniform1i(camera.overhead, 1);
     gl.uniform1i(camera.grain, 2);
+    gl.uniform1i(camera.lightMap, 4);
     gl.uniform2f(camera.resolution, width, height);
     gl.uniform1i(camera.reflected, 3);
     const emissive = current.lighting === "emissive";
     gl.uniform1i(camera.emissive, Number(emissive));
     gl.uniform1i(camera.riding, Number(!!perspective));
+    let units = 1 / (scale * view.zoom);
     if (perspective) {
       const focal = driver
         ? Math.min(0.68 * height, 0.64 * width) * (1 - 0.14 * driver.instruments.boost)
         : Math.min(height * 0.98, width * 0.66) * view.inside!.focal;
+      units = 1 / focal;
       gl.uniformMatrix3fv(camera.basis, false, perspective.basis);
       gl.uniform3fv(camera.eye, perspective.eye);
       gl.uniform4f(camera.frame, (2 * focal) / width, (2 * focal) / height, 0, 0);
     } else {
       const radius = 31 * Math.cos(view.tilt);
       gl.uniform3f(camera.eye, radius * Math.sin(view.yaw), 31 * Math.sin(view.tilt), radius * Math.cos(view.yaw));
-      gl.uniform4f(camera.frame, (2 * scale * view.zoom) / width, (2 * scale * view.zoom) / height, view.x, view.y);
+      gl.uniform4f(
+        camera.frame,
+        (2 * scale * view.zoom) / width,
+        (2 * scale * view.zoom) / height,
+        view.x,
+        view.y - height * (view.footer ?? 0) * 0.5 * units
+      );
     }
     gl.uniform1f(camera.textureStrength, current.textureStrength ?? 0);
     gl.uniform2f(camera.center, current.camera.centerY, current.camera.centerDepth);
@@ -624,7 +838,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.uniform1i(camera.mirror, 1);
-        draw(scenery);
+        draw();
         gl.uniform1i(camera.mirror, 0);
         gl.uniform1i(camera.reflected, 3);
         gl.viewport(0, 0, width, height);
@@ -633,25 +847,37 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       if (emissive) gl.clearColor(0, 0, 0, 0);
       else gl.clearColor(239 / 255, 236 / 255, 228 / 255, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      // Use the same vertex program in both passes so depth matches down to the last bit.
+      if (current.art?.prepass) {
+        gl.colorMask(false, false, false, false);
+        gl.uniform1i(camera.depthOnly, 1);
+        draw();
+        gl.uniform1i(camera.depthOnly, 0);
+        gl.colorMask(true, true, true, true);
+        gl.depthFunc(gl.LEQUAL);
+      }
       // In a room, let the walls reject the landscape shader before it runs.
-      if (view.inside) draw(scenery);
-      if (emissive || current.art) {
-        if (view.inside) gl.depthFunc(gl.LEQUAL);
+      if (perspective) {
+        draw();
+        if (beyond) draw(beyond);
+      }
+      if (emissive || current.art || perspective) {
+        if (perspective) gl.depthFunc(gl.LEQUAL);
         else gl.disable(gl.DEPTH_TEST);
         gl.uniform1i(camera.backdrop, 1);
         gl.bindVertexArray(null);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.bindVertexArray(vao);
         gl.uniform1i(camera.backdrop, 0);
-        if (view.inside) gl.depthFunc(gl.LESS);
+        if (perspective) gl.depthFunc(gl.LESS);
         else gl.enable(gl.DEPTH_TEST);
       }
-      if (!view.inside) draw(scenery);
+      if (!perspective) draw();
+      if (current.art?.prepass && !perspective) gl.depthFunc(gl.LESS);
       if (glazing) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
-        draw(scenery, undefined, { first: count, size: glazing });
+        draw({ first: count, size: glazing });
         gl.depthMask(true);
         gl.disable(gl.BLEND);
       }
@@ -672,19 +898,32 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         actors.place(p.x, p.z, p.heading, p.altitude, p.bank, p.pitch);
         actors.writeTransform(transform);
         gl.uniformMatrix4fv(camera.model, false, transform);
-        draw(scenery, undefined, part);
+        draw(part);
       }
       gl.uniform1i(camera.rigid, 0);
     }
     if (current.animate) {
       actors.clear();
-      current.animate(actors, seconds, action);
+      current.animate(actors, seconds, action, driver ? "pilot" : view);
       if (current.art?.blendAnimation) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       }
-      draw(animated, actors.vertices());
+      stream(animated, actors.vertices());
       if (current.art?.blendAnimation) gl.disable(gl.BLEND);
+    }
+    if (current.mist) {
+      actors.clear();
+      current.mist(actors, seconds, action);
+      const particles = actors.vertices();
+      if (particles.length) {
+        gl.depthMask(false);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        stream(animated, particles);
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
+      }
     }
     if (current.trails) {
       actors.clear();
@@ -693,7 +932,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       gl.depthMask(false);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      draw(animated, actors.vertices());
+      stream(animated, actors.vertices());
       gl.disable(gl.BLEND);
       gl.depthMask(true);
       gl.uniform1i(camera.additive, 0);
@@ -710,9 +949,12 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.uniform3f(
       post.lens,
       scale * (screenHeight / height) * (current.camera.frame?.[1] ?? 37.5),
-      Math.min(1, view.zoom - 1),
+      perspective ? 1 : Math.min(1, view.zoom - 1),
       current.camera.focus
     );
+    gl.uniform1f(post.action, action);
+    gl.uniform1i(post.sceneDepth, 5);
+    gl.uniform2f(post.contact, units, driver ? 0 : emissive ? 0.039 : 0.102);
     gl.uniform1i(post.picture, 0);
     gl.uniform1i(post.riding, Number(!!perspective));
     gl.uniform1i(post.emissive, Number(emissive));
@@ -733,18 +975,20 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.deleteProgram(shadow);
     releaseMirror();
     gl.deleteVertexArray(vao);
-    for (const model of cache.values()) gl.deleteBuffer(model.buffer);
+    for (const model of cache.values()) model.geometry.dispose();
     cache.clear();
     gl.deleteBuffer(animated);
     gl.deleteTexture(picture);
     gl.deleteTexture(grain);
+    gl.deleteTexture(baked);
     for (const pass of [depth, canopy]) {
       gl.deleteTexture(pass.map);
       gl.deleteFramebuffer(pass.target);
     }
     gl.deleteFramebuffer(background);
     gl.deleteFramebuffer(composite);
-    for (const buffer of [baseColor, baseDepth, compositeDepth]) gl.deleteRenderbuffer(buffer);
+    gl.deleteTexture(compositeDepth);
+    for (const buffer of [baseColor, baseDepth]) gl.deleteRenderbuffer(buffer);
   }
   return { prepare, load, resize, paint, scaleFor, dispose };
 }

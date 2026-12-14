@@ -153,7 +153,7 @@ vec3 night(vec3 p, vec3 eye, vec3 ink) {
   mist += vec3(.08,.22,.23)*lamp;
   vec3 paint = ink*(1.-fog*.43) + mist + vec3(.024,.234,.261)*aura;
   if (rigid) {
-    vec3 normal = normalize(cross(dFdx(p),dFdy(p)));
+    vec3 normal = surfaceNormal(p);
     vec3 reflected = reflect((p-eye)/dist,normal);
     float skylight = smoothstep(.05,.75,reflected.y);
     float edge = pow(1.-clamp(abs(dot(normal,(p-eye)/dist)),0.,1.),3.);
@@ -161,12 +161,26 @@ vec3 night(vec3 p, vec3 eye, vec3 ink) {
     paint = ink + vec3(.028,.075,.105)*skylight + vec3(.17,.28,.33)*(strip*.66+edge);
     paint += mist*.48;
   }
+  if (p.y>=0.) {
+    if(!rigid && max(ink.g,ink.b)<.42){
+      vec3 n=surfaceNormal(p);
+      vec3 ray=reflect(-directionToEye(p),n);
+      float rake=exp(-8.*abs(ray.y-.103));
+      float stripe=exp(-5.*abs(ray.x+.38*ray.z));
+      if(!riding){
+        float fill=smoothstep(2.5,10.,length(p.xz))*(1.-smoothstep(4.,9.,p.y));
+        paint+=vec3(.024,.064,.079)*fill*(.51+.49*max(n.y,0.));
+      }
+      paint+=vec3(.028,.129,.162)*(rake+.19*stripe)*(.42+.58*abs(n.z));
+    }
+    return paint;
+  }
   float t = eye.y / max(.001,eye.y-p.y);
   vec2 hit = riding ? mix(eye.xz,p.xz,t) : surfacePoint(p);
   vec3 road = street(hit,riding ? t*dist : 0.);
-  if (p.y >= 0.) return paint;
   float graininess = textureLod(grain,hit*vec2(.08,.49),0.).r;
-  float strength = (.32+.54*graininess)*exp(.10*p.y);
+  float skim=fifth(1.-clamp(directionToEye(vec3(hit.x,0.,hit.y)).y,0.,1.));
+  float strength = (.31+.52*graininess+.17*skim)*exp(.10*p.y);
   return road + (paint-vec3(.02,.08,.09))*strength;
 }
 `;

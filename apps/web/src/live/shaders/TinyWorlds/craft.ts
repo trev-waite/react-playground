@@ -28,6 +28,36 @@ export function ring(x: number, y: number, z: number, rx: number, rz: number, n 
   ]);
 }
 
+// Consecutive [height, radius] stations describe the whole section, including the inside lip.
+export function turned(
+  m: Mesh,
+  center: XYZ,
+  stations: readonly (readonly [number, number])[],
+  color: number,
+  sides = 24
+) {
+  let prev: XYZ[] = [],
+    lower: XYZ[] = [];
+  const [x, y, z] = center;
+  for (const [i, [v, r]] of stations.entries()) {
+    const [v0, r0] = stations[Math.max(0, i - 1)]!;
+    const [v1, r1] = stations[Math.min(stations.length - 1, i + 1)]!;
+    const rim = ring(x, y + v, z, r, r, sides);
+    const normals = rim.map((_, j): XYZ => [
+      Math.sin((turn * j) / sides) * (v1 - v0),
+      r0 - r1,
+      Math.cos((turn * j) / sides) * (v1 - v0),
+    ]);
+    if (i)
+      for (let j = 0; j < sides; j++) {
+        const k = (j + 1) % sides;
+        m.face(color, prev[j]!, prev[k]!, rim[k]!, rim[j]!, [lower[j]!, lower[k]!, normals[k]!, normals[j]!]);
+      }
+    lower = normals;
+    prev = rim;
+  }
+}
+
 export function rod(m: Mesh, a: XYZ, b: XYZ, r: number, color: number, end = r, sides = 6) {
   const dx = b[0] - a[0],
     dy = b[1] - a[1],
@@ -39,6 +69,8 @@ export function rod(m: Mesh, a: XYZ, b: XYZ, r: number, color: number, end = r, 
     v = h ? -dx / h : 0;
   const lower: XYZ[] = [],
     upper: XYZ[] = [];
+  const normals: XYZ[] = [];
+  const slope = (r - end) / (len * len);
   for (let i = 0; i < sides; i++) {
     const s = Math.sin((turn * i) / sides),
       c = Math.cos((turn * i) / sides);
@@ -47,8 +79,14 @@ export function rod(m: Mesh, a: XYZ, b: XYZ, r: number, color: number, end = r, 
       z = v * c - (dy * u * s) / len;
     lower.push([a[0] + r * x, a[1] + r * y, a[2] + r * z]);
     upper.push([b[0] + end * x, b[1] + end * y, b[2] + end * z]);
+    if (sides >= 10) normals.push([x + dx * slope, y + dy * slope, z + dz * slope]);
   }
-  strip(m, color, lower, upper);
+  if (normals.length) {
+    for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      m.face(color, lower[i]!, lower[j]!, upper[j]!, upper[i]!, [normals[i]!, normals[j]!, normals[j]!, normals[i]!]);
+    }
+  } else strip(m, color, lower, upper);
   if (sides > 6) {
     disc(m, color, lower.reverse(), a);
     disc(m, color, upper, b);
@@ -73,26 +111,35 @@ export function slab(
 ) {
   const radius = Math.min(r, w * 0.49, d * 0.49),
     bevel = Math.min(radius * 0.65, h * 0.28, 0.11);
-  let prev: XYZ[] = [];
-  for (const [dy, inset] of [
-    [0, bevel],
-    [bevel, 0],
-    [h - bevel, 0],
-    [h, bevel],
-  ] as const) {
-    const rim: XYZ[] = [];
-    for (let j = 0; j < 4; j++) {
-      for (let i = 0; i <= 4; i++) {
-        const a = ((j + i / 4) * turn) / 4;
+  const steps = bevel > 0.031 ? 3 : 2;
+  let prev: XYZ[] = [],
+    below: XYZ[] = [];
+  for (let layer = 0; layer <= 2 * steps + 1; layer++) {
+    const top = layer > steps;
+    const elevation = ((top ? layer - steps - 1 : layer - steps) * Math.PI) / (2 * steps);
+    const c = Math.cos(elevation),
+      s = Math.sin(elevation);
+    const y0 = y + (top ? h - bevel : bevel) + bevel * s;
+    const rim: XYZ[] = [],
+      normals: XYZ[] = [];
+    for (let j = 0; j < 4; j++)
+      for (let i = 0; i <= 3; i++) {
+        const a = ((j + i / 3) * Math.PI) / 2;
+        const radial = radius - bevel * (1 - c);
         rim.push([
-          x + (j < 2 ? 1 : -1) * (w / 2 - radius) + Math.sin(a) * (radius - inset),
-          y + dy,
-          z + (j === 0 || j === 3 ? 1 : -1) * (d / 2 - radius) + Math.cos(a) * (radius - inset),
+          x + (j < 2 ? 1 : -1) * (w / 2 - radius) + Math.sin(a) * radial,
+          y0,
+          z + (j === 0 || j === 3 ? 1 : -1) * (d / 2 - radius) + Math.cos(a) * radial,
         ]);
+        normals.push([Math.sin(a) * c, s, Math.cos(a) * c]);
       }
-    }
-    if (prev.length) strip(m, color, prev, rim);
-    else disc(m, color, [...rim].reverse(), [x, y, z]);
+    if (!layer) disc(m, color, [...rim].reverse(), [x, y, z]);
+    else
+      for (let i = 0; i < rim.length; i++) {
+        const j = (i + 1) % rim.length;
+        m.face(color, prev[i]!, prev[j]!, rim[j]!, rim[i]!, [below[i]!, below[j]!, normals[j]!, normals[i]!]);
+      }
+    below = normals;
     prev = rim;
   }
   disc(m, color, prev, [x, y + h, z]);
@@ -129,14 +176,38 @@ export function boulder(
   disc(m, color, prev, [x, y + h * 1.05, z]);
 }
 
-export function carving(m: Mesh, asset: string, color: number, scale: number) {
+function unpack(asset: string) {
   const data = new DataView(Uint8Array.from(atob(asset), c => c.charCodeAt(0)).buffer);
-  const points: XYZ[] = [];
+  const positions: XYZ[] = [],
+    normals: XYZ[] = [],
+    indices: number[] = [];
   let offset = 2;
-  const coord = (i: number) => (data.getInt16(offset + i, true) * scale) / 8192;
-  for (let i = 0; i < data.getUint16(0, true); i++, offset += 6) points.push([coord(0), coord(2), coord(4)]);
-  const point = (i: number) => points[data.getUint16(offset + i, true)]!;
-  for (; offset < data.byteLength; offset += 6) m.face(color, point(0), point(2), point(4));
+  for (let i = 0; i < data.getUint16(0, true); i++, offset += 9) {
+    positions.push([
+      data.getInt16(offset, true) / 8192,
+      data.getInt16(offset + 2, true) / 8192,
+      data.getInt16(offset + 4, true) / 8192,
+    ]);
+    normals.push([data.getInt8(offset + 6), data.getInt8(offset + 7), data.getInt8(offset + 8)]);
+  }
+  for (; offset < data.byteLength; offset += 2) indices.push(data.getUint16(offset, true));
+  return { positions, normals, indices };
+}
+const library = new Map<string, ReturnType<typeof unpack>>();
+export function carving(m: Mesh, asset: string, color: number, scale: number) {
+  let model = library.get(asset);
+  if (!model) {
+    model = unpack(asset);
+    library.set(asset, model);
+  }
+  const { positions, normals, indices } = model;
+  const points = scale === 1 ? positions : positions.map(([x, y, z]): XYZ => [x * scale, y * scale, z * scale]);
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i]!,
+      b = indices[i + 1]!,
+      c = indices[i + 2]!;
+    m.face(color, points[a]!, points[b]!, points[c]!, undefined, [normals[a]!, normals[b]!, normals[c]!]);
+  }
 }
 
 export type Cascade = { x: number; y: number; z: number; width: number; drop: number; run: number };

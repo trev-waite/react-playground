@@ -41,9 +41,32 @@ function animateTown(m: Mesh, seconds: number) {
 }
 
 export const town: Diorama = {
+  tint: "#82ecff",
   name: "Meridian",
   lighting: "emissive",
   triangles: 28000,
+  walk: {
+    start: [2.46, 16.22],
+    toward: [0, 4.41, 0],
+    height: 0.81,
+    speed: 2.75,
+    floor(x, z) {
+      const a = Math.abs(x),
+        b = Math.abs(z);
+      if (Math.hypot(Math.max(a - 16.8, 0), Math.max(b - 16.8, 0)) > 3.21) return;
+      if ((a < 13.5 && b < 2.61) || (a < 6.4 && b < 3.91) || (Math.abs(a - 7.51) < 1.48 && Math.abs(b - 6.8) < 1.08))
+        return;
+      if ((Math.abs(a - 8.53) < 1.23 || Math.abs(a - 10.97) < 0.98) && Math.abs(b - 9.7) < 0.78) return;
+      if (Math.abs(a - 8.53) < 0.78 && Math.abs(b - 11.51) < 0.78) return;
+      if (
+        x * z > 0
+          ? Math.abs(a - 11.7) < 1.72 && Math.abs(b - 12.66) < 1.02
+          : Math.abs(b - 11.7) < 1.72 && Math.abs(a - 12.66) < 1.02
+      )
+        return;
+      return 0;
+    },
+  },
   camera: {
     yaw: 0.43,
     tilt: 0.52,

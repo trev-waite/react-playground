@@ -53,6 +53,34 @@ function descendants(root: ts.Node): ts.Node[] {
 }
 
 describe("layer boundaries", () => {
+  test("Tiny Worlds model dependencies are deterministic and independent of the browser and renderer", async () => {
+    const folder = "live/shaders/TinyWorlds";
+    const pending = new Set([folder + "/worlds"]);
+    const violations: string[] = [];
+    const ambient = new Set([
+      "document", "window", "navigator", "globalThis", "performance", "Date", "requestAnimationFrame",
+      "setInterval", "setTimeout", "fetch", "WebGLRenderingContext", "WebGL2RenderingContext",
+    ]);
+    for (const id of pending) {
+      const file = id + ".ts";
+      const text = await Bun.file(path.join(SRC, file)).text();
+      for (const { line, specifier, target } of importsOf(file, text)) {
+        if (!target.startsWith(folder + "/") || target === folder + "/render" || !existsSync(path.join(SRC, target + ".ts"))) {
+          violations.push(`${file}:${line} imports ${specifier} into scene code`);
+        } else pending.add(target);
+      }
+      const source = parse(file, text);
+      for (const node of descendants(source)) {
+        if ((ts.isIdentifier(node) && ambient.has(node.text)) ||
+            (ts.isPropertyAccessExpression(node) && node.expression.getText(source) === "Math" && node.name.text === "random")) {
+          const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
+          violations.push(`${file}:${line} uses ${node.getText(source)}. Use scene time, the shared controller or seeded dice.`);
+        }
+      }
+    }
+    report(violations);
+  });
+
   test("the deployable app and its shared code never import the studio or Experimental", async () => {
     const violations: string[] = [];
     for (const { file, text } of await sources(["app", "lib", "gpu"], "**/*.{ts,tsx}")) {

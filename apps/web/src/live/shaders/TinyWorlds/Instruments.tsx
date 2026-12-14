@@ -22,7 +22,7 @@ function write(node: SVGTextElement | null, text: string) {
 }
 
 export function Instruments({ driver }: { driver: Cockpit }) {
-  const flying = driver.kind === "plane";
+  const flying = driver.kind !== "bike";
   const velocity = useRef<SVGTextElement>(null);
   const bar = useRef<SVGPathElement>(null);
   const value = useRef<SVGTextElement>(null);

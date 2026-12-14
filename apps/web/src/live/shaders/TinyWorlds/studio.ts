@@ -28,13 +28,17 @@ float cover(vec3 p,vec3 n) {
 }
 `;
 
-export const paper = `
+export const paperGrain = `
 float tooth() {
   return fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
 }
-vec3 finish(vec2 uv, vec3 c) {
+vec3 printWood(vec2 uv, vec3 c) {
   float l=log2(float(textureSize(picture,0).y));
   vec3 glow=max(vec3(0.),textureLod(picture,uv,l-6.).rgb-vec3(.83,.54,.33));
   return c+glow*vec3(.22,.12,.06)+.036*tooth();
 }
+`;
+
+export const paper = `${paperGrain}
+vec3 finish(vec2 uv,vec3 c){return printWood(uv,c);}
 `;

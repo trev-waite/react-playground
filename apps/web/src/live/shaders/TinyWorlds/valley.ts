@@ -85,7 +85,7 @@ function height(x: number, z: number) {
   return mix(footing, bankHeight, smooth(landing / 0.92));
 }
 
-type Sample = { pos: XYZ; edge: number };
+type Sample = { pos: XYZ; edge: number; normal: XYZ };
 type Row = Sample[];
 
 function row(z: number, side: number): Row {
@@ -96,30 +96,32 @@ function row(z: number, side: number): Row {
     const approach = smooth(1 - Math.abs(Math.abs(x - crossing.x) - crossing.halfSpan) / 1.95);
     const width = 0.74 + 0.081 * Math.sin(2 * x + z) + 0.12 * Math.cos(z * 0.9) ** 2 + 0.34 * approach;
     const edge = Math.max(trailDistance(x, z) - width, crossing.halfSpan - 0.05 - Math.abs(x - crossing.x));
-    samples.push({ pos: [x, height(x, z), z], edge });
+    const normal: XYZ = [height(x - 0.18, z) - height(x + 0.18, z), 0.36, height(x, z - 0.18) - height(x, z + 0.18)];
+    samples.push({ pos: [x, height(x, z), z], edge, normal });
   }
   return samples;
 }
 
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
-function seam(a: Sample, b: Sample): XYZ {
+function seam(a: Sample, b: Sample) {
   const t = a.edge / (a.edge - b.edge);
-  return [mix(a.pos[0], b.pos[0], t), mix(a.pos[1], b.pos[1], t), mix(a.pos[2], b.pos[2], t)];
+  const interpolate = (u: XYZ, v: XYZ): XYZ => [mix(u[0], v[0], t), mix(u[1], v[1], t), mix(u[2], v[2], t)];
+  return { pos: interpolate(a.pos, b.pos), normal: interpolate(a.normal, b.normal) };
 }
 
 // Split triangles at the trail edge so the dirt cannot float or flicker above the grass.
 function triangle(m: Mesh, a: Sample, b: Sample, c: Sample, grass: number, dirt: number) {
   if (a.edge < 0 === b.edge < 0 && b.edge < 0 === c.edge < 0) {
-    m.face(a.edge < 0 ? dirt : grass, a.pos, b.pos, c.pos);
+    m.face(a.edge < 0 ? dirt : grass, a.pos, b.pos, c.pos, undefined, [a.normal, b.normal, c.normal]);
     return;
   }
   if (a.edge < 0 === b.edge < 0) [a, b, c] = [c, a, b];
   else if (a.edge < 0 === c.edge < 0) [a, b, c] = [b, c, a];
   const p = seam(a, b),
     q = seam(a, c);
-  m.face(a.edge < 0 ? dirt : grass, a.pos, p, q);
-  m.face(a.edge < 0 ? grass : dirt, p, b.pos, c.pos, q);
+  m.face(a.edge < 0 ? dirt : grass, a.pos, p.pos, q.pos, undefined, [a.normal, p.normal, q.normal]);
+  m.face(a.edge < 0 ? grass : dirt, p.pos, b.pos, c.pos, q.pos, [p.normal, b.normal, c.normal, q.normal]);
 }
 
 function soil(m: Mesh, [x, y, z]: XYZ, [u, h, v]: XYZ) {
@@ -196,6 +198,7 @@ export function valley() {
         }
       }
     }
+    m.material = 2;
     const colors = [0x69988b, 0x518883, 0x437b78, 0x417775, 0x568a81, 0x6d978a];
     const water = (z: number, j: number): XYZ => {
       const eddy = j === 0 || j === 6 ? 0 : 0.13 * Math.sin(z * 1.31 + j) + 0.05 * Math.cos(z * 4.22);
@@ -209,6 +212,7 @@ export function valley() {
         m.face(color, water(z + step, j), water(z + step, j + 1), water(z, j + 1), water(z, j));
       }
     }
+    m.material = 0;
     // Split the crest into narrow flutes while keeping the seams on both banks.
     const curtain = (i: number, j: number): XYZ => {
       const z = lip + ((pool - lip) * i) / 15;

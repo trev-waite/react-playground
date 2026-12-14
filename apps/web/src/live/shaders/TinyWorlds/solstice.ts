@@ -1,3 +1,4 @@
+import { loungeLight } from "./loungeLight";
 import { loungeChair, livingRoom } from "./pavilion";
 import { boulder, currentLines, curtain, dice, ring, rod, slab, strip, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
@@ -52,18 +53,19 @@ vec3 rug(vec3 p){
   return wool;
 }
 
-float contact(vec2 p, vec2 center, vec2 scale){
-  vec2 q=(p-center)/scale;
-  return exp(-dot(q,q));
-}
-
 vec3 roomLight(vec3 c,vec3 p,vec3 n,int k,float dusk){
   vec3 toEye=normalize(eye-p);
   float grainy=texture(grain,(p.xz+p.y)*1.83).r-.5;
-  if(k==10)c=rug(p)*(.97+.16*grainy);
+  if(k==10||k==9){
+    vec2 uv=(p.xz+p.y)*vec2(242.,161.);
+    float weave=sin(uv.x)*sin(uv.y)*max(0.,1.-fwidth(uv.x)*.25);
+    c=(k==10?rug(p):c)*(.952+.22*grainy+.093*weave);
+  }
   if(k==5){
     vec3 board=(abs(n.z)>.6 && p.y<7.)?p.yxz:p;
-    c*=1.+timber(board,n)*.67+grainy*.067;
+    float seam=fract((board.z+7.016)/.312);
+    float boards=step(.92,n.y)*step(p.y,3.51);
+    c*=1.+timber(board,n)*.73+grainy*.059-boards*(.128*smoothstep(.95,1.,seam)+.039*sin(floor((board.z+7.016)/.312)*24.));
   }
   if(k==12){
     vec2 woven=p.xy*98.;
@@ -81,7 +83,6 @@ vec3 roomLight(vec3 c,vec3 p,vec3 n,int k,float dusk){
   float pane=abs(fract((windowX+.96)/2.2+.5)-.5);
   float beam=smoothstep(.008,.049,pane)*(1.-smoothstep(6.72,7.04,windowY));
   beam*=smoothstep(-5.34,-5.07,windowX)*(1.-smoothstep(5.45,5.64,windowX));
-  float sunlit=beam*max(0.,dot(n,vec3(.563,.32,.76)));
   float edge=abs(dot(n,toEye));
   float bounce=.76+.18*n.y+.106*n.z-.075*n.x;
   float warm=exp(-distance(p,vec3(2.53,5.95,-2.47))*1.24)+exp(-distance(p,vec3(-4.22,5.81,-.46))*1.5);
@@ -89,29 +90,30 @@ vec3 roomLight(vec3 c,vec3 p,vec3 n,int k,float dusk){
   float ceiling=1.-.38*exp(-abs(p.y-7.127)*6.)*(1.-abs(n.y));
   float ambient=ceiling*(1.-.31*exp(-abs(p.y-3.51)*5.)*(1.-abs(n.y)));
   if(p.y<3.55){
-    float shade=contact(p.xz,vec2(-2.46,-.55),vec2(.79,.714))+contact(p.xz,vec2(.44,-2.27),vec2(.71,.78));
-    shade+=contact(p.xz,vec2(-.42,-.54),vec2(.942,.847))+.9*contact(p.xz,vec2(3.68,-3.89),vec2(2.,.97));
-    shade+=contact(p.xz,vec2(-5.662,-1.67),vec2(.57))+.89*contact(p.xz,vec2(-5.57,-5.21),vec2(2.3,.61));
-    shade+=contact(p.xz,vec2(5.08,-2.04),vec2(.61));
-    ambient*=1.-.77*min(shade,1.);
-    sunlit*=1.-smoothstep(.04,.55,shade);
+    vec2 baked=texture(lightMap,(p.xz+vec2(8.,6.75))/vec2(16.,9.)).rg;
+    ambient*=.12+.88*baked.r*baked.r;
+    beam=baked.g;
   }
-  if(p.z< -4.5){
+  if(p.z< -4.5&&p.x< -3.58){
     float shelf=abs(fract((p.y-5.5)/.942+.5)-.5);
     ambient*=1.-.55*exp(-13.*shelf)*smoothstep(4.8,5.52,-p.z);
     ambient*=1.-.6*exp(-abs(p.y-4.65)*8.)*smoothstep(4.78,5.35,-p.z);
   }
   vec3 golden=vec3(1.,.628,.25);
-  vec3 light=mix(vec3(.896,.894,.933),vec3(.42,.413,.535),dusk)*bounce;
-  light+=vec3(.887,.65,.412)*sunlit*(1.-dusk);
-  light+=golden*(.084+.165*dusk+warm*(.83+1.69*dusk));
-  if(k==8){
-    float glint=pow(max(0.,dot(n,normalize(toEye+vec3(-.58,.72,.46)))),8.);
-    c+=vec3(.138,.117,.089)*(glint+.64*pow(1.-edge,3.))+.049*grainy;
+  vec3 fill=mix(vec3(.69,.656,.706),vec3(.098,.112,.196),dusk)*bounce;
+  fill+=golden*(.112+.077*dusk+warm*(.82+2.19*dusk));
+  vec3 sunColor=vec3(2.43,1.53,.804)*beam*(1.-dusk);
+  vec3 l=normalize(vec3(.73,.328,1.));
+  float rough=k==8?.405:k==14?.273:k==5?.56:.83;
+  if(k==8)c+=grainy*.034;
+  vec3 lit=studioLight(c,n,toEye,l,sunColor,fill,rough,0.);
+  if(k==8)lit*=vec3(.764,.697,.668);
+  if(k==8||k==14){
+    vec3 r=reflect(-toEye,n);
+    float streak=smoothstep(.38,.96,r.z)*smoothstep(.3,.84,abs(r.x));
+    lit+=vec3(.32,.249,.181)*(streak+.43*fifth(1.-clamp(edge,0.,1.)))*(1.-.54*dusk);
   }
-  vec3 lit=c*light*ambient+.009+golden*.052*warm;
-  vec3 shoulder=max(vec3(0.),lit-.73);
-  return min(lit,vec3(.73))+.271*(1.-exp(-3.68*shoulder));
+  return printHighlights(lit*ambient+.012+golden*.041*warm);
 }
 
 vec3 background(vec2 p){
@@ -119,8 +121,8 @@ vec3 background(vec2 p){
   float dusk=smoothstep(0.,1.,action);
   vec3 paper=mix(vec3(.958,.887,.811),vec3(.144,.153,.24),dusk);
   float r=distance(p,vec2(${sun.x},${sun.y}-${sun.drop}*dusk));
-  float horizon=1.-smoothstep(0.,11.,abs(p.y-1.));
-  vec3 c=paper+vec3(.44,.166,.063)*horizon*horizon*dusk;
+  float warmth=exp(-.011*r*r)+.19*exp(-.0019*r*r);
+  vec3 c=paper+vec3(.49,.192,.072)*warmth*dusk;
   float grainy=texture(grain,p*.22).r-.5;
   vec3 sun=mix(vec3(.928,.301,.035),vec3(1.,.173,.047),dusk);
   sun+=vec3(.041,.187,.006)*clamp((9.8-p.y)*.116,0.,1.)+grainy*.091;
@@ -152,7 +154,9 @@ vec4 surface(vec3 n,int k) {
     vec4 image=texture(reflected,q+vec2(a*.012,(a+b)*.049));
     vec3 water=vec3(.036,.256,.238)*cool;
     vec3 reflection=mix(vec3(.78,.64,.45)*cool,image.rgb,image.a);
-    vec3 pool=mix(water,reflection,.5+.26*b)+(.139*a+.055*sin(38.*p.z+5.*p.x))*cool;
+    vec3 ripple=normalize(vec3(.13*b,1.,.34*a));
+    float grazing=fifth(1.-clamp(dot(directionToEye(p),ripple),0.,1.));
+    vec3 pool=mix(water,reflection,.49+.26*b+.35*grazing)+(.139*a+.055*sin(38.*p.z+5.*p.x))*cool;
     float path=abs(p.x-.54*(p.z-3.)-1.58);
     float fleck=smoothstep(.04,.42,a+.53*b);
     pool+=vec3(1.,.588,.198)*exp(-.7*path)*(.1+fleck*1.2)*(.74+.41*dusk);
@@ -161,7 +165,10 @@ vec4 surface(vec3 n,int k) {
   if(k==3){
     float band=fract(.14*p.x+.14*p.z-.18*p.y);
     float sheen=smoothstep(.91,.99,band)*smoothstep(1.67,4.2,abs(p.x));
-    return vec4(mix(vec3(.16,.28,.34),vec3(.94,.85,.68),sheen),.047+.075*sheen);
+    vec3 ray=reflect(-directionToEye(p),n);
+    float edge=fifth(1.-abs(dot(n,normalize(p-eye))));
+    vec3 film=mix(vec3(.072,.146,.166),vec3(.749,.676,.528),smoothstep(-.31,.41,ray.y));
+    return vec4(mix(film,vec3(.94,.85,.68),sheen),.063+.062*sheen+.317*edge);
   }
   if(k==4) {
     float wash=texture(grain,p.xy*.17).r-.5;
@@ -170,10 +177,12 @@ vec4 surface(vec3 n,int k) {
   if(!mirror && k!=6 && p.y>3.484 && p.y<7.23 && p.x> -8.1 && p.x<7.7 && p.z> -6.52 && p.z<2.09){
     return vec4(roomLight(c,p,n,k,dusk),1.);
   }
-  float light=max(0.,dot(n,normalize(vec3(-.55,1.,.38))))*exposure(.87);
+  float sunlight=exposure(1.32);
   float occlusion=mirror?.81:cover(p,n);
   float grainy=mirror?0.:k==5?timber(p,n):.27*(texture(grain,(p.xz+.57*p.y)*.26).r-.5);
   if(p.y<3.3&&k==0&&!mirror)grainy+=.15*(texture(grain,(p.xz+p.y)*1.1).r-.5);
+  if(!mirror&&(k==0||k==5))n=reliefNormal(p,n,.014*grainy);
+  float light=max(0.,dot(n,normalize(vec3(-.55,1.,.38))))*sunlight;
   float lamp=length(vec3(abs(p.x+4.9)-1.37,p.y-2.52,p.z-7.71));
   vec3 warm=vec3(1.,.49,.12)*(1.1*exp(-lamp))*(.72+1.13*dusk);
   vec3 bounce=vec3(.034,.038,.048)+warm*.24;
@@ -265,7 +274,7 @@ function pine(m: Mesh, x: number, y: number, z: number, scale: number, autumn = 
 }
 
 function pavilion(m: Mesh) {
-  m.box(-0.67, 2.98, -2.48, 16.56, 0.48, 9.42, sand);
+  slab(m, -0.67, 2.98, -2.48, 16.56, 0.48, 9.42, 0.052, sand);
   m.box(-1.64, 2.75, -2.69, 13.86, 0.25, 8.52, steel);
   m.material = 5;
   for (let i = 0; i < 29; i++) m.box(-0.65, 3.46, -6.86 + i * 0.312, 16.4, 0.036, 0.302, 0xdf9857);
@@ -276,7 +285,7 @@ function pavilion(m: Mesh) {
   for (let j = 0; j < 53; j++) m.box(-8.52 + j * 0.314, 7.166, 1.84, 0.303, 0.164, 0.066, 0xffb152);
   m.material = 0;
   m.box(-0.36, 7.39, -2.57, 16.79, 0.16, 8.99, steel);
-  m.box(-0.36, 7.55, -2.57, 16.81, 0.075, 9.02, 0x464336);
+  slab(m, -0.36, 7.55, -2.57, 16.81, 0.075, 9.02, 0.032, 0x393930);
   for (const x of [-7.56, -5.36, -3.16, -0.96, 1.24, 3.44, 5.64]) {
     for (const z of [1.14, -5.93]) m.box(x, 3.49, z, 0.095, 3.78, 0.11, steel);
   }
@@ -317,14 +326,7 @@ function pavilion(m: Mesh) {
     m.face([rust, 0x713317, 0x42352c, 0xeb9437][Math.floor(i / 12)]!, [-1.23, 5.46, -3.622], badge[i]!, badge[i + 1]!);
   loungeChair(m, -2.46, -0.55, 1.19);
   loungeChair(m, 0.44, -2.27, -0.3);
-  m.material = 5;
-  rod(m, [-0.42, 4.1, -0.54], [-0.42, 4.17, -0.54], 0.82, walnut, 0.82, 24);
-  m.material = 0;
-  for (const x of [-0.91, 0.08]) for (const z of [-0.87, -0.22]) rod(m, [x, 3.49, z], [x, 4.1, z], 0.034, steel);
-  m.box(-0.42, 4.18, -0.39, 0.43, 0.067, 0.31, rust);
-  m.box(-0.47, 4.25, -0.43, 0.42, 0.066, 0.32, ivory);
-  rod(m, [-0.03, 4.18, -0.58], [-0.03, 4.42, -0.58], 0.083, ivory, 0.117, 12);
-  rod(m, [-0.03, 4.42, -0.58], [-0.03, 4.43, -0.58], 0.093, 0x392119, 0.09, 12);
+  m.material = 9;
   for (const x of [2.62, 3.68, 4.74]) {
     slab(m, x, 3.78, -3.89, 1.05, 0.31, 1.59, 0.14, ivory);
     slab(m, x, 4.08, -4.47, 1.05, 0.77, 0.38, 0.12, 0xf1be7d);
@@ -338,8 +340,10 @@ function pavilion(m: Mesh) {
     slab(m, 0, -0.31, 0, 0.65, 0.62, 0.29, 0.08, color);
     m.place(0, 0);
   }
+  m.material = 5;
   m.box(3.68, 3.66, -3.9, 3.24, 0.15, 1.56, walnut);
   for (const x of [2.32, 5.05]) for (const z of [-4.5, -3.35]) rod(m, [x, 3.48, z], [x, 3.69, z], 0.06, steel);
+  m.material = 0;
   // The patio set fits in the narrow strip between the glass and balustrade.
   for (const z of [-0.52, -2.47]) {
     m.place(6.58, z, -1.86, 3.5);
@@ -533,7 +537,7 @@ function garden(m: Mesh) {
   boulder(m, -8.61, 0, 2.37, 2.19, 3.29, 2.56, ash);
   boulder(m, 7.67, -0.12, 6.06, 2.13, 1.25, 2.18, ash);
   for (let i = 0; i < 12; i++) {
-    m.box(-4.9, 0.26 + i * 0.267, 8.76 - i * 0.578, 2.51, 0.24, 0.67, 0xe1bd90);
+    slab(m, -4.9, 0.26 + i * 0.267, 8.76 - i * 0.578, 2.51, 0.24, 0.67, 0.027, 0xe1bd90);
     m.box(-4.9, 0, 8.73 - i * 0.578, 2.18, 0.26 + i * 0.267, 0.6, ash);
   }
   m.box(-4.9, 0, 9.43, 2.82, 0.24, 0.95, sand);
@@ -615,34 +619,65 @@ function garden(m: Mesh) {
 }
 
 export const solstice: Diorama = {
+  tint: "#ffc069",
   name: "Solstice",
-  triangles: 78400,
+  triangles: 85000,
   interior: {
     bounds: [
       [-7.75, 3.13, -6.04],
       [5.86, 7.62, 1.38],
     ],
     views: [
-      { name: "Lounge", eye: [3.88, 5.26, 0.62], toward: [-1.34, 4.69, -2.34], focal: 0.898 },
+      { name: "Lounge", eye: [4.15, 5.27, 0.69], toward: [-1.1, 4.86, -3.34], focal: 0.898 },
       { name: "Listening nook", eye: [-4.279, 5.57, -2.145], toward: [-5.47, 5.079, -5.18], focal: 0.877 },
       { name: "Terrace", eye: [6.883, 5.17, 1.22], toward: [0.43, 4.02, 4.12], focal: 0.815 },
     ],
   },
   action: {
     label: "Watch sunset",
+    reverseIcon: "M2 14h16M5 17h10M5 14a5 5 0 1 1 10 0M10 6V1M7.5 3.5 10 1l2.5 2.5",
     reverseLabel: "Watch sunrise",
-    icon: "M2 14h16M5 17h10M5.4 14a4.6 4.6 0 0 1 9.2 0M10 4v2M3.4 7.2l1.3 1.4M16.6 7.2l-1.3 1.4",
+    icon: "M2 14h16M5 17h10M5 14a5 5 0 1 1 10 0M10 1v5M7.5 3.5 10 6l2.5-2.5",
     duration: 2.8,
     target: [-3.53, 2.5, 7.71],
     radius: 1.07,
     backdrop: amount => [sun.x, sun.y - sun.drop * amount * amount * (3 - 2 * amount), sun.radius],
   },
+  walk: {
+    start: [-4.7, 9.18],
+    toward: [-2.6, 5.02, 0.38],
+    height: 1.82,
+    speed: 2.12,
+    floor(x, z) {
+      if (z > 2.16) {
+        if (Math.abs(x + 4.9) > 1.17 || z > 9.63) return;
+        return 0.24 + 0.267 * Math.max(0, Math.min(12, Math.round((9.338 - z) / 0.578)));
+      }
+      if (x < -7.45 || x > 7.37 || z < -5.52) return;
+      if (z > 1.26) return x > -5.27 ? 3.49 : undefined;
+      if (z > 0.99 && (x < -5.28 || x > -3.24)) return;
+      if (x > 5.44 || (x < -5.19 && z > -1.02) || (x > -3.64 && x < 1.34 && z < -3.6)) return;
+      if ((x > 1.79 && z < -2.97) || (x < -4.24 && z < -4.51)) return;
+      if (
+        Math.hypot(x + 2.46, z + 0.55) < 0.79 ||
+        Math.hypot(x - 0.44, z + 2.27) < 0.77 ||
+        Math.hypot((x + 0.42) * 0.77, z + 0.54) < 0.81
+      )
+        return;
+      return 3.51;
+    },
+  },
   camera: { yaw: -0.539, tilt: 0.213, centerY: 4.53, centerDepth: 0.62, focus: -0.086, frame: [32.46, 20.4] },
-  art: { fragment: poster, post: paper, reflection: true },
+  art: { prepass: true, lightMap: loungeLight, fragment: poster, post: paper, reflection: true },
   build: garden,
   glass(m) {
     m.material = 3;
-    for (const z of [1.14, -5.93]) m.face(steel, [-7.56, 3.49, z], [5.64, 3.49, z], [5.64, 7.25, z], [-7.56, 7.25, z]);
+    for (const [a, b, z] of [
+      [-7.56, 5.64, -5.93],
+      [-7.56, -5.36, 1.14],
+      [-3.16, 5.64, 1.14],
+    ] as const)
+      m.face(steel, [a, 3.49, z], [b, 3.49, z], [b, 7.25, z], [a, 7.25, z]);
     for (const x of [-7.56, 5.64]) m.face(steel, [x, 3.49, 1.14], [x, 3.49, -5.93], [x, 7.25, -5.93], [x, 7.25, 1.14]);
   },
   animate(m, t) {

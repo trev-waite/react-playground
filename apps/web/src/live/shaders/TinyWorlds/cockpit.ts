@@ -1,3 +1,4 @@
+import { NORMAL_VERTEX, NORMAL_FRAGMENT } from "./surface";
 import { flightSill, steeringFork } from "./carvings";
 import { carving, rod, stroke } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
@@ -208,10 +209,13 @@ layout(location=0) in vec3 vertex;
 layout(location=1) in vec3 pigment;
 layout(location=2) in float light;
 uniform vec4 mount;
+${NORMAL_VERTEX}
 out vec3 p;
 out vec3 albedo;
 flat out float strip;
 void main(){
+  sculpt=unpackNormal();
+  sculpt.x*=gl_InstanceID==0?1.:-1.;
   p=vertex;
   p.x*=gl_InstanceID==0?1.:-1.;
   float weight=smoothstep(.88,2.2,abs(p.x));
@@ -228,11 +232,12 @@ precision highp float;
 uniform vec3 accent;
 uniform vec4 mount;
 in vec3 p;
+${NORMAL_FRAGMENT}
 in vec3 albedo;
 flat in float strip;
 out vec4 result;
 void main(){
-  vec3 n=normalize(cross(dFdx(p),dFdy(p)));
+  vec3 n=surfaceNormal(p);
   vec3 ray=reflect(normalize(vec3(p.xy*.24,-1.)),n);
   float rim=pow(1.-abs(n.z),3.);
   float glint=pow(max(0.,1.-abs(ray.y-.45-mount.z*.32)),12.);
@@ -242,3 +247,59 @@ void main(){
   steel+=accent*.05*exp(-abs(length(p.xy-vec2(0.,.416))-.82)*12.);
   result=vec4(mix(steel,accent*(1.+mount.w*.39),strip),1.);
 }`;
+
+export function desertDash(m: Mesh) {
+  bezel(m);
+  const copper = 0x856749,
+    alloy = 0x39332d;
+  m.face(alloy, [1.33, -0.38, 0], [1.61, 0.54, 0], [3.4, 1.06, 0], [5.3, -0.38, 0]);
+  const frame: XYZ[] = [
+    [1.43, 0.098, 0.22],
+    [1.81, 0.704, 0.118],
+    [2.79, 1.19, 0.093],
+    [3.75, 3.8, 0.078],
+  ];
+  stroke(m, frame, 0.119, carbon, 8);
+  stroke(
+    m,
+    frame.map(([x, y, z]): XYZ => [x - 0.071, y + 0.069, z + 0.068]),
+    0.029,
+    copper,
+    6
+  );
+  for (let j = 0; j < 6; j++) {
+    const x = 1.748 + j * 0.143,
+      y = 0.254 + j * 0.045;
+    rod(m, [x, y, 0.11], [x + 0.06, y + 0.143, 0.112], 0.061, alloy, 0.053, 8);
+    rod(m, [x + 0.06, y + 0.143, 0.112], [x + 0.085, y + 0.211, 0.129], 0.037, copper, 0.044, 7);
+    if (j === 0 || j === 3)
+      rail(
+        m,
+        [
+          [x - 0.032, y - 0.085, 0.111],
+          [x + 0.079, y - 0.052, 0.111],
+        ],
+        0.014
+      );
+  }
+  stroke(
+    m,
+    [
+      [0.815, 0.68, 0.03],
+      [1.42, 0.641, 0.036],
+      [1.68, 0.374, 0.019],
+    ],
+    0.031,
+    copper
+  );
+  stroke(
+    m,
+    [
+      [1.57, 0.094, 0.09],
+      [2.75, 0.424, 0.102],
+      [5, 0.52, 0.12],
+    ],
+    0.069,
+    carbon
+  );
+}

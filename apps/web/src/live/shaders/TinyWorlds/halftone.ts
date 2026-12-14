@@ -1,3 +1,4 @@
+import { basket, freeThrows, net } from "./hoops";
 import { carriage } from "./carvings";
 import { carving, dice, ring, rod, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
@@ -15,6 +16,25 @@ float dots(vec2 p,float amount) {
 }
 float hash(float x){return fract(sin(x*53.51)*2781.49);}
 vec3 background(vec2 p) {
+  if(riding){
+    vec3 d=normalize(worldPos);
+    float u=atan(d.x,d.z)*15.2789;
+    float h=d.y;
+    vec3 c=mix(vec3(.987,.143,.42),vec3(.107,.051,.257),smoothstep(.16,.89,h));
+    c*=1.-dots(gl_FragCoord.xy*.185,.28*smoothstep(.16,.74,h))*.48;
+    for(int i=0;i<3;i++){
+      float j=float(i);
+      float s=u*(1.-.25*j)+.86*j;
+      float roof=.19-j*.137+.264*hash(floor(s)+j*7.);
+      if(h>roof)continue;
+      float floorY=h*51.;
+      vec3 wall=mix(vec3(.56,.215,.49),vec3(.102,.078,.251),.48*j);
+      if(fract(s*5.)<.35&&fract(floorY)<.49&&hash(floor(s*5.)+floor(floorY)*17.)>.68)
+        wall+=vec3(.65,.291,.156);
+      c=wall;
+    }
+    return mix(c,vec3(.114,.063,.203),1.-smoothstep(-.28,-.1,h));
+  }
   vec3 c=vec3(.072,.054,.185)+.042*(1.-smoothstep(0.,17.,length(p)));
   vec2 q=vec2(p.x-.47*p.y,p.y);
   if(abs(q.x)<12.&&q.y>-.7) {
@@ -45,6 +65,15 @@ vec3 background(vec2 p) {
 }
 vec4 surface(vec3 n,int k) {
   vec3 p=worldPos;
+  if(k==11){
+    float front=clamp(dot(n,directionToEye(p)),0.,1.);
+    float key=dot(n,normalize(vec3(.39,.77,.57)));
+    vec3 c=mix(vec3(.51,.046,.14),vec3(1.,.34,.039),smoothstep(-.3,.28,key));
+    c+=vec3(.12,.294,.13)*smoothstep(.497,.85,key);
+    c+=vec3(.08,.41,.78)*smoothstep(.1,.68,-n.x)*(1.-front);
+    c*=.48+.52*smoothstep(.0,.19,front);
+    return vec4(c*(1.-.21*dots(gl_FragCoord.xy*.236,.36-.19*key)),1.);
+  }
   if(k==1) {
     vec3 light=albedo;
     if(albedo.r>.95 && albedo.b<.48) light*=vec3(1.,.89,.76)+vec3(.22,.38,.28)*(1.-fract(p.y*.57));
@@ -63,7 +92,12 @@ vec4 surface(vec3 n,int k) {
     float amber=exp(-abs(p.x+5.74)*.57-abs(p.z-6.)*.29);
     amber+=.58*exp(-.99*distance(p.xz,vec2(8.22,1.32)));
     amber+=.57*exp(-.91*distance(p.xz,vec2(-2.89,6.48)));
-    return vec4(mix(street,lit,.45+.38*pool)+wave*.176+vec3(.95,.37,.043)*amber*(1.+wave),1.);
+    if(max(abs(p.x),abs(p.z))>10.99||abs(p.z)>10.)return vec4(street*.59+vec3(.124,.06,.15)+.11*wave,1.);
+    float skim=fifth(1.-clamp(directionToEye(p).y,0.,1.));
+    float brush=smoothstep(.55,.66,pool+.18*wave);
+    vec3 glaze=mix(street,lit,.413+.31*pool+.12*brush+.15*skim);
+    glaze+=vec3(.068,.093,.177)*skim*(.38+.62*brush);
+    return vec4(glaze+wave*.176+vec3(.95,.37,.043)*amber*(1.+wave),1.);
   }
   vec2 uv=vec2(p.x+p.z,p.y);
   vec2 st=gl_FragCoord.xy*min(.27,150./resolution.y);
@@ -161,7 +195,14 @@ function tank(m: Mesh, x: number, h: number, z: number, s: number) {
   for (let j = 0; j < 20; j++)
     rod(m, [-1.02 * s, (0.16 + j * 0.27) * s, 1.54 * s], [-0.55 * s, (0.16 + j * 0.27) * s, 1.54 * s], 0.03, ink);
   m.material = 0;
-  rod(m, pole(5.74), pole(6.89), 2.03 * s, 0x41315c, 0.055, 32);
+  rod(m, pole(5.67), pole(5.78), 2.02 * s, ink, 2.04 * s, 32);
+  rod(m, pole(5.78), pole(6.89), 2.03 * s, 0x41315c, 0.055 * s, 32);
+  for (let i = 0; i < 16; i++) {
+    const a = (i * turn) / 16;
+    const seam = (r: number, y: number): XYZ => [r * s * Math.sin(a), y * s, r * s * Math.cos(a)];
+    rod(m, seam(2.032, 5.79), seam(0.14, 6.86), 0.026 * s, i % 4 ? ink : 0x664977, 0.012 * s, 4);
+  }
+  rod(m, pole(6.798), pole(7.01), 0.224 * s, iron, 0.093 * s, 12);
   for (let i = 0; i < 22; i++) {
     const a = (i * turn) / 22,
       u = 1.751 * s * Math.cos(a),
@@ -279,7 +320,9 @@ function court(m: Mesh) {
   m.material = 7;
   m.box(0, 0.05, -3, 0.14, 2.82, 0.17, ink);
   m.material = 6;
-  m.box(0, 2.31, -2.83, 1.7, 1, 0.11, 0xffae83);
+  m.box(0, 2.31, -2.83, 1.7, 1, 0.11, 0xe69688);
+  for (const x of [-0.848, 0.848]) m.box(x, 2.31, -2.83, 0.038, 1, 0.156, ink);
+  for (const y of [2.29, 3.29]) m.box(0, y, -2.83, 1.735, 0.043, 0.156, ink);
   for (const x of [-0.33, 0.33]) m.box(x, 2.47, -2.76, 0.048, 0.48, 0.031, ink);
   m.box(0, 2.94, -2.76, 0.72, 0.04, 0.035, ink);
   for (const x of [-3.26, 3.26]) {
@@ -291,10 +334,9 @@ function court(m: Mesh) {
     m.box(x * 0.78, 3.62, -1.64, 0.58, 0.1, 0.35, ink);
   }
   m.material = 6;
-  const hoop = ring(0, 2.47, -2.41, 0.36, 0.36, 16);
-  stroke(m, [...hoop, hoop[0]!], 0.051, pink);
-  for (let i = 0; i < 8; i++)
-    rod(m, hoop[i * 2]!, [hoop[i * 2]![0] * 0.58, 2.02, -2.4 + (hoop[i * 2]![2] + 2.41) * 0.58], 0.018, 0xffd39a);
+  m.place(basket.x, basket.z, 0, basket.y);
+  const hoop = ring(0, 0, 0, basket.radius, basket.radius, 32);
+  stroke(m, [...hoop, hoop[0]!], basket.wire, pink);
   m.place(0, 0);
   m.material = 0;
 }
@@ -303,6 +345,7 @@ function route(a: number, r = 0): XYZ {
   return [3.62 + (5.6 + r) * Math.cos(a), 3.91, (8.1 + r) * Math.sin(a)];
 }
 
+const pillars = Array.from({ length: 28 }, (_, i) => route((turn * Math.floor(i / 2)) / 14, i % 2 ? 0.89 : -0.89));
 function railway(m: Mesh) {
   for (let i = 0; i < 112; i++) {
     const a = (i * turn) / 112,
@@ -593,21 +636,73 @@ function jumper(m: Mesh, a: number) {
 }
 
 export const halftone: Diorama = {
+  tint: "#ff83b6",
   name: "Halftone",
-  triangles: 40000,
+  triangles: 41000,
   action: {
     label: "Shoot hoops",
-    icon: "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM4 4l12 12M16 4 4 16M2 9q9 0 9 9M9 2q0 9 9 9",
+    firstPerson: { kind: "activity", create: freeThrows },
+    icon: "M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM10 2v16M4.3 4.4c3.7 3.3 3.7 7.9 0 11.2M15.7 4.4c-3.7 3.3-3.7 7.9 0 11.2",
     target: [-6.89, 6.81, 1.59],
     radius: 3.1,
     duration: 2.87,
   },
+  walk: {
+    beyond(m) {
+      m.material = 2;
+      m.face(ink, [-60, -0.04, 60], [60, -0.04, 60], [60, -0.04, -60], [-60, -0.04, -60]);
+      const rng = dice(489);
+      for (let i = 0; i < 4; i++) {
+        m.place(0, 0, (i * Math.PI) / 2);
+        for (let j = -5; j < 6; j++) {
+          const x = j * 3.72,
+            h = 2.8 + rng() * 6;
+          m.material = 7;
+          m.box(x, 0, 18.9, 3.68, h, 4.8, 0x241b43);
+          m.material = 6;
+          for (let k = 0; k < 4; k++)
+            for (let a = 0; a < 5 && a + 1.36 < h; a++) {
+              const u = x - 1.19 + k * 0.811;
+              m.face(
+                rng() < 0.59 ? 0x43336c : rng() < 0.24 ? 0xffac50 : 0xc44677,
+                [u, a + 0.87, 16.48],
+                [u + 0.32, a + 0.87, 16.48],
+                [u + 0.32, a + 1.36, 16.48],
+                [u, a + 1.36, 16.48]
+              );
+            }
+        }
+      }
+    },
+    start: [-0.46, 9.1],
+    toward: [-5.82, 2.53, 3.92],
+    height: 1.71,
+    floor(x, z) {
+      if (Math.abs(x) > 10.54 || Math.abs(z) > 9.58) return;
+      if ((x < -3.51 && z < 5.12 && z > -8.54) || (x > 0.83 && x < 6.16 && z < 1.46 && z > -5.04)) return;
+      for (const pillar of pillars) if (Math.abs(x - pillar[0]) < 0.31 && Math.abs(z - pillar[2]) < 0.31) return;
+      if (Math.abs(z - 6.66) < 0.37 && (Math.abs(x + 4.21) < 0.37 || Math.abs(x + 8.93) < 0.37)) return;
+      if (
+        Math.hypot(x + 3.38, z - 6.48) < 0.15 ||
+        Math.hypot(x + 9.65, z - 6.31) < 0.15 ||
+        Math.hypot(x - 7.78, z - 1.32) < 0.15 ||
+        Math.hypot(x - 2.03, z - 3.12) < 0.29 ||
+        Math.hypot(x - 9.23, z + 8.23) < 0.29
+      )
+        return;
+      return x < -3.07 && z < 7.16 ? 0.2 : 0;
+    },
+  },
   camera: { yaw: -0.64, tilt: 0.31, centerY: 5.29, centerDepth: 1.51, focus: -0.052, frame: [32.5, 24.12] },
-  art: { fragment: press, post: print, reflection: true },
+  art: { prepass: true, fragment: press, post: print, reflection: true },
   build: brooklyn,
   bodies: [train(0), train(1), train(2), train(3)],
-  animate(m, t, a = 0) {
-    jumper(m, a);
+  animate(m, t, a = 0, active) {
+    if (active !== "pilot" && active?.activity) active.activity.draw(m);
+    else {
+      jumper(m, a);
+      net(m, Math.max(0, 1 - Math.abs(a - 0.51) * 16));
+    }
     const step = t * 5.23;
     m.place(6.13 * Math.sin(t * 0.21), 9.19, Math.PI * 0.5 * Math.tanh(14 * Math.cos(t * 0.21)), 0.02);
     m.material = 7;
@@ -629,15 +724,15 @@ export const halftone: Diorama = {
     m.oval(0, 0.928, -0.162, 0.171, 0.223, 0.094, pink);
     m.place(0, 0);
     m.material = 6;
-    for (let i = 0; i < 75; i++) {
+    for (let i = 0; i < 41; i++) {
       const y = 5.7 - (((t + i * 0.88) * 0.73) % 5.68);
       const x = (i % 2 ? -9.44 : 0.04) + Math.sin(i * 14.1 + t) * 1.46;
       const z = 4.97 + Math.cos(i * 8.56) * 2.16 + (5.7 - y) * 0.43;
       m.face(
         i % 2 ? 0xff9e13 : 0xff461a,
-        [x - 0.09, y, z],
-        [x + 0.15, y + 0.13 * Math.sin(t * 3 + i), z],
-        [x + 0.02, y + 0.04, z + 0.14]
+        [x - 0.125, y, z],
+        [x + 0.216, y + 0.14 * Math.sin(t * 3 + i), z],
+        [x + 0.02, y + 0.04, z + 0.194]
       );
     }
   },

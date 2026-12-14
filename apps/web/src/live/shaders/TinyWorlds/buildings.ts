@@ -97,18 +97,54 @@ function needle(m: Mesh) {
 function buttress(m: Mesh, x: number, z: number, width: number, h: number) {
   m.place(x, z);
   const w = width / 2;
-  m.box(0, 0, 0, width, h, 2.1, slate);
-  m.box(0, h, 0, width * 0.94, 0.106, 1.94, 0x0e2b3b);
+  // Recessed light well behind the four mitred parapets.
+  m.box(0, h - 0.063, 0, width * 0.82, 0.063, 1.68, black);
+  m.box(0, h, 0, 0.059, 0.014, 1.41, 0x26798a);
   for (let i = 0; i < 4; i++) {
     m.place(x, z, (i * Math.PI) / 2);
     const f = i % 2 ? w : 1.05,
       a = i % 2 ? 1.05 : w;
-    m.box(a * 0.72, h * 0.69, f, 0.069, h * 0.305, 0.063, 0x206477);
+    const e = a - 0.136;
+    m.face(slate, [-e, 0, f], [e, 0, f], [e, h, f], [-e, h, f]);
+    m.face(0x102739, [e, 0, f], [a, 0, f - 0.136], [a, h, f - 0.136], [e, h, f]);
+    m.face(0x174156, [-e, h, f], [e, h, f], [a * 0.66, h + 0.254, f * 0.78], [-a * 0.66, h + 0.254, f * 0.78]);
+    m.face(0x0f2537, [e, h, f], [a, h, f - 0.136], [a * 0.78, h + 0.254, f * 0.66], [a * 0.66, h + 0.254, f * 0.78]);
+    m.face(
+      black,
+      [-a * 0.66, h + 0.254, f * 0.78],
+      [a * 0.66, h + 0.254, f * 0.78],
+      [a * 0.66, h, f * 0.78],
+      [-a * 0.66, h, f * 0.78]
+    );
+    m.face(
+      0x29647a,
+      [a * 0.66, h + 0.254, f * 0.78],
+      [a * 0.78, h + 0.254, f * 0.66],
+      [a * 0.78, h, f * 0.66],
+      [a * 0.66, h, f * 0.78]
+    );
+    m.face(
+      black,
+      [-e, h * 0.13, f],
+      [-e * 0.36, h * 0.13, f + 0.224],
+      [-e * 0.36, h * 0.58, f + 0.224],
+      [-e, h * 0.78, f]
+    );
+    m.face(
+      0x144455,
+      [-e * 0.36, h * 0.13, f + 0.224],
+      [-e * 0.29, h * 0.13, f],
+      [-e * 0.29, h * 0.58, f],
+      [-e * 0.36, h * 0.58, f + 0.224]
+    );
+    m.face(0x245269, [-e, h * 0.78, f], [-e * 0.36, h * 0.58, f + 0.224], [-e * 0.29, h * 0.58, f]);
+    inlay(m, e * 0.86, h * 0.51, f + 0.006, 0.041, h * 0.44, 0x387b8e);
+    inlay(m, e * 0.86, h * 0.86, f + 0.009, 0.034, h * 0.051, ice);
     for (let j = 0; j < 18; j++) {
       const u = ((i * 7 + j * 17) % 29) / 29;
       inlay(
         m,
-        (u - 0.5) * a * 1.57,
+        (u - 0.5) * e * 1.76,
         0.22 + (j / 19) * h,
         f + 0.015,
         0.052,

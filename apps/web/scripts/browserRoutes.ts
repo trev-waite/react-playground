@@ -433,7 +433,45 @@ async function checkLetterpressRouting(page: Page) {
   }
 }
 
-async function checkLetterpressInWebKit() {
+async function checkTinyWorlds(page: Page) {
+  const slug = "shaders/TinyWorlds";
+  const route = livePath(slug);
+  await page.goto(`${origin}${route}`);
+  await settle(page, current => current.path === route && isPageOf(current, slug));
+  const card = deckCard(page, slug);
+  const button = (name: string) => card.getByRole("button", { name, exact: true });
+  const scene = (name: string) => card.getByRole("radio", { name, exact: true }).check();
+  const model = card.locator("button:enabled:has(canvas)");
+  await model.waitFor();
+  await scene("Survey");
+  await button("Fly skiff").click();
+  await card.locator('[data-driving="skiff"]').waitFor();
+  await model.press("Escape");
+  await scene("Solstice");
+  await button("Walk").click();
+  await scene("Halftone");
+  await card.getByRole("button", { name: /^Walk in Halftone/ }).waitFor();
+  await button("Shoot hoops").click();
+  await model.press("Space");
+  await card.getByText("Short · 0 / 1").waitFor();
+  for (let i = 0; i < 10; i++) await model.press("ArrowUp");
+  await model.press("Space");
+  await card.getByText("Swish · 1 / 2").waitFor();
+  // WebKit can blur a keyboard-focused button when the next shot starts with a mouse.
+  const box = await model.boundingBox();
+  if (!box) throw new Error("The court disappeared after a shot.");
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + box.height * 0.71);
+  await page.mouse.down();
+  await page.mouse.move(x, box.y + box.height * 0.522, { steps: 5 });
+  await page.mouse.up();
+  await card.getByText("Swish · 2 / 3").waitFor();
+  await button("Overview").click();
+  await button("Walk").waitFor();
+  expect((await state(page)).path === route, "arrows and Space on the court should never page the deck");
+}
+
+async function checkInWebKit() {
   const engine = await webkit.launch();
   try {
     const page = await engine.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1 });
@@ -463,6 +501,8 @@ async function checkLetterpressInWebKit() {
       await page.keyboard.press("Escape");
       await page.mouse.up();
     }
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await checkTinyWorlds(page);
   } finally {
     await engine.close();
   }
@@ -607,7 +647,8 @@ try {
   const between = widths.filter(width => Math.abs(width - tileWidth) > SNAP && Math.abs(width - pageWidth) > SNAP);
   expect(pageWidth > tileWidth * 2, `with reduced motion the card should still grow from a tile to a page: ${tileWidth}px to ${pageWidth}px`);
   expect(between.length === 0, `with reduced motion the card should jump between tile and page, but ${between.length} frames showed it in between (first: ${between[0]}px)`);
-  if (process.argv.includes("--webkit")) await checkLetterpressInWebKit();
+  await checkTinyWorlds(calm);
+  if (process.argv.includes("--webkit")) await checkInWebKit();
 } finally {
   await browser.close();
   await server.close();

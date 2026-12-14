@@ -1,5 +1,5 @@
 import { plywood, upholstery } from "./carvings";
-import { carving, dice, ring, rod, slab, strip, turn } from "./craft";
+import { turned, disc, stroke, carving, dice, ring, rod, slab, strip, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 
 const walnut = 0x914e29,
@@ -38,25 +38,105 @@ export function loungeChair(m: Mesh, x: number, z: number, angle: number) {
   m.place(0, 0);
 }
 
-function vase(m: Mesh, x: number, y: number, z: number, h: number, color: number) {
-  let rim: XYZ[] = [];
-  for (const [dy, w] of [
-    [0, 0.16],
-    [0.07, 0.21],
-    [0.45, 0.26],
-    [0.64, 0.24],
-    [0.8, 0.108],
-    [0.98, 0.1],
-    [1, 0.114],
-    [1, 0.079],
-    [0.91, 0.078],
+export function coffeeTable(m: Mesh) {
+  m.place(-0.42, -0.54, 0.32, 3.516);
+  // The rolled edge and undercut share a softly triangular plan.
+  m.material = 5;
+  let last: XYZ[] = [];
+  for (const [r, h] of [
+    [0.793, 0.542],
+    [0.943, 0.591],
+    [0.982, 0.612],
+    [1, 0.637],
+    [0.989, 0.652],
+    [0.949, 0.658],
   ] as const) {
-    const row = ring(x, y + h * dy, z, h * w, h * w, 16);
-    if (rim.length) strip(m, color, rim, row);
-    rim = row;
+    const rim = ring(0, h, 0, 1.042 * r, 0.776 * r, 48);
+    for (const [i, point] of rim.entries()) {
+      const f = 1 + 0.118 * Math.cos((3 * i * turn) / 48 + 0.23);
+      point[0] *= f;
+      point[2] *= f;
+    }
+    if (last.length) strip(m, 0x99532b, last, rim);
+    else disc(m, walnut, [...rim].reverse(), [0, h, 0]);
+    last = rim;
   }
+  disc(m, 0xb76b34, last, [0, 0.658, 0]);
+  for (let i = 0; i < 3; i++) {
+    const a = (i * turn) / 3 + 1.36;
+    const point = (t: number, y: number): XYZ => [Math.cos(a) * t, y, Math.sin(a) * t];
+    rod(m, point(0.585, 0.022), point(0.264, 0.548), 0.033, 0x542f1f, 0.081, 12);
+    rod(m, point(0.588, 0.001), point(0.54, 0.088), 0.03, brass, 0.044, 12);
+    rod(m, point(0.264, 0.414), point(-0.182, 0.427), 0.034, steel);
+  }
+  m.material = 0;
+  for (let i = 0; i < 2; i++) {
+    const y = 0.659 + i * 0.069,
+      x = -0.19 + 0.052 * i,
+      z = 0.066 + i * 0.024;
+    m.box(x, y, z, 0.603, 0.067, 0.386, i ? 0x2f3932 : rust);
+    m.box(x + 0.018, y + 0.01, z, 0.587, 0.046, 0.389, linen);
+  }
+  for (let i = 0; i < 4; i++) m.box(-0.338 + i * 0.109, 0.797, 0.094, 0.064, 0.004, 0.22, i === 1 ? rust : linen);
+  m.material = 14;
+  turned(
+    m,
+    [0.409, 0.66, -0.047],
+    [
+      [0, 0.072],
+      [0.007, 0.083],
+      [0.026, 0.086],
+      [0.052, 0.112],
+      [0.128, 0.138],
+      [0.202, 0.137],
+      [0.214, 0.133],
+      [0.214, 0.121],
+      [0.169, 0.119],
+    ],
+    0xf3deb9,
+    28
+  );
+  m.material = 0;
+  rod(m, [0.409, 0.834, -0.047], [0.409, 0.845, -0.047], 0.124, 0x27170e, 0.124, 28);
+  const handle = Array.from({ length: 10 }, (_, i): XYZ => [
+    0.532 + 0.086 * Math.sin((i * Math.PI) / 9),
+    0.785 + 0.06 * Math.cos((i * Math.PI) / 9),
+    -0.047,
+  ]);
+  stroke(m, handle, 0.016, linen, 7);
+  m.place(0, 0);
 }
 
+function vase(m: Mesh, x: number, y: number, z: number, h: number, color: number) {
+  const profile = [
+    [0, 0.142],
+    [0.022, 0.152],
+    [0.038, 0.153],
+    [0.082, 0.19],
+    [0.21, 0.233],
+    [0.462, 0.248],
+    [0.584, 0.24],
+    [0.656, 0.205],
+    [0.742, 0.118],
+    [0.792, 0.084],
+    [0.875, 0.079],
+    [0.941, 0.087],
+    [0.97, 0.111],
+    [1, 0.114],
+    [1, 0.087],
+    [0.93, 0.071],
+    [0.85, 0.062],
+  ];
+  m.material = 14;
+  turned(
+    m,
+    [x, y, z],
+    profile.map(([v, r]) => [v! * h, r! * h] as const),
+    color,
+    18
+  );
+  m.material = 0;
+}
 function hiFi(m: Mesh) {
   const random = dice(4645);
   const x = -5.57;
@@ -137,6 +217,7 @@ function hiFi(m: Mesh) {
 }
 
 export function livingRoom(m: Mesh) {
+  coffeeTable(m);
   hiFi(m);
   m.material = 10;
   m.box(-0.74, 3.499, -1.45, 5.77, 0.021, 4.32, 0xecd6ae);

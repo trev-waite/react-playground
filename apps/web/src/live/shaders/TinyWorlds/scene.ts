@@ -1,3 +1,4 @@
+import type { Walkway } from "./person";
 import type { Interior, RoomCamera } from "./interior";
 import { STRIDE, type Mesh } from "./mesh";
 
@@ -12,11 +13,34 @@ export type Pose = {
 
 export type Motion = ReadonlyMap<number, { sample(seconds: number): Pose }>;
 
+export type Airspace = {
+  radius: number;
+  minimum: (x: number, z: number) => number;
+  ceiling: number;
+  orbit: (seconds: number) => Pose;
+  entry: number;
+};
+
+export type Activity = {
+  readonly hint: string;
+  readonly instructions: string;
+  camera: RoomCamera;
+  aim(x: number, y: number): void;
+  release(): void;
+  advance(dt: number, reduced: boolean): boolean;
+  draw(m: Mesh): void;
+  status(): string;
+};
+
+type Entry = { kind: "pilot"; body: number; landing: number } | { kind: "activity"; create: () => Activity };
+type Interaction =
+  | { reverseLabel: string; reverseIcon: string; firstPerson?: never }
+  | { firstPerson?: Entry; reverseLabel?: never; reverseIcon?: never };
+
 export type RigidBody = {
   /** Stationary mount with small rotations. Bake its shadow once from pose(0). */
   shadowAtRest?: boolean;
-  pilot?: {
-    kind: "bike" | "plane";
+  pilot?: ({ kind: "bike" | "plane"; airspace?: never } | { kind: "skiff"; airspace: Airspace }) & {
     height: number;
     color: string;
     cruise: number;
@@ -30,12 +54,16 @@ export type RigidBody = {
 
 /** GLSL hooks share world coordinates, shadow samplers and the supersampled color buffer. */
 export interface ArtDirection {
-  /** Defines background(vec2) and surface(vec3 normal, int material). */
   readonly fragment: string;
-  /** Defines finish(vec2 uv, vec3 color) after the miniature lens. */
   readonly post: string;
   readonly shadows?: boolean;
+  /** Horizontal offset toward the sun per unit of elevation. */
+  readonly sun?: readonly [number, number];
+  /** Use a depth pass for opaque models with expensive shading and substantial overlap. */
+  readonly prepass?: boolean;
   readonly blendAnimation?: boolean;
+  /** RG8 visibility atlas. The world maps its own surface coordinates into it. */
+  readonly lightMap?: { width: number; height: number; pixels: string };
   /** Mirror the static set across y=0. */
   readonly reflection?: boolean;
 }
@@ -43,13 +71,14 @@ export interface ArtDirection {
 /** Y is up. The model sits at y=0, within a 40.5 × 37.5 view at the default scale. */
 export interface Diorama {
   readonly name: string;
+  readonly tint?: `#${string}`;
   readonly art?: ArtDirection;
   readonly interior?: Interior;
+  readonly walk?: Walkway;
   /** A timed gesture or reversible transition, shared by the control and an object in the model. */
-  readonly action?: {
+  readonly action?: Interaction & {
     label: string;
     icon: string;
-    reverseLabel?: string;
     target: readonly [x: number, y: number, z: number];
     radius: number;
     duration: number;
@@ -77,7 +106,9 @@ export interface Diorama {
   /** Rigid meshes share the scenery buffer and move by transform alone. */
   readonly bodies?: readonly RigidBody[];
   /** Only moving parts go into this scratch buffer. Time pauses offscreen. */
-  animate?(mesh: Mesh, seconds: number, action?: number): void;
+  animate?(mesh: Mesh, seconds: number, action?: number, view?: AnimationView): void;
+  /** Translucent particles test against the scene without occluding one another. */
+  mist?(mesh: Mesh, seconds: number, action: number): void;
   /** Additive light geometry, depth tested against the opaque pass. */
   trails?(mesh: Mesh, seconds: number, hidden?: number, action?: number, paths?: Motion): void;
 }
@@ -105,6 +136,12 @@ export function actionClock(scene: Diorama) {
       }
       return to === 1;
     },
+    land(reduced: boolean) {
+      const entry = scene.action?.firstPerson;
+      if (entry?.kind !== "pilot") return;
+      value = reduced ? 0 : entry.landing;
+      to = reduced ? 0 : 1;
+    },
     advance(dt: number, reduced: boolean) {
       if (value === to || !scene.action) return;
       const delta = reduced ? 1 : dt / scene.action.duration;
@@ -114,7 +151,17 @@ export function actionClock(scene: Diorama) {
   };
 }
 
-export type Camera = { inside?: RoomCamera; yaw: number; tilt: number; zoom: number; x: number; y: number };
+export type AnimationView = "pilot" | { inside?: Pick<RoomCamera, "eye">; activity?: Pick<Activity, "draw"> };
+export type Camera = {
+  footer?: number;
+  activity?: Activity;
+  inside?: RoomCamera;
+  yaw: number;
+  tilt: number;
+  zoom: number;
+  x: number;
+  y: number;
+};
 
 export function openingView(scene: Diorama): Camera {
   const { yaw, tilt } = scene.camera;
