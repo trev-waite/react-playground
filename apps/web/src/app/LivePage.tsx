@@ -8,7 +8,7 @@ import { filterCatalog, type Category } from "./deck/catalogFilter";
 import { CardDeck, type DeckView } from "./deck/CardDeck";
 import { BackPill, ChromeBar, DeckChromeSlot, DeckPager, DeckViewButton, ThemeButton } from "./deck/DeckChrome";
 import { SearchDock } from "./deck/SearchDock";
-import { usePhoneLayout } from "./deck/useDocumentScroll";
+import { useIsPhone } from "./deck/useDocumentScroll";
 import { RefreshCatalogButton } from "./RefreshCatalogButton";
 import { useTheme } from "./theme/theme";
 import { prepareCode } from "./code/cardSource";
@@ -57,7 +57,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
   }
   const slot = useContext(DeckChromeSlot);
   /** Phones dock the search at the bottom, where a thumb reaches it. */
-  const docked = usePhoneLayout(documentScroll);
+  const docked = useIsPhone();
   const theme = useTheme();
   const found = cardIndexForSlug(cards, slug);
   const view: DeckView = found >= 0 ? "page" : "grid";

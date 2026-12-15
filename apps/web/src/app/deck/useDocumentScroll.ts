@@ -13,9 +13,9 @@ function isPhone() {
   return window.matchMedia(PHONE_QUERY).matches;
 }
 
-/** Phones lay Live out for touch: the document scrolls, and the search docks at the bottom. */
-export function usePhoneLayout(enabled: boolean): boolean {
-  return useSyncExternalStore(subscribe, isPhone) && enabled;
+/** Whether the screen is phone-sized, where Live lays itself out for touch. */
+export function useIsPhone(): boolean {
+  return useSyncExternalStore(subscribe, isPhone);
 }
 
 /**
@@ -24,7 +24,7 @@ export function usePhoneLayout(enabled: boolean): boolean {
  * an inner scroller gets solid bars. Marks the root so the page styles follow.
  */
 export function useDocumentScroll(enabled: boolean): boolean {
-  const active = usePhoneLayout(enabled);
+  const active = useIsPhone() && enabled;
 
   useLayoutEffect(() => {
     if (!active) return;
