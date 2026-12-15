@@ -259,6 +259,7 @@ upholstery()
 
 # Each world can keep its own models in scripts/worlds/<world>.py, as build(export).
 worlds = Path(__file__).resolve().parent / "worlds"
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(worlds))
 for script in sorted(worlds.glob("*.py")):
     importlib.import_module(script.stem).build(export)
