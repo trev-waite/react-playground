@@ -6,7 +6,7 @@ import { preview } from "vite";
 import { livePath } from "../src/lib/liveRoutes.ts";
 import type { SourceFile } from "../src/lib/types.ts";
 import { FRONT_PITCH, FRONT_YAW, orbitRadiansPerPixel } from "../src/live/particles/GandalfHologram/orbit.ts";
-import { deckCard } from "./deckCards.ts";
+import { deckCard, deckTile } from "./deckCards.ts";
 
 /**
  * Opens every card as a page on a phone-sized screen and fails when a preview
@@ -305,10 +305,26 @@ async function checkGallery() {
   if (await search.evaluate(field => field.getBoundingClientRect().top < innerHeight / 2)) {
     failures.push("On a phone the search should float at the bottom, in reach of a thumb.");
   }
+  // Safari's pull to refresh works on the grid.
+  if (await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY !== "auto")) {
+    failures.push("The grid should let Safari's pull to refresh reload the page.");
+  }
   await search.tap();
   if (await search.evaluate(field => parseFloat(getComputedStyle(field).fontSize) < 16)) {
     failures.push("The search field is small enough to trigger zoom on iOS.");
   }
+  // Safari's keyboard shrinks the visual viewport and leaves the layout viewport, where fixed elements sit, behind it.
+  const keyboard = 336;
+  const overKeyboard = await search.evaluate((field, keyboard) => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, "height", { configurable: true, get: () => innerHeight - keyboard });
+    viewport.dispatchEvent(new Event("resize"));
+    const gap = innerHeight - keyboard - field.closest('[role="search"]')!.getBoundingClientRect().bottom;
+    delete (viewport as { height?: number }).height;
+    viewport.dispatchEvent(new Event("resize"));
+    return gap;
+  }, keyboard);
+  if (overKeyboard < 8) failures.push(`With the keyboard up, the search should rest above it, not ${-overKeyboard}px behind it.`);
   await search.fill("dots");
   await page.getByRole("button", { name: "Clear search" }).tap();
   if (await search.inputValue() || !(await search.evaluate(field => document.activeElement === field))) {
@@ -367,30 +383,64 @@ async function checkGallery() {
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Clear filters" }).tap();
 
-  // iOS's own bottom search bar is 48px tall, 28px in from each side.
+  // iOS's own bottom search bar is 48px tall, 28px in from each side. It rests low, where a thumb reaches it, 16px above the safe area.
   const docked = await page.evaluate(() => {
     let dock = document.querySelector<HTMLElement>('[role="search"]');
     while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
-    const { left, right, height } = dock!.getBoundingClientRect();
-    return { left, right: innerWidth - right, height };
+    const { left, right, height, bottom } = dock!.getBoundingClientRect();
+    return { left, right: innerWidth - right, height, bottom: innerHeight - bottom };
   });
   if (Math.max(Math.abs(docked.left - 28), Math.abs(docked.right - 28), Math.abs(docked.height - 48)) > 0.5) {
     failures.push(`The docked search should match iOS's at 48px tall and 28px from each side, not ${docked.height}px tall, ${docked.left}px and ${docked.right}px in.`);
+  }
+  if (Math.abs(docked.bottom - 16) > 0.5) failures.push(`The docked search should rest 16px above the bottom of the screen, not ${docked.bottom}px.`);
+
+  // Opening a card from the grid, the search grows and rises onto its caption bar, and hands over to it there.
+  const [opened] = cards;
+  await page.evaluate(() => {
+    let dock = document.querySelector<HTMLElement>('[role="search"]');
+    while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
+    const surface = dock!.firstElementChild!;
+    const shown: DOMRect[] = [];
+    Object.assign(window, { dockFrames: shown });
+    const log = () => {
+      if (dock!.style.visibility !== "hidden") shown.push(surface.getBoundingClientRect());
+      requestAnimationFrame(log);
+    };
+    requestAnimationFrame(log);
+  });
+  await deckTile(page, opened!.slug).tap();
+  await page.waitForFunction(() => document.querySelector('[data-layout="pages"]:not([data-flying])') !== null, undefined, { timeout: SETTLE_TIMEOUT_MS });
+  const landed = await deckCard(page, opened!.slug).evaluate(article => {
+    const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
+    const last = (window as unknown as { dockFrames: DOMRect[] }).dockFrames.at(-1);
+    if (!last) return Infinity;
+    return Math.max(...(["top", "bottom", "left", "right"] as const).map(side => Math.abs(bar[side] - last[side])));
+  });
+  if (landed > 0.5) failures.push(`Opening ${opened!.title} from the grid, the search ends ${landed.toFixed(1)}px off its caption bar, so the bar jumps when the card takes it over.`);
+
+  if (await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY !== "none")) {
+    failures.push(`On ${opened!.title}'s page, a pull past the first page should not reload it.`);
   }
 
   for (const { slug, title } of cards) {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);
     if (await search.isVisible()) failures.push(`${title}'s page still shows the search over its caption.`);
-    // The search grows into this caption bar about their shared middle, down to their shared bottom edge, and hands over to it there.
+    // The search grows into this caption bar about their shared middle, rising by --dock-rise to their shared bottom edge, and hands over to it there.
     const apart = await card.evaluate(article => {
       let dock = document.querySelector<HTMLElement>('[role="search"]');
       while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
       const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
       const rest = dock!.getBoundingClientRect();
-      return Math.max(Math.abs(bar.bottom - rest.bottom), Math.abs((bar.left + bar.right) / 2 - (rest.left + rest.right) / 2));
+      const rise = document.createElement("div");
+      rise.style.cssText = "position: absolute; height: var(--dock-rise)";
+      dock!.append(rise);
+      const lift = rise.getBoundingClientRect().height;
+      rise.remove();
+      return Math.max(Math.abs(bar.bottom - (rest.bottom - lift)), Math.abs((bar.left + bar.right) / 2 - (rest.left + rest.right) / 2));
     });
-    if (apart > 0.5) failures.push(`${title}'s caption bar rests ${apart.toFixed(1)}px from where the search docks, so the search cannot grow into it in place.`);
+    if (apart > 0.5) failures.push(`${title}'s caption bar rests ${apart.toFixed(1)}px from where the search rises to, so the search cannot grow into it.`);
     const fit = card.locator("[data-deck-fit]");
     const transform = await fit.evaluate(element => (element as HTMLElement).style.transform);
     const scale = /scale\(([\d.]+)\)/.exec(transform)?.[1];
@@ -523,6 +573,38 @@ async function checkGestures() {
   if (beside.length === 0 || beside.some(Boolean)) {
     failures.push("A finger swiping beside Focus Pull's poem should be free to page the deck.");
   }
+  // Tiny Worlds keeps a finger it is using: a sideways spin of the overview, and any drag while zoomed in, walking, or driving.
+  const worlds = await openPage(page, "shaders/TinyWorlds");
+  const world = worlds.getByRole("button", { name: /^Zoom into / });
+  await world.and(page.locator(":enabled")).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  const worldBox = await world.boundingBox();
+  if (!worldBox) throw new Error("Tiny Worlds should show its world.");
+  const middle = { x: worldBox.x + worldBox.width / 2, y: worldBox.y + worldBox.height / 2 };
+  await page.evaluate(() => {
+    const held = window as unknown as { heldMoves: boolean[] };
+    held.heldMoves = [];
+    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
+  });
+  const dragWorld = async (dx: number, dy: number) => {
+    await page.evaluate(() => { (window as unknown as { heldMoves: boolean[] }).heldMoves.length = 0; });
+    const before = await page.evaluate(() => document.scrollingElement!.scrollTop);
+    await send("touchStart", { x: middle.x - dx / 2, y: middle.y - dy / 2 });
+    for (let step = 1; step <= 10; step++) await send("touchMove", { x: middle.x - dx / 2 + (dx * step) / 10, y: middle.y - dy / 2 + (dy * step) / 10 });
+    await send("touchEnd");
+    await page.waitForTimeout(400);
+    const after = await page.evaluate(() => document.scrollingElement!.scrollTop);
+    const moves = await page.evaluate(() => (window as unknown as { heldMoves: boolean[] }).heldMoves);
+    // The first moves come before the finger has travelled far enough to say which way it is going.
+    return { kept: moves.length > 0 && moves.slice(-5).every(Boolean), paged: after !== before };
+  };
+  if (!(await dragWorld(120, 0)).kept) failures.push("A sideways spin of Tiny Worlds' overview should keep the finger, not page the deck.");
+  if ((await dragWorld(0, 120)).kept) failures.push("A vertical swipe over Tiny Worlds' overview should be free to page the deck.");
+  await send("touchStart", middle);
+  await send("touchEnd");
+  await worlds.getByRole("button", { name: /^Zoom into /, pressed: true }).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  const zoomedDrag = await dragWorld(0, 120);
+  if (!zoomedDrag.kept || zoomedDrag.paged) failures.push("Dragging a zoomed-in Tiny World up or down should look around it, not page the deck.");
+
   await page.addInitScript(() => { Math.random = () => 0; });
   for (const [width, height] of [[320, 320], [667, 375], [390, 390]] as const) {
     await page.setViewportSize({ width, height });
@@ -720,4 +802,4 @@ if (failures.length > 0) {
   console.error(`Phone or standalone checks failed.\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, touch targeting works in Spacing Tidy, Focus Pull, and Letterpress, and the hologram fits compact screens, large text, and a standalone host.`);
+console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, touch targeting works in Spacing Tidy, Focus Pull, Letterpress, and Tiny Worlds, and the hologram fits compact screens, large text, and a standalone host.`);

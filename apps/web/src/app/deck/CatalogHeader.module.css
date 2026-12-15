@@ -486,7 +486,7 @@
 /* The rows ride the sheet up, so they only fade. */
 .search[data-docked] .options {
   /* Below the view controls at the top, above the dock. */
-  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--space-3) - var(--chrome-control) - var(--space-2) - var(--page-inset) - var(--footer-inset) - var(--bar) - var(--space-6));
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--space-3) - var(--chrome-control) - var(--space-2) - var(--dock-inset) - var(--bar) - var(--space-6));
   transform: none;
 }
 

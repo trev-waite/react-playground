@@ -68,6 +68,12 @@
   scroll-snap-type: y mandatory;
 }
 
+/* Pages page vertically, so a pull past the first must not reload it. The grid keeps Safari's pull to refresh. */
+:global(:root[data-scroll="document"]):has(.scroller[data-layout="pages"]),
+:global(:root[data-scroll="document"]):has(.scroller[data-layout="pages"]) :global(body) {
+  overscroll-behavior-y: none;
+}
+
 /* The small viewport (toolbars shown) and the safe-area insets, for CardDeck to measure. */
 .probe {
   position: absolute;

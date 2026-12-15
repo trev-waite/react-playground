@@ -24,8 +24,8 @@ type Held = { card: HTMLElement; from: { width: number; height: number }; to: { 
 
 /**
  * The phone's search, floating at the bottom where a thumb reaches it, and
- * the open card's caption bar too: one bar that stays where it is. As a card
- * opens the bar grows with it to the caption's size, the search fades, the
+ * the open card's caption bar too: one bar. As a card opens the bar grows with
+ * it to the caption's size and rises to where the caption rests, the search fades, the
  * caption comes up in its place, and the colors turn to the card's. Once the
  * card has landed, its own caption bar, drawn the same in the same place,
  * takes over; as it leaves, the dock takes the caption back.
@@ -91,14 +91,35 @@ export function SearchDock({ focus, shown, children }: { focus: DeckFocus; shown
       surface.style.inset = "";
       return;
     }
-    // In step with the card's flight, about the dock's bottom center: the caption lands where the dock rests.
+    // In step with the card's flight, about the dock's bottom center, rising from where the dock rests to where the caption does.
     const width = sizes.from.width + (sizes.to.width - sizes.from.width) * chrome;
     const height = sizes.from.height + (sizes.to.height - sizes.from.height) * chrome;
     const side = (sizes.from.width - width) / 2;
-    surface.style.inset = `${sizes.from.height - height}px ${side}px 0 ${side}px`;
+    const rise = `${chrome} * var(--dock-rise)`;
+    surface.style.inset = `calc(${sizes.from.height - height}px - ${rise}) ${side}px calc(${rise}) ${side}px`;
   };
 
   useMotionRender(useMemo(() => (motion ? [motion.chrome] : []), [motion]), draw);
+
+  // Safari keeps fixed elements on the layout viewport, which runs on behind the keyboard; the visual viewport ends at it.
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const dock = dockRef.current;
+    if (!viewport || !dock) return;
+    const place = () => {
+      const covered = innerHeight - viewport.height - viewport.offsetTop;
+      // Pinch zoom shrinks the visual viewport too, and the dock should not chase it.
+      const keyboard = Math.abs(viewport.scale - 1) < 0.01 ? Math.max(0, covered) : 0;
+      dock.style.setProperty("--keyboard", `${keyboard}px`);
+    };
+    place();
+    viewport.addEventListener("resize", place);
+    viewport.addEventListener("scroll", place);
+    return () => {
+      viewport.removeEventListener("resize", place);
+      viewport.removeEventListener("scroll", place);
+    };
+  }, []);
 
   useLayoutEffect(
     () => () => {
