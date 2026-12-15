@@ -95,6 +95,19 @@ describe("Safari frame rate", () => {
     expect(flying).toContain("-webkit-backdrop-filter: none !important");
   });
 
+  test("every glass blur survives the build in both Safari and Chrome", async () => {
+    // The minifier keeps only the last of a prefixed pair, so the unprefixed one Chrome reads must come last.
+    const glob = new Bun.Glob("src/{app,studio}/**/*.css");
+    for await (const file of glob.scan(web)) {
+      for (const block of (await read(file)).split("}")) {
+        const prefixed = block.search(/-webkit-backdrop-filter:/);
+        const plain = block.search(/(?<!-webkit-)backdrop-filter:/);
+        if (prefixed < 0) continue;
+        expect({ file, unprefixedAfterPrefixed: plain > prefixed }).toEqual({ file, unprefixedAfterPrefixed: true });
+      }
+    }
+  });
+
   test("previews blend their tile and page layouts as the card flies, so an elastic preview never pops", async () => {
     const card = await read("src/app/deck/DeckCard.tsx");
     expect(card).toContain("observeFit(area, fit, { progress: chrome, box: [width, height], ends })");

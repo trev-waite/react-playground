@@ -101,8 +101,8 @@
 .scroller[data-flying] .content > * *::before,
 .scroller[data-flying] .content > * *::after {
   will-change: auto !important;
-  backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* For one frame as a flight lands: see placeUnseen.ts. */
