@@ -23,7 +23,7 @@ export function useLiveLayerStyle(
     const mask = liveLayerMask(p, reducedMotion);
     style("maskImage", mask);
     style("WebkitMaskImage", mask);
-    style("opacity", opacity(reducedMotion ? 1 - p : 1));
+    style("opacity", opacity(reducedMotion || p >= 1 ? 1 - p : 1));
     style("visibility", p >= 1 ? "hidden" : "visible");
   });
 }

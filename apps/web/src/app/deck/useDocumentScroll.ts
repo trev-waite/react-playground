@@ -13,14 +13,18 @@ function isPhone() {
   return window.matchMedia(PHONE_QUERY).matches;
 }
 
+/** Whether the screen is phone-sized, where Live lays itself out for touch. */
+export function useIsPhone(): boolean {
+  return useSyncExternalStore(subscribe, isPhone);
+}
+
 /**
  * On phones the deck scrolls the document instead of its own scroller. Safari
  * only draws its toolbars as glass over the page when the document scrolls;
  * an inner scroller gets solid bars. Marks the root so the page styles follow.
  */
 export function useDocumentScroll(enabled: boolean): boolean {
-  const phone = useSyncExternalStore(subscribe, isPhone);
-  const active = enabled && phone;
+  const active = useIsPhone() && enabled;
 
   useLayoutEffect(() => {
     if (!active) return;

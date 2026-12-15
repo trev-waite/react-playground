@@ -59,6 +59,11 @@
   overflow: visible;
 }
 
+/* The scroller has no height of its own here for a percentage to fill. */
+:global(:root[data-scroll="document"]) .content {
+  min-height: 100svh;
+}
+
 :global(:root[data-scroll="document"]):has(.scroller[data-layout="pages"]:not([data-gliding])) {
   scroll-snap-type: y mandatory;
 }
@@ -96,8 +101,8 @@
 .scroller[data-flying] .content > * *::before,
 .scroller[data-flying] .content > * *::after {
   will-change: auto !important;
-  backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* For one frame as a flight lands: see placeUnseen.ts. */
@@ -111,4 +116,27 @@
 
 .scroller:not([data-flying]) .content > [data-raised] {
   transition: box-shadow 200ms var(--ease-out);
+}
+
+.header {
+  position: absolute;
+  z-index: 3;
+  container-type: inline-size;
+  margin-inline: auto;
+  transition: opacity 180ms ease, transform 240ms var(--ease-out);
+}
+
+.header[inert] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: visibility 100ms, opacity 100ms ease, transform 140ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .header,
+  .header[inert] {
+    transform: none;
+    transition: none;
+  }
 }

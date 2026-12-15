@@ -10,8 +10,8 @@
   padding: 3px;
   border-radius: var(--shell-radius-pill);
   background: var(--chrome-surface);
-  backdrop-filter: blur(16px) saturate(150%);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
   border: 1px solid var(--chrome-border);
   box-shadow: var(--chrome-shadow);
   pointer-events: auto;
@@ -80,11 +80,17 @@
   }
 }
 
+@media (max-width: 359px) {
+  .segment {
+    padding-inline: var(--space-1);
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   .track {
     background: #f4f5f7;
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     border-color: rgba(28, 36, 48, 0.08);
   }
 }

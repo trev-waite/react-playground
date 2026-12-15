@@ -27,6 +27,11 @@
      Keep in sync with deck/deckLayout.ts. */
   --page-inset: var(--space-2);
   --page-radius: var(--space-4);
+  /* A page's caption bar rests this far above its bottom edge, more on taller screens. The phone's search dock rests there too. */
+  --chrome-growth: clamp(0px, 100svh - 320px, 64px);
+  --footer-inset: calc(var(--space-2) + var(--chrome-growth) / 8);
+  /* The phone's docked search bar, as tall as iOS's own at the bottom of the screen. */
+  --dock-height: 48px;
   --grid-radius: var(--space-3);
 
   /* Shared control rhythm */
@@ -46,17 +51,19 @@
   /* CSS easing for small state changes. Travel uses the shared springs, as --spring-<name>-* in CSS. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* A spring that carries a little past its mark and settles back. */
+  --ease-spring: linear(0, 0.14 3%, 0.5 10%, 0.85 19%, 1.03 28%, 1.05 35%, 1.04 42%, 1.01 54%, 0.998 68%, 1);
 
   --shell-studio-rail-width: 320px;
   /* Dot pitch is a texture, not spacing; 16px keeps it on the 8px grid. */
   --shell-dot-size: 16px;
-  --card-shadow-contact: 0 1px 2px rgba(28, 36, 48, 0.06);
+  --card-shadow-contact: 0 0 0 1px rgba(28, 36, 48, 0.045), 0 2px 3px rgba(28, 36, 48, 0.035);
   --card-shadow:
     var(--card-shadow-contact),
-    0 12px 32px rgba(28, 36, 48, 0.08);
+    0 6px 14px -5px rgba(28, 36, 48, 0.07);
   --chrome-shadow:
     0 1px 1px rgba(15, 15, 17, 0.04),
-    0 6px 18px rgba(15, 15, 17, 0.1);
+    0 4px 12px rgba(15, 15, 17, 0.08);
   --chrome-control: 44px;
   --shell-font: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
 
@@ -81,9 +88,9 @@
   --shell-bg: #e8eaee;
   --shell-glow: #f0f2f6;
   --shell-shade: #dce1ea;
-  --shell-dot: rgba(40, 48, 64, 0.14);
-  --shell-ink: #1c2430;
-  --shell-ink-muted: #5c6678;
+  --shell-dot: rgba(40, 48, 64, 0.09);
+  --shell-ink: #171b23;
+  --shell-ink-muted: #535d70;
   --shell-accent: #2a5cff;
   --shell-surface: rgba(255, 255, 255, 0.62);
   --shell-surface-solid: #f4f5f7;
@@ -148,6 +155,11 @@ body {
 :root[data-scroll="document"] #root {
   height: auto;
   overflow: visible;
+}
+
+:root[data-scroll="document"],
+:root[data-scroll="document"] body {
+  overscroll-behavior-y: none;
 }
 
 button,

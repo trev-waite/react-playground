@@ -493,8 +493,9 @@ function fitNeeded(shape: FoldShape, t: number, frame: Frame, distance: number, 
   const halfHeight = (FIT * frame.height) / 2;
   const halfWidth = (FIT * frame.width) / 2;
   let fit = 1;
+  const place = placing(pose, 0);
   for (const [x, y] of points) {
-    const placed = placeFolded(foldPoint(shape, x, y, pose, frame), pose, 0);
+    const placed = place(foldPoint(shape, x, y, pose, frame));
     // Shrinking about the shape's own middle: the room it has above and below it, and either side, over how far it reaches.
     const reach = distance / (distance - placed.z);
     const up = (placed.y - pose.shiftY) * reach;
@@ -543,21 +544,29 @@ function rawPoseAt(shape: FoldShape, t: number, frame: Frame, distance: number):
   };
 }
 
-/** The folded point placed in the scene, turned `yaw` about its own upright as well as its pose's turn: the vertex shader's `place`. */
-export function placeFolded(p: Place, pose: FoldPose, yaw: number): Place {
-  let x = p.x - pose.center.x;
-  let y = p.y - pose.center.y;
-  let z = p.z - pose.center.z;
+/**
+ * Places folded points in the scene, turned `yaw` about their own upright as well as the pose's turn: the vertex
+ * shader's `place`. The turns are worked out once, for all the points of one pose.
+ */
+export function placing(pose: FoldPose, yaw: number): (p: Place) => Place {
   const rc = Math.cos(pose.roll);
   const rs = Math.sin(pose.roll);
-  [x, y] = [x * rc - y * rs, x * rs + y * rc];
   const yc = Math.cos(pose.turn + yaw);
   const ys = Math.sin(pose.turn + yaw);
-  [x, z] = [x * yc + z * ys, z * yc - x * ys];
   const tc = Math.cos(pose.tilt);
   const ts = Math.sin(pose.tilt);
-  [y, z] = [y * tc + z * ts, z * tc - y * ts];
-  return { x: x * pose.scale, y: y * pose.scale + pose.shiftY, z: z * pose.scale + pose.depth };
+  return p => {
+    const cx = p.x - pose.center.x;
+    const cy = p.y - pose.center.y;
+    const cz = p.z - pose.center.z;
+    const rx = cx * rc - cy * rs;
+    const ry = cx * rs + cy * rc;
+    const x = rx * yc + cz * ys;
+    const yz = cz * yc - rx * ys;
+    const y = ry * tc + yz * ts;
+    const z = yz * tc - ry * ts;
+    return { x: x * pose.scale, y: y * pose.scale + pose.shiftY, z: z * pose.scale + pose.depth };
+  };
 }
 
 /** How far the finished envelope sways either way as it idles; the box turns right round, as the sphere does. */

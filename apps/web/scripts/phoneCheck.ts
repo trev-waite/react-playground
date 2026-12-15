@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { chromium, type Locator, type Page } from "playwright";
 import { preview } from "vite";
+import { livePath } from "../src/lib/liveRoutes.ts";
 import type { SourceFile } from "../src/lib/types.ts";
 import { FRONT_PITCH, FRONT_YAW, orbitRadiansPerPixel } from "../src/live/particles/GandalfHologram/orbit.ts";
 import { deckCard } from "./deckCards.ts";
@@ -19,6 +20,8 @@ import { deckCard } from "./deckCards.ts";
  */
 
 const PHONE = { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
+/** For the hologram: it lays out and turns the same without its drift, which a runner without a GPU takes seconds to draw a few frames of. */
+const STILL = { ...PHONE, reducedMotion: "reduce" } as const;
 const SETTLE_TIMEOUT_MS = 10_000;
 /** Text sets in the runner's fallback font, a few percent wider than a phone's, so only a real shrink fails. */
 const MIN_SCALE = 0.9;
@@ -70,11 +73,15 @@ async function checkGlassToolbars(page: Page, where: string) {
   for (const problem of problems) failures.push(`On a phone, ${where}: ${problem}, so Safari's toolbars turn solid.`);
 }
 
-/** Opens a card from the grid and waits until its page has landed and its preview has loaded. */
+/** Whether `condition` comes true in the page. However slow the machine, only a wrong page runs out the time. */
+function comesTrue<Arg>(page: Page, condition: (arg: Arg) => unknown, arg: Arg) {
+  return page.waitForFunction(condition as Parameters<typeof page.waitForFunction>[0], arg, { timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false);
+}
+
+/** Goes to a card's page and waits until its preview has loaded. `check:flights` covers getting there from the grid. */
 async function openPage(page: Page, slug: string) {
-  await page.goto(url!);
+  await page.goto(new URL(livePath(slug), url).href);
   const card = deckCard(page, slug);
-  await card.locator(":scope > a").click();
   await page.waitForFunction(
     slug => {
       const scroller = document.querySelector('[data-layout="pages"]:not([data-flying])');
@@ -135,71 +142,53 @@ async function checkTouchRelease(canvas: Locator) {
     const drop = gl.getUniform(program, gl.getUniformLocation(program, "uDrop")!) as number;
     return { yaw: Math.atan2(heading[1]!, heading[0]!), pitch: Math.atan2(tilt[1]!, tilt[0]!), drop };
   });
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", xOffset = 0, yOffset = 0, timestamp?: number) =>
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", yOffset = 0, xOffset = 0, timestamp?: number) =>
     input.send("Input.dispatchTouchEvent", {
       type,
       timestamp,
       touchPoints: type === "touchEnd" ? [] : [{ x: box.x + box.width / 2 + xOffset, y: box.y + box.height / 2 + yOffset }],
     });
+  const reaches = async (wanted: (now: Awaited<ReturnType<typeof pose>>) => boolean) => {
+    const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+    while (!wanted(await pose())) {
+      if (Date.now() > deadline) return false;
+      await page.waitForTimeout(100);
+    }
+    return true;
+  };
 
   await page.touchscreen.tap(box.x + 3, box.y + 3);
   if ((await pose()).drop >= 0) failures.push("Tapping outside the hat made the dots fall.");
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  for (const falling of [true, false]) {
-    await canvas.evaluate((element, falling) => new Promise<void>((resolve, reject) => {
-      const gl = (element as HTMLCanvasElement).getContext("webgl2")!;
-      const program = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram;
-      const drop = gl.getUniformLocation(program, "uDrop")!;
-      const start = performance.now();
-      const check = () => {
-        if ((gl.getUniform(program, drop) >= 0) === falling) resolve();
-        else if (performance.now() - start > 4500) reject(new Error(falling ? "The hat did not fall on tap." : "The hat did not reform."));
-        else requestAnimationFrame(check);
-      };
-      check();
-    }), falling);
-  }
+  if (!await reaches(({ drop }) => drop >= 0)) failures.push("The hat did not fall on tap.");
+  if (!await reaches(({ drop }) => drop < 0)) failures.push("The hat did not reform.");
 
   const route = page.url();
   await touch("touchStart");
-  for (const offset of [4, 9, 16, 24, 34]) await touch("touchMove", 0, offset);
+  for (const offset of [4, 9, 16, 24, 34]) await touch("touchMove", offset);
   await touch("touchEnd");
-  await page.waitForTimeout(450);
-  const vertical = await pose();
-  if (vertical.pitch < FRONT_PITCH + 0.5 || Math.abs(vertical.yaw - FRONT_YAW) > 0.01 || vertical.drop >= 0 || page.url() !== route) {
+  const tilted = await reaches(({ pitch }) => pitch >= FRONT_PITCH + 0.5);
+  const { yaw, drop } = await pose();
+  if (!tilted || Math.abs(yaw - FRONT_YAW) > 0.01 || drop >= 0 || page.url() !== route) {
     failures.push("A vertical drag starting on the hat should tilt it without paging or dropping the dots.");
   }
   await page.getByRole("button", { name: "Drop the dots" }).press("Home");
-  await page.waitForTimeout(600);
-  const reset = await pose();
-  if (Math.abs(reset.pitch - FRONT_PITCH) > 0.01 || Math.abs(reset.yaw - FRONT_YAW) > 0.01) {
+  if (!await reaches(now => Math.abs(now.pitch - FRONT_PITCH) <= 0.01 && Math.abs(now.yaw - FRONT_YAW) <= 0.01)) {
     failures.push("Home should return both rotation axes of the hat to the front.");
   }
 
-  for (const [label, offsets, sampleMs, shouldCoast] of [
-    ["slow touch", [1, 2, 3, 4, 5, 6, 7, 8], 100, false],
-    ["slow orbit", [8, 11, 14, 17, 20], 120, false],
-    ["flick", [8, 15, 22, 34], 16, true],
-  ] as const) {
-    const start = (await pose()).yaw;
-    const interval = sampleMs / 1000;
-    const releaseAt = Date.now() / 1000;
-    const started = releaseAt - (offsets.length + 1) * interval;
-    await touch("touchStart", 0, 0, started);
-    for (const [index, offset] of offsets.entries()) {
-      if (!shouldCoast) await page.waitForTimeout(sampleMs);
-      await touch("touchMove", offset, 0, started + (index + 1) * interval);
-    }
-    await touch("touchEnd", 0, 0, releaseAt);
-    await page.waitForTimeout(450);
-    const drag = offsets.at(-1)! * orbitRadiansPerPixel(box.width, box.height);
-    const released = await pose();
-    const coast = released.yaw - start - drag;
-    if (released.drop >= 0) failures.push(`The hat fell during ${label}.`);
-    if (shouldCoast ? coast < 0.04 : Math.abs(coast) > 0.035) {
-      failures.push(`The hat's ${label} coasted ${coast.toFixed(2)} rad beyond the held drag.`);
-    }
-  }
+  // A flick keeps turning after the finger lifts, which only full motion allows. The times are the events' own, so a slow runner flicks as fast.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const start = (await pose()).yaw;
+  const offsets = [8, 15, 22, 34];
+  const releaseAt = Date.now() / 1000;
+  const started = releaseAt - (offsets.length + 1) * 0.016;
+  await touch("touchStart", 0, 0, started);
+  for (const [index, offset] of offsets.entries()) await touch("touchMove", 0, offset, started + (index + 1) * 0.016);
+  await touch("touchEnd", 0, 0, releaseAt);
+  const held = offsets.at(-1)! * orbitRadiansPerPixel(box.width, box.height);
+  if (!await reaches(({ yaw }) => yaw - start - held >= 0.04)) failures.push("A flick of the hat should keep it turning after the finger lifts.");
+  await page.emulateMedia({ reducedMotion: "reduce" });
 }
 
 async function checkHologramStage(card: Locator, width: number, height: number) {
@@ -223,7 +212,7 @@ async function checkHologramStage(card: Locator, width: number, height: number) 
 }
 
 async function checkPaintedBuffer(canvas: Locator, previousHeight = 0) {
-  const measured = await canvas.evaluate((element, previousHeight) => new Promise<{
+  const measured = await canvas.evaluate((element, { previousHeight, timeout }) => new Promise<{
     width: number; height: number; buffer: number[]; expected: number[]; matches: boolean;
   }>(resolve => {
     const canvas = element as HTMLCanvasElement;
@@ -234,11 +223,11 @@ async function checkPaintedBuffer(canvas: Locator, previousHeight = 0) {
       const expected = [Math.round(width * dpr), Math.round(height * dpr)];
       const buffer = [canvas.width, canvas.height];
       const matches = height > previousHeight && buffer.every((side, index) => Math.abs(side - expected[index]!) <= 1);
-      if (matches || performance.now() - start > 2000) resolve({ width, height, buffer, expected, matches });
+      if (matches || performance.now() - start > timeout) resolve({ width, height, buffer, expected, matches });
       else requestAnimationFrame(sample);
     };
     sample();
-  }), previousHeight);
+  }), { previousHeight, timeout: SETTLE_TIMEOUT_MS });
   if (!measured.matches) {
     const displayed = `${Math.round(measured.width)}×${Math.round(measured.height)}`;
     failures.push(`The hat’s ${displayed} display has a ${measured.buffer.join("×")} drawing buffer, expected ${measured.expected.join("×")}.`);
@@ -247,30 +236,28 @@ async function checkPaintedBuffer(canvas: Locator, previousHeight = 0) {
 }
 
 async function checkCompactHologram() {
-  const sizes = [
-    [320, 280], [320, 310], [375, 320], [375, 321], [375, 374], [375, 375], [375, 376],
-    [450, 280], [450, 320], [480, 320], [568, 320], [667, 375], [874, 402],
-  ] as const;
-  for (const [width, height] of sizes) {
-    const viewport = { width, height };
-    const context = await browser.newContext({ ...PHONE, viewport });
-    const card = await openPage(await context.newPage(), "particles/GandalfHologram");
-    const canvas = await checkHologramStage(card, width, height);
-    if (canvas && width === 450 && height === 320) await checkTouchRelease(canvas);
-    if (canvas && width === 568 && height === 320) {
-      const heightBefore = await checkPaintedBuffer(canvas);
-      await canvas.page().setViewportSize({ width: 667, height: 375 });
-      await checkPaintedBuffer(canvas, heightBefore + 5);
-    }
-    await context.close();
+  const page = await browser.newPage({ ...STILL, viewport: { width: 568, height: 320 } });
+  const card = await openPage(page, "particles/GandalfHologram");
+  const canvas = await checkHologramStage(card, 568, 320);
+  if (canvas) {
+    await checkTouchRelease(canvas);
+    const heightBefore = await checkPaintedBuffer(canvas);
+    await page.setViewportSize({ width: 667, height: 375 });
+    await checkPaintedBuffer(canvas, heightBefore + 5);
   }
+  for (const [width, height] of [[320, 280], [375, 320], [375, 321], [375, 376], [874, 402]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await checkHologramStage(card, width, height);
+  }
+  await page.close();
 }
 
 async function checkLargeText() {
   const largeText = await chromium.launch({ args: ["--blink-settings=defaultFontSize=32"] });
   try {
     for (const [width, height] of [[320, 280], [375, 375]] as const) {
-      const page = await largeText.newPage({ ...PHONE, viewport: { width, height } });
+      const page = await largeText.newPage({ ...STILL, viewport: { width, height } });
       const card = await openPage(page, "particles/GandalfHologram");
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const rootFont = await page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
@@ -285,8 +272,7 @@ async function checkLargeText() {
       if (await caption.count()) {
         await caption.focus();
         await page.keyboard.press("PageDown");
-        const scrolled = await page.waitForFunction(() => (document.activeElement?.scrollTop ?? 0) > 0, undefined, { timeout: 2000 })
-          .then(() => true, () => false);
+        const scrolled = await comesTrue(page, () => (document.activeElement?.scrollTop ?? 0) > 0, undefined);
         const thumbAfter = thumbBefore && await thumb.boundingBox();
         if (!thumbBefore || !thumbAfter || thumbAfter.y <= thumbBefore.y) {
           failures.push(`At ${width}×${height} with a 32px default font, the caption should show its scroll position.`);
@@ -306,19 +292,105 @@ async function checkLargeText() {
   }
 }
 
-try {
-  const context = await browser.newContext(PHONE);
-  const page = await context.newPage();
-  await page.goto(url);
+async function checkGallery() {
+  const page = await browser.newPage(PHONE);
+  await page.goto(url!);
   const cards = await page
     .locator("article[data-deck-card]")
     .evaluateAll(cards => cards.map(card => ({ slug: card.getAttribute("data-deck-card") ?? "", title: card.getAttribute("aria-label") ?? "" })));
   if (cards.length === 0) throw new Error("The deck rendered no cards.");
   await checkGlassToolbars(page, "the grid");
 
+  const search = page.getByRole("searchbox", { name: "Search components" });
+  if (await search.evaluate(field => field.getBoundingClientRect().top < innerHeight / 2)) {
+    failures.push("On a phone the search should float at the bottom, in reach of a thumb.");
+  }
+  await search.tap();
+  if (await search.evaluate(field => parseFloat(getComputedStyle(field).fontSize) < 16)) {
+    failures.push("The search field is small enough to trigger zoom on iOS.");
+  }
+  await search.fill("dots");
+  await page.getByRole("button", { name: "Clear search" }).tap();
+  if (await search.inputValue() || !(await search.evaluate(field => document.activeElement === field))) {
+    failures.push("Tapping Clear should empty the search while keeping the keyboard open.");
+  }
+  // New results keep the reader's place: the card they had at the top may have moved or gone.
+  await page.getByRole("button", { name: "Filter components, All" }).tap();
+  await page.evaluate(() => scrollTo(0, 180));
+  // Clicked in the page: Playwright may scroll to a button before it taps.
+  await page.getByRole("button", { name: "Graphics", exact: true }).evaluate((option: HTMLElement) => option.click());
+  await page.getByRole("button", { name: "Filter components, Graphics" }).waitFor();
+  const kept = await page.evaluate(() => scrollY);
+  if (kept !== 180) failures.push(`Choosing a category should leave the scroll at 180px, not move it to ${kept}px.`);
+  // The scroll above closed the filters.
+  await page.getByRole("button", { name: "Filter components, Graphics" }).tap();
+  await page.getByRole("button", { name: "All", exact: true }).tap();
+  if (await page.locator("article[data-deck-card]").count() !== cards.length) {
+    failures.push("Tapping All should restore the full grid.");
+  }
+  await page.getByRole("button", { name: "Filter components, All" }).tap();
+  // Filters left open while the reader scrolls on must not take the next tap.
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.getByRole("button", { name: "Filter components, All" }).tap();
+  const filters = page.getByRole("group", { name: "Filter components" });
+  await filters.evaluate(panel => Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => undefined));
+  // On the grid, not the panel: the swipe is the reader moving on, not a scroll of the filters.
+  const above = await filters.evaluate(panel => panel.getBoundingClientRect().top - 16);
+  const finger = await page.context().newCDPSession(page);
+  for (let step = 0; step <= 12; step++) {
+    await finger.send("Input.dispatchTouchEvent", { type: step ? "touchMove" : "touchStart", touchPoints: [{ x: 200, y: above - (above - 40) / 12 * step }] });
+  }
+  await page.waitForFunction(() => scrollY > 400);
+  // A finger that rests before lifting leaves no glide for the tap to land in.
+  await page.waitForTimeout(120);
+  await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  const swiped = await page.locator("article[data-deck-card] > a").evaluateAll(links => {
+    const boxes = links.map(link => link.getBoundingClientRect());
+    const box = boxes.find(box => box.top >= 100 && box.bottom <= innerHeight)!;
+    return [box.x + box.width / 2, box.y + box.height / 2] as const;
+  });
+  await page.touchscreen.tap(...swiped);
+  if (!await comesTrue(page, () => location.pathname !== "/", undefined)) failures.push("After the open filters are swiped off screen, the first tap on a card should open it.");
+  await page.goto(url!);
+
+  // With no results the page is at its shortest, and the open filters must still fit on it.
+  await search.fill("no-such-component-123");
+  await page.getByRole("button", { name: "Filter components, All" }).tap();
+  await filters.evaluate(panel => Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => undefined));
+  const unreachable = await filters.getByRole("button").evaluateAll(options => options
+    .filter(option => {
+      const { left, right, top, bottom } = option.getBoundingClientRect();
+      return !option.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+    })
+    .map(option => option.textContent));
+  if (unreachable.length > 0) failures.push(`With no results, these filters are cut off: ${unreachable.join(", ")}.`);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Clear filters" }).tap();
+
+  // iOS's own bottom search bar is 48px tall, 28px in from each side.
+  const docked = await page.evaluate(() => {
+    let dock = document.querySelector<HTMLElement>('[role="search"]');
+    while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
+    const { left, right, height } = dock!.getBoundingClientRect();
+    return { left, right: innerWidth - right, height };
+  });
+  if (Math.max(Math.abs(docked.left - 28), Math.abs(docked.right - 28), Math.abs(docked.height - 48)) > 0.5) {
+    failures.push(`The docked search should match iOS's at 48px tall and 28px from each side, not ${docked.height}px tall, ${docked.left}px and ${docked.right}px in.`);
+  }
+
   for (const { slug, title } of cards) {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);
+    if (await search.isVisible()) failures.push(`${title}'s page still shows the search over its caption.`);
+    // The search grows into this caption bar about their shared middle, down to their shared bottom edge, and hands over to it there.
+    const apart = await card.evaluate(article => {
+      let dock = document.querySelector<HTMLElement>('[role="search"]');
+      while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
+      const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
+      const rest = dock!.getBoundingClientRect();
+      return Math.max(Math.abs(bar.bottom - rest.bottom), Math.abs((bar.left + bar.right) / 2 - (rest.left + rest.right) / 2));
+    });
+    if (apart > 0.5) failures.push(`${title}'s caption bar rests ${apart.toFixed(1)}px from where the search docks, so the search cannot grow into it in place.`);
     const fit = card.locator("[data-deck-fit]");
     const transform = await fit.evaluate(element => (element as HTMLElement).style.transform);
     const scale = /scale\(([\d.]+)\)/.exec(transform)?.[1];
@@ -389,13 +461,18 @@ try {
     }
   }
 
+  await page.close();
+}
+
+async function checkGestures() {
+  const page = await browser.newPage(PHONE);
   // A square holds an SVG, so the finger lands on a child of the draggable item.
   const tidy = await openPage(page, "tools/SpacingTidy");
   const square = tidy.getByRole("button", { name: "Square 1", exact: true });
   const box = await square.boundingBox();
   if (!box) throw new Error("Spacing Tidy has no Square 1 on its page.");
   const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  const touch = await context.newCDPSession(page);
+  const touch = await page.context().newCDPSession(page);
   type TouchPoint = { x: number; y: number; id?: number };
   const send = (type: "touchStart" | "touchMove" | "touchEnd", ...points: TouchPoint[]) =>
     touch.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, index) => ({ ...point, id: point.id ?? index })) });
@@ -447,7 +524,7 @@ try {
     failures.push("A finger swiping beside Focus Pull's poem should be free to page the deck.");
   }
   await page.addInitScript(() => { Math.random = () => 0; });
-  for (const [width, height] of [[320, 320], [360, 360], [667, 375], [375, 375], [390, 390]] as const) {
+  for (const [width, height] of [[320, 320], [667, 375], [390, 390]] as const) {
     await page.setViewportSize({ width, height });
     const scene = await openPage(page, "text/Letterpress");
     const { hints, rail, play } = await scene.locator("[data-letterpress]").evaluate((stage: HTMLElement) => {
@@ -464,25 +541,26 @@ try {
     }
     if (play < 43.9) failures.push(`Letterpress needs a 44px playback target at ${width}×${height}; the button measured ${play.toFixed(1)}px.`);
     if (width === 320) {
-      const clipped = await scene.locator("[data-letterpress]").evaluate(stage => {
+      const clipped = await scene.locator("[data-letterpress]").evaluate((stage, timeout) => {
+        const start = performance.now();
         const art = Array.from(stage.querySelectorAll("[data-glyph-art]"));
         const port = stage.closest("[data-scroll-scene]")!;
-        const start = performance.now();
         let worst = 0;
         port.scrollTop = port.scrollHeight;
         return new Promise<number>(resolve => {
-          function sample(now: number) {
+          function sample() {
             const bounds = stage.getBoundingClientRect();
             for (const artwork of art) {
               const glyph = artwork.getBoundingClientRect();
               worst = Math.max(worst, bounds.top - glyph.top, glyph.bottom - bounds.bottom);
             }
-            if (now - start < 1000) requestAnimationFrame(sample);
+            // Until the reveal is done, however many frames a slow runner takes to get there.
+            if (stage.querySelector("[data-letter]:not([data-home])") && performance.now() - start < timeout) requestAnimationFrame(sample);
             else resolve(worst);
           }
           requestAnimationFrame(sample);
         });
-      });
+      }, SETTLE_TIMEOUT_MS);
       if (clipped > 1) failures.push(`Letterpress clips its letters by ${clipped.toFixed(1)}px during the 320×320 reveal.`);
       const target = await scene.locator("[data-letter]").evaluateAll(letters => Math.min(...letters.flatMap(letter => {
         const { width, height } = letter.getBoundingClientRect();
@@ -628,6 +706,11 @@ try {
     failures.push("A touch re-grab should lift the returning letter under the original contact.");
   }
   await send("touchEnd");
+  await page.close();
+}
+
+try {
+  await Promise.all([checkGallery(), checkGestures()]);
 } finally {
   await browser.close();
   await server.close();

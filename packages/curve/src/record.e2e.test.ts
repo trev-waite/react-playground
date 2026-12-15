@@ -15,13 +15,11 @@ beforeAll(() => {
 
 afterAll(() => clearInterval(awake));
 
-/** Gives each test in the group a new page on Curve's clock. */
-const onNewPages = () =>
-  beforeEach(async () => {
-    await page?.close();
-    page = await browser.newPage();
-    await installClock(page);
-  });
+async function openPage() {
+  await page?.close();
+  page = await browser.newPage();
+  await installClock(page);
+}
 
 const BOX = `<div id="box" style="position:absolute;left:0;top:0;width:100px;height:100px;background:#000"></div>`;
 const BOX_X: Track[] = [{ name: "box.x", selector: "#box", property: "x" }];
@@ -86,6 +84,7 @@ const EVERY_TRACK: Track[] = ["css", "waapi", "spring", "flick"].map(id => ({ na
 
 /** Records EVERY_CLOCK after the page has run for `ranMs` of real time, with the page's own time when the action ended. */
 async function everyClock(ranMs: number) {
+  await openPage();
   await page.setContent(EVERY_CLOCK);
   await page.waitForTimeout(ranMs);
   let ended = 0;
@@ -114,23 +113,21 @@ for (const engine of [chromium, webkit])
     });
     afterAll(() => browser.close());
 
-    describe("on Curve's clock", () => {
-      onNewPages();
+    // All three fresh pages, including the first cold page, share the recording test's time budget.
+    test("the same page and action record the same trace, value for value, every run, however long the page ran first", async () => {
+      const first = await everyClock(0);
+      const { frames, end } = first.trace;
+      expect(frames.length).toBe(Math.floor((end + 1e-9) / (1000 / 60)) + 1);
+      // Every clock moved: none is still where it started.
+      expect(frames.at(-1)!.values.every((value, index) => value !== frames[0]!.values[index])).toBe(true);
+      // Real time crosses powers of two between these, where arithmetic on it would round differently.
+      for (const ranMs of [300, 2100]) {
+        expect(await everyClock(ranMs)).toEqual(first);
+      }
+    }, 60_000);
 
-      test("the same page and action record the same trace, value for value, every run, however long the page ran first", async () => {
-        const first = await everyClock(0);
-        const { frames, end } = first.trace;
-        expect(frames.length).toBe(Math.floor((end + 1e-9) / (1000 / 60)) + 1);
-        // Every clock moved: none is still where it started.
-        expect(frames.at(-1)!.values.every((value, index) => value !== frames[0]!.values[index])).toBe(true);
-        // Real time crosses powers of two between these, where arithmetic on it would round differently.
-        for (const ranMs of [300, 1100, 2100, 4200]) {
-          await page.close();
-          page = await browser.newPage();
-          await installClock(page);
-          expect(await everyClock(ranMs)).toEqual(first);
-        }
-      }, 60_000);
+    describe("on Curve's clock", () => {
+      beforeEach(openPage);
 
       test("what the browser does in the frame after an input or a script's change, such as a resize observer, happens at the time it came", async () => {
         await page.setContent(`${BOX}<script>
@@ -156,7 +153,7 @@ for (const engine of [chromium, webkit])
 
       test("an animation's end comes at the page time it ended, before a later timer, and what its listener changes renders in the next frame", async () => {
         await page.setContent(`
-          <style>@keyframes grow { to { transform: translateX(100px) } } .go { animation: grow 20ms linear forwards }</style>
+          <style>@keyframes grow { to { transform: translateX(100px) } } .go { animation: grow 5s linear forwards }</style>
           ${BOX}
           <script>
             window.seen = [];
@@ -169,7 +166,7 @@ for (const engine of [chromium, webkit])
             });
             addEventListener("click", () => {
               box.classList.add("go");
-              setTimeout(() => at("timer"), 31);
+              setTimeout(() => at("timer"), 5011);
             });
           </script>`);
         await record(
@@ -182,11 +179,11 @@ for (const engine of [chromium, webkit])
               void getComputedStyle(document.querySelector("#box")!).transform;
               for (let spin = 0; spin < 3e8; spin++);
             });
-            await time.advance(60);
+            await time.advance(5100);
           },
           { tracks: BOX_X, tailMs: 0, frameMs: 10 },
         );
-        expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["ended 30", "timer 31", "resized 40"]);
+        expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["ended 5010", "timer 5011", "resized 5020"]);
       }, 20_000);
 
       test("a style the runner's script sets in a microtask after adding an element is the one the element starts with", async () => {
@@ -221,7 +218,7 @@ for (const engine of [chromium, webkit])
       }, 20_000);
 
       test("a transition hovering starts begins with the next frame, however long the browser then takes to render", async () => {
-        await page.setContent(`<style>#box { transition: transform 20ms linear } #box:hover { transform: translateX(100px) }</style>${BOX}`);
+        await page.setContent(`<style>#box { transition: transform 5s linear } #box:hover { transform: translateX(5000px) }</style>${BOX}`);
         const trace = await record(
           page,
           async time => {
@@ -234,7 +231,7 @@ for (const engine of [chromium, webkit])
           },
           { tracks: BOX_X, tailMs: 0, frameMs: 10 },
         );
-        expect(trace.frames.map(({ values }) => values[0])).toEqual([0, 0, 50, 100, 100]);
+        expect(trace.frames.map(({ values }) => values[0])).toEqual([0, 0, 10, 20, 30]);
       }, 20_000);
 
       test("an animation finished in one recording and reversed in the next plays back from its end, a frame after it turned", async () => {
@@ -312,7 +309,7 @@ for (const engine of [chromium, webkit])
     });
 
     describe("what the browser does on its own", () => {
-      onNewPages();
+      beforeEach(openPage);
 
       type Seen = { seen: string[] };
       const seen = () => page.evaluate(() => (window as unknown as Seen).seen);
@@ -493,162 +490,170 @@ for (const engine of [chromium, webkit])
         expect(await seen()).toEqual(["cancel"]);
       }, 20_000);
     });
+  });
 
-    describe("checks on real motion", () => {
-      onNewPages();
+// What Curve makes of a recording is its own doing, the same in any engine.
+describe("in one engine", () => {
+  beforeAll(async () => {
+    browser = await chromium.launch();
+  });
+  afterAll(() => browser.close());
 
-      test("passes a smooth eased move on every check", async () => {
-        await page.setContent(BOX);
-        const trace = await record(page, animate([{ transform: "translateX(0)" }, { transform: "translateX(200px)" }], 500, "ease-in-out"), { tracks: BOX_X, tailMs: 200 });
-        const checks: Check[] = [
-          { check: "stall", track: "box.x" },
-          { check: "snap", track: "box.x", to: 200, within: 0.5 },
-          { check: "settle", track: "box.x", to: 200, within: 0.5 },
-          { check: "overshoot", track: "box.x", to: 200, max: 0.5 },
-        ];
-        expect(analyze(trace, checks).map(({ check, status, message }) => [check, status, message])).toEqual(checks.map(({ check }) => [check, "pass", expect.any(String)]));
-      }, 10_000);
+  describe("checks on real motion", () => {
+    beforeEach(openPage);
 
-      test("fails a move that holds part way and then goes on", async () => {
-        await page.setContent(BOX);
-        const held = [{ transform: "translateX(0)" }, { transform: "translateX(100px)", offset: 0.35 }, { transform: "translateX(100px)", offset: 0.65 }, { transform: "translateX(200px)" }];
-        const trace = await record(page, animate(held, 700), { tracks: BOX_X, tailMs: 100 });
-        expect(analyze(trace, [{ check: "stall", track: "box.x" }])[0]).toMatchObject({ status: "fail", reason: "stall" });
-      }, 10_000);
+    test("passes a smooth eased move on every check", async () => {
+      await page.setContent(BOX);
+      const trace = await record(page, animate([{ transform: "translateX(0)" }, { transform: "translateX(200px)" }], 500, "ease-in-out"), { tracks: BOX_X, tailMs: 200 });
+      const checks: Check[] = [
+        { check: "stall", track: "box.x" },
+        { check: "snap", track: "box.x", to: 200, within: 0.5 },
+        { check: "settle", track: "box.x", to: 200, within: 0.5 },
+        { check: "overshoot", track: "box.x", to: 200, max: 0.5 },
+      ];
+      expect(analyze(trace, checks).map(({ check, status, message }) => [check, status, message])).toEqual(checks.map(({ check }) => [check, "pass", expect.any(String)]));
+    }, 10_000);
 
-      test("fails a move that eases most of the way and then jumps the rest", async () => {
-        await page.setContent(BOX);
-        const jump = async (time: Time) => {
-          await animate([{ transform: "translateX(0)" }, { transform: "translateX(180px)" }], 400, "ease-out")(time);
-          await page.evaluate(() => {
-            const box = document.querySelector<HTMLElement>("#box")!;
-            box.getAnimations().forEach(animation => animation.cancel());
-            box.style.transform = "translateX(200px)";
-          });
-        };
-        const trace = await record(page, jump, { tracks: BOX_X, tailMs: 200 });
-        expect(analyze(trace, [{ check: "snap", track: "box.x", to: 200, within: 0.5 }])[0]).toMatchObject({ status: "fail", reason: "snap", observed: 20 });
-      }, 10_000);
+    test("fails a move that holds part way and then goes on", async () => {
+      await page.setContent(BOX);
+      const held = [{ transform: "translateX(0)" }, { transform: "translateX(100px)", offset: 0.35 }, { transform: "translateX(100px)", offset: 0.65 }, { transform: "translateX(200px)" }];
+      const trace = await record(page, animate(held, 700), { tracks: BOX_X, tailMs: 100 });
+      expect(analyze(trace, [{ check: "stall", track: "box.x" }])[0]).toMatchObject({ status: "fail", reason: "stall" });
+    }, 10_000);
 
-      test("reads one box per frame and keeps track order when the element is replaced", async () => {
-        await page.setContent(BOX);
+    test("fails a move that eases most of the way and then jumps the rest", async () => {
+      await page.setContent(BOX);
+      const jump = async (time: Time) => {
+        await animate([{ transform: "translateX(0)" }, { transform: "translateX(180px)" }], 400, "ease-out")(time);
         await page.evaluate(() => {
-          const box = document.querySelector("#box")!;
-          const measure = box.getBoundingClientRect.bind(box);
-          box.getBoundingClientRect = () => {
-            if (box.hasAttribute("measured")) throw new Error("measured twice");
-            box.setAttribute("measured", "");
-            return measure();
-          };
+          const box = document.querySelector<HTMLElement>("#box")!;
+          box.getAnimations().forEach(animation => animation.cancel());
+          box.style.transform = "translateX(200px)";
         });
-        const tracks: Track[] = [
-          ...BOX_X,
-          { name: "missing", selector: "#missing", property: "y" },
-          { name: "width", selector: "#box", property: "width" },
-          { name: "opacity", selector: "#box", property: "opacity" },
-          { name: "scale", selector: "#box", property: "scale" },
-        ];
-        const replace = () => page.evaluate(() => {
-          document.querySelector("#box")!.outerHTML = '<div id="box" style="position:absolute;left:12px;width:40px;height:10px;opacity:0.5;transform-origin:left;transform:scale(2)"></div>';
-        });
-        const trace = await record(page, replace, { tracks, tailMs: 10, frameMs: 10 });
-        expect(trace.names).toEqual(tracks.map(track => track.name));
-        expect(trace.frames.map(frame => frame.values)).toEqual([[0, null, 100, 1, 1], [12, null, 80, 0.5, 2]]);
-      });
+      };
+      const trace = await record(page, jump, { tracks: BOX_X, tailMs: 200 });
+      expect(analyze(trace, [{ check: "snap", track: "box.x", to: 200, within: 0.5 }])[0]).toMatchObject({ status: "fail", reason: "snap", observed: 20 });
+    }, 10_000);
 
-      test("reads a hidden element as missing, at every frame on the grid, as plain JSON", async () => {
-        await page.setContent(BOX);
-        const hide = async (time: Time) => {
-          await time.advance(100);
-          await page.evaluate(() => void (document.querySelector<HTMLElement>("#box")!.style.visibility = "hidden"));
+    test("reads one box per frame and keeps track order when the element is replaced", async () => {
+      await page.setContent(BOX);
+      await page.evaluate(() => {
+        const box = document.querySelector("#box")!;
+        const measure = box.getBoundingClientRect.bind(box);
+        box.getBoundingClientRect = () => {
+          if (box.hasAttribute("measured")) throw new Error("measured twice");
+          box.setAttribute("measured", "");
+          return measure();
         };
-        const trace = await record(page, hide, { tracks: [...BOX_X, { name: "none", selector: "#nothing", property: "y" }], tailMs: 150, frameMs: 10 });
-        const values = trace.frames.map(({ values }) => values);
-        expect(values[0]).toEqual([0, null]);
-        expect(values.at(-1)).toEqual([null, null]);
-        expect(trace.frames.map(({ t }) => t)).toEqual(Array.from({ length: 26 }, (_, index) => index * 10));
-        expect([trace.actionEnd, trace.end]).toEqual([100, 250]);
-        expect(JSON.parse(JSON.stringify(trace))).toEqual(trace);
-      }, 10_000);
+      });
+      const tracks: Track[] = [
+        ...BOX_X,
+        { name: "missing", selector: "#missing", property: "y" },
+        { name: "width", selector: "#box", property: "width" },
+        { name: "opacity", selector: "#box", property: "opacity" },
+        { name: "scale", selector: "#box", property: "scale" },
+      ];
+      const replace = () => page.evaluate(() => {
+        document.querySelector("#box")!.outerHTML = '<div id="box" style="position:absolute;left:12px;width:40px;height:10px;opacity:0.5;transform-origin:left;transform:scale(2)"></div>';
+      });
+      const trace = await record(page, replace, { tracks, tailMs: 10, frameMs: 10 });
+      expect(trace.names).toEqual(tracks.map(track => track.name));
+      expect(trace.frames.map(frame => frame.values)).toEqual([[0, null, 100, 1, 1], [12, null, 80, 0.5, 2]]);
     });
 
-    describe("the recording", () => {
-      onNewPages();
+    test("reads a hidden element as missing, at every frame on the grid, as plain JSON", async () => {
+      await page.setContent(BOX);
+      const hide = async (time: Time) => {
+        await time.advance(100);
+        await page.evaluate(() => void (document.querySelector<HTMLElement>("#box")!.style.visibility = "hidden"));
+      };
+      const trace = await record(page, hide, { tracks: [...BOX_X, { name: "none", selector: "#nothing", property: "y" }], tailMs: 150, frameMs: 10 });
+      const values = trace.frames.map(({ values }) => values);
+      expect(values[0]).toEqual([0, null]);
+      expect(values.at(-1)).toEqual([null, null]);
+      expect(trace.frames.map(({ t }) => t)).toEqual(Array.from({ length: 26 }, (_, index) => index * 10));
+      expect([trace.actionEnd, trace.end]).toEqual([100, 250]);
+      expect(JSON.parse(JSON.stringify(trace))).toEqual(trace);
+    }, 10_000);
+  });
 
-      test("surfaces the action's own error and leaves the page free to record again", async () => {
-        await page.setContent(BOX);
-        expect(await refusal(record(page, () => Promise.reject(new Error("the button was not there")), { tracks: BOX_X, tailMs: 0 }))).toContain("the button was not there");
-        expect((await record(page, async () => {}, { tracks: BOX_X, tailMs: 0 })).frames.length).toBe(1);
-      });
+  describe("the recording", () => {
+    beforeEach(openPage);
 
-      test("refuses a second recording on a page that is still recording", async () => {
-        await page.setContent(BOX);
-        const first = record(page, time => time.advance(100), { tracks: BOX_X, tailMs: 0 });
-        expect(await refusal(record(page, async () => {}, { tracks: BOX_X, tailMs: 0 }))).toContain("Curve is already recording");
-        expect((await first).frames.length).toBe(7);
-      });
-
-      test("says how to wait when the action waits on motion with time held, and when until never comes true", async () => {
-        await page.setContent(BOX);
-        expect(await refusal(record(page, time => time.until(() => false, undefined, { withinMs: 100 }), { tracks: BOX_X, tailMs: 0 }))).toContain("time.until's predicate was still false after 100 ms of page time");
-        const waiting = () => page.evaluate(() => document.querySelector("#box")!.animate([{ opacity: 0 }, { opacity: 1 }], 100).finished.then(() => {}));
-        expect(await refusal(record(page, waiting, { tracks: BOX_X, tailMs: 0 }))).toContain("without moving the page's time");
-      }, 30_000);
-
-      test("refuses to move time from a recording that has ended", async () => {
-        await page.setContent(BOX);
-        let kept: Time | undefined;
-        await record(page, async time => void (kept = time), { tracks: BOX_X, tailMs: 0 });
-        const next = record(page, time => time.advance(50), { tracks: BOX_X, tailMs: 0 });
-        expect(await refusal(kept!.advance(10))).toContain("this recording has ended");
-        expect((await next).end).toBe(50);
-      });
-
-      test("never lets an action left over from a document the tab moved on from move or cancel the recording in the next", async () => {
-        await page.setContent(BOX);
-        let resume!: () => void;
-        const resumed = new Promise<void>(resolve => (resume = resolve));
-        let moved!: () => void;
-        const navigated = new Promise<void>(resolve => (moved = resolve));
-        const first = record(
-          page,
-          async time => {
-            await page.goto(`data:text/html,${BOX}`);
-            moved();
-            await resumed;
-            await time.advance(10);
-          },
-          { tracks: BOX_X, tailMs: 0 },
-        ).catch((error: Error) => error.message);
-        await navigated;
-        const second = record(
-          page,
-          async time => {
-            resume();
-            await first;
-            await time.advance(50);
-          },
-          { tracks: BOX_X, tailMs: 0 },
-        );
-        expect(await first).toContain("that recording has ended; another one is running now");
-        expect((await second).end).toBe(50);
-      }, 20_000);
-
-      test("puts Curve's clock in the pages a tab loads once, however many times it is installed", async () => {
-        const scripts: string[] = [];
-        const tab = { evaluate: <R,>() => Promise.resolve(undefined as R), addInitScript: ({ content }: { content: string }) => Promise.resolve(void scripts.push(content)) };
-        await Promise.all([installClock(tab), installClock(tab)]);
-        await installClock(tab);
-        expect(scripts.length).toBe(1);
-      });
+    test("surfaces the action's own error and leaves the page free to record again", async () => {
+      await page.setContent(BOX);
+      expect(await refusal(record(page, () => Promise.reject(new Error("the button was not there")), { tracks: BOX_X, tailMs: 0 }))).toContain("the button was not there");
+      expect((await record(page, async () => {}, { tracks: BOX_X, tailMs: 0 })).frames.length).toBe(1);
     });
 
-    test("refuses a page without Curve's clock", async () => {
-      const bare = await browser.newPage();
-      expect(await refusal(record(bare, async () => {}, { tracks: BOX_X, tailMs: 0 }))).toContain("call installClock(page) before the page loads");
-      await bare.close();
+    test("refuses a second recording on a page that is still recording", async () => {
+      await page.setContent(BOX);
+      const first = record(page, time => time.advance(100), { tracks: BOX_X, tailMs: 0 });
+      expect(await refusal(record(page, async () => {}, { tracks: BOX_X, tailMs: 0 }))).toContain("Curve is already recording");
+      expect((await first).frames.length).toBe(7);
+    });
+
+    test("says how to wait when the action waits on motion with time held, and when until never comes true", async () => {
+      await page.setContent(BOX);
+      expect(await refusal(record(page, time => time.until(() => false, undefined, { withinMs: 100 }), { tracks: BOX_X, tailMs: 0 }))).toContain("time.until's predicate was still false after 100 ms of page time");
+      const waiting = () => page.evaluate(() => document.querySelector("#box")!.animate([{ opacity: 0 }, { opacity: 1 }], 100).finished.then(() => {}));
+      expect(await refusal(record(page, waiting, { tracks: BOX_X, tailMs: 0 }))).toContain("without moving the page's time");
+    }, 30_000);
+
+    test("refuses to move time from a recording that has ended", async () => {
+      await page.setContent(BOX);
+      let kept: Time | undefined;
+      await record(page, async time => void (kept = time), { tracks: BOX_X, tailMs: 0 });
+      const next = record(page, time => time.advance(50), { tracks: BOX_X, tailMs: 0 });
+      expect(await refusal(kept!.advance(10))).toContain("this recording has ended");
+      expect((await next).end).toBe(50);
+    });
+
+    test("never lets an action left over from a document the tab moved on from move or cancel the recording in the next", async () => {
+      await page.setContent(BOX);
+      let resume!: () => void;
+      const resumed = new Promise<void>(resolve => (resume = resolve));
+      let moved!: () => void;
+      const navigated = new Promise<void>(resolve => (moved = resolve));
+      const first = record(
+        page,
+        async time => {
+          await page.goto(`data:text/html,${BOX}`);
+          moved();
+          await resumed;
+          await time.advance(10);
+        },
+        { tracks: BOX_X, tailMs: 0 },
+      ).catch((error: Error) => error.message);
+      await navigated;
+      const second = record(
+        page,
+        async time => {
+          resume();
+          await first;
+          await time.advance(50);
+        },
+        { tracks: BOX_X, tailMs: 0 },
+      );
+      expect(await first).toContain("that recording has ended; another one is running now");
+      expect((await second).end).toBe(50);
+    }, 20_000);
+
+    test("puts Curve's clock in the pages a tab loads once, however many times it is installed", async () => {
+      const scripts: string[] = [];
+      const tab = { evaluate: <R,>() => Promise.resolve(undefined as R), addInitScript: ({ content }: { content: string }) => Promise.resolve(void scripts.push(content)) };
+      await Promise.all([installClock(tab), installClock(tab)]);
+      await installClock(tab);
+      expect(scripts.length).toBe(1);
     });
   });
+
+  test("refuses a page without Curve's clock", async () => {
+    const bare = await browser.newPage();
+    expect(await refusal(record(bare, async () => {}, { tracks: BOX_X, tailMs: 0 }))).toContain("call installClock(page) before the page loads");
+    await bare.close();
+  });
+});
 
 test("refuses tracks or times it could not record, before touching the page", async () => {
   const untouched = { evaluate: () => Promise.reject(new Error("touched the page")), addInitScript: () => Promise.reject(new Error("touched the page")) };

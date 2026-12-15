@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { clock, effect, sampler, target, type Frame } from "vgpu";
-import { pausableLoop, useGpu, type GpuSession, type PausableLoop } from "@/gpu";
+import { pausableLoop, useGpu, type GpuSession } from "@/gpu";
 import { HEIGHT_SHADER, RELIEF_SHADER } from "./relief";
 import type { StillRequest, StillResult } from "./stillWorker";
 import { HEIGHTMAP_SCALE } from "./terraces";
@@ -10,7 +10,6 @@ const FOLLOW_RATE = 6;
 const RISE_RATE = 3.2;
 
 function startRelief({ gpu, surface, canvas }: GpuSession) {
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const time = clock(gpu);
   const heightMap = target(gpu, { size: [1, 1], format: "rgba16float", label: "Topography heightmap" });
   const smooth = sampler(gpu, {
@@ -28,13 +27,6 @@ function startRelief({ gpu, surface, canvas }: GpuSession) {
 
   const pointer = { x: 0.5, y: 0.5, targetX: 0.5, targetY: 0.5, strength: 0, live: false };
   let pendingSize: [number, number] | null = null;
-  let loop: PausableLoop | null = null;
-  const run = () => {
-    loop ??= pausableLoop(gpu, canvas, draw);
-  };
-  reducedMotion.addEventListener("change", run);
-  const resizeObserver = new ResizeObserver(run);
-  resizeObserver.observe(canvas);
   let size: [number, number] = [1, 1];
   const unsubscribeResize = surface.onResize(({ width, height: tall }) => {
     pendingSize = [width, tall];
@@ -73,29 +65,22 @@ function startRelief({ gpu, surface, canvas }: GpuSession) {
         Math.max(1, Math.round(size[1] * HEIGHTMAP_SCALE)),
       ]);
     }
-    const still = reducedMotion.matches;
     const dt = Math.min(time.deltaTime, 0.05);
     const follow = 1 - Math.exp(-dt * FOLLOW_RATE);
     pointer.x += (pointer.targetX - pointer.x) * follow;
     pointer.y += (pointer.targetY - pointer.y) * follow;
-    pointer.strength = still ? 0 : pointer.strength + ((pointer.live ? 1 : 0) - pointer.strength) * (1 - Math.exp(-dt * RISE_RATE));
-    const now = { resolution: size, pointer: [pointer.x, pointer.y], time: still ? 0 : time.time, pointerStrength: pointer.strength };
+    pointer.strength += ((pointer.live ? 1 : 0) - pointer.strength) * (1 - Math.exp(-dt * RISE_RATE));
+    const now = { resolution: size, pointer: [pointer.x, pointer.y], time: time.time, pointerStrength: pointer.strength };
     height.set({ params: now });
     relief.set({ params: now });
     frame.pass(heightMap, height);
     frame.pass(surface, relief);
-    if (still) {
-      loop?.stop();
-      loop = null;
-    }
   }
-  run();
+  const loop = pausableLoop(gpu, canvas, draw);
 
   return () => {
-    loop?.stop();
+    loop.stop();
     unsubscribeResize();
-    resizeObserver.disconnect();
-    reducedMotion.removeEventListener("change", run);
     host.removeEventListener("pointermove", onPointerMove);
     host.removeEventListener("pointerdown", onPointerMove);
     host.removeEventListener("pointerup", onPointerUp);
@@ -106,15 +91,27 @@ function startRelief({ gpu, surface, canvas }: GpuSession) {
 }
 
 export function Topography() {
+  const [motion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)"));
+  const [still, setStill] = useState(motion.matches);
+  useEffect(() => {
+    const update = () => setStill(motion.matches);
+    motion.addEventListener("change", update);
+    return () => motion.removeEventListener("change", update);
+  }, [motion]);
+
+  return <div className={styles.field}>{still ? <StillMap /> : <AnimatedMap />}</div>;
+}
+
+function AnimatedMap() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { status } = useGpu(canvasRef, { label: "Topography", start: startRelief, clearColor: [0.965, 0.967, 0.97, 1] });
   const still = status === "unsupported" || status === "error";
 
   return (
-    <div className={styles.field}>
+    <>
       <canvas ref={canvasRef} className={styles.map} aria-hidden="true" />
       {still ? <StillMap /> : null}
-    </div>
+    </>
   );
 }
 

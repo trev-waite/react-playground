@@ -1,0 +1,205 @@
+.stage {
+  color-scheme: light;
+  display: grid;
+  place-items: center;
+  color: #16171b;
+  background: white;
+}
+
+.editor {
+  --ink: #2448d8;
+  --wash: #e6ecff;
+  --grip: clamp(14px, 3.5cqw, 20px);
+  --track: min(88cqw, 672px);
+  width: var(--track);
+  user-select: none;
+}
+
+.detail,
+.source {
+  position: relative;
+  color: var(--ink);
+  height: clamp(44px, 19cqh, 120px);
+}
+
+.detail svg,
+.source svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.detail {
+  cursor: ew-resize;
+  touch-action: pan-y pinch-zoom;
+}
+
+.played {
+  clip-path: inset(0 calc(100% - var(--progress, 0%)) 0 0);
+  color: #141732;
+}
+
+.editor[data-active] .detail::after,
+.editor[data-active] .source::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#16171b 0 0) var(--progress, 0%) 0 / 2px 100% no-repeat;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.editor[data-active] .source::after {
+  inset-inline: var(--start) calc(100% - var(--end));
+}
+
+.bridge {
+  --dot: clamp(1.6px, 0.44cqh, 2.75px);
+  display: block;
+  width: 100%;
+  height: clamp(24px, 12cqh, 80px);
+  margin-top: var(--space-1, 8px);
+  overflow: visible;
+  pointer-events: none;
+}
+
+.bridge g {
+  color: color-mix(in srgb, #16171b var(--played, 0%), var(--ink));
+}
+
+.bridge path {
+  fill: none;
+  stroke: color-mix(in srgb, currentColor calc(14% + 34% * var(--tone) + 0.4 * var(--played, 0%)), white);
+  stroke-linecap: square;
+  stroke-width: calc(var(--dot) * (0.55 + 0.45 * var(--tone)));
+  vector-effect: non-scaling-stroke;
+}
+
+.source {
+  --start: calc(var(--from) * var(--track));
+  --end: calc(var(--to) * var(--track));
+  --fade: clamp(6px, 1.6cqw, 10px);
+  height: clamp(44px, 12cqh, 64px);
+  color: #858994;
+}
+
+.source svg {
+  top: 15%;
+  height: 70%;
+}
+
+.outside {
+  --left: calc(var(--start) - var(--grip));
+  --right: calc(var(--end) + var(--grip));
+  mask-image: linear-gradient(to right,
+    black calc(var(--left) - var(--fade)), transparent var(--left),
+    transparent var(--right), black calc(var(--right) + var(--fade)));
+}
+
+.source::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc(100% - var(--end)) 0 var(--start));
+  background: linear-gradient(var(--wash), #f2f5ff 65%, #e8edff);
+  box-shadow: inset 0 -1px #2448d833;
+}
+
+.crop {
+  --feather: min(var(--fade), (var(--end) - var(--start)) / 4);
+  color: var(--ink);
+  mask-image: linear-gradient(to right,
+    transparent var(--start), black calc(var(--start) + var(--feather)),
+    black calc(var(--end) - var(--feather)), transparent var(--end));
+}
+
+.handle {
+  position: absolute;
+  z-index: 2;
+  height: 100%;
+  width: 44px;
+  cursor: ew-resize;
+  touch-action: pan-y pinch-zoom;
+  display: grid;
+  align-items: center;
+}
+
+.handle[data-edge="start"] { right: 100%; translate: var(--start); justify-items: end; }
+.handle[data-edge="end"] { left: 0; translate: var(--end); justify-items: start; }
+
+.grip {
+  display: grid;
+  place-items: center;
+  width: var(--grip);
+  height: 100%;
+  border-radius: 6px 0 0 6px;
+  background: var(--ink);
+}
+
+.handle[data-edge="end"] .grip { border-radius: 0 6px 6px 0; }
+
+.grip::after {
+  content: "";
+  width: 2px;
+  height: 40%;
+  border-radius: 2px;
+  background: white;
+}
+
+.handle:focus-visible {
+  outline: none;
+}
+
+.handle:focus-visible .grip {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 16px);
+  margin-top: clamp(16px, 5cqh, 32px);
+  font-size: clamp(0.75rem, 2.9cqw, 1rem);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+
+.controls button {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  color: white;
+  background: #16171b;
+  cursor: pointer;
+}
+
+.length {
+  color: var(--ink);
+  margin-left: auto;
+}
+
+@media (hover: hover) {
+  .controls button:hover { background: var(--ink); }
+  .handle:hover .grip { background: #142b90; }
+}
+
+.handle[data-held] .grip { background: #142b90; }
+
+@container (width < 360px) {
+  .controls { gap: 8px; font-size: 0.875rem; }
+  .controls button { width: 48px; height: 48px; flex: none; }
+}
+
+@container (height < 215px) {
+  .controls { margin-top: 8px; }
+  .detail { height: 24cqh; }
+  .bridge { height: 12cqh; }
+}

@@ -1,0 +1,129 @@
+/* Floats where the open card's caption bar rests, and is that bar while the
+   card flies. SearchDock drives it from the open card's flight, each value 0
+   on the grid and 1 on the page: --dock-leave fades the search, --dock-show
+   brings the caption up, --dock-tint turns the bar's colors to the card's,
+   and --dock-thin thins the glass while a light bar turns dark or back. */
+.dock {
+  --dock-leave: 0;
+  --dock-show: 0;
+  --dock-tint: 0;
+  --dock-thin: 0;
+  /* The bar as it is now, for what grows out of it, like the filters. */
+  --dock-bar: color-mix(in oklab, color-mix(in oklab, var(--from-bar), var(--to-bar) calc(var(--dock-tint) * 100%)) calc(100% - var(--dock-thin) * 100%), transparent);
+  --dock-edge: color-mix(in oklab, var(--from-edge), var(--to-edge) calc(var(--dock-tint) * 100%));
+
+  position: fixed;
+  z-index: 60;
+  /* As far from the screen's sides as iOS's own bottom search bar, off the
+     8px grid to match it. It rests as low as a page's caption bar. */
+  left: calc(28px + var(--safe-left));
+  right: calc(28px + var(--safe-right));
+  bottom: calc(var(--page-inset) + var(--footer-inset) + var(--safe-bottom));
+  display: flex;
+  align-items: center;
+  height: var(--dock-height);
+  padding-inline: var(--space-1);
+}
+
+/* On the grid the bar is denser glass than a caption bar, so the filters that
+   rise out of it read as one sheet over the cards, not the cards' shapes. */
+.dock[data-from="light"] {
+  --from-bar: rgb(255 255 255 / 0.96);
+  --from-edge: rgb(28 36 48 / 0.06);
+}
+
+.dock[data-from="dark"] {
+  --from-bar: rgb(36 39 46 / 0.97);
+  --from-edge: rgb(255 255 255 / 0.08);
+}
+
+/* The caption bar's colors, as each card theme sets them in DeckCard.module.css. */
+.dock[data-to="light"] {
+  --to-bar: rgb(255 255 255 / 0.9);
+  --to-edge: rgb(28 36 48 / 0.06);
+}
+
+.dock[data-to="dark"] {
+  --to-bar: rgb(32 35 42 / 0.84);
+  --to-edge: rgb(255 255 255 / 0.08);
+}
+
+/* The bar. SearchDock sets its inset as it grows. The fill sits here, not on
+   the fixed dock, so Safari has none to sample. */
+.surface {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--dock-edge);
+  border-radius: var(--space-4);
+  background: var(--dock-bar);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+}
+
+/* The filters rise out of the bar as the same glass, so the bar steps aside while they are up. */
+.dock:has([data-open]) .surface {
+  visibility: hidden;
+}
+
+/* Lifts it off the grid; the caption bar it becomes sits flat on its card. */
+.surface::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: var(--chrome-shadow);
+  opacity: calc(1 - var(--dock-tint));
+  pointer-events: none;
+}
+
+/* Shows as much of the caption as the bar has grown to. */
+.clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+/* The card's caption bar, laid out at its own size and resting on the bar's
+   bottom edge, so it lands exactly on the one it hands over to. */
+.caption {
+  position: absolute;
+  bottom: -1px;
+  left: 50%;
+  color: var(--card-ink);
+  opacity: var(--dock-show);
+  translate: -50% calc((1 - var(--dock-show)) * var(--space-1));
+}
+
+.caption > footer {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  border-color: transparent;
+  background: none;
+  translate: none;
+}
+
+.face {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  opacity: calc(1 - var(--dock-leave));
+  transform: scale(calc(1 - var(--dock-leave) * 0.04));
+  transform-origin: left center;
+}
+
+/* Opaque, in the site's colors, as the caption bar is here. */
+@media (prefers-reduced-transparency: reduce) {
+  .dock {
+    --dock-bar: var(--card-surface);
+  }
+
+  .surface {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

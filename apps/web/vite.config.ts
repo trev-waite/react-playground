@@ -8,7 +8,6 @@ import { liveCatalogPlugin } from "./vite/liveCatalogPlugin.ts";
 import { liveRoutesPlugin } from "./vite/liveRoutesPlugin.ts";
 import { liveSourcePlugin } from "./vite/liveSourcePlugin.ts";
 import { previewMetaPlugin } from "./vite/previewMetaPlugin.ts";
-import { previewPreloadPlugin } from "./vite/previewPreloadPlugin.ts";
 import { themeTogglePlugin } from "./vite/themeTogglePlugin.ts";
 import { vgpuGatePlugin } from "./vite/vgpuGatePlugin.ts";
 
@@ -24,7 +23,6 @@ export default defineConfig(({ mode }) => {
       liveCatalogPlugin(),
       previewMetaPlugin(),
       liveSourcePlugin(env),
-      previewPreloadPlugin(),
       themeTogglePlugin(env),
       liveRoutesPlugin(env),
       vgpuGatePlugin(),
@@ -36,13 +34,13 @@ export default defineConfig(({ mode }) => {
       },
     },
     build: {
-      // Cards draw their placeholders and previews from the first paint, so every style ships up front.
-      cssCodeSplit: false,
       rolldownOptions: {
         output: {
           codeSplitting: {
             // React changes less often than the app, so it keeps its cache across deploys.
             groups: [
+              // One cache rule for preview styles, while the shell paints on its own.
+              { name: "preview-styles", test: /\/src\/live\/.*\.css$/ },
               {
                 name: "vendor",
                 test: /node_modules\/(react|react-dom|scheduler)\//,

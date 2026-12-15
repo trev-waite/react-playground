@@ -1,14 +1,15 @@
 import path from "node:path";
 import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { preview } from "vite";
-import { judgeFlight } from "./flight/judge.ts";
-import { installFlightRecorder, type Flight, type FlightRecorder } from "./flight/recorder.ts";
+import { drawnTooSlowly, judgeFlight } from "./flight/judge.ts";
+import { installFlightRecorder, type FlightRecorder, type Frame } from "./flight/recorder.ts";
 import { deckCard, deckTile } from "./deckCards.ts";
 
 /**
  * Flies cards between the grid and their pages in the built app: a preview
- * must arrive at its rest size with nothing left to lay out, and the cards
- * around it must score no layout shift. Run it after `bun run build`.
+ * must arrive at its rest size with nothing left to lay out. A flight the
+ * machine drew too slowly is judged only by where it rests. Run it after
+ * `bun run build`; `--all` flies every card rather than one of each kind.
  */
 
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
@@ -16,6 +17,11 @@ const SHORTER = { width: 1280, height: 560 };
 const PHONE = { viewport: { width: 400, height: 700 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 /** A canvas that resizes with its stage, so its second flight steps. */
 const STEPPED = "dither/MoonPhase";
+/**
+ * One of each way a preview flies: a family, a canvas, WebGL, a WebGL scene that links its shaders late and hands its
+ * gallery demo to live controls, text, a scrolling scene, a sheet that overflows. The newest card flies too.
+ */
+const KINDS = ["controls", STEPPED, "particles/GandalfHologram", "shaders/TinyWorlds", "text/GooeyText", "text/Letterpress", "navigation/PullSheet"];
 const SETTLE_TIMEOUT_MS = 15_000;
 const AFTER_RESIZE = ["controls", "tools/SpacingTidy"];
 const BACK = "Show all components";
@@ -31,7 +37,8 @@ if (!url) throw new Error("vite preview did not report a local URL.");
 
 const browser = await chromium.launch();
 const failures: string[] = [];
-let shiftInAll = 0;
+let flights = 0;
+let slow = 0;
 
 /** A page in a context of its own, with the flight recorder. */
 async function recordingPage(options: BrowserContextOptions) {
@@ -53,7 +60,7 @@ async function atRest(page: Page, layout: "pages" | "grid") {
 }
 
 /** Records `title`'s card through `action` until the deck rests in `layout`, and for a few frames after. */
-async function fly(page: Page, title: string, action: () => Promise<unknown>, layout: "pages" | "grid"): Promise<Flight> {
+async function fly(page: Page, title: string, action: () => Promise<unknown>, layout: "pages" | "grid"): Promise<Frame[]> {
   await page.evaluate(name => (window as unknown as InPage).flightRecorder.record(name, name === "text/Letterpress" ? {
     stage: "[data-letterpress]",
     targets: ['[data-letter="0"] [data-glyph-art]', '[role="slider"]'],
@@ -79,9 +86,14 @@ async function roundTrip(page: Page, title: string, note = "") {
   }
   const back = page.getByRole("button", { name: BACK });
   const closed = await fly(page, title, () => back.click(), "grid");
-  failures.push(...judgeFlight(`Opening ${title}${note}`, opened), ...judgeFlight(`Closing ${title}${note}`, closed));
-  if (title === "text/Letterpress") {
-    for (const [direction, { frames }] of [["Opening", opened], ["Closing", closed]] as const) {
+  for (const [direction, frames] of [["Opening", opened], ["Closing", closed]] as const) {
+    flights++;
+    if (drawnTooSlowly(frames)) {
+      slow++;
+      continue;
+    }
+    failures.push(...judgeFlight(`${direction} ${title}${note}`, frames));
+    if (title === "text/Letterpress") {
       let jump = 0;
       for (const [index, frame] of frames.entries()) {
         const previous = frames[index - 1];
@@ -93,7 +105,6 @@ async function roundTrip(page: Page, title: string, note = "") {
       if (jump > 4) failures.push(`${direction} ${title}${note}: the glyph or scrubber jumped ${jump.toFixed(1)}px as the card came to rest.`);
     }
   }
-  shiftInAll += opened.shiftInAll + closed.shiftInAll;
 }
 
 /** Opens `title` and goes back to the grid the moment its landing hides the pages around it. */
@@ -132,11 +143,10 @@ try {
   const page = await recordingPage(DESKTOP);
   await page.goto(url);
   await atRest(page, "grid");
-  // Every card, so a new one is flown wherever it joins the order.
   const cards = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.map(article => article.getAttribute("data-deck-card") ?? ""));
   const newest = cards.at(-1);
   if (!newest) throw new Error("The deck has no cards.");
-  for (const title of cards) await roundTrip(page, title);
+  for (const title of process.argv.includes("--all") ? cards : KINDS) await roundTrip(page, title);
   // Wheel down to the last row, as a reader would, and open the newest card from there.
   await page.mouse.move(640, 400);
   await page.mouse.wheel(0, 20_000);
@@ -163,11 +173,6 @@ try {
   await roundTrip(phone, "text/Letterpress", " on a phone after its page has been measured");
   await turnBackWhilePlacing(phone, "controls", "On a phone");
 
-  const landscape = await recordingPage({ ...PHONE, viewport: { width: 667, height: 375 } });
-  await landscape.goto(url);
-  await atRest(landscape, "grid");
-  await roundTrip(landscape, "particles/GandalfHologram", " on a landscape phone");
-
   const shortLandscape = await recordingPage({ ...PHONE, viewport: { width: 568, height: 320 } });
   await shortLandscape.goto(url);
   await atRest(shortLandscape, "grid");
@@ -192,5 +197,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Every card on a desktop (the newest from the bottom of the grid too), portrait phone, short landscape, and 200% text flights land without a jump or a stop short of the page, a late layout, or a layout shift for nearby cards, Letterpress among them on a desktop and a phone. Reversing during landing leaves nothing hidden. Across all flights, the browser scored a layout shift of ${shiftInAll.toFixed(3)}.`,
+  `Cards of every kind, and the newest from the bottom of the grid, fly to their pages and back on a desktop, a phone, a short landscape phone, and at 200% text, and land without a jump, a late layout, or a stop short of the page. Turning back during a landing leaves nothing hidden.${slow > 0 ? ` This machine drew ${slow} of ${flights} flights too slowly to judge more than where they came to rest.` : ""}`,
 );

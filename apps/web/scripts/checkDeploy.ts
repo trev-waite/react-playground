@@ -31,6 +31,8 @@ const HASHED_ASSET = /^assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8}\.(?:js|css|woff2)
 const MAX_FILE_BYTES = 3_000_000;
 /** Cloudflare applies at most this many `_headers` rules. */
 const MAX_HEADER_RULES = 100;
+/** A preload previewPreloadTags wrote, with the file it asks for. Each page names those of the cards it opens on. */
+const PREVIEW_PRELOAD = /\s*<link rel="(?:modulepreload|preload)"[^<>]* fetchpriority="low" href="\/([^"]*)" \/>/g;
 /** Signs that something meant for this machine or the studio reached the bundle. */
 const LEAKS: [RegExp, string][] = [
   [/\/(?:Users|home)\/[A-Za-z0-9._-]+\//, "a local file path"],
@@ -88,8 +90,8 @@ async function runsApp(html: string, distFiles: readonly string[]): Promise<bool
 }
 
 /**
- * What each route's page must be, to the byte: the grid's page with that
- * route's tags in place of the grid's. So the grid's page is held to running
+ * What each route's page must be, to the byte but for its preview preloads: the
+ * grid's page with that route's tags in place of the grid's. So the grid's page is held to running
  * the app first. The origin and the cards with an image of their own are read
  * back from the build, so the pages are held to one another whatever origin
  * they were built for.
@@ -110,6 +112,10 @@ async function expectedPages(dist: string, distFiles: readonly string[], cards: 
     page: (route: LiveRoute) => (route === home ? index : index.replace(homeHead, () => head(route))),
     routes: [home!, ...rest],
   };
+}
+
+function withoutPreloads(page: string): string {
+  return page.replace(PREVIEW_PRELOAD, "");
 }
 
 /**
@@ -177,8 +183,13 @@ export async function deployProblems(dist: string, publicDir: string, cards: rea
       problems.push(`dist/${file} is not on the allowlist`);
       continue;
     }
-    if (route?.card && expected.hasHomeHead && (await readFile(absolute, "utf8")) !== expected.page(route)) {
+    if (route?.card && expected.hasHomeHead && withoutPreloads(await readFile(absolute, "utf8")) !== withoutPreloads(expected.page(route))) {
       problems.push(`dist/${file} is not the app page with ${route.path}'s own title and link preview`);
+    }
+    if (route) {
+      for (const [, asset] of (await readFile(absolute, "utf8")).matchAll(PREVIEW_PRELOAD)) {
+        if (!distFiles.includes(asset!)) problems.push(`dist/${file} preloads /${asset}, which the build did not emit`);
+      }
     }
     if ((await stat(absolute)).size > MAX_FILE_BYTES) {
       problems.push(`dist/${file} is larger than ${MAX_FILE_BYTES} bytes`);

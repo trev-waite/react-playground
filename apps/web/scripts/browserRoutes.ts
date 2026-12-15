@@ -184,7 +184,7 @@ async function checkKeyboardFocus(page: Page) {
       if (!gl || !program) return false;
       const pitch = gl.getUniformLocation(program, "uPitch");
       return pitch !== null && (gl.getUniform(program, pitch) as Float32Array)[1]! < 0;
-    }, undefined, { timeout: 2000 }).then(() => true, () => false);
+    }, undefined, { timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false);
     expect(turned && new URL(page.url()).pathname === path, `ArrowUp after clicking from ${entry} should tilt the hat without paging.`);
   }
 }
@@ -295,7 +295,7 @@ async function checkLetterpressRouting(page: Page) {
     "pausing replay should hold both the rewind and the scrubber");
   await playback.press("Enter");
   await page.waitForFunction(pausedAt => Number(document.querySelector("article[data-deck-card='text/Letterpress'] [data-letterpress] [role=slider]")?.getAttribute("aria-valuenow")) < pausedAt - 8,
-    pausedRewind, { timeout: 1000 });
+    pausedRewind, { timeout: SETTLE_TIMEOUT_MS });
   await page.waitForFunction(() => document.querySelector("article[data-deck-card='text/Letterpress'] [data-letterpress] [role=slider]")?.getAttribute("aria-valuenow") === "0");
   await page.waitForFunction(() => Number(document.querySelector("article[data-deck-card='text/Letterpress'] [data-letterpress] [role=slider]")?.getAttribute("aria-valuenow")) > 10);
   await slider.press("Home");
@@ -433,7 +433,47 @@ async function checkLetterpressRouting(page: Page) {
   }
 }
 
-async function checkLetterpressInWebKit() {
+async function checkTinyWorlds(page: Page) {
+  const slug = "shaders/TinyWorlds";
+  const route = livePath(slug);
+  await page.goto(`${origin}${route}`);
+  await settle(page, current => current.path === route && isPageOf(current, slug));
+  const card = deckCard(page, slug);
+  const button = (name: string) => card.getByRole("button", { name, exact: true });
+  const scene = (name: string) => card.getByRole("radio", { name, exact: true }).check();
+  const model = card.locator("button:enabled:has(canvas)");
+  await model.waitFor();
+  await scene("Survey");
+  await button("Fly skiff").click();
+  await card.locator('[data-driving="skiff"]').waitFor();
+  await model.press("Escape");
+  await scene("Solstice");
+  // Each world downloads when picked. Wait for Solstice's own control before walking in it.
+  await button("Watch sunset").waitFor();
+  await button("Walk").click();
+  await scene("Halftone");
+  await card.getByRole("button", { name: /^Walk in Halftone/ }).waitFor();
+  await button("Shoot hoops").click();
+  await model.press("Space");
+  await card.getByText("Short · 0 / 1").waitFor();
+  for (let i = 0; i < 10; i++) await model.press("ArrowUp");
+  await model.press("Space");
+  await card.getByText("Swish · 1 / 2").waitFor();
+  // WebKit can blur a keyboard-focused button when the next shot starts with a mouse.
+  const box = await model.boundingBox();
+  if (!box) throw new Error("The court disappeared after a shot.");
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + box.height * 0.71);
+  await page.mouse.down();
+  await page.mouse.move(x, box.y + box.height * 0.522, { steps: 5 });
+  await page.mouse.up();
+  await card.getByText("Swish · 2 / 3").waitFor();
+  await button("Overview").click();
+  await button("Walk").waitFor();
+  expect((await state(page)).path === route, "arrows and Space on the court should never page the deck");
+}
+
+async function checkInWebKit() {
   const engine = await webkit.launch();
   try {
     const page = await engine.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1 });
@@ -463,6 +503,8 @@ async function checkLetterpressInWebKit() {
       await page.keyboard.press("Escape");
       await page.mouse.up();
     }
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await checkTinyWorlds(page);
   } finally {
     await engine.close();
   }
@@ -607,7 +649,176 @@ try {
   const between = widths.filter(width => Math.abs(width - tileWidth) > SNAP && Math.abs(width - pageWidth) > SNAP);
   expect(pageWidth > tileWidth * 2, `with reduced motion the card should still grow from a tile to a page: ${tileWidth}px to ${pageWidth}px`);
   expect(between.length === 0, `with reduced motion the card should jump between tile and page, but ${between.length} frames showed it in between (first: ${between[0]}px)`);
-  if (process.argv.includes("--webkit")) await checkLetterpressInWebKit();
+
+  const catalog = await still.newPage();
+  catalog.on("pageerror", error => failures.push(`catalog error: ${error.message}`));
+  await catalog.setViewportSize({ width: 390, height: 844 });
+  await catalog.goto(`${origin}/`);
+  const search = catalog.getByRole("searchbox", { name: "Search components" });
+  await search.waitFor();
+  const filter = catalog.getByRole("button", { name: /^Filter components,/ });
+  const searchLayout = () => search.evaluate(input => {
+    const box = input.closest('[role="search"]')!;
+    return [box, box.querySelector("kbd svg")!, input].map(element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return [x, y, width, height].join(",");
+    }).join(" ");
+  });
+  for (const width of [1200, 390]) {
+    await catalog.setViewportSize({ width, height: 844 });
+    await catalog.evaluate(() => document.fonts.ready);
+    const idle = await searchLayout();
+    if (width === 1200) {
+      const centered = await catalog.locator('[role="search"] kbd').evaluate(key => {
+        const frame = key.getBoundingClientRect();
+        const slash = key.querySelector("path")!.getBoundingClientRect();
+        return Math.abs(frame.x + frame.width / 2 - slash.x - slash.width / 2) < 0.5 &&
+          Math.abs(frame.y + frame.height / 2 - slash.y - slash.height / 2) < 0.5;
+      });
+      expect(centered, "The search shortcut should be centered inside its keycap.");
+    }
+    await search.hover();
+    expect(await searchLayout() === idle, `Hovering search should not move it at ${width}px.`);
+    await search.click();
+    expect(await searchLayout() === idle, `Focusing search should not move it at ${width}px.`);
+    expect(await search.evaluate(input => [input, input.closest('[role="search"]')!].every(element =>
+      getComputedStyle(element).outlineStyle === "none",
+    )), "Clicking search should not draw an outline.");
+    await search.fill("dots");
+    expect(await searchLayout() === idle, `Showing Clear should not move the search field at ${width}px.`);
+    await catalog.getByRole("button", { name: "Clear search" }).click();
+    expect(await searchLayout() === idle, `Clearing search should not move the field at ${width}px.`);
+    await search.press("Escape");
+    await filter.click();
+    expect(await filter.getAttribute("aria-expanded") === "true", "The left button should open filters.");
+    expect(await searchLayout() === idle, `Opening filters should not shift search at ${width}px.`);
+    await catalog.keyboard.press("Tab");
+    expect(await catalog.getByRole("button", { name: "All", exact: true }).evaluate(option => document.activeElement === option),
+      "Tab should enter the filter options.");
+    await catalog.keyboard.press("Escape");
+    expect(await filter.evaluate(button => button === document.activeElement && button.getAttribute("aria-expanded") === "false"),
+      "Escape should close filters and return focus to their trigger.");
+    expect((await state(catalog)).path === "/", "Closing filters should keep the grid open.");
+  }
+  const view = catalog.getByRole("button", { name: `Back to ${first.title}`, exact: true });
+  expect(await catalog.getByRole("link", { name: "Back to trevorwaite.com" }).isVisible(), "The back link should be visible in the grid.");
+  await view.click();
+  expect(isPageOf(await settle(catalog, current => current.layout === "pages"), first.slug), "The top view button should open the current card.");
+  await catalog.getByRole("button", { name: "Show all components" }).click();
+  await settle(catalog, current => current.layout === "grid");
+  await catalog.keyboard.press("/");
+  expect(await search.evaluate(input => input === document.activeElement), "Slash should focus catalog search.");
+  expect(await search.evaluate(input => getComputedStyle(input.closest('[role="search"]')!).outlineStyle !== "none"),
+    "The keyboard shortcut should give search a visible focus cue.");
+  await search.fill("no-such-component-123");
+  expect(await catalog.getByRole("button", { name: "No matching components" }).isDisabled(), "With no results the view button should be disabled.");
+  await catalog.getByRole("button", { name: "Clear filters" }).click();
+  expect(await catalog.locator("article[data-deck-card]").count() === cards.length, "Clearing an empty search should restore the phone grid.");
+  // From the grid's end, where narrowing it pulls the scroll up with it.
+  await catalog.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await filter.click();
+  const shown = () => catalog.locator("article[data-deck-card]").count();
+  await catalog.getByRole("button", { name: "Interface", exact: true }).click();
+  expect(await filter.getAttribute("aria-expanded") === "true", "Choosing a category should keep the filters open, so another can join it.");
+  const interfaceOnly = await shown();
+  expect(interfaceOnly < cards.length, "Interface should narrow the grid.");
+  await catalog.getByRole("button", { name: "Text", exact: true }).click();
+  const both = await shown();
+  expect(both > interfaceOnly && both < cards.length, "Choosing Text as well should add its cards to Interface's.");
+  expect(await filter.getAttribute("aria-label") === "Filter components, Interface and Text", "The filter button should name every chosen category.");
+  await catalog.getByRole("button", { name: "Text", exact: true }).click();
+  expect(await shown() === interfaceOnly, "Letting Text go should leave Interface's cards.");
+  await catalog.locator("article[data-deck-card] div").first().dispatchEvent("scroll");
+  expect(await filter.getAttribute("aria-expanded") === "true", "A component scrolling its own content should leave the filters open.");
+  await catalog.keyboard.press("Escape");
+  await search.fill("switch");
+  await search.press("Enter");
+  const match = await settle(catalog, current => current.layout === "pages");
+  expect(isPageOf(match, "controls"), "Searching for a switch should open its Controls family.");
+  await catalog.goBack();
+  await settle(catalog, current => current.layout === "grid");
+  expect(await search.inputValue() === "switch", "Back should keep the search.");
+  expect(await tile(catalog, "controls").evaluate(link => link === document.activeElement), "Back should return focus to the opened tile.");
+  await search.press("Escape");
+  expect(await search.inputValue() === "" && (await state(catalog)).path === "/", "Escape in the field should clear search and stay on the grid.");
+  await search.press("Enter");
+  expect((await state(catalog)).path === "/", "Enter in an empty search should open nothing.");
+
+  // The tiles fill the grid, so the click that dismisses the filters usually lands on one.
+  await catalog.setViewportSize(VIEWPORT);
+  await catalog.goto(`${origin}/`);
+  await filter.click();
+  const below = (await tile(catalog, second.slug).boundingBox())!;
+  await catalog.mouse.click(below.x + below.width / 2, below.y + below.height / 2);
+  expect(await catalog.locator('[role="search"][data-open]').count() === 0, "Clicking outside the filters should close them.");
+  expect((await state(catalog)).path === "/", "The click that closes the filters should not open the card under it.");
+
+  // Enter opens the first result, not the card last visited.
+  await catalog.goto(`${origin}/text/WordClock`);
+  await settle(catalog, current => current.layout === "pages");
+  await catalog.getByRole("button", { name: "Show all components" }).click();
+  await settle(catalog, current => current.layout === "grid");
+  await search.fill("text");
+  const firstResult = await catalog.locator("article[data-deck-card]").first().getAttribute("data-deck-card");
+  expect(firstResult !== "text/WordClock", "The check needs a last visited card that is not the first result.");
+  await search.press("Enter");
+  const entered = await settle(catalog, current => current.layout === "pages");
+  expect(entered.card.slug === firstResult, `Enter should open the first result, ${firstResult}, not ${entered.card.slug}.`);
+
+  // Clearing a search moves the last visited card far down the grid. The tiles on screen still fill at once.
+  const blankTiles = () => catalog.locator("article[data-deck-card]").evaluateAll(tiles => tiles
+    .filter(tile => {
+      const { top, bottom } = tile.getBoundingClientRect();
+      return bottom > 0 && top < innerHeight && !tile.querySelector("[data-deck-fit]")?.childElementCount;
+    })
+    .map(tile => tile.getAttribute("data-deck-card")));
+  await catalog.goto(`${origin}/`);
+  await search.fill("wrap");
+  await search.press("Enter");
+  await settle(catalog, current => current.layout === "pages");
+  await catalog.getByRole("button", { name: "Show all components" }).click();
+  await settle(catalog, current => current.layout === "grid");
+  await catalog.getByRole("button", { name: "Clear search" }).click();
+  const blank = await blankTiles();
+  expect(blank.length === 0, `Clearing a search should leave no tile on screen empty, but found ${blank.join(", ")}.`);
+
+  await search.fill("no-such-component-123");
+  await catalog.getByRole("button", { name: "Clear filters" }).press("Enter");
+  expect(await filter.evaluate(button => button === document.activeElement), "Clear filters should hand keyboard focus to the filter button.");
+  await catalog.close();
+
+  // Forward to a card the search has since hidden: the camera starts from the grid, not from cards already page-sized.
+  const revisit = await browser.newPage({ viewport: VIEWPORT });
+  revisit.on("pageerror", error => failures.push(`revisit error: ${error.message}`));
+  await revisit.goto(`${origin}/buttons/ProfileButton`);
+  await settle(revisit, current => current.layout === "pages");
+  await revisit.getByRole("button", { name: "Show all components" }).click();
+  await settle(revisit, current => current.layout === "grid");
+  await tile(revisit, "buttons/ProfileButton").click();
+  await settle(revisit, current => current.layout === "pages");
+  await revisit.goBack();
+  await settle(revisit, current => current.layout === "grid");
+  await revisit.getByRole("searchbox", { name: "Search components" }).fill("wrap");
+  const starts = await revisit.evaluate(() => new Promise<string[]>(resolve => {
+    const deck = document.querySelector("[data-layout]")!;
+    const observer = new MutationObserver(() => {
+      if (deck.getAttribute("data-layout") !== "flight") return;
+      observer.disconnect();
+      // The deck's own frame callback, queued before this one, has drawn where the cards start.
+      requestAnimationFrame(() => resolve(Array.from(deck.querySelectorAll<HTMLElement>("article[data-deck-card]"))
+        .filter(card => card.offsetWidth > innerWidth * 0.8)
+        .map(card => card.getAttribute("data-deck-card")!)));
+    });
+    observer.observe(deck, { attributes: true });
+    history.forward();
+  }));
+  expect(starts.length === 0, `Forward to a hidden card should fly from its tile, but these started page-sized: ${starts.join(", ")}.`);
+  const forwarded = await settle(revisit, current => current.layout === "pages");
+  expect(isPageOf(forwarded, "buttons/ProfileButton"), "Forward should still land on the hidden card's page.");
+  await revisit.close();
+
+  await checkTinyWorlds(calm);
+  if (process.argv.includes("--webkit")) await checkInWebKit();
 } finally {
   await browser.close();
   await server.close();

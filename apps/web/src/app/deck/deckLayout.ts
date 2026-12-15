@@ -33,7 +33,8 @@ export const PAGE_INSET = 16;
 const PAGE_RADIUS = 32;
 const GRID_RADIUS = 24;
 export const GRID_GAP = 16;
-export const GRID_TOP = 96;
+/** The catalog header's height at desktop size, until CardDeck measures the real one. */
+export const GRID_TOP = 152;
 const GRID_BOTTOM = 48;
 export const GRID_MAX_WIDTH = 1200;
 /**
@@ -71,8 +72,9 @@ export function gridLayout(
   sizes: readonly CardSize[],
   viewport: Size,
   insets: Insets = NO_INSETS,
+  headerHeight = GRID_TOP,
 ): { rects: Rect[]; height: number } {
-  const top = GRID_TOP + insets.top;
+  const top = headerHeight + insets.top;
   const gutter = gridGutter(viewport.width);
   const sideLeft = Math.max(gutter, insets.left);
   const room = Math.max(0, viewport.width - sideLeft - Math.max(gutter, insets.right));

@@ -174,10 +174,25 @@ function cardColors(slug: string, surface: CardSurfaces): CardColors {
   return { light: resolve("light"), dark: resolve("dark") };
 }
 
+type CardMembers = { slug: string; members: readonly { slug: string }[] };
+
 /** The card that shows `slug`, whether it is the card itself or a family member. */
-export function cardIndexForSlug(cards: LiveCard[], slug: string | null): number {
+export function cardIndexForSlug(cards: readonly CardMembers[], slug: string | null): number {
   if (!slug) return -1;
   return cards.findIndex(
     card => card.slug === slug || card.members.some(member => member.slug === slug),
   );
+}
+
+/** The grid's first two rows on a desktop. */
+const FIRST_CARDS = 5;
+
+/**
+ * The cards on screen when the app opens at `slug`: its page, or the top of the
+ * grid. The build preloads their previews and the app imports them before its
+ * first render; every other card waits until the deck comes near it.
+ */
+export function openingCards<Card extends CardMembers>(cards: readonly Card[], slug: string | null): Card[] {
+  const open = cards[cardIndexForSlug(cards, slug)];
+  return open ? [open] : cards.slice(0, FIRST_CARDS);
 }

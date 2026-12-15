@@ -25,9 +25,9 @@ export const CARD_SWATCHES = {
   dark: {
     paper: { background: "#ffffff", theme: "light" },
     night: { background: "#000000", theme: "dark" },
-    orange: { background: "#a85d0c", theme: "light" },
-    blue: { background: "#4f6bc8", theme: "light" },
-    green: { background: "#3a7862", theme: "light" },
+    orange: { background: "#a85d0c", theme: "dark" },
+    blue: { background: "#4f6bc8", theme: "dark" },
+    green: { background: "#3a7862", theme: "dark" },
   },
 } as const satisfies Record<SiteTheme, Record<CardSwatchName, CardSwatch>>;
 

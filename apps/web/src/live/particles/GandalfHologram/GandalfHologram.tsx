@@ -70,8 +70,9 @@ function startHologram(
 
   function draw(at = performance.now()) {
     if (!projection || !width || !height) return;
-    const elapsed = dropAt === null ? -1 : (at - dropAt) / 1000;
-    const drop = elapsed < 0 || elapsed >= DROP_SECONDS ? -1 : reducedMotion ? SETTLED_SECONDS : elapsed;
+    // A frame's time is when it began, which can be before the tap it draws.
+    const elapsed = dropAt === null ? DROP_SECONDS : Math.max(0, at - dropAt) / 1000;
+    const drop = elapsed >= DROP_SECONDS ? -1 : reducedMotion ? SETTLED_SECONDS : elapsed;
     projection.draw(yaw.angle, pitch.angle, reducedMotion ? 0 : time, drop);
     dirty = false;
     if (!painted) {
