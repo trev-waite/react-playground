@@ -86,6 +86,9 @@ vec4 surface(vec3 n,int k){
     key=max(0.,dot(reliefNormal(p,n,.027*vein+.007*grainy),L));
     c*=.97+.43*grainy+.253*vein+.133*grit(uv*.049);
     c*=1.-.134*smoothstep(.79,1.,cos(uv.y*15.+2.*vein+sin(uv.x*1.74)));
+    // Blown sand settles on every ledge that faces the sky.
+    float drift=smoothstep(.52,.78,n.y+.22*grit(p.xz*.61)+.12*grit(p.xz*2.9));
+    c=mix(c,vec3(.894,.765,.592)*(.93+.14*grainy),.82*drift);
   }else if(k==0){
     vec2 tile=uv*vec2(.393,1.58);
     if(abs(n.y)>.95)tile=p.xz*.71;
