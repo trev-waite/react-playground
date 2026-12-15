@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoint, foldPoseAt, foldYaw, placeFolded, type FoldShape, type Place } from "./fold";
+import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoint, foldPoseAt, foldYaw, placing, type FoldShape, type Place } from "./fold";
 import { creaseMesh } from "./mesh";
 import { camera, sphereSpot, type Frame } from "./wrap";
 
@@ -59,7 +59,7 @@ describe("Wrap Scroll folds", () => {
           [frame.width / 2, frame.height / 2],
           [-frame.width / 2, -frame.height / 3],
         ] as const) {
-          const point = placeFolded(foldPoint(shape, x, y, pose, frame), pose, 0);
+          const point = placing(pose, 0)(foldPoint(shape, x, y, pose, frame));
           expect(point.x).toBeCloseTo(x, 6);
           expect(point.y).toBeCloseTo(y, 6);
           expect(point.z).toBeCloseTo(0, 6);
@@ -152,7 +152,7 @@ describe("Wrap Scroll folds", () => {
             [frame.width / 2, frame.height / 2],
             [-frame.width / 2, -frame.height / 2],
             [frame.width / 3, -frame.height / 2],
-          ].map(([x, y]) => placeFolded(foldPoint(shape, x!, y!, pose, frame), pose, 0));
+          ].map(([x, y]) => placing(pose, 0)(foldPoint(shape, x!, y!, pose, frame)));
         };
         const steps = 320;
         const moves: number[] = [];
@@ -178,7 +178,7 @@ describe("Wrap Scroll folds", () => {
         const pose = foldPoseAt(shape, 1, frame, distance);
         for (const yaw of [0, 0.8, 1.6, 2.4, -0.22]) {
           for (const point of sheet(shape, 1, frame).flat()) {
-            const placed = placeFolded(point, pose, shape === "box" ? yaw : foldYaw(shape, yaw, 1));
+            const placed = placing(pose, shape === "box" ? yaw : foldYaw(shape, yaw, 1))(point);
             const screenX = (placed.x * distance) / (distance - placed.z);
             const screenY = (placed.y * distance) / (distance - placed.z);
             expect(Math.abs(screenX)).toBeLessThan(frame.width / 2);
@@ -200,7 +200,7 @@ describe("Wrap Scroll folds", () => {
           const t = step / 80;
           const pose = foldPoseAt(shape, t, frame, distance);
           for (const point of sheet(shape, t, frame).flat()) {
-            const placed = placeFolded(point, pose, 0);
+            const placed = placing(pose, 0)(point);
             const reach = distance / (distance - placed.z);
             widest = Math.max(widest, Math.abs(placed.x * reach) / (frame.width / 2));
             tallest = Math.max(tallest, Math.abs(placed.y * reach) / (frame.height / 2));

@@ -1,4 +1,4 @@
-import { creaseCorners, fitPoints, foldPoint, foldPoseAt, foldYaw, placeFolded, type FoldShape } from "./fold";
+import { creaseCorners, fitPoints, foldPoint, foldPoseAt, foldYaw, placing, type FoldShape } from "./fold";
 import { poseAt, sheetPoint, sphereRadius, type Frame } from "./wrap";
 
 /** A part of the frame in its own pixels, from its top left. */
@@ -111,10 +111,11 @@ function reachAt(shape: FoldShape | "sphere", t: number, frame: Frame, distance:
   } else {
     const pose = foldPoseAt(shape, t, frame, distance);
     const spins = pose.formed > 0 ? Array.from({ length: SPINS }, (_, i) => (2 * Math.PI * i) / SPINS) : [0];
+    const places = spins.map(spin => placing(pose, foldYaw(shape, spin, pose.formed)));
     for (const { at, key } of [...fitPoints(shape, frame).map(at => ({ at, key: at })), ...creaseCorners(shape, frame)]) {
       const folded = foldPoint(shape, at[0], at[1], pose, frame, key);
-      for (const spin of spins) {
-        const placed = placeFolded(folded, pose, foldYaw(shape, spin, pose.formed));
+      for (const place of places) {
+        const placed = place(folded);
         take(placed.x, placed.y, placed.z);
       }
     }
