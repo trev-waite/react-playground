@@ -1,8 +1,14 @@
 import { expect, test } from "bun:test";
-import * as models from "./carvings";
 import { carving, rod, slab } from "./craft";
 import { Mesh, STRIDE, type XYZ } from "./mesh";
 import { loungeLight } from "./loungeLight";
+
+const models = await Promise.all(
+  Array.from(new Bun.Glob("carvings/*.ts").scanSync(import.meta.dir), async file => {
+    const module: Record<string, string> = await import(`./${file}`);
+    return Object.values(module)[0]!;
+  }),
+);
 
 function normal(code: number): XYZ {
   return [((code & 255) - 128) / 127, (((code >> 8) & 255) - 128) / 127, ((code >> 16) - 128) / 127];
@@ -25,7 +31,7 @@ test("placement rotates corner normals without translating them or rounding adja
 
 test("every baked corner carries a unit normal through decoding and transformation", () => {
   const m = new Mesh(2200);
-  for (const asset of Object.values(models)) {
+  for (const asset of models) {
     m.clear();
     m.place(0, 0, 0.43, 0, 0.76, 0.26);
     carving(m, asset, 0, 1);

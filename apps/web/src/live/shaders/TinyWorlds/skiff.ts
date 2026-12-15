@@ -1,4 +1,8 @@
-import { skiff, skiffGlass, skiffBrow, skiffDrive, runner } from "./carvings";
+import { skiff } from "./carvings/skiff";
+import { skiffGlass } from "./carvings/skiffGlass";
+import { skiffBrow } from "./carvings/skiffBrow";
+import { skiffDrive } from "./carvings/skiffDrive";
+import { runner } from "./carvings/runner";
 import { desertDash } from "./cockpit";
 import { carving, rod, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";

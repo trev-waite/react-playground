@@ -33,6 +33,9 @@
 .viewport:active {
   cursor: grabbing;
 }
+.viewport[aria-busy] {
+  cursor: progress;
+}
 
 .stage .viewport:focus-visible {
   outline: none;

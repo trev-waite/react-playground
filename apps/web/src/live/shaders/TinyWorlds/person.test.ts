@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { person, type Walkway } from "./person";
 import { flight } from "./skiff";
-import { worlds } from "./worlds";
+import { openWorld, worlds as catalog } from "./worlds";
+
+const worlds = await Promise.all(catalog.map(openWorld));
 
 describe("First-person exploration", () => {
   for (const world of worlds) {

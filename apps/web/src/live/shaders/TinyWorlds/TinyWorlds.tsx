@@ -11,7 +11,7 @@ import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { renderer } from "./render";
 import { actionClock, openingView, viewScale, type Camera, type Diorama } from "./scene";
-import { worlds } from "./worlds";
+import { openWorld, worlds, type World } from "./worlds";
 import styles from "./TinyWorlds.module.css";
 
 const limit = (n: number, max: number) => Math.max(-max, Math.min(max, n));
@@ -712,7 +712,7 @@ function explore(
   };
 }
 
-type TinyWorldsProps = { scenes?: readonly [Diorama, ...Diorama[]] };
+type TinyWorldsProps = { scenes?: readonly [Diorama, ...World[]] };
 
 export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
   const root = useRef<HTMLButtonElement>(null);
@@ -727,9 +727,11 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
   const back = mode.kind !== "overview";
   const hasPicker = scenes.length > 1;
   const [toggled, setToggled] = useState(false);
-  const [index, setIndex] = useState(0);
   const first = scenes[0];
-  const selected = scenes[index] ?? first;
+  const [picked, setPicked] = useState(first.name);
+  const [selected, setSelected] = useState(first);
+  const shown = useRef(first);
+  const latest = useRef(first.name);
   const action = selected.action;
   const canFly = selected.bodies?.some(body => body.pilot?.kind === "plane");
   const label = toggled && action?.reverseLabel ? action.reverseLabel : (action?.label ?? "Take flight");
@@ -744,16 +746,36 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
     };
   }, [first, hasPicker]);
   useEffect(() => {
+    shown.current = selected;
     controller.current?.select(selected);
     centerPicker(picker.current, true);
   }, [selected]);
+
+  function choose(name: string) {
+    const world = scenes.find(item => item.name === name);
+    if (!world) return;
+    latest.current = name;
+    setPicked(name);
+    // The last pick wins. If its world cannot download, the picker returns to the one on screen.
+    openWorld(world).then(
+      scene => {
+        if (latest.current === name) setSelected(scene);
+      },
+      () => {
+        if (latest.current !== name) return;
+        latest.current = shown.current.name;
+        setPicked(shown.current.name);
+      },
+    );
+  }
 
   function prepare(event: React.SyntheticEvent<HTMLDivElement>) {
     if (!(event.target instanceof Element)) return;
     const option = event.target.closest("label")?.control;
     if (!(option instanceof HTMLInputElement)) return;
-    const scene = scenes.find(item => item.name === option.value);
-    if (scene) controller.current?.prepare(scene);
+    const world = scenes.find(item => item.name === option.value);
+    // Start the download early. A failure surfaces again when the world is picked.
+    if (world) openWorld(world).then(scene => controller.current?.prepare(scene), () => {});
   }
 
   function moveStick(e: React.PointerEvent<HTMLButtonElement>) {
@@ -778,6 +800,7 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
         data-activity={!!score || undefined}
         data-driving={driver?.kind}
         data-walking={walking || undefined}
+        aria-busy={picked !== selected.name || undefined}
         aria-label={
           mode.kind === "activity"
             ? mode.instructions
@@ -810,8 +833,8 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
             <SegmentedControl
               label="Scene"
               options={scenes.map(scene => scene.name)}
-              defaultValue={first.name}
-              onChange={name => setIndex(scenes.findIndex(scene => scene.name === name))}
+              value={picked}
+              onChange={choose}
             />
           </div>
         </div>

@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import { pick, pilot, project } from "./pilot";
 import { openingView } from "./scene";
-import { worlds } from "./worlds";
+import { openWorld, worlds as catalog } from "./worlds";
 import { town } from "./town";
 import { vehicles } from "./traffic";
+
+const worlds = await Promise.all(catalog.map(openWorld));
 
 test("tap targets follow the models after orbit, pan and zoom", () => {
   for (const zoom of [1, 2.35]) {

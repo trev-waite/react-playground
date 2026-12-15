@@ -6,7 +6,13 @@ import { hover } from "./hover";
 import { actionClock } from "./scene";
 import { glider } from "./skiff";
 import { survey } from "./survey";
-import { worlds } from "./worlds";
+import { openWorld, worlds as catalog } from "./worlds";
+
+const worlds = await Promise.all(catalog.map(openWorld));
+
+test("each picker name is the name of the world it loads", () => {
+  expect(worlds.map(world => world.name)).toEqual(catalog.map(world => world.name));
+});
 
 test("each selector identifies one scene and each shortcut addresses a real interaction", () => {
   const names = new Set<string>();

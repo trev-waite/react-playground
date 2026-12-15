@@ -1,4 +1,7 @@
-import { airframe, bikeCowl, visor, windshield } from "./carvings";
+import { airframe } from "./carvings/airframe";
+import { bikeCowl } from "./carvings/bikeCowl";
+import { visor } from "./carvings/visor";
+import { windshield } from "./carvings/windshield";
 import { carving } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 

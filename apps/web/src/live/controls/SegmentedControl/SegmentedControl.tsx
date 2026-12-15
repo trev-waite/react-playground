@@ -4,12 +4,15 @@ import styles from "./SegmentedControl.module.css";
 type SegmentedControlProps = {
   options: readonly string[];
   defaultValue?: string;
+  /** Set to control the choice from outside, for example to return to an option that failed. */
+  value?: string;
   label: string;
   onChange?: (value: string) => void;
 };
 
-export function SegmentedControl({ options, defaultValue, label, onChange }: SegmentedControlProps) {
-  const [value, setValue] = useState(defaultValue ?? options[0]);
+export function SegmentedControl({ options, defaultValue, value: controlled, label, onChange }: SegmentedControlProps) {
+  const [own, setValue] = useState(defaultValue ?? options[0]);
+  const value = controlled ?? own;
   const name = useId();
   const index = Math.max(0, options.indexOf(value ?? ""));
 

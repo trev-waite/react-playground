@@ -1,4 +1,5 @@
-import { kumo, mapleLeaf } from "./carvings";
+import { kumo } from "./carvings/kumo";
+import { mapleLeaf } from "./carvings/mapleLeaf";
 import { boulder, carving, currentLines, curtain, dice, disc, ring, rod, slab, strip, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { Diorama } from "./scene";

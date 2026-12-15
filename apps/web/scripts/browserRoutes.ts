@@ -448,6 +448,8 @@ async function checkTinyWorlds(page: Page) {
   await card.locator('[data-driving="skiff"]').waitFor();
   await model.press("Escape");
   await scene("Solstice");
+  // Each world downloads when picked. Wait for Solstice's own control before walking in it.
+  await button("Watch sunset").waitFor();
   await button("Walk").click();
   await scene("Halftone");
   await card.getByRole("button", { name: /^Walk in Halftone/ }).waitFor();

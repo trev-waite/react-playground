@@ -1,4 +1,5 @@
-import { plywood, upholstery } from "./carvings";
+import { plywood } from "./carvings/plywood";
+import { upholstery } from "./carvings/upholstery";
 import { turned, disc, stroke, carving, dice, ring, rod, slab, strip, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 

@@ -51,6 +51,14 @@ describe("oneFileSources", () => {
     expect(files[1]!.code).not.toMatch(/^import .* from "\.\//m);
   });
 
+  test("answers a lazy import from the module it inlines, so the one file needs no chunks", async () => {
+    const [file, ...rest] = await oneFileSources(path.join(live, "shaders/TinyWorlds"), live);
+    expect(rest).toEqual([]);
+    expect(file!.code).not.toContain("import(");
+    expect(file!.code).toMatch(/Promise\.resolve\(\{ solstice: \w+ \}\)/);
+    expect(file!.code).toContain("const solstice");
+  });
+
   test("gives nothing for a folder without a component named after it", async () => {
     expect(await oneFileSources(path.join(live, "controls"), live)).toEqual([]);
   });

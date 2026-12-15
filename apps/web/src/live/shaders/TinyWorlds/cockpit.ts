@@ -1,5 +1,6 @@
 import { NORMAL_VERTEX, NORMAL_FRAGMENT } from "./surface";
-import { flightSill, steeringFork } from "./carvings";
+import { flightSill } from "./carvings/flightSill";
+import { steeringFork } from "./carvings/steeringFork";
 import { carving, rod, stroke } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 

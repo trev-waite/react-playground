@@ -1,6 +1,6 @@
 import { basket, board, roof, support } from "./basketball";
 import { basketball, freeThrows, net } from "./hoops";
-import { carriage } from "./carvings";
+import { carriage } from "./carvings/carriage";
 import { carving, dice, ring, rod, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { Diorama, RigidBody } from "./scene";

@@ -2,12 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { packGeometry, STATIC_BYTES } from "./geometry";
 import { Mesh, STRIDE } from "./mesh";
 import { PLINTH, SKY_PANEL } from "./horizon";
-import { worlds } from "./worlds";
+import { openWorld, worlds as catalog } from "./worlds";
 import { solstice } from "./solstice";
 import { halftone } from "./halftone";
 import { actionClock, framing, openingView, viewScale, type Diorama } from "./scene";
 import { route, town } from "./town";
 import { flight, ride, trails, vehicles } from "./traffic";
+
+const worlds = await Promise.all(catalog.map(openWorld));
 
 describe("Diorama", () => {
   for (const scene of worlds) {
