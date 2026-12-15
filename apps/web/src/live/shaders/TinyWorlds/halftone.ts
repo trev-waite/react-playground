@@ -199,6 +199,12 @@ vec4 surface(vec3 n,int k) {
   }
   if(k==9||k==12)fill=vec3(.63,.09,.11)+.85*court*vec3(1.,.68,.17);
   if(k!=7)fill+=vec3(.76,.283,.043)*shop+vec3(.69,.18,.03)*court*.35;
+  const vec3 lamps[3]=vec3[3](vec3(-9.02,3.74,6.31),vec3(-2.75,3.74,6.48),vec3(8.41,3.53,1.32));
+  for(int i=0;i<3;i++){
+    vec3 d=lamps[i]-p;
+    float r=length(d);
+    fill+=(c+.06)*vec3(1.,.55,.16)*(.35+.65*max(0.,dot(n,d/r)))*3.2/(1.+r*r*.42);
+  }
   if(k==4||k==8)fill*=1.-.45*smoothstep(.69,.929,paper);
   fill+=vec3(.62,.041,.28)*max(n.z,0.)*smoothstep(3.,8.,p.y)*.42;
   if(k==4||k==7)fill+=vec3(.063,.056,.158)*pow(max(0.,1.-abs(dot(n.xz,view.yx))),2.);
