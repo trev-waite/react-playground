@@ -1,0 +1,85 @@
+name: Install Playwright browsers
+description: Install Playwright's headless browsers and their system packages, cached between runs.
+
+inputs:
+  browsers:
+    description: Space-separated browsers to install, such as "chromium webkit".
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Name the caches
+      id: keys
+      shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: |
+        version="$(jq -r .version apps/web/node_modules/playwright/package.json)"
+        group="$(printf '%s' "$BROWSERS" | tr ' ' '-')"
+        echo "browsers=playwright-$RUNNER_OS-$version-$group" >> "$GITHUB_OUTPUT"
+        # Weekly, so packages the mirror has updated since are saved again.
+        echo "packages=playwright-apt-${ImageOS:-unknown}-$group-$version-$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+        echo "packages-prefix=playwright-apt-${ImageOS:-unknown}-$group-" >> "$GITHUB_OUTPUT"
+
+    - name: Restore the browsers
+      id: browsers
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.keys.outputs.browsers }}
+
+    # The browsers' system packages are most of the download, and Ubuntu's mirror is sometimes slow enough to time the job out.
+    - name: Restore the system packages
+      id: packages
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/playwright-apt
+        key: ${{ steps.keys.outputs.packages }}
+        restore-keys: ${{ steps.keys.outputs.packages-prefix }}
+
+    - name: Hand the cached packages to apt
+      shell: bash
+      run: |
+        sudo tee /etc/apt/apt.conf.d/99-playwright > /dev/null <<'EOF'
+        Binary::apt::APT::Keep-Downloaded-Packages "true";
+        APT::Keep-Downloaded-Packages "true";
+        Acquire::Retries "3";
+        Acquire::http::Timeout "30";
+        EOF
+        if compgen -G ~/.cache/playwright-apt/'*.deb' > /dev/null; then
+          sudo cp ~/.cache/playwright-apt/*.deb /var/cache/apt/archives/
+        fi
+
+    - name: Install the browsers and their system packages
+      shell: bash
+      working-directory: apps/web
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      # Word splitting turns the list into one argument per browser.
+      run: bunx playwright install --with-deps --only-shell $BROWSERS
+
+    - name: Collect the system packages
+      if: steps.packages.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sudo apt-get autoclean -qq
+        rm -rf ~/.cache/playwright-apt
+        mkdir -p ~/.cache/playwright-apt
+        if compgen -G '/var/cache/apt/archives/*.deb' > /dev/null; then
+          cp /var/cache/apt/archives/*.deb ~/.cache/playwright-apt/
+        fi
+
+    - name: Save the system packages
+      if: steps.packages.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/playwright-apt
+        key: ${{ steps.keys.outputs.packages }}
+
+    - name: Save the browsers
+      if: steps.browsers.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.keys.outputs.browsers }}

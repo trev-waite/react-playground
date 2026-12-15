@@ -60,8 +60,9 @@ jobs:
         run: bun run typecheck
 
       - name: Install Chromium and WebKit for the browser tests
-        working-directory: apps/web
-        run: bunx playwright install --with-deps --only-shell chromium webkit
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium webkit
 
       - name: Test
         run: bun run test
@@ -155,8 +156,9 @@ jobs:
           path: apps/web/dist
 
       - name: Install Chromium
-        working-directory: apps/web
-        run: bunx playwright install --with-deps --only-shell chromium
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
 
       - name: Check the build in a browser
         working-directory: apps/web
