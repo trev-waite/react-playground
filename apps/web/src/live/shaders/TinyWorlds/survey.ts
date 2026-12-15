@@ -1,3 +1,4 @@
+import { surveyLight } from "./bakes/surveyLight";
 import { butte } from "./carvings/butte";
 import { hoodoo } from "./carvings/hoodoo";
 import { spire } from "./carvings/spire";
@@ -98,7 +99,8 @@ vec4 surface(vec3 n,int k){
     float seam=sin(p.y*21.+grit(uv*.031)*3.);
     return vec4(vec3(.246,.154,.117)*(.93+.071*seam+.38*grainy)+vec3(.029,.017,.012)*p.y,1.);
   }
-  vec3 fill=vec3(.46,.422,.398)+max(0.,n.y)*vec3(.128,.133,.142);
+  vec4 field=baked(p,n);
+  vec3 fill=(vec3(.46,.422,.398)+max(0.,n.y)*vec3(.128,.133,.142))*(.5+.5*field.a)+.5*field.rgb;
   vec3 sunColor=vec3(.726,.667,.575);
   vec3 lit=c*(fill+sunColor*key*vis)*(.61+.39*ao);
   if(k==5||k==6){
@@ -603,6 +605,7 @@ function drift(m: Mesh, time: number, a: number) {
 }
 
 export const survey: Diorama = {
+  light: surveyLight,
   tint: "#f1c78a",
   name: "Survey",
   triangles: 86000,

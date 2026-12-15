@@ -1,3 +1,4 @@
+import type { BakedLight } from "./light";
 import type { Walkway } from "./person";
 import type { FixedCamera } from "./camera";
 import { STRIDE, type Mesh, type XYZ } from "./mesh";
@@ -78,6 +79,7 @@ export interface Diorama {
   readonly name: string;
   readonly tint?: `#${string}`;
   readonly art?: ArtDirection;
+  readonly light?: BakedLight;
   readonly walk?: Walkway;
   /** A timed gesture or reversible transition, shared by the control and an object in the model. */
   readonly action?: Interaction & {

@@ -4,6 +4,7 @@ import { COCKPIT_FRAGMENT, COCKPIT_VERTEX } from "./cockpit";
 import type { Cockpit } from "./hover";
 import { HORIZON, PLINTH, SKY_PANEL } from "./horizon";
 import { packGeometry, STATIC_BYTES } from "./geometry";
+import { unpackLight, type BakedLight } from "./light";
 import { Mesh, STRIDE } from "./mesh";
 import { framing, viewScale, type ArtDirection, type Camera, type Diorama, type Motion, type RigidBody } from "./scene";
 
@@ -87,6 +88,15 @@ void main() {
 const COMMON = `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
+precision highp sampler3D;
+uniform sampler3D bakedLight;
+uniform vec3 bakedOrigin;
+uniform vec3 bakedSpan;
+// RGB: sunlight bounced to this point off the set. A: the share of open sky it sees.
+vec4 baked(vec3 p,vec3 n){
+  vec4 t=texture(bakedLight,(p+n*.45-bakedOrigin)/bakedSpan);
+  return vec4(2.*t.rgb,t.a);
+}
 in vec3 albedo;
 in vec3 uvShadow;
 in vec3 shade;
@@ -198,7 +208,8 @@ void main() {
   float bounce = .18 * cover * (1. - sunlit);
   float exposureN = dot(normal,vec3(-.55,1.13,.38));
   float brightness = max(0.,dot(sculpt,sculpt)>.01 ? exposureN : shade.x)*sunlit;
-  vec3 ambient = vec3(.71,.73,.77) * (.85 + .15*sunlit);
+  vec4 field = baked(worldPos, normal);
+  vec3 ambient = vec3(.71,.73,.77) * (.85 + .15*sunlit) * (.5 + .5*field.a) + .5*field.rgb;
   vec3 paint = albedo * (ambient + brightness*vec3(.36,.35,.27));
   paint += vec3(.025,.029,.048) * (1.-brightness);
   paint *= 1. - .29 * cover + bounce;
@@ -384,6 +395,9 @@ void main() {
         "overhead",
         "grain",
         "lightMap",
+        "bakedLight",
+        "bakedOrigin",
+        "bakedSpan",
         "textureStrength",
         "emissive",
         "eye",
@@ -616,6 +630,25 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
 
   let baked: WebGLTexture | null = null;
   let uploaded: ArtDirection["lightMap"];
+  const bounce = gl.createTexture();
+  let bounced: BakedLight | undefined;
+  function bake(light: BakedLight | undefined) {
+    if (light === bounced) return;
+    bounced = light;
+    const [nx, ny, nz] = light ? (light.size as [number, number, number]) : [1, 1, 1];
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_3D, bounce);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    // Without a bake, no bounced light and open sky everywhere.
+    const texels = light ? unpackLight(light) : new Uint8Array([0, 0, 0, 255]);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, nx, ny, nz, 0, gl.RGBA, gl.UNSIGNED_BYTE, texels);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
+      gl.texParameteri(gl.TEXTURE_3D, wrap, gl.CLAMP_TO_EDGE);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  bake(undefined);
   function load(next: Diorama) {
     prepare(next);
     let program = programs.get(next.art);
@@ -650,6 +683,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.activeTexture(gl.TEXTURE0);
     }
+    bake(next.light);
     if (!next.art?.reflection) releaseMirror();
     current = next;
     let model = cache.get(next);
@@ -789,6 +823,14 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.uniform1i(camera.overhead, 1);
     gl.uniform1i(camera.grain, 2);
     gl.uniform1i(camera.lightMap, 4);
+    gl.uniform1i(camera.bakedLight, 6);
+    const { light } = current;
+    if (light) {
+      const [x, y, z] = light.origin as [number, number, number],
+        [nx, ny, nz] = light.size as [number, number, number];
+      gl.uniform3f(camera.bakedOrigin, x, y, z);
+      gl.uniform3f(camera.bakedSpan, nx * light.cell, ny * light.cell, nz * light.cell);
+    }
     gl.uniform2f(camera.resolution, width, height);
     gl.uniform1i(camera.reflected, 3);
     const emissive = current.lighting === "emissive";
@@ -986,6 +1028,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.deleteTexture(picture);
     gl.deleteTexture(grain);
     gl.deleteTexture(baked);
+    gl.deleteTexture(bounce);
     for (const pass of [depth, canopy]) {
       gl.deleteTexture(pass.map);
       gl.deleteFramebuffer(pass.target);

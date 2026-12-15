@@ -10,6 +10,7 @@
     "test": "bun test --timeout 30000",
     "typecheck": "tsc -p tsconfig.json",
     "worlds:carve": "PATH=\"$PATH:/Applications/Blender.app/Contents/MacOS\" blender -b --factory-startup --python-exit-code 1 --python scripts/carvings.py --",
+    "worlds:light": "bun scripts/bakeLight.ts",
     "worlds:bake": "PATH=\"$PATH:/Applications/Blender.app/Contents/MacOS\" blender -b --factory-startup --python-exit-code 1 --python scripts/bakeVisibility.py",
     "og": "bun scripts/og/capture.ts",
     "og:cards": "bun scripts/og/cards.ts",

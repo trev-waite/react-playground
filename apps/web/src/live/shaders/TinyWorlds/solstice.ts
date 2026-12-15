@@ -1,3 +1,4 @@
+import { solsticeLight } from "./bakes/solsticeLight";
 import { agaveBlade } from "./carvings/agaveBlade";
 import { divanBack } from "./carvings/divanBack";
 import { divanSeat } from "./carvings/divanSeat";
@@ -187,6 +188,8 @@ vec4 surface(vec3 n,int k) {
     return vec4(roomLight(c,p,n,k,dusk),1.);
   }
   float sunlight=exposure(1.32);
+  // The bake adds what the overhead map cannot see: walls and planting beside a point, and their bounced color.
+  vec4 field=mirror?vec4(0.,0.,0.,1.):baked(p,n);
   float occlusion=mirror?.81:cover(p,n);
   float grainy=mirror?0.:k==5?timber(p,n):.27*(texture(grain,(p.xz+.57*p.y)*.26).r-.5);
   if(p.y<3.3&&k==0&&!mirror)grainy+=.15*(texture(grain,(p.xz+p.y)*1.1).r-.5);
@@ -195,7 +198,7 @@ vec4 surface(vec3 n,int k) {
   float lamp=length(vec3(abs(p.x+4.9)-1.37,p.y-2.52,p.z-7.71));
   vec3 warm=vec3(1.,.49,.12)*(1.1*exp(-lamp))*(.72+1.13*dusk);
   vec3 bounce=vec3(.034,.038,.048)+warm*.24;
-  vec3 tone=vec3(.535,.497,.462)+n.y*.09+vec3(.79,.637,.42)*light;
+  vec3 tone=(vec3(.535,.497,.462)+n.y*.09)*(.5+.5*field.a)+.55*field.rgb+vec3(.79,.637,.42)*light;
   if(k==6) tone+=vec3(.19,.124,.092)+.047*sin(42.*p.y+5.*p.x)+.101*(texture(grain,vec2(p.x+p.z,p.y)*vec2(.15,.41)).r-.5);
   c=c*(1.+grainy)*(tone*cool+warm)*(.61+.39*occlusion)+bounce;
   return vec4(c,1.);
@@ -619,6 +622,7 @@ function garden(m: Mesh) {
 }
 
 export const solstice: Diorama = {
+  light: solsticeLight,
   tint: "#ffc069",
   name: "Solstice",
   triangles: 113000,

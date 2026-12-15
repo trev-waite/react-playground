@@ -1,3 +1,4 @@
+import { halftoneLight } from "./bakes/halftoneLight";
 import { basket, board, roof, support } from "./basketball";
 import { basketball, freeThrows, net } from "./hoops";
 import { carriage } from "./carvings/carriage";
@@ -168,10 +169,12 @@ vec4 surface(vec3 n,int k) {
     c*=1.-.39*smoothstep(.429,.485,max(joint.x,joint.y));
     c*=.84+.25*texture(grain,(floor(brick)+.5)/128.).r;
   }
-  vec3 fill=c*(.36+side*shadow)+vec3(.036,.014,.098);
+  // Ink gathers where the bake sees little sky, as a printer would hatch a recess.
+  vec4 field=mirror?vec4(0.,0.,0.,1.):baked(p,n);
+  vec3 fill=c*(.36+side*shadow)*(.62+.38*field.a)+c*field.rgb*.4+vec3(.036,.014,.098);
   fill+=vec3(.015,.135,.43)*cyan*cyan+vec3(.45,.016,.114)*magenta*magenta*(.42+.58*shadow);
   fill+=vec3(.23,.044,.036)*(1.-smoothstep(0.,2.1,abs(p.y-1.3)))*max(n.z,0.);
-  float hatch=step(.77,fract((st.x-st.y)*1.32))*step(tone,.26);
+  float hatch=step(.77,fract((st.x-st.y)*1.32))*step(tone,.26+.45*(1.-field.a));
   float key=dots(st,.28-.14*side);
   if(k==5){
     fill=c*(.57+.26*n.y)+vec3(.24,.018,.091)*magenta;
@@ -676,6 +679,7 @@ function jumper(m: Mesh, a: number) {
 }
 
 export const halftone: Diorama = {
+  light: halftoneLight,
   tint: "#ff83b6",
   name: "Halftone",
   triangles: 49000,

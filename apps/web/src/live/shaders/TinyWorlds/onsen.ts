@@ -1,3 +1,4 @@
+import { onsenLight } from "./bakes/onsenLight";
 import { hinokiStave } from "./carvings/hinokiStave";
 import { kawara } from "./carvings/kawara";
 import { kumo } from "./carvings/kumo";
@@ -83,8 +84,9 @@ vec4 surface(vec3 n,int k) {
   n=reliefNormal(p,n,.013*grainy);
   float rim=pow(1.-clamp(dot(n,eyeDir),0.,1.),3.);
   float ao=cover(p,n);
+  vec4 field=baked(p,n);
   c*=1.+grainy*(albedo.g>albedo.r*.91&&albedo.b<.4?.45:1.);
-  c*=vec3(.72,.62,.59)+.14*n.y+.33*light*sunlit+vec3(.05,.06,.08)*sunlit;
+  c*=(vec3(.72,.62,.59)+.14*n.y)*(.55+.45*field.a)+.5*field.rgb+.33*light*sunlit+vec3(.05,.06,.08)*sunlit;
   c*=.73+.27*ao;
   vec3 lacquer=studioLight(albedo,n,eyeDir,normalize(vec3(-.55,1.,.38)),vec3(1.27,1.04,.83)*sunlit,vec3(.53,.431,.383),.414+.087*grainy,0.);
   c=mix(c,lacquer*(1.+grainy*.63)*(.67+.33*ao),.29);
@@ -529,6 +531,7 @@ function village(m: Mesh) {
 }
 
 export const onsen: Diorama = {
+  light: onsenLight,
   tint: "#ff8867",
   name: "Onsen",
   triangles: 105000,

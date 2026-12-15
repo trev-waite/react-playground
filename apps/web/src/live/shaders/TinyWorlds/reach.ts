@@ -1,3 +1,4 @@
+import { reachLight } from "./bakes/reachLight";
 import { carving, dice, rod } from "./craft";
 import { buttress } from "./carvings/buttress";
 import { firCrown } from "./carvings/firCrown";
@@ -429,6 +430,7 @@ function woodland(m: Mesh) {
 }
 
 export const reach: Diorama = {
+  light: reachLight,
   tint: "#c1dd88",
   name: "The Reach",
   triangles: 106000,
