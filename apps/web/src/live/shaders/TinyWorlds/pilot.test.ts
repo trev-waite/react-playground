@@ -23,7 +23,9 @@ test("tap targets follow the models after orbit, pan and zoom", () => {
 test("bike braking, acceleration and lane steering change the view independently", () => {
   const slow = pilot(vehicles[0]!, 0, 0);
   const fast = pilot(vehicles[0]!, 0, 0);
-  for (let i = 0; i < 72; i++) {
+  slow.take();
+  fast.take();
+  for (let i = 0; i < 90; i++) {
     slow.advance(1 / 60, 0, -1, false);
     fast.advance(1 / 60, 1, 1, false);
   }
@@ -31,22 +33,49 @@ test("bike braking, acceleration and lane steering change the view independently
   expect(fast.eye[2]! - slow.eye[2]!).toBeGreaterThan(1);
 });
 
-test("banking, climbing and diving keep the flight camera orthonormal and clear of the tower", () => {
-  const plane = pilot(vehicles[2]!, 2, 0);
-  let high = 0,
-    low = Infinity;
+test("a held bike rolls only under throttle or boost and stays wherever it stops", () => {
+  const bike = pilot(vehicles[0]!, 0, 0);
+  bike.take();
+  for (let i = 0; i < 300; i++) bike.advance(1 / 60, 0, 0, false);
+  expect(bike.instruments.kmh).toBe(0);
+  const [x, , z] = bike.eye;
+  for (let i = 0; i < 120; i++) bike.advance(1 / 60, 0.5, 0, false);
+  expect(bike.eye[0]).toBe(x!);
+  expect(bike.eye[2]).toBe(z!);
+  for (let i = 0; i < 60; i++) bike.advance(1 / 60, 0, 0, false, true);
+  expect(bike.instruments.kmh).toBeGreaterThan(100);
+});
+
+test("a held plane flies straight and level at the speed it is set to, banking clear of the tower", () => {
+  const body = vehicles[2]!;
+  const plane = pilot(body, 2, 0);
+  plane.take();
+  const height = plane.eye[1];
   for (let i = 0; i < 1200; i++) {
-    plane.advance(1 / 30, Math.sin(i * 0.014), i < 600 ? 1 : -1, false);
+    plane.advance(1 / 30, Math.sin(i * 0.014), 0, false);
     const [x, y, z] = plane.eye;
-    high = Math.max(high, y!);
-    low = Math.min(low, y!);
+    expect(y).toBe(height!);
     expect(Math.hypot(x!, z!)).toBeWithin(8.99, 30.01);
     const m = plane.basis;
     for (let j = 0; j < 9; j += 3) expect(Math.hypot(m[j]!, m[j + 1]!, m[j + 2]!)).toBeCloseTo(1, 5);
     expect(m[0]! * m[6]! + m[1]! * m[7]! + m[2]! * m[8]!).toBeCloseTo(0, 5);
   }
-  expect(low).toBeCloseTo(8.24);
-  expect(high).toBeCloseTo(20.24);
+  const cruise = body.pilot!.cruise * 7.2;
+  expect(plane.instruments.kmh).toBeCloseTo(cruise, 1);
+  for (let i = 0; i < 60; i++) plane.advance(1 / 60, 0, 1, false);
+  for (let i = 0; i < 120; i++) plane.advance(1 / 60, 0, 0, false);
+  expect(plane.instruments.kmh).toBeGreaterThan(cruise * 1.5);
+  for (let i = 0; i < 180; i++) plane.advance(1 / 60, 0, -1, false);
+  for (let i = 0; i < 120; i++) plane.advance(1 / 60, 0, 0, false);
+  expect(plane.instruments.kmh).toBeCloseTo(cruise / 2, 1);
+  // Once it has turned into the sightline it was taken with, nothing turns it short of the airspace's edge.
+  const straight = pilot(body, 2, 0);
+  straight.take();
+  for (let i = 0; i < 80; i++) straight.advance(1 / 60, 0, 0, false);
+  const heading = straight.instruments.heading;
+  for (let i = 0; i < 60; i++) straight.advance(1 / 60, 0, 0, false);
+  expect(straight.instruments.heading).toBeCloseTo(heading, 3);
+  expect(Math.hypot(straight.eye[0]!, straight.eye[2]!)).toBeGreaterThan(13);
 });
 
 test("world interactions stay aligned during orbit, zoom and sunset", () => {
@@ -74,6 +103,7 @@ test("speed reads ground motion and the brake overrides boost", () => {
     const ride = pilot(body, i, 0);
     const gauge = ride.instruments;
     expect(gauge.kmh).toBeCloseTo(body.pilot!.cruise * 7.2);
+    ride.take();
     for (let j = 0; j < 55; j++) {
       const x = gauge.x,
         z = gauge.z,
@@ -104,6 +134,7 @@ test("lap timing starts at the entry point and accounts for crossing between fra
 
 test("flight instruments share the camera pose and unsubscribe on exit", () => {
   const plane = pilot(vehicles[2]!, 2, 0);
+  plane.take();
   let calls = 0;
   const remove = plane.observe(() => calls++);
   expect(calls).toBe(1);
@@ -120,7 +151,7 @@ test("flight instruments share the camera pose and unsubscribe on exit", () => {
   expect(calls).toBe(101);
 });
 
-test("all three vehicles can leave their line and rejoin it from either direction without snapping", () => {
+test("all three vehicles leave their line while driven and rejoin it from either direction without snapping", () => {
   for (const [index, body] of vehicles.entries()) {
     const { phaseAt } = body.pilot!;
     let excursion = 0;
@@ -128,7 +159,9 @@ test("all three vehicles can leave their line and rejoin it from either directio
       const start = attempt * 1.23;
       const d = pilot(body, index, start);
       const steer = attempt % 2 === 0 ? 1 : -1;
+      d.take();
       for (let i = 0; i < 90; i++) d.advance(1 / 60, steer, 0.56, false, attempt % 3 === 0);
+      d.letGo();
       let prev = d.sample(start + 1.5);
       const route = body.pose(phaseAt(prev.x, prev.z));
       excursion = Math.max(excursion, Math.hypot(prev.x - route.x, prev.z - route.z));
@@ -160,7 +193,9 @@ test("the trail remembers manual turns and picking follows the returning vehicle
   const view = openingView(town);
   for (const [index, body] of vehicles.entries()) {
     const d = pilot(body, index, 0);
+    d.take();
     for (let i = 0; i < 120; i++) d.advance(1 / 120, -0.86, 0.65, false, true);
+    d.letGo();
     const turn = d.sample(1);
     for (let i = 0; i < 180; i++) d.advance(1 / 120, 0, 0, false);
     const recorded = d.sample(1);

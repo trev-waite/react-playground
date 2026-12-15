@@ -252,6 +252,10 @@ function explore(
     root.focus({ preventScroll: true });
     loop.wake();
   }
+  function dismount() {
+    if (driver && driver.kind !== "skiff") driver.letGo();
+    driver = undefined;
+  }
   function stride(x: number, y: number) {
     if (!roamer()) return;
     stickX = x;
@@ -266,13 +270,13 @@ function explore(
     delete root.dataset.hit;
     spin = 0;
     if (driver && index < 0) clock.land(reduced.matches);
-    driver = undefined;
+    dismount();
     delete root.dataset.moved;
     if (helm?.kind === "skiff") driver = hover(helm, index);
     else if (helm) {
       const ride = paths.get(index) ?? pilot({ ...body, pilot: helm }, index, seconds);
       paths.set(index, ride);
-      ride.startLap();
+      ride.take();
       driver = ride;
     }
     if (driver) onMode({ kind: "drive", driver });
@@ -348,7 +352,7 @@ function explore(
       onMode({ kind: "overview" });
     }
     release();
-    driver = undefined;
+    dismount();
     function enter() {
       delete root.dataset.hit;
       paths.clear();
@@ -808,9 +812,11 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
               ? `Walk in ${selected.name}. WASD to move. Drag or use arrow keys to look. Hold Shift to run. Escape to exit.`
               : gliding
                 ? "Fly the skiff. WASD to move. Drag or use arrow keys to look. Hold Shift to boost. Escape to exit."
-                : driver
-                  ? `Control ${driver.kind} with arrow keys or drag. Hold Shift to boost. Escape to exit.`
-                  : `Zoom into ${selected.name}`
+                : driver?.kind === "plane"
+                  ? "Fly the plane. Up and down to change speed, left and right to turn, or drag. Hold Shift to boost. Escape to exit."
+                  : driver
+                    ? "Ride the bike. Up to go, down to brake, left and right to steer, or drag. Hold Shift to boost. Escape to exit."
+                    : `Zoom into ${selected.name}`
         }
         aria-pressed={mode.kind === "zoom"}
         aria-keyshortcuts={

@@ -165,13 +165,14 @@ export function pilot(body: Vehicle, index: number, time: number) {
   const { kind, height, color, cruise, period, phaseAt } = body.pilot;
   const flying = kind === "plane";
   const route = body.pose;
-  const boundHeight = (y: number) => Math.max(8, Math.min(20, y));
   const path = history(body, time);
   let phase = time,
     lapStart = time;
   let speed = 1,
-    steer = 0,
-    climb = 0;
+    steer = 0;
+  // While held, the vehicle goes only where it is driven, and the plane keeps the speed it is set to.
+  let held = false,
+    setting = 1;
   let gaze = flying ? -1.19 : 0;
   let pose = route(phase);
   let free = false,
@@ -205,7 +206,12 @@ export function pilot(body: Vehicle, index: number, time: number) {
   };
   const { observe, refresh } = dashboard();
 
-  function startLap() {
+  function take() {
+    if (!free) freeSpeed = instruments.kmh / 7.2;
+    held = free = true;
+    join = undefined;
+    coast = 0;
+    setting = 1;
     lapStart = phase;
     instruments.lap = 1;
     instruments.elapsed = 0;
@@ -213,23 +219,28 @@ export function pilot(body: Vehicle, index: number, time: number) {
 
   function step(dt: number, horizontal: number, vertical: number, boosting: boolean) {
     const prevPhase = phase;
-    const throttle = flying ? 0 : limit(vertical);
+    const throttle = held ? limit(vertical) : 0;
     const ease = 1 - Math.exp(-dt * 9);
-    steer += (limit(horizontal) - steer) * ease;
-    climb += (limit(vertical) - climb) * ease;
-    const thrust = boosting ? Math.min(1, 1 + throttle) : 0;
+    steer += ((held ? limit(horizontal) : 0) - steer) * ease;
+    if (flying) setting = Math.max(0.5, Math.min(1.75, setting + throttle * dt * 0.6));
+    const braking = !flying && throttle < 0;
+    const thrust = held && boosting && !braking ? 1 : 0;
     instruments.boost += (thrust - instruments.boost) * (1 - Math.exp(-dt * 5));
-    const target = 1 + throttle + thrust * (flying ? 0.87 : 0.65);
-    speed += (target - speed) * (1 - Math.exp(-dt * (throttle < 0 ? 5.7 : 3.6)));
+    // Full throttle doubles a bike's cruising speed. Without throttle or boost it coasts to a stop.
+    const target = !held
+      ? 1
+      : flying
+        ? setting + thrust * 0.87
+        : braking
+          ? 0
+          : 2 * Math.max(throttle, thrust) + thrust * 0.65;
+    const coasting = held && !flying && target < speed;
+    speed += (target - speed) * (1 - Math.exp(-dt * (braking ? 5.7 : coasting ? 1 : 3.6)));
+    // Rolling friction brings a coasting bike to rest rather than letting it creep.
+    if (coasting) speed = Math.max(target, speed - dt * 0.2);
     if (target === 0 && speed < 0.004) speed = 0;
-    if (Math.abs(horizontal) > 0.02 || (flying && Math.abs(vertical) > 0.02)) {
-      if (!free) freeSpeed = instruments.kmh / 7.2;
-      free = true;
-      join = undefined;
-    }
-    const input = !!(horizontal || vertical || boosting);
     if (free) {
-      coast = input ? 0 : coast + dt;
+      coast = held ? 0 : coast + dt;
       const previous = pose;
       const p = { ...previous };
       freeSpeed += (cruise * speed - freeSpeed) * (1 - Math.exp(-dt * (flying ? 3.8 : 13)));
@@ -243,7 +254,7 @@ export function pilot(body: Vehicle, index: number, time: number) {
       }
       p.heading -= steer * turning * dt;
       // Turn back toward the local tangent before merging, even after a U-turn.
-      const correction = smooth((coast - 0.21) / 0.42);
+      const correction = held ? 0 : smooth((coast - 0.21) / 0.42);
       const line = route(phase);
       const error = wrap(line.heading - p.heading);
       p.heading += limit(error, dt * (flying ? 2.52 : 4.6)) * correction;
@@ -252,10 +263,8 @@ export function pilot(body: Vehicle, index: number, time: number) {
       contain(p, flying, dt, previous);
       const yaw = dt > 0 ? wrap(p.heading - previous.heading) / dt : 0;
       p.bank += (limit(-yaw * 0.29, 0.61) - p.bank) * ease;
-      if (flying) {
-        p.altitude = boundHeight(p.altitude + climb * dt * 6);
-        p.pitch = -climb * 0.48;
-      } else p.altitude = tireLift(p.bank);
+      if (flying) p.pitch = (p.pitch ?? 0) * (1 - ease);
+      else p.altitude = tireLift(p.bank);
       phase += wrap(phaseAt(p.x, p.z) - phase, period);
       pose = p;
       if (coast > 0.36 && (Math.abs(error) < 0.33 || coast > 1.85)) {
@@ -290,7 +299,7 @@ export function pilot(body: Vehicle, index: number, time: number) {
         pose.heading = previous.heading + limit(difference, (flying ? 2.45 : 4.76) * dt);
         pose.bank += (join.bank - pose.bank) * (1 - smooth(t * 1.9));
         if (flying) {
-          pose.altitude = boundHeight(pose.altitude + offsetY * carry + dvy * momentum);
+          pose.altitude += offsetY * carry + dvy * momentum;
           pose.pitch = (pose.pitch ?? 0) * smooth(t) + (join.pitch ?? 0) * carry;
         } else pose.altitude = tireLift(pose.bank);
         contain(pose, flying, 0);
@@ -316,7 +325,7 @@ export function pilot(body: Vehicle, index: number, time: number) {
     let pitch: number, roll: number;
     if (flying) {
       if (!free) gaze += (-1.19 - gaze) * (1 - Math.exp(-dt * 1.45));
-      pitch = -0.28 + climb * 0.42;
+      pitch = -0.28;
       roll = -pose.bank * 0.57;
     } else {
       const ahead = route(phase + 0.31 * speed);
@@ -341,5 +350,21 @@ export function pilot(body: Vehicle, index: number, time: number) {
     refresh();
   }
   advance(0, 0, 0, false);
-  return { index, kind, color, accent: accentOf(color), eye, basis, advance, instruments, observe, startLap, sample: path.sample };
+  return {
+    index,
+    kind,
+    color,
+    accent: accentOf(color),
+    eye,
+    basis,
+    advance,
+    instruments,
+    observe,
+    take,
+    /** Hand the vehicle back to its loop, which it rejoins without snapping. */
+    letGo: () => {
+      held = false;
+    },
+    sample: path.sample,
+  };
 }
