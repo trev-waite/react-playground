@@ -1,4 +1,7 @@
-import { dice, ring, rod, strip, disc, turn } from "./craft";
+import { butte } from "./carvings/butte";
+import { hoodoo } from "./carvings/hoodoo";
+import { spire } from "./carvings/spire";
+import { carving, dice, ring, rod, strip, disc, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { AnimationView, Diorama } from "./scene";
 import { glider, flight, landing, wings } from "./skiff";
@@ -230,30 +233,11 @@ function desert(m: Mesh) {
 }
 
 // Wind-eroded columns. Each column has one persistent fracture pattern through its strata.
-function tor(m: Mesh, x: number, z: number, w: number, d: number, h: number, seed: number) {
+function tor(m: Mesh, x: number, z: number, w: number, d: number, h: number, seed: number, stone = butte) {
   m.material = 3;
-  let previous: XYZ[] = [];
-  for (const [level, scale] of [
-    [0, 1],
-    [0.19, 0.94],
-    [0.51, 0.82],
-    [0.57, 0.84],
-    [0.589, 0.79],
-    [0.84, 0.71],
-    [0.961, 0.59],
-    [1, 0.42],
-  ] as const) {
-    const rim = ring(x + level * 0.24, h * level, z - 0.22 * level, w * scale, d * scale, 17);
-    rim.forEach((q, i) => {
-      const r = 0.19 * Math.cos(12 * i + seed) + 0.134 * Math.sin(4 * i + seed) + 0.057 * Math.sin(level * 31 + i);
-      q[0] += (q[0] - x) * r;
-      q[2] += (q[2] - z) * r;
-      q[1] += h * level * (0.038 * Math.cos(i * 2.42 + seed) + 0.046 * Math.sin(6.3 * i + level * 2));
-    });
-    if (previous.length) strip(m, level > 0.96 ? 0xa07c5b : 0x866c54, previous, rim);
-    previous = rim;
-  }
-  disc(m, 0x9c795a, previous, [x + 0.24, h * 1.01, z - 0.22]);
+  m.place(x, z, seed);
+  carving(m, stone, 0x8a6f56, [4 * w, h, 4 * d]);
+  m.place(0, 0);
   m.material = 0;
 }
 
@@ -526,11 +510,11 @@ function outpost(m: Mesh) {
     [7.05, -6.89, 1.55, 1.67, 4.54],
     [8.37, -7.46, 1.46, 1.95, 3.71],
   ] as const)
-    tor(m, x, z, w, d, h, rng() * 23);
+    tor(m, x, z, w, d, h, rng() * 23, h > 8.5 && w < 2 ? spire : butte);
   for (let j = 0; j < 21; j++) {
     const x = 3.51 + rng() * 4.12,
       z = -4.12 + rng() * 2.01;
-    tor(m, x, z, 0.31 + rng() * 0.66, 0.38 + rng() * 0.59, 1.27 + rng() * 1.69, j);
+    tor(m, x, z, 0.31 + rng() * 0.66, 0.38 + rng() * 0.59, 1.27 + rng() * 1.69, j, hoodoo);
   }
   sanctum(m);
   travellers(m);
@@ -621,7 +605,7 @@ function drift(m: Mesh, time: number, a: number) {
 export const survey: Diorama = {
   tint: "#f1c78a",
   name: "Survey",
-  triangles: 71000,
+  triangles: 86000,
   art: { prepass: true, sun: [-1.35, 0.52], fragment: powder, post: film, blendAnimation: true },
   camera: { yaw: -0.523, tilt: 0.41, centerY: 4.11, centerDepth: 1.54, focus: -0.039, frame: [31.4, 22.1] },
   walk: {

@@ -194,14 +194,17 @@ function unpack(asset: string) {
   return { positions, normals, indices };
 }
 const library = new Map<string, ReturnType<typeof unpack>>();
-export function carving(m: Mesh, asset: string, color: number, scale: number) {
+export function carving(m: Mesh, asset: string, color: number, scale: number | XYZ) {
   let model = library.get(asset);
   if (!model) {
     model = unpack(asset);
     library.set(asset, model);
   }
-  const { positions, normals, indices } = model;
-  const points = scale === 1 ? positions : positions.map(([x, y, z]): XYZ => [x * scale, y * scale, z * scale]);
+  const { positions, indices } = model;
+  const [sx, sy, sz] = typeof scale === "number" ? [scale, scale, scale] : scale;
+  const points = sx === 1 && sy === 1 && sz === 1 ? positions : positions.map(([x, y, z]): XYZ => [x * sx, y * sy, z * sz]);
+  // A stretched surface tilts its normals the other way.
+  const normals = sx === sy && sy === sz ? model.normals : model.normals.map(([x, y, z]): XYZ => [x / sx, y / sy, z / sz]);
   for (let i = 0; i < indices.length; i += 3) {
     const a = indices[i]!,
       b = indices[i + 1]!,
