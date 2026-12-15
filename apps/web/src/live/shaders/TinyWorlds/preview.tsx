@@ -5,7 +5,7 @@ export const meta: CardMeta = {
   title: "Tiny Worlds",
   size: "wide",
   description:
-    "Drag to orbit. Tap to zoom. Walk, or fly Survey’s skiff, with WASD or the touch pad. Pick a ride in Meridian (1–3) or shoot hoops in Halftone.",
+    "Six handmade dioramas on a WebGL2 renderer written from scratch, with Blender models and light baked ahead of time. Each world keeps its own look, from neon city to desert.",
   surface: {
     light: { swatch: "night", content: ["#cefbff", "#ffbc76"] },
     dark: { swatch: "night", content: ["#cefbff", "#ffbc76"] },
