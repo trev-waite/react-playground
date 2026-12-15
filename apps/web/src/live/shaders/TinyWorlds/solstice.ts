@@ -1,6 +1,15 @@
+import { agaveBlade } from "./carvings/agaveBlade";
+import { divanBack } from "./carvings/divanBack";
+import { divanSeat } from "./carvings/divanSeat";
+import { lanceLeaf } from "./carvings/lanceLeaf";
+import { pathGlass } from "./carvings/pathGlass";
+import { pathLight } from "./carvings/pathLight";
+import { pathShade } from "./carvings/pathShade";
+import { stoneware } from "./carvings/stoneware";
+import { throwPillow } from "./carvings/throwPillow";
 import { loungeLight } from "./loungeLight";
 import { loungeChair, livingRoom } from "./pavilion";
-import { boulder, currentLines, curtain, dice, ring, rod, slab, strip, turn } from "./craft";
+import { boulder, carving, currentLines, curtain, dice, ring, rod, slab, strip, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { Diorama } from "./scene";
 import { paper, tabletop } from "./studio";
@@ -328,19 +337,23 @@ function pavilion(m: Mesh) {
   loungeChair(m, 0.44, -2.27, -0.3);
   m.material = 9;
   for (const x of [2.62, 3.68, 4.74]) {
-    slab(m, x, 3.78, -3.89, 1.05, 0.31, 1.59, 0.14, ivory);
-    slab(m, x, 4.08, -4.47, 1.05, 0.77, 0.38, 0.12, 0xf1be7d);
+    m.place(x, -3.756, 0, 3.948);
+    carving(m, divanSeat, ivory, 1);
+    m.place(x, -4.466, 0, 4.398, 0, 1.417);
+    carving(m, divanBack, 0xf1be7d, 1);
   }
+  m.place(0, 0);
   for (const x of [2.07, 5.29]) slab(m, x, 3.76, -3.91, 0.213, 0.72, 1.64, 0.08, ivory);
   for (const [x, angle, color] of [
     [2.55, 0.29, rust],
     [4.81, -0.31, 0x909548],
   ] as const) {
-    m.place(x, -4.16, 0, 4.41, angle, -0.23);
-    slab(m, 0, -0.31, 0, 0.65, 0.62, 0.29, 0.08, color);
+    m.place(x, -4.074, 0, 4.45, angle, -0.23);
+    carving(m, throwPillow, color, 1);
     m.place(0, 0);
   }
   m.material = 5;
+  m.box(3.68, 3.79, -4.51, 3.16, 0.292, 0.287, walnut);
   m.box(3.68, 3.66, -3.9, 3.24, 0.15, 1.56, walnut);
   for (const x of [2.32, 5.05]) for (const z of [-4.5, -3.35]) rod(m, [x, 3.48, z], [x, 3.69, z], 0.06, steel);
   m.material = 0;
@@ -358,21 +371,15 @@ function pavilion(m: Mesh) {
   }
   for (const x of [-5.662, 5.08]) {
     const z = x < 0 ? -1.67 : -2.04;
-    rod(m, [x, 3.48, z], [x, 4.1, z], 0.32, ash, 0.44, 14);
-    rod(m, [x, 4.07, z], [x, 4.13, z], 0.47, sand, 0.47, 14);
-    for (let j = 0; j < 29; j++) {
-      const a = j * 2.4,
-        h = j / 29,
-        r = 0.89 - 0.54 * h;
-      const u = Math.sin(a),
-        v = Math.cos(a);
-      const p: XYZ = [x + 0.61 * r * u, 4.57 + 1.33 * h, z + 0.61 * r * v];
-      const tip: XYZ = [x + r * u, 4.43 + 1.74 * h, z + r * v];
-      for (const s of [-1, 1]) {
-        const wing: XYZ = [p[0] + 0.115 * s * v, p[1] - 0.09, p[2] - 0.115 * s * u];
-        m.face(s === 1 ? 0x838335 : 0x425024, [x, 4.05, z], wing, tip, p);
-      }
+    m.place(x, z, 0, 3.484);
+    carving(m, stoneware, sand, 1);
+    rod(m, [0, 0.54, 0], [0, 0.61, 0], 0.405, 0x423122, 0.41, 24);
+    for (let j = 0; j < 18; j++) {
+      const maturity = j / 17;
+      m.place(x, z, j * 2.4 + x, 4.072, 0, 0.35 - maturity * 0.89);
+      carving(m, lanceLeaf, [0x626a2e, 0x85873c, 0x445025][j % 3]!, 1.105 - maturity * 0.565 + rng() * 0.09);
     }
+    m.place(0, 0);
   }
   livingRoom(m);
 }
@@ -543,12 +550,18 @@ function garden(m: Mesh) {
   m.box(-4.9, 0, 9.43, 2.82, 0.24, 0.95, sand);
   for (const x of [-6.27, -3.53]) {
     boulder(m, x, -0.06, 7.71, 0.57, 0.59, 0.8, ash);
-    m.box(x, 0.18, 7.71, 0.098, 2.15, 0.098, steel);
-    for (const dx of [-0.222, 0.222]) for (const z of [7.49, 7.93]) m.box(x + dx, 2.28, z, 0.038, 0.47, 0.038, steel);
-    m.material = 1;
-    m.box(x, 2.28, 7.71, 0.44, 0.47, 0.44, 0xffbf4c);
+    m.place(x, 7.71);
+    carving(m, pathLight, steel, 1);
+    carving(m, pathShade, steel, 1);
+    m.material = 11;
+    carving(m, pathGlass, ivory, 1);
     m.material = 0;
-    for (const y of [2.23, 2.75]) m.box(x, y, 7.71, 0.52, 0.05, 0.52, steel);
+    for (let i = 0; i < 4; i++) {
+      const a = i * turn / 4;
+      const u = 0.219 * Math.cos(a), v = 0.219 * Math.sin(a);
+      rod(m, [u, 2.254, v], [u, 2.765, v], 0.012, steel);
+    }
+    m.place(0, 0);
   }
   // The spillway drops between two stone shoulders. The underside stays visible in the gaps.
   m.box(1.56, 0.01, 1.68, 3.35, 2.52, 0.64, 0x493427);
@@ -581,24 +594,11 @@ function garden(m: Mesh) {
     [8.61, 1.29, 4.03],
   ] as const) {
     for (let j = 0; j < 32; j++) {
-      const t = j * 2.4,
-        h = 0.63 + rng() * 0.78,
-        l = 0.28 + rng() * 0.738;
-      const point = (r: number, h: number, w: number): XYZ => [
-        x + Math.sin(t) * r + Math.cos(t) * w,
-        y + h,
-        z + Math.cos(t) * r - Math.sin(t) * w,
-      ];
-      for (const side of [-1, 1]) {
-        m.face(
-          side > 0 ? 0x939141 : 0x4a542a,
-          point(0, -0.291, 0),
-          point(l * 0.53, h * 0.48, 0.116 * side),
-          point(l, h, 0),
-          point(l * 0.46, h * 0.54, 0),
-        );
-      }
+      const maturity = j / 31;
+      m.place(x, z, j * 2.4 + x, y - 0.29, 0, 0.39 - maturity * 1.23 + rng() * 0.14);
+      carving(m, agaveBlade, [0x80823c, 0x565f2d, 0x929041][j % 3]!, 1.03 - maturity * 0.28 + rng() * 0.16);
     }
+    m.place(0, 0);
   }
   pine(m, -9.42, 3.06, 1.59, 1.26);
   pine(m, 7.36, 0.96, 6.44, 0.61, true);
@@ -621,7 +621,7 @@ function garden(m: Mesh) {
 export const solstice: Diorama = {
   tint: "#ffc069",
   name: "Solstice",
-  triangles: 85000,
+  triangles: 113000,
   action: {
     label: "Watch sunset",
     reverseIcon: "M2 14h16M5 17h10M5 14a5 5 0 1 1 10 0M10 6V1M7.5 3.5 10 1l2.5 2.5",
