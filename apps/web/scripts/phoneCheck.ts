@@ -292,10 +292,9 @@ async function checkLargeText() {
   }
 }
 
-try {
-  const context = await browser.newContext(PHONE);
-  const page = await context.newPage();
-  await page.goto(url);
+async function checkGallery() {
+  const page = await browser.newPage(PHONE);
+  await page.goto(url!);
   const cards = await page
     .locator("article[data-deck-card]")
     .evaluateAll(cards => cards.map(card => ({ slug: card.getAttribute("data-deck-card") ?? "", title: card.getAttribute("aria-label") ?? "" })));
@@ -337,7 +336,7 @@ try {
   await filters.evaluate(panel => Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => undefined));
   // On the grid, not the panel: the swipe is the reader moving on, not a scroll of the filters.
   const above = await filters.evaluate(panel => panel.getBoundingClientRect().top - 16);
-  const finger = await context.newCDPSession(page);
+  const finger = await page.context().newCDPSession(page);
   for (let step = 0; step <= 12; step++) {
     await finger.send("Input.dispatchTouchEvent", { type: step ? "touchMove" : "touchStart", touchPoints: [{ x: 200, y: above - (above - 40) / 12 * step }] });
   }
@@ -352,7 +351,7 @@ try {
   });
   await page.touchscreen.tap(...swiped);
   if (!await comesTrue(page, () => location.pathname !== "/", undefined)) failures.push("After the open filters are swiped off screen, the first tap on a card should open it.");
-  await page.goto(url);
+  await page.goto(url!);
 
   // With no results the page is at its shortest, and the open filters must still fit on it.
   await search.fill("no-such-component-123");
@@ -462,13 +461,18 @@ try {
     }
   }
 
+  await page.close();
+}
+
+async function checkGestures() {
+  const page = await browser.newPage(PHONE);
   // A square holds an SVG, so the finger lands on a child of the draggable item.
   const tidy = await openPage(page, "tools/SpacingTidy");
   const square = tidy.getByRole("button", { name: "Square 1", exact: true });
   const box = await square.boundingBox();
   if (!box) throw new Error("Spacing Tidy has no Square 1 on its page.");
   const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  const touch = await context.newCDPSession(page);
+  const touch = await page.context().newCDPSession(page);
   type TouchPoint = { x: number; y: number; id?: number };
   const send = (type: "touchStart" | "touchMove" | "touchEnd", ...points: TouchPoint[]) =>
     touch.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, index) => ({ ...point, id: point.id ?? index })) });
@@ -702,6 +706,11 @@ try {
     failures.push("A touch re-grab should lift the returning letter under the original contact.");
   }
   await send("touchEnd");
+  await page.close();
+}
+
+try {
+  await Promise.all([checkGallery(), checkGestures()]);
 } finally {
   await browser.close();
   await server.close();

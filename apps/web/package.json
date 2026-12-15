@@ -9,6 +9,9 @@
     "start": "wrangler dev --port 3000",
     "test": "bun test --timeout 30000",
     "typecheck": "tsc -p tsconfig.json",
+    "worlds:carve": "PATH=\"$PATH:/Applications/Blender.app/Contents/MacOS\" blender -b --factory-startup --python-exit-code 1 --python scripts/carvings.py --",
+    "worlds:light": "bun scripts/bakeLight.ts",
+    "worlds:bake": "PATH=\"$PATH:/Applications/Blender.app/Contents/MacOS\" blender -b --factory-startup --python-exit-code 1 --python scripts/bakeVisibility.py",
     "og": "bun scripts/og/capture.ts",
     "og:cards": "bun scripts/og/cards.ts",
     "smoke:local": "bun scripts/smoke/local.ts",
@@ -20,6 +23,7 @@
     "check:idle": "bun scripts/idleCheck.ts",
     "check:wrap": "bun scripts/wrapCreaseCheck.ts",
     "check:routes": "bun scripts/browserRoutes.ts",
+    "check:views": "bun scripts/worldViewsCheck.ts",
     "check:built": "bun run smoke:local && bun run check:deploy && bun run check:routes && bun run check:flights --all && bun run check:motion && bun run check:phone && bun run check:idle && bun run check:gpu && bun run check:wrap",
     "prototype": "bun scripts/prototype/cli.ts"
   },

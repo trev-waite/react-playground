@@ -149,6 +149,30 @@ describe("motion values replay Motion 13's traces", () => {
 });
 
 describe("completion", () => {
+  test("a bounded flight resumes after a stalled paint while ordinary animations follow wall time", async () => {
+    await flush();
+    const bounded = new MotionValue(0);
+    const ordinary = new MotionValue(0);
+    const curve = { duration: 1, ease: "linear" } as const;
+    const flight = animate(bounded, 1000, { ...curve, maxStepMs: 40 });
+    const normal = animate(ordinary, 1000, curve);
+    const advance = async (ms: number) => {
+      clock += ms;
+      for (const callback of frames.splice(0)) callback(clock);
+      await flush();
+    };
+    await advance(16);
+    expect(bounded.get()).toBe(ordinary.get());
+    await advance(490);
+    expect(ordinary.get()).toBe(506);
+    expect(bounded.get()).toBe(56);
+    await advance(16);
+    expect(bounded.get()).toBe(72);
+    for (let i = 0; i < 24; i++) await advance(40);
+    await Promise.all([flight.finished, normal.finished]);
+    expect(bounded.get()).toBe(1000);
+  });
+
   test("a stop that lands a flight completes it before a replacement starts", async () => {
     frames = [];
     clock = 50_000;

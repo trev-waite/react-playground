@@ -17,8 +17,11 @@ const SHORTER = { width: 1280, height: 560 };
 const PHONE = { viewport: { width: 400, height: 700 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 /** A canvas that resizes with its stage, so its second flight steps. */
 const STEPPED = "dither/MoonPhase";
-/** One of each way a preview flies: a family, a canvas, WebGL, text, a scrolling scene, a sheet that overflows. The newest card flies too. */
-const KINDS = ["controls", STEPPED, "particles/GandalfHologram", "text/GooeyText", "text/Letterpress", "navigation/PullSheet"];
+/**
+ * One of each way a preview flies: a family, a canvas, WebGL, a WebGL scene that links its shaders late and hands its
+ * gallery demo to live controls, text, a scrolling scene, a sheet that overflows. The newest card flies too.
+ */
+const KINDS = ["controls", STEPPED, "particles/GandalfHologram", "shaders/TinyWorlds", "text/GooeyText", "text/Letterpress", "navigation/PullSheet"];
 const SETTLE_TIMEOUT_MS = 15_000;
 const AFTER_RESIZE = ["controls", "tools/SpacingTidy"];
 const BACK = "Show all components";

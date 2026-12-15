@@ -14,6 +14,8 @@ type ScriptModule = {
   file: string;
   source: ts.SourceFile;
   imports: ts.ImportDeclaration[];
+  /** `import("./x")` calls, which the one file answers from the inlined module. */
+  loads: ts.CallExpression[];
   /** Names the module declares at its top level. */
   names: string[];
   deps: string[];
@@ -58,6 +60,25 @@ function topLevelNames(source: ts.SourceFile): string[] {
   return names;
 }
 
+function dynamicImports(source: ts.SourceFile): ts.CallExpression[] {
+  const calls: ts.CallExpression[] = [];
+  const visit = (node: ts.Node) => {
+    const [argument] = ts.isCallExpression(node) ? node.arguments : [];
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && argument && ts.isStringLiteral(argument)) calls.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return calls;
+}
+
+function exportedNames(source: ts.SourceFile): string[] {
+  return source.statements.flatMap(statement =>
+    ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)
+      ? declaredNames(statement).map(name => name.text)
+      : [],
+  );
+}
+
 function specifierOf(declaration: ts.ImportDeclaration | ts.ExportDeclaration): string | null {
   const specifier = declaration.moduleSpecifier;
   return specifier && ts.isStringLiteral(specifier) ? specifier.text : null;
@@ -79,11 +100,13 @@ async function readModules(entry: string, liveDir: string, workers: Set<string>)
       if (resolved) workers.add(resolved);
     }
     const imports = source.statements.filter(ts.isImportDeclaration);
-    const module: ScriptModule = { kind: "script", file, source, imports, names: topLevelNames(source), deps: [] };
+    const loads = dynamicImports(source);
+    const module: ScriptModule = { kind: "script", file, source, imports, loads, names: topLevelNames(source), deps: [] };
     modules.set(file, module);
     const reexports = source.statements.filter(ts.isExportDeclaration);
-    for (const declaration of [...imports, ...reexports]) {
-      const specifier = specifierOf(declaration);
+    const specifiers = [...imports, ...reexports].map(specifierOf);
+    for (const call of loads) specifiers.push((call.arguments[0] as ts.StringLiteral).text);
+    for (const specifier of specifiers) {
       const resolved = specifier ? resolve(file, specifier, liveDir) : null;
       if (!resolved || workers.has(resolved)) continue;
       module.deps.push(resolved);
@@ -378,6 +401,13 @@ async function bundle(entry: string, liveDir: string, workers: Set<string>, outN
         if (!final) throw new Error(`${module.file}: ${specifierOf(declaration)} declares no ${imported}`);
         if (final !== element.name.text) renames.set(element.name.text, final);
       }
+    }
+    for (const call of module.loads) {
+      const resolved = resolve(module.file, (call.arguments[0] as ts.StringLiteral).text, liveDir);
+      const loaded = resolved && modules.get(resolved);
+      if (!loaded || loaded.kind !== "script") continue;
+      const names = exportedNames(loaded.source).map(name => `${name}: ${finals.get(resolved)!.get(name)}`);
+      edits.push({ start: call.getStart(), end: call.end, text: `Promise.resolve({ ${names.join(", ")} })` });
     }
     for (const statement of module.source.statements) {
       if (ts.isExportDeclaration(statement)) {

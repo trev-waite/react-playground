@@ -1,0 +1,343 @@
+.stage {
+  color-scheme: dark;
+  background: #000000;
+  overflow: hidden;
+}
+
+.viewport {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  padding: 0;
+  background: transparent;
+  border-radius: inherit;
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  cursor: grab;
+}
+
+.viewport[data-lighting="daylight"] {
+  color-scheme: light;
+  background: #efece4;
+}
+
+.viewport[data-walking],
+.viewport[aria-pressed="true"] {
+  touch-action: pinch-zoom;
+}
+.viewport:active {
+  cursor: grabbing;
+}
+.viewport[aria-busy] {
+  cursor: progress;
+}
+
+.stage .viewport:focus-visible {
+  outline: none;
+}
+.viewport:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  outline: 2px solid #ffffffae;
+  box-shadow: 0 0 0 3px #12131855;
+  border-radius: 12px;
+  pointer-events: none;
+}
+
+.viewport canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.viewport > span {
+  display: none;
+}
+.viewport[data-unavailable] > span {
+  display: block;
+}
+.viewport:disabled {
+  cursor: default;
+}
+
+.viewport[data-hit] {
+  cursor: pointer;
+}
+.viewport[data-activity],
+.viewport[data-driving] {
+  container-type: size;
+  touch-action: pinch-zoom;
+  cursor: crosshair;
+}
+
+.dash,
+.compass {
+  position: absolute;
+  pointer-events: none;
+  font-family: var(--stage-ui-font);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+}
+.dash {
+  bottom: 0;
+  width: min(100%, 107.99cqh);
+}
+.compass {
+  top: 16px;
+  width: min(32cqw, 240px);
+  mask-image: linear-gradient(90deg, transparent, black 17% 83%, transparent);
+}
+
+.viewport[data-driving="skiff"] .compass {
+  background: #302319b8;
+  border-radius: 24px;
+}
+@container (width < 480px) {
+  .compass {
+    top: 8px;
+    width: 172px;
+    clip-path: inset(0 34% round 24px);
+    mask-image: none;
+  }
+  .compass > g,
+  .compass > path {
+    display: none;
+  }
+  .compass text {
+    transform: translateY(-12px);
+    font-size: 16px;
+  }
+}
+.stage {
+  --panel: #16181feb;
+  --line: 1px solid #ffffff2b;
+}
+.switcher,
+.action,
+.hint,
+.navigation span {
+  border-radius: 999px;
+  color: #fff;
+  background: var(--panel);
+  border: var(--line);
+  box-shadow: 0 2px 8px #0001;
+  white-space: nowrap;
+  font: 550 13px/1 var(--stage-ui-font);
+}
+.switcher,
+.hint,
+.navigation span {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+}
+.switcher {
+  width: max-content;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+}
+.strip {
+  overflow-x: auto;
+  border-radius: inherit;
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+}
+@container (width < 502px) {
+  .strip {
+    mask-image: linear-gradient(90deg, transparent, #000 20px calc(100% - 20px), transparent);
+  }
+}
+.switcher [role="radiogroup"] {
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+}
+.switcher [role="radiogroup"] > span {
+  background: #ffffff29;
+  box-shadow: inset 0 0 0 1px #ffffff1a;
+}
+.switcher [role="radiogroup"] label {
+  min-width: 0;
+  padding-inline: 12px;
+  height: 36px;
+  color: #ffffffbd;
+  outline-color: white;
+}
+@container (502px <= width < 590px) {
+  .switcher [role="radiogroup"] label {
+    padding-inline: 6px;
+  }
+}
+.switcher [role="radiogroup"] label:is([data-active], :active) {
+  color: #fff;
+}
+.switcher [role="radiogroup"] label input {
+  inset: -4px 0;
+}
+.toolbar,
+.right,
+.action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toolbar {
+  position: absolute;
+  inset: 16px 16px auto;
+  pointer-events: none;
+}
+.right {
+  margin-left: auto;
+}
+.action {
+  position: relative;
+  height: 40px;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 160ms,
+    transform 180ms;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.action svg {
+  color: var(--tint, white);
+}
+.action[role="status"] {
+  padding-inline: 12px;
+}
+button.action {
+  aspect-ratio: 1;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+}
+button.action svg {
+  width: 20px;
+  height: 20px;
+}
+button.action::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+@media (hover: hover) {
+  .switcher [role="radiogroup"] label:hover {
+    color: #fff;
+  }
+  button.action:hover {
+    background: #363740;
+  }
+}
+button.action:active {
+  transform: scale(0.96);
+}
+.stage:has([data-boost]) .boost {
+  background: #fff;
+  color: #16181f;
+}
+.stage:has([data-boost]) .boost svg {
+  color: inherit;
+}
+@container (width<540px) {
+  .toolbar {
+    inset: 8px 8px auto;
+  }
+  .action {
+    height: 38px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .switcher {
+    bottom: 12px;
+    max-width: calc(100% - 16px);
+  }
+}
+[data-showcase] .stage > :not(.viewport),
+.viewport:is([data-activity], [data-driving]) ~ .switcher,
+.viewport:disabled ~ * {
+  display: none;
+}
+.navigation {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.navigation span,
+.hint {
+  padding: 8px 16px;
+  pointer-events: none;
+}
+.navigation span {
+  bottom: 72px;
+  transition: opacity 240ms;
+}
+.viewport[data-driving] ~ .navigation span {
+  top: 80px;
+  bottom: auto;
+}
+.viewport[data-moved] ~ .navigation span {
+  opacity: 0;
+}
+.stick {
+  position: absolute;
+  bottom: 72px;
+  left: 16px;
+  width: 80px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #fff6;
+  background: #1011197d;
+  color: #fffd;
+  box-shadow: 0 2px 12px #0002;
+  touch-action: pinch-zoom;
+  user-select: none;
+  pointer-events: auto;
+  cursor: move;
+  -webkit-touch-callout: none;
+}
+.stick::after {
+  content: "";
+  position: absolute;
+  width: 38%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fffffff2;
+  box-shadow: 0 1px 5px #0005;
+  transform: translate(var(--dx, 0px), var(--dy, 0px));
+}
+.stick svg {
+  width: 100%;
+  pointer-events: none;
+}
+
+@media (hover: none) {
+  .navigation span {
+    display: none;
+  }
+}
+@media (hover: hover) and (not (any-pointer: coarse)) {
+  .stick {
+    display: none;
+  }
+}
+@container (width<470px) {
+  .navigation span {
+    display: none;
+  }
+}

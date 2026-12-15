@@ -444,6 +444,12 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     };
   }
 
+  function resetCanvasBounds() {
+    canvas.style.translate = "";
+    canvas.style.width = "";
+    canvas.style.height = "";
+  }
+
   /** Covers the whole frame with the canvas, or once the shape has settled, only what it can reach from there on. */
   function placeCanvas(at: number, size: CanvasSize) {
     const { distance } = viewFor();
@@ -454,7 +460,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       settled = null;
       canvas.width = size.pixelWidth;
       canvas.height = size.pixelHeight;
-      for (const side of ["left", "top", "width", "height"] as const) canvas.style[side] = "";
+      resetCanvasBounds();
       return;
     }
     let left = Infinity;
@@ -472,8 +478,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     canvas.height = bottom - top;
     const cssX = size.width / size.pixelWidth;
     const cssY = size.height / size.pixelHeight;
-    canvas.style.left = `${left * cssX}px`;
-    canvas.style.top = `${top * cssY}px`;
+    // Keep the layout origin fixed when the drawing buffer crops around the fold.
+    canvas.style.translate = `${left * cssX}px ${top * cssY}px`;
     canvas.style.width = `${(right - left) * cssX}px`;
     canvas.style.height = `${(bottom - top) * cssY}px`;
     // The frame's clip space, scaled and moved so this part of it fills the canvas.
@@ -869,7 +875,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     resize: next => {
       size = next;
       settled = null;
-      for (const side of ["left", "top", "width", "height"] as const) canvas.style[side] = "";
+      resetCanvasBounds();
       // Now rather than on the wrap's first frame, as the browser's own antialiased canvas would be.
       if (glCanvas?.ready && target) fitTarget(glCanvas.gl, next.pixelWidth, next.pixelHeight);
       measure();
