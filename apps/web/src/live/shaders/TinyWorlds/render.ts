@@ -225,6 +225,8 @@ void main() {
 }`;
 
 // Sample successively wider mip levels beyond the plane of focus.
+// For contact shadows, cavity estimates the angle between opposite samples so slopes
+// cancel on a plane. Reject depth discontinuities to avoid dark rims on silhouettes.
 const OUTPUT = `#version 300 es
 precision highp float;
 uniform sampler2D picture;
@@ -240,8 +242,6 @@ float linearDepth(vec2 uv) {
   float z=textureLod(sceneDepth,uv,0.).x;
   return riding?.04/max(.00001,1.-z):240.*z;
 }
-// Estimate the angle enclosed by opposite samples. Slopes cancel on a plane.
-// Reject discontinuities before they can draw a dark rim around a silhouette.
 float cavity(vec2 uv,vec2 delta,float z,float radius){
   vec2 dz=(z-vec2(linearDepth(uv+delta),linearDepth(uv-delta)))/radius;
   float nearby=1.-smoothstep(2.,5.,max(abs(dz.x),abs(dz.y)));

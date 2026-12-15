@@ -1,3 +1,14 @@
+import { carving, dice, rod } from "./craft";
+import { buttress } from "./carvings/buttress";
+import { firCrown } from "./carvings/firCrown";
+import { firSprays } from "./carvings/firSprays";
+import { footboard } from "./carvings/footboard";
+import { handrail } from "./carvings/handrail";
+import { oakBole } from "./carvings/oakBole";
+import { oakFork } from "./carvings/oakFork";
+import { riverstone } from "./carvings/riverstone";
+import { scree } from "./carvings/scree";
+import { trestlePost } from "./carvings/trestlePost";
 import { cascade } from "./falls";
 import { anduril } from "./anduril";
 import { dunkShield } from "./crest";
@@ -7,77 +18,19 @@ import { bank, bend, crossing, lip, pool, radius, trailDistance, valley, waterLe
 
 const bark = 0x684b36;
 
-function randomSource() {
-  let seed = 4711;
-  return () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-}
-
-// A taper joining any two points, with a perpendicular ring at either end.
-function limb(m: Mesh, a: XYZ, b: XYZ, r: number, end: number, color = bark, sides = 8) {
-  const dx = b[0] - a[0],
-    dy = b[1] - a[1],
-    dz = b[2] - a[2];
-  const length = Math.hypot(dx, dy, dz);
-  const horizontal = Math.hypot(dx, dz);
-  const u = horizontal ? dz / horizontal : 1,
-    v = horizontal ? -dx / horizontal : 0;
-  const ring = (p: XYZ, radius: number, t: number): XYZ => {
-    const s = (Math.sin(t) * radius) / length,
-      c = Math.cos(t) * radius;
-    return [p[0] + u * c + dy * v * s, p[1] + horizontal * s, p[2] + v * c - dy * u * s];
-  };
-  let left = ring(a, r, 0),
-    right = ring(b, end, 0);
-  for (let i = 1; i <= sides; i++) {
-    const t = (i * 2 * Math.PI) / sides;
-    const l = ring(a, r, t),
-      h = ring(b, end, t);
-    m.face(color, left, l, h, right);
-    left = l;
-    right = h;
-  }
-}
-
 const treeX = -6.36,
   treeZ = -0.49;
 
 function oak(m: Mesh, ground: Ground, random: () => number) {
   const y = ground(treeX, treeZ);
   m.place(treeX, treeZ, 0, y);
-  const foot: XYZ = [0, -0.41, 0],
-    fork: XYZ = [-0.27, 3.78, -0.14];
-  limb(m, foot, fork, 1.04, 0.68, bark, 12);
-  m.oval(...fork, 0.71, 0.92, 0.75, bark);
-  for (let i = 0; i < 11; i++) {
-    const t = i * 2.4,
-      a = Math.sin(t),
-      b = Math.cos(t);
-    const length = 1.62 + random() * 0.96;
-    const x = a * length,
-      z = b * length;
-    const toe: XYZ = [x, ground(treeX + x, treeZ + z) - y - 0.17, z];
-    const knee: XYZ = [a * 0.92, 0.26 + random() * 0.26, b * 0.92];
-    const shoulder: XYZ = [-0.27 + a * 0.61, 2.81 + random() * 1.25, -0.14 + b * 0.61];
-    limb(m, toe, knee, 0.08, 0.31);
-    limb(m, knee, shoulder, 0.34, 0.11, i % 2 ? 0x56402f : 0x78533b);
-    for (let j = 0; j < 3; j++) {
-      const v = Math.sin(t + j * 0.18),
-        w = Math.cos(t + j * 0.18);
-      limb(
-        m,
-        [v, 0.13, w],
-        [-0.27 + v * 0.71, 3.55 + Math.cos(i + j) * 0.61, -0.14 + w * 0.71],
-        0.078,
-        0.032,
-        j % 2 ? 0x483427 : 0x86644b,
-        4,
-      );
-    }
+  carving(m, oakBole, bark, 2);
+  for (let i = 0; i < 9; i++) {
+    m.place(treeX, treeZ, i * 2.4, y);
+    carving(m, buttress, i % 2 ? 0x604433 : bark, .84 + random() * .21);
   }
-  const scatter = randomSource();
+  m.place(treeX, treeZ, 0, y);
+  const scatter = dice(4711);
   const leaves = [0x56622b, 0x747f33, 0x3c592d, 0x929440, 0x566d34, 0x364e28];
   function canopy([x, h, z]: XYZ, r: number, shade: number) {
     m.oval(x, h, z, r * 0.96, r * 0.49, 0.86 * r, leaves[shade]!, 9, 6);
@@ -113,18 +66,15 @@ function oak(m: Mesh, ground: Ground, random: () => number) {
       dz = Math.sin(t);
     const h = 6.35 + (i % 3) * 0.93 + random() * 0.55 + Math.max(0, dz) * 1.96;
     const reach = 3.45 + random() * 1.55;
-    const elbow: XYZ = [-0.18 + dx * 1.87, h - 2.31, dz * 1.91];
     const crown: XYZ = [-0.17 + dx * reach, h, dz * reach * 0.88];
-    const curl: XYZ = [crown[0] - dx * 0.84, h - 1.43, crown[2] - dz * 0.79];
-    limb(m, [-0.22, 3.28 + i * 0.15, -0.08], elbow, 0.47, 0.29);
-    m.oval(...elbow, 0.32, 0.34, 0.32, bark);
-    limb(m, elbow, curl, 0.31, 0.2);
-    m.oval(...curl, 0.22, 0.22, 0.22, bark);
-    limb(m, curl, crown, 0.21, 0.095);
-    limb(m, elbow, [crown[0] - dz, h, crown[2] + dx], 0.22, 0.08);
+    const fork = 3.05 + i * .13;
+    const run = Math.hypot(dx * reach, dz * reach * .88);
+    const angle = Math.atan2(h - fork, run) - .7;
+    m.place(treeX - .17, treeZ, Math.atan2(-dz * .88, dx), y + fork, angle);
+    carving(m, oakFork, i % 3 ? bark : 0x604635, Math.hypot(run, h - fork) / 4.08);
+    m.place(treeX, treeZ, 0, y);
     canopy(crown, 1.69 + random() * 0.48, i % 6);
   }
-  limb(m, fork, [0.21, 9.68, -0.64], 0.6, 0.23);
   for (let i = 0; i < 9; i++) {
     const t = 2.4 * i,
       r = Math.sqrt(i) * 0.98;
@@ -163,7 +113,7 @@ function bridge(m: Mesh) {
     const t = (i + 0.5) * length - halfSpan;
     const slope = (-2 * rise * t) / (halfSpan * halfSpan);
     m.place(x + t, z, 0, arch(t) + 0.012, Math.atan(slope));
-    m.box(0, -0.137, 0, length * Math.hypot(1, slope) - 0.014, 0.137, halfWidth * 2, i % 3 ? 0x987456 : 0xa9805a);
+    carving(m, footboard, i % 3 ? 0x987456 : 0xa9805a, 1);
     for (const side of [-1, 1]) {
       m.box(0, 0, side * 0.87, 0.045, 0.013, 0.045, 0x484036);
     }
@@ -182,39 +132,37 @@ function bridge(m: Mesh) {
     const railing = halfSpan * 2 - 0.57;
     for (let i = 0; i <= 5; i++) {
       const a = (i / 5 - 0.5) * railing;
-      m.box(x + a, arch(a) - 0.39, v, 0.175, 1.99, 0.175, wood);
-      m.box(x + a, arch(a) + 1.49, v, 0.19, 0.055, 0.19, 0x4c4539);
+      m.place(x + a, v, 0, arch(a));
+      carving(m, trestlePost, wood, 1);
+      m.box(0, 1.46, 0, .238, .063, .238, 0x4c4539);
+      for (const end of [-1, 1]) {
+        rod(m, [0, 1.29, end * .092], [0, 1.29, end * .109], .031, 0x42382e, .031, 8);
+      }
+      m.place(0, 0);
       if (i === 5) continue;
       const b = a + railing / 5;
       const slope = Math.atan2(arch(b) - arch(a), b - a);
       const run = Math.hypot(b - a, arch(b) - arch(a));
       m.place(x + (a + b) / 2, v, 0, (arch(a) + arch(b)) / 2, slope);
       m.box(0, -0.415, 0, run + 0.029, 0.31, 0.2, wood);
-      m.box(0, 1.32, 0, run, 0.132, 0.143, wood);
-      m.box(0, 0.64, 0, run, 0.084, 0.095, wood);
+      m.box(0, 0.64, 0, run - .14, 0.084, 0.095, wood);
+      m.place(x + (a + b) / 2, v, 0, (arch(a) + arch(b)) / 2 + 1.29, slope);
+      carving(m, handrail, 0x896345, run / (railing / 5));
       m.place(0, 0);
     }
   }
 }
 
 function fir(m: Mesh, x: number, y: number, z: number, h: number, random: () => number) {
-  limb(m, [x, y - 0.64, z], [x, y + h, z], h * 0.052, 0.02, bark, 5);
-  for (let i = 0; i < 7; i++) {
-    const high = y + h * (0.13 + i * 0.113),
-      r = h * (0.245 - 0.024 * i);
-    const tip: XYZ = [x, high + 0.32 * h, z];
-    for (let k = 0; k < 9; k++) {
-      const t = (k * Math.PI * 2) / 9 + i;
-      const size = r * (0.68 + random() * 0.42);
-      const a: XYZ = [x + Math.sin(t) * size, high - random() * r * 0.39, z + Math.cos(t) * size];
-      const b: XYZ = [x + Math.sin(t + 0.94) * r, high + r * 0.16, z + Math.cos(t + 0.94) * r];
-      const needles = [0x284436, 0x314933, 0x334f34, 0x3b5a39, 0x4c632e, 0x496138, 0x536336][i]!;
-      const spine: XYZ = [x + Math.sin(t + 0.35) * size * 0.57, high + h * 0.091, z + Math.cos(t + 0.35) * size * 0.57];
-      const fork: XYZ = [x + Math.sin(t + 0.48) * size * 0.75, high + r * 0.076, z + Math.cos(t + 0.48) * size * 0.75];
-      m.face(needles, a, fork, spine, tip);
-      m.face(needles - 0x080601, fork, b, tip, spine);
-    }
+  m.place(x, z, random() * 6, y);
+  rod(m, [0, -.64, 0], [0, h * .94, 0], h * .036, bark, .018, 6);
+  const tiers = [0x223d32, 0x2b4435, 0x324f37, 0x435d37, 0x536a3b, 0x60733f];
+  for (const [i, color] of tiers.entries()) {
+    const size = h * (.235 - .028 * i) * (.9 + random() * .18);
+    m.place(x, z, random() * 6, y + h * (.165 + .137 * i), (random() - .5) * .19);
+    carving(m, firSprays, color, size);
   }
+  m.place(0, 0);
 }
 
 function meadow(m: Mesh, ground: Ground, random: () => number) {
@@ -268,7 +216,8 @@ function stones(m: Mesh, ground: Ground, random: () => number) {
     if (trailDistance(x, z) < 1.34 || (z < pool + 0.25 && z > lip - 0.43)) continue;
     const dry = Math.abs(x - bend(z)) > radius(z);
     const y = dry ? ground(x, z) - size * 0.25 : waterLevel(z) - size * 0.31;
-    m.oval(x, y, z, size, size * 0.75, size * 0.86, rock[i % 4]!, 6, 4);
+    m.place(x, z, i * 2.4, y, .28 * Math.sin(i));
+    carving(m, riverstone, rock[i % 4]!, size);
   }
   for (let i = 0; i < 161; i++) {
     const x = -0.6 + random() * 13.77,
@@ -280,16 +229,7 @@ function stones(m: Mesh, ground: Ground, random: () => number) {
     const slope = Math.atan2(ground(x + 0.25, z) - ground(x - 0.25, z), 0.5);
     const color = [0x77756d, 0x817968, 0x888374][i % 3]!;
     m.place(x, z, i * 0.35, y - r * 0.23, slope * 0.46);
-    const a: XYZ = [-r, -r, 0.5 * r],
-      b: XYZ = [r, -r, 0.48 * r],
-      c: XYZ = [0, -r, -r];
-    const d: XYZ = [-0.68 * r, r * 0.56, 0.29 * r],
-      e: XYZ = [0.24 * r, r, 0.34 * r];
-    m.face(color, a, b, e, d);
-    m.face(color, b, c, e);
-    m.face(color, c, a, d);
-    m.face(color, d, e, c);
-    m.face(color, a, c, b);
+    carving(m, i % 3 ? scree : riverstone, color, r);
   }
   m.place(0, 0);
 }
@@ -325,17 +265,17 @@ let landscape: ReturnType<typeof valley> | undefined;
 const land = () => (landscape ??= valley());
 
 function clearing(m: Mesh) {
-  const random = randomSource();
+  const random = dice(4711);
   const { ground, draw } = land();
   m.intensity = 1.05;
   draw(m, random);
   meadow(m, ground, random);
-  stones(m, ground, randomSource());
+  stones(m, ground, dice(4711));
   verges(m, ground, random);
   m.intensity = 1.18;
   bridge(m);
   m.intensity = 1;
-  oak(m, ground, randomSource());
+  oak(m, ground, dice(4711));
   keepsakes(m, ground);
 }
 
@@ -436,7 +376,7 @@ function breeze(m: Mesh, time: number, gust = 0, view?: AnimationView) {
 }
 
 function woodland(m: Mesh) {
-  const random = randomSource();
+  const random = dice(4711);
   // Keep the first row on the cut edge. The floodplain rolls up into a distant wood.
   for (const side of [-1, 1]) {
     const row = (i: number, j: number): XYZ => {
@@ -481,27 +421,17 @@ function woodland(m: Mesh) {
       z = Math.cos(angle) * radius;
     if (z > 11 && Math.abs(x - bend(z)) < 5) continue;
     const h = 3.4 + random() * 6.81;
-    const spread = h * (0.116 + random() * 0.11);
+
     const color = [0x384c3c, 0x56664a, 0x3e5538, 0x626f48][i % 4]!;
     m.place(x, z, angle);
-    for (let j = 0; j < 7; j++) {
-      const y = h * (0.076 + j * 0.113),
-        r = spread * (1 - j * 0.113);
-      const top: XYZ = [0, y + h * (0.29 - j * 0.012), 0];
-      for (const d of [-1, 1]) {
-        const dx = r * d * (0.83 + random() * 0.28),
-          dy = y + random() * 0.31;
-        m.face(color, top, [dx, dy, 0], [0, y + r * 0.18, 0.29 * r]);
-        m.face(color, top, [0, y + r * 0.18, 0], [0, dy, dx]);
-      }
-    }
+    carving(m, firCrown, color, h);
   }
 }
 
 export const reach: Diorama = {
   tint: "#c1dd88",
   name: "The Reach",
-  triangles: 83000,
+  triangles: 106000,
   action: {
     label: "Stir the oak",
     icon: "M2 10h13a3 3 0 1 0-3-3M3 7h4a2 2 0 1 0-2-2M4 13h7a2 2 0 1 1-2 2",
