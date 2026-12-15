@@ -215,7 +215,20 @@ vec3 night(vec3 p, vec3 eye, vec3 ink) {
         float fill=smoothstep(2.5,10.,length(p.xz))*(1.-smoothstep(4.,9.,p.y));
         paint+=vec3(.024,.064,.079)*fill*(.51+.49*max(n.y,0.));
       }
-      paint+=vec3(.028,.129,.162)*(rake+.19*stripe)*(.42+.58*abs(n.z));
+      float glass=1.;
+      if(abs(n.y)<.35&&ink.b<.2&&p.y>.25){
+        // Curtain wall: each pane is set a little off true, so the skyline breaks across them.
+        vec2 g=vec2(dot(p.xz,normalize(vec2(-n.z,n.x)))/.38,p.y/.48);
+        vec2 cell=floor(g);
+        vec2 aa=fwidth(g);
+        vec2 f=abs(fract(g)-.5);
+        vec2 frame=smoothstep(.5-1.4*aa,vec2(.5),f)*(1.-smoothstep(.12,.35,aa));
+        vec2 pane=textureLod(grain,(cell+.5)/128.,0.).rg;
+        glass=.45+1.1*pane.x;
+        float office=smoothstep(.9,.93,pane.y)*(1.-smoothstep(.2,.4,max(aa.x,aa.y)));
+        paint+=vec3(.012,.07,.085)*max(frame.x,frame.y)+vec3(.05,.2,.21)*office*(1.-frame.x)*(1.-frame.y);
+      }
+      paint+=vec3(.028,.129,.162)*(rake*glass+.19*stripe)*(.42+.58*abs(n.z));
     }
     return paint;
   }
