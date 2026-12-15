@@ -323,11 +323,13 @@ try {
   await page.getByRole("button", { name: "Filter components, Graphics" }).waitFor();
   const kept = await page.evaluate(() => scrollY);
   if (kept !== 180) failures.push(`Choosing a category should leave the scroll at 180px, not move it to ${kept}px.`);
+  // The scroll above closed the filters.
   await page.getByRole("button", { name: "Filter components, Graphics" }).tap();
   await page.getByRole("button", { name: "All", exact: true }).tap();
   if (await page.locator("article[data-deck-card]").count() !== cards.length) {
     failures.push("Tapping All should restore the full grid.");
   }
+  await page.getByRole("button", { name: "Filter components, All" }).tap();
   // Filters left open while the reader scrolls on must not take the next tap.
   await page.evaluate(() => scrollTo(0, 0));
   await page.getByRole("button", { name: "Filter components, All" }).tap();
@@ -370,13 +372,13 @@ try {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);
     if (await search.isVisible()) failures.push(`${title}'s page still shows the search over its caption.`);
-    // The search grows into this caption bar where it rests, and hands over to it there.
+    // The search, as wide as this caption bar, grows into it where it rests, and hands over to it there.
     const apart = await card.evaluate(article => {
       let dock = document.querySelector<HTMLElement>('[role="search"]');
       while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
       const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
       const rest = dock!.getBoundingClientRect();
-      return Math.max(Math.abs(bar.bottom - rest.bottom), Math.abs(bar.left + bar.right - rest.left - rest.right) / 2);
+      return Math.max(Math.abs(bar.bottom - rest.bottom), Math.abs(bar.left - rest.left), Math.abs(bar.right - rest.right));
     });
     if (apart > 0.5) failures.push(`${title}'s caption bar rests ${apart.toFixed(1)}px from where the search docks, so the search cannot grow into it in place.`);
     const fit = card.locator("[data-deck-fit]");

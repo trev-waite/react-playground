@@ -84,18 +84,23 @@
   transition: box-shadow 200ms ease, background-color 140ms ease, transform 140ms var(--ease-out);
 }
 
-.trigger svg > * {
-  transform-origin: center;
+/* Spans, not the svgs: the compositor can fade and turn an HTML box, never an svg. */
+.trigger > span:not(.badge) {
+  display: grid;
+  grid-area: 1 / 1;
+  /* perf-allow: two 20px icons that swap on every open and close. Their own layers cost next to
+     nothing, and spare the page under them 13 repaints a round trip. */
+  will-change: transform, opacity;
   transition: opacity 200ms ease-in-out, transform 250ms ease-in-out;
 }
 
-.trigger svg > path,
-.search[data-open] .trigger g {
+.trigger .close,
+.search[data-open] .trigger .sliders {
   opacity: 0;
   transform: scale(0.4) rotate(-30deg);
 }
 
-.search[data-open] .trigger svg > path {
+.search[data-open] .trigger .close {
   opacity: 1;
   transform: none;
 }
@@ -123,6 +128,10 @@
 .search[data-open] .panel::before {
   opacity: 1;
   transition: opacity 200ms ease 80ms;
+}
+
+.frame {
+  border-radius: inherit;
 }
 
 /* Reveal the panel from the filter circle without reflowing the rows. */
@@ -156,18 +165,123 @@
 }
 
 .options button {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: var(--space-3) minmax(0, 1fr) auto;
+  /* The name and its count, though of two sizes, sit on one line of type. */
+  align-content: center;
+  align-items: baseline;
+  justify-items: start;
+  gap: var(--space-1);
   width: 100%;
   min-height: var(--chrome-control);
-  padding-inline: var(--space-2);
+  padding-inline: var(--space-1) var(--space-2);
   border-radius: calc(var(--radius) - var(--space-1));
+  color: var(--shell-ink);
+  transition: background-color 160ms ease, border-radius 200ms var(--ease-out), transform 140ms var(--ease-out);
 }
 
-.options button[aria-pressed="true"],
-.search:not([data-open]) .trigger[data-filtered] {
-  color: light-dark(#1d3fbf, #dce7ff);
-  background: light-dark(#e8eefc, #374971);
+/* Chosen rows share one tint, and neighbours join into a single shape. */
+.options button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--shell-ink) 7%, transparent);
+}
+
+.options button[aria-pressed="true"]:has(+ button[aria-pressed="true"]) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.options button[aria-pressed="true"] + button[aria-pressed="true"] {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+/* A ring that fills with ink, then the tick draws itself across it. */
+.check {
+  position: relative;
+  place-self: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--shell-ink) 24%, transparent);
+  color: var(--shell-surface-solid);
+}
+
+.check::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--shell-ink);
+  opacity: 0;
+  scale: 0.5;
+  transition: opacity 120ms ease, scale 160ms var(--ease-out);
+}
+
+.check svg {
+  position: absolute;
+  inset: 0;
+}
+
+.check path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 100ms ease;
+}
+
+[aria-pressed="true"] > .check::before {
+  opacity: 1;
+  scale: 1;
+  transition: opacity 80ms ease, scale 360ms var(--ease-spring);
+}
+
+[aria-pressed="true"] > .check path {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 220ms var(--ease-out) 60ms;
+}
+
+.count {
+  justify-self: end;
+  font-size: var(--text-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--shell-ink-muted);
+}
+
+/* Nothing the search finds is in it: still choosable, but quiet. */
+.options button[data-empty] .option {
+  color: var(--shell-ink-muted);
+}
+
+/* Sets All apart from the categories it lets go of. */
+.rule {
+  height: 1px;
+  margin: calc(var(--space-1) / 2) var(--space-2);
+  background: color-mix(in srgb, var(--shell-ink) 8%, transparent);
+}
+
+/* How many categories are chosen, on the filter button while the filters are closed. */
+.badge {
+  position: absolute;
+  top: calc(var(--space-1) / 2);
+  right: calc(var(--space-1) / 2);
+  min-width: var(--space-2);
+  height: var(--space-2);
+  padding-inline: calc(var(--space-1) / 2);
+  border-radius: var(--space-1);
+  background: var(--shell-ink);
+  color: var(--shell-surface-solid);
+  font-size: 0.6875rem;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--space-2);
+  text-align: center;
+  transition: opacity 80ms ease, scale 360ms var(--ease-spring);
+}
+
+.trigger:not([data-filtered]) .badge,
+.search[data-open] .badge {
+  opacity: 0;
+  scale: 0.5;
+  transition: opacity 120ms ease, scale 160ms var(--ease-out);
 }
 
 .search label {
@@ -297,13 +411,16 @@
 }
 
 /* In the phone's dock the dock is the bar: the filter icon sits flat in it, and
-   the filters rise out of it as the same glass, carried a little past their
-   height by the spring and settling back. SearchDock.module.css sets the
-   --dock-* colors. */
+   the filters rise out of it as the same glass. SearchDock.module.css sets the
+   --dock-* colors.
+   The sheet slides up inside a still frame that rounds it into the bar, so
+   opening moves one GPU layer and repaints nothing. The frame has room above
+   the sheet for the spring to carry it a little past its height, and the
+   sheet runs on below the frame so lifting never bares its bottom. */
 .search[data-docked] {
-  --radius: var(--space-4);
   /* The bar's height, which the closed filters fold down to. */
-  --bar: calc(var(--chrome-control) + var(--space-2));
+  --bar: var(--dock-height);
+  --radius: calc(var(--bar) / 2);
   width: 100%;
   background: transparent;
   box-shadow: none;
@@ -324,17 +441,13 @@
   transform: scale(0.88);
 }
 
-.search[data-docked]:not([data-open]) .trigger[data-filtered] {
-  background: transparent;
-  color: light-dark(#1d3fbf, #9db8ff);
-}
-
 .search[data-docked] label {
   padding-inline-start: 0;
 }
 
+/* Over the whole bar: as wide as the dock, down to its bottom edge. */
 .search[data-docked] .panel {
-  inset: auto calc(var(--space-1) * -1) calc(var(--space-1) * -1);
+  inset: auto calc(var(--space-1) * -1) calc((var(--chrome-control) - var(--bar)) / 2);
 }
 
 /* The shadow keeps to the sheet, not the room its spring overshoots into. */
@@ -342,41 +455,48 @@
   top: var(--space-2);
 }
 
+.search[data-docked] .frame {
+  overflow: hidden;
+  padding-top: var(--space-2);
+}
+
 .search[data-docked] .surface {
-  padding: calc(var(--space-2) + var(--space-1)) var(--space-1) calc(var(--bar) + var(--space-1));
+  margin-bottom: calc(var(--space-2) * -1);
+  padding: var(--space-1) var(--space-1) calc(var(--bar) + var(--space-1) + var(--space-2));
   border: 1px solid var(--dock-edge);
   background: var(--dock-bar);
   /* The dock's glass, as SearchDock.module.css sets it. */
   -webkit-backdrop-filter: blur(24px) saturate(160%);
   backdrop-filter: blur(24px) saturate(160%);
-  clip-path: inset(calc(100% - var(--bar)) 0 0 round var(--radius));
+  clip-path: none;
   opacity: 0;
-  transition: clip-path 240ms var(--ease-out), opacity 0s linear 240ms;
+  /* Closed, only its top shows, where the bar is. */
+  transform: translateY(calc(100% - var(--space-2) - var(--bar)));
+  transition: transform 240ms var(--ease-out), opacity 0s linear 240ms;
 }
 
 .search[data-docked][data-open] .surface {
-  clip-path: inset(var(--space-2) 0 0 round var(--radius));
   opacity: 1;
-  transition: clip-path 520ms var(--ease-spring);
+  transform: none;
+  transition: transform 520ms var(--ease-spring);
 }
 
+/* The rows ride the sheet up, so they only fade. */
 .search[data-docked] .options {
   /* Below the view controls at the top, above the dock. */
   max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--space-3) - var(--chrome-control) - var(--space-2) - var(--page-inset) - var(--footer-inset) - var(--bar) - var(--space-6));
-  transform: translateY(var(--space-2)) scale(0.98);
-  transform-origin: bottom center;
+  transform: none;
 }
 
 .search[data-docked][data-open] .options {
-  transform: none;
-  transition: opacity 200ms var(--ease-out) 40ms, transform 520ms var(--ease-spring);
+  transition: opacity 200ms var(--ease-out) 60ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .search,
   .search button,
   .search .trigger,
-  .trigger svg > *,
+  .trigger > span,
   .panel::before,
   .surface,
   .options,

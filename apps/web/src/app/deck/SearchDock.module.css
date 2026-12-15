@@ -14,14 +14,15 @@
 
   position: fixed;
   z-index: 60;
-  left: calc(var(--page-inset) + var(--safe-left));
-  right: calc(var(--page-inset) + var(--safe-right));
-  /* Clear of the screen's edge, as Safari wants of a toolbar's neighbours; also where a page's caption bar rests. */
+  /* Where a page's caption bar rests, and as wide: clear of the screen's
+     edge, as Safari wants of a toolbar's neighbours. */
+  left: calc(var(--page-inset) + var(--space-2) + var(--safe-left));
+  right: calc(var(--page-inset) + var(--space-2) + var(--safe-right));
   bottom: calc(var(--page-inset) + var(--footer-inset) + var(--safe-bottom));
   display: flex;
   align-items: center;
-  height: 60px;
-  padding: var(--space-1);
+  height: var(--dock-height);
+  padding-inline: var(--space-1);
 }
 
 /* On the grid the bar is denser glass than a caption bar, so the filters that

@@ -4,7 +4,7 @@ import { cardIndexForSlug } from "../lib/catalog";
 import { useLiveCards } from "../lib/liveCatalog";
 import { routeTitle } from "../lib/liveRoutes";
 import { CatalogHeader, CatalogSearch } from "./deck/CatalogHeader";
-import { filterCatalog, type Category } from "./deck/catalogFilter";
+import { categoryCounts, filterCatalog, type Category } from "./deck/catalogFilter";
 import { CardDeck, type DeckView } from "./deck/CardDeck";
 import { BackPill, ChromeBar, DeckChromeSlot, DeckPager, DeckViewButton, ThemeButton } from "./deck/DeckChrome";
 import { SearchDock } from "./deck/SearchDock";
@@ -44,15 +44,16 @@ export function LivePage({ slug, active = true, onNavigate, documentScroll = fal
 
 function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePageProps>) {
   const catalog = useLiveCards();
-  const [category, setCategory] = useState<Category>("All");
+  const [chosen, setChosen] = useState<Category[]>([]);
   const [query, setQuery] = useState("");
   const filterRef = useRef<HTMLButtonElement>(null);
-  const matches = useMemo(() => filterCatalog(catalog, category, query), [catalog, category, query]);
+  const matches = useMemo(() => filterCatalog(catalog, chosen, query), [catalog, chosen, query]);
+  const counts = useMemo(() => categoryCounts(catalog, query), [catalog, query]);
   // A history entry or family deep link may point outside the current results.
   const outside = cardIndexForSlug(catalog, slug) >= 0 && cardIndexForSlug(matches, slug) < 0;
   const cards = outside ? catalog : matches;
   if (outside) {
-    setCategory("All");
+    setChosen([]);
     setQuery("");
   }
   const slot = useContext(DeckChromeSlot);
@@ -124,10 +125,11 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
     <CatalogSearch
       active={active && view === "grid"}
       docked={docked}
-      category={category}
+      chosen={chosen}
+      counts={counts}
       query={query}
       filterRef={filterRef}
-      onCategory={setCategory}
+      onChoose={setChosen}
       onQuery={setQuery}
       onOpenFirst={() => open(0)}
     />
@@ -167,7 +169,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
               type="button"
               onClick={() => {
                 setQuery("");
-                setCategory("All");
+                setChosen([]);
                 // This button goes with the empty grid. The search field would raise a phone's keyboard.
                 filterRef.current?.focus({ preventScroll: true });
               }}
@@ -201,7 +203,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
 }
 
 /** What the docked search covers at the bottom of the screen, which the grid scrolls clear of. */
-const DOCK_ROOM = "calc(60px + var(--page-inset) + var(--footer-inset) + var(--safe-bottom))";
+const DOCK_ROOM = "calc(var(--dock-height) + var(--page-inset) + var(--footer-inset) + var(--safe-bottom))";
 
 function Status({ children }: { children: ReactNode }) {
   return (

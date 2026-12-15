@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { SITE_TITLE } from "../../lib/liveRoutes";
-import { categories, type Category } from "./catalogFilter";
+import { categories, toggleCategory, type Category } from "./catalogFilter";
 import styles from "./CatalogHeader.module.css";
 
 /** The grid's title, and the search beside it where the search is not docked. */
@@ -23,23 +23,31 @@ type CatalogSearchProps = {
   active: boolean;
   /** In the phone's dock at the bottom, where the filters open upward. */
   docked?: boolean;
-  category: Category;
+  /** The categories shown; none means all of them. */
+  chosen: readonly Category[];
+  /** How many of the search's matches each category holds. */
+  counts: Record<Category | "All", number>;
   query: string;
   /** The filter button, so whoever clears the filters can hand it focus. */
   filterRef: RefObject<HTMLButtonElement | null>;
-  onCategory: (category: Category) => void;
+  onChoose: (chosen: Category[]) => void;
   onQuery: (query: string) => void;
   /** Enter in the search. */
   onOpenFirst: () => void;
 };
 
-export function CatalogSearch({ active, docked = false, category, query, filterRef, onCategory, onQuery, onOpenFirst }: CatalogSearchProps) {
+const named = new Intl.ListFormat("en", { type: "conjunction" });
+
+export function CatalogSearch({ active, docked = false, chosen, counts, query, filterRef, onChoose, onQuery, onOpenFirst }: CatalogSearchProps) {
   const field = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const filterId = useId();
   const [open, setOpen] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
+  // The badge keeps its last number while it shrinks away.
+  const [badge, setBadge] = useState(chosen.length);
+  if (chosen.length > 0 && chosen.length !== badge) setBadge(chosen.length);
 
   if (!active && open) setOpen(false);
 
@@ -53,9 +61,11 @@ export function CatalogSearch({ active, docked = false, category, query, filterR
     function outside(event: Event) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
-    // A scroll is the reader moving on. Left open, the panel would take their next tap just to close.
+    // Scrolling the page or the grid is the reader moving on. Left open, the panel would take their next tap
+    // just to close. A component scrolling its own content, as a few do while choosing reflows the grid, is not.
     function scrolled(event: Event) {
-      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target;
+      if (target === document || (target instanceof Element && target.querySelector("[data-deck-card]"))) setOpen(false);
     }
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("focusin", outside);
@@ -112,42 +122,37 @@ export function CatalogSearch({ active, docked = false, category, query, filterR
         className={styles.trigger}
         ref={filterRef}
         type="button"
-        aria-label={`Filter components, ${category}`}
+        aria-label={`Filter components, ${chosen.length > 0 ? named.format(chosen) : "All"}`}
         aria-expanded={open}
         aria-controls={filterId}
-        data-filtered={category !== "All" || undefined}
+        data-filtered={chosen.length > 0 || undefined}
         onClick={() => setOpen(!open)}
       >
-        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">
-          <g>
+        <span className={styles.sliders}>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">
             <path d="M3 6h2m4 0h8M3 14h8m4 0h2" />
             <circle cx="7" cy="6" r="2" />
             <circle cx="13" cy="14" r="2" />
-          </g>
-          <path d="m5 5 10 10M15 5 5 15" />
-        </svg>
+          </svg>
+        </span>
+        <span className={styles.close}>
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">
+            <path d="m5 5 10 10M15 5 5 15" />
+          </svg>
+        </span>
+        <span className={styles.badge} aria-hidden="true">{badge}</span>
       </button>
       <div className={styles.panel} ref={panel} inert={!open} id={filterId} role="group" aria-label="Filter components">
-        <div className={styles.surface}>
-          <div className={styles.options}>
-            {categories.map(name => (
-              <button
-                key={name}
-                type="button"
-                aria-pressed={category === name}
-                onClick={() => {
-                  onCategory(name);
-                  dismiss();
-                }}
-              >
-                {name}
-                {category === name && (
-                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m3 8 3 3 7-7" />
-                  </svg>
-                )}
-              </button>
-            ))}
+        <div className={styles.frame}>
+          <div className={styles.surface}>
+            {/* Toggles, so several categories can show at once; All lets them all go. */}
+            <div className={styles.options}>
+              <Option name="All" count={counts.All} chosen={chosen.length === 0} onToggle={() => onChoose([])} />
+              <div className={styles.rule} />
+              {categories.map(name => (
+                <Option key={name} name={name} count={counts[name]} chosen={chosen.includes(name)} onToggle={() => onChoose(toggleCategory(chosen, name))} />
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -155,7 +160,7 @@ export function CatalogSearch({ active, docked = false, category, query, filterR
         <input
           ref={field}
           type="search"
-          placeholder={category === "All" ? "Search" : `Search ${category}`}
+          placeholder={chosen.length === 1 ? `Search ${chosen[0]}` : chosen.length > 1 ? `Search ${chosen.length} categories` : "Search"}
           enterKeyHint="search"
           autoComplete="off"
           autoCorrect="off"
@@ -200,5 +205,20 @@ export function CatalogSearch({ active, docked = false, category, query, filterR
         </button>
       )}
     </div>
+  );
+}
+
+/** One category in the filters: a check, its name, and how many of the search's matches it holds. */
+function Option({ name, count, chosen, onToggle }: { name: string; count: number; chosen: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" aria-pressed={chosen} data-empty={count === 0 || undefined} onClick={onToggle}>
+      <span className={styles.check} aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m6.5 10.5 2.5 2.5 4.5-5.5" pathLength="1" />
+        </svg>
+      </span>
+      <span className={styles.option}>{name}</span>
+      <span className={styles.count} aria-hidden="true">{count}</span>
+    </button>
   );
 }
