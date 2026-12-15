@@ -27,11 +27,13 @@
      Keep in sync with deck/deckLayout.ts. */
   --page-inset: var(--space-2);
   --page-radius: var(--space-4);
-  /* A page's caption bar rests this far above its bottom edge, more on taller screens. The phone's search dock rests there too. */
+  /* A page's caption bar rests this far above its bottom edge, more on taller screens. */
   --chrome-growth: clamp(0px, 100svh - 320px, 64px);
   --footer-inset: calc(var(--space-2) + var(--chrome-growth) / 8);
   /* The phone's docked search bar, as tall as iOS's own at the bottom of the screen. */
   --dock-height: 48px;
+  /* It rests this far above the home indicator, lower than a caption bar, and rises to one as a card opens. */
+  --dock-inset: var(--space-2);
   --grid-radius: var(--space-3);
 
   /* Shared control rhythm */
@@ -155,11 +157,6 @@ body {
 :root[data-scroll="document"] #root {
   height: auto;
   overflow: visible;
-}
-
-:root[data-scroll="document"],
-:root[data-scroll="document"] body {
-  overscroll-behavior-y: none;
 }
 
 button,

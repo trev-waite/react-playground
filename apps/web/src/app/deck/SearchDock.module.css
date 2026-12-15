@@ -1,4 +1,4 @@
-/* Floats where the open card's caption bar rests, and is that bar while the
+/* Floats just below where the open card's caption bar rests, and is that bar while the
    card flies. SearchDock drives it from the open card's flight, each value 0
    on the grid and 1 on the page: --dock-leave fades the search, --dock-show
    brings the caption up, --dock-tint turns the bar's colors to the card's,
@@ -11,18 +11,27 @@
   /* The bar as it is now, for what grows out of it, like the filters. */
   --dock-bar: color-mix(in oklab, color-mix(in oklab, var(--from-bar), var(--to-bar) calc(var(--dock-tint) * 100%)) calc(100% - var(--dock-thin) * 100%), transparent);
   --dock-edge: color-mix(in oklab, var(--from-edge), var(--to-edge) calc(var(--dock-tint) * 100%));
+  /* How far above the dock a page's caption bar rests, which the bar rises as it grows into one. */
+  --dock-rise: calc(var(--page-inset) + var(--footer-inset) - var(--dock-inset));
 
   position: fixed;
   z-index: 60;
   /* As far from the screen's sides as iOS's own bottom search bar, off the
-     8px grid to match it. It rests as low as a page's caption bar. */
+     8px grid to match it. */
   left: calc(28px + var(--safe-left));
   right: calc(28px + var(--safe-right));
-  bottom: calc(var(--page-inset) + var(--footer-inset) + var(--safe-bottom));
+  bottom: calc(var(--dock-inset) + var(--safe-bottom));
   display: flex;
   align-items: center;
   height: var(--dock-height);
   padding-inline: var(--space-1);
+}
+
+/* Over the keyboard while the search has it up; the keyboard covers the home
+   indicator. SearchDock sets --keyboard. Once the search lets go, the dock is
+   back at its rest, where a card's caption bar rises from as the card opens. */
+.dock:focus-within:not([inert]) {
+  bottom: calc(var(--dock-inset) + max(var(--safe-bottom), var(--keyboard, 0px)));
 }
 
 /* On the grid the bar is denser glass than a caption bar, so the filters that

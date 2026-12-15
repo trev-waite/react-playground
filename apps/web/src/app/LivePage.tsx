@@ -203,7 +203,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
 }
 
 /** What the docked search covers at the bottom of the screen, which the grid scrolls clear of. */
-const DOCK_ROOM = "calc(var(--dock-height) + var(--page-inset) + var(--footer-inset) + var(--safe-bottom))";
+const DOCK_ROOM = "calc(var(--dock-height) + var(--dock-inset) + var(--safe-bottom))";
 
 function Status({ children }: { children: ReactNode }) {
   return (
