@@ -107,7 +107,6 @@ uniform sampler2DShadow sun;
 uniform sampler2DShadow overhead;
 uniform sampler2D grain;
 uniform sampler2D lightMap;
-uniform float textureStrength;
 uniform bool emissive;
 uniform bool riding;
 uniform vec4 view;
@@ -213,11 +212,6 @@ void main() {
   vec3 paint = albedo * (ambient + brightness*vec3(.36,.35,.27));
   paint += vec3(.025,.029,.048) * (1.-brightness);
   paint *= 1. - .29 * cover + bounce;
-  if (textureStrength > 0.) {
-    vec2 st = worldPos.xz + vec2(.38, .77) * worldPos.y;
-    float roughness = texture(grain, st * .107).r + texture(grain, st * .032).r - 1.;
-    paint *= 1. + textureStrength * roughness;
-  }
   if(material==2){
     vec2 q=worldPos.xz;
     float waves=texture(grain,q*vec2(.043,.37)).r-.5;
@@ -398,7 +392,6 @@ void main() {
         "bakedLight",
         "bakedOrigin",
         "bakedSpan",
-        "textureStrength",
         "emissive",
         "eye",
         "basis",
@@ -695,7 +688,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         cache.delete(oldest);
       }
       const mesh = new Mesh(next.triangles ?? 25000);
-      if (!next.art && next.lighting !== "emissive")
+      if ((!next.art || next.art.table) && next.lighting !== "emissive")
         mesh.face(0xefece4, [-24, -1.31, 20], [24, -1.31, 20], [24, -1.31, -20], [-24, -1.31, -20]);
       const start = mesh.vertices().length;
       next.build(mesh);
@@ -856,7 +849,6 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         view.y - height * (view.footer ?? 0) * 0.5 * units,
       );
     }
-    gl.uniform1f(camera.textureStrength, current.textureStrength ?? 0);
     gl.uniform2f(camera.center, current.camera.centerY, current.camera.centerDepth);
     gl.uniform4f(camera.view, Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.tilt), Math.sin(view.tilt));
     // Reuse the static color and depth while the camera is still.

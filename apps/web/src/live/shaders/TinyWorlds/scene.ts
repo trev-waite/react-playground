@@ -67,6 +67,8 @@ export interface ArtDirection {
   readonly sun?: readonly [number, number];
   /** Use a depth pass for opaque models with expensive shading and substantial overlap. */
   readonly prepass?: boolean;
+  /** Lay the default table under the model. The fragment shades it below y = -1.305. */
+  readonly table?: boolean;
   readonly blendAnimation?: boolean;
   /** RG8 visibility atlas. The world maps its own surface coordinates into it. */
   readonly lightMap?: { width: number; height: number; pixels: string };
@@ -97,7 +99,6 @@ export interface Diorama {
   readonly triangles?: number;
   /** Emissive scenes supply their own radiance and skip both daylight shadow maps. */
   readonly lighting?: "daylight" | "emissive";
-  readonly textureStrength?: number;
   readonly camera: {
     yaw: number;
     tilt: number;

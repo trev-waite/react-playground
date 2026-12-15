@@ -1,3 +1,4 @@
+import { FOREST } from "./forest";
 import type { Mesh, XYZ } from "./mesh";
 
 const columns = 36;
@@ -125,6 +126,7 @@ function triangle(m: Mesh, a: Sample, b: Sample, c: Sample, grass: number, dirt:
 }
 
 function soil(m: Mesh, [x, y, z]: XYZ, [u, h, v]: XYZ) {
+  m.material = FOREST.soil;
   const a: XYZ = [x, y - 0.13, z],
     b: XYZ = [u, h - 0.13, v];
   m.face(y > 3 ? 0x736e61 : 0x717345, [x, y, z], [u, h, v], b, a);
@@ -143,6 +145,7 @@ function soil(m: Mesh, [x, y, z]: XYZ, [u, h, v]: XYZ) {
     left = l;
     right = r;
   }
+  m.material = 0;
 }
 
 export function valley() {
@@ -168,7 +171,9 @@ export function valley() {
   }
 
   function draw(m: Mesh, random: () => number) {
+    m.material = FOREST.soil;
     m.box(0, -1.31, 0, 28, 0.78, 24, 0x524235);
+    m.material = 0;
     const meadow = [0x8a984e, 0x8c974e, 0x828f45, 0x88934b, 0x869549];
     const rock = [0x878579, 0x72716c, 0x797a72, 0x9b968b, 0x858575];
     const dirt = [0xa78d5f, 0xae9465, 0xb49a6a, 0xaf9365];
@@ -189,8 +194,10 @@ export function valley() {
               ? 0xb4afa1
               : palette[Math.floor(random() * palette.length)]!;
           const dust = dirt[Math.floor(random() * dirt.length)]!;
+          m.material = palette === rock ? FOREST.stone : 0;
           triangle(m, a, side < 0 ? b : d, c, color, dust);
           triangle(m, a, c, side < 0 ? d : b, color, dust);
+          m.material = 0;
           if (j === 0) soil(m, side < 0 ? a.pos : d.pos, side < 0 ? d.pos : a.pos);
           if (j === columns - 1) soil(m, side < 0 ? c.pos : b.pos, side < 0 ? b.pos : c.pos);
           if (i === 0) soil(m, side < 0 ? a.pos : b.pos, side < 0 ? b.pos : a.pos);
