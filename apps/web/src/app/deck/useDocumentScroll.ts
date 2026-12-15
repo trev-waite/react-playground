@@ -13,14 +13,18 @@ function isPhone() {
   return window.matchMedia(PHONE_QUERY).matches;
 }
 
+/** Phones lay Live out for touch: the document scrolls, and the search docks at the bottom. */
+export function usePhoneLayout(enabled: boolean): boolean {
+  return useSyncExternalStore(subscribe, isPhone) && enabled;
+}
+
 /**
  * On phones the deck scrolls the document instead of its own scroller. Safari
  * only draws its toolbars as glass over the page when the document scrolls;
  * an inner scroller gets solid bars. Marks the root so the page styles follow.
  */
 export function useDocumentScroll(enabled: boolean): boolean {
-  const phone = useSyncExternalStore(subscribe, isPhone);
-  const active = enabled && phone;
+  const active = usePhoneLayout(enabled);
 
   useLayoutEffect(() => {
     if (!active) return;

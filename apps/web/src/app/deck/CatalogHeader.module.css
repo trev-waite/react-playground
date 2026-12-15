@@ -296,6 +296,52 @@
   }
 }
 
+/* In the phone's dock: the dock is the bar, and the filters rise from it as a sheet over the grid. */
+.search[data-docked] {
+  width: 100%;
+  background: transparent;
+  box-shadow: none;
+}
+
+.search[data-docked]:focus-within,
+.search[data-docked]:active {
+  background: transparent;
+}
+
+.search[data-docked] .trigger {
+  background: color-mix(in srgb, var(--shell-ink) 8%, transparent);
+  box-shadow: none;
+}
+
+.search[data-docked][data-open] .trigger {
+  background: transparent;
+}
+
+.search[data-docked] .panel {
+  inset: auto calc(var(--space-1) * -1) calc(var(--space-1) * -1);
+  border-radius: var(--space-4);
+}
+
+.search[data-docked] .surface {
+  padding: var(--space-1) var(--space-1) calc(var(--chrome-control) + var(--space-2));
+  clip-path: inset(calc(100% - var(--chrome-control) - var(--space-2)) calc(100% - var(--chrome-control) - var(--space-2)) 0 0 round var(--space-4));
+}
+
+.search[data-docked][data-open] .surface {
+  clip-path: inset(0 round var(--space-4));
+}
+
+.search[data-docked] .options {
+  /* Below the view controls at the top, above the dock. */
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--space-3) - var(--chrome-control) - var(--space-2) - var(--page-inset) - var(--footer-inset) - var(--chrome-control) - var(--space-4));
+  transform: translateY(16px) scale(0.97);
+  transform-origin: bottom left;
+}
+
+.search[data-docked][data-open] .options {
+  transform: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .search,
   .search button,

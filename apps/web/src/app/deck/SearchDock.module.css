@@ -1,0 +1,94 @@
+/* Floats where the open card's caption bar rests. SearchDock drives it from
+   the open card's flight, each value 0 on the grid and 1 on the page:
+   --dock-leave fades the search, --dock-join is how far the bar has moved
+   onto the caption, and --dock-fade is the caption's own fade, which the bar
+   hands over to. --dock-side picks the grid's colors (0) or the caption's
+   (1), and --dock-show fades the bar while it changes between them. */
+.dock {
+  --dock-leave: 0;
+  --dock-join: 0;
+  --dock-fade: 0;
+  --dock-side: 0;
+  --dock-show: 1;
+
+  position: fixed;
+  z-index: 60;
+  left: calc(var(--page-inset) + var(--safe-left));
+  right: calc(var(--page-inset) + var(--safe-right));
+  /* Clear of the screen's edge: Safari tints its toolbar from a fixed element at the edge. */
+  bottom: calc(var(--page-inset) + var(--footer-inset) + var(--safe-bottom));
+  display: flex;
+  align-items: center;
+  height: 60px;
+  padding: var(--space-1);
+}
+
+/* The caption bar's colors, as each card theme sets them in DeckCard.module.css. */
+.dock[data-from="light"] {
+  --from-bar: rgb(255 255 255 / 0.9);
+  --from-edge: rgb(28 36 48 / 0.06);
+}
+
+.dock[data-from="dark"] {
+  --from-bar: rgb(32 35 42 / 0.84);
+  --from-edge: rgb(255 255 255 / 0.08);
+}
+
+.dock[data-to="light"] {
+  --to-alpha: 0.9;
+  --to-bar: rgb(255 255 255 / 0.9);
+  --to-edge: rgb(28 36 48 / 0.06);
+}
+
+.dock[data-to="dark"] {
+  --to-alpha: 0.84;
+  --to-bar: rgb(32 35 42 / 0.84);
+  --to-edge: rgb(255 255 255 / 0.08);
+}
+
+/* The fill sits on a child, so the fixed dock has none of its own for Safari to sample.
+   SearchDock sets its inset as it moves onto the caption bar. The bar is
+   drawn over the caption in the same color, so as the caption fades in under
+   it this opacity keeps their combined cover at the bar's own alpha: the bar
+   holds still while only the caption's text appears. */
+.surface {
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in srgb, var(--from-edge), var(--to-edge) calc(var(--dock-side) * 100%));
+  border-radius: var(--space-4);
+  background: color-mix(in srgb, var(--from-bar), var(--to-bar) calc(var(--dock-side) * 100%));
+  opacity: calc(var(--dock-show) * (1 - (1 - var(--to-alpha)) / (1 - var(--to-alpha) * var(--dock-fade))) / var(--to-alpha));
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+
+/* Lifts it off the grid; the caption bar it becomes sits flat on its card. */
+.surface::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: var(--chrome-shadow);
+  opacity: calc(1 - var(--dock-join));
+  pointer-events: none;
+}
+
+.face {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  opacity: calc(1 - var(--dock-leave));
+  transform: scale(calc(1 - var(--dock-leave) * 0.04));
+  transform-origin: left center;
+}
+
+/* Opaque, in the site's colors, as the caption bar is here. */
+@media (prefers-reduced-transparency: reduce) {
+  .surface {
+    background: var(--card-surface);
+    opacity: calc(var(--dock-show) * (1 - var(--dock-fade)));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}

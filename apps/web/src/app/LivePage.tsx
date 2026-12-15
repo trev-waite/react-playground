@@ -3,10 +3,12 @@ import { createPortal } from "react-dom";
 import { cardIndexForSlug } from "../lib/catalog";
 import { useLiveCards } from "../lib/liveCatalog";
 import { routeTitle } from "../lib/liveRoutes";
-import { CatalogHeader } from "./deck/CatalogHeader";
+import { CatalogHeader, CatalogSearch } from "./deck/CatalogHeader";
 import { filterCatalog, type Category } from "./deck/catalogFilter";
 import { CardDeck, type DeckView } from "./deck/CardDeck";
 import { BackPill, ChromeBar, DeckChromeSlot, DeckPager, DeckViewButton, ThemeButton } from "./deck/DeckChrome";
+import { SearchDock } from "./deck/SearchDock";
+import { usePhoneLayout } from "./deck/useDocumentScroll";
 import { RefreshCatalogButton } from "./RefreshCatalogButton";
 import { useTheme } from "./theme/theme";
 import { prepareCode } from "./code/cardSource";
@@ -54,6 +56,8 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
     setQuery("");
   }
   const slot = useContext(DeckChromeSlot);
+  /** Phones dock the search at the bottom, where a thumb reaches it. */
+  const docked = usePhoneLayout(documentScroll);
   const theme = useTheme();
   const found = cardIndexForSlug(cards, slug);
   const view: DeckView = found >= 0 ? "page" : "grid";
@@ -116,6 +120,19 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
     />
   );
 
+  const search = (
+    <CatalogSearch
+      active={active && view === "grid"}
+      docked={docked}
+      category={category}
+      query={query}
+      filterRef={filterRef}
+      onCategory={setCategory}
+      onQuery={setQuery}
+      onOpenFirst={() => open(0)}
+    />
+  );
+
   return (
     <div
       className={styles.deck}
@@ -139,17 +156,9 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
         {view === "grid" ? `${cards.length} ${cards.length === 1 ? "component" : "components"}` : card?.title}
       </p>
       <CardDeck
-        header={
-          <CatalogHeader
-            active={active && view === "grid"}
-            category={category}
-            query={query}
-            filterRef={filterRef}
-            onCategory={setCategory}
-            onQuery={setQuery}
-            onOpenFirst={() => open(0)}
-          />
-        }
+        header={<CatalogHeader search={docked ? undefined : search} />}
+        dock={docked ? focus => <SearchDock focus={focus} shown={active && view === "grid"}>{search}</SearchDock> : undefined}
+        dockRoom={docked ? DOCK_ROOM : undefined}
         empty={
           <Status>
             No matching components.
@@ -190,6 +199,9 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
     </div>
   );
 }
+
+/** What the docked search covers at the bottom of the screen, which the grid scrolls clear of. */
+const DOCK_ROOM = "calc(60px + var(--page-inset) + var(--footer-inset) + var(--safe-bottom))";
 
 function Status({ children }: { children: ReactNode }) {
   return (

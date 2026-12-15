@@ -6,9 +6,7 @@
   --card-bar-border: rgba(28, 36, 48, 0.06);
   /* A one-line footer, until DeckCard measures the real one. */
   --footer-height: 60px;
-  --chrome-growth: clamp(0px, 100svh - 320px, 64px);
   --preview-top: calc(58px + clamp(0px, (100svh - 280px) * 0.15, 6px) + var(--chrome-growth) / 4);
-  --footer-inset: calc(var(--space-2) + var(--chrome-growth) / 8);
   --footer-gap: calc(var(--space-1) + var(--chrome-growth) / 8);
   --preview-min-height: 90px;
 

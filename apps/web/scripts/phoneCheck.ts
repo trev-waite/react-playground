@@ -303,6 +303,9 @@ try {
   await checkGlassToolbars(page, "the grid");
 
   const search = page.getByRole("searchbox", { name: "Search components" });
+  if (await search.evaluate(field => field.getBoundingClientRect().top < innerHeight / 2)) {
+    failures.push("On a phone the search should float at the bottom, in reach of a thumb.");
+  }
   await search.tap();
   if (await search.evaluate(field => parseFloat(getComputedStyle(field).fontSize) < 16)) {
     failures.push("The search field is small enough to trigger zoom on iOS.");
@@ -325,12 +328,16 @@ try {
   if (await page.locator("article[data-deck-card]").count() !== cards.length) {
     failures.push("Tapping All should restore the full grid.");
   }
-  // Filters left open and swiped out of sight must not take the next tap.
+  // Filters left open while the reader scrolls on must not take the next tap.
   await page.evaluate(() => scrollTo(0, 0));
   await page.getByRole("button", { name: "Filter components, All" }).tap();
+  const filters = page.getByRole("group", { name: "Filter components" });
+  await filters.evaluate(panel => Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => undefined));
+  // On the grid, not the panel: the swipe is the reader moving on, not a scroll of the filters.
+  const above = await filters.evaluate(panel => panel.getBoundingClientRect().top - 16);
   const finger = await context.newCDPSession(page);
   for (let step = 0; step <= 12; step++) {
-    await finger.send("Input.dispatchTouchEvent", { type: step ? "touchMove" : "touchStart", touchPoints: [{ x: 200, y: 700 - 50 * step }] });
+    await finger.send("Input.dispatchTouchEvent", { type: step ? "touchMove" : "touchStart", touchPoints: [{ x: 200, y: above - (above - 40) / 12 * step }] });
   }
   await page.waitForFunction(() => scrollY > 400);
   // A finger that rests before lifting leaves no glide for the tap to land in.
@@ -348,7 +355,6 @@ try {
   // With no results the page is at its shortest, and the open filters must still fit on it.
   await search.fill("no-such-component-123");
   await page.getByRole("button", { name: "Filter components, All" }).tap();
-  const filters = page.getByRole("group", { name: "Filter components" });
   await filters.evaluate(panel => Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => undefined));
   const unreachable = await filters.getByRole("button").evaluateAll(options => options
     .filter(option => {
@@ -363,6 +369,7 @@ try {
   for (const { slug, title } of cards) {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);
+    if (await search.isVisible()) failures.push(`${title}'s page still shows the search over its caption.`);
     const fit = card.locator("[data-deck-fit]");
     const transform = await fit.evaluate(element => (element as HTMLElement).style.transform);
     const scale = /scale\(([\d.]+)\)/.exec(transform)?.[1];

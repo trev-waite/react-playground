@@ -33,8 +33,15 @@ import styles from "./CardDeck.module.css";
 
 export type DeckView = "page" | "grid";
 
+/** The card a flight opens or closes, and the values it flies on, for chrome that changes with it. */
+export type DeckFocus = { card: LiveCard; motion: CardMotion } | null;
+
 type CardDeckProps = {
   header: ReactNode;
+  /** Chrome fixed over the deck that follows the open card's flight. */
+  dock?: (focus: DeckFocus) => ReactNode;
+  /** Room the grid leaves below its last row for the dock, as a CSS length. */
+  dockRoom?: string;
   empty: ReactNode;
   cards: LiveCard[];
   view: DeckView;
@@ -230,6 +237,8 @@ function scrollPlace(host: HTMLElement, grid?: GridLayout): ScrollPlace {
  */
 export function CardDeck({
   header,
+  dock,
+  dockRoom,
   empty,
   cards,
   view,
@@ -766,7 +775,11 @@ export function CardDeck({
       >
         <div
           className={styles.content}
-          style={{ height: layout === "pages" ? pagesHeight(cards.length, viewport.height, scrollsDocument) : grid.height || "auto" }}
+          style={{
+            height: layout === "pages"
+              ? pagesHeight(cards.length, viewport.height, scrollsDocument)
+              : grid.height ? (dockRoom ? `calc(${grid.height}px + ${dockRoom})` : grid.height) : "auto",
+          }}
         >
           <div
             className={styles.header}
@@ -806,6 +819,7 @@ export function CardDeck({
           ))}
         </div>
       </div>
+      {dock?.(cards[activeIndex] ? { card: cards[activeIndex], motion: motionFor(cards[activeIndex], activeIndex) } : null)}
     </div>
   );
 }
