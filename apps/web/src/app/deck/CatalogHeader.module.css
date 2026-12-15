@@ -422,6 +422,8 @@
   --bar: var(--dock-height);
   --radius: calc(var(--bar) / 2);
   width: 100%;
+  /* Lighter, as iOS sets its own search field and list rows. */
+  font-weight: var(--weight-regular);
   background: transparent;
   box-shadow: none;
 }
