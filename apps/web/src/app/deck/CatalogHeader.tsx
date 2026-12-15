@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { SITE_TITLE } from "../../lib/liveRoutes";
 import { categories, toggleCategory, type Category } from "./catalogFilter";
+import { frame } from "../motion/frameLoop";
 import styles from "./CatalogHeader.module.css";
 
 /** The grid's title, and the search beside it where the search is not docked. */
@@ -45,6 +46,8 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
   const filterId = useId();
   const [open, setOpen] = useState(false);
   const [keyboard, setKeyboard] = useState(false);
+  /** Frames left in which a scroll is the grid settling after a choice, not the reader. */
+  const choosing = useRef(0);
   // The badge keeps its last number while it shrinks away.
   const [badge, setBadge] = useState(chosen.length);
   if (chosen.length > 0 && chosen.length !== badge) setBadge(chosen.length);
@@ -56,16 +59,24 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
     filterRef.current?.focus({ preventScroll: true });
   }
 
+  // Closing under a focused option would leave focus on nothing, once the panel is inert.
+  const leave = useEffectEvent(() => {
+    if (panel.current?.contains(document.activeElement)) filterRef.current?.focus({ preventScroll: true });
+    setOpen(false);
+  });
+
   useEffect(() => {
     if (!open || !panel.current) return;
     function outside(event: Event) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
     // Scrolling the page or the grid is the reader moving on. Left open, the panel would take their next tap
-    // just to close. A component scrolling its own content, as a few do while choosing reflows the grid, is not.
+    // just to close. Not so a component scrolling its own content, nor the scroll a grid made shorter by a choice
+    // pulls up with it.
     function scrolled(event: Event) {
       const target = event.target;
-      if (target === document || (target instanceof Element && target.querySelector("[data-deck-card]"))) setOpen(false);
+      if (choosing.current || (target instanceof Element && (target.closest("[data-deck-card]") || panel.current?.contains(target)))) return;
+      leave();
     }
     window.addEventListener("pointerdown", outside, true);
     window.addEventListener("focusin", outside);
@@ -99,6 +110,18 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
     window.addEventListener("keydown", onWindowKeyDown, true);
     return () => window.removeEventListener("keydown", onWindowKeyDown, true);
   }, [active]);
+
+  function choose(next: Category[]) {
+    onChoose(next);
+    // The grid lays out again in the next frame; its scroll events have all fired by the one after.
+    if (choosing.current === 0) frame.update(settle);
+    choosing.current = 2;
+  }
+
+  function settle() {
+    choosing.current -= 1;
+    if (choosing.current > 0) frame.update(settle);
+  }
 
   function clear() {
     onQuery("");
@@ -147,10 +170,10 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
           <div className={styles.surface}>
             {/* Toggles, so several categories can show at once; All lets them all go. */}
             <div className={styles.options}>
-              <Option name="All" count={counts.All} chosen={chosen.length === 0} onToggle={() => onChoose([])} />
+              <Option name="All" count={counts.All} chosen={chosen.length === 0} onToggle={() => chosen.length > 0 && choose([])} />
               <div className={styles.rule} />
               {categories.map(name => (
-                <Option key={name} name={name} count={counts[name]} chosen={chosen.includes(name)} onToggle={() => onChoose(toggleCategory(chosen, name))} />
+                <Option key={name} name={name} count={counts[name]} chosen={chosen.includes(name)} onToggle={() => choose(toggleCategory(chosen, name))} />
               ))}
             </div>
           </div>

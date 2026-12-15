@@ -672,6 +672,8 @@ try {
   expect(await catalog.getByRole("button", { name: "No matching components" }).isDisabled(), "With no results the view button should be disabled.");
   await catalog.getByRole("button", { name: "Clear filters" }).click();
   expect(await catalog.locator("article[data-deck-card]").count() === cards.length, "Clearing an empty search should restore the phone grid.");
+  // From the grid's end, where narrowing it pulls the scroll up with it.
+  await catalog.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
   await filter.click();
   const shown = () => catalog.locator("article[data-deck-card]").count();
   await catalog.getByRole("button", { name: "Interface", exact: true }).click();
