@@ -75,7 +75,10 @@ vec4 surface(vec3 n,int k) {
     vec3 toEye=directionToEye(p);
     vec3 skyRay=reflect(-toEye,n);
     float fresnel=fifth(1.-clamp(dot(n,toEye),0.,1.));
-    c+=vec3(.48,.62,.53)*(.13+.55*fresnel)*smoothstep(-.28,.21,skyRay.y);
+    // The bake doubles as a reflection probe: where the bank hides the sky, the pool mirrors the lit bank.
+    vec4 field=baked(p,vec3(0.,1.,0.));
+    vec3 mirrored=mix(field.rgb*1.6+vec3(.07,.05,.04),vec3(.48,.62,.53),field.a*field.a);
+    c+=mirrored*(.13+.55*fresnel)*smoothstep(-.28,.21,skyRay.y);
     return vec4(c,1.);
   }
 
