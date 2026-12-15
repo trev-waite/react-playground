@@ -184,7 +184,7 @@ async function checkKeyboardFocus(page: Page) {
       if (!gl || !program) return false;
       const pitch = gl.getUniformLocation(program, "uPitch");
       return pitch !== null && (gl.getUniform(program, pitch) as Float32Array)[1]! < 0;
-    }, undefined, { timeout: 2000 }).then(() => true, () => false);
+    }, undefined, { timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false);
     expect(turned && new URL(page.url()).pathname === path, `ArrowUp after clicking from ${entry} should tilt the hat without paging.`);
   }
 }
@@ -295,7 +295,7 @@ async function checkLetterpressRouting(page: Page) {
     "pausing replay should hold both the rewind and the scrubber");
   await playback.press("Enter");
   await page.waitForFunction(pausedAt => Number(document.querySelector("article[data-deck-card='text/Letterpress'] [data-letterpress] [role=slider]")?.getAttribute("aria-valuenow")) < pausedAt - 8,
-    pausedRewind, { timeout: 1000 });
+    pausedRewind, { timeout: SETTLE_TIMEOUT_MS });
   await page.waitForFunction(() => document.querySelector("article[data-deck-card='text/Letterpress'] [data-letterpress] [role=slider]")?.getAttribute("aria-valuenow") === "0");
   await page.waitForFunction(() => Number(document.querySelector("article[data-deck-card='text/Letterpress'] [data-letterpress] [role=slider]")?.getAttribute("aria-valuenow")) > 10);
   await slider.press("Home");

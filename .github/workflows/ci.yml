@@ -21,12 +21,10 @@ env:
   WRANGLER_SEND_METRICS: 'false'
 
 jobs:
-  verify:
-    name: Typecheck, test, build
+  code:
+    name: Code
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      site-url: ${{ steps.site.outputs.url }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,16 +47,6 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Read the production origin from wrangler.json
-        id: site
-        run: |
-          host="$(jq -r '.routes[] | select(.custom_domain) | .pattern' apps/web/wrangler.json)"
-          if [ -z "$host" ]; then
-            echo "::error::apps/web/wrangler.json has no custom_domain route."
-            exit 1
-          fi
-          echo "url=https://$host" >> "$GITHUB_OUTPUT"
-
       - name: Lint
         run: bun run lint
 
@@ -71,12 +59,42 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
-      - name: Install Chromium and WebKit for the browser tests and checks
+      - name: Install Chromium and WebKit for the browser tests
         working-directory: apps/web
         run: bunx playwright install --with-deps --only-shell chromium webkit
 
       - name: Test
         run: bun run test
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      site-url: ${{ steps.site.outputs.url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Read the production origin from wrangler.json
+        id: site
+        run: |
+          host="$(jq -r '.routes[] | select(.custom_domain) | .pattern' apps/web/wrangler.json)"
+          if [ -z "$host" ]; then
+            echo "::error::apps/web/wrangler.json has no custom_domain route."
+            exit 1
+          fi
+          echo "url=https://$host" >> "$GITHUB_OUTPUT"
 
       - name: Build the Live app
         run: bun run build
@@ -91,55 +109,92 @@ jobs:
         run: bunx wrangler deploy --dry-run
 
       - name: Smoke test the build on a local Worker
-        timeout-minutes: 3
         run: bun run --cwd apps/web smoke:local --no-build
 
-      - name: Check every card fits a phone page unscaled
-        timeout-minutes: 3
-        run: bun run --cwd apps/web check:phone
-
-      - name: Check links, history, and direct paths in a browser
-        timeout-minutes: 3
-        run: bun run --cwd apps/web check:routes
-
-      - name: Check cards fly to their pages without a jump or a layout shift
-        timeout-minutes: 3
-        run: bun run --cwd apps/web check:flights
-
-      - name: Check components move in one motion that lands and holds
-        timeout-minutes: 3
-        run: bun run --cwd apps/web check:motion
-
-      - name: Check the GPU library loads only where WebGPU exists
-        timeout-minutes: 3
-        run: bun run --cwd apps/web check:gpu
-
-      - name: Check no card keeps working while it is off screen
-        timeout-minutes: 3
-        run: bun run --cwd apps/web check:idle
-
-      - name: Check Wrap Scroll's folds close on the GPU
-        timeout-minutes: 3
-        run: bun run --cwd apps/web check:wrap
-
-      - name: Upload the tested build
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - name: Upload the build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: live-build
           path: apps/web/dist
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ github.ref == 'refs/heads/main' && 7 || 1 }}
+
+  browser:
+    name: Browser (${{ matrix.group }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: phone
+            checks: phone
+          - group: flights
+            checks: flights
+          - group: routes and motion
+            checks: routes motion gpu idle wrap
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-build
+          path: apps/web/dist
+
+      - name: Install Chromium
+        working-directory: apps/web
+        run: bunx playwright install --with-deps --only-shell chromium
+
+      - name: Check the build in a browser
+        working-directory: apps/web
+        env:
+          CHECKS: ${{ matrix.checks }}
+        run: |
+          failed=0
+          for check in $CHECKS; do
+            echo "::group::check:$check"
+            bun run "check:$check" || { failed=1; echo "::error::check:$check failed"; }
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+  # The one check the branch rules require, so the jobs above can change without changing the rules.
+  verify:
+    name: Typecheck, test, build
+    if: always()
+    needs: [code, build, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
 
   deploy:
     name: Deploy to Cloudflare
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: verify
+    needs: [build, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
       name: prod
-      url: ${{ needs.verify.outputs.site-url }}
+      url: ${{ needs.build.outputs.site-url }}
     concurrency:
       group: production
       cancel-in-progress: false

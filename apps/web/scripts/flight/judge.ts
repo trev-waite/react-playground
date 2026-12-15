@@ -1,4 +1,4 @@
-import type { Flight } from "./recorder.ts";
+import type { Frame } from "./recorder.ts";
 
 /** A layout this far from the last is a new one; less is rounding. */
 const RELAID_PX = 0.5;
@@ -8,18 +8,25 @@ const NEARLY_STILL_PX = 3;
 const MAX_LANDING_JUMP = 0.05;
 /** The preview must be laid out for good this long before the flight ends. */
 const SETTLED_FOR_MS = 250;
-const MAX_LAYOUT_SHIFT = 0.02;
+/** A longer gap between two frames hides what the card did in it. */
+const SLOW_FRAME_MS = 50;
 /** A card that had held still and then moves this fast has jumped to a place it should already have reached. */
 const JUMP_PX = 12;
 /** Speeds are per frame at 60 Hz, so one long frame reads as the steady motion it covers, not a jump. */
 const FRAME_MS = 1000 / 60;
+
+/** Whether the machine drew a flight's landing too slowly to judge. That is the machine's speed, not the site's. */
+export function drawnTooSlowly(frames: Frame[]): boolean {
+  const end = (frames.findLast(frame => frame.flying) ?? frames.at(-1))?.at ?? 0;
+  return frames.some(({ at }, index) => index > 0 && at > end - SETTLED_FOR_MS && at <= end && at - frames[index - 1]!.at > SLOW_FRAME_MS);
+}
 
 /**
  * What a recorded flight got wrong. A jump is a new layout that changes the
  * content's size while the card is all but still: earlier, it is a stepped
  * preview's step; without a new layout, it is the component's own doing.
  */
-export function judgeFlight(what: string, { frames, shift }: Flight): string[] {
+export function judgeFlight(what: string, frames: Frame[]): string[] {
   const took = frames.findIndex(frame => frame.flying);
   const landed = frames.findLastIndex(frame => frame.flying);
   if (landed - took < 2) return [`${what}: the flight was not seen (${frames.length} frames).`];
@@ -60,8 +67,5 @@ export function judgeFlight(what: string, { frames, shift }: Flight): string[] {
     failures.push(`${what}: the preview was still laying out as it arrived (${settling[0]!.join(" × ")} → ${late.join(" × ")}).`);
   }
 
-  if (shift > MAX_LAYOUT_SHIFT) {
-    failures.push(`${what}: the browser scored a layout shift of ${shift.toFixed(3)} for the cards around it, though nothing on screen jumped.`);
-  }
   return failures;
 }

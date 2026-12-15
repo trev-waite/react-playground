@@ -239,8 +239,13 @@ describe("workspace packages", () => {
 
   test("every check that check:built runs on a production build also runs in CI", async () => {
     const scripts = ((await Bun.file(path.join(ROOT, "apps/web/package.json")).json()) as { scripts: Record<string, string> }).scripts;
-    const workflow = Bun.YAML.parse(await Bun.file(path.join(ROOT, ".github/workflows/ci.yml")).text()) as { jobs: Record<string, { steps: { run?: string }[] }> };
-    const inCi = Object.values(workflow.jobs).flatMap(({ steps }) => steps.flatMap(({ run }) => [...(run ?? "").matchAll(/\b(check:[\w-]+|smoke:local)\b/g)].map(match => match[1]!)));
+    type Job = { steps: { run?: string }[]; strategy?: { matrix?: { include?: { checks?: string }[] } } };
+    const workflow = Bun.YAML.parse(await Bun.file(path.join(ROOT, ".github/workflows/ci.yml")).text()) as { jobs: Record<string, Job> };
+    // A job may run its matrix's `checks` one by one as `check:$check`.
+    const inCi = Object.values(workflow.jobs).flatMap(({ steps, strategy }) => steps.flatMap(({ run = "" }) => [
+      ...[...run.matchAll(/\b(check:[\w-]+|smoke:local)\b/g)].map(match => match[1]!),
+      ...(run.includes("check:$check") ? (strategy?.matrix?.include ?? []).flatMap(({ checks = "" }) => checks.split(/\s+/).filter(Boolean).map(name => `check:${name}`)) : []),
+    ]));
     const built = [...scripts["check:built"]!.matchAll(/bun run ([\w:-]+)/g)].map(match => match[1]!);
     report(built.filter(name => !inCi.includes(name)).map(name => `check:built runs ${name}, but no CI step does; add one to .github/workflows/ci.yml.`));
   });
