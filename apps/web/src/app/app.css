@@ -30,8 +30,8 @@
   /* A page's caption bar rests this far above its bottom edge, more on taller screens. The phone's search dock rests there too. */
   --chrome-growth: clamp(0px, 100svh - 320px, 64px);
   --footer-inset: calc(var(--space-2) + var(--chrome-growth) / 8);
-  /* The phone's docked search bar: Material's search bar height, around a 44px target. */
-  --dock-height: 56px;
+  /* The phone's docked search bar, as tall as iOS's own at the bottom of the screen. */
+  --dock-height: 48px;
   --grid-radius: var(--space-3);
 
   /* Shared control rhythm */

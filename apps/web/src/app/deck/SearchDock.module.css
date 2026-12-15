@@ -14,10 +14,10 @@
 
   position: fixed;
   z-index: 60;
-  /* Where a page's caption bar rests, and as wide: clear of the screen's
-     edge, as Safari wants of a toolbar's neighbours. */
-  left: calc(var(--page-inset) + var(--space-2) + var(--safe-left));
-  right: calc(var(--page-inset) + var(--space-2) + var(--safe-right));
+  /* As far from the screen's sides as iOS's own bottom search bar, off the
+     8px grid to match it. It rests as low as a page's caption bar. */
+  left: calc(28px + var(--safe-left));
+  right: calc(28px + var(--safe-right));
   bottom: calc(var(--page-inset) + var(--footer-inset) + var(--safe-bottom));
   display: flex;
   align-items: center;

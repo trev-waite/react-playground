@@ -368,17 +368,28 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Clear filters" }).tap();
 
+  // iOS's own bottom search bar is 48px tall, 28px in from each side.
+  const docked = await page.evaluate(() => {
+    let dock = document.querySelector<HTMLElement>('[role="search"]');
+    while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
+    const { left, right, height } = dock!.getBoundingClientRect();
+    return { left, right: innerWidth - right, height };
+  });
+  if (Math.max(Math.abs(docked.left - 28), Math.abs(docked.right - 28), Math.abs(docked.height - 48)) > 0.5) {
+    failures.push(`The docked search should match iOS's at 48px tall and 28px from each side, not ${docked.height}px tall, ${docked.left}px and ${docked.right}px in.`);
+  }
+
   for (const { slug, title } of cards) {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);
     if (await search.isVisible()) failures.push(`${title}'s page still shows the search over its caption.`);
-    // The search, as wide as this caption bar, grows into it where it rests, and hands over to it there.
+    // The search grows into this caption bar about their shared middle, down to their shared bottom edge, and hands over to it there.
     const apart = await card.evaluate(article => {
       let dock = document.querySelector<HTMLElement>('[role="search"]');
       while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
       const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
       const rest = dock!.getBoundingClientRect();
-      return Math.max(Math.abs(bar.bottom - rest.bottom), Math.abs(bar.left - rest.left), Math.abs(bar.right - rest.right));
+      return Math.max(Math.abs(bar.bottom - rest.bottom), Math.abs((bar.left + bar.right) / 2 - (rest.left + rest.right) / 2));
     });
     if (apart > 0.5) failures.push(`${title}'s caption bar rests ${apart.toFixed(1)}px from where the search docks, so the search cannot grow into it in place.`);
     const fit = card.locator("[data-deck-fit]");
