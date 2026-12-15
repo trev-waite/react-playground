@@ -1,6 +1,15 @@
 import { basket, board, roof, support } from "./basketball";
 import { basketball, freeThrows, net } from "./hoops";
 import { carriage } from "./carvings/carriage";
+import { halftoneBin } from "./carvings/halftoneBin";
+import { halftoneCrook } from "./carvings/halftoneCrook";
+import { halftoneGlass } from "./carvings/halftoneGlass";
+import { halftoneGrate } from "./carvings/halftoneGrate";
+import { halftoneLanding } from "./carvings/halftoneLanding";
+import { halftonePost } from "./carvings/halftonePost";
+import { halftoneRibs } from "./carvings/halftoneRibs";
+import { halftoneShade } from "./carvings/halftoneShade";
+import { halftoneStairs } from "./carvings/halftoneStairs";
 import { carving, dice, ring, rod, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { Diorama, RigidBody } from "./scene";
@@ -252,7 +261,9 @@ function block(m: Mesh, x: number, z: number, w: number, d: number, floors: numb
   const shop = frontage === "shop";
   const rng = dice(724 + floors);
   const h = floors * 2.46;
-  m.place(x, z, frontage === "rear" ? Math.PI : 0);
+  const rear = frontage === "rear";
+  const angle = rear ? Math.PI : 0;
+  m.place(x, z, angle);
   m.material = 4;
   m.box(0, 0, 0, w, h, d, shop ? 0x6a3657 : 0x413267);
   m.material = 7;
@@ -272,7 +283,7 @@ function block(m: Mesh, x: number, z: number, w: number, d: number, floors: numb
           m.material = 7;
           m.box(u, y + 0.11, (d * 0.5 + 0.131) * s, 0.048, 1.39, 0.041, ink);
           m.box(u, y + 0.91, (d * 0.5 + 0.134) * s, 1.01, 0.088, 0.066, ink);
-          const sill = frontage === "rear" && s < 0 ? 0.18 : 0.3;
+          const sill = rear && s < 0 ? 0.18 : 0.3;
           m.box(u, y - 0.1, (d * 0.5 + sill * 0.5 - 0.04) * s, 1.21, 0.13, sill, iron);
         }
         m.material = 7;
@@ -284,14 +295,10 @@ function block(m: Mesh, x: number, z: number, w: number, d: number, floors: numb
       }
     }
     if (j === 0) continue;
-    const v = d / 2 + 0.51;
-    m.box(0.47, y - 0.16, v, w * 0.59, 0.12, 1.04, ink);
-    for (let i = 0; i <= 12; i++) {
-      const a = 0.47 + w * 0.59 * (i / 12 - 0.5);
-      m.box(a, y - 0.13, v + 0.51, 0.045, 0.91, 0.05, ink);
-    }
-    m.box(0.47, y + 0.74, v + 0.51, w * 0.6, 0.07, 0.09, ink);
-    if (j > 1) for (const u of [v + 0.11, v + 0.42]) rod(m, [-0.72, y - 2.57, u], [1.46, y - 0.16, u], 0.054, ink);
+    m.place(x + (rear ? -0.47 : 0.47), z + (rear ? -d : d) / 2, angle, y - 0.04);
+    carving(m, halftoneLanding, iron, 1);
+    carving(m, j > 1 ? halftoneStairs : halftoneGrate, iron, 1);
+    m.place(x, z, angle);
   }
   if (shop) {
     m.material = 1;
@@ -519,16 +526,14 @@ function brooklyn(m: Mesh) {
   tank(m, 3.53, 10.13, -2.66, 0.63);
   court(m);
   railway(m);
-  m.material = 7;
   for (const x of [-8.93, -4.21]) {
-    for (const y of [0.21, 0.91]) rod(m, [x, y, 6.66], [x, y + 0.09, 6.66], 0.32, iron, 0.32, 12);
-    for (let i = 0; i < 12; i++) {
-      const b = (turn * i) / 12;
-      const u = x + 0.289 * Math.cos(b),
-        v = 6.66 + 0.289 * Math.sin(b);
-      rod(m, [u, 0.26, v], [u, 0.91, v], 0.049, i % 3 ? ink : iron);
-    }
+    m.place(x, 6.66, 0, 0.215);
+    m.material = 7;
+    carving(m, halftoneBin, ink, 1);
+    m.material = 0;
+    carving(m, halftoneRibs, iron, 1);
   }
+  m.place(0, 0);
   m.material = 0;
   for (let i = 0; i < 12; i++) {
     const x = -10.52 + i * 0.64;
@@ -573,14 +578,15 @@ function brooklyn(m: Mesh) {
     [-3.38, 6.48],
     [7.78, 1.32],
   ] as const) {
-    m.material = 7;
-    rod(m, [x, 0.04, z], [x, 3.83, z], 0.077, iron);
-    rod(m, [x, 3.83, z], [x + 0.49, 4.07, z], 0.07, iron);
+    m.place(x, z, 0, x < 0 ? 1.215 : 1);
+    m.material = 0;
+    carving(m, halftonePost, iron, 1);
+    carving(m, halftoneCrook, ink, 1);
+    carving(m, halftoneShade, iron, 1);
     m.material = 1;
-    m.oval(x + 0.49, 3.93, z, 0.21, 0.23, 0.21, 0xffdd69);
-    m.material = 7;
-    rod(m, [x + 0.49, 4.11, z], [x + 0.49, 4.28, z], 0.32, ink, 0.05, 8);
+    carving(m, halftoneGlass, 0xffdd69, 1);
   }
+  m.place(0, 0);
   for (const [x, z] of [
     [-10.23, 4.52],
     [2.03, 3.12],
@@ -672,7 +678,7 @@ function jumper(m: Mesh, a: number) {
 export const halftone: Diorama = {
   tint: "#ff83b6",
   name: "Halftone",
-  triangles: 41000,
+  triangles: 49000,
   action: {
     label: "Shoot hoops",
     firstPerson: { kind: "activity", create: freeThrows },
