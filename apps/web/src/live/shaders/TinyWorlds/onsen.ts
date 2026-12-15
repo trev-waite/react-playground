@@ -1,5 +1,12 @@
+import { hinokiStave } from "./carvings/hinokiStave";
+import { kawara } from "./carvings/kawara";
 import { kumo } from "./carvings/kumo";
 import { mapleLeaf } from "./carvings/mapleLeaf";
+import { pailBand } from "./carvings/pailBand";
+import { shelfStone } from "./carvings/shelfStone";
+import { splitStone } from "./carvings/splitStone";
+import { toroPost } from "./carvings/toroPost";
+import { toroStone } from "./carvings/toroStone";
 import { boulder, carving, currentLines, curtain, dice, disc, ring, rod, slab, strip, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { Diorama } from "./scene";
@@ -14,6 +21,7 @@ const moss = 0x9c9d45,
   bark = 0x61311e,
   coal = 0x4d3836,
   cream = 0xffe2b6;
+const pail = { x: 5.87, z: 2.92 };
 const falls = { x: 2.8, y: 5.98, z: -3.98, width: 1.88, run: 1.91, drop: 4.02 };
 
 const varnish = `${tabletop}
@@ -45,6 +53,10 @@ vec4 surface(vec3 n,int k) {
   float grainy=k==9?.147*(texture(grain,chip*vec2(.067,.098)).r-.5):timber(p,n);
   vec3 c=albedo;
   if(k==1) return vec4(vec3(1.,.65,.19)+vec3(.17,.29,.36)*max(0.,1.-abs(n.y)),1.);
+  if(k==10){
+    vec2 cut=vec2(atan(p.x-${pail.x},p.z-${pail.z}),p.y);
+    grainy=.18*(texture(grain,cut*vec2(.49,.04)).r-.5)+.027*sin(72.*cut.x+.5*sin(5.*p.y));
+  }
   if(k==6) {
     vec2 cut=vec2(atan(p.x-5.21,(p.z+6.45)*1.68),p.y);
     grainy=.22*(texture(grain,cut*vec2(.38,.023)).r-.5)+.034*sin(46.*cut.x+sin(p.y*2.));
@@ -93,7 +105,7 @@ vec3 finish(vec2 uv,vec3 c){
   return printWood(uv,c);
 }`;
 
-function roof(m: Mesh, x: number, y: number, z: number, w: number, d: number, h: number, paint: number) {
+function roof(m: Mesh, x: number, y: number, z: number, w: number, d: number, h: number, paint: number, tiled = false) {
   const point = (u: number, v: number, b: number): XYZ => [
     x + u * w * 0.5,
     y + h * (0.5 + 0.49 * Math.cos(Math.PI * u) + 0.14 * Math.pow(u, 6) + 0.065 * v * v) + b,
@@ -129,6 +141,7 @@ function roof(m: Mesh, x: number, y: number, z: number, w: number, d: number, h:
         [x + a * w * 0.5, y - 0.2, z + v * d * 0.36],
       );
     }
+    if (tiled) continue;
     for (let j = 1; j < 5; j++) {
       const v = j * 0.4 - 1;
       rod(m, point(a, v, 0.016), point(b, v, 0.016), 0.026, 0x372426);
@@ -200,7 +213,13 @@ function bathhouse(m: Mesh) {
     for (const z of [-1.86, -1.13, -0.4, 0.33, 1.06, 1.79]) m.box(x, 3.12, z, 1.54, 0.19, 0.17, bark);
   }
   for (let i = 0; i < 3; i++) slab(m, 0, i * 0.164, 4.57 - 0.36 * i, 3.85, 0.17, 0.49, 0.05, maple);
-  roof(m, 0, 3.39, 0, 7.65, 6.24, 1.77, coal);
+  roof(m, 0, 3.39, 0, 7.65, 6.24, 1.77, coal, true);
+  for (let i = -9; i <= 9; i++) {
+    const v = i / 9;
+    m.place(-5.64, 1.3 + v * 3.12, 0, 4.41 + .115 * v * v);
+    carving(m, kawara, i % 2 ? 0x583e37 : 0x61463e, 1);
+  }
+  m.place(-5.64, 1.3, 0, 1.02);
   roof(m, 0, 2.89, 3.17, 6, 1.9, 0.78, 0x754532);
   slab(m, -1.96, 3.87, 0.65, 1.04, 1.69, 1.04, 0.14, walnut);
   slab(m, -1.96, 5.48, 0.65, 1.31, 0.24, 1.31, 0.12, cedar);
@@ -385,17 +404,11 @@ function village(m: Mesh) {
   }
   for (let i = 0; i < 20; i++) {
     const a = (turn * i) / 20;
-    boulder(
-      m,
-      3.03 + 3.23 * Math.sin(a),
-      0.89,
-      -0.68 + 2.85 * Math.cos(a),
-      0.76,
-      1.31 + 0.39 * rng(),
-      0.73,
-      i % 3 ? 0xbc9579 : 0x967563,
-    );
+    const scale = 0.84 + 0.19 * rng();
+    m.place(3.03 + 3.23 * Math.sin(a), -0.68 + 2.85 * Math.cos(a), a + i * 2.41, 2.34 - scale + .14 * Math.sin(3 * a) + .095 * Math.cos(7 * a));
+    carving(m, i % 3 ? splitStone : shelfStone, [0x967563, 0xbc9579, 0xae866a, 0xc59e81][i % 4]!, scale);
   }
+  m.place(0, 0);
   m.material = 2;
   m.box(2.8, 5.83, -4.65, 1.88, 0.15, 1.35, 0x3acbbc);
   rod(m, [3.03, 1, -0.68], [3.03, 1.97, -0.68], 3.1, 0x3acbbc, 3.1, 48);
@@ -441,17 +454,20 @@ function village(m: Mesh) {
     const a = i * 0.29;
     slab(m, -2.12 - 3.61 * Math.sin(a), 1.046, 6.32 + 0.55 * Math.sin(2 * a), 1.12, 0.08, 1.09, 0.3, 0xe3b580);
   }
-  // Cedar wash pail beside the pool, with an open rim and two brass hoops.
-  for (let j = 0; j < 13; j++) {
-    m.place(4.93, 2.08, (j * turn) / 13, 1.36);
-    m.box(0, 0, 0.42, 0.192, 0.69, 0.082, j % 2 ? cedar : maple);
+  m.material = 10;
+  for (let j = 0; j < 12; j++) {
+    m.place(pail.x, pail.z, (j * turn) / 12, 1.36);
+    carving(m, hinokiStave, [maple, 0xe8a565, 0xf0b573, 0xe7ac70][j % 4]!, 1);
+  }
+  m.material = 0;
+  m.place(pail.x, pail.z, 0, 1.36);
+  rod(m, [0, 0, 0], [0, .065, 0], .36, cedar, .36, 20);
+  for (const h of [.125, .505]) {
+    m.place(pail.x, pail.z, 0, 1.36 + h);
+    carving(m, pailBand, 0x9e5729, (.40 + h * .13) / .45);
   }
   m.place(0, 0);
-  for (const y of [1.52, 1.88]) {
-    const rim = ring(4.93, y, 2.08, 0.47, 0.47, 16);
-    stroke(m, [...rim, rim[0]!], 0.031, brass);
-  }
-  rod(m, [4.93, 1.02, 2.08], [4.93, 1.4, 2.08], 0.59, 0xba8f68, 0.54, 16);
+  rod(m, [pail.x, 1.02, pail.z], [pail.x, 1.36, pail.z], 0.59, 0xba8f68, 0.54, 16);
   for (const [x, z, a, s] of [
     [-9.43, 6.18, 0.7, 0.61],
     [-7.84, 8.56, -0.42, 0.5],
@@ -469,19 +485,21 @@ function village(m: Mesh) {
     [6.22, 8.56],
     [8.74, 3.29],
   ] as const) {
-    for (const [y, w, h] of [
-      [1, 1.12, 0.23],
-      [1.17, 0.63, 0.81],
-      [1.87, 1.02, 0.18],
-      [2, 0.72, 0.7],
-      [2.69, 1.23, 0.24],
-    ] as const) {
-      m.material = y === 2 ? 1 : 0;
-      slab(m, x, y, z, w, h, w, 0.1, 0xb69779);
+    m.material = 9;
+    m.place(x, z, 0, 1);
+    carving(m, toroStone, 0xb69779, 1);
+    m.material = 1;
+    m.box(0, .99, 0, .56, .61, .56, brass);
+    for (let i = 0; i < 4; i++) {
+      m.place(x, z, i * turn / 4, 1);
+      m.material = 9;
+      carving(m, toroPost, 0x977762, 1);
+      m.material = 0;
+      for (const u of [-.12, 0, .12]) m.box(u, .99, .314, .032, .61, .036, bark);
+      for (const h of [1.1, 1.46]) m.box(0, h, .32, .54, .036, .036, bark);
     }
-    m.oval(x, 3, z, 0.33, 0.32, 0.33, 0xb08b72, 12);
-    for (const a of [-0.4, 0.4]) for (const b of [-0.4, 0.4]) m.box(x + a, 2, z + b, 0.11, 0.72, 0.11, walnut);
   }
+  m.place(0, 0);
   // Brass inlay on the walnut plinth.
   for (const [x, y, r] of [
     [-4.1, -1.36, 0.67],
@@ -513,7 +531,7 @@ function village(m: Mesh) {
 export const onsen: Diorama = {
   tint: "#ff8867",
   name: "Onsen",
-  triangles: 78000,
+  triangles: 105000,
   action: {
     label: "Release lanterns",
     icon: "M7 3h6M10 5a8 5.5 0 1 1 0 11 8 5.5 0 1 1 0-11M3 9h14M3 12h14M10 16v2.5",
@@ -532,9 +550,10 @@ export const onsen: Diorama = {
     floor(x, z) {
       if (z > 9.38 || z < -2 || Math.abs(x) > 10) return;
       if (
-        Math.hypot(x + 7.34, z - 7.41) < 0.56 ||
-        Math.hypot(x - 6.22, z - 8.56) < 0.56 ||
-        Math.hypot(x - 4.93, z - 2.08) < 0.62
+        Math.hypot(x - 8.74, z - 3.29) < 0.8 ||
+        Math.hypot(x + 7.34, z - 7.41) < 0.8 ||
+        Math.hypot(x - 6.22, z - 8.56) < 0.8 ||
+        Math.hypot(x - pail.x, z - pail.z) < 0.62
       )
         return;
       if (Math.abs(x - 1.81) < 3.21) {
@@ -545,7 +564,7 @@ export const onsen: Diorama = {
         if (z < 4.98 || z > 8.23) return;
         if (Math.abs(x + 5.64) < 2.36 && z < 5.52) return 1.29;
       } else {
-        if (Math.hypot((x - 3.03) * 0.93, z + 0.68) < 3.52 || Math.hypot(x - 8.16, z - 7.45) < 0.58) return;
+        if (Math.hypot((x - 3.03) * 0.93, z + 0.68) < 3.85 || Math.hypot(x - 8.16, z - 7.45) < 0.58) return;
         if (z < 0.51 || (x > 8.7 && z < 4.6)) return;
       }
       return 1.1;
