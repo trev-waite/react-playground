@@ -106,6 +106,8 @@ describe("drawnTooSlowly", () => {
     expect(drawnTooSlowly(slowed(50, 120))).toBe(true);
     const unseen = slowed(0, 120).map(frame => ({ ...frame, flying: false }));
     expect(drawnTooSlowly(unseen)).toBe(true);
+    const glimpsed = flight(1, (frame, index) => (frame.at += index > 1 ? 100 : 0));
+    expect(drawnTooSlowly(glimpsed)).toBe(true);
   });
 
   test("judges a flight that landed smoothly, however slow it was to start, and one that never flew", () => {

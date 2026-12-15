@@ -117,7 +117,7 @@ jobs:
           name: live-build
           path: apps/web/dist
           if-no-files-found: error
-          retention-days: ${{ github.ref == 'refs/heads/main' && 7 || 1 }}
+          retention-days: 7
 
   browser:
     name: Browser (${{ matrix.group }})
@@ -178,13 +178,21 @@ jobs:
     needs: [code, build, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
+      # Each matrix job by itself: `needs` sums a matrix up as one result, which can read success with a job cancelled.
       - name: Require every job to pass
         env:
+          GH_TOKEN: ${{ github.token }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$RESULTS"
           for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
+            --jq '.jobs[] | select(.name | startswith("Browser")) | "\(.conclusion) \(.name)"' > browser.txt
+          cat browser.txt
+          [ -s browser.txt ] && ! grep -v '^success ' browser.txt
 
   deploy:
     name: Deploy to Cloudflare

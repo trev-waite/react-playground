@@ -17,7 +17,9 @@ const FRAME_MS = 1000 / 60;
 
 /** Whether the machine drew a flight's landing too slowly to judge. That is the machine's speed, not the site's. */
 export function drawnTooSlowly(frames: Frame[]): boolean {
-  const end = (frames.findLast(frame => frame.flying) ?? frames.at(-1))?.at ?? 0;
+  // Through the first frame after the flight, so a gap as it lands counts.
+  const landed = frames.findLastIndex(frame => frame.flying);
+  const end = frames[landed < 0 ? frames.length - 1 : Math.min(landed + 1, frames.length - 1)]?.at ?? 0;
   return frames.some(({ at }, index) => index > 0 && at > end - SETTLED_FOR_MS && at <= end && at - frames[index - 1]!.at > SLOW_FRAME_MS);
 }
 

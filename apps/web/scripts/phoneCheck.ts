@@ -5,7 +5,7 @@ import { chromium, type Locator, type Page } from "playwright";
 import { preview } from "vite";
 import { livePath } from "../src/lib/liveRoutes.ts";
 import type { SourceFile } from "../src/lib/types.ts";
-import { FRONT_PITCH, FRONT_YAW } from "../src/live/particles/GandalfHologram/orbit.ts";
+import { FRONT_PITCH, FRONT_YAW, orbitRadiansPerPixel } from "../src/live/particles/GandalfHologram/orbit.ts";
 import { deckCard } from "./deckCards.ts";
 
 /**
@@ -142,10 +142,11 @@ async function checkTouchRelease(canvas: Locator) {
     const drop = gl.getUniform(program, gl.getUniformLocation(program, "uDrop")!) as number;
     return { yaw: Math.atan2(heading[1]!, heading[0]!), pitch: Math.atan2(tilt[1]!, tilt[0]!), drop };
   });
-  const touch = (type: "touchStart" | "touchMove" | "touchEnd", yOffset = 0) =>
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", yOffset = 0, xOffset = 0, timestamp?: number) =>
     input.send("Input.dispatchTouchEvent", {
       type,
-      touchPoints: type === "touchEnd" ? [] : [{ x: box.x + box.width / 2, y: box.y + box.height / 2 + yOffset }],
+      timestamp,
+      touchPoints: type === "touchEnd" ? [] : [{ x: box.x + box.width / 2 + xOffset, y: box.y + box.height / 2 + yOffset }],
     });
   const reaches = async (wanted: (now: Awaited<ReturnType<typeof pose>>) => boolean) => {
     const deadline = Date.now() + SETTLE_TIMEOUT_MS;
@@ -175,6 +176,19 @@ async function checkTouchRelease(canvas: Locator) {
   if (!await reaches(now => Math.abs(now.pitch - FRONT_PITCH) <= 0.01 && Math.abs(now.yaw - FRONT_YAW) <= 0.01)) {
     failures.push("Home should return both rotation axes of the hat to the front.");
   }
+
+  // A flick keeps turning after the finger lifts, which only full motion allows. The times are the events' own, so a slow runner flicks as fast.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const start = (await pose()).yaw;
+  const offsets = [8, 15, 22, 34];
+  const releaseAt = Date.now() / 1000;
+  const started = releaseAt - (offsets.length + 1) * 0.016;
+  await touch("touchStart", 0, 0, started);
+  for (const [index, offset] of offsets.entries()) await touch("touchMove", 0, offset, started + (index + 1) * 0.016);
+  await touch("touchEnd", 0, 0, releaseAt);
+  const held = offsets.at(-1)! * orbitRadiansPerPixel(box.width, box.height);
+  if (!await reaches(({ yaw }) => yaw - start - held >= 0.04)) failures.push("A flick of the hat should keep it turning after the finger lifts.");
+  await page.emulateMedia({ reducedMotion: "reduce" });
 }
 
 async function checkHologramStage(card: Locator, width: number, height: number) {
@@ -494,25 +508,26 @@ try {
     }
     if (play < 43.9) failures.push(`Letterpress needs a 44px playback target at ${width}×${height}; the button measured ${play.toFixed(1)}px.`);
     if (width === 320) {
-      const clipped = await scene.locator("[data-letterpress]").evaluate(stage => {
+      const clipped = await scene.locator("[data-letterpress]").evaluate((stage, timeout) => {
+        const start = performance.now();
         const art = Array.from(stage.querySelectorAll("[data-glyph-art]"));
         const port = stage.closest("[data-scroll-scene]")!;
-        const start = performance.now();
         let worst = 0;
         port.scrollTop = port.scrollHeight;
         return new Promise<number>(resolve => {
-          function sample(now: number) {
+          function sample() {
             const bounds = stage.getBoundingClientRect();
             for (const artwork of art) {
               const glyph = artwork.getBoundingClientRect();
               worst = Math.max(worst, bounds.top - glyph.top, glyph.bottom - bounds.bottom);
             }
-            if (now - start < 1000) requestAnimationFrame(sample);
+            // Until the reveal is done, however many frames a slow runner takes to get there.
+            if (stage.querySelector("[data-letter]:not([data-home])") && performance.now() - start < timeout) requestAnimationFrame(sample);
             else resolve(worst);
           }
           requestAnimationFrame(sample);
         });
-      });
+      }, SETTLE_TIMEOUT_MS);
       if (clipped > 1) failures.push(`Letterpress clips its letters by ${clipped.toFixed(1)}px during the 320×320 reveal.`);
       const target = await scene.locator("[data-letter]").evaluateAll(letters => Math.min(...letters.flatMap(letter => {
         const { width, height } = letter.getBoundingClientRect();
