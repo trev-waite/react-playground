@@ -370,6 +370,15 @@ try {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);
     if (await search.isVisible()) failures.push(`${title}'s page still shows the search over its caption.`);
+    // The search grows into this caption bar where it rests, and hands over to it there.
+    const apart = await card.evaluate(article => {
+      let dock = document.querySelector<HTMLElement>('[role="search"]');
+      while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
+      const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
+      const rest = dock!.getBoundingClientRect();
+      return Math.max(Math.abs(bar.bottom - rest.bottom), Math.abs(bar.left + bar.right - rest.left - rest.right) / 2);
+    });
+    if (apart > 0.5) failures.push(`${title}'s caption bar rests ${apart.toFixed(1)}px from where the search docks, so the search cannot grow into it in place.`);
     const fit = card.locator("[data-deck-fit]");
     const transform = await fit.evaluate(element => (element as HTMLElement).style.transform);
     const scale = /scale\(([\d.]+)\)/.exec(transform)?.[1];

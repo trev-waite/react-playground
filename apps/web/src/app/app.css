@@ -49,6 +49,8 @@
   /* CSS easing for small state changes. Travel uses the shared springs, as --spring-<name>-* in CSS. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* A spring that carries a little past its mark and settles back. */
+  --ease-spring: linear(0, 0.14 3%, 0.5 10%, 0.85 19%, 1.03 28%, 1.05 35%, 1.04 42%, 1.01 54%, 0.998 68%, 1);
 
   --shell-studio-rail-width: 320px;
   /* Dot pitch is a texture, not spacing; 16px keeps it on the 8px grid. */

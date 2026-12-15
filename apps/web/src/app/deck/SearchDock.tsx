@@ -1,104 +1,119 @@
-import { useEffectEvent, useLayoutEffect, useRef, type ReactNode } from "react";
-import { frame } from "../motion/frameLoop";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useMotionRender } from "../motion/hooks";
 import { useTheme } from "../theme/theme";
 import type { DeckFocus } from "./CardDeck";
-import { footerOpacity } from "./deckLayout";
 import styles from "./SearchDock.module.css";
 
-/** Points in the flight: the search is gone by LEFT, and by LANDED the bar has its caption's size and sits on it. */
-const LEFT = 0.4;
-const LANDED = 0.85;
-/** From here the bar joins the caption. */
-const ATTACH_FROM = 0.6;
-/**
- * Between a light bar and a dark one any blend is grey, so a bar changing
- * theme fades out by OUT and back in as the other from IN_FROM, once it rides
- * on the card.
- */
-const OUT = 0.5;
-const IN_FROM = 0.65;
-/** The caption bar's least inset in its card on a phone, as DeckCard.module.css sets it. */
-const CAPTION_INSET = 16;
+/** Points in the flight from grid (0) to page (1): the search is gone by LEFT, the caption shows from SHOW_FROM to SHOWN, and the colors turn from TINT_FROM to TINTED. */
+const LEFT = 0.35;
+const SHOW_FROM = 0.35;
+const SHOWN = 0.9;
+const TINT_FROM = 0.3;
+const TINTED = 0.8;
+
+/** What a caption bar takes from its card: its colors, and the page size it lays itself out by. */
+const CARD_VARIABLES = ["--card-ink", "--card-on-ink", "--card-ink-muted", "--card-bar", "--card-bar-border", "--page-width", "--page-height"];
 
 function ease(t: number) {
   const clamped = Math.min(1, Math.max(0, t));
   return clamped * clamped * (3 - 2 * clamped);
 }
 
+/** The caption the dock holds: whose it is, and the sizes the bar grows between. */
+type Held = { card: HTMLElement; from: { width: number; height: number }; to: { width: number; height: number } };
+
 /**
- * The phone's search, floating at the bottom where a thumb reaches it. As a
- * card opens, the search fades, the bar takes on the card's caption colors and
- * moves onto the caption bar the card is bringing, then hands over to it as
- * the caption's text fades in. Closing runs the same frames back.
+ * The phone's search, floating at the bottom where a thumb reaches it, and
+ * the open card's caption bar too: one bar that stays where it is. As a card
+ * opens the bar grows with it to the caption's size, the search fades, the
+ * caption comes up in its place, and the colors turn to the card's. Once the
+ * card has landed, its own caption bar, drawn the same in the same place,
+ * takes over; as it leaves, the dock takes the caption back.
  */
 export function SearchDock({ focus, shown, children }: { focus: DeckFocus; shown: boolean; children: ReactNode }) {
   const dockRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const captionRef = useRef<HTMLDivElement>(null);
+  const held = useRef<Held | null>(null);
   const theme = useTheme();
   const motion = focus?.motion;
   const slug = focus?.card.slug;
   const to = focus?.card.surface[theme].theme ?? theme;
 
-  const draw = useEffectEvent(() => {
+  const release = () => {
+    held.current?.card.removeAttribute("data-caption-docked");
+    held.current = null;
+    captionRef.current?.replaceChildren();
+  };
+
+  /** Draws the card's caption bar into the dock: the same markup and styles at the same size, so it lays out the same. */
+  const hold = (dock: HTMLElement, card: HTMLElement, footer: HTMLElement, caption: HTMLElement) => {
+    const copy = footer.cloneNode(true) as HTMLElement;
+    copy.removeAttribute("style");
+    for (const element of Array.from(copy.querySelectorAll("[id]"))) element.removeAttribute("id");
+    const computed = getComputedStyle(card);
+    for (const name of CARD_VARIABLES) caption.style.setProperty(name, computed.getPropertyValue(name));
+    // Its laid-out size, unrounded and before the flight's scale, so the bar lands on it to the subpixel.
+    const box = getComputedStyle(footer);
+    const size = { width: Number.parseFloat(box.width), height: Number.parseFloat(box.height) };
+    caption.style.width = `${size.width}px`;
+    caption.style.height = `${size.height}px`;
+    caption.replaceChildren(copy);
+    // Hidden while the dock draws it, so there is only ever one.
+    card.setAttribute("data-caption-docked", "");
+    held.current = { card, from: { width: dock.offsetWidth, height: dock.offsetHeight }, to: size };
+  };
+
+  const draw = () => {
     const dock = dockRef.current;
     const surface = surfaceRef.current;
-    if (!dock || !surface) return;
+    const caption = captionRef.current;
+    if (!dock || !surface || !caption) return;
     const chrome = motion?.chrome.get() ?? 0;
-    const fade = footerOpacity(chrome);
-    const attach = ease((chrome - ATTACH_FROM) / (LANDED - ATTACH_FROM));
-    const grow = ease(chrome / LANDED);
-    const crossing = to !== theme;
-    const show = !crossing ? 1 : chrome < OUT ? 1 - ease(chrome / OUT) : ease((chrome - IN_FROM) / (LANDED - IN_FROM));
-    dock.style.setProperty("--dock-leave", `${ease(chrome / LEFT)}`);
-    dock.style.setProperty("--dock-join", `${attach}`);
-    dock.style.setProperty("--dock-side", !crossing || chrome >= OUT ? "1" : "0");
-    dock.style.setProperty("--dock-show", `${show}`);
-    dock.style.setProperty("--dock-fade", `${fade}`);
-    // Gone once the caption has taken over, so a page never pays for the dock's blur.
-    dock.style.visibility = fade >= 1 ? "hidden" : "";
+    // A card at rest on its page shows its own caption bar; at any other time the dock has it.
+    const docked = chrome < 1 || motion?.chrome.animation !== undefined;
+    dock.style.visibility = docked ? "" : "hidden";
 
-    const footer = chrome > 0 && fade < 1 && slug ? document.querySelector(`article[data-deck-card=${JSON.stringify(slug)}] > footer`) : null;
-    if (!footer) {
+    const card = docked && chrome > 0 && slug ? document.querySelector<HTMLElement>(`article[data-deck-card=${JSON.stringify(slug)}]`) : null;
+    if (held.current && held.current.card !== card) release();
+    const footer = card?.querySelector<HTMLElement>(":scope > footer");
+    if (card && footer && !held.current) hold(dock, card, footer, caption);
+
+    const tint = ease((chrome - TINT_FROM) / (TINTED - TINT_FROM));
+    dock.style.setProperty("--dock-leave", `${ease(chrome / LEFT)}`);
+    dock.style.setProperty("--dock-show", `${ease((chrome - SHOW_FROM) / (SHOWN - SHOW_FROM))}`);
+    dock.style.setProperty("--dock-tint", `${tint}`);
+    // Between a light bar and a dark one the glass thins as it turns, rather than going grey.
+    dock.style.setProperty("--dock-thin", `${to === theme ? 0 : 0.5 * Math.sin(Math.PI * tint)}`);
+
+    const sizes = held.current;
+    if (!sizes) {
       surface.style.inset = "";
       return;
     }
-    // This runs after every card has written this frame's styles, so these are the rects about to be painted.
-    const from = dock.getBoundingClientRect();
-    const bar = footer.getBoundingClientRect();
-    const card = footer.parentElement?.getBoundingClientRect() ?? bar;
-    // First the bar grows to the caption's size where it rests, which is where the caption lands.
-    const width = from.width + (bar.width - from.width) * grow;
-    const height = from.height + (bar.height - from.height) * grow;
-    const grown = { top: from.bottom - height, right: from.right - (from.width - width) / 2, bottom: from.bottom, left: from.left + (from.width - width) / 2 };
-    // Then it joins the caption for the landing. Mid-flight the caption is its page width on a smaller card, so it keeps to the card.
-    const bottom = Math.min(bar.bottom, card.bottom - CAPTION_INSET);
-    const caption = { top: bottom - bar.height, right: Math.min(bar.right, card.right - CAPTION_INSET), bottom, left: Math.max(bar.left, card.left + CAPTION_INSET) };
-    const at = (side: keyof typeof grown) => grown[side] + (caption[side] - grown[side]) * attach;
-    surface.style.inset = `${at("top") - from.top}px ${from.right - at("right")}px ${from.bottom - at("bottom")}px ${at("left") - from.left}px`;
-  });
+    // In step with the card's flight, about the dock's bottom center: the caption lands where the dock rests.
+    const width = sizes.from.width + (sizes.to.width - sizes.from.width) * chrome;
+    const height = sizes.from.height + (sizes.to.height - sizes.from.height) * chrome;
+    const side = (sizes.from.width - width) / 2;
+    surface.style.inset = `${sizes.from.height - height}px ${side}px 0 ${side}px`;
+  };
 
-  useLayoutEffect(() => {
-    const run = () => draw();
-    // With no card to follow, as when a search finds none, the dock rests as on the grid.
-    if (!motion) return run();
-    const schedule = () => frame.postRender(run);
-    const unsubscribes = Object.values(motion).map(value => value.on(schedule));
-    schedule();
-    return () => {
-      for (const unsubscribe of unsubscribes) unsubscribe();
-      frame.cancel(run);
-    };
-  }, [motion]);
+  useMotionRender(useMemo(() => (motion ? [motion.chrome] : []), [motion]), draw);
+
+  useLayoutEffect(
+    () => () => {
+      held.current?.card.removeAttribute("data-caption-docked");
+    },
+    [],
+  );
 
   return (
-    <div
-      ref={dockRef}
-      className={styles.dock}
-      data-from={theme}
-      data-to={to}
-      inert={!shown}
-    >
-      <div ref={surfaceRef} className={styles.surface} aria-hidden="true" />
+    <div ref={dockRef} className={styles.dock} data-from={theme} data-to={to} inert={!shown}>
+      <div ref={surfaceRef} className={styles.surface}>
+        <div className={styles.clip}>
+          <div ref={captionRef} className={styles.caption} aria-hidden="true" />
+        </div>
+      </div>
       <div className={styles.face}>{children}</div>
     </div>
   );

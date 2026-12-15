@@ -158,6 +158,11 @@
   translate: -50% 0;
 }
 
+/* The phone's search dock is drawing this bar while the card flies; see SearchDock. */
+.card[data-caption-docked] > .footer {
+  visibility: hidden;
+}
+
 .captionFrame {
   position: relative;
   display: flex;

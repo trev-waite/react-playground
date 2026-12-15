@@ -1,8 +1,7 @@
 /**
  * The one frame loop every animation in the app shares. Each frame runs two
  * steps: `update` advances animations, then `render` writes styles, so the
- * DOM is written once per frame however many values moved. `postRender` runs
- * last, for the rare reader that must see this frame's layout.
+ * DOM is written once per frame however many values moved.
  *
  * Work scheduled while a frame runs lands in a later step of the same frame,
  * or in the next frame if its step has already run, as in Motion's loop.
@@ -14,9 +13,8 @@ type Step = { current: Set<FrameCallback>; next: Set<FrameCallback> };
 const steps: Step[] = [
   { current: new Set(), next: new Set() },
   { current: new Set(), next: new Set() },
-  { current: new Set(), next: new Set() },
 ];
-const [updateStep, renderStep, postRenderStep] = steps as [Step, Step, Step];
+const [updateStep, renderStep] = steps as [Step, Step];
 
 let timestamp = 0;
 let processing = false;
@@ -57,7 +55,7 @@ function runFrame() {
     queue.clear();
   }
   processing = false;
-  if (steps.some(step => step.next.size > 0)) request();
+  if (updateStep.next.size > 0 || renderStep.next.size > 0) request();
 }
 
 function request() {
@@ -75,8 +73,8 @@ function schedule(step: Step, callback: FrameCallback) {
 export const frame = {
   update: (callback: FrameCallback) => schedule(updateStep, callback),
   render: (callback: FrameCallback) => schedule(renderStep, callback),
-  postRender: (callback: FrameCallback) => schedule(postRenderStep, callback),
   cancel: (callback: FrameCallback) => {
-    for (const step of steps) step.next.delete(callback);
+    updateStep.next.delete(callback);
+    renderStep.next.delete(callback);
   },
 };
