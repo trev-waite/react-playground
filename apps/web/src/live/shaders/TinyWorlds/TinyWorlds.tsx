@@ -548,7 +548,7 @@ function explore(
 
   // A finger the world is using never pages the deck: anywhere on the stage but the scene strip
   // while driving, walking, playing or zoomed in, and a sideways spin of the overview.
-  let touch: { x: number; y: number; owned: boolean; decided: boolean } | null = null;
+  let touch: { id: number; x: number; y: number; owned: boolean; decided: boolean } | null = null;
   root.parentElement?.addEventListener(
     "touchstart",
     event => {
@@ -559,7 +559,7 @@ function explore(
       const engaged = root.matches("[data-driving], [data-walking], [data-activity], [aria-pressed='true']");
       const onStrip = target?.closest(`.${styles.switcher}`) != null;
       const owned = engaged && !onStrip;
-      touch = { x: start.clientX, y: start.clientY, owned, decided: owned || onStrip || !root.contains(target) };
+      touch = { id: start.identifier, x: start.clientX, y: start.clientY, owned, decided: owned || onStrip || !root.contains(target) };
     },
     { ...options, passive: true },
   );
@@ -572,7 +572,8 @@ function explore(
       if ((navigating || (driver && boostHeld)) && held) return event.preventDefault();
       if (event.touches.length > 1) return;
       const now = event.touches.item(0);
-      if (!now) return;
+      // Lifting the first of two fingers leaves one that did not start this touch.
+      if (!now || now.identifier !== touch.id) return;
       if (!touch.decided) {
         const dx = Math.abs(now.clientX - touch.x);
         const dy = Math.abs(now.clientY - touch.y);

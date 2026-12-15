@@ -20,12 +20,18 @@
      8px grid to match it. */
   left: calc(28px + var(--safe-left));
   right: calc(28px + var(--safe-right));
-  /* Over the keyboard while it is up, which covers the home indicator. SearchDock sets --keyboard. */
-  bottom: calc(var(--dock-inset) + max(var(--safe-bottom), var(--keyboard, 0px)));
+  bottom: calc(var(--dock-inset) + var(--safe-bottom));
   display: flex;
   align-items: center;
   height: var(--dock-height);
   padding-inline: var(--space-1);
+}
+
+/* Over the keyboard while the search has it up; the keyboard covers the home
+   indicator. SearchDock sets --keyboard. Once the search lets go, the dock is
+   back at its rest, where a card's caption bar rises from as the card opens. */
+.dock:focus-within:not([inert]) {
+  bottom: calc(var(--dock-inset) + max(var(--safe-bottom), var(--keyboard, 0px)));
 }
 
 /* On the grid the bar is denser glass than a caption bar, so the filters that

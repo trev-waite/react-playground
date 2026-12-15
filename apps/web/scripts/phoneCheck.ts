@@ -315,16 +315,28 @@ async function checkGallery() {
   }
   // Safari's keyboard shrinks the visual viewport and leaves the layout viewport, where fixed elements sit, behind it.
   const keyboard = 336;
-  const overKeyboard = await search.evaluate((field, keyboard) => {
+  // Safari also pans the visual viewport to show the field.
+  const { overKeyboard, afterBlur } = await search.evaluate((field, keyboard) => {
     const viewport = window.visualViewport!;
-    Object.defineProperty(viewport, "height", { configurable: true, get: () => innerHeight - keyboard });
+    const pan = 120;
+    Object.defineProperty(viewport, "height", { configurable: true, get: () => innerHeight - keyboard - pan });
+    Object.defineProperty(viewport, "offsetTop", { configurable: true, get: () => pan });
     viewport.dispatchEvent(new Event("resize"));
-    const gap = innerHeight - keyboard - field.closest('[role="search"]')!.getBoundingClientRect().bottom;
+    let box = field.closest<HTMLElement>('[role="search"]');
+    while (box && getComputedStyle(box).position !== "fixed") box = box.parentElement;
+    if (!box) throw new Error("The search should sit in a fixed dock.");
+    const overKeyboard = innerHeight - keyboard - box.getBoundingClientRect().bottom;
+    // A card opened from a result flies out of the dock, which must be back at its rest once the search lets go.
+    field.blur();
+    const afterBlur = innerHeight - box.getBoundingClientRect().bottom;
     delete (viewport as { height?: number }).height;
+    delete (viewport as { offsetTop?: number }).offsetTop;
     viewport.dispatchEvent(new Event("resize"));
-    return gap;
+    field.focus();
+    return { overKeyboard, afterBlur };
   }, keyboard);
   if (overKeyboard < 8) failures.push(`With the keyboard up, the search should rest above it, not ${-overKeyboard}px behind it.`);
+  if (Math.abs(afterBlur - 16) > 0.5) failures.push(`Once the search lets go of the keyboard it should rest at the bottom again, not ${afterBlur.toFixed(1)}px up.`);
   await search.fill("dots");
   await page.getByRole("button", { name: "Clear search" }).tap();
   if (await search.inputValue() || !(await search.evaluate(field => document.activeElement === field))) {
@@ -405,7 +417,7 @@ async function checkGallery() {
     Object.assign(window, { dockFrames: shown });
     const log = () => {
       if (dock!.style.visibility !== "hidden") shown.push(surface.getBoundingClientRect());
-      requestAnimationFrame(log);
+      if (!document.querySelector('[data-layout="pages"]:not([data-flying])')) requestAnimationFrame(log);
     };
     requestAnimationFrame(log);
   });
@@ -599,11 +611,19 @@ async function checkGestures() {
   };
   if (!(await dragWorld(120, 0)).kept) failures.push("A sideways spin of Tiny Worlds' overview should keep the finger, not page the deck.");
   if ((await dragWorld(0, 120)).kept) failures.push("A vertical swipe over Tiny Worlds' overview should be free to page the deck.");
+  // That swipe may have paged on; come back to the world before tapping into it.
+  await openPage(page, "shaders/TinyWorlds");
+  await world.and(page.locator(":enabled")).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  await page.evaluate(() => {
+    const held = window as unknown as { heldMoves: boolean[] };
+    held.heldMoves = [];
+    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
+  });
   await send("touchStart", middle);
   await send("touchEnd");
   await worlds.getByRole("button", { name: /^Zoom into /, pressed: true }).waitFor({ timeout: SETTLE_TIMEOUT_MS });
   const zoomedDrag = await dragWorld(0, 120);
-  if (!zoomedDrag.kept || zoomedDrag.paged) failures.push("Dragging a zoomed-in Tiny World up or down should look around it, not page the deck.");
+  if (!zoomedDrag.kept || zoomedDrag.paged) failures.push("Dragging a zoomed-in Tiny World up or down should keep the finger to look around, not page the deck.");
 
   await page.addInitScript(() => { Math.random = () => 0; });
   for (const [width, height] of [[320, 320], [667, 375], [390, 390]] as const) {
