@@ -267,6 +267,7 @@
 .description {
   margin: 0;
   font-size: var(--text-body);
+  font-weight: var(--weight-regular);
   line-height: 1.4;
   color: var(--card-ink);
 }
