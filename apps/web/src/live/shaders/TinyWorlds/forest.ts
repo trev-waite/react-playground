@@ -61,8 +61,14 @@ vec4 surface(vec3 n,int k){
     c*=1.+.95*timber(p,n);
     gloss=.18;
   }else if(k==7){
-    float bed=sin(p.y*17.+3.*grit(p.xz*.31));
-    c*=.84+.1*bed+.3*grit(p.xz*2.2+p.y*.9);
+    // Strata: each bed keeps its own tone, parts on a dark seam and carries the odd pebble.
+    float y=p.y*2.2+.35*grit((p.xz+p.y)*.23);
+    float tone=textureLod(grain,vec2(floor(y)*.137,.31),0.).r;
+    c=mix(c,vec3(.62,.5,.37),.35*smoothstep(.45,.7,tone))*(1.35+.9*tone+.25*grit(p.xz*2.2+p.y*.9));
+    c*=1.-.4*smoothstep(.84,1.,fract(y));
+    float pebble=smoothstep(.36,.44,grit((p.xz+p.zx)*3.1+p.y*4.3));
+    c=mix(c,vec3(.66,.63,.57),.5*pebble);
+    n=reliefNormal(p,n,.01*pebble);
   }else if(k!=2){
     // Meadow and trail: sun-bleached swathes, clumps and grit at three scales.
     float wide=grit(p.xz*.052),mid=grit(p.xz*.23),fine=grit(p.xz*2.1);
