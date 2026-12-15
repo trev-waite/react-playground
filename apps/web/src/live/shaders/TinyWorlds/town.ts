@@ -5,14 +5,22 @@ import { guideway, skyline } from "./buildings";
 import { trails, vehicles } from "./traffic";
 
 function person(m: Mesh, id: number, stride: number) {
-  const suit = id % 5 ? 0x4c738d : 0x435260;
+  // Dark suits traced with light, so walkers read against the lit grid and match the bikes.
+  const suit = id % 5 ? 0x1d4560 : 0x26384a,
+    seam = id % 5 ? 0x8dfaff : 0xffc27a;
   const lift = (1 - stride * stride) * 0.018;
-  m.box(0, 0.34 + lift, 0, 0.215, 0.3, 0.145, suit);
-  m.oval(0, 0.745 + lift, 0, 0.089, 0.115, 0.091, 0x6497a9, 5, 3);
   for (const s of [-1, 1]) {
-    m.box(s * 0.052, 0.018 + lift, 0, 0.079, 0.336, 0.09, 0x345268, s * stride * 0.4);
-    m.box(s * 0.13, 0.347 + lift, 0, 0.046, 0.248, 0.073, suit, -s * stride * 0.36);
+    const leg = s * stride * 0.4,
+      arm = -s * stride * 0.36;
+    m.box(s * 0.05, 0.018 + lift, 0, 0.072, 0.336, 0.086, suit, leg);
+    m.box(s * 0.089, 0.03 + lift, 0, 0.011, 0.31, 0.024, seam, leg);
+    m.box(s * 0.128, 0.36 + lift, 0, 0.042, 0.24, 0.062, suit, arm);
+    m.box(s * 0.152, 0.38 + lift, 0, 0.009, 0.2, 0.02, seam, arm);
   }
+  m.oval(0, 0.52 + lift, 0, 0.104, 0.17, 0.074, suit, 8, 4);
+  m.box(0, 0.355 + lift, 0, 0.19, 0.022, 0.13, seam);
+  m.oval(0, 0.775 + lift, 0, 0.074, 0.094, 0.082, suit, 8, 4);
+  m.oval(0, 0.782 + lift, 0.037, 0.058, 0.027, 0.05, seam, 8, 3);
 }
 
 export function route(id: number, seconds: number) {
