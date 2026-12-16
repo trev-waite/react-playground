@@ -22,7 +22,7 @@ runs:
         echo "packages-prefix=playwright-apt-${ImageOS:-unknown}-$group-" >> "$GITHUB_OUTPUT"
 
     # The browsers' system packages are most of the download, and Ubuntu's mirror is sometimes slow enough to time the job out.
-    # Only these are cached: apt checks each one against Ubuntu's signed index before installing it.
+    # The browsers themselves come from Playwright's CDN quickly, and Playwright never re-checks restored ones.
     - name: Restore the system packages
       id: packages
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -40,9 +40,23 @@ runs:
         Acquire::Retries "3";
         Acquire::http::Timeout "30";
         EOF
-        if compgen -G ~/.cache/playwright-apt/'*.deb' > /dev/null; then
-          sudo cp ~/.cache/playwright-apt/*.deb /var/cache/apt/archives/
-        fi
+        compgen -G ~/.cache/playwright-apt/'*.deb' > /dev/null || exit 0
+        # apt reuses a file in its archive cache on a matching size alone, so each one must match
+        # the SHA-256 that Ubuntu's signed index gives for its package and version.
+        sudo apt-get update -qq
+        kept=0 dropped=0
+        for deb in ~/.cache/playwright-apt/*.deb; do
+          actual="$(sha256sum "$deb" | cut -d' ' -f1)"
+          # No grep -q: quitting early would break apt-cache's pipe, and pipefail would count that as no match.
+          if package="$(dpkg-deb --show --showformat='${Package}=${Version}' "$deb" 2> /dev/null)" &&
+            apt-cache show "$package" 2> /dev/null | grep -x "SHA256: $actual" > /dev/null; then
+            sudo cp "$deb" /var/cache/apt/archives/
+            kept=$((kept + 1))
+          else
+            dropped=$((dropped + 1))
+          fi
+        done
+        echo "Reusing $kept cached packages; $dropped no longer match Ubuntu's index."
 
     - name: Install the browsers and their system packages
       shell: bash
