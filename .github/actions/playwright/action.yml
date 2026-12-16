@@ -40,20 +40,22 @@ runs:
       run: |
         compgen -G ~/.cache/playwright-apt/'*.deb' > /dev/null || exit 0
         # apt reuses a file in its archive cache on a matching name and size alone, so each one must
-        # match the SHA-256 of a record in Ubuntu's signed index, and is stored under that record's name.
+        # match the SHA-256 of a record in Ubuntu's signed index, under a name for that record's package
+        # and version. The architecture part stays as apt wrote it: building it from the record missed
+        # most files apt had saved as _amd64v3.
         # A repository that fails to update keeps its last list, which was verified when fetched.
         sudo apt-get update -qq || echo "::warning::apt-get update failed; checking against the lists apt already has."
         kept=0 dropped=0
         for deb in ~/.cache/playwright-apt/*.deb; do
           actual="$(sha256sum "$deb" | cut -d' ' -f1)"
-          name=""
+          name="$(basename "$deb")" expected=""
           if package="$(dpkg-deb --show --showformat='${Package}=${Version}' "$deb" 2> /dev/null)"; then
             # awk reads to the end, so apt-cache never loses its pipe; a package apt doesn't know is simply dropped.
-            name="$(apt-cache show "$package" 2> /dev/null | awk -v hash="$actual" '
-              /^Package: / { p = $2 } /^Version: / { v = $2 } /^Architecture: / { a = $2 }
-              /^SHA256: / && $2 == hash && !found { found = 1; gsub(/:/, "%3a", v); print p "_" v "_" a ".deb" }')" || name=""
+            expected="$(apt-cache show "$package" 2> /dev/null | awk -v hash="$actual" '
+              /^Package: / { p = $2 } /^Version: / { v = $2 }
+              /^SHA256: / && $2 == hash && !found { found = 1; gsub(/:/, "%3a", v); print p "_" v "_" }')" || expected=""
           fi
-          if [ -n "$name" ]; then
+          if [ -n "$expected" ] && [[ "$name" == "$expected"* ]]; then
             sudo cp "$deb" "/var/cache/apt/archives/$name"
             kept=$((kept + 1))
           else
