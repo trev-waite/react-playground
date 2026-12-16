@@ -1,5 +1,5 @@
 name: Install Playwright browsers
-description: Install Playwright's headless browsers and their system packages, cached between runs.
+description: Install Playwright's headless browsers, with their system packages cached between runs.
 
 inputs:
   browsers:
@@ -9,7 +9,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Name the caches
+    - name: Name the cache
       id: keys
       shell: bash
       env:
@@ -17,19 +17,12 @@ runs:
       run: |
         version="$(jq -r .version apps/web/node_modules/playwright/package.json)"
         group="$(printf '%s' "$BROWSERS" | tr ' ' '-')"
-        echo "browsers=playwright-$RUNNER_OS-$version-$group" >> "$GITHUB_OUTPUT"
         # Weekly, so packages the mirror has updated since are saved again.
         echo "packages=playwright-apt-${ImageOS:-unknown}-$group-$version-$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
         echo "packages-prefix=playwright-apt-${ImageOS:-unknown}-$group-" >> "$GITHUB_OUTPUT"
 
-    - name: Restore the browsers
-      id: browsers
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/ms-playwright
-        key: ${{ steps.keys.outputs.browsers }}
-
     # The browsers' system packages are most of the download, and Ubuntu's mirror is sometimes slow enough to time the job out.
+    # Only these are cached: apt checks each one against Ubuntu's signed index before installing it.
     - name: Restore the system packages
       id: packages
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -76,10 +69,3 @@ runs:
       with:
         path: ~/.cache/playwright-apt
         key: ${{ steps.keys.outputs.packages }}
-
-    - name: Save the browsers
-      if: steps.browsers.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.cache/ms-playwright
-        key: ${{ steps.keys.outputs.browsers }}
