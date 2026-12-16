@@ -1,0 +1,95 @@
+name: Install Playwright browsers
+description: Install Playwright's headless browsers, with their system packages cached between runs.
+
+inputs:
+  browsers:
+    description: Space-separated browsers to install, such as "chromium webkit".
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Name the cache
+      id: keys
+      shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: |
+        version="$(jq -r .version apps/web/node_modules/playwright/package.json)"
+        # The trailing _ keeps one set's prefix from matching a larger set, as chromium would chromium+webkit.
+        prefix="playwright-apt-${ImageOS:-unknown}-$(printf '%s' "$BROWSERS" | tr ' ' '+')_"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        # Weekly, so packages the mirror has updated since are saved again.
+        echo "key=$prefix$version-$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+    # The browsers' system packages are most of the download, and Ubuntu's mirror is sometimes slow enough to time the job out.
+    # The browsers themselves come from Playwright's CDN quickly, and Playwright never re-checks restored ones.
+    - name: Restore the system packages
+      id: packages
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      env:
+        # A stalled restore gives up and the install downloads instead, well inside the job's timeout.
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
+      with:
+        path: ~/.cache/playwright-apt
+        key: ${{ steps.keys.outputs.key }}
+        restore-keys: ${{ steps.keys.outputs.prefix }}
+
+    - name: Hand the cached packages to apt
+      shell: bash
+      run: |
+        compgen -G ~/.cache/playwright-apt/'*.deb' > /dev/null || exit 0
+        # apt reuses a file in its archive cache on a matching name and size alone, so each one must
+        # match the SHA-256 of a record in Ubuntu's signed index, under a name for that record's package
+        # and version. The architecture part stays as apt wrote it: building it from the record missed
+        # most files apt had saved as _amd64v3.
+        # A repository that fails to update keeps its last list, which was verified when fetched.
+        sudo apt-get update -qq || echo "::warning::apt-get update failed; checking against the lists apt already has."
+        kept=0 dropped=0
+        for deb in ~/.cache/playwright-apt/*.deb; do
+          actual="$(sha256sum "$deb" | cut -d' ' -f1)"
+          name="$(basename "$deb")" expected=""
+          if package="$(dpkg-deb --show --showformat='${Package}=${Version}' "$deb" 2> /dev/null)"; then
+            # awk reads to the end, so apt-cache never loses its pipe; a package apt doesn't know is simply dropped.
+            expected="$(apt-cache show "$package" 2> /dev/null | awk -v hash="$actual" '
+              /^Package: / { p = $2 } /^Version: / { v = $2 }
+              /^SHA256: / && $2 == hash && !found { found = 1; gsub(/:/, "%3a", v); print p "_" v "_" }')" || expected=""
+          fi
+          if [ -n "$expected" ] && [[ "$name" == "$expected"* ]]; then
+            sudo cp "$deb" "/var/cache/apt/archives/$name"
+            kept=$((kept + 1))
+          else
+            dropped=$((dropped + 1))
+          fi
+        done
+        echo "Reusing $kept cached packages; $dropped no longer match Ubuntu's index."
+
+    - name: Install the browsers and their system packages
+      shell: bash
+      working-directory: apps/web
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      # Word splitting turns the list into one argument per browser.
+      run: bunx playwright install --with-deps --only-shell $BROWSERS
+
+    # Only the versions now installed, so a cache restored from an older key doesn't carry stale ones forward.
+    - name: Collect the system packages
+      if: steps.packages.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        rm -rf ~/.cache/playwright-apt
+        mkdir -p ~/.cache/playwright-apt
+        compgen -G '/var/cache/apt/archives/*.deb' > /dev/null || exit 0
+        for deb in /var/cache/apt/archives/*.deb; do
+          read -r package version < <(dpkg-deb --show --showformat='${Package} ${Version}\n' "$deb" 2> /dev/null) || continue
+          if dpkg-query --show --showformat='${Version}\n' "$package" 2> /dev/null | grep -xF "$version" > /dev/null; then
+            cp "$deb" ~/.cache/playwright-apt/
+          fi
+        done
+
+    - name: Save the system packages
+      if: steps.packages.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/playwright-apt
+        key: ${{ steps.keys.outputs.key }}
