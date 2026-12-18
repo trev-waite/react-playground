@@ -649,6 +649,7 @@ export function CardDeck({
   useLayoutEffect(() => {
     if (layout !== "pages") return;
     const written = shown.current;
+    const found = articles.current;
     fadePages();
     return () => {
       for (const article of written.keys()) {
@@ -656,6 +657,7 @@ export function CardDeck({
         article.style.pointerEvents = "";
       }
       written.clear();
+      found.clear();
     };
   }, [layout, fadePages]);
 

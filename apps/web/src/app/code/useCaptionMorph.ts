@@ -31,7 +31,7 @@ type SheetMorph = {
  */
 export function useCaptionMorph(sheetRef: RefObject<HTMLDialogElement | null>, captionRef: RefObject<HTMLElement | null>): SheetMorph {
   const [progress] = useState(() => new MotionValue(1));
-  /** The lent bar, the morph's ends, the viewport width they were measured at, and the watch on that width. */
+  /** The lent bar, the morph's ends, the layout viewport's width they were measured at, which a pinch leaves alone, and the watch on that width. */
   const held = useRef<{ loan: CaptionLoan; ends: MorphEnds; width: number; turned: AbortController } | null>(null);
 
   const { morph, draw } = useMemo(() => {
@@ -42,7 +42,7 @@ export function useCaptionMorph(sheetRef: RefObject<HTMLDialogElement | null>, c
 
     const release = () => {
       const sheet = sheetRef.current;
-      // A stopped spring never finishes, so a shrink cut short cannot close the sheet when it next opens.
+      // Stopped, a shrink cut short cannot finish later and close the sheet when it next opens.
       progress.stop();
       held.current?.turned.abort();
       held.current?.loan.giveBack();
@@ -56,7 +56,7 @@ export function useCaptionMorph(sheetRef: RefObject<HTMLDialogElement | null>, c
 
     /** The bar and the sheet were measured at this width: turned to another, the sheet stays open as itself, and a shrink under way closes it at once. */
     const leaveMorph = () => {
-      if (held.current?.width === innerWidth) return;
+      if (held.current?.width === document.documentElement.clientWidth) return;
       const shutting = sheetRef.current?.hasAttribute("data-shutting");
       release();
       if (shutting) sheetRef.current?.close();
@@ -92,7 +92,7 @@ export function useCaptionMorph(sheetRef: RefObject<HTMLDialogElement | null>, c
         caption.style.top = `${from.top - to.top - sheet.clientTop}px`;
         const turned = new AbortController();
         addEventListener("resize", leaveMorph, { signal: turned.signal });
-        held.current = { loan, ends: { from, to, within: to }, width: innerWidth, turned };
+        held.current = { loan, ends: { from, to, within: to }, width: document.documentElement.clientWidth, turned };
         progress.jump(0);
         // Before the sheet's first paint, which would otherwise show it whole for a frame.
         draw();
