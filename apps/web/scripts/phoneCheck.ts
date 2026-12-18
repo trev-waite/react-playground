@@ -996,6 +996,17 @@ async function checkCollapsedToolbars() {
     failures.push(`${shown}'s code sheet strayed ${morph.stray.toFixed(1)}px off the path between its caption bar and its place, so it does not grow out of the bar or back into it.`);
   }
 
+  // Escape shrinks the sheet; a second Escape as it shrinks the browser lets no page stop, which closes it at once, with focus still back on Code.
+  await article.getByRole("button", { name: "Code" }).tap();
+  await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const escaped = await comesTrue(page, () => {
+    const footer = document.querySelector("article[data-current] > footer")!;
+    return !document.querySelector("dialog[open]") && footer.contains(document.activeElement);
+  }, undefined);
+  if (!escaped) failures.push(`Escaping ${shown}'s code sheet twice as it shrinks should still hand focus back to Code.`);
+
   // Turned on its side with the sheet open, the phone shows the whole sheet, which then closes.
   await article.getByRole("button", { name: "Code" }).tap();
   await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined);
@@ -1003,7 +1014,7 @@ async function checkCollapsedToolbars() {
   const turned = await comesTrue(page, () => {
     const sheet = document.querySelector<HTMLDialogElement>("dialog[open]");
     const box = sheet?.getBoundingClientRect();
-    return box !== undefined && box.top >= 0 && box.bottom <= innerHeight && !sheet!.style.clipPath;
+    return box !== undefined && box.top >= 0 && box.bottom <= innerHeight && !sheet!.style.bottom && !sheet!.style.maxHeight;
   }, undefined);
   if (!turned) failures.push(`Turning the phone with ${shown}'s code sheet open should show the whole sheet.`);
   await page.getByRole("button", { name: "Close code" }).tap();

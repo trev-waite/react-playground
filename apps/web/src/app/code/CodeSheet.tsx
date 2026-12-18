@@ -103,6 +103,12 @@ export function CodeSheet({ card, attempt, open, onDismiss, onClose, from }: Cod
       tabIndex={-1}
       aria-labelledby={titleId}
       onCancel={event => {
+        if (!event.cancelable) {
+          // The browser closes it now, as on a second Escape mid-shrink: the bar comes back first, for focus to return to.
+          onDismiss();
+          morph.closed();
+          return;
+        }
         // Escape shrinks the sheet back into its caption bar before it closes.
         event.preventDefault();
         dismiss();

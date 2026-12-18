@@ -36,7 +36,7 @@ export function useCaptionMorph(
 ): SheetMorph {
   const [progress] = useState(() => new MotionValue(1));
   /** The lent bar, the morph's ends, the layout viewport's width they were measured at, which a pinch leaves alone, and the watch on that width. */
-  const held = useRef<{ loan: CaptionLoan; ends: MorphEnds; width: number; turned: AbortController } | null>(null);
+  const held = useRef<{ loan: CaptionLoan; ends: MorphEnds; width: number; turned: AbortController; grown: boolean } | null>(null);
 
   const { morph, draw } = useMemo(() => {
     /** The sheet clipped to the morph's shape, its paint turning, the arriving content on `content`, and the leaving on `caption`. */
@@ -49,7 +49,8 @@ export function useCaptionMorph(
 
     const draw = () => {
       const drawn = surface();
-      if (drawn && held.current) drawMorph(drawn, held.current.ends, progress.get());
+      // Grown, the sheet is itself until it shrinks: a redraw after a render must not clip it again.
+      if (drawn && held.current && !held.current.grown) drawMorph(drawn, held.current.ends, progress.get());
     };
 
     const release = () => {
@@ -105,12 +106,15 @@ export function useCaptionMorph(
         caption.style.top = `${from.top - to.top - sheet.clientTop}px`;
         const turned = new AbortController();
         addEventListener("resize", leaveMorph, { signal: turned.signal });
-        held.current = { loan, ends: { from, to, within: to }, width: document.documentElement.clientWidth, turned };
+        held.current = { loan, ends: { from, to, within: to }, width: document.documentElement.clientWidth, turned, grown: false };
         progress.jump(0);
         // Before the sheet's first paint, which would otherwise show it whole for a frame.
         draw();
         // Grown, the sheet is just itself, with no clip to keep while its code scrolls; a shrink clips it again.
-        void animate(progress, 1, SPRING.morphToPage).finished.then(() => surface()?.rest());
+        void animate(progress, 1, SPRING.morphToPage).finished.then(() => {
+          if (held.current) held.current.grown = true;
+          surface()?.rest();
+        });
       },
       hide() {
         const sheet = sheetRef.current;
@@ -120,6 +124,7 @@ export function useCaptionMorph(
           return;
         }
         sheet.setAttribute("data-shutting", "");
+        held.current.grown = false;
         void animate(progress, 0, SPRING.morphToPage).finished.then(() => {
           // The bar is back before the close event, which hands focus to its Code button.
           release();
