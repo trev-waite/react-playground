@@ -620,6 +620,8 @@ export function CardDeck({
 
   /** How much each page near the column's scroll shows, as last written, so a scroll writes only what changed. */
   const shown = useRef(new Map<HTMLElement, number>());
+  /** Each page's article, found once rather than at every scroll. */
+  const articles = useRef(new Map<string, HTMLElement>());
 
   /** Shows the pages in view and hides those resting beside them under Safari's toolbars. */
   const fadePages = useCallback(() => {
@@ -629,7 +631,12 @@ export function CardDeck({
     const top = host.scrollTop;
     const first = Math.max(0, Math.floor(top / step) - 1);
     for (let index = first; index <= Math.min(cards.length - 1, first + 3); index++) {
-      const article = scroller.querySelector<HTMLElement>(`article[data-deck-card="${CSS.escape(cards[index]!.slug)}"]`);
+      const { slug } = cards[index]!;
+      let article = articles.current.get(slug);
+      if (!article?.isConnected) {
+        article = scroller.querySelector<HTMLElement>(`article[data-deck-card="${CSS.escape(slug)}"]`) ?? undefined;
+        if (article) articles.current.set(slug, article);
+      }
       const amount = pageShown(index, top, step);
       if (!article || shown.current.get(article) === amount) continue;
       shown.current.set(article, amount);

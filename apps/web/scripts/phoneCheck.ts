@@ -947,11 +947,12 @@ async function checkCollapsedToolbars() {
   // Less than a page turn, so the page springs back when the finger lifts.
   await touch("touchStart", 600);
   for (let step = 1; step <= 6; step++) await touch("touchMove", 600 - step * 10);
-  const pulled = await page.evaluate(() => {
+  // The page below shows from the scroll the pull makes, which lands a frame after the touch.
+  const pulled = await comesTrue(page, () => {
     const articles = Array.from(document.querySelectorAll<HTMLElement>("article[data-deck-card]"));
-    return getComputedStyle(articles[articles.findIndex(article => article.hasAttribute("data-current")) + 1]!).opacity;
-  });
-  if (pulled !== "1") failures.push(`Pulling ${title}'s page up should bring in the page below it; it showed at ${pulled}.`);
+    return getComputedStyle(articles[articles.findIndex(article => article.hasAttribute("data-current")) + 1]!).opacity === "1";
+  }, undefined);
+  if (!pulled) failures.push(`Pulling ${title}'s page up should bring in the page below it; it stayed hidden.`);
   await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   const settled = await comesTrue(page, inset => {
     const articles = Array.from(document.querySelectorAll<HTMLElement>("article[data-deck-card]"));
@@ -988,6 +989,21 @@ async function checkCollapsedToolbars() {
     failures.push(`${shown}'s code sheet should grow out of its caption bar and shrink back into it; it ${morph.opening ? "closed at once" : "opened at once"}.`);
   } else if (morph.stray > 0.5) {
     failures.push(`${shown}'s code sheet strayed ${morph.stray.toFixed(1)}px off the path between its caption bar and its place, so it does not grow out of the bar or back into it.`);
+  }
+
+  // Turned on its side with the sheet open, the phone shows the whole sheet, which then closes.
+  await article.getByRole("button", { name: "Code" }).tap();
+  await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined);
+  await page.setViewportSize({ width: SAFARI.viewport.height, height: SAFARI.viewport.width });
+  const turned = await comesTrue(page, () => {
+    const sheet = document.querySelector<HTMLDialogElement>("dialog[open]");
+    const box = sheet?.getBoundingClientRect();
+    return box !== undefined && box.top >= 0 && box.bottom <= innerHeight && !sheet!.style.clipPath;
+  }, undefined);
+  if (!turned) failures.push(`Turning the phone with ${shown}'s code sheet open should show the whole sheet.`);
+  await page.getByRole("button", { name: "Close code" }).tap();
+  if (!(await comesTrue(page, () => !document.querySelector("dialog[open]"), undefined))) {
+    failures.push(`Once the phone has turned, ${shown}'s code sheet should still close.`);
   }
   await page.close();
 }

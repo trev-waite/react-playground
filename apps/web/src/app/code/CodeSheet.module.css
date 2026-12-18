@@ -120,8 +120,8 @@
 .sheet[data-grows] {
   opacity: 1;
   translate: none;
-  border-color: color-mix(in oklab, var(--morph-from-edge), var(--shell-border-subtle) calc(var(--morph-paint, 1) * 100%));
-  background-color: color-mix(in oklab, var(--morph-from-fill), var(--card-surface) calc(var(--morph-paint, 1) * 100%));
+  border-color: color-mix(in oklab, var(--morph-from-edge, var(--shell-border-subtle)), var(--shell-border-subtle) calc(var(--morph-paint, 1) * 100%));
+  background-color: color-mix(in oklab, var(--morph-from-fill, var(--card-surface)), var(--card-surface) calc(var(--morph-paint, 1) * 100%));
   box-shadow: none;
   transition: none;
 }
