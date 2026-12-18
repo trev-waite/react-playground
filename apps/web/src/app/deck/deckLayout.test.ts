@@ -3,6 +3,7 @@ import { springGenerator } from "../motion/generators";
 import { SPRING } from "../motion/transitions";
 import {
   anchoredScrollTop,
+  BESIDE_FADE_PX,
   CAMERA_MAX_SCALE,
   cameraPose,
   centeredScrollTop,
@@ -12,8 +13,14 @@ import {
   gridAnchor,
   gridColumns,
   gridLayout,
+  NO_INSETS,
   pageFrame,
   PAGE_INSET,
+  PHONE_PAGE_INSET,
+  phonePageFrame,
+  SAFARI_TOOLBAR_FOOT,
+  toolbarRoom,
+  pageShown,
   type Rect,
 } from "./deckLayout";
 
@@ -124,6 +131,28 @@ describe("pageFrame", () => {
   });
 });
 
+describe("phone pages", () => {
+  // An iPhone 17 Pro Max in Safari 26: a 956pt screen, a small viewport of 796 under the full URL bar and a large one of 836 under the pill.
+  const safari = { small: 796, large: 836 };
+
+  test("Safari on an iPhone shows the page on under its toolbar, to the foot of the screen", () => {
+    expect(toolbarRoom(safari, 956, true)).toBe(836 + SAFARI_TOOLBAR_FOOT - 796);
+  });
+
+  test("elsewhere, and in a home screen app that fills the screen, the page ends with the viewport", () => {
+    expect(toolbarRoom(safari, 956, false)).toBe(0);
+    expect(toolbarRoom({ small: 874, large: 874 }, 874, true)).toBe(0);
+  });
+
+  test("a phone page sits close to the screen's sides and top, and reaches down under the toolbar, a margin short of the screen's foot", () => {
+    const toolbar = toolbarRoom(safari, 956, true);
+    const frame = phonePageFrame({ width: 440, height: safari.small }, NO_INSETS, toolbar);
+    expect(frame).toEqual({ x: PHONE_PAGE_INSET, y: PHONE_PAGE_INSET, width: 440 - PHONE_PAGE_INSET * 2, height: safari.small + toolbar - PHONE_PAGE_INSET * 2 });
+    // The layout viewport starts 62pt down Safari's screen, under the status bar.
+    expect(62 + frame.y + frame.height).toBe(956 - PHONE_PAGE_INSET);
+  });
+});
+
 describe("centeredScrollTop", () => {
   const rect = { x: 0, y: 1000, width: 200, height: 200 };
 
@@ -212,5 +241,31 @@ describe("the spring to a page", () => {
   test("grows a card straight into its page and never past it, so nothing shrinks back as it lands", () => {
     const curve = springGenerator(0, 1, SPRING.morphToPage, 0);
     for (let at = 0; at <= curve.duration; at += 2) expect(curve.value(at)).toBeLessThanOrEqual(1 + 1e-9);
+  });
+});
+
+describe("pageShown", () => {
+  const page = 796;
+
+  test("a resting page shows, and the pages beside it, under Safari's toolbars, do not", () => {
+    expect(pageShown(4, 4 * page, page)).toBe(1);
+    expect(pageShown(3, 4 * page, page)).toBe(0);
+    expect(pageShown(5, 4 * page, page)).toBe(0);
+  });
+
+  test("a page fades in with the scroll toward it, by position rather than time, and is whole within the fade", () => {
+    const toward = (travel: number) => pageShown(5, 4 * page + travel, page);
+    expect(toward(BESIDE_FADE_PX / 4)).toBeCloseTo(0.25);
+    expect(toward(BESIDE_FADE_PX / 2)).toBeCloseTo(0.5);
+    expect(toward(BESIDE_FADE_PX)).toBe(1);
+    expect(toward(page / 2)).toBe(1);
+    for (let travel = 0; travel < BESIDE_FADE_PX * 2; travel++) expect(toward(travel + 1)).toBeGreaterThanOrEqual(toward(travel));
+  });
+
+  test("the page left behind fades out the same way, and nothing further off ever shows", () => {
+    expect(pageShown(4, 5 * page - BESIDE_FADE_PX / 2, page)).toBeCloseTo(0.5);
+    expect(pageShown(4, 5 * page, page)).toBe(0);
+    expect(pageShown(6, 4 * page + 1, page)).toBe(0);
+    expect(pageShown(2, 4 * page - 1, page)).toBe(0);
   });
 });

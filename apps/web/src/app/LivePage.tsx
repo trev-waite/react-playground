@@ -13,6 +13,7 @@ import { RefreshCatalogButton } from "./RefreshCatalogButton";
 import { useTheme } from "./theme/theme";
 import { prepareCode } from "./code/cardSource";
 import { CodeError } from "./code/CodeError";
+import { captionBarAround } from "./bar/captionLoan";
 import { CodeSheet } from "./code/CodeSheet";
 import { useCodeSheet } from "./code/useCodeSheet";
 import styles from "./LivePage.module.css";
@@ -194,7 +195,19 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
           if (shown) prepareCode(shown);
         }}
       />
-      {code && codeCard ? <CodeSheet card={codeCard} attempt={code.attempt} open={codeOpen} onDismiss={sheet.abandon} onClose={sheet.closed} /> : null}
+      {code && codeCard ? (
+        <CodeSheet
+          card={codeCard}
+          attempt={code.attempt}
+          open={codeOpen}
+          onDismiss={sheet.abandon}
+          onClose={sheet.closed}
+          from={() => {
+            const trigger = sheet.trigger();
+            return trigger && captionBarAround(trigger);
+          }}
+        />
+      ) : null}
       {failure && card && onPage(failure.slug) ? (
         <CodeError failure={failure} onRetry={() => sheet.retry(card)} onDismiss={sheet.dismiss} />
       ) : null}

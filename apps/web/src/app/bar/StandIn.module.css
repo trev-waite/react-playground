@@ -1,0 +1,17 @@
+/* A caption bar's words, drawn by a surface standing in for the bar (see captionLoan.ts). The
+   surface is the bar's fill and edge, so the copy keeps only its layout and words. */
+.standIn {
+  color: var(--card-ink);
+  pointer-events: none;
+}
+
+.standIn > footer {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  border-color: transparent;
+  background: none;
+  translate: none;
+}

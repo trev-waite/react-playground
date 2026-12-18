@@ -15,6 +15,7 @@ import type { SourceFile } from "../../lib/types";
 import { agentPrompt, type PromptCard } from "./agentPrompt";
 import { cardSource, fileTokens } from "./cardSource";
 import { holdPageUnder } from "./sheetTouch";
+import { useCaptionMorph } from "./useCaptionMorph";
 import type { Run } from "./tokenize";
 import styles from "./CodeSheet.module.css";
 
@@ -27,6 +28,8 @@ type CodeSheetProps = {
   onDismiss: () => void;
   /** The dialog has closed, by the reader or because the code failed. */
   onClose: () => void;
+  /** The caption bar the sheet grows out of and back into, where it rises from the bottom (see `useCaptionMorph`). */
+  from?: () => HTMLElement | null;
 };
 
 /** Copy feedback stays up this long. */
@@ -38,25 +41,32 @@ const COPIED_MS = 1600;
  * Plain text shows at once and takes its colors when the highlighter has
  * loaded, so nothing moves.
  */
-export function CodeSheet({ card, attempt, open, onDismiss, onClose }: CodeSheetProps) {
+export function CodeSheet({ card, attempt, open, onDismiss, onClose, from }: CodeSheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const captionRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const morph = useCaptionMorph(ref, bodyRef, captionRef);
+  const growsFrom = useEffectEvent(() => from?.() ?? null);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
-      dialog.showModal();
+      morph.show(growsFrom());
       // The sheet itself takes focus: a control focused on open shows a ring a touch never asked for.
       dialog.focus();
     }
-    if (!open && dialog.open) dialog.close();
-  }, [open]);
+    if (!open && dialog.open) morph.hide();
+  }, [open, morph]);
 
-  const dismissSheet = useEffectEvent(() => {
+  /** The reader is closing the sheet: the close button, the backdrop, or Escape. */
+  const dismiss = () => {
     onDismiss();
-    ref.current?.close();
-  });
+    morph.hide();
+  };
+
+  const dismissSheet = useEffectEvent(dismiss);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -87,37 +97,57 @@ export function CodeSheet({ card, attempt, open, onDismiss, onClose }: CodeSheet
   }, []);
 
   return (
-    <dialog ref={ref} className={styles.sheet} tabIndex={-1} aria-labelledby={titleId} onCancel={onDismiss} onClose={onClose}>
-      <header className={styles.header}>
-        <h2 id={titleId} className={styles.title}>
-          {card.title}
-        </h2>
-        <button
-          type="button"
-          className={styles.close}
-          aria-label="Close code"
-          onClick={() => {
-            onDismiss();
-            ref.current?.close();
-          }}
-        >
-          <CloseIcon />
-        </button>
-      </header>
-      <SourceBoundary key={`${card.slug}:${attempt}`}>
-        <Suspense fallback={<Loading />}>
-          <Files card={card} />
-        </Suspense>
-      </SourceBoundary>
-      <footer className={styles.footer}>
-        <CopyButton
-          text={() => agentPrompt(card, window.location.origin)}
-          label="Prompt"
-          name="Copy prompt"
-          className={styles.prompt}
-          title="Copy a prompt for your coding agent"
-        />
-      </footer>
+    <dialog
+      ref={ref}
+      className={styles.sheet}
+      tabIndex={-1}
+      aria-labelledby={titleId}
+      onCancel={event => {
+        if (!event.cancelable) {
+          // The browser closes it now, as on a second Escape mid-shrink: the bar comes back first, for focus to return to.
+          onDismiss();
+          morph.closed();
+          return;
+        }
+        // Escape shrinks the sheet back into its caption bar before it closes.
+        event.preventDefault();
+        dismiss();
+      }}
+      onClose={() => {
+        morph.closed();
+        onClose();
+      }}
+    >
+      <div ref={bodyRef} className={styles.body}>
+        <header className={styles.header}>
+          <h2 id={titleId} className={styles.title}>
+            {card.title}
+          </h2>
+          <button
+            type="button"
+            className={styles.close}
+            aria-label="Close code"
+            onClick={dismiss}
+          >
+            <CloseIcon />
+          </button>
+        </header>
+        <SourceBoundary key={`${card.slug}:${attempt}`}>
+          <Suspense fallback={<Loading />}>
+            <Files card={card} />
+          </Suspense>
+        </SourceBoundary>
+        <footer className={styles.footer}>
+          <CopyButton
+            text={() => agentPrompt(card, window.location.origin)}
+            label="Prompt"
+            name="Copy prompt"
+            className={styles.prompt}
+            title="Copy a prompt for your coding agent"
+          />
+        </footer>
+      </div>
+      <div ref={captionRef} className={styles.caption} aria-hidden="true" />
     </dialog>
   );
 }

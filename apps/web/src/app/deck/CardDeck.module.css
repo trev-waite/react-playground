@@ -74,13 +74,14 @@
   overscroll-behavior-y: none;
 }
 
-/* The small viewport (toolbars shown) and the safe-area insets, for CardDeck to measure. */
+/* The small viewport (toolbars shown), how much taller the large one is, and the safe-area insets, for CardDeck to measure. */
 .probe {
   position: absolute;
   top: 0;
   left: 0;
   width: 0;
   height: 100svh;
+  margin-bottom: calc(100lvh - 100svh);
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   visibility: hidden;
   pointer-events: none;
