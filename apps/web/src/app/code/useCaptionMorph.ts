@@ -1,0 +1,120 @@
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { borrowCaption, type CaptionLoan } from "../bar/captionLoan";
+import type { MorphEnds } from "../bar/morph";
+import { clearMorph, clipSurface, drawMorph, shapeOf } from "../bar/surface";
+import { useMotionRender } from "../motion/hooks";
+import { animate, MotionValue } from "../motion/motionValue";
+import { SPRING } from "../motion/transitions";
+
+/** Where the sheet rises from the bottom edge. Keep in step with CodeSheet.module.css. */
+const FROM_BOTTOM = "(max-width: 719px), (pointer: coarse) and (max-height: 500px)";
+/** The bar's paint as the sheet starts, which its stylesheet mixes toward its own by --morph-paint. */
+const FROM_FILL = "--morph-from-fill";
+const FROM_EDGE = "--morph-from-edge";
+
+/** Opens and closes the code sheet: `show` and `hide` stand in for `showModal` and `close`, and `closed` follows any close. */
+type SheetMorph = {
+  /** Opens the sheet, growing it out of `bar` where it rises from the bottom edge and motion is welcome. */
+  show(bar: HTMLElement | null): void;
+  /** Closes the sheet, shrinking it back into its bar first if it grew out of one. */
+  hide(): void;
+  /** The sheet has closed, by `hide` or by the browser: the bar goes back to its card. */
+  closed(): void;
+};
+
+/**
+ * The code sheet's side of the bottom bar: the morph from a card's caption to
+ * its code and back (see ../bar/morph.ts), on the sheet's own spring. The
+ * sheet is the bar throughout. It starts in the bar's shape and paint, with the
+ * bar's words in `caption`, rests on the bar's bottom edge, and its content
+ * comes up as it opens, the way the search dock becomes the caption.
+ */
+export function useCaptionMorph(sheetRef: RefObject<HTMLDialogElement | null>, captionRef: RefObject<HTMLElement | null>): SheetMorph {
+  const [progress] = useState(() => new MotionValue(1));
+  const held = useRef<{ loan: CaptionLoan; ends: MorphEnds } | null>(null);
+
+  const { morph, draw } = useMemo(() => {
+    const draw = () => {
+      const sheet = sheetRef.current;
+      if (sheet && held.current) drawMorph(clipSurface(sheet), held.current.ends, progress.get());
+    };
+
+    const release = () => {
+      const sheet = sheetRef.current;
+      held.current?.loan.giveBack();
+      held.current = null;
+      captionRef.current?.replaceChildren();
+      if (!sheet) return;
+      clearMorph(clipSurface(sheet));
+      for (const property of ["bottom", "max-height", FROM_FILL, FROM_EDGE]) sheet.style.removeProperty(property);
+      sheet.removeAttribute("data-shutting");
+    };
+
+    const morph: SheetMorph = {
+      show(bar) {
+        const sheet = sheetRef.current;
+        const caption = captionRef.current;
+        if (!sheet || !caption || sheet.open) return;
+        const grows =
+          bar !== null &&
+          bar.getClientRects().length > 0 &&
+          matchMedia(FROM_BOTTOM).matches &&
+          !matchMedia("(prefers-reduced-motion: reduce)").matches;
+        sheet.toggleAttribute("data-grows", grows);
+        if (!grows) {
+          sheet.showModal();
+          return;
+        }
+        const loan = borrowCaption(bar, "sheet");
+        // On the bar's bottom edge, so the sheet grows straight up out of it.
+        const { bottom } = bar.getBoundingClientRect();
+        sheet.style.bottom = `${innerHeight - bottom}px`;
+        sheet.style.maxHeight = `calc(${bottom}px - var(--space-1) - var(--safe-top))`;
+        sheet.style.setProperty(FROM_FILL, loan.paint.fill);
+        sheet.style.setProperty(FROM_EDGE, loan.paint.edge);
+        sheet.showModal();
+        const to = shapeOf(sheet);
+        const from = shapeOf(bar);
+        loan.drawInto(caption);
+        caption.style.left = `${from.left - to.left - sheet.clientLeft}px`;
+        caption.style.top = `${from.top - to.top - sheet.clientTop}px`;
+        held.current = { loan, ends: { from, to, within: to } };
+        progress.jump(0);
+        // Before the sheet's first paint, which would otherwise show it whole for a frame.
+        draw();
+        animate(progress, 1, SPRING.morphToPage);
+      },
+      hide() {
+        const sheet = sheetRef.current;
+        if (!sheet?.open || sheet.hasAttribute("data-shutting")) return;
+        if (!held.current) {
+          sheet.close();
+          return;
+        }
+        sheet.setAttribute("data-shutting", "");
+        void animate(progress, 0, SPRING.morphToPage).finished.then(() => {
+          // The bar is back before the close event, which hands focus to its Code button.
+          release();
+          sheet.close();
+        });
+      },
+      closed: release,
+    };
+    return { morph, draw };
+  }, [sheetRef, captionRef, progress]);
+
+  useMotionRender(
+    useMemo(() => [progress], [progress]),
+    draw,
+  );
+
+  useLayoutEffect(
+    () => () => {
+      progress.stop();
+      held.current?.loan.giveBack();
+    },
+    [progress],
+  );
+
+  return morph;
+}

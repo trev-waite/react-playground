@@ -30,7 +30,7 @@ export function footerOpacity(chrome: number): number {
 
 /** Keep in sync with the `--page-*` and `--grid-*` tokens in app.css. */
 export const PAGE_INSET = 16;
-const PAGE_RADIUS = 32;
+export const PAGE_RADIUS = 32;
 const GRID_RADIUS = 24;
 export const GRID_GAP = 16;
 /** The catalog header's height at desktop size, until CardDeck measures the real one. */
@@ -190,6 +190,53 @@ export function pageFrame(viewport: Size, insets: Insets = NO_INSETS): Rect {
     width: Math.max(0, viewport.width - PAGE_INSET * 2 - insets.left - insets.right),
     height: Math.max(0, viewport.height - PAGE_INSET * 2),
   };
+}
+
+/** A phone page's margin from the screen's sides and top: half a desktop's, so the preview gets the room. */
+export const PHONE_PAGE_INSET = 8;
+
+/**
+ * The full-page card on a phone, whose document scrolls. `toolbar` is how far
+ * the screen runs on below the small viewport, under the browser's toolbar; the
+ * card reaches down there too, so Safari's glass lies over the card's own
+ * surface rather than an empty strip of canvas.
+ */
+export function phonePageFrame(viewport: Size, insets: Insets, toolbar: number): Rect {
+  return {
+    x: PHONE_PAGE_INSET + insets.left,
+    y: PHONE_PAGE_INSET,
+    width: Math.max(0, viewport.width - PHONE_PAGE_INSET * 2 - insets.left - insets.right),
+    height: Math.max(0, viewport.height + toolbar - PHONE_PAGE_INSET * 2),
+  };
+}
+
+/** Below the large viewport, Safari on an iPhone draws the page on under its toolbar to the foot of the screen: 58pt, measured on iOS 26. */
+export const SAFARI_TOOLBAR_FOOT = 58;
+
+/**
+ * How far below the small viewport's bottom the screen still shows the page,
+ * under the browser's toolbar: Safari on an iPhone, upright, draws it on to the
+ * screen's foot, whatever its toolbar is doing. Elsewhere the viewport ends
+ * at the screen's foot or at an opaque bar, and this is 0.
+ */
+export function toolbarRoom(viewport: { small: number; large: number }, screenHeight: number, iPhoneSafari: boolean): number {
+  if (!iPhoneSafari || screenHeight - viewport.large < SAFARI_TOOLBAR_FOOT) return 0;
+  // Whole points, so pages step on whole pixels and snap there.
+  return Math.round(viewport.large + SAFARI_TOOLBAR_FOOT - viewport.small);
+}
+
+/** How far a page beside the reader's travels toward its place before it has fully faded in. */
+export const BESIDE_FADE_PX = 16;
+
+/**
+ * How much of a page in the column shows, from 0 to 1, with the column scrolled
+ * to `scrollTop`. The pages beside a resting page sit under Safari's toolbars,
+ * which must show the canvas through their glass, so they show only once the
+ * column moves toward them, fading in over the first `BESIDE_FADE_PX`.
+ */
+export function pageShown(index: number, scrollTop: number, pageStep: number): number {
+  const fromRest = Math.abs(index * pageStep - scrollTop);
+  return Math.min(1, Math.max(0, (pageStep - fromRest) / BESIDE_FADE_PX));
 }
 
 export function offsetRect(rect: Rect, dy: number): Rect {

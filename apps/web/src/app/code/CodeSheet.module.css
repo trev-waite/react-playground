@@ -93,7 +93,8 @@
   }
 }
 
-/* Phones, upright or on their side: a sheet from the bottom edge, clear of the home indicator and the notch. */
+/* Phones, upright or on their side: a sheet from the bottom edge, clear of the home indicator and the notch,
+   as round as the caption bar it grows out of. Keep the query in step with FROM_BOTTOM in useCaptionMorph. */
 @media (max-width: 719px), (pointer: coarse) and (max-height: 500px) {
   .sheet {
     --sheet-travel: 0 calc(100% + var(--space-2));
@@ -102,6 +103,7 @@
       calc(var(--space-1) + var(--safe-left));
     width: auto;
     height: min(85dvh, calc(100dvh - var(--space-7) - var(--safe-top)));
+    border-radius: var(--space-4);
   }
 }
 
@@ -110,6 +112,46 @@
   .sheet {
     height: calc(100dvh - var(--space-2) - var(--safe-top) - var(--safe-bottom));
   }
+}
+
+/* Growing out of the caption bar, the sheet is the bar: the bottom bar's morph from caption to code
+   (see useCaptionMorph), drawn with the dock's frame (see ../bar/surface.ts). It has no slide or fade
+   of its own, no shadow for its clip to cut, and its paint turns from the bar's by --morph-paint. */
+.sheet[data-grows] {
+  opacity: 1;
+  translate: none;
+  border-color: color-mix(in oklab, var(--morph-from-edge), var(--shell-border-subtle) calc(var(--morph-paint, 1) * 100%));
+  background-color: color-mix(in oklab, var(--morph-from-fill), var(--card-surface) calc(var(--morph-paint, 1) * 100%));
+  box-shadow: none;
+  transition: none;
+}
+
+@starting-style {
+  .sheet[data-grows][open] {
+    opacity: 1;
+    translate: none;
+  }
+}
+
+.sheet[data-shutting]::backdrop {
+  opacity: 0;
+}
+
+/* Everything the sheet shows, as one: the arriving content, which rises into place as it comes in, as
+   the caption does in the dock. What loads into it while the sheet grows comes up with the rest. */
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  opacity: var(--morph-in, 1);
+  translate: 0 calc((1 - var(--morph-in, 1)) * var(--space-1));
+}
+
+/* The caption bar's words where the bar is, the leaving content, while the sheet grows out of it or back into it. */
+.caption {
+  position: absolute;
+  opacity: calc(1 - var(--morph-out, 1));
 }
 
 .header {

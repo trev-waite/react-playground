@@ -8,6 +8,8 @@
   --footer-height: 60px;
   --preview-top: calc(58px + clamp(0px, (100svh - 280px) * 0.15, 6px) + var(--chrome-growth) / 4);
   --footer-gap: calc(var(--space-1) + var(--chrome-growth) / 8);
+  /* The caption bar rests clear of the browser's toolbar where the page runs on under it (CardDeck sets --page-toolbar). */
+  --footer-bottom: max(var(--footer-inset), calc(var(--page-toolbar, 0px) + var(--space-1)));
   --preview-min-height: 90px;
 
   position: absolute;
@@ -140,14 +142,14 @@
 .footer {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--footer-inset) + var(--safe-bottom));
+  bottom: calc(var(--footer-bottom) + var(--safe-bottom));
   display: flex;
   align-items: center;
   gap: var(--space-2);
   width: max-content;
   max-width: min(560px, calc(var(--page-width) - var(--space-6)));
   min-height: 60px;
-  max-height: max(62px, calc(var(--page-height) - var(--preview-top) - var(--footer-inset) - var(--footer-gap) - var(--safe-top) - var(--safe-bottom) - var(--preview-min-height)));
+  max-height: max(62px, calc(var(--page-height) - var(--preview-top) - var(--footer-bottom) - var(--footer-gap) - var(--safe-top) - var(--safe-bottom) - var(--preview-min-height)));
   padding: clamp(3px, (100svh - 280px) / 8 + 3px, var(--space-1)) var(--space-1);
   border: 1px solid var(--card-bar-border);
   /* A pill while it is one line high; a rounded box, not a circle, when the text wraps. */
@@ -158,8 +160,8 @@
   translate: -50% 0;
 }
 
-/* The phone's search dock is drawing this bar while the card flies; see SearchDock. */
-.card[data-caption-docked] > .footer {
+/* Lent to the search dock as the card flies, or to the code sheet as it grows (see ../bar/captionLoan.ts), which draws it meanwhile. */
+.footer[data-lent-to] {
   visibility: hidden;
 }
 
