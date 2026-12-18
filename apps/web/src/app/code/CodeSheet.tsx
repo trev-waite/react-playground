@@ -43,9 +43,10 @@ const COPIED_MS = 1600;
  */
 export function CodeSheet({ card, attempt, open, onDismiss, onClose, from }: CodeSheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const morph = useCaptionMorph(ref, captionRef);
+  const morph = useCaptionMorph(ref, bodyRef, captionRef);
   const growsFrom = useEffectEvent(() => from?.() ?? null);
 
   useEffect(() => {
@@ -111,7 +112,7 @@ export function CodeSheet({ card, attempt, open, onDismiss, onClose, from }: Cod
         onClose();
       }}
     >
-      <div className={styles.body}>
+      <div ref={bodyRef} className={styles.body}>
         <header className={styles.header}>
           <h2 id={titleId} className={styles.title}>
             {card.title}

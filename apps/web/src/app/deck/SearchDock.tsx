@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { borrowCaption, captionBarOf, type CaptionLoan } from "../bar/captionLoan";
 import type { MorphEnds, Shape } from "../bar/morph";
-import { clearMorph, drawMorph, insetSurface, shapeOf, type MorphSurface } from "../bar/surface";
+import { clearMorph, drawMorph, framedOn, insetSurface, shapeOf, type MorphSurface } from "../bar/surface";
 import { useMotionRender } from "../motion/hooks";
 import { useTheme } from "../theme/theme";
 import type { DeckFocus } from "./CardDeck";
@@ -62,7 +62,7 @@ export function SearchDock({ focus, shown, children }: { focus: DeckFocus; shown
     const element = surfaceRef.current;
     const caption = captionRef.current;
     if (!dock || !element || !caption) return;
-    const surface = insetSurface(dock, element);
+    const surface = insetSurface(element, framedOn(dock));
     const progress = motion?.chrome.get() ?? 0;
     // A card at rest on its page shows its own caption bar; at any other time the dock has it.
     const docked = progress < 1 || motion?.chrome.animation !== undefined;

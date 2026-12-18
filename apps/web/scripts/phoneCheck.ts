@@ -977,6 +977,11 @@ async function checkCollapsedToolbars() {
     if (Math.abs(rest - bar.bottom) > 0.5) {
       failures.push(`${shown}'s code sheet should rest on the caption bar's bottom edge, as one surface; it rests ${(bar.bottom - rest).toFixed(1)}px above it.`);
     }
+    // A morph frame restyles only the elements that read it: one reaching the listing's thousands of tokens restyles them all, every frame.
+    const token = page.locator("dialog[open] pre code span span").first();
+    await token.waitFor({ state: "attached", timeout: SETTLE_TIMEOUT_MS });
+    const reached = await token.evaluate(span => ["--morph-in", "--morph-paint"].filter(name => getComputedStyle(span).getPropertyValue(name).trim() !== "0"));
+    if (reached.length) failures.push(`${shown}'s code listing inherits ${reached.join(" and ")} from its sheet, so every frame of the morph restyles all of its code.`);
   }
   await page.getByRole("button", { name: "Close code" }).tap();
   const returned = await comesTrue(page, () => {

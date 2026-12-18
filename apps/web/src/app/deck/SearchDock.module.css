@@ -2,11 +2,12 @@
    card flies: the bottom bar's morph from search to caption (see ../bar/morph.ts),
    0 on the grid and 1 on the page. SearchDock draws it; this sheet reads its frame:
    --morph-out fades the search, --morph-in brings the caption up, and
-   --morph-paint turns the bar's colors to the card's. */
+   --morph-paint turns the bar's colors to the card's. They stop at the dock, which hands
+   them on to its few parts as --dock-out, --dock-in, and --dock-paint. */
 .dock {
-  --morph-out: 0;
-  --morph-in: 0;
-  --morph-paint: 0;
+  --dock-out: var(--morph-out);
+  --dock-in: var(--morph-in);
+  --dock-paint: var(--morph-paint);
   --dock-thin: 0;
   /* The bar as it is now, for what grows out of it, like the filters. */
   --dock-bar: color-mix(in oklab, color-mix(in oklab, var(--from-bar), var(--to-bar) calc(var(--morph-paint) * 100%)) calc(100% - var(--dock-thin) * 100%), transparent);
@@ -85,7 +86,7 @@
   inset: -1px;
   border-radius: inherit;
   box-shadow: var(--chrome-shadow);
-  opacity: calc(1 - var(--morph-paint));
+  opacity: calc(1 - var(--dock-paint));
   pointer-events: none;
 }
 
@@ -104,8 +105,8 @@
   position: absolute;
   bottom: -1px;
   left: 50%;
-  opacity: var(--morph-in);
-  translate: -50% calc((1 - var(--morph-in)) * var(--space-1));
+  opacity: var(--dock-in);
+  translate: -50% calc((1 - var(--dock-in)) * var(--space-1));
 }
 
 .face {
@@ -113,8 +114,8 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  opacity: calc(1 - var(--morph-out));
-  transform: scale(calc(1 - var(--morph-out) * 0.04));
+  opacity: calc(1 - var(--dock-out));
+  transform: scale(calc(1 - var(--dock-out) * 0.04));
   transform-origin: left center;
 }
 

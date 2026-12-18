@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { borrowCaption, type CaptionLoan } from "../bar/captionLoan";
 import type { MorphEnds } from "../bar/morph";
-import { clearMorph, clipSurface, drawMorph, shapeOf } from "../bar/surface";
+import { clearMorph, clipSurface, drawMorph, shapeOf, type MorphSurface } from "../bar/surface";
 import { useMotionRender } from "../motion/hooks";
 import { animate, MotionValue } from "../motion/motionValue";
 import { SPRING } from "../motion/transitions";
@@ -26,18 +26,30 @@ type SheetMorph = {
  * The code sheet's side of the bottom bar: the morph from a card's caption to
  * its code and back (see ../bar/morph.ts), on the sheet's own spring. The
  * sheet is the bar throughout. It starts in the bar's shape and paint, with the
- * bar's words in `caption`, rests on the bar's bottom edge, and its content
+ * bar's words in `caption`, rests on the bar's bottom edge, and its `content`
  * comes up as it opens, the way the search dock becomes the caption.
  */
-export function useCaptionMorph(sheetRef: RefObject<HTMLDialogElement | null>, captionRef: RefObject<HTMLElement | null>): SheetMorph {
+export function useCaptionMorph(
+  sheetRef: RefObject<HTMLDialogElement | null>,
+  contentRef: RefObject<HTMLElement | null>,
+  captionRef: RefObject<HTMLElement | null>,
+): SheetMorph {
   const [progress] = useState(() => new MotionValue(1));
   /** The lent bar, the morph's ends, the layout viewport's width they were measured at, which a pinch leaves alone, and the watch on that width. */
   const held = useRef<{ loan: CaptionLoan; ends: MorphEnds; width: number; turned: AbortController } | null>(null);
 
   const { morph, draw } = useMemo(() => {
-    const draw = () => {
+    /** The sheet clipped to the morph's shape, its paint turning, the arriving content on `content`, and the leaving on `caption`. */
+    const surface = (): MorphSurface | null => {
       const sheet = sheetRef.current;
-      if (sheet && held.current) drawMorph(clipSurface(sheet), held.current.ends, progress.get());
+      const content = contentRef.current;
+      const caption = captionRef.current;
+      return sheet && content && caption ? clipSurface(sheet, { out: caption, in: content, paint: sheet, progress: sheet }) : null;
+    };
+
+    const draw = () => {
+      const drawn = surface();
+      if (drawn && held.current) drawMorph(drawn, held.current.ends, progress.get());
     };
 
     const release = () => {
@@ -48,8 +60,9 @@ export function useCaptionMorph(sheetRef: RefObject<HTMLDialogElement | null>, c
       held.current?.loan.giveBack();
       held.current = null;
       captionRef.current?.replaceChildren();
+      const drawn = surface();
+      if (drawn) clearMorph(drawn);
       if (!sheet) return;
-      clearMorph(clipSurface(sheet));
       for (const property of ["bottom", "max-height", FROM_FILL, FROM_EDGE]) sheet.style.removeProperty(property);
       sheet.removeAttribute("data-shutting");
     };
@@ -96,7 +109,8 @@ export function useCaptionMorph(sheetRef: RefObject<HTMLDialogElement | null>, c
         progress.jump(0);
         // Before the sheet's first paint, which would otherwise show it whole for a frame.
         draw();
-        animate(progress, 1, SPRING.morphToPage);
+        // Grown, the sheet is just itself, with no clip to keep while its code scrolls; a shrink clips it again.
+        void animate(progress, 1, SPRING.morphToPage).finished.then(() => surface()?.rest());
       },
       hide() {
         const sheet = sheetRef.current;
@@ -115,7 +129,7 @@ export function useCaptionMorph(sheetRef: RefObject<HTMLDialogElement | null>, c
       closed: release,
     };
     return { morph, draw };
-  }, [sheetRef, captionRef, progress]);
+  }, [sheetRef, contentRef, captionRef, progress]);
 
   useMotionRender(
     useMemo(() => [progress], [progress]),

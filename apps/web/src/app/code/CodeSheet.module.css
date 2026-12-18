@@ -118,10 +118,12 @@
    (see useCaptionMorph), drawn with the dock's frame (see ../bar/surface.ts). It has no slide or fade
    of its own, no shadow for its clip to cut, and its paint turns from the bar's by --morph-paint. */
 .sheet[data-grows] {
+  --morph-paint: 1;
+
   opacity: 1;
   translate: none;
-  border-color: color-mix(in oklab, var(--morph-from-edge, var(--shell-border-subtle)), var(--shell-border-subtle) calc(var(--morph-paint, 1) * 100%));
-  background-color: color-mix(in oklab, var(--morph-from-fill, var(--card-surface)), var(--card-surface) calc(var(--morph-paint, 1) * 100%));
+  border-color: color-mix(in oklab, var(--morph-from-edge, var(--shell-border-subtle)), var(--shell-border-subtle) calc(var(--morph-paint) * 100%));
+  background-color: color-mix(in oklab, var(--morph-from-fill, var(--card-surface)), var(--card-surface) calc(var(--morph-paint) * 100%));
   box-shadow: none;
   transition: none;
 }
@@ -140,18 +142,22 @@
 /* Everything the sheet shows, as one: the arriving content, which rises into place as it comes in, as
    the caption does in the dock. What loads into it while the sheet grows comes up with the rest. */
 .body {
+  --morph-in: 1;
+
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  opacity: var(--morph-in, 1);
-  translate: 0 calc((1 - var(--morph-in, 1)) * var(--space-1));
+  opacity: var(--morph-in);
+  translate: 0 calc((1 - var(--morph-in)) * var(--space-1));
 }
 
 /* The caption bar's words where the bar is, the leaving content, while the sheet grows out of it or back into it. */
 .caption {
+  --morph-out: 1;
+
   position: absolute;
-  opacity: calc(1 - var(--morph-out, 1));
+  opacity: calc(1 - var(--morph-out));
 }
 
 .header {
