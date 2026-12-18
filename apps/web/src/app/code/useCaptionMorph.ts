@@ -141,14 +141,20 @@ export function useCaptionMorph(
     draw,
   );
 
-  useLayoutEffect(
-    () => () => {
-      progress.stop();
-      held.current?.turned.abort();
-      held.current?.loan.giveBack();
-    },
-    [progress],
-  );
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // Strict Mode runs this cleanup and mounts again at once, the sheet still open and growing: only a real unmount lets go.
+      queueMicrotask(() => {
+        if (mounted.current) return;
+        progress.stop();
+        held.current?.turned.abort();
+        held.current?.loan.giveBack();
+      });
+    };
+  }, [progress]);
 
   return morph;
 }

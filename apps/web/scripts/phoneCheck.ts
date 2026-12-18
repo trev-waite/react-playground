@@ -1009,14 +1009,24 @@ async function checkCollapsedToolbars() {
 
   // Turned on its side with the sheet open, the phone shows the whole sheet, which then closes.
   await article.getByRole("button", { name: "Code" }).tap();
-  await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined);
+  if (!(await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined))) {
+    const state = await page.evaluate(() => `open: ${Boolean(document.querySelector("dialog[open]"))}, at ${location.pathname}`);
+    failures.push(`${shown}'s code sheet should open and grow again once escaped (${state}).`);
+    await page.close();
+    return;
+  }
   await page.setViewportSize({ width: SAFARI.viewport.height, height: SAFARI.viewport.width });
   const turned = await comesTrue(page, () => {
     const sheet = document.querySelector<HTMLDialogElement>("dialog[open]");
     const box = sheet?.getBoundingClientRect();
     return box !== undefined && box.top >= 0 && box.bottom <= innerHeight && !sheet!.style.bottom && !sheet!.style.maxHeight;
   }, undefined);
-  if (!turned) failures.push(`Turning the phone with ${shown}'s code sheet open should show the whole sheet.`);
+  if (!turned) {
+    const state = await page.evaluate(() => `open: ${Boolean(document.querySelector("dialog[open]"))}, at ${location.pathname}`);
+    failures.push(`Turning the phone with ${shown}'s code sheet open should show the whole sheet (${state}).`);
+    await page.close();
+    return;
+  }
   await page.getByRole("button", { name: "Close code" }).tap();
   if (!(await comesTrue(page, () => !document.querySelector("dialog[open]"), undefined))) {
     failures.push(`Once the phone has turned, ${shown}'s code sheet should still close.`);
