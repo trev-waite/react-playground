@@ -24,6 +24,7 @@
     "check:wrap": "bun scripts/wrapCreaseCheck.ts",
     "check:routes": "bun scripts/browserRoutes.ts",
     "check:views": "bun scripts/worldViewsCheck.ts",
+    "check:soak": "bun scripts/soak.ts",
     "check:built": "bun run smoke:local && bun run check:deploy && bun run check:routes && bun run check:flights --all && bun run check:motion && bun run check:phone && bun run check:idle && bun run check:gpu && bun run check:wrap",
     "prototype": "bun scripts/prototype/cli.ts"
   },

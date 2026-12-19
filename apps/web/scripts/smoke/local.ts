@@ -37,6 +37,7 @@ async function waitUntilReady(origin: string, server: Bun.Subprocess): Promise<v
       () => false,
     );
     if (ready) return;
+    // clock-allow: the pause between polls, under a deadline.
     await Bun.sleep(250);
   }
   throw new Error(`wrangler dev wasn't serving ${origin} after ${READY_TIMEOUT_MS / 1000}s.`);
