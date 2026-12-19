@@ -8,35 +8,44 @@ import { parseArgs } from "node:util";
  * Runs one of the built-site checks many times, several at once, the way a busy
  * CI runner starves it of CPU, and groups whatever failed by its first error.
  * A check that fails here even once has found a race, in the page or in itself:
- * fix the cause, then soak it again. Usage: `bun run check:soak check:phone`.
+ * fix the cause, then soak it again. Usage: `bun run check:soak [--runs 12] [--parallel n] check:phone [its flags]`.
  */
 
 const webRoot = path.resolve(import.meta.dir, "..");
-const { values, positionals } = parseArgs({
-  allowPositionals: true,
+const scripts: Record<string, string> = (await Bun.file(path.join(webRoot, "package.json")).json()).scripts;
+const known = Object.keys(scripts).filter(name => name.startsWith("check:") && name !== "check:built" && name !== "check:soak");
+// Soak's own options come before the check's name, and everything after it is the check's, such as `check:flights --all`.
+const argv = process.argv.slice(2);
+const named = argv.findIndex(arg => arg.startsWith("check:"));
+const check = named >= 0 ? argv[named]! : undefined;
+const rest = named >= 0 ? argv.slice(named + 1) : [];
+const { values } = parseArgs({
+  args: named >= 0 ? argv.slice(0, named) : argv,
   options: {
     runs: { type: "string", default: "12" },
     // About four threads a run, what a CI job gets. Starved harder, a sound check times out and the soak cries wolf.
     parallel: { type: "string", default: String(Math.max(2, Math.floor(availableParallelism() / 4))) },
   },
 });
-const [check, ...rest] = positionals;
-const scripts: Record<string, string> = (await Bun.file(path.join(webRoot, "package.json")).json()).scripts;
-if (!check || !check.startsWith("check:") || !(check in scripts)) {
-  const known = Object.keys(scripts).filter(name => name.startsWith("check:") && name !== "check:built" && name !== "check:soak");
-  throw new Error(`Name the check to soak: bun run check:soak <check> [--runs 12] [--parallel n]. One of: ${known.join(", ")}.`);
+if (!check || !known.includes(check)) {
+  throw new Error(`Name the check to soak: bun run check:soak [--runs 12] [--parallel n] <check> [its flags]. One of: ${known.join(", ")}.`);
 }
-if (!existsSync(path.join(webRoot, "dist/index.html"))) throw new Error("Soak a build: run `bun run build` first.");
 const runs = Number(values.runs);
 const parallel = Number(values.parallel);
+if (!Number.isInteger(runs) || runs < 1 || !Number.isInteger(parallel) || parallel < 1) {
+  throw new Error("--runs and --parallel take whole numbers of at least 1.");
+}
+if (!existsSync(path.join(webRoot, "dist/index.html"))) throw new Error("Soak a build: run `bun run build` first.");
 const logs = await mkdtemp(path.join(tmpdir(), "soak-"));
 
 /** The line that says what went wrong: a thrown error, else the first failure the check listed under its "… failed." line. */
 function firstError(output: string): string {
   const lines = output.split("\n").map(line => line.trim()).filter(Boolean);
   const listed = lines.findIndex(each => /\bfailed\.$/.test(each));
+  // Bun prints an uncaught Error as `error: <message>`, and the script runner's own exit line starts the same way.
+  const thrown = lines.find(each => /^(?:\w*Error\b|error: (?!script "))/.test(each))?.replace(/^error: /, "");
   const line =
-    lines.find(each => /^\w*Error\b/.test(each)) ??
+    thrown ??
     (listed >= 0 ? lines[listed + 1] : undefined) ??
     lines.findLast(each => !each.startsWith("error: script")) ??
     "(no output)";
