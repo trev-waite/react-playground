@@ -27,6 +27,7 @@ const { values } = parseArgs({
     parallel: { type: "string", default: String(Math.max(2, Math.floor(availableParallelism() / 4))) },
   },
 });
+if (rest.some(arg => /^--(?:runs|parallel)\b/.test(arg))) throw new Error("Put --runs and --parallel before the check's name; after it, they are the check's.");
 if (!check || !known.includes(check)) {
   throw new Error(`Name the check to soak: bun run check:soak [--runs 12] [--parallel n] <check> [its flags]. One of: ${known.join(", ")}.`);
 }

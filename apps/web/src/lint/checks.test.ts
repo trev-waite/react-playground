@@ -10,7 +10,7 @@ import { allowedNear, lineOf, report, SRC, sources } from "./source";
 
 const CLOCK_ALLOW = "clock-allow:";
 /** A sleep in any of its spellings: Playwright's, Bun's, a timer wrapped in a promise, or the promise timers. */
-const SLEEP = /\bwaitForTimeout\(|\bBun\.sleep(?:Sync)?\(|\bnew Promise\b[^;]{0,160}?\bsetTimeout\(|["']node:timers\/promises["']/g;
+const SLEEP = /\bwaitForTimeout\(|\bBun\.sleep(?:Sync)?\(|\bnew Promise\b[^;]{0,160}?\bsetTimeout\(|["'](?:node:)?timers\/promises["']/g;
 
 describe("browser checks lint", () => {
   test("checks wait on the page, not the clock", async () => {
@@ -33,11 +33,12 @@ describe("browser checks lint", () => {
   test("CI never retries or ignores a failed step", async () => {
     const violations: string[] = [];
     const github = path.join(SRC, "../../../.github");
-    const files = [...new Bun.Glob("workflows/*.{yml,yaml}").scanSync({ cwd: github }), ...new Bun.Glob("actions/**/*.{yml,yaml}").scanSync({ cwd: github })];
-    if (files.length === 0) throw new Error("Found no workflows to lint under .github.");
+    const workflows = [...new Bun.Glob("workflows/*.{yml,yaml}").scanSync({ cwd: github })];
+    if (workflows.length === 0) throw new Error("Found no workflows to lint under .github.");
+    const files = [...workflows, ...new Bun.Glob("actions/**/*.{yml,yaml}").scanSync({ cwd: github })];
     for (const name of files) {
       const text = await Bun.file(path.join(github, name)).text();
-      for (const match of text.matchAll(/continue-on-error:\s*(?!false\b)\S|uses:\s*\S*retry\S*|--retries\b|\bretry_on\b/gi)) {
+      for (const match of text.matchAll(/continue-on-error:\s*(?!["']?false\b)\S|uses:\s*\S*retry\S*|--retries\b|\bretry_on\b/gi)) {
         violations.push(
           `.github/${name}:${lineOf(text, match.index)} retries or ignores a failed check, which hides the race it found. ` +
             "Reproduce it with `bun run check:soak <check>` and fix the cause.",
