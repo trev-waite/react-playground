@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
  * CI runner starves it of CPU, and groups whatever failed by its first error.
  * A check that fails here even once has found a race, in the page or in itself:
  * fix the cause, then soak it again. Usage: `bun run check:soak [--runs 12] [--parallel n] check:phone [its flags]`.
+ * CI soaks a check that failed by itself, with `--failed-once`, so its log says whether the failure was a bug or a race.
  */
 
 const webRoot = path.resolve(import.meta.dir, "..");
@@ -25,6 +26,8 @@ const { values } = parseArgs({
     runs: { type: "string", default: "12" },
     // About four threads a run, what a CI job gets. Starved harder, a sound check times out and the soak cries wolf.
     parallel: { type: "string", default: String(Math.max(2, Math.floor(availableParallelism() / 4))) },
+    // The check already failed once, as in CI, so a soak that passes every run still found a race.
+    "failed-once": { type: "boolean", default: false },
   },
 });
 if (rest.some(arg => /^--(?:runs|parallel)\b/.test(arg))) throw new Error("Put --runs and --parallel before the check's name; after it, they are the check's.");
@@ -71,6 +74,23 @@ async function worker() {
 await Promise.all(Array.from({ length: Math.min(parallel, runs) }, worker));
 
 const failed = [...failures.values()].reduce((sum, each) => sum + each.length, 0);
-console.log(`\n${check}: ${runs - failed} of ${runs} passed, ${parallel} at a time.`);
-for (const [error, logged] of failures) console.log(`\n${logged.length}× ${error}\n   ${logged[0]}`);
-if (failed > 0) process.exit(1);
+const verdict =
+  failed === runs
+    ? `${check} failed all ${runs} soak runs: it fails every time, so it is a bug in the page or the check, not a race.`
+    : failed > 0
+      ? `${check} failed ${failed} of ${runs} soak runs: a race, in the page or the check. A rerun would only hide it; fix the cause.`
+      : values["failed-once"]
+        ? `${check} failed once but passed all ${runs} soak runs: a race rarer than that, or one only a first run meets. ` +
+            `A rerun would only hide it; soak it locally with more runs (bun run check:soak --runs 40 ${check}) and fix the cause.`
+        : `${check} passed all ${runs} soak runs.`;
+console.log(`\n${verdict} (${parallel} at a time)`);
+for (const [error, logged] of failures) {
+  const tail = (await Bun.file(logged[0]!).text()).trimEnd().split("\n").slice(-40).join("\n");
+  console.log(`\n${logged.length}× ${error}\n--- the end of ${logged[0]} ---\n${tail}`);
+}
+if (process.env.GITHUB_ACTIONS && (failed > 0 || values["failed-once"])) {
+  console.log(`::error title=Soak::${verdict}`);
+  const groups = [...failures].map(([error, logged]) => `- ${logged.length}× \`${error}\``).join("\n");
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `### ${check}\n\n${verdict}\n\n${groups}\n\n`);
+}
+if (failed > 0 || values["failed-once"]) process.exit(1);

@@ -8,7 +8,7 @@
 
 A check that fails once and passes on a rerun has found a race, in the page or in the check. It is a bug report, not bad luck: the reader's phone is often slower than CI.
 
-- Reproduce it before anything else: `bun run build`, then `bun run check:soak <check>` runs the check many times at once, starved of CPU as a busy runner starves it, and groups the failures by their first error.
+- When a browser check fails in CI, the job soaks it by itself: the "Soak the checks that failed" step runs it again and says whether it fails every time (a bug) or only sometimes (a race), with the failures grouped by their first error. Locally, `bun run build`, then `bun run check:soak <check>` does the same, several runs at once.
 - Fix the cause, then soak again until every run passes. If it is the page, fix the page; if it is the check, make it wait for what the page shows.
 - A rerun may unblock a deploy, but the race still gets found and fixed. Never add a retry, raise a timeout, or skip the step to get past one.
 - Checks wait on the page: a locator, `waitForFunction`, or a polled condition, never a sleep. Time is only the point when it is the reader's own pacing (a finger resting before it lifts) or a span in which something must not happen; those sleeps carry a `clock-allow: <reason>` comment, which the browser checks lint (`apps/web/src/lint/checks.test.ts`) requires.

@@ -124,7 +124,8 @@ jobs:
     name: Browser (${{ matrix.group }})
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Ten for the checks, and ten more to soak one that failed.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -168,10 +169,23 @@ jobs:
           failed=0
           for check in $CHECKS; do
             echo "::group::check:$check"
-            bun run "check:$check" || { failed=1; echo "::error::check:$check failed"; }
+            bun run "check:$check" || { failed=1; echo "::error::check:$check failed"; echo "$check" >> "$RUNNER_TEMP/failed-checks"; }
             echo "::endgroup::"
           done
           exit "$failed"
+
+      # A failed check runs five times more, one at a time as it just did, so the log says whether it fails every
+      # time (a bug) or only sometimes (a race), and the job stays failed either way: a rerun to green would hide it.
+      - name: Soak the checks that failed
+        if: failure()
+        working-directory: apps/web
+        timeout-minutes: 10
+        run: |
+          [ -s "$RUNNER_TEMP/failed-checks" ] || exit 0
+          while read -r check; do
+            bun run check:soak --runs 5 --parallel 1 --failed-once "check:$check" || true
+          done < "$RUNNER_TEMP/failed-checks"
+          exit 1
 
   # The one check the branch rules require, so the jobs above can change without changing the rules.
   verify:
