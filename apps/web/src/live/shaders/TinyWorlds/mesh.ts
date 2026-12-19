@@ -162,8 +162,14 @@ export class Mesh {
     this.vertex(b, typeof color === "number" ? color : color[1], light, normals?.[1]);
     this.vertex(c, cc, light, normals?.[2]);
     if (d) {
-      this.vertex(a, ca, light, normals?.[0]);
-      this.vertex(c, cc, light, normals?.[2]);
+      // The second triangle shares A and C, including their transformed smooth normals.
+      const start = this.cursor;
+      if (start + STRIDE * 3 > this.buffer.length) this.grow(start + STRIDE * 3);
+      for (let i = 0; i < STRIDE; i++) {
+        this.buffer[start + i] = this.buffer[start - 3 * STRIDE + i]!;
+        this.buffer[start + STRIDE + i] = this.buffer[start - STRIDE + i]!;
+      }
+      this.cursor += STRIDE * 2;
       this.vertex(d, typeof color === "number" ? color : color[3], light, normals?.[3]);
     }
   }

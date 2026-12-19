@@ -1,0 +1,544 @@
+import { expect, test } from "bun:test";
+import { shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth } from "./ideas/RearAero/source";
+
+const reference = { speed: 240, ride: 45, opening: 0 };
+
+test("doubling speed quadruples both loads while pressure coefficient is unchanged", () => {
+  const a = loads(reference);
+  const b = loads({ ...reference, speed: 120 });
+  expect(a.down).toBeCloseTo(4 * b.down, 7);
+  expect(a.drag).toBeCloseTo(4 * b.drag, 7);
+  expect(a.floorCp(-.29)).toBe(b.floorCp(-.29));
+  expect(a.q).toBeCloseTo(0.5 * 1.225 * (240 / 3.6) ** 2, 7);
+  expect(loads(reference, 1).down).toBeCloseTo(a.down / 1.225, 7);
+});
+
+test("the panel solution has no normal velocity at the wing control points", () => {
+  for (const opening of [0, 20, 50, 80, 100]) {
+    const { panels, induced } = loads({ ...reference, opening });
+    for (const panel of panels) {
+      let u = 1, w = induced;
+      for (const vortex of panels) {
+        const dx = panel.cx - vortex.x;
+        const dy = panel.cy - vortex.y;
+        const rate = vortex.strength / (2 * Math.PI * (dx * dx + dy * dy));
+        u -= rate * dy;
+        w += rate * dx;
+      }
+      expect(w - panel.slope * u).toBeCloseTo(0, 9);
+    }
+  }
+});
+
+test("opening the flaps unloads the wing and reduces drag throughout the sweep", () => {
+  let previous = loads(reference);
+  for (let opening = 1; opening <= 100; opening++) {
+    const next = loads({ ...reference, opening });
+    expect(next.wingLoad).toBeLessThan(previous.wingLoad);
+    expect(next.wingDrag).toBeLessThan(previous.wingDrag);
+    expect(next.down).toBeGreaterThan(0);
+    expect(next.floorLoad).toBe(previous.floorLoad);
+    previous = next;
+  }
+});
+
+test("diffuser conserves mass flux and returns to ambient static pressure", () => {
+  for (let ride = 18; ride <= 95; ride++) {
+    const a = loads({ ...reference, ride });
+    const gap = ride / 1000;
+    expect(a.floorSpeed(-.29) * gap).toBeCloseTo(a.floorSpeed(.57) * (gap + .155), 8);
+    expect(a.floorCp(.57)).toBeCloseTo(0, 8);
+    expect(a.floorCp(-.29)).toBeLessThan(0);
+    expect(a.floorLoad).toBeGreaterThan(0);
+  }
+  const nominal = loads(reference).floorLoad;
+  expect(loads({ ...reference, ride: 18 }).floorLoad).toBeLessThan(nominal);
+  expect(loads({ ...reference, ride: 95 }).floorLoad).toBeLessThan(nominal);
+});
+
+test("front assembly scales with dynamic pressure independently of rear flap angle", () => {
+  const a = loads(reference);
+  const b = loads({ ...reference, speed: 120, opening: 100 });
+  expect(a.frontLoad).toBeGreaterThan(0);
+  expect(a.frontDrag).toBeGreaterThan(0);
+  expect(a.frontLoad).toBeCloseTo(4 * b.frontLoad, 7);
+  expect(a.frontDrag).toBeCloseTo(4 * b.frontDrag, 7);
+});
+
+test("sidepod ribbons clear the floor on both sides at the setup limits", () => {
+  for (const ride of [18, 95]) {
+    const { vertices, indices, podStart, podEnd } = streamlines({ ...reference, ride, opening: ride === 18 ? 100 : 0 }, 12);
+    expect(vertices.every(Number.isFinite)).toBe(true);
+    const layers = new Set<string>();
+    for (const index of indices.slice(podStart, podEnd)) {
+      const x = vertices[index * 6]!, h = vertices[index * 6 + 1]! - ride / 1000, z = vertices[index * 6 + 2]!;
+      const roof = .155 * Math.min(1, Math.max(0, (x + .29) / .86)) ** 1.38;
+      if (x >= -.29 && x <= .57 && h < roof + .019) throw new Error("Ribbon crosses the diffuser roof");
+      if (Math.abs(x) < .06 && (Math.abs(z) > .48 || h + ride / 1000 > .224)) throw new Error("Ribbon crosses rear suspension");
+      if (x < -1.48 || x > -.75) continue;
+      if (h < .019) throw new Error("Undercut trace in floor");
+      layers.add((z > 0 ? "left" : "right") + (h > .3 ? "upper" : "lower"));
+    }
+    expect(layers.size).toBe(4);
+  }
+});
+
+test("front flap sweep unloads the movable elements and preserves the road boundary", () => {
+  for (const ride of [18, 45, 95]) {
+    let previous = loads({ ...reference, ride });
+    for (let frontOpening = 5; frontOpening <= 100; frontOpening += 5) {
+      const current = loads({ ...reference, ride, frontOpening });
+      expect(current.frontLoad).toBeLessThan(previous.frontLoad);
+      expect(current.frontDrag).toBeLessThan(previous.frontDrag);
+      expect(current.frontLoad).toBeGreaterThan(0);
+      expect(current.wingLoad).toBe(previous.wingLoad);
+      expect(current.locked.cl).toBe(previous.locked.cl);
+      for (const x of [-4.5, -4.38, -4.18, -3.99, -3.6]) {
+        expect(current.foreWing.field(x, -ride / 1000).w).toBeCloseTo(0, 10);
+      }
+      previous = current;
+    }
+  }
+});
+
+test("upstream flap changes the sidepod approach and preserves stream topology", () => {
+  const closed = streamlines(reference, 12);
+  const open = streamlines({ ...reference, frontOpening: 100 }, 12);
+  expect(open.podStart).toBe(closed.podStart);
+  expect(open.podEnd).toBe(closed.podEnd);
+  const first = closed.indices[closed.podStart]! * 6;
+  expect(open.vertices[first + 1]).toBeLessThan(closed.vertices[first + 1]!);
+  expect(open.vertices[first + 3]).not.toBe(closed.vertices[first + 3]);
+});
+
+test("front flap hinges stay seated and the two slots stay open through the full sweep", () => {
+  for (const span of [0.16, 0.185, 0.46, 0.755, 0.905]) {
+    const pivot = frontPoint(1, 0, span, 0, 1);
+    for (let angle = 0; angle <= 100; angle += 5) {
+      expect(frontPoint(1, 0, span, 0, 1, angle)).toEqual(pivot);
+      for (const element of [1, 2]) {
+        let gap = Infinity;
+        for (let i = 0; i <= 30; i++) {
+          const upper = frontPoint(element, i / 100, span, -1, 1, angle);
+          for (let j = 70; j <= 100; j++) {
+            const lower = frontPoint(element - 1, j / 100, span, 1, 1, angle);
+            gap = Math.min(gap, Math.hypot(upper[0] - lower[0], upper[1] - lower[1]));
+          }
+        }
+        expect(gap).toBeGreaterThan(0.004);
+      }
+    }
+  }
+});
+
+test("both intake lips and duct walls stay outside the cockpit skin", () => {
+  for (const side of [-1, 1]) {
+    let clearance = Infinity;
+    for (let i = 0; i <= 52; i++) {
+      const u = i <= 36 ? i / 48 : .75 + (i - 36) / 64;
+      for (let j = 0; j < 96; j++) {
+        const [x, y, z] = intakePoint(u, j / 96, side);
+        clearance = Math.min(clearance, side * z - wallWidth(x, y));
+      }
+    }
+    expect(clearance).toBeGreaterThan(.0019);
+    expect(clearance).toBeLessThan(.005);
+  }
+});
+
+test("the sidepod sills sit on the floor and follow the diffuser ramp on both sides", () => {
+  for (let i = 0; i <= 60; i++) {
+    const u = i / 60;
+    const [x, y] = podFoot(u, 1, 1);
+    const deck = .019 + .155 * Math.min(1, Math.max(0, (x + .29) / .86)) ** 1.38;
+    expect(y).toBeCloseTo(deck, 9);
+    for (let j = 0; j <= 20; j++) {
+      const [px, h, z] = podFoot(u, j / 20, 1);
+      expect(h).toBeGreaterThanOrEqual(deck - 1e-9);
+      expect(podFoot(u, j / 20, -1)).toEqual([px, h, -z]);
+    }
+  }
+});
+
+test("dense flow uses isolated strips with increasing time of flight", () => {
+  for (const traces of [8, 36, 56]) {
+    const { vertices, indices, podStart, podEnd } = streamlines({ ...reference, opening: 100, frontOpening: 100 }, traces);
+    expect(vertices.every(Number.isFinite)).toBe(true);
+    let paths = 0;
+    for (let i = 0; i < indices.length; ) {
+      const start = indices[i++]!;
+      if (indices[i] !== start) throw new Error("Missing strip start");
+      const first = i;
+      while (i + 1 < indices.length && indices[i + 1] !== indices[i]) {
+        if (indices[i + 1] !== indices[i]! + 1) throw new Error("Non-contiguous flow strip");
+        i++;
+      }
+      if ((i - first) % 2 !== 1 || indices[i]! * 6 >= vertices.length) throw new Error("Incomplete flow strip");
+      for (let k = first + 2; k <= i; k += 2) {
+        const offset = indices[k]! * 6;
+        if (vertices[offset + 4]! <= vertices[offset - 8]!) throw new Error("Particle travel reversed");
+      }
+      if (first >= podStart && first < podEnd) paths++;
+      i += 2;
+    }
+    expect(paths).toBe(4 * Math.ceil(traces / 4) + 8);
+  }
+});
+
+test("slick shoulders transition from the bead to the narrower tread on each axle", () => {
+  for (const [front, seat, tread, diameter] of [[true, .315, .28, .705], [false, .4013, .375, .71]] as const) {
+    const profile = slickProfile(front);
+    expect(2 * profile[0]![0]).toBeCloseTo(seat, 6);
+    expect(2 * profile[10]![0]).toBeCloseTo(tread, 6);
+    expect(2 * profile.at(-1)![1]).toBeCloseTo(diameter, 6);
+    for (let i = 1; i < profile.length; i++) expect(profile[i]![1]).toBeGreaterThan(profile[i - 1]![1]);
+  }
+});
+
+test("rear flap assembly rotates rigidly around both bearings and clears the mainplane", () => {
+  const distance = (a: number[], b: number[]) => Math.hypot(...a.map((x, i) => x - b[i]!));
+  for (const z of [-.595, -.34, 0, .34, .595]) {
+    const hinge = rearPoint(2, 1, .595, 0, 0);
+    const radius = distance(hinge, rearPoint(1, 0, z, 0, 0));
+    for (let opening = 0; opening <= 100; opening += 5) {
+      expect(distance(hinge, rearPoint(1, 0, z, 0, opening))).toBeCloseTo(radius, 9);
+      if (Math.abs(z) === .595) expect(distance(rearPoint(2, 1, z, 0, opening), rearPoint(2, 1, z, 0, 0))).toBeLessThan(1e-9);
+      let gap = Infinity;
+      for (let j = 0; j <= 24; j++) {
+        const lower = rearPoint(0, j / 24, z, 1, 0);
+        for (let k = 0; k <= 24; k++) gap = Math.min(gap, distance(lower, rearPoint(1, k / 24, z, -1, opening)));
+      }
+      expect(gap).toBeGreaterThan(.012);
+    }
+  }
+});
+
+test("airflow spans both tyre crowns, the engine cover, rear slots and diffuser exits", () => {
+  for (const opening of [0, 50, 100]) {
+    const { vertices: v } = streamlines({ ...reference, opening }, 36);
+    const lanes = new Set<string>();
+    for (let j = 0; j < v.length; j += 12) {
+      const x = v[j]!, y = v[j + 1]!, z = v[j + 2]!, side = Math.sign(z), span = Math.abs(z);
+      if (span > .61 && span < .94 && y > .71 && y < .89) {
+        if (Math.abs(x + 3.4) < .012) lanes.add("front" + side);
+        if (Math.abs(x) < .012) lanes.add("rear" + side);
+      }
+      if (Math.abs(x + 1) < .012 && span < .2 && y > .79 && y < 1) lanes.add("cover" + side);
+      if (Math.abs(x - .57) < .016 && y < .19 && span < .5) lanes.add("exit" + side + ":" + Number(span > .15) + Number(span > .33));
+      if (Math.abs(x - .32) < .009 && span < .5 && y > .79 && y < .965) lanes.add("slot" + side);
+    }
+    expect(lanes.size).toBe(14);
+  }
+});
+
+test("wheel wake has paired circulation, a slower core and downstream recovery", () => {
+  for (const x of [.4, .9, 1.6, 3]) {
+    const core = tyreWake(x, .25, 0);
+    const left = tyreWake(x, .25, -.15);
+    const right = tyreWake(x, .25, .15);
+    expect(core.axial).toBeGreaterThan(0);
+    expect(core.axial).toBeLessThan(left.axial);
+    expect(tyreWake(x + .5, .25, 0).axial).toBeGreaterThan(core.axial);
+    expect(left.transverse).toBeCloseTo(-right.transverse, 8);
+    expect(left.vertical).toBeCloseTo(right.vertical, 8);
+    expect(Math.abs(tyreWake(x, 0, .1).vertical)).toBe(0);
+    expect(tyreWake(x, .03, .15).transverse * tyreWake(x, .42, .15).transverse).toBeLessThan(0);
+  }
+});
+
+test("floor entry, cockpit and front suspension routes respect the chassis at both ride limits", () => {
+  for (const ride of [18, 95]) for (const opening of [0, 100]) {
+    const { vertices: v } = streamlines({ ...reference, ride, opening, frontOpening: 100 - opening }, 36);
+    const floor = ride / 1000;
+    let inboard = 0, nose = 0, edge = 0, channel = 0;
+    for (let k = 0; k < v.length; k += 12) {
+      const x = v[k]!, h = v[k + 1]!, z = Math.abs(v[k + 2]!);
+      if (Math.abs(v[k + 5]!) < .05) continue;
+      if (x >= -2.75 && x < -.55 && z < .48 && h >= floor && h <= floor + .019) throw new Error("Flow inside floor skin");
+      if (Math.abs(x + 2.72) < .02 && h < floor && z < .5) channel++;
+      if (Math.abs(x + 3.4) < .014 && z > .27 && z < .45 && h > .27 && h < .39) inboard++;
+      if (Math.abs(x + 2.325) < .018 && z < .17 && h > floor + .79) nose++;
+      if (Math.abs(x + .82) < .014 && z > .5 && z < .79 && h < floor) edge++;
+    }
+    for (const samples of [inboard, nose, edge, channel]) expect(samples).toBeGreaterThan(0);
+  }
+});
+
+test("the static contact patch meets the road without sinking the rim", () => {
+  expect(loadedTread(0)).toBe(0);
+  expect(loadedTread(.007)).toBe(0);
+  for (let i = 7; i < 15; i++) expect(loadedTread((i + 1) / 1000)).toBeGreaterThan(loadedTread(i / 1000));
+  expect(loadedTread(.355)).toBeCloseTo(.348, 6);
+});
+
+function solveVolume(parts: Parameters<typeof volumeFlow>[0]) {
+  const solve = volumeFlow(parts, 45, 6);
+  let result = solve.next();
+  while (!result.done) result = solve.next();
+  return result.value;
+}
+
+test("empty tunnel preserves uniform flow, pressure and transit time", () => {
+  const { paths, residual, imbalance } = solveVolume([]);
+  expect(residual).toBe(0);
+  expect(imbalance).toBe(0);
+  expect(paths.length).toBeGreaterThan(0);
+  for (const path of paths) {
+    expect(path.length).toBeGreaterThan(500);
+    for (let i = 0; i < path.length; i += 5) {
+      expect(path[i + 1]).toBe(path[1]);
+      expect(path[i + 2]).toBe(path[2]);
+      expect(path[i + 3]).toBeCloseTo(0, 6);
+      expect(path[i + 4]).toBeCloseTo(path[i]! - path[0]!, 4);
+    }
+  }
+});
+
+test("a thin transverse plate diverts flow while conserving tunnel flux", () => {
+  const vertices = [[0, 0], [.5, 0], [.5, .5], [0, .5]].flatMap(([y, z]) => [-2, y!, z!, 0, 0, 0, 0, 0, 0, 0]);
+  const { paths, residual, imbalance } = solveVolume([{ vertices, indices: [0, 1, 2, 0, 2, 3] }]);
+  expect(residual).toBeLessThanOrEqual(.0002);
+  expect(imbalance).toBeLessThan(.01);
+  let diverted = 0;
+  for (const path of paths) {
+    for (let i = 5; i < path.length; i += 5) {
+      expect(path[i + 4]!).toBeGreaterThan(path[i - 1]!);
+      if (path[i - 5]! < -2 && path[i]! >= -2) {
+        expect(Math.max(path[i + 1]!, path[i + 2]!)).toBeGreaterThan(.5);
+        if (path[1]! < .5 && path[2]! < .5) diverted++;
+      }
+    }
+  }
+  expect(diverted).toBeGreaterThan(0);
+}, 15000);
+
+test("wake interpolation respects the road, symmetry plane and signed backflow", () => {
+  const sample = solvedWake(reference);
+  let lowest = 1;
+  for (let x = .75; x <= 3.25; x += .25) {
+    for (let y = 0; y <= 1.4; y += .125) {
+      expect(sample(x, y, 0).transverse).toBeCloseTo(0, 7);
+      for (let z = .0625; z < 1.44; z += .125) {
+        const a = sample(x, y, z), b = sample(x, y, -z);
+        expect(a.axial).toBeCloseTo(b.axial, 7);
+        expect(a.transverse).toBeCloseTo(-b.transverse, 7);
+        expect(a.cp).toBeCloseTo(b.cp, 7);
+        if (y === 0) expect(a.vertical).toBeCloseTo(0, 7);
+        lowest = Math.min(lowest, a.axial);
+      }
+    }
+  }
+  expect(lowest).toBeLessThan(0);
+  expect(sample(3, .35, .74).axial).toBeGreaterThan(sample(1, .35, .74).axial);
+});
+
+test("all three wake modes respond continuously to the setup", () => {
+  for (const [key, min, max] of [["ride", 18, 95], ["opening", 0, 100], ["frontOpening", 0, 100]] as const) {
+    const [a, b, c] = [min, (max + min) / 2, max].map(n => solvedWake({ ...reference, [key]: n }));
+    let distance = 0;
+    for (let y = .0625; y < 1.45; y += .125) {
+      const start = a!(1, y, .5), mid = b!(1, y, .5), end = c!(1, y, .5);
+      expect(mid.axial).toBeCloseTo((start.axial + end.axial) / 2, 5);
+      distance += Math.abs(start.axial - end.axial);
+    }
+    expect(distance).toBeGreaterThan(0);
+  }
+});
+
+test("the offline tunnel includes rolling wheels, with a clear inlet and sampling region", () => {
+  const mask = tunnelMask(45, 0, 0);
+  expect(mask.length).toBe(160 * 32 * 32);
+  expect(mask.filter(value => value === 2).length).toBeGreaterThan(1000);
+  expect(mask.some((value, i) => value !== 0 && (i % 160 === 0 || i % 160 >= 99))).toBe(false);
+});
+
+test("rear wing circulation lifts the inboard wake and decreases with flap opening", () => {
+  for (const ride of [18, 45, 95]) {
+    const shut = solvedWake({ ...reference, ride });
+    const open = solvedWake({ ...reference, ride, opening: 100 });
+    for (const x of [.85, 1.25, 2]) {
+      const y = .84 + ride / 1000;
+      expect(shut(x, y, .25).vertical).toBeGreaterThan(open(x, y, .25).vertical);
+      expect(open(x, y, .25).vertical).toBeGreaterThan(0);
+      expect(shut(x, 0, .25).vertical).toBeCloseTo(0, 7);
+      expect(shut(x, y, 0).transverse).toBeCloseTo(0, 7);
+    }
+  }
+});
+
+test("independent flap updates preserve full topology, blade positions and actuator seats", () => {
+  const cached = wingBuffer();
+  for (const [front, rear] of [[0, 0], [17, 83], [17, 61], [78, 61], [100, 0], [0, 100], [0, 0]] as const) {
+    const direct = geometry();
+    const { links } = direct.flaps(rear, front);
+    cached.update(front, rear);
+    expect(cached.indices).toEqual(new Uint32Array(direct.indices));
+    expect(cached.vertices.length).toBe(direct.vertices.length);
+    let displacement = 0, normalError = 0;
+    for (let i = 0; i < links; i += 10) {
+      for (let k = i; k < i + 3; k++) {
+        displacement = Math.max(displacement, Math.abs(cached.vertices[k]! - direct.vertices[k]!));
+        normalError = Math.max(normalError, Math.abs(cached.vertices[k + 3]! - direct.vertices[k + 3]!));
+      }
+    }
+    expect(displacement).toBeLessThan(1e-6);
+    expect(normalError).toBeLessThan(.0004);
+    expect(cached.vertices.subarray(links)).toEqual(new Float32Array(direct.vertices.slice(links)));
+  }
+});
+
+test("car dimensions include the nose, airbox camera and rear overhang", () => {
+  const car = geometry();
+  car.chassis();
+  const limits = [Infinity, -Infinity, 0, 0];
+  for (let i = 0; i < car.vertices.length; i += 10) {
+    if (car.vertices[i + 6]! % 20 === 11) continue;
+    const x = car.vertices[i]!, h = car.vertices[i + 1]! + .045 * car.vertices[i + 9]!;
+    limits[0] = Math.min(limits[0]!, x);
+    limits[1] = Math.max(limits[1]!, x);
+    limits[2] = Math.max(limits[2]!, h);
+    limits[3] = Math.max(limits[3]!, Math.abs(car.vertices[i + 2]!));
+  }
+  expect(limits[0]).toBeCloseTo(-4.60, 2);
+  expect(limits[1]).toBeGreaterThan(.66);
+  expect(limits[2]).toBeCloseTo(1.13, 2);
+  expect(limits[3]).toBeLessThan(.96);
+  expect(frontPoint(0, 0, 0, 0, 1)[0]).toBeCloseTo(-4.53, 3);
+  expect(rearPoint(2, 1, .595, 0, 0)[0]).toBeGreaterThan(.6);
+});
+
+test("full-car paths retain their travel clock and follow the solved wake downstream", () => {
+  for (const opening of [0, 100]) {
+    const setup = { ...reference, opening, frontOpening: 100 - opening };
+    const wake = solvedWake(setup);
+    const { vertices: v, indices, podStart, podEnd } = streamlines(setup, 12);
+    let samples = 0, shoulder = 0;
+    for (let i = 0; i < indices.length; i++) {
+      const j = indices[i]! * 6;
+      const x = v[j]!, y = v[j + 1]!, z = v[j + 2]!;
+      if (x < 1.04 || z < 0 || indices[i + 1] !== indices[i]! + 1 || v[j + 5]! > 0) continue;
+      const q = wake(x, y, z);
+      expect(v[j + 3]).toBeCloseTo(q.cp, 4);
+      expect(y).toBeGreaterThan(0);
+      if (indices[i + 2] === indices[i]! + 2) {
+        const dt = v[j + 16]! - v[j + 4]!;
+        expect(dt).toBeGreaterThan(0);
+        const mid = wake(x + dt * q.axial / 2, y + dt * q.vertical / 2, z + dt * q.transverse / 2);
+        expect(v[j + 12]).toBeCloseTo(x + dt * mid.axial, 4);
+        expect(v[j + 13]).toBeCloseTo(y + dt * mid.vertical, 4);
+        expect(v[j + 14]).toBeCloseTo(z + dt * mid.transverse, 4);
+      }
+      if (i >= podStart && i < podEnd) shoulder++;
+      samples++;
+    }
+    expect(samples).toBeGreaterThan(1000);
+    expect(shoulder).toBeGreaterThan(100);
+    expect(wake(2, 1.8, .25).axial).toBe(1);
+    expect(wake(2, .7, 1.8).cp).toBe(0);
+  }
+});
+
+test("turbulent layers grow on flat walls, thin with acceleration and separate in adverse gradients", () => {
+  const solve = (gradient: number, velocity = 65) => boundaryLayer(
+    Array.from({ length: 101 }, (_, j) => ({ x: j / 100, y: 0, speed: 1 + gradient * j / 100 })),
+    velocity, .1,
+  );
+  const flat = solve(0);
+  expect(flat.separated).toBe(-1);
+  const end = flat.stations[100]!;
+  expect(end.theta).toBeGreaterThan(.0015);
+  expect(end.theta).toBeLessThan(.0022);
+  expect(solve(.3).stations[100]!.theta).toBeLessThan(end.theta);
+  expect(solve(0, 30).stations[100]!.theta).toBeGreaterThan(end.theta);
+  const adverse = solve(-.65);
+  expect(adverse.separated).toBeGreaterThan(0);
+  expect(adverse.separated).toBeLessThan(100);
+  expect(adverse.stations[adverse.separated]!.shape).toBe(2.4);
+});
+
+test("the wake cycle preserves mean velocity and pressure within half a quantisation step", () => {
+  const history = motionField();
+  const stride = 11 * 12 * 12 * 4;
+  expect(history.length).toBe(20 * stride);
+  const peak = [0, 0, 0, 0];
+  for (let i = 0; i < stride; i++) {
+    let sum = 0;
+    for (let j = i; j < history.length; j += stride) {
+      const value = history[j]! - 128;
+      peak[i % 4] = Math.max(peak[i % 4]!, Math.abs(value));
+      sum += value;
+    }
+    expect(Math.abs(sum)).toBeLessThanOrEqual(10);
+  }
+  expect(peak).toEqual([127, 127, 127, 127]);
+  for (const ride of [18, 45, 95]) for (const opening of [0, 50, 100]) {
+    const gain = (frontOpening: number) => wakeAmplitude({ ...reference, ride, opening, frontOpening });
+    expect(gain(50)).toBeGreaterThan(0);
+    expect(gain(50)).toBeCloseTo((gain(0) + gain(100)) / 2, 8);
+  }
+});
+
+test("the diffuser shear layer releases sooner in the narrower channel and remains inside the roof", () => {
+  let previous = -.29;
+  for (const ride of [18, 45, 95]) {
+    const { floorSpeed } = loads({ ...reference, ride });
+    const { release, ceiling, edge } = diffuserLayer(reference.speed, floorSpeed);
+    expect(release).toBeGreaterThan(previous);
+    expect(release).toBeLessThan(.57);
+    previous = release;
+    for (const { x, y } of edge) {
+      const height = ceiling(x, 0);
+      expect(height).toBeGreaterThanOrEqual(0);
+      expect(height).toBeLessThanOrEqual(y + 1e-10);
+      if (x < release) expect(height).toBeCloseTo(y, 9);
+    }
+    expect(ceiling(.57, 0)).toBeLessThan(.155);
+  }
+});
+
+test("wing shadow updates retain all crossing triangles at both ride limits", () => {
+  const car = geometry();
+  car.chassis();
+  const { vertices, indices } = car;
+  const ranges = shadowRanges(car);
+  const middle = indices.length + ranges.split;
+  for (const front of [true, false]) {
+    const subset = ranges.indices.subarray(front ? indices.length : middle, front ? middle : undefined);
+    expect(subset.length).toBeLessThan(indices.length);
+    let cursor = 0;
+    for (let i = 0; i < indices.length; i += 3) {
+      if (indices[i] === subset[cursor] && indices[i + 1] === subset[cursor + 1] && indices[i + 2] === subset[cursor + 2]) {
+        cursor += 3;
+        continue;
+      }
+      for (let j = i; j < i + 3; j++) {
+        const p = indices[j]! * 10;
+        for (const ride of [.018, .095]) {
+          const h = vertices[p + 1]! + ride * vertices[p + 9]!;
+          const light = (.321 * (vertices[p]! + .44 * h + 1.78) + 1) * 1024;
+          if (front ? light < Math.floor(.3 * 2048) : light >= Math.floor(.69 * 2048)) throw new Error("Shadow clipped");
+        }
+      }
+    }
+    expect(cursor).toBe(subset.length);
+  }
+});
+
+test("front feet stay inboard and the rear endplate skirts clear the tyres at minimum ride", () => {
+  const car = geometry();
+  car.chassis();
+  const v = car.vertices;
+  let foot = 0, skirt = Infinity, clearance = Infinity;
+  for (let i = 0; i < v.length; i += 10) {
+    const x = v[i]!, y = v[i + 1]!, z = Math.abs(v[i + 2]!);
+    if (x < -3.8 && y < .115 && v[i + 6]! % 20 === 12) foot = Math.max(foot, z);
+    if (v[i + 6]! % 20 === 18 && z > .59) {
+      skirt = Math.min(skirt, y);
+      clearance = Math.min(clearance, Math.hypot(x, y + .018 - .348) - .355);
+    }
+  }
+  expect(foot).toBeGreaterThan(.84);
+  expect(foot).toBeLessThan(.88);
+  expect(skirt).toBeCloseTo(.34, 2);
+  expect(clearance).toBeGreaterThan(.035);
+});

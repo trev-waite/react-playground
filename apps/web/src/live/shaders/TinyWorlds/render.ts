@@ -275,8 +275,8 @@ vec4 miniature(vec2 uv) {
   float height = (uv.y - 0.5) * size.y / lens.x;
   float focus = mix(lens.z, 0., lens.y);
   float amount = smoothstep(.102, .531, abs(height - focus));
-  float radius = amount * lens.x * (height > focus ? .0045 : .0105);
-  if (riding) radius *= .18;
+  // Keep near entrances legible when inspecting the model and the horizon sharp on foot.
+  float radius = riding ? 0. : amount * lens.x * (height > focus ? .0038 : .0072);
   float level = max(0.,log2(max(radius, 1.)) - .55) + log2(float(textureSize(picture,0).x) / size.x);
   vec4 color = textureLod(picture, uv, level);
   if (radius > 0.35) {

@@ -336,12 +336,15 @@ describe("Diorama", () => {
   });
 
   test("pedestrians stay inside the inner circuit and walk continuously", () => {
-    let longestStep = 0;
+    let longestStep = 0, largestTurn = 0, speedError = 0;
     for (let id = 0; id < 18; id++) {
       let previous = route(id, 0);
       for (let tick = 1; tick <= 800; tick++) {
         const p = route(id, tick / 10);
-        longestStep = Math.max(longestStep, Math.hypot(previous.x - p.x, previous.z - p.z));
+        const step = Math.hypot(p.x - previous.x, p.z - previous.z);
+        longestStep = Math.max(longestStep, step);
+        speedError = Math.max(speedError, Math.abs(step * 10 - (.58 + .03 * (id % 4))));
+        largestTurn = Math.max(largestTurn, Math.acos(Math.cos(p.heading - previous.heading)));
         if (Math.abs(p.x - 1.3) < 1.8) expect(Math.abs(p.z - 3.58)).toBeLessThan(0.56);
         if (Math.abs(p.z - 1) < 1.9) expect(Math.abs(p.x + 1.28)).toBeLessThan(0.56);
         expect(Math.max(Math.abs(p.x), Math.abs(p.z))).toBeLessThan(13.5);
@@ -349,6 +352,8 @@ describe("Diorama", () => {
       }
     }
     expect(longestStep).toBeLessThan(0.09);
+    expect(largestTurn).toBeLessThan(.15);
+    expect(speedError).toBeLessThan(.001);
   });
 });
 
