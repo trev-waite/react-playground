@@ -80,6 +80,7 @@ async function settle(page: Page, done: (current: State) => boolean): Promise<St
     const resting = current.layout !== "flight" && !current.flying && !current.gliding;
     if (resting && done(current)) return current;
     if (stopped.has(page) ? waited >= SETTLE_TIMEOUT_MS : Date.now() > deadline) return current;
+    // clock-allow: the pause between polls, under a deadline.
     await (stopped.has(page) ? page.clock.runFor(POLL_MS) : Bun.sleep(POLL_MS));
   }
 }
@@ -112,6 +113,7 @@ async function openedTab(open: () => Promise<void>): Promise<string | null> {
   tabs.on("Target.targetCreated", onTarget).on("Target.targetInfoChanged", onTarget);
   try {
     await open();
+    // clock-allow: a deadline on the tab, not a wait for it.
     const tab = await Promise.race([opened, Bun.sleep(SETTLE_TIMEOUT_MS).then(() => null)]);
     if (tab) await tabs.send("Target.closeTarget", { targetId: tab.id });
     return tab?.url ?? null;
@@ -428,6 +430,7 @@ async function checkLetterpressRouting(page: Page) {
     if (!bounds) throw new Error("Letterpress should show its scene at the wheel boundary.");
     await page.mouse.move(bounds.x + bounds.width / 4, bounds.y + bounds.height / 3);
     await page.mouse.wheel(0, delta);
+    // clock-allow: a span in which a wheel step past the end must not page.
     await page.waitForTimeout(800);
     expect((await state(page)).path === route, "a wheel step past the end of the deck should leave it on Letterpress");
   }

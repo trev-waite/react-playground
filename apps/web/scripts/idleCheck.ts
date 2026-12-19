@@ -86,12 +86,14 @@ try {
       .map(card => card.getAttribute("data-deck-card") ?? "a card"));
   if (failed.length > 0) throw new Error(`These cards failed to load, so the idle check cannot watch them: ${failed.join(", ")}.`);
   mountedCards = await page.evaluate(() => document.querySelectorAll("article[data-deck-card]").length);
+  // clock-allow: longer than any card's entrance, which the watch must not count as work off screen.
   await page.waitForTimeout(SETTLE_MS);
   if (new URL(page.url()).pathname !== STILL_CARD) throw new Error(`The idle check left ${STILL_CARD} for ${page.url()}.`);
   records = await page.evaluate(async watch => {
     const idle = (window as unknown as { __idle: { on: boolean; seen: { kind: "frame" | "timer"; stack: string }[] } }).__idle;
     idle.seen = [];
     idle.on = true;
+    // clock-allow: the span in which no card may keep scheduling work.
     await new Promise(resolve => setTimeout(resolve, watch));
     idle.on = false;
     return idle.seen;

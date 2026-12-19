@@ -264,6 +264,7 @@ async function checkTouchRelease(canvas: Locator) {
     const deadline = Date.now() + SETTLE_TIMEOUT_MS;
     while (!wanted(await pose())) {
       if (Date.now() > deadline) return false;
+      // clock-allow: the pause between polls of the pose, under a deadline.
       await page.waitForTimeout(100);
     }
     return true;
@@ -407,6 +408,8 @@ async function checkLargeText() {
 async function checkGallery() {
   const page = await browser.newPage(PHONE);
   await page.goto(url!);
+  // The page loads before the deck renders its cards, which a busy machine shows.
+  await page.locator("article[data-deck-card]").first().waitFor();
   const cards = await page
     .locator("article[data-deck-card]")
     .evaluateAll(cards => cards.map(card => ({ slug: card.getAttribute("data-deck-card") ?? "", title: card.getAttribute("aria-label") ?? "" })));
@@ -481,7 +484,7 @@ async function checkGallery() {
     await finger.send("Input.dispatchTouchEvent", { type: step ? "touchMove" : "touchStart", touchPoints: [{ x: 200, y: above - (above - 40) / 12 * step }] });
   }
   await page.waitForFunction(() => scrollY > 400);
-  // A finger that rests before lifting leaves no glide for the tap to land in.
+  // A finger that rests before lifting leaves no glide for the tap to land in. clock-allow: the finger's own rest.
   await page.waitForTimeout(120);
   await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   const swiped = await page.locator("article[data-deck-card] > a").evaluateAll(links => {
@@ -661,6 +664,7 @@ async function checkGestures() {
       await send("touchMove", { x, y: from.y + from.height / 2 + ((to.y - from.y) * step) / 10 });
     }
     await send("touchEnd");
+    // clock-allow: a span after the lift in which the deck must not page.
     await page.waitForTimeout(400);
     return page.evaluate(() => (window as unknown as { heldMoves: boolean[] }).heldMoves);
   };
@@ -693,6 +697,7 @@ async function checkGestures() {
     await send("touchStart", { x: middle.x - dx / 2, y: middle.y - dy / 2 });
     for (let step = 1; step <= 10; step++) await send("touchMove", { x: middle.x - dx / 2 + (dx * step) / 10, y: middle.y - dy / 2 + (dy * step) / 10 });
     await send("touchEnd");
+    // clock-allow: a span after the lift in which the deck must not page.
     await page.waitForTimeout(400);
     const after = await page.evaluate(() => document.scrollingElement!.scrollTop);
     const moves = await page.evaluate(() => (window as unknown as { heldMoves: boolean[] }).heldMoves);
@@ -794,6 +799,7 @@ async function checkGestures() {
     await send("touchStart", first);
     if (alreadyLifted) await tallLifted.waitFor({ timeout: SETTLE_TIMEOUT_MS });
     await send("touchStart", first, { x: first.x + 60, y: 38 });
+    // clock-allow: a span in which a hold the second finger cancelled must not lift the letter.
     if (!alreadyLifted) await page.waitForTimeout(200);
     if (await tallLifted.count() > 0) failures.push("A second touch should cancel a Letterpress hold.");
     await send("touchEnd");
@@ -806,6 +812,7 @@ async function checkGestures() {
   await send("touchStart", dragStart);
   await send("touchMove", dragPause);
   await tee.and(tallLifted).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  // clock-allow: the finger's own pause mid-drag.
   await page.waitForTimeout(260);
   await send("touchMove", dragEnd);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -865,6 +872,7 @@ async function checkGestures() {
   const next = order[order.indexOf("text/Letterpress") + 1];
   const duringFresh = await swipe(525);
   if (!next) {
+    // clock-allow: a span in which a swipe past the last card must not page.
     await page.waitForTimeout(600);
     if (new URL(page.url()).pathname !== "/text/Letterpress") failures.push("A swipe past the last card should leave the deck on Letterpress.");
   } else if (duringFresh === deckStart) {
@@ -978,9 +986,13 @@ async function checkCollapsedToolbars() {
       failures.push(`${shown}'s code sheet should rest on the caption bar's bottom edge, as one surface; it rests ${(bar.bottom - rest).toFixed(1)}px above it.`);
     }
     // A morph frame restyles only the elements that read it: one reaching the listing's thousands of tokens restyles them all, every frame.
-    const token = page.locator("dialog[open] pre code span span").first();
-    await token.waitFor({ state: "attached", timeout: SETTLE_TIMEOUT_MS });
-    const reached = await token.evaluate(span => ["--morph-in", "--morph-paint"].filter(name => getComputedStyle(span).getPropertyValue(name).trim() !== "0"));
+    // Found and read in one call: the highlighter swaps the tokens, and one read after it left reads as unstyled.
+    const reached: string[] = await page
+      .waitForFunction(() => {
+        const token = document.querySelector("dialog[open] pre code span span");
+        return token && ["--morph-in", "--morph-paint"].filter(name => getComputedStyle(token).getPropertyValue(name).trim() !== "0");
+      }, undefined, { timeout: SETTLE_TIMEOUT_MS })
+      .then(found => found.jsonValue() as Promise<string[]>);
     if (reached.length) failures.push(`${shown}'s code listing inherits ${reached.join(" and ")} from its sheet, so every frame of the morph restyles all of its code.`);
   }
   await page.getByRole("button", { name: "Close code" }).tap();

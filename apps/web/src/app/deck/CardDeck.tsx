@@ -793,7 +793,10 @@ export function CardDeck({
     // Only a scroll the reader made picks the page; a glide already knows where it is going.
     const settle = (top: number) => {
       settleTimer.current = setTimeout(() => {
-        const now = pageHost()?.scrollTop ?? top;
+        // Laid out again since, as a turned phone swaps the scrolling element, the deck put its pages back itself:
+        // this scroll was the old layout's, and read against the new one it would pick another card.
+        if (pageHost() !== host || latest.current.step !== step) return;
+        const now = host.scrollTop;
         // A long frame can hold this timer past the last scroll event while momentum still
         // carries the page; picking a page then would glide back against the reader's flick.
         if (Math.abs(now - top) > 1) {
