@@ -1,0 +1,57 @@
+{
+  "id": "e7cff9b9-f5f7-4460-975e-fa657808efe4",
+  "revision": 1,
+  "name": "Ink Aero",
+  "componentName": "InkAero",
+  "updatedAt": "2026-12-20T16:07:05.332073Z",
+  "createdAt": "2026-12-20T18:00:00.000Z",
+  "schemaVersion": 3,
+  "sourceFile": "source.tsx",
+  "draft": {
+    "version": 1,
+    "actions": [
+      {
+        "id": "run",
+        "label": "Run",
+        "mock": "form"
+      },
+      {
+        "id": "pause",
+        "label": "Hold",
+        "mock": "unform"
+      },
+      {
+        "id": "restart",
+        "label": "Spin up",
+        "mock": "replay"
+      }
+    ],
+    "sliders": [
+      {
+        "id": "density",
+        "label": "Air density (g/m\u00b3)",
+        "min": 900,
+        "max": 1350,
+        "step": 5,
+        "value": 1225
+      },
+      {
+        "id": "traces",
+        "label": "Tracer density",
+        "min": 8,
+        "max": 56,
+        "step": 1,
+        "value": 36
+      },
+      {
+        "id": "playback",
+        "label": "Playback speed",
+        "min": 5,
+        "max": 100,
+        "step": 1,
+        "value": 40
+      }
+    ]
+  },
+  "sourceDigest": "d08d48e57e31cc260fc55af8868976f82f0254ec2c74ca85b80dd536f2a70041"
+}
