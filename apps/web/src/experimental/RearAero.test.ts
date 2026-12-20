@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth } from "./ideas/RearAero/source";
+import { operatingLoads, wakeRise, brakeOpening, suspensionPose, crankPose, driveRatio, selector, valveLift, shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth } from "./ideas/RearAero/source";
 
 const reference = { speed: 240, ride: 45, opening: 0 };
 
@@ -541,4 +541,289 @@ test("front feet stay inboard and the rear endplate skirts clear the tyres at mi
   expect(foot).toBeLessThan(.88);
   expect(skirt).toBeCloseTo(.34, 2);
   expect(clearance).toBeGreaterThan(.035);
+});
+
+test("six piston pins follow the bank axes with fixed-length rods through two crank revolutions", () => {
+  for (const bank of [-1, 1]) for (let pair = 0; pair < 3; pair++) {
+    const axis = bank * Math.PI / 4;
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i <= 144; i++) {
+      const angle = i * Math.PI / 36;
+      const p = crankPose(angle, pair, bank);
+      expect(p.y + 0.12 * Math.cos(p.tilt)).toBeCloseTo(p.height * Math.cos(axis), 10);
+      expect(p.z + 0.12 * Math.sin(p.tilt)).toBeCloseTo(p.height * Math.sin(axis), 10);
+      low = Math.min(low, p.height);
+      high = Math.max(high, p.height);
+    }
+    expect(high - low).toBeCloseTo(0.053, 10);
+  }
+});
+
+test("exhaust and inlet lift once each per four-stroke cycle and clear the piston", () => {
+  for (const type of [-1, 1]) {
+    const peak = (type === 1 ? 1.5 : 2.5) * Math.PI;
+    expect(valveLift(peak, type)).toBeCloseTo(.01, 9);
+    expect(valveLift(peak + 2 * Math.PI, type)).toBeCloseTo(0, 9);
+    for (let i = 0; i < 720; i++) {
+      const p = crankPose(i * Math.PI / 180, 0, 1);
+      const lift = valveLift(p.cycle, type);
+      expect(valveLift(p.cycle + 4 * Math.PI, type)).toBeCloseTo(lift, 9);
+      expect(.177 - lift).toBeGreaterThan(p.height + .025);
+    }
+  }
+});
+
+test("all eight sequential ratios increase and only the selected fork moves", () => {
+  let prior = 0;
+  for (let gear = 1; gear <= 8; gear++) {
+    expect(driveRatio(gear)).toBeGreaterThan(prior);
+    prior = driveRatio(gear);
+    for (let fork = 0; fork < 4; fork++) {
+      expect(Math.sign(selector(fork, gear))).toBe(fork === Math.floor((gear - 1) / 2) ? (gear % 2 ? -1 : 1) : 0);
+    }
+  }
+  expect(driveRatio(1)).toBeCloseTo(1 / 3, 10);
+  expect(driveRatio(8)).toBe(1);
+});
+
+test("power unit ranges partition the mesh and every vertex has a valid rigid transform", () => {
+  const car = geometry();
+  const unit = car.powerUnit();
+  const pose = unit.pose(2, 3, 5, 4);
+  expect(pose.every(Number.isFinite)).toBe(true);
+  let first = 0;
+  for (const p of unit.parts) {
+    expect(p.start).toBe(first);
+    expect(p.end).toBeGreaterThan(first);
+    expect(p.end % 3).toBe(0);
+    first = p.end;
+  }
+  expect(first).toBe(car.indices.length);
+  let highest = 0;
+  for (let i = 9; i < car.vertices.length; i += 10) highest = Math.max(highest, car.vertices[i]!);
+  expect(highest + 1).toBe(pose.length / 16);
+  for (let i = 0; i < pose.length; i += 16) {
+    for (const j of [0, 4, 8]) expect(Math.hypot(pose[i + j]!, pose[i + j + 1]!, pose[i + j + 2]!)).toBeCloseTo(1, 6);
+  }
+});
+
+test("upright hardpoints stay inside the rims and both rockers preserve the pushrod length", () => {
+  type Point = [number, number, number];
+  const length = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  for (const front of [true, false]) {
+    const rest = suspensionPose(front, 1, 45);
+    const innerPlane = front ? .5965 : .52835;
+    for (const mm of [0, 18, 25, 45, 62, 80, 95]) {
+      const pose = suspensionPose(front, 1, mm);
+      const mirrored = suspensionPose(front, -1, mm);
+      expect(pose.hub).toEqual(rest.hub);
+      expect(pose.pivot[1] - rest.pivot[1]).toBeCloseTo((mm - 45) / 1000, 9);
+      expect(length(pose.foot, pose.head)).toBeCloseTo(length(rest.foot, rest.head), 9);
+      expect(length(pose.pin, pose.head)).toBeCloseTo(length(rest.pin, rest.head), 9);
+      expect(length(pose.pin, pose.pivot)).toBeCloseTo(length(rest.pin, rest.pivot), 9);
+      for (const key of ["apex", "base", "toe", "foot", "head", "pin", "anchor", "pivot", "diff"] as const) {
+        const [x, y, z] = pose[key];
+        expect(mirrored[key]).toEqual([x, y, -z]);
+      }
+      for (const [x, y, z] of [pose.apex, pose.base, pose.toe, pose.foot]) {
+        expect(z).toBeGreaterThan(innerPlane);
+        expect(y - pose.hub[1]).toBeGreaterThan(front ? -.1 : -.04);
+        expect(Math.hypot(x - pose.hub[0], y - pose.hub[1])).toBeLessThan(front ? .194 : .174);
+      }
+      if (!front) for (let i = 0; i <= 32; i++) {
+        const x = pose.head[0] + i / 32 * (pose.foot[0] - pose.head[0]);
+        const z = pose.head[2] + i / 32 * (pose.foot[2] - pose.head[2]);
+        const shaftX = pose.diff[0] * (pose.hub[2] - z) / (pose.hub[2] - pose.diff[2]);
+        expect(shaftX - x).toBeGreaterThan(.035 + .019);
+      }
+    }
+  }
+});
+
+test("all four brake scoops fit their aperture envelopes and feed stationary drums", () => {
+  const car = geometry();
+  car.chassis();
+  const ducts = car.axleParts.filter(p => p.kind === "duct");
+  expect(ducts).toHaveLength(4);
+  for (const { front, side, start, end } of ducts) {
+    const { diameter, width, height, x, y } = brakeOpening(front);
+    expect(diameter).toBeGreaterThanOrEqual(front ? .325 : .26);
+    expect(diameter).toBeLessThanOrEqual(front ? .345 : .28);
+    expect(width + .014).toBeLessThan(front ? .125 : .1);
+    expect(height).toBeLessThan(front ? .2 : .175);
+    expect((width + .014) * height).toBeLessThan(front ? .015 : .01);
+    expect(x - .008).toBeGreaterThan(front ? .18 : .1);
+    expect(y - height / 2).toBeGreaterThan(-.05);
+    const { hub } = suspensionPose(front, side, 45);
+    let inlet = 0, outlet = 0, depth = 0;
+    for (let j = start; j < end; j++) {
+      const k = car.indices[j]! * 10;
+      const dx = car.vertices[k]! - hub[0];
+      const dz = side * (car.vertices[k + 2]! - hub[2]);
+      if (car.vertices[k + 9] !== 0 || !Number.isFinite(dx + dz + car.vertices[k + 1]!)) throw new Error("Invalid stationary duct");
+      if (dz < 0) {
+        inlet = Math.max(inlet, -dx);
+        outlet = Math.max(outlet, dx);
+      }
+      depth = Math.max(depth, dz);
+    }
+    expect(inlet).toBeGreaterThan(x);
+    expect(outlet).toBeGreaterThan(x);
+    expect(depth).toBeGreaterThan(.05 + .06 * (front ? .334 : .4203));
+  }
+});
+
+test("operating speed changes the wing circulation and channel losses independently of dynamic pressure", () => {
+  for (const ride of [18, 45, 95]) for (const opening of [0, 50, 100]) {
+    const setup = { ride, opening, frontOpening: opening };
+    const low = operatingLoads({ ...setup, speed: 60 });
+    const high = operatingLoads({ ...setup, speed: 340 });
+    expect(low.q / high.q).toBeCloseTo((60 / 340) ** 2, 10);
+    expect(low.cl).toBeLessThan(high.cl);
+    expect(low.foreWing.cl).toBeLessThan(high.foreWing.cl);
+    expect(low.throat).toBeLessThan(high.throat);
+    expect(low.floorCp(-.29)).toBeGreaterThan(high.floorCp(-.29));
+    for (const result of [low, high]) {
+      expect(result.foreWing.field(-4.19, -ride / 1000).w).toBeCloseTo(0, 9);
+      expect(result.floorCp(.57)).toBeCloseTo(0, 9);
+      expect(result.floorSpeed(.57) * (ride + 155)).toBeCloseTo(result.throat * ride, 8);
+      expect(result.wingLoad / result.q).toBeCloseTo(result.cl * 1.19 * .47, 8);
+    }
+  }
+});
+
+test("mean wake rise changes with speed at fixed geometry and responds more strongly to rear flap opening", () => {
+  for (const ride of [18, 45, 95]) {
+    const rise = (speed: number, opening: number) => wakeRise({ ride, opening, speed });
+    const low = rise(60, 0), high = rise(340, 0), open = rise(340, 100);
+    if (low === null || high === null || open === null) throw new Error("Wake tracer did not reach the measurement plane");
+    expect(low).toBeGreaterThan(open);
+    expect(low).toBeLessThan(high);
+    expect(high - low).toBeLessThan(.1 * high);
+    for (const speed of [60, 340]) {
+      const wake = solvedWake({ ride, speed, opening: 0 });
+      expect(wake(1.3, 0, .4).vertical).toBeCloseTo(0, 9);
+      expect(wake(1.3, .9, 0).transverse).toBeCloseTo(0, 9);
+      expect(wake(1.3, .6, .8).axial).toBeCloseTo(wake(1.3, .6, -.8).axial, 9);
+    }
+  }
+});
+
+test("air speed moves rendered paths through both tyre wakes, the sidepod and the diffuser", () => {
+  function points(speed: number) {
+    const { vertices: v, indices, podStart, podEnd } = streamlines({ ...reference, speed }, 12);
+    const samples = new Map<string, number[]>();
+    const add = (name: string, k: number) => {
+      if (!samples.has(name)) samples.set(name, []);
+      samples.get(name)!.push(v[k + 1]!, v[k + 2]!);
+    };
+    for (let k = 0; k < v.length; k += 12) {
+      const x = v[k]!, y = v[k + 1]!, z = v[k + 2]!;
+      if (z < 0) continue;
+      if (Math.abs(x + 2.94) < .008 && z > .7 && y < .5) add("front", k);
+      if (Math.abs(x - .497) < .006 && z > .6 && y < .5) add("rear", k);
+      if (Math.abs(x - .45) < .014 && y < .11 && z < .5) add("floor", k);
+    }
+    for (let j = podStart; j < podEnd; j++) {
+      const k = 6 * indices[j]!;
+      if (Math.abs(v[k]! + 1.12) < .02) add("pod", k);
+    }
+    return samples;
+  }
+  const slow = points(60), fast = points(340);
+  for (const region of ["front", "rear", "floor", "pod"]) {
+    const a = slow.get(region), b = fast.get(region);
+    if (!a || !b) throw new Error("Missing sample " + region);
+    expect(a.length).toBe(b.length);
+    expect(a.some((n, i) => Math.abs(n - b[i]!) > .0001)).toBe(true);
+    if (region === "front" || region === "rear") {
+      expect(a.every((n, i) => Math.abs(n - b[i]!) < .01)).toBe(true);
+    }
+  }
+});
+
+test("the diffuser separation point moves continuously between sampling stations", () => {
+  for (const ride of [18, 45, 95]) {
+    let previous = -Infinity;
+    for (let speed = 60; speed <= 340; speed++) {
+      const { floorSpeed } = operatingLoads({ ...reference, speed, ride });
+      const { release, edge, layer } = diffuserLayer(speed, floorSpeed);
+      expect(release).toBeGreaterThan(edge[layer.separated - 1]!.x);
+      expect(release).toBeLessThanOrEqual(edge[layer.separated]!.x);
+      if (speed > 60) {
+        expect(release).toBeGreaterThan(previous);
+        expect(release - previous).toBeLessThan(.0003);
+      }
+      previous = release;
+    }
+  }
+});
+
+test("wake recovery continues to the outlet at every speed without overrunning the baked field", () => {
+  const ref = solvedWake(reference);
+  for (const speed of [60, 120, 240, 340]) {
+    const sample = solvedWake({ ...reference, speed });
+    for (const x of [.75, 3.25]) {
+      expect(sample(x, .35, .74).axial).toBeCloseTo(ref(x, .35, .74).axial, 8);
+    }
+    expect(sample(3.25, .35, .74).axial).toBeGreaterThan(sample(3.1, .35, .74).axial);
+  }
+});
+
+test("rendered diffuser tubes conserve volume flux through separation and lateral expansion", () => {
+  for (const ride of [18, 45, 95]) for (const speed of [60, 340]) {
+    const setup = { ...reference, ride, speed };
+    const { vertices: v } = streamlines(setup, 12);
+    let checked = 0;
+    // A constant fraction of the gap and the half-width bounds the same
+    // flux at every station along an individual core path.
+    for (let k = 12; k + 12 < v.length; k += 12) {
+      if (v[k]! < -1.51 || v[k]! > -1.48 || v[k + 1]! > ride / 1000 || v[k + 2]! <= 0 || v[k + 2]! >= .478) continue;
+      let flux = 0;
+      for (let i = k; v[i]! <= .57; i += 12) {
+        const u = (v[i]! - v[i - 12]!) / (v[i + 4]! - v[i - 8]!);
+        const current = u * v[i + 1]! * v[i + 2]!;
+        if (i === k) flux = current;
+        expect(current / flux).toBeCloseTo(1, 3);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(500);
+  }
+});
+
+test("the slotted wing leaves a forward-flowing wake and modest speed sensitivity at fixed ride", () => {
+  const area = (speed: number) => {
+    const r = operatingLoads({ ...reference, speed });
+    return (r.down + r.frontLoad) / r.q;
+  };
+  const gain = area(340) / area(60) - 1;
+  expect(gain).toBeGreaterThan(.02);
+  expect(gain).toBeLessThan(.08);
+  for (const speed of [60, 240, 340]) {
+    const setup = { ...reference, speed };
+    const probe = solvedWake(setup)(1, .885, 0);
+    expect(probe.axial).toBeGreaterThan(.65);
+    expect(probe.axial).toBeLessThan(1);
+    expect(probe.vertical / probe.axial).toBeLessThan(.45);
+    const rise = wakeRise(setup);
+    expect(rise).toBeGreaterThan(.15);
+    expect(rise).toBeLessThan(.32);
+  }
+});
+
+test("the reconstructed mean velocity conserves mass between wake stations", () => {
+  const h = .01;
+  for (const [ride, opening, speed] of [[18, 100, 60], [45, 0, 240], [95, 50, 340]] as const) {
+    const f = solvedWake({ ride, opening, speed });
+    let total = 0, count = 0;
+    for (let x = .8; x < 3.2; x += .1) for (let y = .02; y < 1.43; y += .1) for (let z = .02; z < 1.43; z += .1) {
+      const dx = f(x + h, y, z).axial - f(x - h, y, z).axial;
+      const dy = f(x, y + h, z).vertical - f(x, y - h, z).vertical;
+      const dz = f(x, y, z + h).transverse - f(x, y, z - h).transverse;
+      total += Math.abs(dx + dy + dz) / Math.max(1e-8, Math.abs(dx) + Math.abs(dy) + Math.abs(dz));
+      count++;
+    }
+    expect(total / count).toBeLessThan(.03);
+  }
 });

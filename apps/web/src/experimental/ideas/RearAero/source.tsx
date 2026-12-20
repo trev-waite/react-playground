@@ -163,24 +163,46 @@ const chord = sections.reduce((sum, s) => sum + s.c, 0);
 
 const efficiency = 0.83;
 type Vortex = { x: number; y: number; strength: number };
-function influence(x: number, y: number, v: Vortex, core = 0) {
-  const dx = x - v.x,
-    dy = y - v.y;
-  const scale = v.strength / (tau * (dx * dx + dy * dy + core * core));
-  return { u: -dy * scale, w: dx * scale };
-}
+const kinematicViscosity = 1.5e-5;
+const referenceDisplacement = (length: number) =>
+  0.046 * length * ((length * (baseline.speed / 3.6)) / kinematicViscosity) ** -0.2;
+type FlowRegime = { layerScale: number; beta: number; speed?: number };
 
 // Discrete vortex method. Bound circulation at quarter-panel, no normal velocity
 // at three quarters. Strengths are divided by freestream speed, so have units of m.
-function wing(opening: number, profiles = sections, width = span, groundGap?: number) {
-  // Opposite image circulation enforces zero through-flow at the moving road.
-  function velocity(x: number, y: number, p: Vortex, core = 0) {
-    const v = influence(x, y, p, core);
+function wing(
+  opening: number,
+  profiles: typeof sections,
+  width: number,
+  { layerScale, beta }: FlowRegime,
+  groundGap?: number,
+) {
+  // Estimate the change in slot mass flow from boundary-layer displacement
+  // on the upstream lip. Scale only the turning of the slot-fed elements.
+  const turning = profiles.map((_, k) => {
+    if (!k || layerScale <= 1) return 1;
+    const [x, y] = foil(k - 1, 1, opening, 1, profiles);
+    let gap = Infinity;
+    for (let j = 0; j <= 20; j++) {
+      const [a, b] = foil(k, 0.015 * j, opening, -1, profiles);
+      gap = Math.min(gap, Math.hypot(a - x, b - y));
+    }
+    const displacement = referenceDisplacement(profiles[k - 1]!.c);
+    return 1 - ((layerScale - 1) * displacement) / Math.max(gap - displacement, displacement * 2);
+  });
+  // Scale the transverse coordinate by Prandtl–Glauert beta in both
+  // the collocation and sampling kernels for linear subsonic flow.
+  const beta2 = beta * beta;
+  function velocity(x: number, y: number, p: Vortex) {
+    const dx = x - p.x,
+      dy = y - p.y;
+    const direct = (beta * p.strength) / (tau * (dx * dx + beta2 * dy * dy));
+    const v = { u: -dy * direct, w: dx * direct };
     if (groundGap !== undefined) {
-      const dy = y + p.y + 2 * groundGap,
-        dx = x - p.x;
-      const k = p.strength / (tau * (dx * dx + dy * dy + core * core));
-      v.u += dy * k;
+      // Opposite image circulation enforces zero through-flow at the road.
+      const imageY = y + p.y + 2 * groundGap;
+      const k = (beta * p.strength) / (tau * (dx * dx + beta2 * imageY * imageY));
+      v.u += imageY * k;
       v.w -= dx * k;
     }
     return v;
@@ -197,13 +219,19 @@ function wing(opening: number, profiles = sections, width = span, groundGap?: nu
         strength: 1,
         cx: mix(a[0], b[0], 0.75),
         cy: mix(a[1], b[1], 0.75),
-        slope: (b[1] - a[1]) / (b[0] - a[0]),
+        slope: (turning[k]! * (b[1] - a[1])) / (b[0] - a[0]),
       };
     }),
   );
-  // The finite-span correction fades upstream and vanishes at the road.
-  const spanFactor = (x: number, y: number) =>
-    groundGap === undefined ? 1 : smooth((y + groundGap) / 0.074) * smooth((x - frontSections[0]!.x + 0.42) / 0.42);
+  // Apply the same finite-span upwash at collocation and in the sampled
+  // field. Localise it to the wing before handing off to the trailing pair.
+  const leading = profiles[0]!.x,
+    height = profiles[0]!.y;
+  const spanFactor = (x: number, y: number) => {
+    const range = smooth(1 + (x - leading) / length) * (1 - smooth((x - leading - length) / width));
+    const vertical = 1 - smooth((Math.abs(y - height) - length / 2) / (width / 2));
+    return range * vertical * (groundGap === undefined ? 1 : smooth((y + groundGap) / 0.074));
+  };
   const n = panels.length;
   const matrix = panels.map((p) => {
     const row = panels.map((q) => {
@@ -246,18 +274,18 @@ function wing(opening: number, profiles = sections, width = span, groundGap?: nu
         dx = x - panel.x,
         dy = y - panel.y;
       const r = dx * dx + core2,
-        k = panel.strength / tau;
-      const direct = k / (r + dy * dy);
+        k = (beta * panel.strength) / tau;
+      const direct = k / (r + beta2 * dy * dy);
       u -= dy * direct;
       w += dx * direct;
       if (groundGap !== undefined) {
         const imageY = y + panel.y + 2 * groundGap;
-        const image = k / (r + imageY * imageY);
+        const image = k / (r + beta2 * imageY * imageY);
         u += imageY * image;
         w -= dx * image;
       }
     }
-    if (groundGap !== undefined) w += induced * spanFactor(x, y);
+    w += induced * spanFactor(x, y);
     return { u, w, cp: 1 - u * u - w * w };
   }
   return { cl, induced, panels, field };
@@ -266,28 +294,58 @@ function wing(opening: number, profiles = sections, width = span, groundGap?: nu
 const flapRoot = 0.155,
   flapTip = 0.91;
 const foreArea = 2 * frontHalf * frontSections.reduce((a, b) => a + b.c, 0);
-export function loads({ ride, opening, speed, frontOpening = 0 }: Setup, density = 1.225) {
+
+// At fixed geometry Re varies with U. The turbulent flat-plate estimates for
+// displacement thickness and skin friction both scale as Re^(-1/5).
+const layerRatio = (speed: number) => (baseline.speed / speed) ** 0.2;
+export function operatingLoads(setup: Setup, density = 1.225) {
+  const mach = setup.speed / (3.6 * 343);
+  return loads(setup, density, {
+    speed: setup.speed,
+    layerScale: layerRatio(setup.speed),
+    beta: Math.sqrt(1 - mach * mach),
+  });
+}
+
+// Hold the reference coefficients fixed for pure dynamic-pressure comparisons.
+export function loads(
+  { ride, opening, speed, frontOpening = 0 }: Setup,
+  density = 1.225,
+  regime: FlowRegime = { layerScale: 1, beta: 1 },
+) {
+  const { layerScale } = regime;
   const v = speed / 3.6,
     q = 0.5 * density * v * v,
     gap = ride / 1000;
-  const { cl, induced, panels, field } = wing(opening);
-  const foreWing = wing(frontOpening, frontSections, 2 * frontHalf, gap);
-  const locked = frontOpening === 0 ? foreWing : wing(0, frontSections, 2 * frontHalf, gap);
+  const { cl, induced, panels, field } = wing(opening, sections, span, regime);
+  const foreWing = wing(frontOpening, frontSections, 2 * frontHalf, regime, gap);
+  const locked = frontOpening === 0 ? foreWing : wing(0, frontSections, 2 * frontHalf, regime, gap);
   const lift = mix(locked.cl, foreWing.cl, flapTip - flapRoot);
   const inducedDrag = mix(locked.cl * locked.induced, foreWing.cl * foreWing.induced, flapTip - flapRoot);
   const wingLoad = q * span * chord * cl;
   // Quasi-1D moving-ground channel. Bernoulli with entrance and wall losses,
   // limited diffuser recovery and loss of attachment at excessive expansion.
-  const expansion = 1 - (gap / (gap + ramp(0.57))) ** 2;
-  // The two penalty terms approximate low-clearance separation and side leakage.
-  const recovery = (0.77 * expansion) / (1 + (0.021 / gap) ** 4 + (gap / 0.115) ** 2);
-  const friction = (0.008 * 1.2) / (2 * gap);
-  const throat = 1 / Math.sqrt(1 + 0.06 + friction - recovery);
+  const displacementChange = referenceDisplacement(1.2) * (layerScale - 1);
+  const effective = gap - displacementChange;
+  const friction = (0.008 * layerScale * 1.2) / (2 * effective);
+  const efficiency = 0.77 / (1 + (0.021 / effective) ** 4 + (effective / 0.115) ** 2);
+  const expansion = (height: number) => 1 - (effective / (effective + height)) ** 2;
+  const coreVelocity = (exit: number) => 1 / Math.sqrt(1.06 + friction - efficiency * expansion(exit));
+  // Predict attachment with the full roof, then use the released shear
+  // layer as the effective expansion for both pressure recovery and flux.
+  const predicted = coreVelocity(ramp(0.57));
+  const diffuserFlow = diffuserLayer(
+    regime.speed ?? baseline.speed,
+    (x) => (predicted * effective) / (effective + ramp(x)),
+  );
+  const core = coreVelocity(diffuserFlow.ceiling(0.57, 0));
+  const throat = (core * effective) / gap;
   const floorCp = (x: number) => {
     const losses = 0.06 + friction * clamp((x + 1.49) / 1.2);
-    const recovered = (recovery * (1 - (gap / (gap + ramp(x))) ** 2)) / expansion;
-    return 1 - throat ** 2 * (1 + losses - recovered);
+    const recovered = efficiency * expansion(diffuserFlow.ceiling(Math.min(0.57, x), 0));
+    return (1 - core ** 2 * (1 + losses - recovered)) / regime.beta;
   };
+  // Section mean includes the stagnant region above the separated core.
   const floorSpeed = (x: number) => (throat * gap) / (gap + ramp(x));
   let floorLoad = 0,
     pressureDrag = 0;
@@ -299,14 +357,20 @@ export function loads({ ride, opening, speed, frontOpening = 0 }: Setup, density
     floorLoad += suction * dx;
     pressureDrag += suction * (ramp(x + dx / 2) - ramp(x - dx / 2));
   }
-  const wingDrag = wingLoad * induced + q * span * chord * 0.031;
+  // Only the skin-friction portion of profile drag follows the wall law.
+  const profileDrag = 0.031 + 2 * 0.004 * (layerScale - 1);
+  const wingDrag = wingLoad * induced + q * span * chord * profileDrag;
   // Projected tyre drag and residual body drag area are estimates, not team data.
-  const drag = wingDrag + pressureDrag + q * (2 * tyreArea(rearTyre) * 0.56 + 0.077 + 0.004 * 2.06 * throat ** 2);
+  const drag =
+    wingDrag + pressureDrag + q * (2 * tyreArea(rearTyre) * 0.56 + 0.077 + 0.004 * layerScale * 2.06 * throat ** 2);
   return {
+    displacementChange,
+    diffuserFlow,
+    profileDrag,
     foreWing,
     locked,
     frontLoad: q * foreArea * lift,
-    frontDrag: q * (foreArea * (inducedDrag + 0.031) + 2 * tyreArea(frontTyre) * 0.56 + 0.047),
+    frontDrag: q * (foreArea * (inducedDrag + profileDrag) + 2 * tyreArea(frontTyre) * 0.56 + 0.047),
     down: wingLoad + floorLoad,
     drag,
     wingLoad,
@@ -342,7 +406,9 @@ const carbon = 0,
   boardCarbon = 16,
   wheelRing = 17,
   rearPaint = 18,
-  mirrorGlass = 19;
+  mirrorGlass = 19,
+  steel = 43,
+  satin = 49;
 const stride = 10;
 type Surface = (u: number, v: number) => V;
 
@@ -535,6 +601,186 @@ export function intakePoint(u: number, v: number, s: number): V {
   return p;
 }
 
+const crankY = 0.09,
+  throwRadius = 0.0265,
+  rodLength = 0.12;
+const camHeight = 0.25,
+  camBase = 0.012,
+  valveSeat = 0.178;
+const timingModule = camHeight / (8 + 45 + 51 + 23 + Math.sqrt(39 ** 2 - 18 ** 2));
+const camOffset = 18 * timingModule;
+const valveTilt = Math.atan((camOffset - 0.016) / (camHeight - valveSeat));
+const inputTeeth = [15, 18, 21, 23, 25, 27, 29, 30];
+const rollingRatio = hubHeight(rearTyre) / hubHeight(frontTyre);
+const finalDrive = (36 / 24) * (36 / 12);
+const jointLimit = 62;
+export function selector(i: number, gear: number) {
+  return gear === 2 * i + 1 ? -0.003 : gear === 2 * i + 2 ? 0.004 : 0;
+}
+export const driveRatio = (gear: number) => inputTeeth[gear - 1]! / (60 - inputTeeth[gear - 1]!);
+const driveViews = {
+  Assembly: { target: -1.05, yaw: 0.08, pitch: 0.54, zoom: 1.1 },
+  V6: { target: -0.878, yaw: -0.29, pitch: 0.24, zoom: 3.26 },
+  Battery: { target: -1.537, yaw: -0.29, pitch: 0.88, zoom: 2.94 },
+  Gearbox: { target: -0.282, yaw: 0.31, pitch: 0.41, zoom: 2.94 },
+  "Front axle": { target: -3.36, yaw: -1.16, pitch: 0.38, zoom: 1.68 },
+  "Rear axle": { target: -0.12, yaw: 1.16, pitch: 0.38, zoom: 1.68 },
+};
+type Study = keyof typeof driveViews;
+function inspectionView(study: Study, brakes = false) {
+  if (!brakes) return driveViews[study];
+  return { target: study === "Front axle" ? -3.435 : -0.035, yaw: -1.84, pitch: 0.145, zoom: 4.17 };
+}
+const driveDefaults = { spread: 100, rpm: 9600, gear: 5, play: 1, brakes: false };
+type Drive = typeof driveDefaults & { study: Study; cutaway: boolean };
+const crankX = (pair: number) => -0.872 + 0.101 * (pair - 1);
+const bankAngle = (bank: number) => (bank * pi) / 4;
+// Shared journals give the two banks alternating 90° and 150° firing intervals.
+export function valveLift(angle: number, type: number) {
+  const phase = angle - (type === 1 ? 1.5 : 2.5) * pi;
+  const distance = 2 * Math.acos(clamp(Math.cos(phase / 2), -1, 1));
+  return 0.01 * Math.cos(Math.min(pi / 2, distance * 0.83)) ** 2;
+}
+export function crankPose(angle: number, pair: number, bank: number) {
+  const pin = angle - (pair * tau) / 3;
+  const bankAxis = bankAngle(bank),
+    relative = pin - bankAxis;
+  const tilt = -Math.asin((throwRadius * Math.sin(relative)) / rodLength);
+  return {
+    pin,
+    y: throwRadius * Math.cos(pin),
+    z: throwRadius * Math.sin(pin),
+    height: throwRadius * Math.cos(relative) + rodLength * Math.cos(tilt),
+    tilt: bankAxis + tilt,
+    cycle: relative - pair * tau,
+  };
+}
+type Motion = (
+  angle: number,
+  output: number,
+  selected: number,
+  turbo: number,
+) => [number, number, number, number, number?];
+type UnitPart = "exhaust" | "cooling" | "engine" | "battery" | "gearbox";
+type UnitRange = { part: UnitPart; caseSide: number; start: number; end: number };
+type Panel = { start: number; end: number; delta: V; housing: boolean; wheels: boolean };
+
+export const brakeOpening = (front: boolean) =>
+  front
+    ? { width: 0.066, height: 0.114, x: 0.203, y: 0.065, diameter: 0.335 }
+    : { width: 0.05, height: 0.088, x: 0.184, y: 0.056, diameter: 0.27 };
+type RunningPart =
+  | "bulkhead"
+  | "duct"
+  | "carcass"
+  | "tread"
+  | "rim"
+  | "hub"
+  | "brake"
+  | "carrier"
+  | "arms"
+  | "halfshaft"
+  | "pushrod"
+  | "mount"
+  | "rocker"
+  | "damper"
+  | "piston";
+type AxleRange = { front: boolean; side: number; kind: RunningPart; start: number; end: number };
+const along = (a: V, b: V, t: number): V => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+const axleName = (view?: Study) => view === "Front axle" || view === "Rear axle";
+// The pushrod fixes the distance to a point on the rocker. Solve the
+// intersection in the rocker's plane, choosing the outboard branch.
+export function suspensionPose(front: boolean, s: number, mm: number) {
+  const tyre = front ? frontTyre : rearTyre;
+  const gap = mm * 0.001;
+  const hub: V = [front ? -3.4 : 0, hubHeight(tyre), s * (wheelCenter(tyre) - tyre.rim * 0.56)];
+  const diff: V = [-0.055, 0.318 + gap, s * 0.137];
+  const mount = hub[2] + s * 0.041;
+  const apex: V = [hub[0] - 0.012, hub[1] + (front ? 0.116 : 0.104), mount];
+  const base: V = [hub[0] - (front ? 0.041 : 0.061), hub[1] - (front ? 0.086 : 0.031), mount];
+  const foot: V = [base[0] - 0.014, base[1] + 0.011, mount - s * 0.013];
+  const toe: V = [hub[0] + 0.09, hub[1] - 0.012, mount];
+  const pivot: V = front ? [-3.25, 0.368 + gap, s * 0.084] : [-0.163, 0.376 + gap, s * 0.07];
+  const dy = foot[1] - pivot[1],
+    dz = Math.abs(foot[2]) - Math.abs(pivot[2]);
+  const length = Math.hypot(dy + gap - 0.045 - 0.048, dz - 0.05);
+  const radius = Math.hypot(0.048, 0.05);
+  const theta =
+    Math.atan2(dz, dy) -
+    Math.acos(
+      clamp((dy * dy + dz * dz + radius * radius - length * length) / (2 * radius * Math.hypot(dy, dz)), -1, 1),
+    );
+  const angle = theta - Math.atan2(0.05, 0.048);
+  function turn(y: number, z: number): V {
+    return [
+      pivot[0],
+      pivot[1] + y * Math.cos(angle) - z * Math.sin(angle),
+      pivot[2] + s * (y * Math.sin(angle) + z * Math.cos(angle)),
+    ];
+  }
+  const head = turn(0.048, 0.05),
+    pin = turn(0.047, -0.035);
+  const anchor: V = [
+    pivot[0] + (front ? -0.238 : 0.216),
+    pivot[1] - (front ? 0.085 : 0.114),
+    s * (front ? 0.077 : 0.071),
+  ];
+  return { hub, diff, foot, pivot, head, pin, anchor, apex, base, toe };
+}
+const identityFrame = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+// Align the part's axis to its current pair of hardpoints. Only sliding
+// shafts change length. The fork, rocker and pushrod stay rigid.
+function axisFrame(a: V, b: V, c: V, d: V, spin = 0, rigid = false) {
+  const source = minus(b, a),
+    dest = minus(d, c);
+  const frame = (delta: V) => {
+    const w = unit(delta),
+      u = unit(cross(w, [0, 1, 0]));
+    return [u, cross(w, u), w] as const;
+  };
+  const [x, y, z] = frame(source),
+    [u, v, w] = frame(dest);
+  const cos = Math.cos(spin),
+    sin = Math.sin(spin),
+    scale = rigid ? 1 : Math.hypot(...dest) / Math.hypot(...source);
+  const m = new Float32Array(16);
+  for (let i = 0; i < 3; i++) {
+    let shift = c[i]!;
+    for (let j = 0; j < 3; j++) {
+      const value = (x[j]! * cos - y[j]! * sin) * u[i]! + (x[j]! * sin + y[j]! * cos) * v[i]! + z[j]! * scale * w[i]!;
+      m[4 * j + i] = value;
+      shift -= a[j]! * value;
+    }
+    m[12 + i] = shift;
+  }
+  m[15] = 1;
+  return m;
+}
+
+// Share each corner's articulation between shadow and colour passes.
+function runningFrames(front: boolean, side: number) {
+  const rest = suspensionPose(front, side, 0);
+  const h = rest.hub,
+    axis: V = [h[0], h[1], h[2] + 1];
+  const frames: Partial<Record<RunningPart, Float32Array>> = {};
+  let last = -1,
+    pose = rest;
+  return {
+    frames,
+    update(ride: number, angle: number) {
+      if (ride !== last) {
+        last = ride;
+        pose = suspensionPose(front, side, ride);
+        frames.pushrod = axisFrame(rest.head, rest.foot, pose.head, pose.foot);
+        frames.rocker = axisFrame(rest.pivot, rest.head, pose.pivot, pose.head);
+        frames.damper = axisFrame(rest.anchor, rest.pin, pose.anchor, pose.pin, 0, true);
+        frames.piston = axisFrame(rest.pin, rest.anchor, pose.pin, pose.anchor, 0, true);
+      }
+      if (!front) frames.halfshaft = axisFrame(rest.diff, rest.hub, pose.diff, pose.hub, side * angle);
+      frames.rim = frames.brake = frames.hub = axisFrame(h, axis, h, axis, front ? angle * rollingRatio : angle);
+    },
+  };
+}
 export function geometry() {
   const vertices: number[] = [],
     indices: number[] = [];
@@ -571,7 +817,7 @@ export function geometry() {
         vertices.push(
           ...pts[k]!,
           ...n,
-          material + (removable ? 20 : 0),
+          material + (removable && material < 20 ? 20 : 0),
           i / rows,
           j / cols,
           move ? move(i / rows, j / cols) : ride,
@@ -654,7 +900,140 @@ export function geometry() {
       true,
     );
   }
+  const axleParts: AxleRange[] = [];
+  function recordAxle(front: boolean, side: number) {
+    let start = indices.length;
+    return (kind: RunningPart) => {
+      axleParts.push({ front, side, kind, start, end: indices.length });
+      start = indices.length;
+    };
+  }
+  // Stationary carbon scroll, referenced to the upright rather than the rim.
+  // Each row gives x, height, lateral offset, section radii and local lean.
+  function brakeDuct(front: boolean, s: number, hub: V) {
+    const [x, y, z] = hub;
+    const drumRadius = front ? 0.194 : 0.174;
+
+    // The feed and return terminate separately in the annular gallery outside
+    // the rotating disc. Keep the exit of the bend beyond the 50 mm plane.
+    const crown = front ? 0.177 : 0.15;
+    const mouth = brakeOpening(front);
+    const { width, height } = mouth;
+    const vent = (out: boolean) => {
+      const side = out ? 1 : -1,
+        w = width / 2,
+        h = height / 2;
+      const offset = front ? -0.048 : -0.032;
+      const path = [
+        [mouth.x, mouth.y, offset, h, w, 0],
+        [mouth.x - 0.008, mouth.y, offset, h + 0.002, w + 0.002, 0],
+        [mouth.x - 0.033, mouth.y + 0.008, offset + 0.003, h + 0.002, w + 0.004, 0.09],
+        [0.137, front ? 0.108 : 0.097, offset + 0.008, h * 0.84, w + 0.006, 0.37],
+        [0.105, front ? 0.129 : 0.118, -0.01, h * 0.65, w + 0.006, 0.79],
+        [0.081, front ? 0.15 : 0.136, 0.014, h * 0.49, w + 0.002, 1.06],
+        [0.063, crown - 0.008, 0.046, 0.012, 0.024, 1.18],
+        [0.055, crown - 0.004, 0.069, 0.009, 0.021, 1.31],
+        [0.05, crown, 0.091, 0.008, 0.019, 1.42],
+        [0.043, crown, 0.107, 0.008, 0.018, 1.5],
+      ];
+      const edge = (u: number, v: number, r: number, fold = 0): V => {
+        const [a, b, c, ry, rz, tilt] = station(path, u) as [number, number, number, number, number, number];
+        const theta = tau * v;
+        const rounded = (n: number) => Math.sign(n) * Math.abs(n) ** 0.78;
+        const vertical = rounded(Math.sin(theta)),
+          across = rounded(Math.cos(theta));
+        const rise = (ry + r) * vertical;
+        const lateral = (rz + r) * across;
+        const t = tilt * (1 - smooth((u - 0.64) / 0.36));
+        const turn = 1.26 * smooth((u - 0.32) / 0.4);
+        const crossX = rise * Math.sin(t);
+        return [
+          x + side * (a + fold + crossX * Math.cos(turn) + lateral * Math.sin(turn) + (1 - u) ** 4 * 0.008 * across),
+          y + b + rise * Math.cos(t),
+          z + s * (c + lateral * Math.cos(turn) - crossX * Math.sin(turn) + 0.007 * vertical * (1 - u) ** 3),
+        ];
+      };
+      grid(weave, 36, 28, (u, v) => edge(u, v, 0), true);
+      grid(carbon, 36, 28, (u, v) => edge(u, v, -0.0026), true);
+      grid(weave, 6, 28, (u, v) => edge(0, v, 0.0013 * (Math.cos(pi * u) - 1), 0.0013 * Math.sin(pi * u)), true);
+
+      grid(satin, 1, 28, (u, v) => edge(1, v, -0.0026 * u), true);
+      for (const f of [-0.49, 0, 0.49]) {
+        const v = Math.asin(Math.sign(f) * Math.abs(f) ** (1 / 0.78)) / tau;
+        const ends = (u: number) => [edge(u, v, -0.001), edge(u, 0.5 - v, -0.001)] as const;
+        if (!out) tube(satin, ...ends(0.037), 0.006, 0.006, 12, 0.29);
+        else
+          grid(satin, 6, 8, (u, t) => {
+            const [a, b] = ends(0.034 + 0.137 * u);
+            const p = along(a, b, t);
+            p[1] += 0.002 * Math.sin(pi * u);
+            return p;
+          });
+      }
+      if (!out) tube(satin, edge(0.041, 0.25, -0.001), edge(0.041, 0.75, -0.001), 0.002, 0.002, 12);
+    };
+    vent(false);
+    vent(true);
+    const arc = (m: number, r1: number, r2: number, a: number, b: number) => {
+      grid(
+        m,
+        1,
+        64,
+        (u, v) => {
+          const r = mix(r1, r2, u);
+          return [x + r * Math.cos(tau * v), y + r * Math.sin(tau * v), z + s * mix(a, b, u)];
+        },
+        true,
+      );
+    };
+    arc(weave, 0.069, 0.083, 0.021, 0.009);
+    for (const side of [-1, 1]) {
+      const pad: V = [x + side * 0.118, y + 0.103, z + s * 0.006];
+      tube(satin, pad, [x + side * 0.127, y + 0.102, z - s * 0.023], 0.018, 0.012, 16, 0.72);
+      tube(titanium, [x + side * 0.115, y + 0.079, z + s * 0.037], pad, 0.009, 0.008);
+    }
+    const port = (a: number) =>
+      a >= pi ? 0 : smooth((0.4 - Math.abs(Math.acos(Math.abs(Math.cos(a))) - 0.91)) / 0.15);
+    grid(
+      weave,
+      1,
+      96,
+      (u, v) => {
+        const a = tau * v,
+          r = mix(0.083, drumRadius - 0.004 - 0.062 * port(a), u);
+        return [x + r * Math.cos(a), y + r * Math.sin(a), z + s * mix(0.009, 0.005, u)];
+      },
+      true,
+    );
+    arc(alloy, drumRadius - 0.004, drumRadius, 0.005, 0.009);
+    const barrelEnd = 0.126;
+    arc(weave, drumRadius, drumRadius, 0.009, barrelEnd);
+    arc(carbon, drumRadius - 0.002, drumRadius - 0.002, 0.01, barrelEnd);
+    arc(graphite, drumRadius - 0.002, drumRadius, barrelEnd, barrelEnd);
+    arc(satin, drumRadius - 0.002, drumRadius - 0.006, barrelEnd, barrelEnd + 0.003);
+    arc(weave, drumRadius - 0.006, drumRadius - 0.013, barrelEnd + 0.003, barrelEnd + 0.003);
+    arc(graphite, drumRadius - 0.013, drumRadius - 0.014, barrelEnd + 0.003, barrelEnd);
+    arc(satin, drumRadius - 0.014, drumRadius - 0.014, barrelEnd, barrelEnd - 0.006);
+
+    for (let j = 0; j < 10; j++) {
+      const a = (tau * (j + 0.5)) / 10;
+      if (port(a) > 0.15) continue;
+      const boss: V = [x + (drumRadius - 0.014) * Math.cos(a), y + (drumRadius - 0.014) * Math.sin(a), z + s * 0.006];
+      lathe(
+        titanium,
+        boss,
+        2,
+        [
+          [0, 0.004],
+          [-0.002 * s, 0.004],
+          [-0.002 * s, 0.0018],
+        ],
+        8,
+      );
+    }
+  }
   function wheel(s: number, front = false) {
+    const mark = recordAxle(front, s);
     ride = 0;
     const tyre = front ? frontTyre : rearTyre;
     const center: V = [front ? -3.4 : 0, hubHeight(tyre), s * wheelCenter(tyre)];
@@ -669,7 +1048,9 @@ export function geometry() {
     const shoulder = slickProfile(front);
     const inside = shoulder.map(([z, r]): [number, number] => [-z, r]);
     ring(rubber, [...inside, ...shoulder.slice(7, -1).reverse()]);
+    mark("carcass");
     ring(sidewall, shoulder.slice(0, 8));
+    mark("tread");
     const lip = tyre.rim / 2,
       seat = tyre.seat / 2;
     ring(graphite, [
@@ -688,11 +1069,11 @@ export function geometry() {
       [seat, 0.2314],
     ]);
     wheelHardware = tyre;
-    const hub: V = [0, 0.355, s * 0.757];
+    const barrelCenter: V = [0, 0.355, s * 0.757];
     const barrel = (m: number, profile: [number, number][], n = 96) =>
       lathe(
         m,
-        hub,
+        barrelCenter,
         2,
         profile.map(([z, r]) => [s * z, r]),
         n,
@@ -782,18 +1163,6 @@ export function geometry() {
       [0.179, 0.019],
       [0.179, 0.0001],
     ]);
-    barrel(weave, [
-      [-0.153, 0.206],
-      [-0.183, 0.196],
-      [-0.197, 0.166],
-      [-0.2, 0.074],
-      [-0.192, 0.048],
-    ]);
-    barrel(alloy, [
-      [-0.201, 0.128],
-      [-0.202, 0.132],
-      [-0.201, 0.135],
-    ]);
     // Pierced annulus. Each sector runs from its shared radial edges to
     // a chamfered bore with a recessed carbon backing.
     for (let i = 0; i < 24; i++) {
@@ -811,103 +1180,486 @@ export function geometry() {
       grid(graphite, 1, 16, (u, v) => vent(v, 0.82, 0.1475 - 0.006 * u), true);
       grid(carbon, 1, 16, (u, v) => vent(v, 0.82 * (1 - u), 0.1415), true);
     }
-    lathe(weave, [0, 0.393, s * 0.56], 0, [
-      [-0.091, 0.054],
-      [-0.181, 0.074],
-      [-0.192, 0.07],
-      [-0.191, 0.06],
-      [-0.16, 0.046],
-    ]);
-    lathe(carbon, [0, 0.393, s * 0.56], 0, [
-      [-0.161, 0.046],
-      [-0.158, 0.001],
-    ]);
-    // Upright, brake scoop and caliper.
-    ellipsoid(graphite, [0, 0.36, 0.554 * s], 0.087, 0.168, 0.046);
-    ellipsoid(weave, [-0.078, 0.4, 0.557 * s], 0.072, 0.078, 0.042);
-    plate(
-      orange,
-      [
-        [-0.14, 0.288],
-        [-0.11, 0.271],
-        [-0.088, 0.296],
-        [-0.088, 0.427],
-        [-0.124, 0.443],
-        [-0.145, 0.407],
-      ],
-      s * 0.577,
-      0.04,
-    );
-    ride = 1;
+    mark("rim");
     wheelHardware = undefined;
-    const pickup = wheelCenter(tyre) - tyre.rim * 0.56;
-    if (front) {
-      for (const [x, y, bx, by, w] of [
-        [-3.69, 0.36, -0.019, 0.472, 0.038],
-        [-3.037, 0.432, -0.019, 0.472, 0.039],
-        [-3.58, 0.238, 0.015, 0.25, 0.042],
-        [-2.906, 0.257, 0.015, 0.25, 0.039],
-        [-3.17, 0.484, 0.018, 0.256, 0.019],
-        [-3.18, 0.339, 0.068, 0.349, 0.024],
-      ] as const) {
-        const a: V = [x, y, s * (x < -3.45 ? 0.103 : 0.157)],
-          b: V = [-3.4 + bx, by - deflection, s * pickup];
-        tube(carbon, [x, y, 0], a, 0.023);
-        tube(weave, a, b, w * 0.91, w * 0.68, 16, 0.31, true);
-        ellipsoid(graphite, a, 0.033, 0.019, 0.024);
-        ride = 0;
-        ellipsoid(alloy, b, 0.021, 0.02, 0.019);
-        ride = 1;
-      }
-      return;
-    }
-    const inner: V = [-0.055, 0.318, 0.137 * s],
-      outer: V = [0, hubHeight(tyre), pickup * s];
-    tube(graphite, inner, outer, 0.016, 0.016, 20, 1, true);
-    for (const end of [0, 1]) {
-      ride = 1 - end;
-      const joint = end ? outer : inner;
-      ellipsoid(graphite, joint, 0.039, 0.039, 0.046);
-      const shaft = minus(outer, inner);
-      const normal = unit(cross(shaft, [0, 1, 0])),
-        binormal = unit(cross(normal, shaft));
-      const station = (u: number) => mix(end, 1 - end, (0.022 + 0.053 * u) / Math.hypot(...shaft));
-      grid(
-        rubber,
-        40,
-        24,
-        (u, v) => {
-          const t = station(u);
-          const radius = 0.032 - 0.016 * u + 0.005 * Math.sin(4 * pi * u) ** 2;
-          return inner.map(
-            (a, k) => a + shaft[k]! * t + radius * (normal[k]! * Math.cos(tau * v) + binormal[k]! * Math.sin(tau * v)),
-          ) as V;
-        },
-        true,
-        (u) => 1 - station(u),
+    const { hub, foot, head, diff, apex, base, toe } = suspensionPose(front, s, 0);
+    brakeDuct(front, s, hub);
+    mark("duct");
+    const [hx, hy, hz] = hub;
+    const plane = (z: number) => hz + s * z;
+    const spindle = (m: number, points: number[][], n = 48) =>
+      lathe(
+        m,
+        hub,
+        2,
+        points.map(([z, r]) => [s * z!, r!]),
+        n,
+      );
+    spindle(graphite, [
+      [-0.013, 0.024],
+      [-0.015, 0.055],
+      [0.004, 0.076],
+      [0.054, 0.078],
+      [0.065, 0.056],
+      [0.065, 0.032],
+    ]);
+    // Forged upright. A continuous web flares into the bearing and the steering boss.
+    const web = [
+      [base[1] - 0.019, base[0], 0.004, 0.006],
+      [base[1] - 0.013, base[0], 0.023, 0.015],
+      [base[1], base[0] + 0.012, 0.04, 0.018],
+      [mix(base[1], hy, 0.6), hx, 0.068, 0.019],
+      [hy - 0.012, hx + 0.021, 0.085, 0.019],
+      [hy + 0.016, hx + 0.01, 0.073, 0.018],
+      [hy + 0.053, hx, 0.049, 0.017],
+      [apex[1] - 0.015, apex[0], 0.026, 0.016],
+      [apex[1] + 0.01, apex[0], 0.022, 0.014],
+      [apex[1] + 0.019, apex[0], 0, 0],
+    ];
+    grid(
+      titanium,
+      36,
+      28,
+      (u, v) => {
+        const [y, x, rx, rz] = station(web, u) as [number, number, number, number];
+        const curve = (a: number) => Math.sign(a) * Math.abs(a) ** 0.53;
+        return [x + rx * curve(Math.cos(tau * v)), y, plane(0.037 + rz * curve(Math.sin(tau * v)))];
+      },
+      true,
+    );
+    for (const end of [apex, base, toe]) {
+      ellipsoid(graphite, end, 0.024, 0.021, 0.023);
+      lathe(
+        titanium,
+        end,
+        2,
+        [
+          [s * 0.005, 0.018],
+          [s * 0.018, 0.016],
+          [s * 0.02, 0.011],
+          [s * 0.02, 0.003],
+        ],
+        16,
       );
     }
-    ride = 1;
-    for (const [x, y, z, bx, by, w] of [
-      [-0.54, 0.402, 0.19, -0.025, 0.476, 0.043],
-      [0.192, 0.377, 0.105, -0.025, 0.476, 0.038],
-      [-0.47, 0.19, 0.22, 0.006, 0.245, 0.049],
-      [0.287, 0.228, 0.087, 0.006, 0.245, 0.046],
-      [0.322, 0.303, 0.077, 0.078, 0.345, 0.027],
-      [-0.163, 0.465, 0.12, 0.012, 0.239, 0.022],
-    ] as const) {
-      const a: V = [x, y, s * z],
-        b: V = [bx, by - deflection, s * pickup];
-      tube(carbon, a, b, w, w * 0.77, 14, w > 0.033 ? 0.31 : 0.79, true);
-      const root: V = [x, y, s * 0.035];
-      tube(graphite, root, a, 0.027, 0.02, 12, 0.67);
-      ellipsoid(alloy, a, 0.021, 0.02, 0.02);
-      ride = 0;
-      ellipsoid(graphite, b, 0.029, 0.024, 0.026);
-      ride = 1;
+    const radius = brakeOpening(front).diameter * 0.5;
+    const calX = hx + (front ? 1 : -1) * (radius - 0.022);
+    for (const z of [0.055, 0.109]) {
+      const dx = front ? 1 : -1;
+      plate(
+        graphite,
+        [
+          [-0.017, -0.052],
+          [0.009, -0.061],
+          [0.015, 0],
+          [0.009, 0.061],
+          [-0.017, 0.052],
+        ].map(([a, b]) => [calX + dx * a!, hy + b!]),
+        plane(z < 0.08 ? 0.0645 : 0.0995),
+        0.0027,
+      );
+      const shape: [number, number][] = [
+        [-0.024, -0.055],
+        [-0.009, -0.087],
+        [0.018, -0.077],
+        [0.035, -0.031],
+        [0.035, 0.031],
+        [0.018, 0.077],
+        [-0.009, 0.087],
+        [-0.024, 0.055],
+      ];
+      plate(
+        alloy,
+        shape.map(([x, y]) => [calX + x * dx, hy + y]),
+        plane(z),
+        0.017,
+      );
+      for (const dy of [-0.047, 0, 0.047]) {
+        const boss: V = [calX - (dx * 0.005 * Math.abs(dy)) / 0.047, hy + dy, plane(z)];
+        const face = z < 0.08 ? -s : s;
+        lathe(
+          titanium,
+          boss,
+          2,
+          [
+            [0, 0.019],
+            [face * 0.012, 0.019],
+            [face * 0.014, 0.016],
+            [face * 0.014, 0.01],
+            [face * 0.012, 0.009],
+            [face * 0.012, 0],
+          ],
+          18,
+        );
+      }
     }
+    const out = front ? 1 : -1;
+    for (const m of [-1, 1]) {
+      const bleed: V = [calX + out * 0.01, hy + m * 0.065, plane(0.112)];
+      lathe(
+        steel,
+        bleed,
+        2,
+        [
+          [0, 0.006],
+          [s * 0.009, 0.006],
+          [s * 0.01, 0.004],
+          [s * 0.012, 0.004],
+          [s * 0.012, 0],
+        ],
+        6,
+      );
+      const a: V = [calX - out * 0.016, hy + m * 0.04, plane(0.11)];
+      const b: V = [calX - out * 0.017, hy + m * 0.02, plane(0.11)];
+      tube(alloy, a, b, 0.005);
+    }
+    for (const y of [-0.047, 0.047]) {
+      const x = calX + (front ? 1 : -1) * 0.027;
+      tube(graphite, [x, hy + y, plane(0.054)], [x, hy + y, plane(0.12)], 0.009);
+      tube(alloy, [calX, hy + y, plane(0.054)], [hx + (front ? 0.047 : -0.047), hy + y * 0.65, plane(0.035)], 0.012);
+    }
+    mark("carrier");
+    spindle(titanium, [
+      [0.027, 0.026],
+      [0.044, 0.044],
+      [0.064, 0.045],
+      [0.068, 0.074],
+      [0.083, 0.078],
+      [0.094, 0.057],
+      [0.093, 0.042],
+      [0.13, 0.041],
+      [0.134, 0.036],
+      [0.134, 0.025],
+      [0.027, 0.026],
+    ]);
+    spindle(
+      alloy,
+      [
+        [0.118, 0.036],
+        [0.145, 0.038],
+        [0.15, 0.03],
+        [0.15, 0.023],
+        [0.118, 0.024],
+      ],
+      12,
+    );
+    spindle(
+      graphite,
+      [
+        [0.111, 0.023],
+        [0.111, 0],
+      ],
+      24,
+    );
+    for (let j = 0; j < 10; j++) {
+      const a = (tau * j) / 10;
+      const p: V = [hx + 0.062 * Math.cos(a), hy + 0.062 * Math.sin(a), plane(0.09)];
+      lathe(
+        alloy,
+        p,
+        2,
+        [
+          [0, 0.006],
+          [0.009 * s, 0.006],
+          [0.009 * s, 0],
+        ],
+        6,
+      );
+    }
+    mark("hub");
+    const bore = front ? 0.108 : 0.084;
+    spindle(
+      boardCarbon,
+      [
+        [0.066, bore],
+        [0.066, radius - 0.002],
+        [0.068, radius],
+        [0.072, radius],
+        [0.072, bore],
+        [0.066, bore],
+      ],
+      80,
+    );
+    spindle(
+      boardCarbon,
+      [
+        [0.092, bore],
+        [0.092, radius],
+        [0.096, radius],
+        [0.098, radius - 0.002],
+        [0.098, bore],
+        [0.092, bore],
+      ],
+      80,
+    );
+    for (let j = 0; j < 60; j++) {
+      const a = (tau * j) / 60;
+      grid(
+        carbon,
+        1,
+        8,
+        (u, v) => {
+          const r = mix(bore, radius - 0.001, u);
+          const theta = a + s * (0.059 * u + 0.026 * Math.cos(tau * v));
+          return [hx + r * Math.cos(theta), hy + r * Math.sin(theta), plane(0.082 + 0.011 * Math.sin(tau * v))];
+        },
+        true,
+      );
+      if (j % 5 === 0) {
+        const pos = (r: number): V => [hx + r * Math.cos(a), hy + r * Math.sin(a), plane(0.083)];
+        tube(graphite, pos(0.063), pos(bore + 0.006), 0.01, 0.008, 8);
+        lathe(
+          titanium,
+          pos(bore - 0.006),
+          2,
+          [
+            [0, 0.009],
+            [0.013 * s, 0.009],
+            [0.014 * s, 0.004],
+          ],
+          10,
+        );
+      }
+    }
+    mark("brake");
+    if (!front) {
+      const axis = unit(minus(hub, diff)),
+        x = unit(cross(axis, [0, 1, 0])),
+        y = cross(axis, x);
+      const length = Math.hypot(...minus(hub, diff));
+      const wrap = (m: number, from: number, to: number, r: number, r2 = r, n = 18) => {
+        grid(
+          m,
+          1,
+          n,
+          (u, v) => {
+            const t = mix(from, to, u) / length;
+            const a = along(diff, hub, t);
+            return a.map((p, i) => p + mix(r, r2, u) * (x[i]! * Math.cos(tau * v) + y[i]! * Math.sin(tau * v))) as V;
+          },
+          true,
+          (u) => 1 - mix(from, to, u) / length,
+        );
+      };
+      wrap(steel, 0, length, 0.014);
+      for (const reverse of [false, true]) {
+        const end = (t: number) => (reverse ? length - t : t);
+        wrap(titanium, end(-0.008), end(0.018), 0.032, 0.035);
+        wrap(graphite, end(0.018), end(0.026), 0.035, 0.032);
+        for (let j = 0; j < 5; j++) {
+          const d = 0.026 + j * 0.009,
+            r = 0.031 - 0.003 * j;
+          wrap(rubber, end(d), end(d + 0.004), r - 0.005, r);
+          wrap(rubber, end(d + 0.004), end(d + 0.009), r, r - 0.008);
+        }
+        wrap(titanium, end(0.071), end(0.079), 0.016);
+        wrap(graphite, end(0.079), end(0.084), 0.015);
+      }
+      mark("halfshaft");
+    }
+    // Bonded titanium end fittings with flats, sleeves and exposed pivot pins.
+    const link = (a: V, b: V, width: number, flat: number) => {
+      const sleeve = (m: number, t: number, u: number, r: number, r2 = r, ratio = 1, n = 16) => {
+        ride = 1 - t;
+        const i = vertices.length;
+        tube(m, along(a, b, t), along(a, b, u), r, r2, n, ratio);
+        for (let j = i + 9 + (n + 1) * stride; j < vertices.length; j += stride) vertices[j] = 1 - u;
+      };
+      sleeve(satin, 0.043, 0.953, width, width, flat, 24);
+      for (const reverse of [true, false]) {
+        const t = (d: number) => (reverse ? 1 - d : d);
+        sleeve(titanium, t(0), t(0.05), 0.012, width * 0.96, flat + 0.11);
+        sleeve(graphite, t(0.048), t(0.065), width * 1.03, width * 1.02, flat + 0.025);
+        sleeve(alloy, t(0.019), t(0.032), 0.014, 0.014, 1, 8);
+      }
+    };
+    ride = 1;
+    for (const [x, y, z, end, width] of front
+      ? ([
+          [-3.69, 0.36, 0.103, apex, 0.033],
+          [-3.037, 0.432, 0.157, apex, 0.034],
+          [-3.58, 0.265, 0.103, base, 0.038],
+          [-2.906, 0.257, 0.157, base, 0.035],
+          [-3.115, 0.302, 0.157, toe, 0.018],
+        ] as const)
+      : ([
+          [-0.432, 0.335, 0.151, apex, 0.038],
+          [0.169, 0.365, 0.112, apex, 0.035],
+          [-0.47, 0.19, 0.165, base, 0.041],
+          [0.267, 0.228, 0.087, base, 0.038],
+          [0.264, 0.31, 0.088, toe, 0.023],
+        ] as const)) {
+      const a: V = [x, y, s * z];
+      ride = 1;
+      if (front) tube(graphite, [x, y, 0], a, 0.021, 0.018, 12, 0.73);
+      else {
+        for (const dx of [-0.014, 0.014]) {
+          const support: V = [x + dx, y, s * (z - 0.056)];
+          tube(titanium, support, [x + dx, y, s * z], 0.025, 0.015, 16, 0.46);
+        }
+      }
+      ellipsoid(alloy, a, 0.019, 0.017, 0.016);
+      lathe(
+        titanium,
+        a,
+        0,
+        [
+          [-0.02, 0.009],
+          [0.02, 0.009],
+          [0.02, 0],
+        ],
+        8,
+      );
+      link(a, end, width, width < 0.025 ? 0.53 : 0.286);
+    }
+    mark("arms");
+    link(head, foot, 0.019, 0.58);
+    ride = 0;
+    ellipsoid(titanium, foot, 0.015, 0.016, 0.015);
+    ride = 1;
+    mark("pushrod");
   }
+  function suspension() {
+    for (const front of [true, false])
+      for (const s of [-1, 1]) {
+        const mark = recordAxle(front, s);
+        const { pivot, head, pin, anchor } = suspensionPose(front, s, 0);
+        const [x, y, z] = pivot;
+        const dx = front ? -0.28 : 0.245;
+        ride = 1;
+        if (front) {
+          if (s === 1) {
+            fairing(
+              weave,
+              [
+                [-3.755, 0.31, 0, 0.062, 0.089],
+                [-3.57, 0.325, 0, 0.107, 0.102],
+                [-3.2, 0.338, 0, 0.124, 0.136],
+                [-2.881, 0.33, 0, 0.11, 0.155],
+              ],
+              s,
+              0.52,
+            );
+            mark("bulkhead");
+          }
+          if (s === 1) tube(alloy, [-3.115, 0.302, -0.166], [-3.115, 0.302, 0.166], 0.023);
+        } else if (s === 1) {
+          fairing(
+            satin,
+            [
+              [0.079, 0.271, 0, 0.123, 0.119],
+              [0.137, 0.278, 0, 0.117, 0.113],
+              [0.206, 0.278, 0, 0.102, 0.098],
+              [0.282, 0.273, 0, 0.088, 0.084],
+              [0.326, 0.27, 0, 0.077, 0.074],
+            ],
+            1,
+            0.44,
+          );
+          for (const side of [-1, 1]) {
+            fairing(
+              satin,
+              [
+                [-0.536, 0.236, 0.11, 0.045, 0.025],
+                [-0.455, 0.256, 0.109, 0.097, 0.037],
+                [-0.405, 0.254, 0.108, 0.106, 0.038],
+                [-0.251, 0.265, 0.105, 0.089, 0.029],
+                [-0.12, 0.288, 0.1, 0.07, 0.026],
+              ],
+              side,
+              0.58,
+            );
+            tube(graphite, [-0.45, 0.316, 0.119 * side], [-0.143, 0.354, 0.084 * side], 0.016, 0.024);
+          }
+        }
+        if (front) {
+          fairing(
+            satin,
+            [
+              [-3.737, 0.287, 0.061, 0.012, 0.016],
+              [-3.706, 0.287, 0.061, 0.021, 0.027],
+              [-3.345, 0.287, 0.061, 0.026, 0.037],
+              [-2.923, 0.287, 0.061, 0.032, 0.045],
+              [-2.902, 0.287, 0.061, 0.027, 0.041],
+            ],
+            s,
+            0.53,
+          );
+          for (const [a, b, c] of [
+            [-3.69, 0.36, 0.103],
+            [-3.037, 0.432, 0.157],
+            [-3.58, 0.265, 0.103],
+            [-2.906, 0.257, 0.157],
+          ] as const) {
+            tube(alloy, [a, b, c * s], [a, 0.287, s * 0.061], 0.016, 0.024);
+          }
+          for (const a of [x, x + dx]) {
+            tube(carbon, [a, 0.287, s * 0.06], [a, 0.287, 0], 0.018);
+          }
+        }
+        const bar: V = [x + dx, y, z];
+        tube(titanium, pivot, bar, 0.012);
+        for (const t of [0, 0.85, 1]) {
+          const pt = along(pivot, bar, t);
+          lathe(
+            alloy,
+            pt,
+            0,
+            [
+              [-0.012, 0.014],
+              [-0.012, 0.022],
+              [0.012, 0.022],
+              [0.012, 0.014],
+            ],
+            20,
+          );
+          const seat: V = [pt[0], front ? 0.287 : 0.282, front ? s * 0.061 : s * 0.102];
+          tube(graphite, pt, seat, 0.015, 0.023);
+          ellipsoid(titanium, seat, 0.023, 0.024, 0.023);
+          if (!front) tube(graphite, seat, [pt[0], 0.26, 0], 0.024, 0.023);
+        }
+        for (const k of [-1, 1])
+          tube(alloy, anchor, [anchor[0] + k * 0.04, front ? 0.287 : 0.24, s * (front ? 0.061 : 0.093)], 0.012);
+        mark("mount");
+        ride = 0;
+        for (const end of [head, pin]) {
+          tube(alloy, pivot, end, 0.019, 0.014, 12, 0.84);
+          lathe(
+            titanium,
+            end,
+            0,
+            [
+              [-0.017, 0.007],
+              [-0.017, 0.014],
+              [0.017, 0.014],
+              [0.017, 0.007],
+            ],
+            16,
+          );
+          lathe(
+            graphite,
+            end,
+            0,
+            [
+              [-0.019, 0.008],
+              [0.019, 0.008],
+              [0.019, 0],
+            ],
+            6,
+          );
+        }
+        tube(titanium, pin, head, 0.008);
+        mark("rocker");
+        tube(weave, anchor, along(anchor, pin, 0.59), 0.022, 0.022, 20);
+        for (const f of [0.03, 0.13, 0.52, 0.56])
+          tube(titanium, along(anchor, pin, f), along(anchor, pin, f + 0.024), 0.023, 0.023, 20);
 
+        ellipsoid(titanium, anchor, 0.018, 0.018, 0.018);
+        mark("damper");
+        tube(steel, along(anchor, pin, 0.32), pin, 0.008);
+        mark("piston");
+      }
+  }
   function fairing(m: number, path: number[][], s: number, exponent: number, cap = graphite) {
     const shape = (x: number) => Math.sign(x) * Math.abs(x) ** exponent;
     const surface: Surface = (u, v) => {
@@ -1176,6 +1928,10 @@ export function geometry() {
         const [x, y, z] = body(0, v, s);
         return [x, y, u * z];
       });
+      grid(weave, 1, 56, (u, v) => {
+        const [x, y, z] = body(1, v, s);
+        return [x, y, z * u];
+      });
       grid(weave, 48, 20, (u, v) => {
         const [x, y, z] = body(mix(split, 1, u), 1, s);
         const roll = Math.min(1, Math.abs(z) / 0.075);
@@ -1278,7 +2034,13 @@ export function geometry() {
         },
         true,
       );
-
+    }
+    tube(weave, [-2.528, 0.748, 0], [-2.63, 0.595, 0], 0.037, 0.052, 24, 0.44);
+    ellipsoid(weave, [-2.528, 0.748, 0], 0.029, 0.024, 0.027);
+    // Lift the monocoque clear of the pack. Keep floor, wings, suspension
+    // and wheels in their original chassis coordinates.
+    panel([-0.53, 0.43, 0]);
+    for (const s of [-1, 1]) {
       for (const y of [0, 0.019])
         grid(weave, 22, 1, (u, v) => [-2.75 + 1.26 * u, y, s * v * (0.608 + 0.082 * smooth(2.5 * u))]);
       grid(carbon, 22, 1, (u, v) => [-2.75 + 1.26 * u, 0.019 * v, s * (0.608 + 0.082 * smooth(2.5 * u))]);
@@ -1315,12 +2077,12 @@ export function geometry() {
         true,
       );
       ellipsoid(carbon, [-4.378, 0.063, s * 0.113], 0.047, 0.011, 0.018);
+      panel();
       removable = true;
       wheel(s, true);
+      panel([0, 0, 0], false, true);
       removable = false;
     }
-    tube(weave, [-2.528, 0.748, 0], [-2.63, 0.595, 0], 0.037, 0.052, 24, 0.44);
-    ellipsoid(weave, [-2.528, 0.748, 0], 0.029, 0.024, 0.027);
   }
   function sidepod(s: number) {
     const shell: Surface = (u, v) => podSurface(u, v, s);
@@ -1386,8 +2148,13 @@ export function geometry() {
     bargeboard(s);
     grid(carbon, 60, 20, (u, v) => podFoot(u, v, s));
   }
+  const panels: Panel[] = [];
+  function panel(delta: V = [0, 0, 0], housing = false, wheels = false) {
+    panels.push({ start: panels.at(-1)?.end ?? 0, end: indices.length, delta, housing, wheels });
+  }
   function chassis() {
     front();
+    panel();
     // Floor skins share the solver's throat and expansion curve.
     const skin = (x: number, v: number, y: number): V => {
       const z = (2 * v - 1) * diffuserWidth(x);
@@ -1411,7 +2178,9 @@ export function geometry() {
           5,
         );
       }
+      panel();
       sidepod(s);
+      panel([0, 0.21, 1.02 * s]);
     }
     fairing(pearl, engineCover, 1, coverShape);
     plate(
@@ -1461,6 +2230,7 @@ export function geometry() {
     tube(carbon, [-1.446, 0.97, 0], [-1.446, 1.06, 0], 0.019);
     tube(graphite, [-1.446, 1.063, -0.131], [-1.446, 1.063, 0.131], 0.026, 0.026, 20, 0.78);
     tube(orange, [-1.446, 1.063, -0.033], [-1.446, 1.063, 0.033], 0.027, 0.027, 20, 0.8);
+    panel([0, 0.79, 0]);
     fairing(
       weave,
       [
@@ -1473,6 +2243,7 @@ export function geometry() {
       1,
       0.62,
     );
+    panel([0, 0, 0], true);
     // The outlet clears the gearbox crown and the bore terminates inside the collector.
     const pipe: V = [0, 0.493, 0];
     lathe(weave, pipe, 0, [
@@ -1643,11 +2414,14 @@ export function geometry() {
       1,
       0.78,
     );
+    panel();
     wheel(-1);
     wheel(1);
+    panel([0, 0, 0], false, true);
     removable = false;
     ride = 0;
     grid(ground, 1, 1, (u, v) => [(u - 0.5) * 14, -0.001, (v - 0.5) * 14]);
+    panel();
   }
   function frontPlanes(s: number, start: number, end: number, first: number, angle: number) {
     for (let i = first; i <= (first === 0 ? 0 : 2); i++) {
@@ -1712,7 +2486,973 @@ export function geometry() {
     linkages(opening, frontOpening);
     return { rearStart, links };
   }
-  return { vertices, indices, chassis, flaps, linkages };
+  function powerUnit() {
+    const motion: Motion[] = [() => [0, 0, 0, 0]];
+    const parts: UnitRange[] = [];
+    ride = 0;
+    let first = 0;
+    function finish(part: UnitPart, caseOnly = false) {
+      // Both shells have a tessellation seam at z = 0. Sort their triangles
+      // once so the near half can be removed without a fragment discard.
+      if (caseOnly && part !== "battery") {
+        const right: number[] = [];
+        let split = first;
+        for (let i = first; i < indices.length; i += 3) {
+          const a = indices[i]!,
+            b = indices[i + 1]!,
+            c = indices[i + 2]!;
+          if (vertices[a * stride + 2]! + vertices[b * stride + 2]! + vertices[c * stride + 2]! > 0)
+            right.push(a, b, c);
+          else {
+            indices[split++] = a;
+            indices[split++] = b;
+            indices[split++] = c;
+          }
+        }
+        parts.push({ part, caseSide: -1, start: first, end: split });
+        first = split;
+        for (const index of right) indices[split++] = index;
+      }
+      parts.push({ part, caseSide: caseOnly ? (part === "battery" ? 2 : 1) : 0, start: first, end: indices.length });
+      first = indices.length;
+    }
+    function joint(pose: Motion) {
+      ride = motion.push(pose) - 1;
+    }
+    const bright = 41,
+      black = 42,
+      copper = 44,
+      hv = 45,
+      bronze = 47,
+      cast = 48;
+    // Rounded rectangular forgings with a small roll at both end faces.
+    function block(m: number, c: V, a: number, b: number, d: number, angle = 0) {
+      const co = Math.cos(angle),
+        si = Math.sin(angle);
+      const r = Math.min(0.003, a * 0.16, b * 0.16, d * 0.16);
+      const corners = [
+        [a / 2 - r, 1],
+        [a / 2 - 0.29 * r, 0.71],
+        [a / 2, 0],
+      ] as const;
+      const pt = (x: number, y: number, z: number): V => [c[0] + x, c[1] + co * y - si * z, c[2] + si * y + co * z];
+      const pow = (t: number) => Math.sign(t) * Math.abs(t) ** 0.28;
+      grid(
+        m,
+        7,
+        24,
+        (u, v) => {
+          const j = Math.round(7 * u),
+            i = Math.min(j, 7 - j),
+            side = j <= 3 ? -1 : 1;
+          if (i === 0) return pt((side * a) / 2, 0, 0);
+          const [x, k] = corners[3 - i]!;
+          return pt(
+            side * x,
+            (b * 0.5 - (1 - k) * r) * pow(Math.cos(tau * v)),
+            (d * 0.5 - (1 - k) * r) * pow(Math.sin(tau * v)),
+          );
+        },
+        true,
+      );
+    }
+    // Revolve a closed section around an arbitrary axis.
+    function drum(m: number, p: V, dir: V, len: number, r: number, hole = 0, n = 24) {
+      const e = unit(dir),
+        a = unit(cross(e, Math.abs(e[1]) > 0.96 ? [1, 0, 0] : [0, 1, 0])),
+        b = cross(e, a);
+      const bevel = Math.min(0.002, len * 0.17, (r - hole) * 0.24);
+      const profile = [
+        [0, hole],
+        [0, r - bevel],
+        [bevel, r],
+        [len - bevel, r],
+        [len, r - bevel],
+        [len, hole],
+        [0, hole],
+      ];
+      grid(
+        m,
+        hole ? 6 : 5,
+        n,
+        (u, v) => {
+          const [t, w] = profile[Math.round((hole ? 6 : 5) * u)]! as [number, number];
+          return p.map((x, i) => x + t * e[i]! + w * (Math.cos(tau * v) * a[i]! + Math.sin(tau * v) * b[i]!)) as V;
+        },
+        true,
+      );
+    }
+    const X: V = [1, 0, 0],
+      Y: V = [0, 1, 0],
+      Z: V = [0, 0, 1];
+    function hose(m: number, path: V[], radius: number) {
+      // Parallel transport keeps hose seams continuous through compound bends.
+      const steps = (path.length - 1) * 6;
+      let normal: V = [0, 1, 0];
+      const frames = Array.from({ length: steps + 1 }, (_, i) => {
+        const t = i / steps,
+          p = station(path, t) as V;
+        const axis = unit(
+          minus(station(path, Math.min(1, t + 0.001)) as V, station(path, Math.max(0, t - 0.001)) as V),
+        );
+        if (Math.abs(axis[0] * normal[0] + axis[1] * normal[1] + axis[2] * normal[2]) > 0.985) normal = [0, 0, 1];
+        const across = unit(cross(axis, normal));
+        normal = cross(across, axis);
+        return { p, across, up: normal };
+      });
+      grid(
+        m,
+        steps,
+        16,
+        (u, v) => {
+          const { p, across, up } = frames[Math.round(u * steps)]!;
+          return p.map((x, i) => x + radius * (across[i]! * Math.sin(tau * v) + up[i]! * Math.cos(tau * v))) as V;
+        },
+        true,
+      );
+    }
+    function pin(p: V, d: V, r = 0.005) {
+      drum(bright, p, d, 0.004, r, 0, 6);
+    }
+    function bankPoint(x: number, s: number, h: number, w = 0): V {
+      return [x, crankY + (h - w) * Math.SQRT1_2, s * (h + w) * Math.SQRT1_2];
+    }
+    function valveAxis(s: number, type: number): V {
+      const a = bankAngle(s) + s * type * valveTilt;
+      return [0, Math.cos(a), Math.sin(a)];
+    }
+    function valvePoint(x: number, s: number, type: number, d: number): V {
+      const a = valveAxis(s, type);
+      const center = bankPoint(x, s, camHeight, type * camOffset);
+      return [x, center[1] - d * a[1], center[2] - d * a[2]];
+    }
+    // Crank webs, offset pins and plain main journals.
+    joint((a) => [0, crankY, 0, a]);
+    for (let pair = 0; pair < 3; pair++) {
+      const x = crankX(pair),
+        p = crankPose(0, pair, 1);
+      drum(steel, [x - 0.024, p.y, p.z], X, 0.048, 0.021);
+      for (const s of [-1, 1]) {
+        const c = x + s * 0.031;
+        block(steel, [c, 0, 0], 0.014, 0.082, 0.041, p.pin);
+        drum(steel, [c - 0.007, -p.y * 1.1, -p.z * 1.1], X, 0.014, 0.023);
+      }
+    }
+    for (let i = 0; i < 4; i++) drum(bright, [crankX(0) - 0.064 + 0.101 * i, 0, 0], X, 0.027, 0.0225);
+    drum(steel, [-1.113, 0, 0], X, 0.055, 0.008);
+    drum(steel, [-1.064, 0, 0], X, 0.032, 0.021);
+    drum(black, [-1.099, 0, 0], X, 0.013, 0.045, 0.019, 36);
+    drum(steel, [-0.71, 0, 0], X, 0.038, 0.021);
+    drum(bright, [-0.692, 0, 0], X, 0.016, 0.055, 0.018, 40);
+    drum(steel, [-0.676, 0, 0], X, 0.009, 0.042, 0.014, 32);
+    for (let i = 0; i < 8; i++)
+      pin([-0.676, 0.047 * Math.cos((tau * i) / 8), 0.047 * Math.sin((tau * i) / 8)], X, 0.004);
+    const timingX = -1.078;
+    gear(16, timingX, 0.011, timingModule, 0.008);
+    for (let pair = 0; pair < 3; pair++)
+      for (const s of [-1, 1]) {
+        const x = crankX(pair) + s * 0.0115;
+        joint((a) => {
+          const p = crankPose(a, pair, s);
+          return [x, crankY + p.y, p.z, p.tilt];
+        });
+        drum(cast, [-0.0105, 0, 0], X, 0.021, 0.028, 0.021);
+        block(titanium, [0, 0.068, 0], 0.013, 0.093, 0.011);
+        for (const k of [-1, 1]) {
+          block(cast, [0, -0.003, 0.023 * k], 0.02, 0.011, 0.012);
+          drum(bright, [0, -0.017, 0.023 * k], Y, 0.031, 0.0032, 0, 10);
+          pin([0, -0.016, 0.023 * k], [0, -1, 0], 0.0045);
+        }
+        for (const side of [-1, 1]) block(titanium, [0, 0.065, side * 0.006], 0.019, 0.088, 0.0035);
+        drum(bright, [-0.01, rodLength, 0], X, 0.02, 0.014, 0.009);
+        joint((a) => [...bankPoint(x, s, crankPose(a, pair, s).height), bankAngle(s)]);
+        drum(bright, [0, -0.014, 0], Y, 0.036, 0.03994, 0.029, 36);
+        drum(steel, [0, 0.021, 0], Y, 0.004, 0.03994, 0, 36);
+        drum(cast, [-0.037, 0, 0], X, 0.074, 0.009, 0.0055);
+        for (const side of [-1, 1]) drum(steel, [0.036 * side, 0, 0], [side, 0, 0], 0.004, 0.011, 0.006);
+        drum(bright, [0, -0.014, 0], Y, 0.003, 0.03995, 0.035, 36);
+        for (const y of [0.009, 0.014, 0.018]) drum(black, [0, y, 0], Y, 0.0017, 0.04, 0.039, 32);
+        for (const type of [-1, 1]) {
+          const dir = valveAxis(s, type);
+          joint((a) => {
+            const t = crankPose(a, pair, s).cycle;
+            const stroke = valveLift(t, type);
+            return [0, -dir[1] * stroke, -dir[2] * stroke, 0];
+          });
+          for (const dx of [-0.017, 0.017]) {
+            const at = (d: number) => valvePoint(x + dx, s, type, d);
+            const reach = (camHeight - valveSeat) / Math.cos(valveTilt);
+            drum(steel, at(reach), dir, 0.003, type === 1 ? 0.014 : 0.0165, 0, 20);
+            drum(bright, at(reach - 0.003), dir, reach - 0.003 - camBase, 0.003, 0, 10);
+            drum(cast, at(camBase + 0.019), dir, 0.018, 0.008);
+            drum(bright, at(camBase + 0.003), dir, 0.003, 0.0105, 0, 16);
+          }
+        }
+      }
+    // Three idlers per bank keep the cams turning in the crank direction.
+    // Choose the tooth module from the final triangular mesh to both cams.
+    for (const s of [-1, 1]) {
+      let height = 0,
+        phase = 0,
+        teeth = 16;
+      const meshPhase = (a: number, n: number) => a + pi - pi / n - ((phase - a) * teeth) / n;
+      for (const n of [45, 51, 46]) {
+        height += (timingModule * (teeth + n)) / 2;
+        phase = meshPhase(bankAngle(s), n);
+        teeth = n;
+        const c = bankPoint(timingX, s, height);
+        const ratio = (n === 51 ? 16 : -16) / n,
+          clock = phase;
+        joint((a) => [...c, clock + ratio * a]);
+        gear(n, 0, 0.011, timingModule, 0.011);
+        for (let j = 0; j < 5; j++) {
+          const theta = (tau * j) / 5;
+          drum(black, [-0.0004, 0.021 * Math.cos(theta), 0.021 * Math.sin(theta)], X, 0.001, 0.005, 0, 12);
+        }
+        ride = 0;
+        drum(cast, [timingX - 0.004, c[1], c[2]], X, 0.044, 0.007);
+        pin([timingX - 0.004, c[1], c[2]], [-1, 0, 0]);
+        tube(cast, [timingX + 0.025, c[1], c[2]], bankPoint(-1.031, s, height), 0.009);
+      }
+      for (const type of [-1, 1]) {
+        const c = bankPoint(timingX, s, camHeight, type * camOffset);
+        joint((a) => [...c, a / 2]);
+        gear(
+          32,
+          0,
+          0.011,
+          timingModule,
+          0.012,
+          bright,
+          meshPhase(bankAngle(s) + Math.atan2(s * type * camOffset, camHeight - height), 32),
+        );
+        drum(steel, [-0.003, 0, 0], X, 0.017, 0.012);
+        pin([-0.003, 0, 0], [-1, 0, 0], 0.006);
+        drum(bright, [0.011, 0, 0], X, 0.375, 0.0085);
+        for (let pair = 0; pair < 3; pair++)
+          for (const dx of [-0.017, 0.017]) {
+            const t = bankAngle(s) + (pair * tau) / 3 + pair * tau + (type === 1 ? 1.5 : 2.5) * pi;
+            const phi = bankAngle(s) + s * type * valveTilt + pi - t / 2;
+            const x = crankX(pair) + s * 0.0115 + dx - c[0];
+            grid(
+              steel,
+              3,
+              40,
+              (u, v) => {
+                const theta = tau * v,
+                  r = u === 0 || u === 1 ? 0.0084 : camBase + valveLift(2 * theta + 1.5 * pi, 1);
+                return [x + (u < 0.5 ? -0.005 : 0.005), r * Math.cos(theta + phi), r * Math.sin(theta + phi)];
+              },
+              true,
+            );
+          }
+      }
+    }
+    ride = 0;
+    for (let i = 0; i < 4; i++) {
+      const x = crankX(0) - 0.05 + i * 0.101;
+      drum(cast, [x - 0.0095, crankY, 0], X, 0.019, 0.033, 0.023);
+      block(cast, [x, 0.05, 0], 0.019, 0.044, 0.072);
+    }
+    block(black, [-0.871, 0.026, 0], 0.404, 0.011, 0.195);
+    // Bearing ladders keep the exposed cams and mains supported in cutaway.
+    for (const s of [-1, 1]) {
+      for (const w of [-camOffset, camOffset]) {
+        for (const x of [-1.044, -0.922, -0.821, -0.706]) {
+          drum(cast, bankPoint(x, s, camHeight, w), X, 0.012, 0.015, 0.009);
+          tube(cast, bankPoint(x + 0.006, s, 0.25, w), bankPoint(x + 0.006, s, 0.204, w), 0.005);
+        }
+      }
+      block(cast, bankPoint(-0.872, s, 0.201, -0.032), 0.36, 0.013, 0.013, bankAngle(s));
+      for (const x of [-1.038, -0.916, -0.815, -0.7]) {
+        tube(steel, bankPoint(x, s, 0.207, -0.033), bankPoint(x, s, 0.207, 0.029), 0.006);
+        pin(bankPoint(x, s, 0.216, 0.027), [0, 1, s], 0.004);
+        tube(cast, bankPoint(x, s, 0.203, -0.028), [x, 0.052, s * 0.074], 0.007);
+      }
+      for (let pair = 0; pair < 3; pair++) {
+        const x = crankX(pair) + s * 0.0115;
+        const wall: Surface = (u, v) => {
+          const t = pi * (0.09 + 0.82 * v);
+          return bankPoint(x + 0.043 * Math.cos(t), s, 0.081 + 0.091 * u, -0.043 * Math.sin(t));
+        };
+        grid(cast, 1, 24, wall);
+        for (const e of [0, 1])
+          grid(bright, 1, 24, (u, v) => {
+            const a = pi * (0.09 + 0.82 * v),
+              r = 0.04 + 0.004 * u;
+            return bankPoint(x + r * Math.cos(a), s, 0.081 + 0.091 * e, -r * Math.sin(a));
+          });
+      }
+    }
+    for (const s of [-1, 1]) {
+      block(cast, [-0.872, 0.043, s * 0.082], 0.394, 0.024, 0.023);
+      for (let j = 0; j < 8; j++) pin([-1.043 + 0.049 * j, 0.055, s * 0.083], Y, 0.004);
+      for (let i = 0; i < 3; i++) {
+        const x = crankX(i) + s * 0.0115;
+        for (const type of [-1, 1])
+          for (const dx of [-0.017, 0.017]) {
+            const dir = valveAxis(s, type);
+            drum(steel, valvePoint(x + dx, s, type, 0.061), dir, 0.014, 0.009, 0.004, 16);
+            drum(copper, valvePoint(x + dx, s, type, 0.051), dir, 0.003, 0.0094, 0.004, 16);
+            tube(cast, valvePoint(x + dx, s, type, 0.054), bankPoint(x + dx, s, 0.196, -0.033), 0.004);
+          }
+      }
+    }
+    finish("engine");
+    for (const s of [-1, 1]) {
+      const pump = bankPoint(-1.085, s, 0.19);
+      drum(steel, pump, [-1, 0, 0], 0.035, 0.023);
+      drum(bright, [-1.116, pump[1], pump[2]], [-1, 0, 0], 0.007, 0.019, 0.012);
+      hose(
+        steel,
+        [
+          [-1.109, pump[1], pump[2]],
+          [-1.113, 0.255, 0.154 * s],
+          [-1.097, 0.327, 0.158 * s],
+          [-1.046, 0.346, 0.146 * s],
+        ],
+        0.005,
+      );
+      drum(copper, [-1.055, 0.346, 0.146 * s], X, 0.009, 0.012, 0, 6);
+      const base = bankPoint(-1.058, s, 0.144);
+      block(steel, base, 0.046, 0.256, 0.083, bankAngle(s));
+      for (const h of [0.047, 0.117, 0.19, 0.25]) {
+        const p = bankPoint(-1.082, s, h);
+        drum(cast, p, [-1, 0, 0], 0.006, 0.036);
+        drum(bronze, [p[0] - 0.006, p[1], p[2]], [-1, 0, 0], 0.004, 0.029);
+      }
+    }
+    // Split crankcase with webs tying each bearing bulkhead to the decks.
+    for (const s of [-1, 1]) {
+      const normal: V = [0, 0, s];
+      block(cast, [-0.872, 0.094, s * 0.077], 0.385, 0.093, 0.028);
+      block(steel, [-0.872, 0.062, s * 0.091], 0.394, 0.012, 0.013);
+      for (let j = 0; j < 4; j++) {
+        const x = -1.024 + 0.101 * j;
+        tube(cast, [x, 0.06, s * 0.09], bankPoint(x, s, 0.181, 0.054), 0.011, 0.008);
+        drum(steel, [x, 0.082, s * 0.088], normal, 0.012, 0.015, 0.005);
+        pin([x, 0.082, s * 0.1], normal, 0.007);
+      }
+      for (const end of [-1, 1]) {
+        const x = -0.872 + end * 0.183;
+        block(cast, [x, 0.134, s * 0.048], 0.021, 0.177, 0.098);
+        drum(steel, [x, 0.188, s * 0.067], [end, 0, 0], 0.019, 0.034, 0.021);
+        drum(bronze, [x + end * 0.018, 0.188, s * 0.067], [end, 0, 0], 0.006, 0.024);
+      }
+    }
+    for (const s of [-1, 1]) {
+      const axis: V = [0, Math.SQRT1_2, s * Math.SQRT1_2];
+      for (let i = 0; i < 3; i++) {
+        const x = crankX(i) + s * 0.0115;
+        drum(cast, bankPoint(x, s, 0.068), axis, 0.107, 0.049, 0.04, 36);
+        drum(steel, bankPoint(x, s, 0.163), axis, 0.012, 0.05, 0.04, 36);
+      }
+      block(steel, bankPoint(-0.87, s, 0.209), 0.37, 0.067, 0.146, bankAngle(s));
+      block(steel, bankPoint(-0.87, s, 0.244), 0.382, 0.009, 0.152, bankAngle(s));
+      block(black, bankPoint(-0.87, s, 0.27), 0.36, 0.046, 0.122, bankAngle(s));
+      for (const w of [-0.058, 0.058]) {
+        block(bright, bankPoint(-0.87, s, 0.286, w), 0.355, 0.012, 0.008, bankAngle(s));
+        for (let j = 0; j < 7; j++) pin(bankPoint(-1.036 + j * 0.055, s, 0.293, w), axis);
+      }
+      for (let j = 0; j < 3; j++) {
+        const x = crankX(j) + s * 0.0115;
+        drum(steel, bankPoint(x, s, 0.292), axis, 0.012, 0.018);
+        block(black, bankPoint(x, s, 0.306), 0.045, 0.018, 0.023, bankAngle(s));
+        hose(
+          black,
+          [bankPoint(x, s, 0.307), bankPoint(x + 0.026, s, 0.32, -0.013), bankPoint(x + 0.042, s, 0.305, -0.051)],
+          0.004,
+        );
+        hose(cast, [bankPoint(x, s, 0.213, -0.051), [x, 0.339, s * 0.081], [x, 0.398, s * 0.068]], 0.028);
+        drum(bright, [x, 0.367, s * 0.071], Y, 0.012, 0.031);
+      }
+      block(weave, bankPoint(-0.87, s, 0.303, 0.028), 0.34, 0.019, 0.047, bankAngle(s));
+      for (const end of [-1, 1]) {
+        const x = -0.87 + end * 0.166;
+        const side: V = [end, 0, 0];
+        drum(cast, bankPoint(x, s, 0.257), side, 0.029, 0.043);
+        drum(steel, bankPoint(x + end * 0.028, s, 0.257), side, 0.005, 0.037, 0.023);
+        drum(bronze, bankPoint(x + end * 0.029, s, 0.257), side, 0.006, 0.025);
+        for (let k = 0; k < 6; k++) {
+          const t = (tau * k) / 6;
+          pin(bankPoint(x + end * 0.033, s, 0.257 + 0.031 * Math.cos(t), 0.031 * Math.sin(t)), side, 0.003);
+        }
+      }
+      const rail = bankPoint(-0.87, s, 0.337, -0.031);
+      block(steel, rail, 0.372, 0.015, 0.023, bankAngle(s));
+      for (const side of [-1, 1]) {
+        const x = -0.87 + side * 0.176;
+        const boss = bankPoint(x, s, 0.337, -0.031);
+        tube(bright, boss, bankPoint(x - 0.064 * side, s, 0.295, 0.06), 0.014, 0.009, 12, 0.64);
+        tube(steel, boss, bankPoint(x, s, 0.266, -0.05), 0.012, 0.017);
+        drum(steel, boss, axis, 0.01, 0.014, 0.006);
+        pin(bankPoint(x, s, 0.347, -0.031), axis, 0.006);
+      }
+      for (let j = 0; j < 3; j++) {
+        const x = crankX(j) + s * 0.0115;
+        for (const k of [-1, 1]) {
+          const at = bankPoint(x + 0.034 * k, s, 0.314, 0.028);
+          drum(cast, at, axis, 0.004, 0.009);
+          pin(bankPoint(x + 0.034 * k, s, 0.318, 0.028), axis, 0.004);
+        }
+        // One high-pressure direct injector per cylinder, inboard of the plug.
+        const feed: V = [x, 0.346, s * 0.146];
+        const head = bankPoint(x, s, 0.221, -0.029);
+        const d = minus(head, feed);
+        tube(steel, feed, head, 0.006);
+        drum(bright, feed, d, 0.018, 0.01);
+        drum(copper, feed, d, 0.006, 0.011, 0, 6);
+      }
+      tube(cast, [-1.052, 0.346, s * 0.146], [-0.719, 0.346, s * 0.146], 0.011);
+      for (const x of [-1.051, -0.73]) drum(black, [x, 0.346, s * 0.146], X, 0.014, 0.014);
+      for (const w of [-0.056, 0.056])
+        tube(steel, bankPoint(-1.047, s, 0.298, w), bankPoint(-0.695, s, 0.298, w), 0.006);
+    }
+    fairing(
+      weave,
+      [
+        [-1.084, 0.421, 0, 0.028, 0.085],
+        [-1.045, 0.427, 0, 0.069, 0.135],
+        [-0.823, 0.442, 0, 0.074, 0.127],
+        [-0.694, 0.424, 0, 0.055, 0.107],
+        [-0.677, 0.42, 0, 0.035, 0.086],
+      ],
+      1,
+      0.6,
+    );
+    for (const s of [-1, 1]) {
+      block(steel, [-0.877, 0.425, s * 0.13], 0.313, 0.013, 0.012);
+      for (let j = 0; j < 8; j++) pin([-0.999 + 0.037 * j, 0.425, s * 0.135], [0, 0, s], 0.004);
+    }
+    finish("engine", true);
+    // Machined spur profile. Roll each involute from the base circle to
+    // the addendum, then close the flanks against the two annular faces.
+    function gear(teeth: number, x: number, width: number, module: number, bore: number, m = steel, phase = 0) {
+      const radius = (module * teeth) / 2,
+        base = radius * Math.cos(pi / 9),
+        tip = radius + module,
+        root = radius - 1.18 * module;
+      const inv = (r: number) => {
+        const t = Math.acos(Math.min(1, base / r));
+        return Math.tan(t) - t;
+      };
+      const rings = [bore, root, root, (root + tip) * 0.5, tip, tip, (root + tip) * 0.5, root, root, bore];
+      const tooth = (j: number) => {
+        const r = rings[j]!;
+        const a = j < 2 || j > 7 ? pi / teeth : pi / (2 * teeth) + inv(radius) - inv(r);
+        return j < 5 ? -a : a;
+      };
+      const contour = (u: number, v: number): V => {
+        const step = Math.round(v * teeth * 7),
+          j = (step % 7) + 1;
+        const a = phase + (tau * Math.floor(step / 7)) / teeth + tooth(j);
+        const r = rings[j]!;
+        return [x + u * width, Math.cos(a) * r, Math.sin(a) * r];
+      };
+      grid(m, 1, teeth * 7, contour, true);
+      for (const side of [0, 1])
+        grid(
+          m,
+          1,
+          teeth * 7,
+          (u, v) => {
+            const p = contour(side, v),
+              k = mix(bore / Math.hypot(p[1], p[2]), 1, u);
+            return [p[0], p[1] * k, p[2] * k];
+          },
+          true,
+        );
+      drum(cast, [x - 0.001, 0, 0], X, width + 0.002, bore + 0.002, bore - 0.004, 24);
+    }
+    // Permanent fixed-ratio take-off at the front of the crankcase.
+    joint((a) => [0, crankY, 0, a]);
+    gear(42, -1.113, 0.014, 0.0026, 0.023);
+    drum(cast, [-1.114, 0, 0], X, 0.015, 0.031, 0.02);
+    joint((a) => [0, crankY, -0.078, (a * -42) / 18]);
+    gear(18, -1.113, 0.014, 0.0026, 0.012, bright, pi / 18);
+    joint((a) => [0, crankY, -0.1222, (a * 42) / 16 + pi / 16]);
+    gear(16, -1.113, 0.014, 0.0026, 0.011, bronze);
+    drum(steel, [-1.118, 0, 0], X, 0.193, 0.012);
+    drum(copper, [-1.087, 0, 0], X, 0.142, 0.036, 0.011);
+    for (let i = 0; i < 12; i++) {
+      const a = (i * tau) / 12;
+      block(bright, [-1.016, 0.036 * Math.cos(a), 0.036 * Math.sin(a)], 0.134, 0.003, 0.008, a);
+    }
+    ride = 0;
+    for (const x of [-1.09, -0.944]) drum(cast, [x, crankY, -0.1222], X, 0.009, 0.057, 0.013, 36);
+    drum(steel, [-1.118, crankY, -0.078], X, 0.036, 0.009);
+    drum(bright, [-1.119, crankY, 0], X, 0.044, 0.018);
+    for (const z of [0, -0.078, -0.1222]) drum(cast, [-1.097, crankY, z], X, 0.009, 0.019, 0.01);
+    block(cast, [-1.092, crankY, -0.06], 0.01, 0.024, 0.157);
+    for (const s of [-1, 1]) {
+      block(steel, [-1.192, 0.047, -0.122 + s * 0.032], 0.213, 0.017, 0.013);
+      pin([-1.114, 0.056, -0.122 + s * 0.032], Y);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i * tau) / 12;
+      for (const x of [-1.081, -0.956])
+        drum(copper, [x, crankY + 0.046 * Math.cos(a), -0.1222 + 0.046 * Math.sin(a)], X, 0.012, 0.009, 0, 10);
+    }
+    finish("battery");
+    drum(black, [-1.081, crankY, -0.1222], X, 0.137, 0.058, 0.038, 36);
+    for (let i = 0; i < 10; i++) drum(steel, [-1.076 + i * 0.013, crankY, -0.1222], X, 0.005, 0.061, 0.056, 36);
+    for (const [z, r] of [
+      [0, 0.061],
+      [-0.078, 0.031],
+      [-0.1222, 0.026],
+    ] as const) {
+      drum(cast, [-1.126, crankY, z], X, 0.028, r);
+      drum(bronze, [-1.132, crankY, z], X, 0.007, r * 0.87);
+      drum(copper, [-1.134, crankY, z], X, 0.004, r * 0.69, r * 0.55);
+      for (let j = 0; j < 6; j++)
+        pin(
+          [-1.126, crankY + 0.92 * r * Math.cos((j * pi) / 3), z + 0.92 * r * Math.sin((j * pi) / 3)],
+          [-1, 0, 0],
+          0.003,
+        );
+    }
+    finish("battery", true);
+    // Split high-voltage pack and power electronics below the survival cell.
+    block(black, [-1.681, 0.046, 0], 0.466, 0.042, 0.39);
+    for (const s of [-1, 1]) {
+      block(cast, [-1.681, 0.106, s * 0.193], 0.463, 0.136, 0.012);
+      block(bright, [-1.681, 0.172, s * 0.193], 0.466, 0.008, 0.015);
+      for (let i = 0; i < 10; i++) pin([-1.896 + i * 0.048, 0.176, s * 0.193], Y);
+      for (let i = 0; i < 5; i++) {
+        const x = -1.865 + i * 0.082;
+        block(steel, [x, 0.108, s * 0.096], 0.078, 0.092, 0.164);
+        for (let k = 0; k < 7; k++)
+          block(k % 2 === 0 ? black : cast, [x - 0.031 + k * 0.0103, 0.155, s * 0.096], 0.009, 0.009, 0.153);
+        for (const z of [0.043, 0.147]) {
+          block(copper, [x, 0.162, s * z], 0.057, 0.006, 0.022);
+          for (const dx of [-0.019, 0.019]) pin([x + dx, 0.165, s * z], Y);
+        }
+        if (i < 4) block(copper, [x + 0.041, 0.167, s * (i % 2 ? 0.043 : 0.147)], 0.051, 0.005, 0.013);
+      }
+      block(copper, [-1.508, 0.165, s * 0.053], 0.057, 0.006, 0.013);
+      block(copper, [-1.48, 0.17, s * 0.0945], 0.016, 0.004, 0.083);
+      drum(cast, [-1.48, 0.168, s * 0.053], Y, 0.005, 0.016);
+      block(hv, [-1.48, 0.125, s * 0.093], 0.046, 0.086, 0.158);
+      for (const z of [0.053, 0.136]) drum(black, [-1.48, 0.159, s * z], Y, 0.021, 0.014);
+    }
+    block(copper, [-1.865, 0.17, 0], 0.013, 0.005, 0.09);
+    for (const s of [-1, 1]) {
+      block(steel, [-1.462, 0.048, s * 0.132], 0.146, 0.021, 0.04);
+      block(black, [-1.695, 0.168, s * 0.009], 0.436, 0.009, 0.013);
+      for (const x of [-1.879, -1.69, -1.525]) pin([x, 0.174, s * 0.009], Y, 0.003);
+      for (let j = 0; j < 5; j++) {
+        const x = -1.884 + j * 0.082;
+        tube(black, [x, 0.172, s * 0.012], [x, 0.171, s * 0.034], 0.0018);
+      }
+      block(bright, [-1.363, 0.178, s * 0.179], 0.164, 0.006, 0.008);
+      block(steel, [-1.362, 0.119, s * 0.182], 0.067, 0.038, 0.012);
+    }
+    block(cast, [-1.361, 0.119, 0], 0.169, 0.188, 0.356);
+    block(steel, [-1.361, 0.215, 0], 0.166, 0.009, 0.35);
+    block(black, [-1.361, 0.22, 0], 0.135, 0.004, 0.289);
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 5; i++) pin([-1.432 + i * 0.035, 0.22, s * 0.161], Y, 0.004);
+      drum(bright, [-1.321, 0.156, s * 0.176], [0, 0, s], 0.031, 0.014, 0.009, 18);
+      drum(black, [-1.321, 0.156, s * 0.201], [0, 0, s], 0.009, 0.016, 0.009, 12);
+    }
+    for (const s of [-1, 1]) {
+      hose(
+        hv,
+        [
+          [-1.48, 0.176, s * 0.136],
+          [-1.48, 0.202, s * 0.136],
+          [-1.468, 0.212, s * 0.136],
+          [-1.456, 0.203, s * 0.136],
+          [-1.454, 0.191, s * 0.136],
+          [-1.443, 0.189, s * 0.136],
+        ],
+        0.008,
+      );
+      drum(steel, [-1.48, 0.174, s * 0.136], Y, 0.011, 0.011, 0.007);
+      drum(black, [-1.458, 0.189, s * 0.136], X, 0.018, 0.014, 0.007);
+      drum(bright, [-1.456, 0.189, s * 0.136], X, 0.005, 0.015, 0.012);
+      block(black, [-1.362, 0.121, s * 0.18], 0.088, 0.062, 0.009);
+      for (const x of [-1.411, -1.313]) pin([x, 0.12, s * 0.182], [0, 0, s]);
+    }
+    for (let i = 0; i < 3; i++) {
+      const h = 0.09 + 0.027 * i,
+        z = -0.14 + 0.023 * i;
+      drum(black, [-1.28, h, z], X, 0.031, 0.013);
+      hose(
+        hv,
+        [
+          [-1.259, h, z],
+          [-1.199, h, z],
+          [-1.158, h, -0.186 - 0.017 * i],
+          [-1.047 + 0.028 * i, h, -0.214],
+          [-1.045 + 0.028 * i, 0.11, -0.168],
+        ],
+        0.009,
+      );
+      drum(steel, [-1.045 + 0.028 * i, 0.11, -0.189], Z, 0.025, 0.013);
+    }
+    finish("battery");
+    block(weave, [-1.711, 0.187, 0], 0.412, 0.016, 0.39);
+    for (const s of [-1, 1]) block(hv, [-1.711, 0.196, s * 0.144], 0.393, 0.003, 0.009);
+    finish("battery", true);
+    // One input shaft. All eight output gears freewheel until selected.
+    joint((a) => [0, crankY, 0, a]);
+    drum(steel, [-0.703, 0, 0], X, 0.591, 0.014, 0, 32);
+    for (let i = 0; i < 9; i++) drum(i % 2 ? black : bright, [-0.665 + i * 0.005, 0, 0], X, 0.004, 0.06, 0.013, 36);
+    for (let i = 0; i < 6; i++) {
+      const t = (tau * i) / 6;
+      drum(cast, [-0.674, 0.049 * Math.cos(t), 0.049 * Math.sin(t)], X, 0.062, 0.005, 0, 8);
+    }
+    for (let i = 0; i < 8; i++) gear(inputTeeth[i]!, -0.567 + 0.048 * i, 0.023, 0.0035, 0.018);
+    for (let i = 0; i < 8; i++) {
+      const n = 60 - inputTeeth[i]!;
+      joint((a) => [0, 0.195, 0, pi + pi / n - a * driveRatio(i + 1)]);
+      gear(n, -0.567 + 0.048 * i, 0.023, 0.0035, 0.023, 51 + i);
+    }
+    joint((_, o) => [0, 0.195, 0, -o]);
+    drum(cast, [-0.6, 0, 0], X, 0.496, 0.019);
+    for (let i = 0; i < 4; i++) {
+      joint((_, o, g) => [selector(i, g), 0.195, 0, -o]);
+      const x = -0.541 + i * 0.096;
+      drum(bronze, [x, 0, 0], X, 0.018, 0.031, 0.019);
+      drum(steel, [x + 0.006, 0, 0], X, 0.006, 0.034, 0.029);
+    }
+    joint((_, o) => [0, 0.195, 0, -o]);
+    gear(24, -0.184, 0.017, 0.0041, 0.021);
+    joint((_, o) => [0, 0.318, 0, (o * 24) / 36 + pi / 36]);
+    gear(36, -0.184, 0.017, 0.0041, 0.021);
+    drum(steel, [-0.192, 0, 0], X, 0.073, 0.017);
+    lathe(
+      bright,
+      [0, 0, 0],
+      0,
+      [
+        [-0.138, 0.011],
+        [-0.137, 0.026],
+        [-0.119, 0.019],
+        [-0.119, 0.003],
+      ],
+      32,
+    );
+    for (let i = 0; i < 12; i++) {
+      const a = (tau * i) / 12;
+      tube(
+        steel,
+        [-0.137, 0.027 * Math.cos(a), 0.027 * Math.sin(a)],
+        [-0.119, 0.019 * Math.cos(a + 0.1), 0.019 * Math.sin(a + 0.1)],
+        0.005,
+        0.004,
+        6,
+      );
+    }
+    joint((_, o) => [-0.055, 0.318, 0, 0, o / finalDrive]);
+    drum(cast, [0, 0, -0.133], Z, 0.266, 0.023);
+    for (const s of [-1, 1]) {
+      const axis: V = [0, 0, s];
+      drum(steel, [0, 0, 0.094 * s], axis, 0.046, 0.029, 0.022);
+      for (let j = 0; j < 4; j++) drum(black, [0, 0, (0.11 + 0.008 * j) * s], axis, 0.007, 0.036 - j * 0.002, 0.025);
+      for (let j = 0; j < 6; j++)
+        pin([0.025 * Math.cos((j * pi) / 3), 0.025 * Math.sin((j * pi) / 3), 0.14 * s], axis, 0.003);
+    }
+    drum(steel, [0, 0, -0.063], Z, 0.126, 0.052, 0.022, 36);
+    drum(cast, [0, 0, 0.022], Z, 0.018, 0.084, 0.048, 48);
+    for (let i = 0; i < 36; i++) {
+      const a = (i * tau) / 36;
+      tube(
+        bright,
+        [0.081 * Math.cos(a), 0.081 * Math.sin(a), 0.021],
+        [0.064 * Math.cos(a + 0.035), 0.064 * Math.sin(a + 0.035), 0.021],
+        0.005,
+        0.004,
+        6,
+      );
+      if (i % 3 === 0) pin([0.057 * Math.cos(a), 0.057 * Math.sin(a), 0.04], Z);
+    }
+    ride = 0;
+    const forks = Array.from({ length: 4 }, (_, j) => motion.push((_, __, g) => [selector(j, g), 0, 0, 0]) - 1);
+    for (const s of [-1, 1]) {
+      drum(cast, [-0.055, 0.318, s * 0.069], [0, 0, s], 0.027, 0.047, 0.026);
+      tube(steel, [-0.055, 0.318, 0.095 * s], [-0.163, 0.427, s * 0.097], 0.013);
+      tube(steel, [-0.055, 0.318, 0.095 * s], [0.134, 0.301, s * 0.097], 0.013);
+      block(cast, [-0.299, 0.153, 0.092 * s], 0.49, 0.017, 0.02);
+      for (let j = 0; j < 4; j++) {
+        const x = -0.532 + j * 0.096;
+        ride = forks[j]!;
+        tube(steel, [x, 0.195, 0.026 * s], [x, 0.152, 0.09 * s], 0.006);
+        pin([x, 0.152, 0.103 * s], [0, 0, s]);
+        drum(cast, [x - 0.006, 0.153, 0.092 * s], X, 0.012, 0.014, 0.008);
+        ride = 0;
+      }
+      for (const x of [-0.163, 0.134]) {
+        const y = x < 0 ? 0.427 : 0.301;
+        drum(cast, [x, y, s * 0.08], [0, 0, s], 0.036, 0.021, 0.007);
+        pin([x, y, s * 0.116], [0, 0, s], 0.009);
+        tube(cast, [x, y, s * 0.097], [-0.089, 0.15, s * 0.092], 0.009);
+      }
+      tube(steel, [-0.18, 0.26, s * 0.048], [-0.055, 0.318, s * 0.09], 0.012);
+      drum(cast, [-0.178, 0.318, s * 0.07], [0, 0, s], 0.02, 0.023);
+      tube(cast, [-0.163, 0.427, s * 0.097], [-0.18, 0.25, s * 0.078], 0.012);
+    }
+    for (const x of [-0.603, -0.206]) {
+      for (const h of [0.09, 0.195]) drum(cast, [x, h, 0], X, 0.016, 0.043, 0.019);
+      for (const s of [-1, 1]) tube(cast, [x, 0.09, s * 0.032], [x, 0.195, s * 0.032], 0.011);
+    }
+    finish("gearbox");
+    fairing(
+      weave,
+      [
+        [-0.673, 0.13, 0, 0.107, 0.12],
+        [-0.602, 0.158, 0, 0.13, 0.142],
+        [-0.33, 0.163, 0, 0.128, 0.121],
+        [-0.166, 0.216, 0, 0.177, 0.129],
+        [-0.064, 0.244, 0, 0.17, 0.127],
+        [0.105, 0.273, 0, 0.13, 0.13],
+      ],
+      1,
+      0.55,
+    );
+    for (const s of [-1, 1]) {
+      const axis: V = [0, 0, s];
+      tube(cast, [0.09, 0.29, s * 0.088], [0.134, 0.301, s * 0.096], 0.026, 0.019);
+      drum(cast, [-0.055, 0.318, s * 0.102], axis, 0.032, 0.065, 0.032, 36);
+      drum(steel, [-0.055, 0.318, s * 0.134], axis, 0.005, 0.05, 0.032, 36);
+      for (let j = 0; j < 10; j++)
+        pin(
+          [-0.055 + 0.056 * Math.cos((j * tau) / 10), 0.318 + 0.056 * Math.sin((j * tau) / 10), s * 0.134],
+          axis,
+          0.004,
+        );
+      for (const h of [0.11, 0.211]) tube(cast, [-0.59, h, s * 0.14], [-0.21, h, s * 0.121], 0.006);
+      for (let i = 0; i < 8; i++) {
+        const x = -0.578 + i * 0.05,
+          z = 0.14 - (0.019 * i) / 7;
+        tube(steel, [x - 0.012, 0.11, s * z], [x + 0.012, 0.211, s * z], 0.005);
+        for (const k of [-1, 1]) {
+          const pt: V = [x + 0.012 * k, 0.1605 + 0.0505 * k, s * (z - 0.011)];
+          drum(cast, pt, axis, 0.017, 0.011);
+          pin([pt[0], pt[1], s * (z + 0.006)], axis);
+        }
+      }
+    }
+    finish("gearbox", true);
+    // Outboard primaries feed the hot scroll, with a short common turbo shaft.
+    for (const s of [-1, 1]) {
+      for (let j = 0; j < 3; j++) {
+        const x = crankX(j) + s * 0.0115;
+        const path: V[] = [
+          bankPoint(x, s, 0.204, 0.054),
+          bankPoint(x, s, 0.204, 0.089),
+          [x + 0.006, 0.157, s * (0.222 + 0.021 * (2 - j))],
+          [x + 0.061, 0.146 + 0.033 * j, s * (0.26 - 0.032 * j)],
+          [-0.637, 0.186 + 0.033 * j, s * (0.214 - 0.032 * j)],
+          [-0.543, 0.244 + 0.027 * j, s * (0.19 - 0.028 * j)],
+          [-0.46, 0.332, s * 0.107],
+        ];
+        hose(bronze, path, 0.023);
+        drum(steel, path[0]!, [0, -1, s], 0.03, 0.03, 0.022);
+        drum(bright, path[4]!, minus(path[5]!, path[3]!), 0.008, 0.024, 0.021);
+      }
+      hose(
+        bronze,
+        [
+          [-0.46, 0.332, s * 0.107],
+          [-0.45, 0.37, s * 0.092],
+          [-0.45, 0.41, s * 0.082],
+        ],
+        0.026,
+      );
+      drum(steel, [-0.45, 0.365, s * 0.093], [0, 1, -s * 0.26], 0.01, 0.032, 0.024);
+    }
+    for (const hot of [false, true]) {
+      const x = hot ? -0.45 : -0.578;
+      const scroll = hot ? bronze : bright;
+      drum(scroll, [x - 0.032, 0.405, 0], X, 0.064, 0.079, 0.055, 48);
+      grid(
+        scroll,
+        56,
+        18,
+        (u, v) => {
+          const a = tau * u,
+            r = 0.072 + (0.015 + 0.013 * u) * Math.sin(tau * v);
+          return [x + (0.02 + 0.015 * u) * Math.cos(tau * v), 0.405 + r * Math.cos(a), r * Math.sin(a)];
+        },
+        true,
+      );
+      drum(bright, [x - 0.038, 0.405, 0], X, 0.009, 0.076, 0.055, 48);
+      for (let i = 0; i < 10; i++)
+        pin([x - 0.038, 0.405 + 0.066 * Math.sin((tau * i) / 10), 0.066 * Math.cos((tau * i) / 10)], [-1, 0, 0]);
+    }
+    drum(bright, [-0.616, 0.405, 0], X, 0.012, 0.061, 0.053, 48);
+    drum(cast, [-0.55, 0.405, 0], X, 0.072, 0.042);
+    for (const x of [-0.543, -0.495]) {
+      drum(bright, [x, 0.405, 0], X, 0.009, 0.048, 0.04);
+      drum(black, [x + 0.002, 0.405, 0], X, 0.004, 0.049, 0.047);
+    }
+    for (const s of [-1, 1]) {
+      drum(cast, [-0.446, 0.373, s * 0.091], [0, 0, s], 0.047, 0.02);
+      drum(steel, [-0.446, 0.373, s * 0.135], [0, 0, s], 0.007, 0.025);
+      drum(black, [-0.446, 0.373, s * 0.142], [0, 0, s], 0.008, 0.02);
+      hose(
+        bronze,
+        [
+          [-0.459, 0.357, s * 0.102],
+          [-0.425, 0.379, s * 0.09],
+          [-0.402, 0.407, s * 0.069],
+          [-0.358, 0.413, s * 0.041],
+        ],
+        0.014,
+      );
+      drum(steel, [-0.427, 0.379, s * 0.09], [1, 0.65, -s * 0.72], 0.022, 0.021, 0.013);
+    }
+    hose(
+      bronze,
+      [
+        [-0.423, 0.405, 0],
+        [-0.349, 0.415, 0],
+        [-0.204, 0.449, 0],
+        [-0.066, 0.465, 0],
+        [0.098, 0.493, 0],
+      ],
+      0.048,
+    );
+    for (const x of [-0.318, -0.066]) drum(steel, [x, x < -0.2 ? 0.423 : 0.465, 0], [1, 0.17, 0], 0.01, 0.052, 0.046);
+    drum(bronze, [0.092, 0.493, 0], X, 0.007, 0.048, 0.044, 48);
+    drum(black, [0.099, 0.493, 0], [-1, 0, 0], 0.033, 0.044, 0.043, 48);
+    joint((_, __, ___, turbo) => [0, 0.405, 0, turbo]);
+    drum(bright, [-0.609, 0, 0], X, 0.188, 0.012);
+    for (const hot of [false, true]) {
+      const count = hot ? 11 : 14;
+      for (let blade = 0; blade < count; blade++) {
+        grid(hot ? steel : bright, 10, 6, (u, v) => {
+          const chord = hot || blade % 2 === 0 ? v : 0.46 + 0.54 * v;
+          const theta = (tau * blade) / count + (hot ? -0.55 : 0.58) * (u + 0.8 * chord);
+          const rim = hot ? 0.048 - 0.016 * chord : 0.031 + 0.022 * chord * chord;
+          const r = mix(0.011, rim, u);
+          return [(hot ? -0.47 : -0.604) + (hot ? 0.038 : 0.033) * chord, r * Math.cos(theta), r * Math.sin(theta)];
+        });
+      }
+    }
+    ride = 0;
+    finish("exhaust");
+    // Fuel bladder behind the seat, cooling stacks and insulated return lines.
+    block(weave, [-1.321, 0.435, 0], 0.351, 0.404, 0.52);
+    // Lower saddle behind the seat above the energy store.
+    block(weave, [-1.616, 0.277, 0], 0.24, 0.145, 0.484);
+    for (const s of [-1, 1]) {
+      block(graphite, [-1.321, 0.384, s * 0.26], 0.341, 0.022, 0.014);
+      drum(cast, [-1.154, 0.427, s * 0.144], X, 0.04, 0.024);
+      hose(
+        black,
+        [
+          [-1.122, 0.427, s * 0.144],
+          [-1.069, 0.391, s * 0.153],
+          [-0.957, 0.359, s * 0.146],
+          [-0.738, 0.346, s * 0.146],
+        ],
+        0.009,
+      );
+      hose(
+        black,
+        [
+          [-1.321, 0.156, s * 0.199],
+          [-1.321, 0.156, s * 0.31],
+          [-1.355, 0.181, s * 0.361],
+          [-1.39, 0.205, s * 0.376],
+        ],
+        0.011,
+      );
+      drum(bright, [-1.39, 0.193, s * 0.376], Y, 0.026, 0.016, 0.01);
+      block(black, [-1.411, 0.304, s * 0.426], 0.362, 0.217, 0.083, s * 0.47);
+      for (let j = 0; j < 42; j++) {
+        const x = -1.58 + 0.0082 * j;
+        tube(steel, [x, 0.203, s * 0.418], [x, 0.393, s * 0.515], 0.0025, 0.0025, 6);
+      }
+      for (const t of [-1, 1]) {
+        const p: V = [-1.41, 0.304 + t * 0.098, s * (0.426 + t * 0.049)];
+        block(cast, p, 0.387, 0.026, 0.103, s * 0.47);
+        const h = 0.262 + t * 0.061;
+        hose(
+          black,
+          [
+            [-1.221, p[1], p[2]],
+            [-1.151, p[1], s * 0.358],
+            [-1.1, h, s * 0.236],
+            [-1.039, h, s * 0.155],
+          ],
+          0.017,
+        );
+        drum(bright, [-1.236, p[1], p[2]], X, 0.024, 0.022, 0.015);
+      }
+    }
+    hose(
+      black,
+      [
+        [-0.61, 0.405, 0],
+        [-0.663, 0.49, 0],
+        [-0.762, 0.562, 0],
+        [-1.083, 0.651, 0],
+        [-1.381, 0.741, 0],
+      ],
+      0.05,
+    );
+    drum(weave, [-1.425, 0.741, 0], X, 0.061, 0.069, 0.046, 48);
+    drum(cast, [-1.429, 0.741, 0], X, 0.008, 0.066, 0.047, 48);
+    for (const s of [-1, 1]) {
+      tube(weave, [-1.394, 0.727, s * 0.05], [-1.417, 0.61, s * 0.171], 0.021, 0.029);
+      drum(black, [-1.414, 0.724, s * 0.092], X, 0.073, 0.034, 0.029);
+      hose(
+        black,
+        [
+          [-1.349, 0.724, s * 0.092],
+          [-1.264, 0.685, s * 0.098],
+          [-1.163, 0.58, s * 0.083],
+        ],
+        0.032,
+      );
+    }
+    finish("cooling");
+    hose(
+      steel,
+      [
+        [-0.58, 0.487, 0],
+        [-0.615, 0.498, -0.081],
+        [-0.673, 0.445, -0.114],
+      ],
+      0.027,
+    );
+    block(cast, [-0.773, 0.439, -0.128], 0.196, 0.109, 0.088);
+    for (let j = 0; j < 21; j++) block(steel, [-0.864 + 0.009 * j, 0.439, -0.172], 0.004, 0.098, 0.008);
+    for (const x of [-0.851, -0.699]) drum(bright, [x, 0.484, -0.142], Y, 0.018, 0.011, 0.006);
+    hose(
+      steel,
+      [
+        [-0.692, 0.444, -0.107],
+        [-0.654, 0.428, -0.087],
+        [-0.644, 0.42, -0.034],
+        [-0.656, 0.42, 0],
+        [-0.693, 0.42, 0],
+      ],
+      0.026,
+    );
+    drum(black, [-0.694, 0.42, 0], X, 0.022, 0.036, 0.028);
+    drum(bright, [-0.681, 0.42, 0], X, 0.005, 0.038, 0.033);
+    finish("exhaust");
+    if (motion.length > jointLimit) throw new Error("Power unit exceeds the joint palette");
+    const palette = new Float32Array(16 * motion.length);
+    function pose(angle: number, output: number, selected: number, turbo = 0) {
+      motion.forEach((fn, i) => {
+        const [x, y, z, a, b = 0] = fn(angle, output, selected, turbo),
+          c = Math.cos(a),
+          s = Math.sin(a),
+          u = Math.cos(b),
+          v = Math.sin(b);
+        palette.set([u, v, 0, 0, -v * c, u * c, s, 0, v * s, -u * s, c, 0, x, y, z, 1], 16 * i);
+      });
+      return palette;
+    }
+    return { parts, pose };
+  }
+  return { vertices, indices, chassis, flaps, linkages, panels, powerUnit, axleParts, suspension };
 }
 
 // A fixed-axis rotation is affine in sin(theta) and cos(theta). Three
@@ -1883,8 +3623,57 @@ export function wakeAmplitude({ ride, frontOpening = 0, opening }: Setup) {
 
 // Mean and first-order setup modes from scripts/aero/bake.ts. Each station
 // stores signed axial, vertical and lateral velocities and relative pressure.
+const wakeHeight = (ride: number) => 0.84 + ride * 0.001;
 let coefficients: Int8Array | undefined;
-export function solvedWake({ ride, frontOpening = 0, opening }: Setup) {
+// Project the two cross-flow components on each 12 × 12 section, keeping
+// the prescribed streamwise flux. Reflect at the road and centreline and
+// let the top and outboard faces exchange air with the rest of the tunnel.
+// The five-point Poisson matrix is constant. Factor its 12-wide band once.
+const sectionFactor = (() => {
+  const a = new Float64Array(144 * 13);
+  for (let i = 0; i < 144; i++) {
+    const diagonal = i * 13;
+    const left = i % 12 !== 0,
+      below = i >= 12;
+    a[diagonal] = 2 + Number(left) + Number(below);
+    if (left) a[diagonal - 1] = -1;
+    if (below) a[diagonal - 12] = -1;
+    const start = Math.max(0, i - 12);
+    for (let j = start; j <= i; j++) {
+      let v = a[diagonal - (i - j)]!;
+      for (let k = start; k < j; k++) v -= a[diagonal - (i - k)]! * a[j * 13 - (j - k)]!;
+      a[diagonal - (i - j)] = i === j ? Math.sqrt(v) : v / a[j * 13]!;
+    }
+  }
+  return a;
+})();
+
+const wakeRow = 14,
+  wakePlane = wakeRow * wakeRow;
+function projectWake(u: Float64Array, v: Float64Array, w: Float64Array) {
+  const p = new Float64Array(144);
+  for (let x = 0; x < 11; x++) {
+    const base = x * wakePlane + wakeRow + 1;
+    for (let i = 0; i < 144; i++) {
+      const n = base + i + 2 * Math.floor(i / 12);
+      // Streamwise cells are twice as long as cross-plane cells.
+      let r = (u[n + wakePlane]! - u[n]!) * 0.5 + v[n + wakeRow]! - v[n]! + w[n + 1]! - w[n]!;
+      for (let j = Math.max(0, i - 12); j < i; j++) r -= sectionFactor[13 * i - (i - j)]! * p[j]!;
+      p[i] = r / sectionFactor[13 * i]!;
+    }
+    for (let i = 143; i >= 0; i--) {
+      let r = p[i]!;
+      for (let j = i + 1; j <= Math.min(143, i + 12); j++) r -= sectionFactor[13 * j - (j - i)]! * p[j]!;
+      p[i] = r / sectionFactor[13 * i]!;
+      const n = base + i + 2 * Math.floor(i / 12);
+      v[n + wakeRow]! += (i < 132 ? p[i + 12]! : 0) - p[i]!;
+      w[n + 1]! += (i % 12 < 11 ? p[i + 1]! : 0) - p[i]!;
+    }
+  }
+}
+
+export function solvedWake(setup: Setup, solution = operatingLoads(setup)) {
+  const { ride, frontOpening = 0, opening } = setup;
   const bytes = (coefficients ??= Int8Array.from(atob(wakeBytes), (c) => c.charCodeAt(0)));
   const weights = [1, 2 * clamp((ride - 18) / 77) - 1, frontOpening / 50 - 1, opening / 50 - 1];
   const field = new Float32Array(11 * 144 * 4);
@@ -1893,51 +3682,139 @@ export function solvedWake({ ride, frontOpening = 0, opening }: Setup) {
     for (let i = 0; i < field.length; i++)
       field[i]! += mode * wakeScales[m * 4 + (i % 4)]! * bytes[m * field.length + i]!;
   }
-  // The coarse grid closes the wing slots. Recover the lost lifting
-  // circulation with a finite-core trailing pair and its road image.
-  const induced = wing(opening).induced;
-  const halfSpan = span / 2;
-  const wingY = 0.84 + ride * 0.001;
-  function channel(p: number, x: number, y: number, z: number) {
-    return mix(
-      mix(mix(field[p]!, field[p + 4]!, z), mix(field[p + 48]!, field[p + 52]!, z), y),
-      mix(mix(field[p + 576]!, field[p + 580]!, z), mix(field[p + 624]!, field[p + 628]!, z), y),
-      x,
-    );
+  // Replace the unresolved solid-plate deficit behind the slots with a
+  // spreading Gaussian sheet. Its momentum thickness is Cd_profile c / 2.
+  const halfSpan = (pi * span) / 8;
+  const wingY = wakeHeight(ride);
+  const circulation = (solution.cl * chord) / 2;
+  const strength = circulation / tau;
+  const spacing = 2 * halfSpan;
+  const drift = strength * (1 / spacing - spacing / (spacing ** 2 + 4 * wingY ** 2));
+  const theta = (solution.profileDrag * chord) / 2;
+  const u = new Float64Array(12 * wakePlane),
+    v = new Float64Array(11 * wakePlane),
+    w = new Float64Array(11 * wakePlane);
+  const pressure = new Float64Array(11 * wakePlane);
+  for (let i = 0; i < 11; i++) {
+    const d = 0.75 + 0.25 * i - pivotX;
+    const center = wingY + drift * d;
+    const width = Math.sqrt(0.035 ** 2 + theta * d);
+    for (let j = 0; j < 12; j++) {
+      const dy = (j + 0.5) / 8 - center;
+      const deficit = (theta / (Math.sqrt(pi) * width)) * bell(dy / width);
+      for (let k = 0; k < 12; k++) {
+        const z = (k + 0.5) / 8;
+        const n = i * wakePlane + (j + 1) * wakeRow + k + 1;
+        const a = ((i * 12 + j) * 12 + k) * 4;
+        const sheet = 0.84 * bell((dy / (0.25 + 0.05 * d)) ** 2) * smooth((halfSpan - 0.0625 - z) / 0.125);
+        // The coarse mask also occludes the bypass above the outer
+        // diffuser channels. Carry the two sidepod jets into that gap.
+        const bypass =
+          (bell((z - 0.36) / 0.12) * bell(((j + 0.5) / 8 - (0.3 + 0.12 * d)) / (0.095 + 0.06 * d)) * 0.095) /
+          (0.095 + 0.06 * d);
+        const axial = mix(mix(field[a]!, 1, bypass), 1 - deficit, sheet);
+        // Suppress the sealed-slot cross-flow before projection. Retain
+        // the tyre and diffuser recirculation outside the wing wake.
+        const residual = 1 - bell((dy / 0.39) ** 2) * bell((z / halfSpan) ** 4);
+        // Average cell-centred data onto the faces. Zero normal velocity
+        // on the symmetry planes is implicit in the initialised arrays.
+        u[n]! += (i ? 0.5 : 1) * axial;
+        u[n + wakePlane]! += (i === 10 ? 1 : 0.5) * axial;
+        if (j) v[n]! += 0.5 * field[a + 1]! * residual;
+        v[n + wakeRow]! += (j === 11 ? 1 : 0.5) * field[a + 1]! * residual;
+        if (k) w[n]! += 0.5 * field[a + 2]! * residual;
+        w[n + 1]! += (k === 11 ? 1 : 0.5) * field[a + 2]! * residual;
+        pressure[n] = field[a + 3]! * (1 - sheet) * (1 - bypass);
+      }
+    }
   }
-  // Mirror the transverse velocity and enforce zero flow through the road.
+  projectWake(u, v, w);
+  // Odd normal and even tangential ghost values keep the reconstruction
+  // continuous right down to the two symmetry planes.
+  for (let i = 0; i < 12; i++)
+    for (let j = wakeRow - 1; j >= 0; j--) {
+      const a = i * wakePlane + j,
+        b = i * wakePlane + j * wakeRow;
+      u[a] = u[a + wakeRow]!;
+      u[b] = u[b + 1]!;
+      if (i === 11) continue;
+      v[a] = -v[a + 2 * wakeRow]!;
+      v[b] = v[b + 1]!;
+      w[a] = w[a + wakeRow]!;
+      w[b] = -w[b + 2]!;
+      pressure[a] = pressure[a + wakeRow]!;
+      pressure[b] = pressure[b + 1]!;
+    }
+  // Linear tangential interpolation and a quadratic B-spline across faces.
+  // Differentiating that spline gives the same linear weights for all
+  // three flux differences, so divergence stays zero between grid points.
+  function bilinear(a: Float64Array, n: number, b: number, c: number, s: number, t: number) {
+    return mix(mix(a[n]!, a[n + b]!, s), mix(a[n + c]!, a[n + b + c]!, s), t);
+  }
+  function component(a: Float64Array, n: number, step: number, b: number, c: number, r: number, s: number, t: number) {
+    const left = bilinear(a, n, b, c, s, t),
+      mid = bilinear(a, n + step, b, c, s, t),
+      right = bilinear(a, n + 2 * step, b, c, s, t);
+    return mid + 0.5 * ((1 - r) ** 2 * (left - mid) + r * r * (right - mid));
+  }
   return (x: number, y: number, z: number, out = { axial: 0, vertical: 0, transverse: 0, cp: 0 }) => {
-    const u = clamp((x - 0.75) * 4, 0, 10),
-      v = clamp(y * 8 - 0.5, 0, 11),
-      w = clamp(Math.abs(z) * 8 - 0.5, 0, 11);
-    const i = Math.min(9, Math.floor(u)),
-      j = Math.min(10, Math.floor(v)),
-      k = Math.min(10, Math.floor(w));
-    const start = ((12 * i + j) * 12 + k) * 4;
+    const a = clamp((x - 0.75) * 4, 0, 10),
+      b = clamp(y * 8 - 0.5, -0.5, 11),
+      c = clamp(Math.abs(z) * 8 - 0.5, -0.5, 11);
+    const i = Math.min(9, Math.floor(a)),
+      j = Math.min(10, Math.floor(b)),
+      k = Math.min(10, Math.floor(c));
+    const n = i * wakePlane + (j + 1) * wakeRow + k + 1,
+      r = a - i,
+      s = b - j,
+      t = c - k;
     const d = Math.max(0, x - pivotX);
-    const core = 0.145 + 0.066 * d;
-    const center = wingY + 2 * induced * (1 - Math.exp(-0.7 * d));
-    const strength = (induced * halfSpan) / (1 + 0.55 * d);
+    const center = wingY + drift * d;
+    // Core growth diffuses vorticity without removing circulation. The
+    // opposite road images enforce zero normal velocity at ground level.
+    const core2 = 0.115 ** 2 + 0.012 * d;
     let vertical = 0,
-      transverse = 0;
+      transverse = 0,
+      suction = 0;
     for (let sign = -1; sign <= 1; sign += 2) {
       const dz = z - sign * halfSpan;
-      const base = core * core + dz * dz;
+      const base = core2 + dz * dz;
       const real = (sign * strength) / (base + (y - center) ** 2);
       const image = (sign * strength) / (base + (y + center) ** 2);
+      // Integrate the radial pressure gradient of the finite core.
+      suction += sign * strength * (real + image);
       vertical -= dz * (real - image);
       transverse += (y - center) * real - (y + center) * image;
     }
-    const nearWing = bell((y - center) / (0.4 + 0.08 * d)) * bell((z / 0.65) ** 2);
-    // Outside the last sampled cross-plane cells, relax the residual over
-    // two cell widths. The analytical trailing pair still acts in free air.
     const weight = 1 - smooth((Math.max(y, Math.abs(z)) - 1.4375) / 0.25);
-    out.axial = mix(1, channel(start, u - i, v - j, w - k), weight);
-    out.vertical = weight * channel(start + 1, u - i, v - j, w - k) * (1 - nearWing) * clamp(16 * y) + vertical;
-    out.transverse = weight * channel(start + 2, u - i, v - j, w - k) * clamp(z * 16, -1, 1) + transverse;
-    out.cp = weight * channel(start + 3, u - i, v - j, w - k);
+    out.axial = mix(1, component(u, n, wakePlane, wakeRow, 1, r, s, t), weight);
+    out.vertical = weight * component(v, n, wakeRow, wakePlane, 1, s, r, t) + vertical;
+    out.transverse = weight * Math.sign(z) * component(w, n, 1, wakePlane, wakeRow, t, r, s) + transverse;
+    out.cp =
+      weight *
+      (mix(bilinear(pressure, n, wakeRow, 1, s, t), bilinear(pressure, n + wakePlane, wakeRow, 1, s, t), r) - suction);
     return out;
   };
+}
+
+// Track a fixed centreline seed through the mean wake. March in time so
+// slow or reversed axial flow never turns into a singular trajectory.
+export function wakeRise(setup: Setup, solution = operatingLoads(setup)) {
+  const field = solvedWake(setup, solution);
+  const origin = wakeHeight(setup.ride);
+  let x = 1,
+    y = origin;
+  const q = { axial: 0, vertical: 0, transverse: 0, cp: 0 };
+  for (let i = 0; i < 256; i++) {
+    field(x, y, 0, q);
+    const dt = 0.024 / Math.max(0.42, Math.hypot(q.axial, q.vertical));
+    field(x + 0.5 * dt * q.axial, y + 0.5 * dt * q.vertical, 0, q);
+    if (x + dt * q.axial >= 2) return y - origin + ((2 - x) * q.vertical) / q.axial;
+    x += dt * q.axial;
+    y += dt * q.vertical;
+    if (x < 0.75 || y <= 0) return null;
+  }
+  return null;
 }
 
 function* wakeTraces(setup: Settings, count: number, flow: ReturnType<typeof flowBuffer>) {
@@ -2049,9 +3926,12 @@ function flowBuffer(count: number) {
       v = (y - data[k - 11]!) / dt0,
       w = (z - data[k - 10]!) / dt0;
     const q = { axial: 0, vertical: 0, transverse: 0, cp: 0 };
-    function velocity(a: number, b: number, c: number) {
+    // Finish the handoff even in recirculation. A position-only blend
+    // can lock slow particles at a false stagnation point in the inlet.
+    const startTime = travel;
+    function velocity(a: number, b: number, c: number, time = travel) {
       field(a, b, c, q);
-      const blend = smooth((a - 0.75) / 0.27);
+      const blend = smooth(Math.max(a - 0.75, (time - startTime) * u * 0.5) / 0.27);
       q.axial = mix(u, q.axial, blend);
       q.vertical = mix(v, q.vertical, blend);
       q.transverse = mix(w, q.transverse, blend);
@@ -2059,16 +3939,17 @@ function flowBuffer(count: number) {
     }
     // A time step allows reversed flow. Limit distance per step in fast jets.
     velocity(x, y, z);
-    for (let i = 0; i < 128; i++) {
+    const maxSteps = 192;
+    for (let i = 0; i < maxSteps; i++) {
       const dt = 0.029 / Math.max(0.42, Math.hypot(q.axial, q.vertical, q.transverse));
-      velocity(x + (dt * q.axial) / 2, y + (dt * q.vertical) / 2, z + (dt * q.transverse) / 2);
+      velocity(x + (dt * q.axial) / 2, y + (dt * q.vertical) / 2, z + (dt * q.transverse) / 2, travel + dt / 2);
       x += dt * q.axial;
       y += dt * q.vertical;
       z += dt * q.transverse;
       if (x < 0.75 || x > 3.25 || y <= 0 || z <= 0) break;
       travel += dt;
       velocity(x, y, z);
-      sample(x, y, z, q.cp, travel, smooth((128 - i) / 16) * smooth((3.25 - x) / 0.6));
+      sample(x, y, z, q.cp, travel, smooth((maxSteps - i) / 16) * smooth((3.25 - x) / 0.6));
     }
   }
   function end(start: number, mirror = false) {
@@ -2106,8 +3987,9 @@ function flowBuffer(count: number) {
 // Head's entrainment method, advanced along arc length on a tripped surface.
 // Integrate momentum thickness and volume flux Ue * theta * H1 together.
 // The attached-layer closure ends at separation (shape factor H = 2.4).
+const releaseH1 = 3.3 + 1.5501 * (2.4 - 0.6778) ** -3.064;
 export function boundaryLayer(edge: { x: number; y: number; speed: number }[], velocity: number, runup: number) {
-  const nu = 1.5e-5;
+  const nu = kinematicViscosity;
   const shape = (h1: number) =>
     h1 >= 5.3
       ? 1.1 + (0.8234 / (h1 - 3.3)) ** (1 / 1.287)
@@ -2115,7 +3997,8 @@ export function boundaryLayer(edge: { x: number; y: number; speed: number }[], v
   const initial = edge[0]!.speed * velocity;
   let theta = 0.036 * runup * ((initial * runup) / nu) ** -0.2;
   let flux = initial * theta * (3.3 + 0.8234 * (1.4 - 1.1) ** -1.287);
-  let separated = -1;
+  let separated = -1,
+    separationX: number | undefined;
   function slope(u: number, t: number, f: number, gradient: number) {
     const h1 = f / (u * t);
     const h = shape(h1);
@@ -2135,9 +4018,15 @@ export function boundaryLayer(edge: { x: number; y: number; speed: number }[], v
           step = ds / n;
         const [a, b] = slope(u, theta, flux, gradient);
         const [c, d] = slope(u + (gradient * step) / 2, theta + (a * step) / 2, flux + (b * step) / 2, gradient);
+        const h1 = flux / (u * theta);
         theta += c * step;
         flux += d * step;
-        if (shape(flux / ((u + gradient * step) * theta)) >= 2.4) {
+        // Interpolate the H = 2.4 crossing inside the integration step.
+        const next = flux / ((u + gradient * step) * theta);
+        if (next <= releaseH1) {
+          const fraction = clamp((h1 - releaseH1) / (h1 - next));
+          separationX = mix(prev.x, x, (j + fraction) / n);
+          theta -= c * step * (1 - fraction);
           separated = i;
           break;
         }
@@ -2146,7 +4035,7 @@ export function boundaryLayer(edge: { x: number; y: number; speed: number }[], v
     const h = separated < 0 ? shape(flux / (end * theta)) : 2.4;
     return { theta, displacement: h * theta, shape: h };
   });
-  return { stations, separated };
+  return { stations, separated, separationX };
 }
 
 // Test attachment against the expanding channel before applying the
@@ -2158,7 +4047,7 @@ export function diffuserLayer(speed: number, floorSpeed: (x: number) => number) 
     return { x, y: ramp(x), speed: floorSpeed(x) };
   });
   const layer = boundaryLayer(edge, speed / 3.6, 1.2);
-  const release = edge[layer.separated]?.x ?? 0.57;
+  const release = layer.separationX ?? 0.57;
   function ceiling(x: number, z: number) {
     const roof = deck(x, z);
     if (x <= release) return roof;
@@ -2179,13 +4068,18 @@ export function streamlines(setup: Setup, count: number, flow = flowBuffer(count
 
 function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)) {
   flow.reset();
-  const { foreWing, field, floorCp, induced, throat, floorSpeed } = loads(setup);
-  const diffuserFlow = diffuserLayer(setup.speed, floorSpeed);
+  const solution = operatingLoads(setup);
+  const { foreWing, field, floorCp, induced, throat, displacementChange, diffuserFlow } = solution;
+  const floor = setup.ride * 0.001;
+  // The channel solver gives the section mean. Advect the separated
+  // core through the available area with the same inlet volume flux.
+  const coreHeight = (x: number, z: number) =>
+    floor + diffuserFlow.ceiling(x, z) - displacementChange * smooth((x + 1.49) / 1.2);
+  const coreAxial = (x: number, height: number) => (throat * floor) / (height * flare(x));
   const flapExit = foil(2, 1, setup.frontOpening ?? 0, 0, frontSections)[1];
-  const wakeField = solvedWake(setup);
+  const wakeField = solvedWake(setup, solution);
   const steps = 220;
   const dx = 8.02 / steps;
-  const floor = setup.ride * 0.001;
   const points = sections.flatMap((_, i) =>
     Array.from({ length: 25 }, (_, k) => [-1, 1].map((s) => foil(i, k / 24, setup.opening, s))).flat(),
   );
@@ -2210,13 +4104,15 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
       prevZ = z;
     for (let j = 0; j <= steps; j++) {
       const x = -5.53 + j * dx;
-      let loss = 0;
+      let loss = 0,
+        axial = 0;
       let cp = 0,
         side = z,
         h = y;
       if (layer === "floor") {
         side = z * flare(x);
-        const gap = floor + diffuserFlow.ceiling(x, side);
+        const gap = coreHeight(x, side);
+        axial = coreAxial(x, gap);
         const entering = smooth((x + 3.49) / 0.74);
         const exit = Math.max(0, x - 0.57);
         // Feed the moving-ground channel from beneath the front mainplane.
@@ -2282,15 +4178,16 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
         h = y + radius * (1 - Math.cos(roll));
         cp = clamp(field(x, h - floor - rise).cp, -2.1, 0.96) - 0.35 * radius * 9;
       }
+      const length = Math.hypot(dx, h - prevY, side - prevZ);
       const speed =
         layer === "floor"
           ? mix(
               Math.sqrt(Math.max(0.12, 1 - cp)),
-              (throat * floor) / (floor + diffuserFlow.ceiling(x, side)),
+              (axial * length) / dx,
               smooth((x + 3.49) / 0.74) * (1 - smooth((x - 0.57) / 1.2)),
             )
           : Math.sqrt(Math.max(0.12, 1 - cp)) * (1 - loss);
-      if (j) travel += Math.hypot(dx, h - prevY, side - prevZ) / speed;
+      if (j) travel += length / speed;
       prevY = h;
       prevZ = side;
       // Account for total pressure loss in the tyre wake.
@@ -2386,7 +4283,10 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
       const start = flow.begin();
       const band = (i + 0.5) / n;
       let lateral = tyre.width * (band - 0.5);
-      let height = 0.056 + 0.49 * ((0.39 + i * 0.618034) % 1) ** 1.4;
+      // Shift the release point by the change in tread displacement
+      // thickness. Free shear-layer spreading is independent of wall Cf.
+      const treadShift = displacementChange * ((pi * tyre.radius) / 1.2) ** 0.8;
+      let height = 0.056 + treadShift + 0.49 * ((0.39 + i * 0.618034) % 1) ** 1.4;
       let travel = 0;
       for (let j = 0; j <= steps; j++) {
         const distance = tyre.radius + 0.018 + dx * j;
@@ -2433,7 +4333,11 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
       const crown = mid + ry * (1 - clamp(z / rz) ** (2 / coverShape)) ** (coverShape / 2);
       const h =
         floor +
-        mix(crown + 0.031 + 0.103 * f, 0.565 + 0.072 * f, smooth((x + 0.72) / 0.63)) +
+        mix(
+          crown + 0.031 + 0.103 * f + displacementChange * smooth((x + 1.36) / 1.2),
+          0.565 + 0.072 * f,
+          smooth((x + 0.72) / 0.63),
+        ) +
         (0.085 + 0.48 * induced) * smooth((x - 0.24) / 1.05);
       const cp = field(x, h - floor).cp - 0.36 * bell((x + 1.18) / 0.39);
       if (j) travel += Math.hypot(0.015, h - prev, z - prevSide) / Math.sqrt(Math.max(0.15, 1 - cp));
@@ -2506,7 +4410,10 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
       const pillar = smooth((x + 3.2) / 0.61);
       const shoulder = smooth((x + 2.18) / 0.7);
       const z = 0.013 + 0.061 * f + 0.08 * pillar + 0.126 * shoulder;
-      const y = floor + mix(crown + 0.045 + 0.075 * f, 0.918 + 0.071 * f, pillar) - 0.116 * smooth((x + 1.42) / 0.48);
+      const y =
+        floor +
+        mix(crown + 0.045 + 0.075 * f + displacementChange * smooth((x + 4.3) / 1.2), 0.918 + 0.071 * f, pillar) -
+        0.116 * smooth((x + 1.42) / 0.48);
       const slope = prev ? (y - prev[1]) / 0.025 : 0;
       const cp = 0.4 * bell((x + 4.59) / 0.13) - 0.31 * bell((x + 2.65) / 0.26) - 0.34 * slope * slope;
       if (prev) travel += Math.hypot(0.025, y - prev[1], z - prev[2]) / Math.sqrt(1 - cp);
@@ -2606,7 +4513,7 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
         const { rise, deficit } = wake(x, side);
         const h =
           floor +
-          mix(y, ramp(x) + clearance, taper) -
+          mix(y + (lower ? -1 : 1) * displacementChange * smooth((x + 2.1) / 1.2), ramp(x) + clearance, taper) -
           (lower ? Math.max(0, y - 0.121) * bell((x + 2.155) / 0.21) : 0) +
           rise * (1 - smooth((x + 3.04) / 1.02)) * (lower ? 0.28 : 0.6);
         const mirrorWake = lower
@@ -2800,7 +4707,7 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
         const distance = detached ? x - startX : 0;
         // Continue the free shear layer from its last attached tangent.
         // Bound its envelope by the road and the adjacent blade.
-        const ceiling = diffuser ? diffuserFlow.ceiling(x, side) : y;
+        const ceiling = diffuser ? coreHeight(x, side) - floor : y;
         const streamline = diffuser
           ? ceiling - clearance
           : detached
@@ -2809,7 +4716,7 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
         const limit = wall ? heightAt(wall, x, -floor) + 0.002 : -0.85 * floor;
         const h = Math.max(limit, streamline);
         const deficit = clamp((attached - h) / (0.003 + thickness));
-        const speed = (diffuser ? (throat * floor) / (floor + ceiling) : point.speed) * (0.89 - 0.34 * deficit);
+        const speed = (diffuser ? coreAxial(x, floor + ceiling) : point.speed) * (0.89 - 0.34 * deficit);
         if (j) travel += Math.hypot(x - lastX, h - lastH, side - lastZ) / speed;
         flow.sample(
           x,
@@ -2845,18 +4752,29 @@ vec4 project(vec3 p){
   float z=dot(a,forward);
   return vec4(scale*vec2(dot(a,across),dot(a,up)),z*1.01-.20,z);
 }
+uniform vec4 lightFrame;
 vec3 lightSpace(vec3 p){
-  return vec3((p.xz-p.y*vec2(-.44,.63)+vec2(1.78,0.))*vec2(.321,.53),-p.y);
+  return vec3((p.xz-p.y*vec2(-.44,.63)+lightFrame.xy)*lightFrame.zw,-p.y);
 }
 `;
 // Shadow updates need only the displaced position. A depth-only pass
 // avoids material evaluation and interpolation of the lighting varyings.
+const articulation = `
+uniform mat4 mount;
+uniform mat4 joints[${jointLimit}];
+uniform vec3 shift;
+mat4 frameOf(float travel){
+  if(travel<0.)return joints[int(-travel)-1];
+  return mount;
+}
+`;
 const shadowVertex = `#version 300 es
 ${projection}
 layout(location=0) in vec3 pos;
 layout(location=4) in float travel;
+${articulation}
 void main(){
-  vec3 p=pos+vec3(0.,ride*travel,0.);
+  vec3 p=(frameOf(travel)*vec4(pos,1.)).xyz+shift+vec3(0.,ride*(travel<0.?1.:travel),0.);
   gl_Position=vec4(lightSpace(p)*vec3(1.,1.,.75),1.);
 }`;
 const shadowFragment = `#version 300 es
@@ -2869,13 +4787,16 @@ layout(location=1) in vec3 normal;
 layout(location=2) in float kind;
 layout(location=3) in vec2 tex;
 layout(location=4) in float travel;
+${articulation}
+uniform int selectedGear;
 out vec3 P,N;
 out vec2 uv;
 flat out int part;
 void main(){
-  P=pos+vec3(0.,ride*travel,0.);
-  N=normal;
-  part=int(kind);
+  mat4 frame=frameOf(travel);
+  P=(frame*vec4(pos,1.)).xyz+shift+vec3(0.,ride*(travel<0.?1.:travel),0.);
+  N=mat3(frame)*normal;
+  part=kind>50.?(int(kind)==50+selectedGear?44:41):int(kind);
   uv=tex;
   gl_Position=project(P);
 }`;
@@ -2883,6 +4804,8 @@ const fragment = `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
 ${projection}
+uniform vec3 shift;
+uniform vec2 tireSpin;
 uniform sampler2D marks;
 uniform sampler2DShadow depthMap;
 in vec3 P,N;
@@ -2901,20 +4824,33 @@ float visibility(vec3 p){
   if(any(greaterThan(abs(q.xy-.5),vec2(.49))))return 1.;
   float result=0.;
   for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)
-    result+=texture(depthMap,q+vec3(vec2(i,j)*.00081,-.0011));
+    result+=texture(depthMap,q+vec3(vec2(i,j)*.00081,lightFrame.z>1.?-.00032:-.0011));
   return result/9.;
 }
 vec3 studio(vec3 r,float rough){
-  float ceiling=soft(r.y-.69,.047+.24*rough);
+  float ceiling=soft(r.y-.69,.05+.27*rough);
   float stripe=soft(r.x+.31*r.z-.17,.051+.3*rough);
   float edge=soft(abs(r.z)-.88,.04+.22*rough);
   return vec3(.12,.15,.18)*(.51+.48*r.y)+
     vec3(.94,.965,1.)*(ceiling*(.62+.38*r.z)+stripe*.52*smoothstep(.02,.33,r.y)+edge*.29+.31*soft(r.x-.73,.04+.13*rough))
-    +vec3(.45,.29,.17)*soft(r.y-.04,.056+.11*rough)*max(r.x,0.);
+    +vec3(.45,.29,.17)*soft(r.y-.04,.056+.11*rough)*max(r.x,0.)
+    +vec3(.43,.52,.63)*soft(r.y+.19*r.z-.23,.016+.19*rough)*smoothstep(.2,.82,-r.x);
+}
+// Two-over, two-under twill. Fade the tow relief before its projected
+// period falls below the pixel footprint. Keep the resin reflection smooth.
+float twill(vec3 p,vec3 r){
+  vec2 q=vec2(p.x+.81*p.z,p.y-.73*p.z)*385.;
+  q=mat2(.7071,-.7071,.7071,.7071)*q;
+  float footprint=max(length(dFdx(q)),length(dFdy(q)));
+  float warp=step(2.,mod(floor(q.x)+floor(q.y),4.));
+  vec2 tow=fract(q)*2.-1.;
+  float crown=1.-mix(tow.x*tow.x,tow.y*tow.y,warp);
+  float lobe=mix(r.x+.61*r.z,r.y-.51*r.z,warp);
+  return (crown*(.34+.94*soft(lobe,.45))-.47)*(1.-smoothstep(.20,.92,footprint));
 }
 void main(){
   if(section&&(part>=20||P.x< -1.54))discard;
-  int k=part%20;
+  int k=part>=40?part:part%20;
   vec3 p=P;
   bool frontAxle=p.x< -2.;
   float hubHeight=frontAxle?${hubHeight(frontTyre)}:${hubHeight(rearTyre)};
@@ -2936,7 +4872,8 @@ void main(){
   vec3 r=reflect(-v,n);
   float facing=max(0.,dot(n,v));
   vec3 key=normalize(vec3(-.44,1.,.63));
-  float sun=visibility(p+n*.003);
+  float sun=visibility(p+n*(lightFrame.z>1.?.0007:.003));
+  p-=shift;
   float diffuse=.32+.293*max(n.y,0.)+.53*max(dot(key,n),0.)*sun+.09*max(n.x,0.);
   float ao=.57+.43*smoothstep(.0,.32,p.y);
   ao*=1.-.39*soft(length(vec2(p.x,p.y-${hubHeight(rearTyre)})),.394)*soft(abs(p.z)-.54,.21);
@@ -2952,6 +4889,10 @@ void main(){
   ao*=1.-.32*soft(p.x+1.986,.059)*soft(z-.368,.04)*soft(p.y-ride-.546,.035);
   ao*=1.-.43*soft(p.x+1.34,.61)*soft(z-.46,.22)*soft(p.y-ride-.185,.21);
   ao*=1.-.41*soft(length(vec2(p.x+3.4,p.y-${hubHeight(frontTyre)})),.334)*soft(z-.61,.192);
+  if(lightFrame.z>1.6&&lightFrame.w<1.){
+    ao=mix(ao,1.,.54);
+    diffuse+=.19*facing+.21*max(dot(n,normalize(vec3(-.8,.52,-.69))),0.);
+  }
   float grain=hash(floor(gl_FragCoord.xy))-.5;
   vec3 ink=vec3(.057,.058,.062);
   float rough=.24,shine=.36;
@@ -3017,14 +4958,16 @@ void main(){
     ink=vec3(.083,.084,.087)+.036*grain+.034*soft(abs(n.z)-.49,.23)+.007*wear;
     if(k==9){
       vec2 d=vec2(p.x< -2.?p.x+3.4:p.x,p.y-hubHeight);
+      float angle=frontAxle?tireSpin.x:tireSpin.y;
+      d=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*d;
       vec2 st=vec2(d.x*sign(p.z),-d.y)/.7+.5;
       float mark=texture(marks,vec2(st.x,st.y*.80)).r;
       ink=mix(ink,vec3(.89,.901,.905),mark);
     }
   }
   if(k==3||k==7){
-    ink=k==3?vec3(.382,.407,.438):vec3(.438,.331,.237);
-    rough=.21;shine=.79;
+    ink=k==3?vec3(.32,.341,.366):vec3(.334,.328,.317);
+    rough=k==3?.25:.185;shine=.86;
   }
   if(k==19){ink=vec3(.24,.295,.338);rough=.055;shine=1.12;}
   if(k==4)ink=vec3(.11,.125,.153);
@@ -3037,20 +4980,54 @@ void main(){
     shine=.13;
   }
   if(k==0||k==12||k==10||k==16){
-    vec2 q=(p.xy+p.z*vec2(.91,-.826))*420.;
-    float loom=sin(q.x)*sin(q.y)*(1.-smoothstep(.4,2.5,length(fwidth(q))));
-    ink+=loom*.021;
-    shine=.245+.051*loom;
+    float loom=twill(p,r);
+    ink=(k==16?vec3(.078,.081,.086):vec3(.049,.05,.053))+loom*.05;
+    rough=k==0?.31:.164;
+    shine=(k==0?.178:.276)+.092*loom;
     if(k==10){
       float t=.5+.5*cos(uv.x*3.14159);
       float text=texture(marks,vec2(1.-uv.y,.802+.194*t)).r;
       ink=mix(ink,vec3(1.95,2.,2.1),text);
     }
   }
+  if(part>=40){
+    float tool=.012*grain;
+
+    diffuse=.34+.24*max(n.y,0.)+.61*max(dot(key,n),0.)*sun+.17*facing;
+    ao=.82+.18*smoothstep(0.,.19,p.y);
+    ink=vec3(.291,.309,.331);rough=.19;shine=.83;
+    if(part==41){ink=vec3(.424,.437,.449);rough=.116;shine=.95;}
+    if(part==42){ink=vec3(.07,.078,.083);rough=.35;shine=.21;}
+    if(part==49){
+      float phase=uv.y*150.79645;
+      float twillAmt=cos(phase)*sin(uv.x*760.+phase)*(1.-smoothstep(.7,2.8,fwidth(phase)));
+      ink=vec3(.079,.082,.087)+.005*twillAmt;rough=.31;shine=.205+.009*twillAmt;
+      tool*=.18;
+    }
+    if(part==44){ink=vec3(.77,.322,.118);rough=.23;}
+    if(part==45){ink=vec3(1.,.405,.043);rough=.22;shine=.29;}
+    if(part==47){
+      float heat=(1.-smoothstep(.31,.78,uv.x))*step(p.x,-.5);
+      ink=mix(vec3(.114,.102,.098),vec3(.279,.191,.123),heat*.76);
+      ink=mix(ink,vec3(.167,.146,.19),soft(heat-.55,.25));
+      rough=.33;shine=.42;
+    }
+    if(part==48){ink=vec3(.279,.287,.295);rough=.34;shine=.49;tool*=2.4;}
+    ink+=tool;
+  }
   float fresnel=pow(1.-clamp(facing,0.,1.),4.);
-  vec3 c=ink*diffuse+studio(r,rough)*(shine+.33*fresnel)*(.35+.65*sun);
+  vec3 env=studio(r,rough);
+  if(k==3||k==7||k==41||k==43||k==44||k==47||k==48){
+    // Brushed metals broaden the strip light along the grinding direction.
+    float brush=soft(r.y-.45*r.z-.31,.045+rough*.32)*(.27+.73*abs(r.x));
+    env=(env+vec3(.42,.435,.45)*brush)*mix(vec3(1.),ink/max(.001,max(ink.r,ink.b)),k==47?.35:.78);
+    env=env/(1.+.34*env);
+    if(k==7)env*=vec3(1.,.995,.98);
+  }
+  vec3 c=ink*diffuse+env*(shine+.33*fresnel)*(part>=40?.55+.45*sun:.31+.69*sun);
   c+=vec3(.26,.315,.407)*fresnel*(1.-rough*.64);
   if(k==1||k==13||k==14||k==15||k==18){
+    c+=vec3(.255,.257,.26)*soft(r.y+.21*r.z-.45,.025)*smoothstep(.28,.81,-r.x)*(.48+.52*sun);
     c+=vec3(.119,.118,.111)*soft(r.x+.47*r.z-.35,.082)*smoothstep(.2,.7,r.y);
   }else if(k==0||k==12){
     c+=vec3(.264,.257,.242)*soft(r.z-.39*r.x-.275,.023)*smoothstep(-.06,.52,r.y);
@@ -3082,7 +5059,8 @@ uniform float cycle,gain;
 // Pack x and time along texture depth, sampling strictly between cell
 // centres of the same frame. The tunnel's lateral coordinate varies fastest.
 vec4 residual(vec3 p,float t){
-  vec3 cell=clamp(vec3(abs(p.z)*8.,p.y*8.,(p.x-.75)*4.+.5),vec3(.5),vec3(11.5,11.5,10.5));
+  float station=clamp((p.x-.75)*4.,0.,10.);
+  vec3 cell=clamp(vec3(abs(p.z)*8.,p.y*8.,station+.5),vec3(.5),vec3(11.5,11.5,10.5));
   float frame=mod(t*5.,20.);
   vec3 uv=cell/vec3(12.,12.,220.);
   vec4 a=texture(motion,uv+vec3(0,0,floor(frame)/20.));
@@ -3199,8 +5177,8 @@ const frontScale = 3.6;
 const frontMid = 4.255;
 const frontSectionX = (x: number) => (x + frontMid) * frontScale - 0.338;
 const frontSectionY = (y: number) => (y - 0.169) * frontScale + 0.464;
-function frontStreamlines(setup: Settings, flow: ReturnType<typeof flowBuffer>) {
-  const { foreWing } = loads(setup);
+function* frontStreamlines(setup: Settings, flow: ReturnType<typeof flowBuffer>) {
+  const { foreWing } = operatingLoads(setup);
   flow.reset();
   const gap = setup.ride / 1000;
   const dx = 0.005;
@@ -3209,6 +5187,7 @@ function frontStreamlines(setup: Settings, flow: ReturnType<typeof flowBuffer>) 
   // vortex cores, where the thin camber-line model cannot resolve the skin.
   const slope = (u: number, w: number) => clamp(w / Math.max(0.2, u), -2, 2);
   for (let i = 0; i < count; i++) {
+    yield;
     let y = (0.462 * (i + 0.5)) / count - gap,
       travel = 0;
     const base = flow.begin();
@@ -3228,7 +5207,7 @@ function frontStreamlines(setup: Settings, flow: ReturnType<typeof flowBuffer>) 
     }
     flow.end(base);
   }
-  return flow.finish();
+  return { ...flow.finish(), podStart: 0, podEnd: 0 };
 }
 
 function pressureGrid(front: boolean) {
@@ -3238,7 +5217,7 @@ function pressureGrid(front: boolean) {
   return { vertices: new Float32Array(points * 5), indices: new Uint32Array(cells * 6), ready: false };
 }
 function pressureSlice(setup: Settings, grid: ReturnType<typeof pressureGrid>) {
-  const { foreWing, field, floorCp, down, drag } = loads(setup, setup.density);
+  const { foreWing, field, floorCp, down, drag } = operatingLoads(setup, setup.density);
   const height = setup.ride * 0.001;
   const { vertices, indices } = grid;
   let cursor = 0,
@@ -3389,6 +5368,7 @@ const views = {
   Wake: { target: 1.32, yaw: 0.22, pitch: 0.78, zoom: 0.88 },
 };
 type Settings = Setup & {
+  drive: Drive | null;
   focus: keyof typeof views;
   view: View;
   density: number;
@@ -3484,9 +5464,20 @@ function frozenScene(gl: WebGL2RenderingContext) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved);
       copy(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target);
     },
-    present() {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, resolved);
+    restore() {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, image);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.depthFunc(gl.ALWAYS);
+      gl.bindVertexArray(null);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.depthFunc(gl.LESS);
+    },
+    present(multisampled = false) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, multisampled ? target : resolved);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
       // Clear before blitting so the browser cannot defer its canvas clear until the dye draw.
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -3740,11 +5731,29 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
     flow = linkProgram(gl, dyeVertex, dyeFragment);
   const sectionProgram = linkProgram(gl, sliceVertex, sliceFragment);
   const shadowProgram = linkProgram(gl, shadowVertex, shadowFragment);
-  if (!solid || !flow || !sectionProgram || !shadowProgram) {
+  const backdrop = linkProgram(
+    gl,
+    `#version 300 es
+void main(){
+  gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
+}`,
+    `#version 300 es
+precision highp float;
+uniform highp sampler2D sceneDepth;
+uniform sampler2D exterior;
+out vec4 color;
+void main(){
+  ivec2 pixel=ivec2(gl_FragCoord.xy);
+  gl_FragDepth=texelFetch(sceneDepth,pixel,0).r;
+  color=texelFetch(exterior,pixel,0);
+}`,
+  );
+  if (!solid || !flow || !sectionProgram || !shadowProgram || !backdrop) {
     gl.deleteProgram(solid);
     gl.deleteProgram(flow);
     gl.deleteProgram(sectionProgram);
     gl.deleteProgram(shadowProgram);
+    gl.deleteProgram(backdrop);
     return null;
   }
   const names = [
@@ -3778,6 +5787,9 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
     gl.texParameteri(gl.TEXTURE_3D, axis, gl.CLAMP_TO_EDGE);
   gl.activeTexture(gl.TEXTURE0);
   const cache = frozenScene(gl);
+  gl.useProgram(backdrop);
+  gl.uniform1i(gl.getUniformLocation(backdrop, "sceneDepth"), 2);
+  gl.uniform1i(gl.getUniformLocation(backdrop, "exterior"), 4);
   const shadowRide = gl.getUniformLocation(shadowProgram, "ride");
   const sectionUniforms = uniformsOf(gl, sectionProgram, names);
   const model = uniformsOf(gl, solid, names),
@@ -3837,7 +5849,42 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
     wingMesh = mesh([3, 3, 1, 2, 1]),
     traces = mesh([3, 3], gl.TRIANGLE_STRIP);
   const pack = (part: Batch) => ({ vertices: new Float32Array(part.vertices), indices: new Uint32Array(part.indices) });
+  let panels: Panel[];
+  const corners = [true, false].flatMap((front) => [-1, 1].map((side) => runningFrames(front, side)));
+  let axleParts: AxleRange[];
   let chassis: Batch;
+  const unitMesh = mesh([3, 3, 1, 2, 1]);
+  let unit: ReturnType<typeof prepareUnit> | undefined;
+  function prepareUnit() {
+    const car = geometry();
+    const result = car.powerUnit();
+    for (let i = 9; i < car.vertices.length; i += stride) car.vertices[i] = -1 - car.vertices[i]!;
+    car.suspension();
+    unitMesh.upload(car);
+    car.vertices.length = car.indices.length = 0;
+    return { ...result, mounts: car.axleParts };
+  }
+  const tireSpin = gl.getUniformLocation(solid, "tireSpin");
+  const selectedGear = gl.getUniformLocation(solid, "selectedGear");
+  const motionUniforms = [solid, shadowProgram].map((program) => ({
+    mount: gl.getUniformLocation(program, "mount"),
+    ride: gl.getUniformLocation(program, "ride"),
+    lightFrame: gl.getUniformLocation(program, "lightFrame"),
+    joints: gl.getUniformLocation(program, "joints[0]"),
+    shift: gl.getUniformLocation(program, "shift"),
+  }));
+  for (const [i, program] of [solid, shadowProgram].entries()) {
+    gl.useProgram(program!);
+    gl.uniformMatrix4fv(motionUniforms[i]!.mount, false, identityFrame);
+  }
+  let crank = 0,
+    shaft = 0,
+    turboAngle = 0,
+    turboRPM = 72000,
+    spread = 0,
+    lateralFocus = 0,
+    centre = 0.44,
+    exhaustView = 0;
   let shadowStart: number, shadowSplit: number;
   const wings = wingBuffer();
   const flaps = { vertices: wings.vertices, indices: wings.indices };
@@ -3845,6 +5892,8 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
   {
     const car = geometry();
     car.chassis();
+    panels = car.panels;
+    axleParts = car.axleParts;
     chassis = pack(car);
     const shadow = shadowRanges(chassis);
     shadowStart = chassis.indices.length;
@@ -3886,7 +5935,8 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
   const staging = flowBuffer(SLIDERS.traces);
   const wakeStage = flowBuffer(SLIDERS.traces);
   let refining: ReturnType<typeof buildStreamlines> | undefined;
-  let refineKey = "";
+  let refineKey = "",
+    refineFront = false;
   let preparingKey = "";
   let phase = 0,
     cycle = 0,
@@ -3899,7 +5949,7 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
   let pathCursor = 0;
   let preparing: ReturnType<typeof wakeTraces> | undefined;
   function prepareWake(state: Settings, until = Infinity) {
-    const key = [state.focus, state.ride, state.opening, state.frontOpening ?? 0, state.traces].join("/");
+    const key = [state.focus, state.ride, state.opening, state.frontOpening ?? 0, state.traces, state.speed].join("/");
     if (key === wakeKey) {
       preparing = undefined;
       return true;
@@ -4021,14 +6071,49 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
         moving = true;
       }
     }
+    const drive = state.drive;
+    const study = drive?.study;
+    const assembling = study === "Assembly";
+    const axle = axleName(study);
+    const explode = drive ? drive.spread * 0.01 : 0;
+    const aim = study
+      ? {
+          Assembly: 0.34,
+          V6: drive?.cutaway ? 0.266 : 0.316,
+          Battery: 0.183,
+          Gearbox: 0.245,
+          "Front axle": 0.355,
+          "Rear axle": 0.355,
+        }[study]
+      : 0.44;
+    const approach = (from: number, to: number) => {
+      if (reduced || Math.abs(from - to) < 0.0004) return to;
+      moving = true;
+      return mix(from, to, factor);
+    };
+    spread = approach(spread, explode);
+    centre = approach(centre, aim);
+    lateralFocus = approach(lateralFocus, drive?.brakes ? (study === "Front axle" ? 0.559 : 0.496) : 0);
+    exhaustView = approach(exhaustView, study === "V6" && !drive?.cutaway ? 1 : 0);
+    const running = !!drive && !state.paused && state.progress > 0 && (!assembling || spread > 0.01);
+    if (drive && running) {
+      const seconds = (drive.play * dt * state.progress) / 100000;
+      const step = (tau * drive.rpm * seconds) / 60;
+      // Illustrative first-order spool response in simulation time.
+      const targetRPM = 140000 * (drive.rpm / 15000) ** 1.4;
+      turboRPM = mix(turboRPM, targetRPM, 1 - Math.exp(-seconds / 0.14));
+      turboAngle = (turboAngle + (tau * turboRPM * seconds) / 60) % tau;
+      crank += step;
+      shaft += step * driveRatio(drive.gear);
+    }
     const frontCut = state.section && state.focus === "Front";
-    const animate = state.show && !state.paused && state.progress > 0;
+    const animate = !drive && state.show && !state.paused && state.progress > 0;
     if (animate) {
       const distance = ((dt * 0.001 * state.speed) / 3.6) * state.playback * 0.0006 * state.progress;
       phase = (phase + distance) % phasePeriod;
       cycle = (cycle + distance) % 4;
     }
-    const { zoom } = camera;
+    const zoom = camera.zoom * mix(1, 0.676, exhaustView) * (axle && !drive?.cutaway ? 0.77 : 1);
     const aspectRatio = gl.drawingBufferWidth / gl.drawingBufferHeight;
     const portrait = smooth((1.18 - aspectRatio) / 0.55) * bell((camera.target - home.target) / 0.24);
     const wakePortrait = smooth((1.05 - aspectRatio) / 0.54) * bell((camera.target - views.Wake.target) / 0.44);
@@ -4041,12 +6126,12 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
     const across: V = [Math.cos(yaw), 0, -Math.sin(yaw)],
       up = cross(across, forward);
     const eye: V = [
-      camera.target - 0.45 * wakePortrait - forward[0] * 4.53,
-      0.44 -
+      camera.target + 0.318 * exhaustView - 0.45 * wakePortrait - forward[0] * 4.53,
+      centre -
         0.193 * bell((camera.target + 4.03) / 0.39) -
         0.12 * bell((camera.target + 2.34) / 0.26) -
         forward[1] * 4.53,
-      -forward[2] * 4.53,
+      lateralFocus - forward[2] * 4.53,
     ];
     function project(u: typeof air) {
       gl.uniform3fv(u.across, across);
@@ -4063,10 +6148,16 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
     // target with hardware depth testing. Restore MSAA when the camera settles.
     const orbit = moving && !state.section;
     const frame = [
+      study,
+      spread,
+      centre,
+      lateralFocus,
+      exhaustView,
+      drive?.cutaway,
+      drive?.gear,
       orbit,
       ride,
       frontCut,
-      state.section && !frontCut ? state.speed : 0,
       state.density,
       state.section,
       camera.target,
@@ -4075,8 +6166,15 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
       zoom,
     ].join("/");
     const rewing = lastOpening !== opening || lastFront !== frontOpening;
-    const redraw = moving || resized || lastFrame !== frame || rewing;
+    const updateShell = moving || resized || lastFrame !== frame || rewing;
+    const sliceKey = state.section
+      ? [ride, frontCut ? 0 : opening, frontOpening, state.speed, state.density].join("/")
+      : "";
+    const rearSlice = state.section && !frontCut;
+    const redraw = running || updateShell || (state.section && lastSlice !== sliceKey);
+    const reuseShell = assembling && !orbit && spread > 0.01;
     const partial =
+      !drive &&
       !state.section &&
       !orbit &&
       !resized &&
@@ -4090,7 +6188,86 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
       gl.uniform1i(model.marks, 0);
       gl.uniform1i(model.depthMap, 1);
 
-      const change = lastRide !== ride || rewing;
+      const lightFrame = axle
+        ? [study === "Front axle" ? 3.21 : -0.02, 0.2, 1.65, 0.78]
+        : study === "V6"
+          ? drive?.cutaway
+            ? [0.74, 0.19, 2.3, 2]
+            : [0.39, 0.19, 1.15, 2]
+          : study === "Battery"
+            ? [1.34, 0.1, 1.55, 2.7]
+            : study === "Gearbox"
+              ? [0.18, 0.17, 1.75, 2.8]
+              : [1.78, 0, 0.321, 0.53];
+      gl.uniform4fv(motionUniforms[0]!.lightFrame, lightFrame);
+      const change = lastRide !== ride || rewing || !!drive || spread > 0;
+      const assembly = drive ? (unit ??= prepareUnit()) : null;
+      if (drive) gl.uniform1i(selectedGear, drive.gear);
+      const wheelAngle = drive ? shaft / finalDrive : 0;
+      if (axle || assembling) for (const corner of corners) corner.update(ride, wheelAngle);
+      gl.uniform2f(tireSpin, (wheelAngle * rollingRatio) % tau, wheelAngle % tau);
+      const transforms = assembly?.pose(crank, shaft, drive?.gear ?? 1, turboAngle);
+      function drawAssembly(depth: boolean, pass: "all" | "shell" | "mechanism" = "all") {
+        if (!drive || !assembly || !transforms) return;
+        const u = motionUniforms[depth ? 1 : 0]!;
+        gl.uniformMatrix4fv(u.joints, false, transforms);
+        function drawRunning(part: AxleRange, mesh: typeof body) {
+          const { front, side, kind } = part;
+          const wheel = kind === "rim" || kind === "tread" || kind === "carcass";
+          if (kind === "bulkhead" && drive!.cutaway) return;
+          if (axle && (front !== (study === "Front axle") || (drive!.cutaway && wheel))) return;
+          if (assembling) {
+            const moving = kind === "rim" || kind === "tread" || kind === "halfshaft";
+            if ((pass === "shell" && moving) || (pass === "mechanism" && !moving)) return;
+          }
+          const transform = corners[(front ? 0 : 2) + (side > 0 ? 1 : 0)]!.frames[kind];
+          if (transform) {
+            gl.uniformMatrix4fv(u.mount, false, transform);
+            gl.uniform1f(u.ride, 0);
+          }
+          mesh.draw(part.start, part.end);
+          if (transform) {
+            gl.uniformMatrix4fv(u.mount, false, identityFrame);
+            gl.uniform1f(u.ride, ride * 0.001);
+          }
+        }
+        if (axle || assembling) {
+          for (const part of axleParts) {
+            if (assembling && (part.kind === "brake" || part.kind === "hub")) continue;
+            drawRunning(part, body);
+          }
+        }
+        if (axle || (assembling && spread > 0.01)) {
+          for (const part of assembly.mounts) drawRunning(part, unitMesh);
+        }
+        if (assembling && pass !== "mechanism") {
+          for (const part of panels) {
+            if (part.wheels || (part.housing && spread > 0.015)) continue;
+            const [x, y, z] = part.delta;
+            gl.uniform3f(
+              u.shift,
+              x * spread,
+              y * spread,
+              (z - (y > 0.7 ? 1.48 * smooth((pitch - 0.5) / 0.65) : 0)) * spread,
+            );
+            body.draw(part.start, part.end);
+          }
+          gl.uniform3f(u.shift, 0, 0, 0);
+          wingMesh.draw();
+        }
+        if (pass !== "shell" && (!assembling || spread > 0.01)) {
+          for (const piece of assembly.parts) {
+            if (drive.cutaway && (piece.caseSide === 2 || (piece.caseSide * across[0] >= 0 && piece.caseSide !== 0)))
+              continue;
+            const visible =
+              assembling ||
+              (study === "V6" && (piece.part === "engine" || (!drive.cutaway && piece.part === "exhaust"))) ||
+              (study === "Battery" && piece.part === "battery") ||
+              ((study === "Gearbox" || study === "Rear axle") && piece.part === "gearbox");
+            if (visible) unitMesh.draw(piece.start, piece.end);
+          }
+        }
+      }
       if (rewing) {
         wings.update(frontOpening, opening);
         wingMesh.update(wings.vertices);
@@ -4108,11 +6285,13 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
         }
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.useProgram(shadowProgram);
+        gl.uniform4fv(motionUniforms[1]!.lightFrame, lightFrame);
         gl.uniform1f(shadowRide, ride * 0.001);
-        if (!partial) body.draw(0, shadowStart);
+        if (drive) drawAssembly(true);
+        else if (!partial) body.draw(0, shadowStart);
         else if (front) body.draw(shadowStart, shadowSplit);
         else body.draw(shadowSplit);
-        wingMesh.draw();
+        if (!drive) wingMesh.draw();
         gl.useProgram(solid);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindTexture(gl.TEXTURE_2D, depth);
@@ -4154,15 +6333,29 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
         );
       }
       cache.begin(orbit);
-      if (!frontCut) {
+      if (reuseShell) {
+        // Reuse both colour and depth of the stationary panels. Rebuild
+        // the animated mechanisms against them at the same MSAA quality.
+        if (updateShell) {
+          drawAssembly(false, "shell");
+          cache.resolve();
+        }
+        gl.useProgram(backdrop);
+        cache.restore();
+        gl.useProgram(solid);
+        drawAssembly(false, "mechanism");
+      } else if (drive) drawAssembly(false);
+      else if (rearSlice && !updateShell) {
+        // Speed changes the overlay but leaves the cutaway and its depth intact.
+        gl.useProgram(backdrop);
+        cache.restore();
+      } else if (!frontCut) {
         body.draw(0, shadowStart);
         wingMesh.draw();
+        if (rearSlice) cache.resolve();
       }
       if (state.section) {
-        const key = (frontCut ? [ride, frontOpening] : [ride, opening, frontOpening, state.speed, state.density]).join(
-          "/",
-        );
-        if (key !== lastSlice) {
+        if (sliceKey !== lastSlice) {
           if (!grid || gridFront !== frontCut) {
             gridFront = frontCut;
             grid = pressureGrid(frontCut);
@@ -4171,7 +6364,7 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
           if (grid.ready) slice.update(data.vertices);
           else slice.upload(data);
           grid.ready = true;
-          lastSlice = key;
+          lastSlice = sliceKey;
         }
         gl.useProgram(sectionProgram);
         project(sectionUniforms);
@@ -4181,20 +6374,25 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
         gl.depthMask(true);
         gl.disable(gl.BLEND);
       }
-      if (!orbit) cache.resolve();
+      if (!orbit && !reuseShell && !rearSlice) cache.resolve();
       if (partial) gl.disable(gl.SCISSOR_TEST);
       lastFrame = frame;
     }
+    if (drive) {
+      if (volumeKey) stopVolume();
+      cache.present(reuseShell);
+      // Restore the complete shadow atlas after leaving component inspection.
+      lastRide = -1;
+      return moving || running;
+    }
     const volume = !state.section && state.focus === "Volume";
     if (!volume && volumeKey) stopVolume();
-    const key = [ride, frontCut ? 0 : opening, frontOpening, state.traces, frontCut, frontCut ? 0 : state.speed].join(
-      "/",
-    );
+    const key = [ride, frontCut ? 0 : opening, frontOpening, state.traces, frontCut, state.speed].join("/");
     let pending = false;
-    if (volume || !state.show || frontCut || key === flowKey) refining = undefined;
+    if (volume || !state.show || frontCut !== refineFront || key === flowKey) refining = undefined;
     if (!volume && (state.focus !== "Wake" || state.section)) preparing = undefined;
     const direct = moving && orbit && state.show;
-    if (!direct) cache.present();
+    if (!direct) cache.present(rearSlice);
     if (state.show) {
       if (volume) {
         if (state.scrubbing) {
@@ -4208,35 +6406,32 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
           return true;
         }
       } else if (key !== flowKey) {
-        if (frontCut) {
-          traces.upload(frontStreamlines(state, staging));
-          flowKey = key;
-          cutUploaded = true;
-        } else {
-          // Advance the previous complete stream field while integrating the
-          // next snapshot. Finish each batch even during continuous input.
-          if (!refining) {
-            refineKey = key;
-            refining = buildStreamlines({ ...state }, state.traces, staging);
-          }
-          const deadline = performance.now() + 3;
-          do {
-            const result = refining.next();
-            if (result.done) {
-              const paths = result.value;
-              podStart = paths.podStart;
-              podEnd = paths.podEnd;
-              traces.upload(paths);
-              flowKey = refineKey;
-              cutUploaded = false;
-              refining = undefined;
-              break;
-            }
-          } while (performance.now() < deadline);
-          pending = key !== flowKey;
+        // Keep a complete field on screen while a newer snapshot is
+        // integrated, including during continuous speed changes.
+        if (!refining) {
+          refineKey = key;
+          refineFront = frontCut;
+          refining = frontCut
+            ? frontStreamlines({ ...state }, staging)
+            : buildStreamlines({ ...state }, state.traces, staging);
         }
+        const deadline = performance.now() + 3;
+        do {
+          const result = refining.next();
+          if (result.done) {
+            const paths = result.value;
+            podStart = paths.podStart;
+            podEnd = paths.podEnd;
+            traces.upload(paths);
+            flowKey = refineKey;
+            cutUploaded = frontCut;
+            refining = undefined;
+            break;
+          }
+        } while (performance.now() < deadline);
+        pending = key !== flowKey;
       }
-      if (!volume && !frontCut && (!flowKey || cutUploaded)) {
+      if (!volume && (!flowKey || cutUploaded !== frontCut)) {
         if (direct) cache.present();
         return true;
       }
@@ -4280,6 +6475,8 @@ function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
       slice.dispose();
       gl.deleteProgram(sectionProgram);
       gl.deleteProgram(shadowProgram);
+      gl.deleteProgram(backdrop);
+      unitMesh.dispose();
       body.dispose();
       wingMesh.dispose();
       traces.dispose();
@@ -4300,6 +6497,7 @@ function tunnel(
   probe: HTMLElement,
   status: HTMLElement,
   onReduce: () => void,
+  onPlay: () => void,
 ) {
   let pipeline: ReturnType<typeof renderer> = null;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -4326,19 +6524,38 @@ function tunnel(
   }
   let hold: number | undefined,
     prevX = 0,
-    prevY = 0;
+    prevY = 0,
+    spread = 0,
+    spreadZoom = 1;
+  const touches = new Map<number, { x: number; y: number }>();
+  const maxZoom = () => (state.drive ? 6 : 1.95);
+  const gap = () => {
+    const [a, b] = [...touches.values()];
+    return Math.hypot(a!.x - b!.x, a!.y - b!.y);
+  };
+  function moved() {
+    canvas.parentElement?.setAttribute("data-moved", "");
+    loop.wake();
+  }
   function down(e: PointerEvent) {
     if (state.section) {
       inspect(e);
       return;
     }
-    if (hold !== undefined || e.button !== 0) return;
+    if (e.button !== 0 || touches.size > 1) return;
     canvas.setPointerCapture(e.pointerId);
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) {
+      hold = undefined;
+      spread = gap();
+      spreadZoom = state.view.zoom;
+      return;
+    }
     hold = e.pointerId;
     prevX = e.clientX;
     prevY = e.clientY;
   }
-  let sample = loads(state, state.density);
+  let sample = operatingLoads(state, state.density);
   let previous = "";
   function inspect(e: PointerEvent) {
     const box = canvas.getBoundingClientRect();
@@ -4350,7 +6567,7 @@ function tunnel(
     const floor = state.ride * 0.001;
     const key = [state.speed, state.opening, state.frontOpening, state.ride, state.density].join("/");
     if (key !== previous) {
-      sample = loads(state, state.density);
+      sample = operatingLoads(state, state.density);
       previous = key;
     }
     const channel = x >= -1.49 && x <= 0.57 && y >= -0.025 && y <= floor + ramp(x) + 0.015;
@@ -4369,12 +6586,18 @@ function tunnel(
     probe.style.left = clamp(left + 12, 6, box.width - probe.offsetWidth - 6) + "px";
     probe.style.top = canvas.offsetTop + top - 44 + "px";
   }
-  function hide() {
-    probe.hidden = true;
+  function hide(e: PointerEvent) {
+    if (e.pointerType === "mouse") probe.hidden = true;
   }
   function move(e: PointerEvent) {
     if (state.section) {
       inspect(e);
+      return;
+    }
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2 && spread) {
+      state.view.zoom = clamp((spreadZoom * gap()) / spread, 0.37, maxZoom());
+      moved();
       return;
     }
     if (hold !== e.pointerId) return;
@@ -4382,26 +6605,44 @@ function tunnel(
     state.view.pitch = clamp(state.view.pitch + (e.clientY - prevY) * 0.007, 0.018, 1.38);
     prevX = e.clientX;
     prevY = e.clientY;
-    loop.wake();
+    moved();
   }
   function release(e: PointerEvent) {
+    touches.delete(e.pointerId);
     if (e.pointerId === hold) hold = undefined;
+    const [rest] = touches.entries();
+    if (touches.size === 1 && rest) {
+      spread = 0;
+      hold = rest[0];
+      prevX = rest[1].x;
+      prevY = rest[1].y;
+    }
   }
   function zoom(e: WheelEvent) {
     if (state.section || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
-    state.view.zoom = clamp(state.view.zoom * Math.exp(-e.deltaY * 0.001), 0.37, 1.95);
+    state.view.zoom = clamp(state.view.zoom * Math.exp(-e.deltaY * 0.001), 0.37, maxZoom());
+    moved();
+  }
+  function recentre() {
+    if (state.section) return;
+    Object.assign(state.view, state.drive ? inspectionView(state.drive.study, state.drive.brakes) : views[state.focus]);
     loop.wake();
   }
   function keys(e: KeyboardEvent) {
+    if (e.key === " ") {
+      e.preventDefault();
+      onPlay();
+      return;
+    }
     if (state.section) return;
     if (e.key === "ArrowLeft") state.view.yaw += 0.18;
     else if (e.key === "ArrowRight") state.view.yaw -= 0.18;
     else if (e.key === "ArrowUp") state.view.pitch = clamp(state.view.pitch + 0.12, 0.018, 1.38);
     else if (e.key === "ArrowDown") state.view.pitch = clamp(state.view.pitch - 0.12, 0.018, 1.38);
-    else if (e.key === "+" || e.key === "=") state.view.zoom = Math.min(1.95, state.view.zoom + 0.12);
+    else if (e.key === "+" || e.key === "=") state.view.zoom = Math.min(maxZoom(), state.view.zoom + 0.12);
     else if (e.key === "-") state.view.zoom = Math.max(0.37, state.view.zoom - 0.12);
-    else if (e.key === "Home") Object.assign(state.view, views[state.focus]);
+    else if (e.key === "Home") recentre();
     else return;
     e.preventDefault();
     loop.wake();
@@ -4412,6 +6653,7 @@ function tunnel(
   canvas.addEventListener("lostpointercapture", release);
   canvas.addEventListener("wheel", zoom, { passive: false });
   canvas.addEventListener("keydown", keys);
+  canvas.addEventListener("dblclick", recentre);
   function motion() {
     if (reduced.matches) onReduce();
     loop.wake();
@@ -4429,112 +6671,142 @@ function tunnel(
       canvas.removeEventListener("lostpointercapture", release);
       canvas.removeEventListener("wheel", zoom);
       canvas.removeEventListener("keydown", keys);
+      canvas.removeEventListener("dblclick", recentre);
       reduced.removeEventListener("change", motion);
     },
   };
 }
 
 const styles = `
-.rear-aero{position:relative;isolation:isolate;container:rig / size;width:100%;height:100%;color:#f4f5f5;background:radial-gradient(ellipse at 50% 47%,#22282e 0%,#111418 59%,#0d1013);font:500 13px/1.3 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums;--pad:clamp(16px,4cqw,54px);--muted:#adb4bc;--accent:#ff794a;overflow:hidden;border-radius:22px;}
+.rear-aero{position:relative;isolation:isolate;container:rig / size;width:100%;height:100%;color:#f4f5f5;background:radial-gradient(ellipse at 50% 47%,#22282e 0%,#111418 59%,#0d1013);font:500 13px/1.3 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums;--pad:16px;--bar:40px;--muted:#a3aab2;--accent:#ff794a;--panel:#15181deb;--line:#ffffff21;--chip:#ffffff24;--spring:linear(0,.14 3%,.5 10%,.85 19%,1.03 28%,1.05 35%,1.04 42%,1.01 54%,.998 68%,1);overflow:hidden;border-radius:22px;-webkit-tap-highlight-color:transparent}
 .rear-aero *{box-sizing:border-box}
-.rear-aero canvas{position:absolute;left:0;top:6%;width:100%;height:83%;mask-image:linear-gradient(transparent 4%,#000 24%,#000 77%,transparent 92%);cursor:grab;touch-action:none}
+.rear-aero canvas{position:absolute;left:0;top:6%;width:100%;height:83%;mask-image:linear-gradient(transparent 4%,#000 24%,#000 77%,transparent 92%);cursor:grab;touch-action:none;outline:none}
 .rear-aero canvas:active{cursor:grabbing}
 .rear-aero[data-section="true"] canvas{cursor:crosshair}
-.rear-aero .probe{position:absolute;pointer-events:none;white-space:nowrap;border:1px solid #ffffff38;border-radius:7px;background:#0c1014ed;font:12px/1.3 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;color:#fff;padding:7px 10px;z-index:1}
-.rear-aero :focus-visible{outline:2px solid #ff9568;outline-offset:-3px}
-.rear-aero header,.rear-aero footer{position:absolute;left:var(--pad);right:var(--pad);display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
-.rear-aero header{top:clamp(16px,4.8cqh,52px)}
-.rear-aero header>div:first-child{position:relative;isolation:isolate}
+.rear-aero:has(canvas:focus-visible):after{content:"";position:absolute;inset:8px;border-radius:16px;box-shadow:inset 0 0 0 1px #ffffff47;pointer-events:none}
+.rear-aero .probe{position:absolute;pointer-events:none;white-space:nowrap;border-radius:8px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line),0 4px 16px #0004;font-size:12px;color:#fff;padding:8px 12px;z-index:1}
+.rear-aero button{position:relative;appearance:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.rear-aero button:focus-visible{outline:2px solid #ffffffd0;outline-offset:-2px}
+.rear-aero svg{width:20px;height:20px;flex:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.rear-aero .pill,.rear-aero .toggle{display:flex;align-items:center;height:var(--bar);border-radius:999px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line),0 4px 16px #0003;pointer-events:auto}
+.rear-aero header,.rear-aero footer{position:absolute;left:var(--pad);right:var(--pad);display:flex;pointer-events:none}
+.rear-aero header{top:var(--pad);justify-content:space-between;align-items:flex-start;gap:16px}
+.rear-aero header>div:first-child{position:relative;isolation:isolate;min-width:0}
 .rear-aero header>div:first-child:before{content:"";position:absolute;inset:-60% -42%;background:radial-gradient(ellipse,#101316 26%,#101316dd 44%,transparent 72%);z-index:-1}
-.rear-aero .instruments{display:flex;gap:clamp(20px,4cqw,68px)}
-.rear-aero .estimate{color:var(--muted);margin-top:9px;font-size:11px}
-.rear-aero .reading{min-width:6.7em}
-.rear-aero .label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;letter-spacing:.01em}
+.rear-aero .instruments{display:flex;gap:24px}
+.rear-aero .label{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px}
 .rear-aero .label svg{width:14px;height:14px;color:var(--accent)}
-.rear-aero strong{display:block;font-size:clamp(26px,4.1cqw,48px);font-weight:500;letter-spacing:-.05em;line-height:1.25}
-.rear-aero small{font:500 .48em/1 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;color:var(--muted);letter-spacing:-.04em}
-.rear-aero .meter{height:2px;background:#ffffff21;width:100%;margin-top:5px}
-.rear-aero .meter span{display:block;background:var(--accent);height:100%}
-.rear-aero button{display:inline-grid;place-items:center;appearance:none;border:0;border-radius:50%;background:none;width:44px;height:44px;cursor:pointer;color:#dfe1e3;padding:0;pointer-events:auto}
-.rear-aero svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;fill:none}
-.rear-aero button:hover,.rear-aero button[aria-expanded=true]{background:#ffffff14;color:white}
-.rear-aero .tools{display:flex;align-items:center;margin:-8px -10px 0 0}
-.rear-aero button[aria-pressed=true]{color:#7ce9b6}
-.rear-aero footer{bottom:clamp(12px,2.8cqh,40px);flex-direction:column;gap:2px}
-.rear-aero .meta .mode{display:flex;gap:6px;align-items:center;justify-content:flex-start;width:auto;white-space:nowrap;border-radius:0;color:#e6e9ec;text-align:left;font:inherit}
-.rear-aero .meta .mode:hover{background:none;color:white}
-.rear-aero .views{display:flex;gap:clamp(8px,1.55cqw,22px)}
-@container rig (max-width:840px){.rear-aero .meta .hint{display:none}}
-@container rig (max-width:560px){.rear-aero .meta .scale{display:none}.rear-aero .views{width:100%;justify-content:space-between;gap:4px;font-size:clamp(9px,2.55cqw,12px);overflow-x:auto}.rear-aero .views .mode{flex-shrink:0}}
-@container rig (max-width:640px) and (min-height:480px){.rear-aero .meta .scale{display:flex;position:absolute;bottom:100%;left:0;white-space:nowrap}}
-.rear-aero .views .mode[aria-pressed=true]{color:#7ce9b6}
-.rear-aero .mode svg{width:14px}
-.rear-aero .meta{width:100%;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:12px}
-.rear-aero .scale{display:flex;align-items:center;gap:9px;font:11px -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
+.rear-aero strong{display:block;font-size:28px;font-weight:500;letter-spacing:-.045em;line-height:1.2;white-space:nowrap}
+.rear-aero strong small{font-size:max(12px,.4em);font-weight:500;letter-spacing:0;color:var(--muted)}
+.rear-aero .meter{height:2px;background:#ffffff1f;margin-top:4px}
+.rear-aero .meter span{display:block;height:100%;background:var(--accent);transition:width .3s cubic-bezier(.23,1,.32,1)}
+.rear-aero .estimate{color:var(--muted);margin-top:8px;font-size:12px}
+.rear-aero .tools{padding:0 4px}
+.rear-aero .tool{display:grid;place-items:center;width:calc(var(--bar) - 4px);height:calc(var(--bar) - 4px);border-radius:50%;color:#ffffffb0;transition:color .16s}
+.rear-aero .tool:before{content:"";position:absolute;inset:3px;border-radius:50%;background:var(--chip);opacity:0;transition:opacity .16s}
+.rear-aero .tool svg{position:relative;transition:transform .18s cubic-bezier(.23,1,.32,1)}
+.rear-aero .tool:active svg{transform:scale(.88)}
+.rear-aero .tool:is([aria-pressed=true],[aria-expanded=true]){color:#fff}
+.rear-aero .tool:is([aria-pressed=true],[aria-expanded=true]):before{opacity:1}
+.rear-aero .tool:after,.rear-aero .seg button:after,.rear-aero .toggle:after{content:"";position:absolute;inset:-4px 0}
+.rear-aero .mode-switch{position:absolute;top:var(--pad);left:50%;transform:translateX(-50%);max-width:calc(100% - 2 * var(--pad))}
+.rear-aero .seg{max-width:100%;min-width:0;overflow:hidden}
+.rear-aero .strip{position:relative;display:flex;height:100%;padding:4px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-inline:contain;border-radius:inherit}
+.rear-aero .strip::-webkit-scrollbar{display:none}
+.rear-aero .seg[data-fade=start] .strip{mask-image:linear-gradient(90deg,transparent,#000 32px)}
+.rear-aero .seg[data-fade=end] .strip{mask-image:linear-gradient(270deg,transparent,#000 32px)}
+.rear-aero .seg[data-fade="start end"] .strip{mask-image:linear-gradient(90deg,transparent,#000 32px calc(100% - 32px),transparent)}
+.rear-aero .seg button{flex:none;height:100%;padding:0 12px;border-radius:999px;color:#ffffffa8;white-space:nowrap;transition:color .16s}
+.rear-aero .seg button[aria-pressed=true]{color:#fff}
+.rear-aero .mark{position:absolute;left:0;top:4px;bottom:4px;border-radius:999px;background:var(--chip);box-shadow:inset 0 0 0 1px #ffffff14;transition:transform .5s var(--spring),width .5s var(--spring);pointer-events:none}
+.rear-aero .toggle{flex:none;gap:8px;padding:0 16px 0 12px;color:#ffffffbd;white-space:nowrap;transition:background-color .2s,color .2s}
+.rear-aero .toggle svg{width:18px;height:18px}
+.rear-aero .toggle[aria-pressed=true]{background:#f2f3f4;color:#121519}
+@media (hover:hover){
+.rear-aero .tool:hover,.rear-aero .seg button:hover,.rear-aero .toggle:not([aria-pressed=true]):hover{color:#fff}
+.rear-aero .tool:not([aria-pressed=true],[aria-expanded=true]):hover:before{opacity:.45}
+.rear-aero .toggle:not([aria-pressed=true]):hover{background:#22262c}
+}
+.rear-aero footer{bottom:var(--pad);flex-direction:column;gap:16px}
+.rear-aero .meta{position:relative;display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:12px}
+.rear-aero .hint{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}
+.rear-aero .hint:last-child{text-align:right}
+.rear-aero[data-moved] .hint.orbit{opacity:0}
+.rear-aero .scale{display:flex;flex:none;align-items:center;gap:8px;margin-left:auto;font-size:11px;white-space:nowrap}
+.rear-aero .spectrum{height:4px;width:128px;border-radius:2px;background:linear-gradient(90deg,#288fff,#3cdb9f 64%,#ffe441 78%,#ff462f)}
 .rear-aero .spectrum.velocity{position:relative;background:linear-gradient(90deg,#ff462f,#ffe441 45%,#3cdb9f 71%,#288fff)}
 .rear-aero .velocity:after{content:"";position:absolute;left:70.59%;top:-3px;width:2px;height:10px;background:white;box-shadow:0 0 2px #111}
-.rear-aero .spectrum{height:4px;width:clamp(64px,9cqw,148px);border-radius:3px;background:linear-gradient(90deg,#288fff,#3cdb9f 64%,#ffe441 78%,#ff462f)}
-.rear-aero .inputs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(10px,3cqw,48px);width:100%;border-top:1px solid #ffffff25;padding-top:clamp(14px,2.7cqh,28px);pointer-events:auto}
-.rear-aero label{display:block;cursor:pointer;min-width:0}
-.rear-aero .setting{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:14px;color:#c9cdd1}
-.rear-aero output{font:500 14px -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;color:white;white-space:nowrap}
-.rear-aero input{display:block;appearance:none;background:linear-gradient(to right,#eee var(--amount),#43474b var(--amount)) center/100% 2px no-repeat;width:100%;margin:0;height:44px;cursor:pointer;touch-action:pan-y}
-.rear-aero input::-webkit-slider-thumb{appearance:none;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #181b1e}
-.rear-aero input::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:white;border:0}
-.rear-aero .notes{position:absolute;right:var(--pad);top:clamp(64px,12cqh,106px);width:min(350px,calc(100% - 2 * var(--pad)));max-height:65%;overflow:auto;border:1px solid #ffffff22;border-radius:16px;background:#181c20;box-shadow:0 16px 45px #0006;padding:20px;font-weight:400;line-height:1.5;color:#cdd1d6;z-index:1}
-.rear-aero .notes b{color:white;font-weight:600}
-.rear-aero .notes p{margin:10px 0 0}
+.rear-aero .inputs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 24px;border-top:1px solid #ffffff1f;padding-top:16px;pointer-events:auto}
+.rear-aero label{display:block;min-width:0;cursor:pointer}
+.rear-aero .setting{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:#c3c8cd;white-space:nowrap}
+.rear-aero output{color:#fff}
+.rear-aero output span{margin-left:4px;color:var(--muted)}
+.rear-aero input{display:block;width:100%;height:32px;margin:0;appearance:none;-webkit-appearance:none;background:linear-gradient(to right,#f2f3f4 var(--amount),#ffffff2e var(--amount)) center/100% 2px no-repeat;cursor:pointer;touch-action:pan-y;outline:none}
+.rear-aero input::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0009;transition:box-shadow .18s,transform .18s cubic-bezier(.23,1,.32,1)}
+.rear-aero input::-moz-range-thumb{width:16px;height:16px;border:0;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0009;transition:box-shadow .18s}
+@media (hover:hover){.rear-aero input:not(:disabled):hover::-webkit-slider-thumb{box-shadow:0 1px 4px #0009,0 0 0 6px #ffffff1c}.rear-aero input:not(:disabled):hover::-moz-range-thumb{box-shadow:0 1px 4px #0009,0 0 0 6px #ffffff1c}}
+.rear-aero input:not(:disabled):active::-webkit-slider-thumb{transform:scale(1.12);box-shadow:0 1px 4px #0009,0 0 0 8px #ffffff24}
+.rear-aero input:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px #121519,0 0 0 5px #ffffffd0}
+.rear-aero input:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px #121519,0 0 0 5px #ffffffd0}
+.rear-aero label:has(input:disabled){opacity:.4;cursor:default}
+.rear-aero input:disabled{cursor:default}
+.rear-aero .notes{position:absolute;right:var(--pad);top:calc(var(--pad) + var(--bar) + 8px);z-index:2;display:flex;flex-direction:column;width:min(384px,calc(100% - 2 * var(--pad)));max-height:min(560px,calc(100% - 2 * var(--pad) - var(--bar) - 160px));border-radius:16px;background:#15181df7;box-shadow:inset 0 0 0 1px var(--line),0 16px 48px #0008;color:#c9ced3;font-weight:400;line-height:1.55;transform-origin:top right;animation:rear-aero-in .22s cubic-bezier(.23,1,.32,1)}
+.rear-aero .notes>div:first-child{display:flex;flex:none;align-items:center;justify-content:space-between;padding:4px 4px 0 24px}
+.rear-aero .notes b{color:#fff;font-weight:600}
+.rear-aero .notes>div:last-child{overflow:auto;overscroll-behavior:contain;padding:0 24px 24px}
+.rear-aero .notes p{margin:8px 0 0}
+.rear-aero .notes p:first-child{margin:0}
+@keyframes rear-aero-in{from{opacity:0;transform:translateY(-4px) scale(.98)}}
 .rear-aero .empty{position:absolute;inset:42% 10% auto;text-align:center}
-@container rig (max-width:880px){
-.rear-aero .setting{display:grid;font-size:12px;gap:5px}
-.rear-aero .reading{min-width:0}
-.rear-aero .label{font-size:11px;gap:3px}
-.rear-aero .instruments{gap:14px}
-.rear-aero .tools{display:grid;grid-template-columns:repeat(2,44px)}
-.rear-aero .hint{display:none}
-.rear-aero .meta{font-size:11px}
-.rear-aero .scale{gap:6px}
-.rear-aero .inputs{gap:14px}
-.rear-aero output{font-size:13px}
+@media (pointer:coarse){.rear-aero input{height:40px}}
+@container rig (min-width:561px){.rear-aero>*{--pad:24px}.rear-aero strong{font-size:32px}.rear-aero .instruments{gap:32px}}
+@container rig (min-width:900px){.rear-aero>*{--pad:32px}.rear-aero strong{font-size:40px}.rear-aero .instruments{gap:48px}.rear-aero .inputs{gap:8px 32px}.rear-aero .setting{font-size:14px}}
+@container rig (min-width:1200px){.rear-aero>*{--pad:48px}.rear-aero strong{font-size:48px}.rear-aero .inputs{gap:8px 48px}}
+@container rig (max-width:1099px){.rear-aero .hint{display:none}}
+@container rig (max-width:999px) and (min-height:471px){.rear-aero .mode-switch{top:calc(var(--pad) + 104px)}}
+@container rig (max-width:899px){
+.rear-aero .scale{position:absolute;bottom:calc(100% + 16px);left:50%;transform:translateX(-50%);height:32px;margin:0;padding:0 16px;border-radius:999px;background:#15181dc4;color:#c3c8cd}
+.rear-aero .spectrum{width:96px}
+}
+@container rig (max-width:560px){
+.rear-aero .tools{flex-direction:column;width:var(--bar);height:auto;padding:4px 0}
+.rear-aero .mode-switch{top:calc(var(--pad) + 96px)}
+.rear-aero .notes{top:var(--pad);right:calc(var(--pad) + var(--bar) + 8px);width:auto;left:var(--pad);max-height:calc(100% - 2 * var(--pad) - 232px)}
+.rear-aero .inputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
+.rear-aero .toggle{padding:0 12px}
 }
 @container rig (max-height:470px){
-.rear-aero canvas{top:6%;height:76%}
-.rear-aero strong{font-size:22px}
-.rear-aero .inputs{padding-top:9px}
-.rear-aero footer{gap:6px;bottom:4px}
-.rear-aero .setting{font-size:12px}
-.rear-aero .tools{display:flex}
+.rear-aero>*{--pad:16px;--bar:36px}
+.rear-aero canvas{height:76%}
+.rear-aero strong{font-size:28px}
 .rear-aero .estimate:not(:has(span:not([hidden]))){display:none}
+.rear-aero footer{gap:8px}
+.rear-aero .inputs{padding-top:8px}
+.rear-aero .notes{max-height:calc(100% - 2 * var(--pad) - var(--bar) - 8px)}
 }
-@container rig (max-width:460px){
-.rear-aero .inputs{gap:7px}
-.rear-aero .setting,.rear-aero output{font-size:11px}
+@container rig (max-height:470px) and (min-width:561px){
+.rear-aero .inputs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.rear-aero .scale{position:static;transform:none;height:auto;margin-left:auto;padding:0;background:none}
 }
-@container rig (max-width:370px){
-.rear-aero .tools{display:grid;grid-template-columns:repeat(2,44px)}
-.rear-aero strong{font-size:22px}
-.rear-aero .meta,.rear-aero .scale{font-size:10px}
-.rear-aero .setting{font-size:11px}
-.rear-aero .spectrum{width:44px}
-.rear-aero .inputs{gap:8px}
-.rear-aero .label{gap:2px}
-}
-@container rig (max-width:640px) and (min-height:480px){
-.rear-aero .views{display:grid;grid-template-columns:repeat(4,1fr);gap:0;width:100%;font-size:12px;overflow:visible}
-.rear-aero .views .mode{width:100%;height:40px;justify-content:center;gap:2px}
-.rear-aero .views .mode[aria-pressed=true]{background:#7ce9b614;border-radius:8px}
-.rear-aero .views .mode svg{display:none}
-.rear-aero .meta .scale{font-size:11px;left:50%;transform:translateX(-50%);padding-bottom:7px}
-.rear-aero .spectrum{width:82px}
-}
-@container rig (min-width:390px) and (max-width:640px){.rear-aero .tools{display:flex}}
+@container rig (max-height:470px) and (max-width:799px){.rear-aero .mode-switch{top:calc(var(--pad) + 64px);left:var(--pad);transform:none}}
+@media (prefers-reduced-motion:reduce){.rear-aero *,.rear-aero *:before,.rear-aero *:after{transition:none!important;animation:none!important}}
 `;
+const driveControls = [
+  ["spread", "Bodywork", 0, 100, 1, "%"],
+  ["rpm", "Engine", 3000, 15000, 100, "rpm"],
+  ["gear", "Gear", 1, 8, 1, ""],
+  ["play", "Playback", 0.25, 2, 0.25, "%"],
+] as const;
 const controls = [
   ["ride", "Ride height", 18, 95, 1, "mm"],
   ["frontOpening", "Front flap", 0, 100, 1, "%"],
   ["opening", "Rear flap", 0, 100, 1, "%"],
   ["speed", "Air speed", 60, 340, 5, "km/h"],
 ] as const;
+const modes = ["Aerodynamics", "Power unit"] as const;
+const viewNames = Object.keys(views) as (keyof typeof views)[];
+const sectionNames = ["Front", "Rear"] as const;
+const studies = Object.keys(driveViews) as Study[];
 function icon(path: string) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -4542,11 +6814,156 @@ function icon(path: string) {
     </svg>
   );
 }
+function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onSelect,
+}: {
+  label: string;
+  options: readonly T[];
+  value: T;
+  onSelect: (option: T) => void;
+}) {
+  const strip = useRef<HTMLDivElement>(null);
+  const stripWidth = useRef(0);
+  const [mark, setMark] = useState({ x: 0, width: 0 });
+  const [fade, setFade] = useState("");
+  useLayoutEffect(() => {
+    const row = strip.current!;
+    function edges() {
+      const end = row.scrollWidth - row.clientWidth;
+      setFade([row.scrollLeft > 1 && "start", row.scrollLeft < end - 1 && "end"].filter(Boolean).join(" "));
+    }
+    function place() {
+      const active = row.querySelector<HTMLElement>("[aria-pressed=true]");
+      const x = active?.offsetLeft ?? 0,
+        width = active?.offsetWidth ?? 0;
+      setMark((mark) => (mark.x === x && mark.width === width ? mark : { x, width }));
+      edges();
+      return active;
+    }
+    function reveal(still: boolean) {
+      const active = place();
+      if (!active) return;
+      const before = active.offsetLeft - 32,
+        after = active.offsetLeft + active.offsetWidth + 32 - row.clientWidth;
+      const left = before < row.scrollLeft ? before : after > row.scrollLeft ? after : row.scrollLeft;
+      if (left !== row.scrollLeft) row.scrollTo({ left, behavior: still ? "auto" : "smooth" });
+    }
+    reveal(stripWidth.current !== row.clientWidth || matchMedia("(prefers-reduced-motion: reduce)").matches);
+    stripWidth.current = row.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (stripWidth.current === row.clientWidth) place();
+      else {
+        stripWidth.current = row.clientWidth;
+        reveal(true);
+      }
+    });
+    watch.observe(row);
+    row.addEventListener("scroll", edges, { passive: true });
+    return () => {
+      watch.disconnect();
+      row.removeEventListener("scroll", edges);
+    };
+  }, [value, options]);
+  return (
+    <div className="pill seg" role="group" aria-label={label} data-fade={fade || undefined}>
+      <div ref={strip} className="strip">
+        {mark.width > 0 && (
+          <span className="mark" style={{ width: mark.width, transform: `translateX(${mark.x}px)` }} />
+        )}
+        {options.map((option) => (
+          <button type="button" key={option} aria-pressed={option === value} onClick={() => onSelect(option)}>
+            {option}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+function Slider({
+  label,
+  min,
+  max,
+  step,
+  value,
+  unit,
+  disabled,
+  title,
+  onChange,
+  onScrub,
+}: {
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  unit: string;
+  disabled?: boolean;
+  title?: string;
+  onChange: (value: number) => void;
+  onScrub?: (scrubbing: boolean) => void;
+}) {
+  const shown = unit === "rpm" ? value.toLocaleString("en-US") : String(value);
+  const joined = unit === "%" || !unit;
+  return (
+    <label title={title}>
+      <span className="setting">
+        {label}
+        <output>
+          {joined ? shown + unit : shown}
+          {!joined && <span>{unit}</span>}
+        </output>
+      </span>
+      <input
+        type="range"
+        aria-label={label}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        disabled={disabled}
+        aria-valuetext={joined ? shown + unit : shown + " " + unit}
+        style={{ "--amount": (100 * (value - min)) / (max - min) + "%" } as React.CSSProperties}
+        onPointerDown={
+          onScrub &&
+          ((e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            onScrub(true);
+          })
+        }
+        onLostPointerCapture={onScrub && (() => onScrub(false))}
+        onChange={(e) => onChange(Number(e.currentTarget.value))}
+      />
+    </label>
+  );
+}
 export function Example({
   sliders = SLIDERS,
   progress = 1,
 }: { sliders?: Record<string, number>; progress?: number } = {}) {
   const [setup, setSetup] = useState(baseline);
+  const [drive, setDrive] = useState<Drive | null>(null);
+  const axleView = axleName(drive?.study);
+  const savedCamera = useRef({ view: home, section: false });
+  function study(part: Study) {
+    if (!drive) savedCamera.current = { view: { ...state.current.view }, section };
+    setDrive({ ...driveDefaults, cutaway: true, ...drive, brakes: false, study: part });
+    Object.assign(state.current.view, driveViews[part]);
+    cut(false);
+    explain(false);
+  }
+  function switchMode() {
+    if (!drive) {
+      study("Assembly");
+      return;
+    }
+    setDrive(null);
+    explain(false);
+    cut(savedCamera.current.section);
+    Object.assign(state.current.view, savedCamera.current.view);
+  }
   const [scrubbing, setScrubbing] = useState(false);
   const [focus, focusOn] = useState<keyof typeof views>("Full");
   const [section, cut] = useState(false);
@@ -4559,8 +6976,12 @@ export function Example({
   const canvas = useRef<HTMLCanvasElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLSpanElement>(null);
+  const notes = useRef<HTMLElement>(null);
+  const info = useRef<HTMLButtonElement>(null);
+  const play = useRef<HTMLButtonElement>(null);
   const state = useRef<Settings>({
     ...baseline,
+    drive,
     focus,
     view: { ...home },
     density: 1.225,
@@ -4574,14 +6995,17 @@ export function Example({
   });
   const sim = useRef<ReturnType<typeof tunnel>>(null);
   const density = (sliders.density ?? SLIDERS.density) / 1000;
-  const result = loads(setup, density);
+  const result = operatingLoads(setup, density);
   const wakeView = focus === "Wake" && !section;
   const frontCut = section && focus === "Front";
   const down = frontCut ? result.frontLoad : result.down + (section ? 0 : result.frontLoad),
     drag = frontCut ? result.frontDrag : result.drag + (section ? 0 : result.frontDrag);
+  const rise = !drive && (details || (!section && (wakeView || focus === "Rear"))) ? wakeRise(setup, result) : null;
+  const stopped = paused || (!drive && !show);
   useLayoutEffect(() => {
     if (probe.current) probe.current.hidden = true;
     Object.assign(state.current, setup, {
+      drive,
       focus,
       density,
       section,
@@ -4593,9 +7017,16 @@ export function Example({
       playback: sliders.playback ?? SLIDERS.playback,
     });
     sim.current?.wake();
-  }, [focus, setup, sliders, show, paused, progress, section, density, scrubbing]);
+  }, [drive, focus, setup, sliders, show, paused, progress, section, density, scrubbing]);
   useEffect(() => {
-    const instance = tunnel(canvas.current!, state.current, probe.current!, status.current!, () => pause(true));
+    const instance = tunnel(
+      canvas.current!,
+      state.current,
+      probe.current!,
+      status.current!,
+      () => pause(true),
+      () => play.current?.click(),
+    );
     sim.current = instance;
     if (!instance) fail(true);
     return () => {
@@ -4606,12 +7037,35 @@ export function Example({
   useEffect(() => {
     if (!details) return;
     function closeInfo(event: KeyboardEvent) {
-      if (event.key === "Escape") explain(false);
+      if (event.key !== "Escape") return;
+      explain(false);
+      if (notes.current?.contains(document.activeElement)) info.current?.focus();
+    }
+    function away(event: PointerEvent) {
+      const target = event.target as Node;
+      if (!notes.current?.contains(target) && !info.current?.contains(target)) explain(false);
     }
     document.addEventListener("keydown", closeInfo);
-    return () => document.removeEventListener("keydown", closeInfo);
+    document.addEventListener("pointerdown", away);
+    return () => {
+      document.removeEventListener("keydown", closeInfo);
+      document.removeEventListener("pointerdown", away);
+    };
   }, [details]);
+  function look(label: keyof typeof views) {
+    if (section && label === "Rear" && focus !== "Front") return;
+    focusOn(label);
+    if (focus === label || views[focus] !== views[label]) Object.assign(state.current.view, views[label]);
+    sim.current?.wake();
+  }
   function reset() {
+    if (drive) {
+      setDrive({ ...driveDefaults, study: "Assembly", cutaway: true });
+      Object.assign(state.current.view, driveViews.Assembly);
+      pause(matchMedia("(prefers-reduced-motion: reduce)").matches);
+      explain(false);
+      return;
+    }
     setSetup(baseline);
     focusOn("Full");
     cut(false);
@@ -4621,13 +7075,36 @@ export function Example({
     Object.assign(state.current.view, home);
     sim.current?.wake();
   }
+  const hint = drive
+    ? drive.brakes
+      ? drive.study === "Front axle"
+        ? "335 mm front disc · carbon-carbon"
+        : "270 mm rear disc · carbon-carbon"
+      : axleView
+        ? drive.study === "Rear axle"
+          ? "Half-shafts · CV joints · pushrods"
+          : "Pushrods · torsion bars · dampers"
+        : drive.study === "Battery"
+          ? "Energy store · inverter · MGU-K"
+          : drive.study === "V6"
+            ? "90° V6 · twin overhead cams per bank"
+            : drive.study === "Gearbox"
+              ? "8 speeds · 4.5:1 final drive"
+              : null
+    : section
+      ? frontCut
+        ? "Point at the front wing to read pressure"
+        : "Point at the wing or floor to read pressure"
+      : focus === "Sidepod"
+        ? "Shoulder and undercut flow"
+        : null;
   return (
     <div className="rear-aero" role="region" aria-label="Rear aerodynamics simulator" data-section={section}>
       <style>{styles}</style>
       <canvas
         ref={canvas}
         tabIndex={0}
-        aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Scroll or use plus and minus to zoom. Home restores the camera."
+        aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Scroll, pinch or use plus and minus to zoom. Double-click or Home restores the camera. Space plays or pauses."
       />
       <div ref={probe} className="probe" hidden />
       {failed && (
@@ -4638,201 +7115,348 @@ export function Example({
       <header>
         <div>
           <div className="instruments">
-            {(
-              [
-                ["Downforce", down, 15000, "M12 3v18m-7-7 7 7 7-7"],
-                ["Drag", drag, 4400, "M3 12h18m-7-7 7 7-7 7"],
-              ] as const
-            ).map(([name, value, max, d]) => (
-              <div key={name} className="reading" aria-label={name + " estimate"}>
-                <div className="label">
-                  {icon(d)}
-                  {name}
+            {drive ? (
+              <>
+                <div className="reading">
+                  <div className="label">Crankshaft</div>
+                  <strong>
+                    {drive.rpm.toLocaleString("en-US")} <small>rpm</small>
+                  </strong>
                 </div>
-                <strong>
-                  {(value / 1000).toFixed(2)} <small>kN</small>
-                </strong>
-                <div className="meter">
-                  <span style={{ width: clamp(value / max) * 100 + "%" }} />
+                <div className="reading">
+                  <div className="label">{drive.study === "Front axle" ? "Front axle" : "Rear axle"}</div>
+                  <strong>
+                    {Math.round(
+                      ((drive.rpm * driveRatio(drive.gear)) / finalDrive) *
+                        (drive.study === "Front axle" ? rollingRatio : 1),
+                    ).toLocaleString("en-US")}{" "}
+                    <small>rpm</small>
+                  </strong>
                 </div>
-              </div>
-            ))}
+              </>
+            ) : (
+              (
+                [
+                  ["Downforce", down, 15000, "M12 4v16m-6-6 6 6 6-6"],
+                  ["Drag", drag, 4400, "M4 12h16m-6-6 6 6-6 6"],
+                ] as const
+              ).map(([name, value, max, d]) => (
+                <div key={name} className="reading" aria-label={name + " estimate"}>
+                  <div className="label">
+                    {icon(d)}
+                    {name}
+                  </div>
+                  <strong>
+                    {(value / 1000).toFixed(2)} <small>kN</small>
+                  </strong>
+                  <div className="meter">
+                    <span style={{ width: clamp(value / max) * 100 + "%" }} />
+                  </div>
+                </div>
+              ))
+            )}
           </div>
           <div className="estimate">
-            <span ref={status} hidden={section || focus !== "Volume" || !show} />
-            {focus === "Volume" && !section && show ? " · " : ""}
-            {frontCut ? "Front load estimates" : section ? "Rear load estimates" : "Load estimates"}
+            <span ref={status} hidden={!!drive || section || focus !== "Volume" || !show} />
+            {!drive && focus === "Volume" && !section && show ? " · " : ""}
+            {drive
+              ? {
+                  Assembly: "Hybrid power unit",
+                  Battery: "Battery & MGU-K",
+                  Gearbox: "Transmission",
+                  V6: "1.6 L V6",
+                  "Front axle": "Front suspension",
+                  "Rear axle": "Rear suspension",
+                }[drive.study] +
+                " · " +
+                (drive.cutaway ? "Cutaway" : "Enclosed")
+              : frontCut
+                ? "Front load estimates"
+                : section
+                  ? "Rear load estimates"
+                  : "Load estimates"}
+            {!section && (wakeView || focus === "Rear") && rise !== null && (
+              <> · Wake rise ≈ {(rise * 100).toFixed(1)} cm</>
+            )}
           </div>
         </div>
-        <div className="tools">
+        <div className="pill tools">
+          {drive ? (
+            <button
+              type="button"
+              className="tool"
+              aria-label="Cutaway"
+              title="Cutaway"
+              aria-pressed={drive.cutaway}
+              onClick={() => {
+                if (drive.brakes) Object.assign(state.current.view, driveViews[drive.study]);
+                setDrive({ ...drive, brakes: false, cutaway: !drive.cutaway });
+              }}
+            >
+              {icon("M4 5h16v14H4zM12 5v14M4 12l7-7M5 19l7-7")}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="tool"
+              aria-label="Airflow"
+              title="Airflow"
+              aria-pressed={show}
+              onClick={() => toggle(!show)}
+            >
+              {icon("M3 8h9a3 3 0 1 0-3-3M3 12h15a3 3 0 1 0-3-3M6 16h8a3 3 0 1 1-3 3")}
+            </button>
+          )}
           <button
+            ref={play}
             type="button"
-            aria-label="Airflow"
-            title="Toggle airflow"
-            aria-pressed={show}
-            onClick={() => toggle(!show)}
-          >
-            {icon("M2 8h10a3 3 0 1 0-3-3M2 12h17a3 3 0 1 0-3-3M5 16h9a3 3 0 1 1-3 3")}
-          </button>
-          <button
-            type="button"
-            aria-label={paused || !show ? "Play airflow" : "Pause airflow"}
-            title={paused || !show ? "Play" : "Pause"}
+            className="tool"
+            aria-label={drive ? (paused ? "Play engine" : "Pause engine") : stopped ? "Play airflow" : "Pause airflow"}
+            title={stopped ? "Play" : "Pause"}
             onClick={() => {
-              if (!show) {
+              if (!drive && !show) {
                 toggle(true);
                 pause(false);
               } else pause(!paused);
             }}
           >
-            {icon(paused || !show ? "M7 4l13 8-13 8z" : "M8 5v14M16 5v14")}
+            {icon(stopped ? "M8 5.5v13l10.5-6.5z" : "M9 6v12M15 6v12")}
           </button>
-          <button type="button" aria-label="Reset setup and camera" title="Reset" onClick={reset}>
-            {icon("M4 4v6h6M4 10a8.5 8.5 0 1 1 1.2 7")}
+          <button type="button" className="tool" aria-label="Reset setup and camera" title="Reset" onClick={reset}>
+            {icon("M4.5 5v5h5M5 10a8 8 0 1 1 .9 6")}
           </button>
           <button
+            ref={info}
             type="button"
+            className="tool"
             aria-label="About the physics"
             aria-expanded={details}
             title="About the physics"
             onClick={() => explain(!details)}
           >
-            {icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.5")}
+            {icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-8.5v.5")}
           </button>
         </div>
       </header>
+      <div className="mode-switch">
+        <Segmented
+          label="Mode"
+          options={modes}
+          value={drive ? "Power unit" : "Aerodynamics"}
+          onSelect={(mode) => {
+            if ((mode === "Power unit") !== !!drive) switchMode();
+          }}
+        />
+      </div>
       <footer>
         <div className="meta">
-          <div className="views">
-            {!section &&
-              (Object.keys(views) as (keyof typeof views)[]).map((label) => (
+          {drive ? (
+            <>
+              <Segmented label="Subsystem" options={studies} value={drive.study} onSelect={study} />
+              {axleView && (
                 <button
-                  key={label}
-                  className="mode"
+                  className="toggle"
                   type="button"
-                  aria-pressed={focus === label}
+                  aria-pressed={drive.brakes}
                   onClick={() => {
-                    focusOn(label);
-                    if (focus === label || views[focus] !== views[label])
-                      Object.assign(state.current.view, views[label]);
-                    sim.current?.wake();
+                    const brakes = !drive.brakes;
+                    Object.assign(state.current.view, inspectionView(drive.study, brakes));
+                    setDrive({ ...drive, brakes, cutaway: brakes || drive.cutaway });
                   }}
                 >
-                  {label}
+                  {icon(
+                    "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM12 3v3M12 18v3",
+                  )}
+                  Brake detail
                 </button>
-              ))}
-            <button type="button" className="mode" aria-pressed={section} onClick={() => cut(!section)}>
-              {section ? "3D view" : "Pressure"} {icon("M5 12h14m-5-5 5 5-5 5")}
-            </button>
-          </div>
-          <span className="hint">
-            {section
-              ? frontCut
-                ? "Probe the front wing for pressure"
-                : "Probe the wing or floor for pressure"
-              : focus === "Sidepod"
-                ? "Shoulder and undercut flow"
-                : "Drag to orbit · scroll to zoom"}
-          </span>
-          {wakeView ? (
+              )}
+            </>
+          ) : (
+            <>
+              <Segmented
+                label={section ? "Pressure section" : "Camera"}
+                options={section ? sectionNames : viewNames}
+                value={section ? (focus === "Front" ? "Front" : "Rear") : focus}
+                onSelect={look}
+              />
+              <button type="button" className="toggle" aria-pressed={section} onClick={() => cut(!section)}>
+                {icon("M3 9c3-3 6 3 9 0s6 3 9 0M3 15c3-3 6 3 9 0s6 3 9 0")}
+                Pressure
+              </button>
+            </>
+          )}
+          <span className={hint ? "hint" : "hint orbit"}>{hint ?? "Drag to orbit · scroll or pinch to zoom"}</span>
+          {drive ? null : wakeView ? (
             <div
               className="scale"
               title="Axial speed divided by free-stream speed. Negative values indicate reverse flow."
             >
-              Axial speed &nbsp;−0.2× <span className="spectrum velocity" /> 1.5×
+              Axial speed −0.2× <span className="spectrum velocity" /> 1.5×
             </div>
           ) : (
             <div className="scale" title="Pressure coefficient, relative to ambient pressure">
-              Cₚ &nbsp;−1.4
+              Cₚ −1.4
               <span className="spectrum" />
               +0.8
             </div>
           )}
         </div>
         <div className="inputs">
-          {controls.map(([key, name, min, max, step, unit]) => (
-            <label key={key}>
-              <span className="setting">
-                {name}
-                <output>
-                  {setup[key] ?? 0} {unit}
-                </output>
-              </span>
-              <input
-                type="range"
-                aria-label={name}
-                min={min}
-                max={max}
-                step={step}
-                value={setup[key] ?? 0}
-                aria-valuetext={(setup[key] ?? 0) + " " + unit}
-                style={{ "--amount": (100 * ((setup[key] ?? 0) - min)) / (max - min) + "%" } as React.CSSProperties}
-                onPointerDown={(e) => {
-                  if (key !== "speed") {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    setScrubbing(true);
-                  }
-                }}
-                onLostPointerCapture={() => setScrubbing(false)}
-                onChange={(e) => setSetup({ ...setup, [key]: Number(e.currentTarget.value) })}
-              />
-            </label>
-          ))}
+          {drive
+            ? driveControls.map((control) => {
+                const [key, label, min, max, step, unit] = axleView && control[0] === "spread" ? controls[0] : control;
+                const locked = key === "spread" && drive.study !== "Assembly";
+                return (
+                  <Slider
+                    key={key}
+                    label={label}
+                    min={min}
+                    max={max}
+                    step={step}
+                    unit={unit}
+                    value={key === "ride" ? setup.ride : drive[key]}
+                    disabled={locked}
+                    title={locked ? "Bodywork moves in Assembly" : undefined}
+                    onChange={(next) => {
+                      if (key === "ride") setSetup({ ...setup, ride: next });
+                      else setDrive({ ...drive, [key]: next });
+                    }}
+                  />
+                );
+              })
+            : controls.map(([key, name, min, max, step, unit]) => (
+                <Slider
+                  key={key}
+                  label={name}
+                  min={min}
+                  max={max}
+                  step={step}
+                  unit={unit}
+                  value={setup[key] ?? 0}
+                  onScrub={key === "speed" ? undefined : setScrubbing}
+                  onChange={(next) => setSetup({ ...setup, [key]: next })}
+                />
+              ))}
         </div>
       </footer>
       {details && (
-        <aside className="notes">
-          <b>Aerodynamics · 2026</b>
-          <p>
-            Front wing {(result.frontLoad / 1000).toFixed(2)} kN · Rear wing {(result.wingLoad / 1000).toFixed(2)} kN
-            &nbsp; / &nbsp; Floor {(result.floorLoad / 1000).toFixed(2)} kN
-          </p>
-          <p>
-            Dynamic pressure {(result.q / 1000).toFixed(2)} kPa · Downforce/drag {(down / drag).toFixed(2)}
-          </p>
-          <p>
-            <b>Volume.</b> A 301k-cell steady 3D potential solve follows the car mesh with mirror symmetry and slip
-            walls. The grid is 70 × 17.5 × 70 mm. Thin gaps can close at this resolution. The near field excludes
-            viscous separation. Loads and pressure sections still use the hybrid model.
-          </p>
-          <p>
-            <b>Unsteady wake.</b> Full, Volume and Wake blend into a reduced model 0.75–1.02 m behind the rear axle.
-            Eight offline lattice Boltzmann runs vary ride and both wings with moving road and rolling tyre boundaries.
-            The fit uses the mean and three linear terms. Wake colours show axial speed relative to the incoming air.
-            Red includes reversed flow. Grey traces show the approach. The white tick marks free-stream speed. A
-            trailing vortex pair sized from the wing load adds the upwash the coarse grid misses. Its spacing is held
-            fixed. The display fades at the sampled boundary, before full recovery. Volume colours show pressure,
-            referenced downstream to the outer edge of each slice. The coarse 62.5 mm grid can seal the floor gap.
-            Reynolds number is much lower than race conditions. A ninth run supplies a repeating 20-frame velocity and
-            pressure history. Its amplitude follows the eight runs. Air speed controls playback. Small eddies around the
-            tyres and wingtips are synthetic. The solver cannot resolve race-scale turbulence.
-          </p>
-          <p>
-            <b>Wing.</b> The front pair rotates up to 18° about its leading hinge and the rear pair up to 34° about its
-            trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. Intermediate
-            positions let you inspect the transition. Near-surface traces on both wings and the diffuser use Head’s
-            turbulent boundary-layer model. They leave the surface at predicted separation. The detached paths are
-            estimates and do not change the load calculation.
-          </p>
-          <p>
-            <b>Floor.</b> Ride height sets the throat clearance. The channel model balances diffuser recovery against
-            friction, separation and side leakage. Too little clearance can reduce suction.
-          </p>
-          <p>
-            <b>Pressure coefficient.</b> Blue indicates suction, green ambient and red higher pressure. Particle spacing
-            follows local speed in slow motion. Sidepod flow uses a 2D potential-flow section with a solid floor. Wing
-            slots follow the moving blade surfaces. Nose, halo, floor-edge and cooling paths use estimated deflection
-            and losses. The base flow is steady. Full follows each tyre’s paired vortices into the same mean wake,
-            carrying particle travel time across the transition. Outside Wake, colour represents pressure. Wake strength
-            and unsteady motion are estimates. Combined loads include both wings, the rear floor, tyres and estimated
-            body drag. Flaps are independently adjustable. The front solution includes a mirrored vortex system below
-            the road and a spreading wake estimate at the sidepods. Select Front then Pressure to inspect the front
-            section. Other pressure views isolate the rear.
-          </p>
-          <p>
-            Estimates for this geometry assume air density of {density.toFixed(3)} kg/m³ and empirical floor losses and
-            tyre drag. This is a reduced-order model without full-car CFD or team calibration.
-          </p>
+        <aside ref={notes} className="notes" aria-label="About the physics">
+          <div>
+            <b>{drive ? "Power unit · 2026" : "Aerodynamics · 2026"}</b>
+            <button
+              type="button"
+              className="tool"
+              aria-label="Close"
+              title="Close"
+              onClick={() => {
+                explain(false);
+                info.current?.focus();
+              }}
+            >
+              {icon("M7 7l10 10M17 7 7 17")}
+            </button>
+          </div>
+          {drive ? (
+            <div>
+              <p>
+                Bodywork moves the outer panels. Select a subsystem to inspect it in place. Cutaway reveals the near
+                bank, motor windings and gear train. The engaged gear is copper. Pause to study a stroke.
+              </p>
+              <p>
+                Axle cutaways remove the wheels. Adjust ride height to move the pushrods, rockers and dampers. The steel
+                rear shafts and brake discs follow axle speed. Brake detail centres the inboard scoop. Orbit around the
+                drum to inspect the rotor and caliper. The duct routing and suspension hardpoints are illustrative.
+              </p>
+              <p>
+                The 90° V6 uses an 80 mm bore, 53 mm stroke, 120 mm rods and three shared journals. The cams run at half
+                crank speed. Playback at 1% slows 9,600 rpm to 1.6 revolutions per second.
+              </p>
+              <p>
+                Orange high-voltage cables connect the pack and inverter to the crank-driven MGU-K. The turbo is
+                exhaust-driven. Its displayed speed is illustrative.
+              </p>
+              <p>
+                Packaging, battery modules, valve timing and ratios are engineering estimates. Axle speed assumes a
+                locked clutch, straight-line motion and a 4.5:1 final drive. The airflow model uses closed bodywork.
+              </p>
+            </div>
+          ) : (
+            <div>
+              <p>
+                Front wing {(result.frontLoad / 1000).toFixed(2)} kN · Rear wing {(result.wingLoad / 1000).toFixed(2)}{" "}
+                kN · Floor {(result.floorLoad / 1000).toFixed(2)} kN
+              </p>
+              <p>
+                Dynamic pressure {(result.q / 1000).toFixed(2)} kPa · Downforce/drag {(down / drag).toFixed(2)}
+              </p>
+              <p>
+                <b>Wake rise.</b>{" "}
+                {rise === null ? (
+                  "The tracer did not reach the sampling plane."
+                ) : (
+                  <>
+                    About {(rise * 100).toFixed(1)} cm at {setup.speed} km/h.
+                  </>
+                )}{" "}
+                A virtual tracer starts on the centreline at rear-wing height, 1 m behind the rear axle. This measures
+                how far it climbs over the next metre in the mean flow. The extra decimal shows small changes between
+                setups.
+              </p>
+              <p>
+                <b>Volume.</b> A 301k-cell steady 3D potential solve follows the car mesh with mirror symmetry and slip
+                walls. The grid is 70 × 17.5 × 70 mm. Thin gaps can close at this resolution. The near field excludes
+                viscous separation. Loads and pressure sections still use the hybrid model.
+              </p>
+              <p>
+                <b>Unsteady wake.</b> Full, Volume and Wake blend into a reduced model 0.75–1.02 m behind the rear axle.
+                Eight offline lattice Boltzmann runs vary ride and both wings with moving road and rolling tyre
+                boundaries. The fit uses the mean and three linear terms. Wake colours show axial speed relative to the
+                incoming air. Red includes reversed flow. Grey traces show the approach. The white tick marks
+                free-stream speed. Where the coarse grid closes the wing slots, profile drag sets an estimated velocity
+                deficit. A pressure projection balances the mean flow. A vortex pair sized from the wing load adds
+                upwash. Its spacing is held fixed. The display fades at the sampled boundary, before full recovery.
+                Volume colours show pressure, referenced downstream to the outer edge of each slice. The coarse 62.5 mm
+                grid can seal the floor gap. Reynolds number is much lower than race conditions. A ninth run supplies a
+                repeating 20-frame velocity and pressure history. Its amplitude follows the eight runs. Small eddies
+                around the tyres and wingtips are synthetic. The solver cannot resolve race-scale turbulence.
+              </p>
+              <p>
+                <b>Air speed.</b> Higher speed raises dynamic pressure with the square of speed. The path changes more
+                subtly. At lower Reynolds numbers a thicker boundary layer restricts the wing slots, increases floor
+                losses and shifts diffuser separation. Free wakes spread at a fixed rate. Wing and floor pressure
+                include a low-Mach correction. Wall corrections use 240 km/h as a reference. Flow over the small flaps
+                may still be laminar at low speeds, where the turbulent wall estimate is less reliable. The 3D potential
+                field stays fixed for a given shape. Playback only changes animation time.
+              </p>
+              <p>
+                <b>Wing.</b> The front pair rotates up to 18° about its leading hinge and the rear pair up to 34° about
+                its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag.
+                Intermediate positions let you inspect the transition. Near-surface traces on both wings and the
+                diffuser use Head’s turbulent boundary-layer model. They leave the surface at predicted separation. Wing
+                separation affects the traces only.
+              </p>
+              <p>
+                <b>Floor.</b> Ride height sets the throat clearance. The channel model balances diffuser recovery
+                against friction and side leakage. Separation limits the available expansion. Too little clearance can
+                reduce suction.
+              </p>
+              <p>
+                <b>Pressure coefficient.</b> Blue indicates suction, green ambient and red higher pressure. Particle
+                spacing follows local speed in slow motion. Sidepod flow uses a 2D potential-flow section with a solid
+                floor. Wing slots follow the moving blade surfaces. Nose, halo, floor-edge and cooling paths use
+                estimated deflection and losses. The base flow is steady. Full follows each tyre’s paired vortices into
+                the same mean wake, carrying particle travel time across the transition. Outside Wake, colour represents
+                pressure. Wake strength and unsteady motion are estimates. Combined loads include both wings, the rear
+                floor, tyres and estimated body drag. Flaps are independently adjustable. The front solution includes a
+                mirrored vortex system below the road and a spreading wake estimate at the sidepods. Pressure sections
+                either the front wing or the rear wing and floor.
+              </p>
+              <p>
+                Estimates for this geometry assume air density of {density.toFixed(3)} kg/m³ and empirical floor losses
+                and tyre drag. This is a reduced-order model without full-car CFD or team calibration.
+              </p>
+            </div>
+          )}
         </aside>
       )}
     </div>
