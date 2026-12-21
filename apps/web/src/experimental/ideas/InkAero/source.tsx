@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { linkProgram, startGlCanvas, uniformsOf } from "@/live/kit/glCanvas";
 import { watchTone } from "@/live/kit/Stage/tone";
 import {
@@ -14,11 +14,14 @@ import {
 } from "@/live/kit/frontEndplate";
 import { wingPair, vortexSurface, vortexVertex, vortexFragment, vortexPass } from "@/live/kit/vortexSurface";
 import { visibleLoop } from "@/live/kit/visibleLoop";
+import { axleLoads, heaveStiffness, settle, tyreLoads } from "@/live/kit/aeroPlatform";
 
 const SLIDERS = {"density":1225,"traces":36,"playback":40};
 
-type Setup = { frontOpening?: number; ride: number; opening: number; speed: number };
-const baseline: Setup = { frontOpening: 0, ride: 45, opening: 0, speed: 240 };
+// frontRide is the clearance the front wing sees once the car pitches.
+type Setup = { frontOpening?: number; ride: number; opening: number; speed: number; frontRide?: number };
+// Static ride is set so the floor works near its peak once loaded at speed.
+const baseline: Setup = { frontOpening: 0, ride: 55, opening: 0, speed: 240 };
 const pi = Math.PI;
 const tau = 2 * pi;
 const clamp = (n: number, a = 0, b = 1) => Math.max(a, Math.min(b, n));
@@ -286,6 +289,27 @@ function wing(
 
 const flapRoot = 0.155,
   flapTip = 0.91;
+// Kutta–Joukowski: each panel carries load in proportion to its circulation.
+function centroid(panels: { x: number; y: number; strength: number }[]) {
+  let sum = 0,
+    x = 0,
+    y = 0;
+  for (const p of panels) {
+    sum += p.strength;
+    x += p.x * p.strength;
+    y += p.y * p.strength;
+  }
+  return { x: x / sum, y: y / sum };
+}
+const meanSweep = Array.from({ length: 65 }, (_, i) => sweep(i / 64)).reduce((a, b) => a + b) / 65;
+const meanSpoon = Array.from({ length: 65 }, (_, i) => spoon((span / 2) * (i / 64))).reduce((a, b) => a + b) / 65;
+// Clearance at the skid block, in mm, when it reaches the road.
+export const plankContact = 18;
+// The floor reads its clearance at the diffuser throat and the front wing
+// at its load centre in the baseline setup.
+const throatX = -0.29,
+  frontWingX = -4.37;
+export const platform = { contact: plankContact, stiffness: heaveStiffness(deflection), throat: throatX, wing: frontWingX };
 const foreArea = 2 * frontHalf * frontSections.reduce((a, b) => a + b.c, 0);
 
 // At fixed geometry Re varies with U. The turbulent flat-plate estimates for
@@ -302,17 +326,18 @@ export function operatingLoads(setup: Setup, density = 1.225) {
 
 // Hold the reference coefficients fixed for pure dynamic-pressure comparisons.
 export function loads(
-  { ride, opening, speed, frontOpening = 0 }: Setup,
+  { ride, opening, speed, frontOpening = 0, frontRide = ride }: Setup,
   density = 1.225,
   regime: FlowRegime = { layerScale: 1, beta: 1 },
 ) {
   const { layerScale } = regime;
   const v = speed / 3.6,
     q = 0.5 * density * v * v,
-    gap = ride / 1000;
+    gap = ride / 1000,
+    wingGap = frontRide / 1000;
   const { cl, induced, panels, field } = wing(opening, sections, span, regime);
-  const foreWing = wing(frontOpening, frontSections, 2 * frontHalf, regime, gap);
-  const locked = frontOpening === 0 ? foreWing : wing(0, frontSections, 2 * frontHalf, regime, gap);
+  const foreWing = wing(frontOpening, frontSections, 2 * frontHalf, regime, wingGap);
+  const locked = frontOpening === 0 ? foreWing : wing(0, frontSections, 2 * frontHalf, regime, wingGap);
   const lift = mix(locked.cl, foreWing.cl, flapTip - flapRoot);
   const inducedDrag = mix(locked.cl * locked.induced, foreWing.cl * foreWing.induced, flapTip - flapRoot);
   // Integrate the fixed diveplanes separately. Mirror each blade across its
@@ -321,7 +346,7 @@ export function loads(
     const profile = diveSection(v);
     const width = 2 * (diveTip - tipWidth(profile.x + profile.c * 0.5, profile.y));
     const area = (width * profile.c) / 3;
-    return { v, profile, area, ...wing(0, [profile], width, regime, gap) };
+    return { v, profile, area, ...wing(0, [profile], width, regime, wingGap) };
   });
   const bladeLoad = dive.reduce((sum, s) => sum + s.area * s.cl, 0);
   const bladeDrag = dive.reduce((sum, s) => sum + s.area * (s.cl * s.induced + 0.008 * layerScale), 0);
@@ -331,7 +356,10 @@ export function loads(
   const displacementChange = referenceDisplacement(1.2) * (layerScale - 1);
   const effective = gap - displacementChange;
   const friction = (0.008 * layerScale * 1.2) / (2 * effective);
-  const efficiency = 0.77 / (1 + (0.021 / effective) ** 4 + (effective / 0.115) ** 2);
+  // Below the peak a diffuser in ground effect loses force progressively
+  // (Senior & Zhang 2001; Ruhrmann & Zhang 2003): about half remains at
+  // skid-block contact rather than a complete stall.
+  const efficiency = 0.77 / (1 + (0.012 / effective) ** 3 + (effective / 0.115) ** 2);
   const expansion = (height: number) => 1 - (effective / (effective + height)) ** 2;
   const coreVelocity = (exit: number) => 1 / Math.sqrt(1.06 + friction - efficiency * expansion(exit));
   // Predict attachment with the full roof, then use the released shear
@@ -351,6 +379,7 @@ export function loads(
   // Section mean includes the stagnant region above the separated core.
   const floorSpeed = (x: number) => (throat * gap) / (gap + ramp(x));
   let floorLoad = 0,
+    floorMoment = 0,
     pressureDrag = 0;
   const throatWidth = 2 * diffuserWidth(-0.29) - 0.008;
   const dx = 2.06 / 120;
@@ -358,24 +387,65 @@ export function loads(
     const x = -1.49 + (i + 0.5) * dx;
     const suction = -q * floorCp(x) * throatWidth;
     floorLoad += suction * dx;
+    floorMoment += suction * dx * x;
     pressureDrag += suction * (ramp(x + dx / 2) - ramp(x - dx / 2));
+  }
+  // The tunnel inlets open at the floor's leading edge, 1.26 m ahead of the
+  // channel entry. Suction builds from ambient there to the entry value.
+  const entry = floorCp(-1.49),
+    inlet = 1.26 / 60;
+  for (let i = 0; i < 60; i++) {
+    const x = -2.75 + (i + 0.5) * inlet;
+    const suction = -q * entry * smooth((x + 2.75) / 1.26) * throatWidth;
+    floorLoad += suction * inlet;
+    floorMoment += suction * inlet * x;
   }
   // Only the skin-friction portion of profile drag follows the wall law.
   const profileDrag = 0.031 + 2 * 0.004 * (layerScale - 1);
   const wingDrag = wingLoad * induced + q * span * chord * profileDrag;
   // Projected tyre drag and residual body drag area are estimates, not team data.
-  const drag =
-    wingDrag + pressureDrag + q * (2 * tyreArea(rearTyre) * 0.56 + 0.077 + 0.004 * layerScale * 2.06 * throat ** 2);
+  const rearTyreDrag = q * 2 * tyreArea(rearTyre) * 0.56,
+    frontTyreDrag = q * 2 * tyreArea(frontTyre) * 0.56;
+  const floorFriction = q * 0.004 * layerScale * 2.06 * throat ** 2;
+  const drag = wingDrag + pressureDrag + rearTyreDrag + q * 0.077 + floorFriction;
+  const frontWingDrag = q * (foreArea * (inducedDrag + profileDrag) + bladeDrag);
+  const mainFrontLoad = q * foreArea * lift;
+  // Load centres: the flap-weighted front sheet plus its mean sweep, each
+  // diveplane section, the rear sheet and the integrated floor suction.
+  const w = flapTip - flapRoot;
+  const frontX =
+    (mix(locked.cl * centroid(locked.panels).x, foreWing.cl * centroid(foreWing.panels).x, w) / lift || 0) + meanSweep;
+  const rearCentre = centroid(panels);
+  // Drag heights: tyres at the hub, the rear wing at its load centre, the
+  // diffuser at half its exit height and residual body drag at an estimated
+  // frontal-area centroid.
+  const axles = axleLoads(
+    [
+      { force: mainFrontLoad, x: frontX },
+      ...dive.map((s) => ({ force: q * s.area * s.cl, x: s.profile.x + 0.25 * s.profile.c })),
+      { force: wingLoad, x: rearCentre.x },
+      { force: floorLoad, x: floorLoad ? floorMoment / floorLoad : 0 },
+    ],
+    [
+      { force: wingDrag, height: gap + rearCentre.y + meanSpoon },
+      { force: frontWingDrag, height: wingGap + frontSections[0]!.y + 0.05 },
+      { force: pressureDrag + floorFriction, height: gap + ramp(0.57) / 2 },
+      { force: rearTyreDrag, height: hubHeight(rearTyre) },
+      { force: frontTyreDrag, height: hubHeight(frontTyre) },
+      { force: q * (0.077 + 0.047), height: 0.45 },
+    ],
+  );
   return {
+    axles,
     displacementChange,
     diffuserFlow,
     profileDrag,
     foreWing,
     locked,
     dive,
-    mainFrontLoad: q * foreArea * lift,
+    mainFrontLoad,
     frontLoad: q * (foreArea * lift + bladeLoad),
-    frontDrag: q * (foreArea * (inducedDrag + profileDrag) + bladeDrag + 2 * tyreArea(frontTyre) * 0.56 + 0.047),
+    frontDrag: frontWingDrag + frontTyreDrag + q * 0.047,
     down: wingLoad + floorLoad,
     drag,
     wingLoad,
@@ -3821,7 +3891,7 @@ export function* vortexGeometry(setup: Setup, volume = false) {
   // Stop before the tyre and suspension. The panel model gives an
   // integrated load but cannot predict the downstream interaction.
   const [x, y, tip] = frontPoint(2, 1, 1, 0, 1, setup.frontOpening);
-  const h = y + setup.ride / 1000;
+  const h = y + (setup.frontRide ?? setup.ride) / 1000;
   const start = Math.max(x, endplateExit);
   const tyreInlet = -3.4 - frontTyre.radius;
   const front = {
@@ -4879,6 +4949,7 @@ uniform vec3 up;
 uniform vec3 forward;
 uniform vec2 scale;
 uniform float ride;
+uniform float pitch;
 uniform float time;
 uniform bool section;
 vec4 project(vec3 p){
@@ -4909,7 +4980,8 @@ layout(location=0) in vec3 pos;
 layout(location=4) in float travel;
 ${articulation}
 void main(){
-  vec3 p=(frameOf(travel)*vec4(pos,1.)).xyz+shift+vec3(0.,ride*(travel<0.?1.:travel),0.);
+  vec3 p=(frameOf(travel)*vec4(pos,1.)).xyz+shift;
+  p.y+=(ride+pitch*(p.x+${-throatX}))*(travel<0.?1.:travel);
   gl_Position=vec4(lightSpace(p)*vec3(1.,1.,.75),1.);
 }`;
 const shadowFragment = `#version 300 es
@@ -4925,11 +4997,14 @@ layout(location=4) in float travel;
 ${articulation}
 uniform int selectedGear;
 out vec3 P,N;
+out float lift;
 out vec2 uv;
 flat out int part;
 void main(){
   mat4 frame=frameOf(travel);
-  P=(frame*vec4(pos,1.)).xyz+shift+vec3(0.,ride*(travel<0.?1.:travel),0.);
+  lift=travel<0.?1.:travel;
+  P=(frame*vec4(pos,1.)).xyz+shift;
+  P.y+=(ride+pitch*(P.x+${-throatX}))*lift;
   N=mat3(frame)*normal;
   part=kind>50.?(int(kind)==50+selectedGear?46:41):int(kind);
   uv=tex;
@@ -4944,18 +5019,22 @@ uniform vec2 tireSpin;
 uniform sampler2D marks;
 uniform sampler2DShadow depthMap;
 in vec3 P,N;
+in float lift;
+// Ride and pitch the shadow atlas trails the body by.
+uniform vec2 shadowLag;
 in vec2 uv;
 flat in int part;
 out vec4 color;
 float sq(float a){return a*a;}
 float soft(float d,float width){return exp(-sq(d/width));}
+float rideAt(vec3 p){return ride+pitch*(p.x+${-throatX});}
 float hash(vec2 p){
   vec3 p3=fract(p.xyx*.1031);
   p3+=dot(p3,p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
 float visibility(vec3 p){
-  vec3 q=lightSpace(p)*vec3(.5,.5,.375)+.5;
+  vec3 q=lightSpace(p-vec3(0.,(shadowLag.x+shadowLag.y*(p.x+${-throatX}))*lift,0.))*vec3(.5,.5,.375)+.5;
   if(any(greaterThan(abs(q.xy-.5),vec2(.49))))return 1.;
   float result=0.;
   for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)
@@ -5004,15 +5083,15 @@ void main(){
   ao*=1.-.39*soft(length(vec2(p.x,p.y-${hubHeight(rearTyre)})),.394)*soft(abs(p.z)-.54,.21);
   float z=abs(p.z);
   if(p.x< -3.79){
-    ao*=1.-.39*soft(z-.715,.031)*soft(p.y-ride-.136,.116);
-    ao*=1.-.45*soft(z-.103,.038)*soft(p.x+4.356,.091)*soft(p.y-ride-.097,.075);
+    ao*=1.-.39*soft(z-.715,.031)*soft(p.y-rideAt(p)-.136,.116);
+    ao*=1.-.45*soft(z-.103,.038)*soft(p.x+4.356,.091)*soft(p.y-rideAt(p)-.097,.075);
   }
-  ao*=1.-.39*soft(p.x+2.38,.43)*soft(z-.818,.068)*soft(p.y-ride-.11,.09);
-  ao*=1.-.34*soft(p.x+2.38,.38)*soft(z-.814,.125)*soft(p.y-ride-.06,.055);
-  ao*=1.-.58*soft(p.x+1.918,.215)*soft(z-.465,.151)*soft(p.y-ride-.416,.105);
-  ao*=1.-.35*soft(p.x+2.014,.046)*soft(z-.621,.029)*soft(p.y-ride-.567,.025);
-  ao*=1.-.32*soft(p.x+1.986,.059)*soft(z-.368,.04)*soft(p.y-ride-.546,.035);
-  ao*=1.-.43*soft(p.x+1.34,.61)*soft(z-.46,.22)*soft(p.y-ride-.185,.21);
+  ao*=1.-.39*soft(p.x+2.38,.43)*soft(z-.818,.068)*soft(p.y-rideAt(p)-.11,.09);
+  ao*=1.-.34*soft(p.x+2.38,.38)*soft(z-.814,.125)*soft(p.y-rideAt(p)-.06,.055);
+  ao*=1.-.58*soft(p.x+1.918,.215)*soft(z-.465,.151)*soft(p.y-rideAt(p)-.416,.105);
+  ao*=1.-.35*soft(p.x+2.014,.046)*soft(z-.621,.029)*soft(p.y-rideAt(p)-.567,.025);
+  ao*=1.-.32*soft(p.x+1.986,.059)*soft(z-.368,.04)*soft(p.y-rideAt(p)-.546,.035);
+  ao*=1.-.43*soft(p.x+1.34,.61)*soft(z-.46,.22)*soft(p.y-rideAt(p)-.185,.21);
   ao*=1.-.41*soft(length(vec2(p.x+3.4,p.y-${hubHeight(frontTyre)})),.334)*soft(z-.61,.192);
   if(lightFrame.z>1.6&&lightFrame.w<1.)ao=mix(ao,1.,.54);
   float grain=hash(floor(gl_FragCoord.xy))-.5;
@@ -5170,6 +5249,10 @@ void main(){
     if(!volume){dye=calmTone;fade*=.33;}
   }
   if(vortexMode){dye=vec3(.55,.62,.7);fade*=.48;}
+  // Paths are traced around the level car. Shear them with the pitched body.
+  // Fade the shear out ahead of the nose, behind the gearbox and at the road.
+  float onCar=smoothstep(-5.6,-4.9,location.x)*(1.-smoothstep(.8,1.5,location.x))*smoothstep(0.,.04,location.y);
+  if(!section)location.y+=pitch*(location.x+${-throatX})*onCar;
   gl_Position=project(location);
   vec2 normal=section?vec2(0.,1.):normalize(vec2(-up.x,across.x+.0001));
   float width=section?.004:clamp(.0105/scale.y,.0035,.011);
@@ -5211,7 +5294,7 @@ const frontSectionY = (y: number) => (y - 0.169) * frontScale + 0.464;
 function* frontStreamlines(setup: Settings, flow: ReturnType<typeof flowBuffer>) {
   const { foreWing } = operatingLoads(setup);
   flow.reset();
-  const gap = setup.ride / 1000;
+  const gap = (setup.frontRide ?? setup.ride) / 1000;
   const dx = 0.005;
   const count = setup.traces;
   // Advance with midpoint integration. Discard paths entering the regularized
@@ -5249,7 +5332,8 @@ function pressureGrid(front: boolean) {
 }
 function pressureSlice(setup: Settings, grid: ReturnType<typeof pressureGrid>) {
   const { foreWing, field, floorCp, down, drag } = operatingLoads(setup, setup.density);
-  const height = setup.ride * 0.001;
+  const height = setup.ride * 0.001,
+    frontHeight = (setup.frontRide ?? setup.ride) * 0.001;
   const { vertices, indices } = grid;
   let cursor = 0,
     index = 0;
@@ -5283,7 +5367,7 @@ function pressureSlice(setup: Settings, grid: ReturnType<typeof pressureGrid>) {
     surface(192, 92, (u, v) => {
       const x = mix(-4.865, -3.645, u),
         y = 0.56 * v;
-      const { cp } = foreWing.field(x, y - height);
+      const { cp } = foreWing.field(x, y - frontHeight);
       return map(
         x,
         y,
@@ -5297,7 +5381,7 @@ function pressureSlice(setup: Settings, grid: ReturnType<typeof pressureGrid>) {
       for (const outline of [true, false]) {
         surface(64, 1, (u, v) => {
           const q = foil(i, (1 - Math.cos(pi * u)) * 0.5, setup.frontOpening ?? 0, 2 * v - 1, frontSections);
-          return map(q[0], q[1] + height + (outline ? 0.0014 * (2 * v - 1) : 0), 0.6, outline ? 7 : 6, 1);
+          return map(q[0], q[1] + frontHeight + (outline ? 0.0014 * (2 * v - 1) : 0), 0.6, outline ? 7 : 6, 1);
         });
       }
     return { vertices, indices };
@@ -5325,7 +5409,7 @@ function pressureSlice(setup: Settings, grid: ReturnType<typeof pressureGrid>) {
     surface(1, 1, (u, v) => pt((length - head) * u, (v - 0.5) * 0.013));
     surface(1, 1, (u, v) => pt(length - head + head * u, (v - 0.5) * head * (1 - u)));
   }
-  arrow(-0.221, 0.57, down * 0.000038, true);
+  arrow(-0.221, 0.57, Math.min(down * 0.000038, 0.53 - height - ramp(-0.221)), true);
   arrow(0.646, 0.366, drag * 0.00014, false);
   return { vertices, indices };
 }
@@ -5456,6 +5540,8 @@ const views = {
   Wake: { target: 1.32, yaw: 0.22, pitch: 0.78, zoom: 0.88 },
 };
 type Settings = Setup & {
+  // Loaded rise per metre downstream, in metres.
+  pitch: number;
   drive: Drive | null;
   focus: keyof typeof views;
   view: View;
@@ -5844,6 +5930,10 @@ export function* volumeFlow(parts: Batch[], ride: number, count: number, raster 
 }
 
 type VolumeResult = ReturnType<typeof volumeFlow> extends Generator<void, infer T, unknown> ? T : never;
+// The volume grid is 17.5 mm tall. Ride steps under a third of a cell
+// barely change its solid cells, and the drawn paths shear with the
+// pitched body.
+const volumeRide = (ride: number) => Math.round(ride / 5) * 5;
 function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
   const solid = linkProgram(gl, vertex, fragment),
     flow = linkProgram(gl, dyeVertex, dyeFragment);
@@ -5893,6 +5983,7 @@ void main(){
     "forward",
     "scale",
     "ride",
+    "pitch",
     "time",
     "section",
     "hardwareDepth",
@@ -5919,6 +6010,7 @@ void main(){
   gl.uniform1i(gl.getUniformLocation(contour, "sceneDepth"), 6);
   const contourUniforms = uniformsOf(gl, contour, [...names, "reach", "stride"]);
   const shadowRide = gl.getUniformLocation(shadowProgram, "ride");
+  const shadowPitch = gl.getUniformLocation(shadowProgram, "pitch");
   const sectionUniforms = uniformsOf(gl, sectionProgram, names);
   const model = uniformsOf(gl, solid, names),
     air = uniformsOf(gl, flow, names);
@@ -5995,6 +6087,7 @@ void main(){
     return { ...result, mounts: car.axleParts };
   }
   const tireSpin = gl.getUniformLocation(solid, "tireSpin");
+  const shadowLag = gl.getUniformLocation(solid, "shadowLag");
   const sky = gl.getUniformLocation(solid, "sky"),
     flapsDrawn = gl.getUniformLocation(solid, "flaps"),
     accentWeights = gl.getUniformLocation(solid, "accent");
@@ -6025,6 +6118,7 @@ void main(){
   const motionUniforms = [solid, shadowProgram].map((program) => ({
     mount: gl.getUniformLocation(program, "mount"),
     ride: gl.getUniformLocation(program, "ride"),
+    pitch: gl.getUniformLocation(program, "pitch"),
     lightFrame: gl.getUniformLocation(program, "lightFrame"),
     joints: gl.getUniformLocation(program, "joints[0]"),
     shift: gl.getUniformLocation(program, "shift"),
@@ -6040,7 +6134,10 @@ void main(){
     spread = 0,
     lateralFocus = 0,
     centre = 0.44,
-    exhaustView = 0;
+    exhaustView = 0,
+    shownRide = -1,
+    shownPitch = 0,
+    lastPitch = 0;
   let shadowStart: number, shadowSplit: number;
   const wings = wingBuffer();
   const flaps = { vertices: wings.vertices, indices: wings.indices };
@@ -6101,7 +6198,8 @@ void main(){
   let job: ReturnType<typeof volumeFlow> | undefined;
   let solved: VolumeResult | undefined;
   let volumeKey = "",
-    uploaded = false;
+    uploaded = false,
+    volumeLabel = "";
   let pathCursor = 0;
   let preparing: ReturnType<typeof wakeTraces> | undefined;
   function prepareWake(state: Settings, until = Infinity) {
@@ -6136,7 +6234,8 @@ void main(){
     uploaded = false;
   }
   function volumeUpdate(key: string, state: Settings) {
-    const { ride, traces: count } = state;
+    const { traces: count } = state;
+    const ride = volumeRide(state.ride);
     if (key !== volumeKey) {
       stopVolume();
       volumeKey = key;
@@ -6188,6 +6287,7 @@ void main(){
       } while (performance.now() < until);
     }
     if (!solved) return false;
+    if (uploaded) status.textContent = volumeLabel;
     if (!uploaded) {
       // Build the wake and tunnel strips in separate slices before publishing.
       const deadline = performance.now() + 3;
@@ -6209,7 +6309,8 @@ void main(){
         staging.end(start, true);
       }
       traces.upload(staging.finish());
-      status.textContent = solved.residual > 0.0002 ? "3D flow · iteration limit" : "Volume";
+      volumeLabel = solved.residual > 0.0002 ? "3D flow · iteration limit" : "Volume";
+      status.textContent = volumeLabel;
       uploaded = true;
       flowKey = "";
     }
@@ -6254,6 +6355,16 @@ void main(){
     centre = approach(centre, aim);
     lateralFocus = approach(lateralFocus, drive?.brakes ? (study === "Front axle" ? 0.559 : 0.496) : 0);
     exhaustView = approach(exhaustView, study === "V6" && !drive?.cutaway ? 1 : 0);
+    // The sprung mass eases to each new loaded ride height instead of jumping.
+    const attitude = drive ? 0 : state.pitch;
+    if (shownRide < 0 || reduced || (Math.abs(shownRide - ride) < 0.05 && Math.abs(shownPitch - attitude) < 1e-5)) {
+      shownRide = ride;
+      shownPitch = attitude;
+    } else {
+      shownRide = mix(shownRide, ride, factor);
+      shownPitch = mix(shownPitch, attitude, factor);
+      moving = true;
+    }
     const running = !!drive && !state.paused && state.progress > 0 && (!assembling || spread > 0.01);
     if (drive && running) {
       const seconds = (drive.play * dt * state.progress) / 100000;
@@ -6301,7 +6412,8 @@ void main(){
       gl.uniform3fv(u.forward, forward);
       gl.uniform3fv(u.eye, eye);
       gl.uniform2f(u.scale, scale / aspectRatio, scale);
-      gl.uniform1f(u.ride, ride * 0.001);
+      gl.uniform1f(u.ride, shownRide * 0.001);
+      gl.uniform1f(u.pitch, shownPitch);
       gl.uniform1f(u.time, phase);
       gl.uniform1i(u.section, state.section ? 1 : 0);
     }
@@ -6367,7 +6479,8 @@ void main(){
       drive?.cutaway,
       drive?.gear,
       orbit,
-      ride,
+      shownRide,
+      shownPitch,
       frontCut,
       state.density,
       state.section,
@@ -6421,11 +6534,17 @@ void main(){
               ? [0.18, 0.17, 1.75, 2.8]
               : [1.78, 0, 0.321, 0.53];
       gl.uniform4fv(motionUniforms[0]!.lightFrame, lightFrame);
-      const change = lastRide !== ride || rewing || !!drive || spread > 0;
+      // The shadow atlas follows the body in 1.5 mm steps, with pitch
+      // measured over the 4.6 m from the throat to the nose. In between,
+      // receivers offset their lookup by their own share of the travel.
+      const settled =
+        !drive && spread <= 0 && Math.abs(shownRide - lastRide) <= 1.5 && Math.abs(shownPitch - lastPitch) * 4600 <= 1.5;
+      const change = !settled || rewing;
+      const scissored = settled && (lastOpening !== opening) !== (lastFront !== frontOpening);
       const assembly = drive ? (unit ??= prepareUnit()) : null;
       if (drive) gl.uniform1i(selectedGear, drive.gear);
       const wheelAngle = drive ? shaft / finalDrive : 0;
-      if (axle || assembling) for (const corner of corners) corner.update(ride, wheelAngle);
+      if (axle || assembling) for (const corner of corners) corner.update(shownRide, wheelAngle);
       gl.uniform2f(tireSpin, (wheelAngle * rollingRatio) % tau, wheelAngle % tau);
       const transforms = assembly?.pose(crank, shaft, drive?.gear ?? 1, turboAngle);
       function drawAssembly(depth: boolean, pass: "all" | "shell" | "mechanism" = "all") {
@@ -6445,11 +6564,13 @@ void main(){
           if (transform) {
             gl.uniformMatrix4fv(u.mount, false, transform);
             gl.uniform1f(u.ride, 0);
+            gl.uniform1f(u.pitch, 0);
           }
           mesh.draw(part.start, part.end);
           if (transform) {
             gl.uniformMatrix4fv(u.mount, false, identityFrame);
-            gl.uniform1f(u.ride, ride * 0.001);
+            gl.uniform1f(u.ride, shownRide * 0.001);
+            gl.uniform1f(u.pitch, shownPitch);
           }
         }
         if (axle || assembling) {
@@ -6499,7 +6620,7 @@ void main(){
         gl.bindTexture(gl.TEXTURE_2D, null);
         gl.bindFramebuffer(gl.FRAMEBUFFER, target);
         gl.viewport(0, 0, resolution, resolution);
-        if (partial) {
+        if (scissored) {
           gl.enable(gl.SCISSOR_TEST);
           const cut = Math.floor(resolution * (front ? frontCutoff : rearCutoff));
           gl.scissor(front ? 0 : cut, 0, front ? cut : resolution - cut, resolution);
@@ -6507,20 +6628,27 @@ void main(){
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.useProgram(shadowProgram);
         gl.uniform4fv(motionUniforms[1]!.lightFrame, lightFrame);
-        gl.uniform1f(shadowRide, ride * 0.001);
+        gl.uniform1f(shadowRide, (settled ? lastRide : shownRide) * 0.001);
+        gl.uniform1f(shadowPitch, settled ? lastPitch : shownPitch);
         if (drive) drawAssembly(true);
-        else if (!partial) body.draw(0, shadowStart);
+        else if (!scissored) body.draw(0, shadowStart);
         else if (front) body.draw(shadowStart, shadowSplit);
         else body.draw(shadowSplit);
         if (!drive) wingMesh.draw();
         gl.useProgram(solid);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindTexture(gl.TEXTURE_2D, depth);
-        lastRide = ride;
+        if (!settled) {
+          lastRide = shownRide;
+          lastPitch = shownPitch;
+        }
+        if (scissored && !partial) gl.disable(gl.SCISSOR_TEST);
         lastOpening = opening;
         lastFront = frontOpening;
       }
+      gl.uniform2f(shadowLag, (shownRide - lastRide) * 0.001, shownPitch - lastPitch);
       if (partial) {
+        gl.enable(gl.SCISSOR_TEST);
         // Project a conservative box around the moving blades and all shadow
         // receivers down to road level, including the shadow filter radius.
         let l = 1,
@@ -6628,13 +6756,15 @@ void main(){
     if (!direct) show(rearSlice);
     if (state.show) {
       if (volume) {
-        if (state.scrubbing) {
-          if (volumeKey) stopVolume();
+        const volumeKeyNow = [volumeRide(ride), opening, frontOpening, state.traces].join("/");
+        // Keep showing a finished solve while a slider is held. Solve again
+        // on release only if the shape changed.
+        if (state.scrubbing && !(uploaded && volumeKeyNow === volumeKey)) {
           status.textContent = "Release to solve";
           if (direct) show();
           return moving || rough;
         }
-        if (!volumeUpdate([ride, opening, frontOpening, state.traces].join("/"), state)) {
+        if (!volumeUpdate(volumeKeyNow, state)) {
           if (direct) show();
           return true;
         }
@@ -6700,9 +6830,9 @@ void main(){
     if (
       vortices &&
       !vortexRenderer.draw(
-        [ride, frontOpening, opening, state.speed, volume].join("/"),
+        [ride, state.frontRide, frontOpening, opening, state.speed, volume].join("/"),
         volume ? null : wheelVortices,
-        () => vortexGeometry({ ride, frontOpening, opening, speed: state.speed }, volume),
+        () => vortexGeometry({ ride, frontRide: state.frontRide, frontOpening, opening, speed: state.speed }, volume),
         () => project(swirl),
         direct,
         state.tone === "light",
@@ -6815,7 +6945,7 @@ function tunnel(
     const x = (left - box.width / 2) / scale - 0.338,
       y = (box.height / 2 - top) / scale + 0.464;
     const floor = state.ride * 0.001;
-    const key = [state.speed, state.opening, state.frontOpening, state.ride, state.density].join("/");
+    const key = [state.speed, state.opening, state.frontOpening, state.ride, state.frontRide, state.density].join("/");
     if (key !== previous) {
       sample = operatingLoads(state, state.density);
       previous = key;
@@ -6828,11 +6958,11 @@ function tunnel(
     probe.hidden = front ? localY < 0 || localY > 0.56 || Math.abs(localX + frontMid) > 0.61 : !channel && !wingZone;
     if (probe.hidden) return;
     const cp = front
-      ? sample.foreWing.field(localX, localY - floor).cp
+      ? sample.foreWing.field(localX, localY - (state.frontRide ?? state.ride) * 0.001).cp
       : channel
         ? sample.floorCp(x)
         : sample.field(x, y - floor).cp;
-    probe.textContent = "Cₚ " + cp.toFixed(2) + "  ·  Δp " + ((cp * sample.q) / 1000).toFixed(2) + " kPa";
+    probe.textContent = "Cₚ " + signed(cp, 2) + "  ·  Δp " + signed((cp * sample.q) / 1000, 2) + " kPa";
     probe.style.left = clamp(left + 12, 6, box.width - probe.offsetWidth - 6) + "px";
     probe.style.top = canvas.offsetTop + top - 44 + "px";
   }
@@ -6951,6 +7081,8 @@ ${toneRules}
 .ink-aero .meter{height:1px;background:var(--hair);margin-top:8px}
 .ink-aero .meter span{display:block;height:100%;background:linear-gradient(90deg,var(--fade),var(--fg));transition:width .3s cubic-bezier(.23,1,.32,1)}
 .ink-aero .estimate{color:var(--muted);margin-top:8px;font-size:12px}
+.ink-aero .figure{color:var(--fg);font-variant-numeric:tabular-nums}
+.ink-aero .figure[data-plank]{color:var(--accent)}
 .ink-aero .tools{padding:0 4px}
 .ink-aero .tool{display:grid;place-items:center;width:calc(var(--bar) - 4px);height:calc(var(--bar) - 4px);border-radius:50%;color:var(--quiet);transition:color .16s}
 .ink-aero .tool:before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--sheen);box-shadow:inset 0 0 0 1px var(--hair-strong);opacity:0;transition:opacity .16s}
@@ -7049,7 +7181,6 @@ ${toneRules}
 .ink-aero>*{--pad:16px;--bar:36px}
 .ink-aero canvas{height:76%}
 .ink-aero strong{font-size:28px}
-.ink-aero .estimate:not(:has(span:not([hidden]))){display:none}
 .ink-aero footer{gap:8px}
 .ink-aero .inputs{padding-top:8px}
 .ink-aero .notes{max-height:calc(100% - 2 * var(--pad) - var(--bar) - 8px)}
@@ -7068,7 +7199,7 @@ const driveControls = [
   ["play", "Playback", 0.25, 2, 0.25, "%"],
 ] as const;
 const controls = [
-  ["ride", "Ride height", 18, 95, 1, "mm"],
+  ["ride", "Static ride", 18, 95, 1, "mm"],
   ["frontOpening", "Front flap", 0, 100, 1, "%"],
   ["opening", "Rear flap", 0, 100, 1, "%"],
   ["speed", "Air speed", 60, 340, 5, "km/h"],
@@ -7077,6 +7208,11 @@ const modes = ["Aerodynamics", "Power unit"] as const;
 const viewNames = Object.keys(views) as (keyof typeof views)[];
 const sectionNames = ["Front", "Rear"] as const;
 const studies = Object.keys(driveViews) as Study[];
+// Typographic minus, no negative zero, and an optional plus.
+function signed(value: number, digits: number, plus = "") {
+  const text = Math.abs(value).toFixed(digits);
+  return (Number(text) === 0 ? "" : value < 0 ? "−" : plus) + text;
+}
 function icon(path: string) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -7300,6 +7436,7 @@ export function Example({
     focus,
     view: { ...home },
     density: 1.225,
+    pitch: 0,
     section,
     paused,
     show,
@@ -7313,16 +7450,46 @@ export function Example({
   });
   const sim = useRef<ReturnType<typeof tunnel>>(null);
   const density = (sliders.density ?? SLIDERS.density) / 1000;
-  const result = operatingLoads(setup, density);
+  // On track the springs carry the downforce. In power-unit mode the car is parked.
+  const parked = !!drive;
+  const platformState = useMemo(() => {
+    if (parked) {
+      const { ride } = setup;
+      return { ride, wing: ride, skid: ride, front: ride, rear: ride, rake: 0, plank: 0, plankDrag: 0, solution: operatingLoads(setup, density) };
+    }
+    return settle(
+      { ...platform, rest: setup.ride },
+      (ride, frontRide) => operatingLoads({ ...setup, ride, frontRide }, density),
+      (solution) => solution.axles,
+    );
+  }, [setup, density, parked]);
+  const result = platformState.solution;
+  const loaded = useMemo(
+    () => ({ ...setup, ride: platformState.ride, frontRide: platformState.wing }),
+    [setup, platformState],
+  );
+  const tyres = tyreLoads(result.axles, platformState.plank);
+  // Heave sensitivity: move every clearance 1 mm about the loaded attitude.
+  const sensitivity = useMemo(() => {
+    if (!details || parked) return null;
+    const at = (dh: number) =>
+      operatingLoads({ ...loaded, ride: loaded.ride + dh, frontRide: loaded.frontRide + dh }, density);
+    const [lo, hi] = [at(-0.5), at(0.5)];
+    return {
+      down: hi.down + hi.frontLoad - lo.down - lo.frontLoad,
+      balance: 100 * (hi.axles.balance - lo.axles.balance),
+    };
+  }, [details, parked, loaded, density]);
   const wakeView = focus === "Wake" && !section;
   const frontCut = section && focus === "Front";
   const down = frontCut ? result.frontLoad : result.down + (section ? 0 : result.frontLoad),
     drag = frontCut ? result.frontDrag : result.drag + (section ? 0 : result.frontDrag);
-  const rise = !drive && (details || (!section && (wakeView || focus === "Rear"))) ? wakeRise(setup, result) : null;
+  const rise = !drive && (details || (!section && (wakeView || focus === "Rear"))) ? wakeRise(loaded, result) : null;
   const stopped = paused || (!drive && !show && !vortices);
   useLayoutEffect(() => {
     if (probe.current) probe.current.hidden = true;
-    Object.assign(state.current, setup, {
+    Object.assign(state.current, loaded, {
+      pitch: platformState.rake,
       drive,
       focus,
       density,
@@ -7338,7 +7505,7 @@ export function Example({
       playback: sliders.playback ?? SLIDERS.playback,
     });
     sim.current?.wake();
-  }, [drive, focus, setup, sliders, show, vortices, paused, progress, section, density, scrubbing, accent, tone]);
+  }, [drive, focus, loaded, platformState, sliders, show, vortices, paused, progress, section, density, scrubbing, accent, tone]);
   useEffect(() => {
     const instance = tunnel(
       canvas.current!,
@@ -7500,11 +7667,18 @@ export function Example({
                 }[drive.study] +
                 " · " +
                 (drive.cutaway ? "Cutaway" : "Enclosed")
-              : frontCut
-                ? "Front load estimates"
-                : section
-                  ? "Rear load estimates"
-                  : "Load estimates"}
+              : (frontCut ? "Front assembly · " : section ? "Rear wing and floor · " : "") + "L/D " + (down / drag).toFixed(2)}
+            {!drive && (
+              <>
+                {section ? " · Car balance " : " · Balance "}
+                <span className="figure">{(result.axles.balance * 100).toFixed(1)}%</span>
+                {focus === "Front" ? " front · Front wing ride " : " front · Loaded ride "}
+                <span className="figure" data-plank={platformState.plank > 0 || undefined}>
+                  {Math.round(focus === "Front" ? platformState.wing : platformState.ride)} mm
+                </span>
+                {platformState.plank > 0 && " on plank"}
+              </>
+            )}
             {!section && (wakeView || focus === "Rear") && rise !== null && (
               <> · Wake rise ≈ {(rise * 100).toFixed(1)} cm</>
             )}
@@ -7707,7 +7881,7 @@ export function Example({
                   unit={unit}
                   value={setup[key] ?? 0}
                   accent={(key === "opening" && accent === "rear") || (key === "frontOpening" && accent === "front")}
-                  onScrub={key === "speed" ? undefined : setScrubbing}
+                  onScrub={setScrubbing}
                   onChange={(next) => {
                     if (key === "opening") setAccent("rear");
                     if (key === "frontOpening") setAccent("front");
@@ -7765,8 +7939,40 @@ export function Example({
                 kN · Floor {(result.floorLoad / 1000).toFixed(2)} kN
               </p>
               <p>
-                Dynamic pressure {(result.q / 1000).toFixed(2)} kPa · Downforce/drag {(down / drag).toFixed(2)}
+                C<sub>L</sub>A {((result.down + result.frontLoad) / result.q).toFixed(2)} m² · C<sub>D</sub>A{" "}
+                {((result.drag + result.frontDrag) / result.q).toFixed(2)} m² · Dynamic pressure{" "}
+                {(result.q / 1000).toFixed(2)} kPa
               </p>
+              <p>
+                Aero load on the front axle {(result.axles.front / 1000).toFixed(2)} kN · rear axle{" "}
+                {(result.axles.rear / 1000).toFixed(2)} kN
+                {platformState.plank > 0 && (
+                  <>
+                    {" "}
+                    · aero share on the tyres after the plank {signed(tyres.front / 1000, 2)} ·{" "}
+                    {signed(tyres.rear / 1000, 2)} kN
+                  </>
+                )}
+              </p>
+              <p>
+                Loaded ride: throat {setup.ride} → {platformState.ride.toFixed(1)} mm · front wing{" "}
+                {platformState.wing.toFixed(1)} mm · front axle {platformState.front.toFixed(1)} mm · rear axle{" "}
+                {platformState.rear.toFixed(1)} mm · skid block {platformState.skid.toFixed(1)} mm · rake{" "}
+                {signed((Math.atan(platformState.rake) * 180) / pi, 2)}° (rear high positive)
+                {platformState.plank > 0 && (
+                  <>
+                    {" "}
+                    · plank {(platformState.plank / 1000).toFixed(2)} kN, friction{" "}
+                    {(platformState.plankDrag / 1000).toFixed(2)} kN
+                  </>
+                )}
+              </p>
+              {sensitivity && (
+                <p>
+                  Raising the car 1 mm: downforce {signed(sensitivity.down, 0, "+")} N · balance{" "}
+                  {signed(sensitivity.balance, 2, "+")} points
+                </p>
+              )}
               <p>
                 <b>Wake rise.</b>{" "}
                 {rise === null ? (
@@ -7829,7 +8035,23 @@ export function Example({
               <p>
                 <b>Floor.</b> Ride height sets the throat clearance. The channel model balances diffuser recovery
                 against friction and side leakage. Separation limits the available expansion. Too little clearance can
-                reduce suction.
+                reduce suction. Suction builds through the tunnel inlets from the floor&apos;s leading edge, 1.26 m
+                ahead of the channel entry. The pressure section shows the channel only.
+              </p>
+              <p>
+                <b>Platform.</b> The slider sets the static ride height, level front to rear. At speed each axle
+                compresses under its own aero load, so the car heaves and pitches. The floor reads its clearance at
+                the diffuser throat and the front wing at its own load centre. Each corner is an estimated 450 N/mm
+                heave rate in series with a tyre rate taken from 7 mm static deflection under 800 kg. The rendered
+                body takes all of the travel and the tyres keep their static shape. The skid block touches the road
+                when the clearance there, 1.5 m ahead of the rear axle, falls to 18 mm. The plank then carries the
+                remaining load and adds friction drag, which is not included in the aerodynamic drag above. Balance is the front axle&apos;s share of downforce,
+                taken from load centres and the pitching moment of drag about the rear contact patch. Heave
+                sensitivity raises every clearance by 1 mm about the loaded attitude. The floor peaks near 38 mm
+                throat clearance and keeps about half its load at skid-block contact, as diffusers in ground
+                effect do. The default setup settles to about 37 mm at 240 km/h and 23 mm at 340 km/h, where the
+                floor has lost about a quarter of its load and the balance moves forward. A higher static ride
+                recovers it at the cost of low-speed load.
               </p>
               <p>
                 <b>Pressure coefficient.</b> Blue indicates suction, grey ambient and orange higher pressure. Particle
@@ -7837,7 +8059,7 @@ export function Example({
                 floor. Wing slots follow the moving blade surfaces. Nose, halo, floor-edge and cooling paths use
                 estimated deflection and losses. The base flow is steady. Full follows each tyre’s paired vortices into
                 the same mean wake, carrying particle travel time across the transition. Outside Wake, colour represents
-                pressure. Wake strength and unsteady motion are estimates. Combined loads include both wings, the rear
+                pressure. Wake strength and unsteady motion are estimates. Combined loads include both wings, the
                 floor, tyres and estimated body drag. Flaps are independently adjustable. The front solution includes a
                 mirrored vortex system below the road and a spreading wake estimate at the sidepods. Pressure sections
                 either the front wing or the rear wing and floor.

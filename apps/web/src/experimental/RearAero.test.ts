@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { operatingLoads, wakeRise, brakeOpening, suspensionPose, crankPose, driveRatio, selector, valveLift, shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth } from "./ideas/RearAero/source";
+import { settle } from "@/live/kit/aeroPlatform";
+import { operatingLoads, wakeRise, brakeOpening, suspensionPose, crankPose, driveRatio, selector, valveLift, shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth, platform } from "./ideas/RearAero/source";
 
 const reference = { speed: 240, ride: 45, opening: 0 };
 
@@ -799,7 +800,23 @@ test("the slotted wing leaves a forward-flowing wake and modest speed sensitivit
   };
   const gain = area(340) / area(60) - 1;
   expect(gain).toBeGreaterThan(.02);
-  expect(gain).toBeLessThan(.08);
+  expect(gain).toBeLessThan(.1);
+  // At the loaded attitude of the 55 mm baseline, split the Reynolds gain.
+  // Wall friction and displacement in the floor channel dominate it.
+  const attitude = settle(
+    { ...platform, rest: 55 },
+    (ride, frontRide) => operatingLoads({ ride, frontRide, opening: 0, frontOpening: 0, speed: 240 }),
+    solution => solution.axles,
+  );
+  const parts = (speed: number) => {
+    const r = operatingLoads({ ride: attitude.ride, frontRide: attitude.wing, opening: 0, frontOpening: 0, speed });
+    return { wings: (r.wingLoad + r.frontLoad) / r.q, floor: r.floorLoad / r.q };
+  };
+  const [slow, fast] = [parts(60), parts(340)];
+  expect(fast.wings / slow.wings - 1).toBeGreaterThan(0);
+  expect(fast.wings / slow.wings - 1).toBeLessThan(.04);
+  expect(fast.floor / slow.floor - 1).toBeGreaterThan(.1);
+  expect(fast.floor / slow.floor - 1).toBeLessThan(.25);
   for (const speed of [60, 240, 340]) {
     const setup = { ...reference, speed };
     const probe = solvedWake(setup)(1, .885, 0);
