@@ -1,106 +1,167 @@
-import { expect, test } from "bun:test";
-import { rotationExcess, vortexSurface, wingPair } from "@/live/kit/vortexSurface";
+import { beforeAll, expect, test } from "bun:test";
+import { carBox, isAir, sampleCarField, solveCarField, velocityRange } from "@/live/kit/carField";
+import { chordSamples } from "@/live/kit/surfacePressure";
+import { traceVortices, wingPair, type VortexSource } from "@/live/kit/vortexFilaments";
 import * as original from "./ideas/RearAero/source";
 import * as ink from "./ideas/InkAero/source";
 
+const setup = { ride: 38.6, frontRide: 42.3, opening: 0, frontOpening: 0, speed: 240 };
+type Mesh = Parameters<typeof solveCarField>[0][number];
 function complete<T>(job: Generator<void, T>) {
   let step = job.next();
   while (!step.done) step = job.next();
   return step.value;
 }
+const solve = (parts: Mesh[], ride: number) =>
+  complete(solveCarField(parts, ride, carBox, velocityRange, original.voxelize)).texels;
+function bodywork({ geometry, bulkheads }: Pick<typeof original, "geometry" | "bulkheads">): Mesh[] {
+  const car = geometry();
+  car.chassis();
+  return [{ vertices: new Float32Array(car.vertices), indices: new Uint32Array(car.indices) }, bulkheads()];
+}
 
-test("Q distinguishes rotation from shear and pure strain", () => {
-  expect(rotationExcess(0, 0, 0, 0, 0, -3, 0, 3, 0)).toBe(9);
-  expect(rotationExcess(0, 0, 0, 0, 0, 3, 0, 0, 0) === 0).toBe(true);
-  expect(rotationExcess(2, 0, 0, 0, -2, 0, 0, 0, 0)).toBe(-4);
-  const shear = complete(vortexSurface([{
-    origin: [0, 0, 0], step: [.13, .21, .12], counts: [12, 11, 13],
-    sample: (_x, y) => ({ axial: 1 + 2 * y, vertical: 0, transverse: 0 }),
-  }], 1));
-  expect(shear.indices).toHaveLength(0);
+const still = new Uint32Array(carBox.dims[0] * carBox.dims[1] * carBox.dims[2]);
+let car: Uint32Array;
+beforeAll(() => {
+  // Uniform flow at the inlet speed, open everywhere.
+  const pack = (v: number) => Math.round(((v - velocityRange[0]) / velocityRange[1]) * 1023);
+  still.fill(((3 << 30) | (pack(0) << 20) | (pack(0) << 10) | pack(1)) >>> 0);
+  car = solve(bodywork(original), 36);
 });
 
-test("a finite-core vortex is recovered with correct radius, handedness and material velocity", () => {
-  for (const sign of [-1, 1]) {
-    const { vertices: v, indices } = complete(vortexSurface([{
-      origin: [0, -.2, -.2], step: [.04, .01, .01], counts: [20, 41, 41],
-      sample: (_x, y, z) => {
-        const spin = sign * 4 / (1 + (y * y + z * z) / .01);
-        return { axial: .7, vertical: -spin * z, transverse: spin * y };
-      },
-    }], 1));
-    expect(indices.length).toBeGreaterThan(0);
-    let points = 0, paths = 0;
-    for (let i = 0; i < v.length; i += 10) {
-      const y = v[i + 1]!, z = v[i + 2]!;
-      expect(Math.sign(v[i + 6]!)).toBe(sign);
-      if (v[i + 7] === 0) {
-        // For vθ=4r/(1+r²/a²), Q=16(1-r²/a²)/(1+r²/a²)³.
-        const r2 = (y * y + z * z) / .01;
-        expect(Math.abs(16 * (1 - r2) / (1 + r2) ** 3 - 1)).toBeLessThan(.12);
-        points++;
-      } else {
-        expect(v[i + 3]).toBe(.7);
-        expect(y * v[i + 4]! + z * v[i + 5]!).toBeCloseTo(0, 9);
-        paths++;
+test("both designs hand the same bodywork to the flow solver", () => {
+  expect(bodywork(ink)).toEqual(bodywork(original));
+});
+
+test("the flow solver reproduces ideal pressure on the windward half of a sphere", () => {
+  const vertices: number[] = [], indices: number[] = [];
+  const radius = .3, rows = 48, stride = 2 * rows + 1;
+  for (let i = 0; i <= rows; i++) for (let j = 0; j < stride; j++) {
+    const a = Math.PI * i / rows, b = Math.PI * j / rows;
+    vertices.push(-2 + radius * Math.cos(a), .7 + radius * Math.sin(a) * Math.cos(b), radius * Math.sin(a) * Math.sin(b), 0, 0, 0, 0, 0, 0, 0);
+    if (i === rows || j === stride - 1) continue;
+    const p = i * stride + j;
+    indices.push(p, p + 1, p + stride, p + 1, p + stride + 1, p + stride);
+  }
+  const field = solve([{ vertices, indices }], 0);
+  const v: [number, number, number] = [0, 0, 0];
+  for (const degrees of [0, 15, 30, 45]) {
+    const a = degrees * Math.PI / 180;
+    for (const around of [0, .8, 1.57]) {
+      const n = [-Math.cos(a), Math.sin(a) * Math.cos(around), Math.sin(a) * Math.sin(around)] as const;
+      const r = radius + .02;
+      sampleCarField(field, -2 + n[0] * r, .7 + n[1] * r, n[2] * r, v);
+      const normal = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+      const cp = 1 - (v[0] ** 2 + v[1] ** 2 + v[2] ** 2 - normal ** 2);
+      const ideal = 1 - (Math.sin(a) * (1 + (radius / r) ** 3 / 2)) ** 2;
+      expect(Math.abs(cp - ideal)).toBeLessThan(.1);
+    }
+  }
+});
+
+test("air stagnates at the nose, speeds over the tyre and never enters the bodywork", () => {
+  const v: [number, number, number] = [0, 0, 0];
+  const speed = (x: number, y: number, z: number) => {
+    sampleCarField(car, x, y, z, v);
+    return Math.hypot(...v);
+  };
+  expect(speed(-3.8, .34, .77)).toBeLessThan(.6);
+  expect(speed(-3.4, .75, .77)).toBeGreaterThan(1.2);
+  expect(speed(-4.88, 1.2, .9)).toBeCloseTo(1, 1);
+  for (const [x, y, z] of [[-3, .4, 0], [-1.4, .5, .1], [-1.2, .38, .45], [-1, .2, .2]] as const) expect(isAir(car, x, y, z)).toBe(false);
+  for (const [x, y, z] of [[-1.2, .2, .55], [-1.2, 1.3, 0], [-2.9, .3, .6]] as const) expect(isAir(car, x, y, z)).toBe(true);
+});
+
+test("painted wing pressure integrates to the load the readout reports", () => {
+  for (const [opening, frontOpening] of [[0, 0], [100, 0], [0, 100]] as const) {
+    const at = { ...setup, opening, frontOpening };
+    const loads = original.operatingLoads(at);
+    const cp = original.wingPressures(loads, at);
+    expect(ink.wingPressures(ink.operatingLoads(at), at)).toEqual(cp);
+    // Compressibility lifts stagnation a little above one.
+    expect(Math.max(...cp)).toBeLessThan(1.05);
+    for (const [row, profiles, cl] of [
+      [0, original.frontSections, loads.foreWing.cl],
+      [12, original.sections, loads.cl],
+    ] as const) {
+      let force = 0, chord = 0;
+      for (const [k, { c }] of profiles.entries()) {
+        chord += c;
+        const t = (i: number) => (1 - Math.cos(Math.PI * i / (chordSamples - 1))) / 2;
+        const jump = (i: number) => cp[(row + 2 * k) * chordSamples + i]! - cp[(row + 2 * k + 1) * chordSamples + i]!;
+        for (let i = 0; i < chordSamples - 1; i++) force += c * (t(i + 1) - t(i)) * (jump(i) + jump(i + 1)) / 2;
+      }
+      expect(Math.abs(force / chord / cl - 1)).toBeLessThan(.03);
+    }
+  }
+});
+
+test("a counter-rotating pair sinks or climbs at the speed its circulation sets", () => {
+  // Far from the road, each vortex moves at circulation over 2π times spacing.
+  const strength = .4, z = .5;
+  for (const spin of [1, -1] as const) {
+    const source: VortexSource = { name: "tip", spin, start: [0, 3, z], end: 3, core: .01, strength: () => strength };
+    const { points } = complete(traceVortices([source], still, .036))[0]!;
+    const last = points.length - 6;
+    const slope = (points[last + 1]! - 3) / points[last]!;
+    expect(slope).toBeCloseTo(spin * strength / (2 * Math.PI * 2 * z), 2);
+    expect(points[last + 2]!).toBeCloseTo(z, 1);
+  }
+});
+
+test("vortices keep their shed strength, spread, and stay clear of the car, road and centreline", () => {
+  for (const [ride, opening, frontOpening, speed] of [[18, 0, 100, 60], [38.6, 0, 0, 240], [95, 100, 0, 340]] as const) {
+    const at = { ...setup, ride, opening, frontOpening, speed };
+    const sources = original.vortexSources(at);
+    const fixed = (all: VortexSource[]) => all.map(({ name, spin, start, end, core }) => ({ name, spin, start, end, core }));
+    expect(fixed(ink.vortexSources(at))).toEqual(fixed(sources));
+    const paths = complete(traceVortices(sources, car, ride / 1000));
+    expect(paths.map(p => p.name)).toEqual(sources.map(s => s.name));
+    for (const [i, { points }] of paths.entries()) {
+      const { strength, start } = sources[i]!;
+      expect(points.every(Number.isFinite)).toBe(true);
+      expect(points[0]!).toBeCloseTo(start[0], 1);
+      let radius = 0;
+      for (let k = 0; k < points.length; k += 6) {
+        const [x, y, z, core, circulation] = points.slice(k, k + 5) as [number, number, number, number, number];
+        expect(circulation).toBeCloseTo(strength(x), 9);
+        expect(core).toBeGreaterThanOrEqual(radius);
+        radius = core;
+        expect(y).toBeGreaterThan(0);
+        expect(z).toBeGreaterThanOrEqual(0);
       }
     }
-    expect(points).toBeGreaterThan(0);
-    expect(paths).toBeGreaterThan(0);
   }
 });
 
-test("F1 vortex snapshots match across designs, clear the fences and respond to the rear flap", () => {
-  const wheels = complete(original.wheelVortices());
-  expect(complete(ink.wheelVortices())).toEqual(wheels);
-  const spin = new Set<number>();
-  for (let i = 0; i < wheels.vertices.length; i += 10) {
-    const x = wheels.vertices[i]!;
-    expect(x < -2.75 || (x > .355 && x <= .75)).toBe(true);
-    spin.add(Math.sign(wheels.vertices[i + 6]!));
-  }
-  expect(spin.has(1) && spin.has(-1)).toBe(true);
-  for (const [ride, speed] of [[18, 60], [45, 240], [95, 340]] as const) {
-    const sizes = [0, 100].map(opening => {
-      const setup = { ride, speed, opening };
-      const wake = complete(original.vortexGeometry(setup));
-      expect(complete(ink.vortexGeometry(setup))).toEqual(wake);
-      expect(wake.vertices.every(Number.isFinite)).toBe(true);
-      expect(wake.indices.every(n => n >= 0 && 10 * n < wake.vertices.length)).toBe(true);
-      for (let i = 0; i < wake.vertices.length; i += 10) {
-        const x = wake.vertices[i]!;
-        if (x < 0) expect(x).toBeLessThanOrEqual(-3.4 - .3525);
-      }
-      return wake.indices.length;
-    });
-    expect(sizes[0]!).toBeGreaterThan(sizes[1]!);
-  }
+test("wing-tip circulation follows wing load, and opening one flap spares the other wing", () => {
+  const strength = (name: string, opening: number, frontOpening: number) => {
+    const source = original.vortexSources({ ...setup, opening, frontOpening }).find(s => s.name === name)!;
+    expect(source.spin).toBe(1);
+    return source.strength(source.start[0] + .1);
+  };
+  const [front, rear] = ["Front wing tip", "Rear wing tip"] as const;
+  expect(strength(rear, 100, 0)).toBeLessThan(strength(rear, 0, 0));
+  expect(strength(front, 0, 100)).toBeLessThan(strength(front, 0, 0));
+  expect(strength(front, 100, 0)).toBe(strength(front, 0, 0));
+  expect(strength(rear, 0, 100)).toBe(strength(rear, 0, 0));
 });
 
-test("opening either flap weakens its own core without erasing its trailing flow", () => {
-  for (const [ride, speed] of [[18, 60], [45, 240], [95, 340]] as const) {
-    function peaks(opening: number, frontOpening: number) {
-      const { vertices: v } = complete(original.vortexGeometry({ ride, speed, opening, frontOpening }));
-      let front = 0, rear = 0;
-      for (let i = 0; i < v.length; i += 10) {
-        if (!v[i + 7]) continue;
-        const x = v[i]!, spin = v[i + 6]!;
-        if (x < 0) {
-          expect(x).toBeLessThan(-3.4 - .3525);
-          expect(v[i + 2]!).toBeGreaterThan(.65);
-          front = Math.max(front, spin);
-        }
-        if (x > 3 && v[i + 9]! > .1) rear = Math.max(rear, spin);
-      }
-      return { front, rear };
-    }
-    const closed = peaks(0, 0), frontOpen = peaks(0, 100), rearOpen = peaks(100, 0);
-    expect(frontOpen.front).toBeGreaterThan(0);
-    expect(frontOpen.front).toBeLessThan(closed.front);
-    expect(frontOpen.rear).toBe(closed.rear);
-    expect(rearOpen.rear).toBeGreaterThan(0);
-    expect(rearOpen.rear).toBeLessThan(closed.rear);
-    expect(rearOpen.front).toBe(closed.front);
+test("the floor and its board stay inside the FIA's 2026 reference volumes", () => {
+  const { lead, kick, exit, step, wall } = original.floorPlan;
+  // C2 §4: floor plan. The diffuser roof stays above a line rising 115 mm.
+  expect([lead + 3.4, kick, exit, step, wall]).toEqual([1.1, -.525, .3, .05, .345].map(v => expect.closeTo(v, 9)));
+  for (let i = 0; i <= 20; i++) expect(original.ramp(kick + (exit - kick) * i / 20)).toBeGreaterThan(.115 * i / 20 - .001);
+  const floor = original.geometry();
+  floor.bargeboard(1);
+  // C2 §6 and §7: the foot and board share one outer edge and a falling roof.
+  for (let i = 0; i < floor.vertices.length; i += 10) {
+    const [x, y, z] = [floor.vertices[i]! + 3.4, floor.vertices[i + 1]!, floor.vertices[i + 2]!];
+    expect(x).toBeGreaterThanOrEqual(.64);
+    expect(x).toBeLessThanOrEqual(1.35);
+    expect(z).toBeLessThanOrEqual((x < .825 ? .89 : .89 - (.14 * (x - .825)) / .525) + .006);
+    expect(y).toBeLessThanOrEqual(Math.min(.45, .4 - (x - 1) * (.2 / .35)) + .004);
+    expect(y).toBeGreaterThanOrEqual(.05);
   }
 });
 

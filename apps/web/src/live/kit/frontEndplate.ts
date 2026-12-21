@@ -5,7 +5,7 @@ const ramp = (n: number) => {
   return t * t * (3 - 2 * t);
 };
 const start = -4.448;
-export const endplateExit = -3.842;
+const endplateExit = -3.842;
 const chord = endplateExit - start;
 export const footSkin = .0036;
 const root = (u: number) => .704 + .021 * u ** 3;

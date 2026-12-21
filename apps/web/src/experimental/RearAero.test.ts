@@ -1,15 +1,56 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
+import { carBox, isAir, solveCarField, velocityRange } from "@/live/kit/carField";
 import { settle } from "@/live/kit/aeroPlatform";
-import { operatingLoads, wakeRise, brakeOpening, suspensionPose, crankPose, driveRatio, selector, valveLift, shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth, platform } from "./ideas/RearAero/source";
+import { operatingLoads, wakeRise, brakeOpening, suspensionPose, crankPose, driveRatio, selector, valveLift, shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth, platform, floorPlan, floorTop, channelRise, ramp, deck, keelHalf, bulkheads, voxelize } from "./ideas/RearAero/source";
 
 const reference = { speed: 240, ride: 45, opening: 0 };
+const car = geometry();
+let air: Uint32Array;
+beforeAll(() => {
+  car.chassis();
+  const job = solveCarField([car, bulkheads()], 36, carBox, velocityRange, voxelize);
+  let step = job.next();
+  while (!step.done) step = job.next();
+  air = step.value.texels;
+});
+
+type Point = [number, number, number];
+// Finds the first bodywork triangle on the left side that a segment passes through.
+function obstacles({ vertices, indices }: { vertices: number[]; indices: number[] }) {
+  const cell = .05, columns = new Map<string, [Point, Point, Point][]>();
+  const index = (n: number) => Math.floor(n / cell);
+  for (let t = 0; t < indices.length; t += 3) {
+    const corners = [0, 1, 2].map(k => vertices.slice(indices[t + k]! * 10, indices[t + k]! * 10 + 3)) as [Point, Point, Point];
+    if (corners.every(c => c[2] < 0)) continue;
+    const xs = corners.map(c => index(c[0])), zs = corners.map(c => index(c[2]));
+    for (let i = Math.min(...xs); i <= Math.max(...xs); i++) for (let k = Math.min(...zs); k <= Math.max(...zs); k++) {
+      const key = i + "/" + k;
+      if (!columns.has(key)) columns.set(key, []);
+      columns.get(key)!.push(corners);
+    }
+  }
+  const minus = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a: Point, b: Point): Point => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  return (from: Point, to: Point) => {
+    const along = minus(to, from);
+    const near = new Set([from, to].flatMap(q => columns.get(index(q[0]) + "/" + index(q[2])) ?? []));
+    for (const [a, b, c] of near) {
+      const e = minus(b, a), f = minus(c, a), s = minus(from, a);
+      const h = cross(along, f), q = cross(s, e), det = dot(e, h);
+      const u = dot(s, h) / det, v = dot(along, q) / det, t = dot(f, q) / det;
+      if (u >= 0 && v >= 0 && u + v <= 1 && t >= 0 && t <= 1) return true;
+    }
+    return false;
+  };
+}
 
 test("doubling speed quadruples both loads while pressure coefficient is unchanged", () => {
   const a = loads(reference);
   const b = loads({ ...reference, speed: 120 });
   expect(a.down).toBeCloseTo(4 * b.down, 7);
   expect(a.drag).toBeCloseTo(4 * b.drag, 7);
-  expect(a.floorCp(-.29)).toBe(b.floorCp(-.29));
+  expect(a.floorCp(floorPlan.kick)).toBe(b.floorCp(floorPlan.kick));
   expect(a.q).toBeCloseTo(0.5 * 1.225 * (240 / 3.6) ** 2, 7);
   expect(loads(reference, 1).down).toBeCloseTo(a.down / 1.225, 7);
 });
@@ -44,12 +85,13 @@ test("opening the flaps unloads the wing and reduces drag throughout the sweep",
 });
 
 test("diffuser conserves mass flux and returns to ambient static pressure", () => {
+  const { kick, exit } = floorPlan;
   for (let ride = 18; ride <= 95; ride++) {
     const a = loads({ ...reference, ride });
     const gap = ride / 1000;
-    expect(a.floorSpeed(-.29) * gap).toBeCloseTo(a.floorSpeed(.57) * (gap + .155), 8);
-    expect(a.floorCp(.57)).toBeCloseTo(0, 8);
-    expect(a.floorCp(-.29)).toBeLessThan(0);
+    expect(a.floorSpeed(kick) * (gap + channelRise(kick))).toBeCloseTo(a.floorSpeed(exit) * (gap + channelRise(exit)), 8);
+    expect(a.floorCp(exit)).toBeCloseTo(0, 8);
+    expect(a.floorCp(kick)).toBeLessThan(0);
     expect(a.floorLoad).toBeGreaterThan(0);
   }
   const nominal = loads(reference).floorLoad;
@@ -66,22 +108,45 @@ test("front assembly scales with dynamic pressure independently of rear flap ang
   expect(a.frontDrag).toBeCloseTo(4 * b.frontDrag, 7);
 });
 
-test("sidepod ribbons clear the floor on both sides at the setup limits", () => {
-  for (const ride of [18, 95]) {
-    const { vertices, indices, podStart, podEnd } = streamlines({ ...reference, ride, opening: ride === 18 ? 100 : 0 }, 12);
-    expect(vertices.every(Number.isFinite)).toBe(true);
-    const layers = new Set<string>();
-    for (const index of indices.slice(podStart, podEnd)) {
-      const x = vertices[index * 6]!, h = vertices[index * 6 + 1]! - ride / 1000, z = vertices[index * 6 + 2]!;
-      const roof = .155 * Math.min(1, Math.max(0, (x + .29) / .86)) ** 1.38;
-      if (x >= -.29 && x <= .57 && h < roof + .019) throw new Error("Ribbon crosses the diffuser roof");
-      if (Math.abs(x) < .06 && (Math.abs(z) > .48 || h + ride / 1000 > .224)) throw new Error("Ribbon crosses rear suspension");
-      if (x < -1.48 || x > -.75) continue;
-      if (h < .019) throw new Error("Undercut trace in floor");
-      layers.add((z > 0 ? "left" : "right") + (h > .3 ? "upper" : "lower"));
+test("sidepod ribbons cover the crown and undercut without crossing the bodywork", () => {
+  const blocked = obstacles(car);
+  for (const setup of [
+    { speed: 340, ride: 18, opening: 100 },
+    { speed: 240, ride: 38.6, opening: 0 },
+    { speed: 60, ride: 95, opening: 0, frontOpening: 100 },
+  ]) {
+    const { vertices: v, indices, podStart, podEnd } = streamlines(setup, 36, air);
+    expect(v.every(Number.isFinite)).toBe(true);
+    const at = (i: number): Point => {
+      const p = indices[i]! * 6;
+      return [v[p]!, v[p + 1]! - setup.ride / 1000, v[p + 2]!];
+    };
+    const crown: number[] = [], undercut: number[] = [];
+    let mirrored = 0;
+    for (let i = podStart; i < podEnd - 2; i++) {
+      if (indices[i]! % 2 || indices[i + 2] !== indices[i]! + 2) continue;
+      const a = at(i), b = at(i + 2);
+      if (a[2] < 0) {
+        if (a[0] <= -1.2 && b[0] > -1.2) mirrored++;
+        continue;
+      }
+      if (b[0] < .75 && blocked(a, b)) throw new Error("Ribbon crosses the car at " + a.map(n => n.toFixed(2)));
+      if (a[0] <= -1.2 && b[0] > -1.2) (a[1] > .36 ? crown : undercut).push(a[2]);
     }
-    expect(layers.size).toBe(4);
+    expect(mirrored).toBe(crown.length + undercut.length);
+    expect(undercut.length).toBeGreaterThan(5);
+    // From the engine cover to the shoulder, no bare strip wider than 6 cm.
+    crown.sort((a, b) => a - b);
+    expect(crown[0]).toBeLessThan(.4);
+    expect(crown.at(-1)).toBeGreaterThan(.66);
+    for (let i = 1; i < crown.length; i++) expect(crown[i]! - crown[i - 1]!).toBeLessThan(.06);
   }
+});
+
+test("the solver leaves the scoop along the sidepod deck open to the air", () => {
+  const lift = .036;
+  expect(isAir(air, -1.2, .45 + lift, .45)).toBe(true);
+  expect(isAir(air, -1.2, .35 + lift, .45)).toBe(false);
 });
 
 test("front flap sweep unloads the movable elements and preserves the road boundary", () => {
@@ -103,13 +168,15 @@ test("front flap sweep unloads the movable elements and preserves the road bound
 });
 
 test("upstream flap changes the sidepod approach and preserves stream topology", () => {
-  const closed = streamlines(reference, 12);
-  const open = streamlines({ ...reference, frontOpening: 100 }, 12);
-  expect(open.podStart).toBe(closed.podStart);
-  expect(open.podEnd).toBe(closed.podEnd);
-  const first = closed.indices[closed.podStart]! * 6;
-  expect(open.vertices[first + 1]).toBeLessThan(closed.vertices[first + 1]!);
-  expect(open.vertices[first + 3]).not.toBe(closed.vertices[first + 3]);
+  const closed = streamlines(reference, 12, air);
+  const open = streamlines({ ...reference, frontOpening: 100 }, 12, air);
+  const strips = ({ indices, podStart, podEnd }: typeof open) =>
+    indices.slice(podStart, podEnd).filter((n, i, all) => n === all[i + 1]).length;
+  expect(strips(open)).toBe(strips(closed));
+  const from = closed.indices[closed.podStart]! * 6, to = open.indices[open.podStart]! * 6;
+  // Less wing load bends the air upward less, so it sets off higher to pass the same point.
+  expect(open.vertices[to + 1]).toBeGreaterThan(closed.vertices[from + 1]!);
+  expect(open.vertices[to + 3]).not.toBe(closed.vertices[from + 3]);
 });
 
 test("front flap hinges stay seated and the two slots stay open through the full sweep", () => {
@@ -151,11 +218,10 @@ test("the sidepod sills sit on the floor and follow the diffuser ramp on both si
   for (let i = 0; i <= 60; i++) {
     const u = i / 60;
     const [x, y] = podFoot(u, 1, 1);
-    const deck = .019 + .155 * Math.min(1, Math.max(0, (x + .29) / .86)) ** 1.38;
-    expect(y).toBeCloseTo(deck, 9);
+    expect(y).toBeCloseTo(floorTop(x, podFoot(u, 1, 1)[2]), 9);
     for (let j = 0; j <= 20; j++) {
       const [px, h, z] = podFoot(u, j / 20, 1);
-      expect(h).toBeGreaterThanOrEqual(deck - 1e-9);
+      expect(h).toBeGreaterThanOrEqual(y - 1e-9);
       expect(podFoot(u, j / 20, -1)).toEqual([px, h, -z]);
     }
   }
@@ -163,7 +229,7 @@ test("the sidepod sills sit on the floor and follow the diffuser ramp on both si
 
 test("dense flow uses isolated strips with increasing time of flight", () => {
   for (const traces of [8, 36, 56]) {
-    const { vertices, indices, podStart, podEnd } = streamlines({ ...reference, opening: 100, frontOpening: 100 }, traces);
+    const { vertices, indices, podStart, podEnd } = streamlines({ ...reference, opening: 100, frontOpening: 100 }, traces, air);
     expect(vertices.every(Number.isFinite)).toBe(true);
     let paths = 0;
     for (let i = 0; i < indices.length; ) {
@@ -182,7 +248,8 @@ test("dense flow uses isolated strips with increasing time of flight", () => {
       if (first >= podStart && first < podEnd) paths++;
       i += 2;
     }
-    expect(paths).toBe(4 * Math.ceil(traces / 4) + 8);
+    expect(paths).toBeGreaterThan(traces);
+    expect(paths % 2).toBe(0);
   }
 });
 
@@ -255,11 +322,13 @@ test("floor entry, cockpit and front suspension routes respect the chassis at bo
     for (let k = 0; k < v.length; k += 12) {
       const x = v[k]!, h = v[k + 1]!, z = Math.abs(v[k + 2]!);
       if (Math.abs(v[k + 5]!) < .05) continue;
-      if (x >= -2.75 && x < -.55 && z < .48 && h >= floor && h <= floor + .019) throw new Error("Flow inside floor skin");
+      const bib = x < floorPlan.lead;
+      const base = floor + (bib ? 0 : deck(x, z)), top = floor + (bib ? .028 : floorTop(x, z));
+      if (x >= -3.05 && x < -.55 && z < (bib ? keelHalf(x) : .7) && h > base && h < top) throw new Error("Flow inside floor skin");
       if (Math.abs(x + 2.72) < .02 && h < floor && z < .5) channel++;
       if (Math.abs(x + 3.4) < .014 && z > .27 && z < .45 && h > .27 && h < .39) inboard++;
       if (Math.abs(x + 2.325) < .018 && z < .17 && h > floor + .79) nose++;
-      if (Math.abs(x + .82) < .014 && z > .5 && z < .79 && h < floor) edge++;
+      if (Math.abs(x + .82) < .014 && z > .5 && z < .79 && h < floor + deck(x, z)) edge++;
     }
     for (const samples of [inboard, nose, edge, channel]) expect(samples).toBeGreaterThan(0);
   }
@@ -412,7 +481,7 @@ test("full-car paths retain their travel clock and follow the solved wake downst
   for (const opening of [0, 100]) {
     const setup = { ...reference, opening, frontOpening: 100 - opening };
     const wake = solvedWake(setup);
-    const { vertices: v, indices, podStart, podEnd } = streamlines(setup, 12);
+    const { vertices: v, indices, podStart, podEnd } = streamlines(setup, 12, air);
     let samples = 0, shoulder = 0;
     for (let i = 0; i < indices.length; i++) {
       const j = indices[i]! * 6;
@@ -480,20 +549,21 @@ test("the wake cycle preserves mean velocity and pressure within half a quantisa
 });
 
 test("the diffuser shear layer releases sooner in the narrower channel and remains inside the roof", () => {
-  let previous = -.29;
+  let previous = floorPlan.kick;
   for (const ride of [18, 45, 95]) {
     const { floorSpeed } = loads({ ...reference, ride });
-    const { release, ceiling, edge } = diffuserLayer(reference.speed, floorSpeed);
+    const { release, mean, ceiling, edge } = diffuserLayer(reference.speed, floorSpeed);
     expect(release).toBeGreaterThan(previous);
-    expect(release).toBeLessThan(.57);
+    expect(release).toBeLessThan(floorPlan.exit);
     previous = release;
     for (const { x, y } of edge) {
-      const height = ceiling(x, 0);
+      const height = mean(x);
       expect(height).toBeGreaterThanOrEqual(0);
       expect(height).toBeLessThanOrEqual(y + 1e-10);
       if (x < release) expect(height).toBeCloseTo(y, 9);
     }
-    expect(ceiling(.57, 0)).toBeLessThan(.155);
+    // Between the keel's flank and the sidewall.
+    expect(ceiling(floorPlan.exit, .32)).toBeLessThan(floorPlan.step + ramp(floorPlan.exit));
   }
 });
 
@@ -683,11 +753,11 @@ test("operating speed changes the wing circulation and channel losses independen
     expect(low.cl).toBeLessThan(high.cl);
     expect(low.foreWing.cl).toBeLessThan(high.foreWing.cl);
     expect(low.throat).toBeLessThan(high.throat);
-    expect(low.floorCp(-.29)).toBeGreaterThan(high.floorCp(-.29));
+    expect(low.floorCp(floorPlan.kick)).toBeGreaterThan(high.floorCp(floorPlan.kick));
     for (const result of [low, high]) {
       expect(result.foreWing.field(-4.19, -ride / 1000).w).toBeCloseTo(0, 9);
-      expect(result.floorCp(.57)).toBeCloseTo(0, 9);
-      expect(result.floorSpeed(.57) * (ride + 155)).toBeCloseTo(result.throat * ride, 8);
+      expect(result.floorCp(floorPlan.exit)).toBeCloseTo(0, 9);
+      expect(result.floorSpeed(floorPlan.exit) * (ride + 1000 * channelRise(floorPlan.exit))).toBeCloseTo(result.throat * ride, 8);
       expect(result.wingLoad / result.q).toBeCloseTo(result.cl * 1.19 * .47, 8);
     }
   }
@@ -712,7 +782,7 @@ test("mean wake rise changes with speed at fixed geometry and responds more stro
 
 test("air speed moves rendered paths through both tyre wakes, the sidepod and the diffuser", () => {
   function points(speed: number) {
-    const { vertices: v, indices, podStart, podEnd } = streamlines({ ...reference, speed }, 12);
+    const { vertices: v, indices, podStart, podEnd } = streamlines({ ...reference, speed }, 12, air);
     const samples = new Map<string, number[]>();
     const add = (name: string, k: number) => {
       if (!samples.has(name)) samples.set(name, []);
@@ -776,15 +846,16 @@ test("rendered diffuser tubes conserve volume flux through separation and latera
     const setup = { ...reference, ride, speed };
     const { vertices: v } = streamlines(setup, 12);
     let checked = 0;
-    // A constant fraction of the gap and the half-width bounds the same
-    // flux at every station along an individual core path.
+    // Each particle keeps its lane and its fraction of the gap, so speed
+    // times height is its flux. The step time holds the speed at its far end.
     for (let k = 12; k + 12 < v.length; k += 12) {
-      if (v[k]! < -1.51 || v[k]! > -1.48 || v[k + 1]! > ride / 1000 || v[k + 2]! <= 0 || v[k + 2]! >= .478) continue;
+      if (v[k]! < -1.51 || v[k]! > -1.48 || v[k + 1]! > ride / 1000 || Math.abs(v[k + 2]!) >= .345) continue;
       let flux = 0;
-      for (let i = k; v[i]! <= .57; i += 12) {
+      for (let i = k; v[i]! <= floorPlan.exit; i += 12) {
         const u = (v[i]! - v[i - 12]!) / (v[i + 4]! - v[i - 8]!);
-        const current = u * v[i + 1]! * v[i + 2]!;
+        const current = u * v[i + 1]!;
         if (i === k) flux = current;
+        expect(v[i + 2]!).toBe(v[k + 2]!);
         expect(current / flux).toBeCloseTo(1, 3);
         checked++;
       }

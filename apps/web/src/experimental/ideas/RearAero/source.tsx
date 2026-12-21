@@ -5,14 +5,25 @@ import {
   diveSection,
   diveSpan,
   diveTip,
-  endplateExit,
   endplateWall,
   footplate,
   footSkin,
   tipWidth,
 } from "@/live/kit/frontEndplate";
-import { wingPair, vortexSurface, vortexVertex, vortexFragment, vortexPass } from "@/live/kit/vortexSurface";
+import { type Filament, type VortexSource, vortexFragment, vortexPass, vortexVertex, wingPair } from "@/live/kit/vortexFilaments";
+import {
+  carFlow,
+  chordSamples,
+  decodePressure,
+  elementRows,
+  fieldRide,
+  floorSamples,
+  surfacePressure,
+  washBoxes,
+  washSize,
+} from "@/live/kit/surfacePressure";
 import { visibleLoop } from "@/live/kit/visibleLoop";
+import { carBox, isAir, sampleCarField } from "@/live/kit/carField";
 import { axleLoads, heaveStiffness, settle, tyreLoads } from "@/live/kit/aeroPlatform";
 
 const SLIDERS = {"density":1225,"traces":36,"playback":40};
@@ -74,7 +85,7 @@ export function slickProfile(front: boolean): [number, number][] {
     [0, radius],
   ];
 }
-const sections = [
+export const sections = [
   { x: 0.218, y: 0.702, c: 0.233, angle: 8, camber: 0.046, thickness: 0.114 },
   { x: 0.426, y: 0.761, c: 0.124, angle: 32, camber: 0.032, thickness: 0.091 },
   { x: 0.518, y: 0.844, c: 0.113, angle: 38, camber: 0.024, thickness: 0.079 },
@@ -84,7 +95,7 @@ const topFlap = sections[2]!;
 const pivotX = topFlap.x + topFlap.c * Math.cos((topFlap.angle * pi) / 180);
 const pivotY = topFlap.y + topFlap.c * Math.sin((topFlap.angle * pi) / 180) + spoon(span / 2);
 const rearRotation = (opening: number) => (((34 * pi) / 180) * opening) / 100;
-const frontSections = [
+export const frontSections = [
   { x: -4.53, y: 0.059, c: 0.346, angle: 3.4, camber: 0.049, thickness: 0.103 },
   { x: -4.205, y: 0.098, c: 0.124, angle: 19, camber: 0.036, thickness: 0.084 },
   { x: -4.096, y: 0.155, c: 0.109, angle: 25, camber: 0.031, thickness: 0.076 },
@@ -143,17 +154,48 @@ export function rearPoint(i: number, t: number, z: number, face: number, opening
   const angle = rearRotation(opening);
   return [x + rise * Math.sin(angle), y + rise * Math.cos(angle), z];
 }
-const ramp = (x: number) => 0.155 * clamp((x + 0.29) / 0.86) ** 1.38;
-const diffuserWidth = (x: number) => 0.494 + 0.196 * (1 - smooth((x + 0.87) / 0.47)) + 0.018 * smooth((x - 0.24) / 0.3);
-const flare = (x: number) => 1 + 0.043 * clamp((x + 0.235) / 0.803) ** 2;
-const splitter = [0.146, 0.316, 0.478];
-function deck(x: number, z: number) {
-  const outer = Math.abs(z) / diffuserWidth(x);
-  return (
-    ramp(x) *
-    (1 + 0.52 * smooth((outer - 0.22) / 0.54) * smooth((x - 0.09) / 0.48) - 0.14 * smooth((outer - 0.89) / 0.11))
-  );
+// Floor plan from the reference volumes in Appendix C2 of the FIA's 2026
+// technical regulations. The outer floor sits one step above the reference
+// plane under the chassis, where the plank mounts. The diffuser kicks up
+// between two sidewalls and ends ahead of the rear wing.
+export const floorPlan = { lead: -2.3, kick: -0.525, exit: 0.3, step: 0.05, wall: 0.345, corner: -0.335, skin: 0.012 };
+const table = (points: [number, number][]) => (x: number) => {
+  const k = points.findIndex(([end]) => x < end);
+  if (k <= 0) return points[k ? points.length - 1 : 0]![1];
+  const [a, b] = [points[k - 1]!, points[k]!];
+  return mix(a[1], b[1], (x - a[0]) / (b[0] - a[0]));
+};
+const floorHalf = table([
+  [-2.3, 0.77],
+  [-0.335, 0.7],
+]);
+export const keelHalf = table([
+  [-3.05, 0.025],
+  [-2.15, 0.34],
+  [-2, 0.39],
+  [-1.05, 0.39],
+  [-0.775, 0.35],
+  [-0.625, 0.3],
+  [-0.475, 0.24],
+  [0.3, 0.075],
+]);
+export const ramp = (x: number) => 0.155 * clamp((x - floorPlan.kick) / (floorPlan.exit - floorPlan.kick)) ** 1.1;
+// Mean height gained by the channel between the sidewalls, net of the keel.
+export const channelRise = (x: number) => (floorPlan.step + ramp(x)) * (1 - Math.min(1, keelHalf(x) / floorPlan.wall));
+const fence = 0.235;
+const floorLanes = [
+  [0.012, fence],
+  [fence, floorPlan.wall],
+] as const;
+// Underside height above the reference plane. The keel's rounded flank
+// spreads its step over 60 mm.
+export function deck(x: number, z: number) {
+  const side = Math.abs(z);
+  const flank = smooth((side - keelHalf(x) - 0.006) / 0.06);
+  return flank * (floorPlan.step + ramp(x) * (1 - smooth((side - floorPlan.wall) / 0.02)));
 }
+export const floorTop = (x: number, z: number) =>
+  floorPlan.step + floorPlan.skin + ramp(x) * (1 - smooth((Math.abs(z) - floorPlan.wall) / 0.07));
 const chord = sections.reduce((sum, s) => sum + s.c, 0);
 
 const efficiency = 0.83;
@@ -302,11 +344,12 @@ function centroid(panels: { x: number; y: number; strength: number }[]) {
 }
 const meanSweep = Array.from({ length: 65 }, (_, i) => sweep(i / 64)).reduce((a, b) => a + b) / 65;
 const meanSpoon = Array.from({ length: 65 }, (_, i) => spoon((span / 2) * (i / 64))).reduce((a, b) => a + b) / 65;
-// Clearance at the skid block, in mm, when it reaches the road.
-export const plankContact = 18;
+// Clearance of the reference plane at the skid block, in mm, when the 10 mm
+// plank below it reaches the road.
+export const plankContact = 10;
 // The floor reads its clearance at the diffuser throat and the front wing
 // at its load centre in the baseline setup.
-const throatX = -0.29,
+const throatX = -0.6,
   frontWingX = -4.37;
 export const platform = { contact: plankContact, stiffness: heaveStiffness(deflection), throat: throatX, wing: frontWingX };
 const foreArea = 2 * frontHalf * frontSections.reduce((a, b) => a + b.c, 0);
@@ -352,52 +395,54 @@ export function loads(
   const wingLoad = q * span * chord * cl;
   // Quasi-1D moving-ground channel. Bernoulli with entrance and wall losses,
   // limited diffuser recovery and loss of attachment at excessive expansion.
-  const displacementChange = referenceDisplacement(1.2) * (layerScale - 1);
+  const { lead, kick, exit, wall, corner } = floorPlan;
+  const runup = kick - lead;
+  const displacementChange = referenceDisplacement(runup) * (layerScale - 1);
   const effective = gap - displacementChange;
-  const friction = (0.008 * layerScale * 1.2) / (2 * effective);
+  // The stepped outer floor gives the air more height than the throat does,
+  // so wall friction acts over the clearance averaged across the floor.
+  const { step } = floorPlan;
+  const friction = (0.008 * layerScale * runup) / (2 * (effective + step * (1 - keelHalf(-1.2) / floorHalf(-1.2))));
   // Below the peak a diffuser in ground effect loses force progressively
-  // (Senior & Zhang 2001; Ruhrmann & Zhang 2003): about half remains at
-  // skid-block contact rather than a complete stall.
-  const efficiency = 0.77 / (1 + (0.012 / effective) ** 3 + (effective / 0.115) ** 2);
+  // (Senior & Zhang 2001; Ruhrmann & Zhang 2003): about a third
+  // remains at skid-block contact rather than a complete stall.
+  const efficiency = 0.77 / (1 + (0.009 / effective) ** 3 + (effective / 0.115) ** 2);
   const expansion = (height: number) => 1 - (effective / (effective + height)) ** 2;
   const coreVelocity = (exit: number) => 1 / Math.sqrt(1.06 + friction - efficiency * expansion(exit));
   // Predict attachment with the full roof, then use the released shear
   // layer as the effective expansion for both pressure recovery and flux.
-  const predicted = coreVelocity(ramp(0.57));
+  const predicted = coreVelocity(channelRise(exit));
   const diffuserFlow = diffuserLayer(
     regime.speed ?? baseline.speed,
-    (x) => (predicted * effective) / (effective + ramp(x)),
+    (x) => (predicted * effective) / (effective + channelRise(x)),
   );
-  const core = coreVelocity(diffuserFlow.ceiling(0.57, 0));
+  const core = coreVelocity(diffuserFlow.mean(exit));
   const throat = (core * effective) / gap;
   const floorCp = (x: number) => {
-    const losses = 0.06 + friction * clamp((x + 1.49) / 1.2);
-    const recovered = efficiency * expansion(diffuserFlow.ceiling(Math.min(0.57, x), 0));
-    return (1 - core ** 2 * (1 + losses - recovered)) / regime.beta;
+    const losses = 0.06 + friction * clamp((x - lead) / runup);
+    const recovered = efficiency * expansion(diffuserFlow.mean(Math.min(exit, x)));
+    // Suction builds behind the leading edge as the edge vortices seal the floor.
+    return (smooth((x - lead) / 0.5) * (1 - core ** 2 * (1 + losses - recovered))) / regime.beta;
   };
   // Section mean includes the stagnant region above the separated core.
-  const floorSpeed = (x: number) => (throat * gap) / (gap + ramp(x));
+  const floorSpeed = (x: number) => (throat * gap) / (gap + channelRise(x));
   let floorLoad = 0,
     floorMoment = 0,
     pressureDrag = 0;
-  const throatWidth = 2 * diffuserWidth(-0.29) - 0.008;
-  const dx = 2.06 / 120;
-  for (let i = 0; i < 120; i++) {
-    const x = -1.49 + (i + 0.5) * dx;
-    const suction = -q * floorCp(x) * throatWidth;
-    floorLoad += suction * dx;
-    floorMoment += suction * dx * x;
-    pressureDrag += suction * (ramp(x + dx / 2) - ramp(x - dx / 2));
-  }
-  // The tunnel inlets open at the floor's leading edge, 1.26 m ahead of the
-  // channel entry. Suction builds from ambient there to the entry value.
-  const entry = floorCp(-1.49),
-    inlet = 1.26 / 60;
-  for (let i = 0; i < 60; i++) {
-    const x = -2.75 + (i + 0.5) * inlet;
-    const suction = -q * entry * smooth((x + 2.75) / 1.26) * throatWidth;
-    floorLoad += suction * inlet;
-    floorMoment += suction * inlet * x;
+  // Outboard of the diffuser walls the suction bleeds to ambient at the open
+  // floor edge, so that strip carries half the channel pressure on average.
+  const loadedWidth = (x: number) =>
+    2 * wall + Math.max(0, floorHalf(x) - wall) * (1 - smooth((x - corner + 0.12) / 0.12));
+  const dx = (exit - lead) / 160;
+  let floorArea = 0;
+  for (let i = 0; i < 160; i++) {
+    const x = lead + (i + 0.5) * dx;
+    const width = loadedWidth(x);
+    const suction = -q * floorCp(x);
+    floorArea += width * dx;
+    floorLoad += suction * width * dx;
+    floorMoment += suction * width * dx * x;
+    pressureDrag += suction * 2 * wall * (channelRise(x + dx / 2) - channelRise(x - dx / 2));
   }
   // Only the skin-friction portion of profile drag follows the wall law.
   const profileDrag = 0.031 + 2 * 0.004 * (layerScale - 1);
@@ -405,7 +450,7 @@ export function loads(
   // Projected tyre drag and residual body drag area are estimates, not team data.
   const rearTyreDrag = q * 2 * tyreArea(rearTyre) * 0.56,
     frontTyreDrag = q * 2 * tyreArea(frontTyre) * 0.56;
-  const floorFriction = q * 0.004 * layerScale * 2.06 * throat ** 2;
+  const floorFriction = q * 0.004 * layerScale * floorArea * throat ** 2;
   const drag = wingDrag + pressureDrag + rearTyreDrag + q * 0.077 + floorFriction;
   const frontWingDrag = q * (foreArea * (inducedDrag + profileDrag) + bladeDrag);
   const mainFrontLoad = q * foreArea * lift;
@@ -428,7 +473,7 @@ export function loads(
     [
       { force: wingDrag, height: gap + rearCentre.y + meanSpoon },
       { force: frontWingDrag, height: wingGap + frontSections[0]!.y + 0.05 },
-      { force: pressureDrag + floorFriction, height: gap + ramp(0.57) / 2 },
+      { force: pressureDrag + floorFriction, height: gap + channelRise(exit) / 2 },
       { force: rearTyreDrag, height: hubHeight(rearTyre) },
       { force: frontTyreDrag, height: hubHeight(frontTyre) },
       { force: q * (0.077 + 0.047), height: 0.45 },
@@ -555,16 +600,16 @@ function coverWidth(x: number, y: number) {
 
 // x, shoulder height, undercut height, outer beam, inner edge, downwash channel depth.
 const podStations = [
-  [-2.07, 0.559, 0.296, 0.672, 0.325, 0.006],
-  [-1.967, 0.571, 0.261, 0.683, 0.323, 0.016],
-  [-1.704, 0.54, 0.192, 0.68, 0.324, 0.058],
-  [-1.29, 0.474, 0.128, 0.662, 0.178, 0.083],
-  [-1.05, 0.369, 0.084, 0.626, 0.167, 0.102],
-  [-0.83, 0.263, 0.073, 0.565, 0.151, 0.081],
-  [-0.632, 0.193, 0.052, 0.472, 0.152, 0.048],
-  [-0.443, 0.148, 0.039, 0.391, 0.127, 0.021],
-  [-0.214, 0.109, 0.034, 0.333, 0.088, 0.008],
-  [0.064, 0.129, 0.092, 0.298, 0.069, 0.002],
+  [-2.03, 0.556, 0.34, 0.668, 0.325, 0.006],
+  [-1.93, 0.56, 0.328, 0.686, 0.323, 0.014],
+  [-1.7, 0.533, 0.3, 0.69, 0.324, 0.036],
+  [-1.29, 0.468, 0.246, 0.682, 0.178, 0.054],
+  [-1.05, 0.426, 0.215, 0.658, 0.167, 0.064],
+  [-0.83, 0.386, 0.197, 0.604, 0.151, 0.062],
+  [-0.63, 0.356, 0.204, 0.508, 0.152, 0.044],
+  [-0.48, 0.334, 0.23, 0.4, 0.127, 0.02],
+  [-0.32, 0.31, 0.23, 0.29, 0.088, 0.006],
+  [0.064, 0.27, 0.17, 0.22, 0.069, 0.002],
 ];
 function podSurface(u: number, v: number, s: number): V {
   const [x, top, bottom, outer, inner, depth] = station(podStations, u) as [
@@ -606,15 +651,16 @@ function podSurface(u: number, v: number, s: number): V {
 }
 // A radiused carbon sill follows the underside and turns out onto the floor.
 export function podFoot(u: number, v: number, s: number): V {
-  const [x, y, z] = podSurface((7 + 60 * u) / 72, 11.5 / 16, s);
-  const floor = 0.019 + ramp(x);
-  const t = smooth(u / 0.17) * (1 - smooth((u - 0.76) / 0.24));
-  const beam = Math.abs(z);
+  const [x, y] = podSurface((7 + 60 * u) / 72, 11.5 / 16, s);
+  // One long flare leaves the chassis, runs level, then closes to the tail.
+  const t = smooth(u / 0.4) * (1 - smooth((u - 0.76) / 0.24));
+  const beam = 0.385 - 0.09 * smooth((u - 0.25) / 0.5);
   const start = mix(0.135 * (1 - smooth((u - 0.9) / 0.1)), beam, t);
   const waist = start - 0.077 * t;
   const heel = waist + 0.043 * t;
+  const floor = floorTop(x, heel);
   const section = [
-    [y + 0.009, start],
+    [y + 0.02, start],
     [mix(y, floor, 0.1), mix(start, waist, 0.66)],
     [mix(y, floor, 0.39), waist],
     [mix(y, floor, 0.84), waist - 0.006 * t],
@@ -624,24 +670,25 @@ export function podFoot(u: number, v: number, s: number): V {
   const [h, w] = station(section, v) as [number, number];
   return [x, Math.max(h, floor), s * w];
 }
-// Match the shoulder, crown and undercut landmarks on the outer shell.
+// The upright opening Baku brought. Points match the shoulder, crown and
+// undercut landmarks on the outer shell.
 const mouth = [
-  [-2.131, 0.453, 0.588],
-  [-2.132, 0.495, 0.59],
-  [-2.141, 0.518, 0.577],
-  [-2.154, 0.525, 0.551],
-  [-2.17, 0.526, 0.498],
-  [-2.187, 0.524, 0.451],
-  [-2.197, 0.519, 0.389],
-  [-2.202, 0.51, 0.344],
-  [-2.206, 0.483, 0.327],
-  [-2.217, 0.403, 0.325],
-  [-2.245, 0.344, 0.329],
-  [-2.253, 0.326, 0.359],
-  [-2.251, 0.326, 0.423],
-  [-2.24, 0.332, 0.48],
-  [-2.208, 0.345, 0.548],
-  [-2.156, 0.375, 0.578],
+  [-2.066, 0.46, 0.497],
+  [-2.082, 0.498, 0.508],
+  [-2.103, 0.519, 0.506],
+  [-2.125, 0.527, 0.488],
+  [-2.145, 0.528, 0.458],
+  [-2.16, 0.526, 0.425],
+  [-2.172, 0.521, 0.383],
+  [-2.18, 0.51, 0.344],
+  [-2.172, 0.468, 0.327],
+  [-2.155, 0.37, 0.325],
+  [-2.142, 0.299, 0.331],
+  [-2.128, 0.279, 0.355],
+  [-2.108, 0.276, 0.386],
+  [-2.086, 0.287, 0.417],
+  [-2.068, 0.323, 0.442],
+  [-2.06, 0.392, 0.471],
 ];
 function inlet(v: number, s: number): V {
   const [x, y, z] = station([mouth[15]!, ...mouth, mouth[0]!, mouth[1]!], (1 + 16 * v) / 18) as V;
@@ -1734,12 +1781,12 @@ export function geometry() {
         mark("piston");
       }
   }
-  function fairing(m: number, path: number[][], s: number, exponent: number, cap = graphite) {
+  function fairing(m: number, path: number[][], s: number, exponent: number, cap = graphite, taper = 0) {
     const shape = (x: number) => Math.sign(x) * Math.abs(x) ** exponent;
     const surface: Surface = (u, v) => {
       const [x, y, z, ry, rz] = station(path, u) as [number, number, number, number, number];
       const a = tau * v;
-      return [x, y + ry * shape(Math.sin(a)), s * (z + rz * shape(Math.cos(a)))];
+      return [x, y + ry * shape(Math.sin(a)), s * (z + rz * shape(Math.cos(a)) * (1 - taper * Math.sin(a)))];
     };
     grid(m, path.length * 5, 48, surface, true);
     for (const end of [0, 1]) {
@@ -1819,41 +1866,45 @@ export function geometry() {
     });
     for (const u of [0.15, 0.67, 0.91]) fastener(wall(u, 0.085), s, 0.004);
   }
+  // The MCL40's upgraded board, raced from Silverstone 2026 onwards.
   function bargeboard(s: number) {
-    // Three separately supported floor-edge blades leave two clear slots.
-    for (let layer = 0; layer < 3; layer++) {
-      const root = -2.719 + 0.019 * layer;
-      laminate(
-        weave,
-        (u, v) => {
-          const arch = Math.sin(pi * u);
-          return [
-            root + (0.746 - 0.031 * layer) * u + 0.026 * v * (1 - 2 * u),
-            0.024 + 0.036 * layer + 0.009 * arch + 0.008 * v * v * (1 - u),
-            s * (0.642 + 0.012 * layer + (0.24 - 0.012 * layer) * v + 0.031 * arch - 0.045 * u * u),
-          ];
-        },
-        1,
-        0.002,
-      );
-    }
-    for (const x of [-2.612, -2.184])
-      for (const z of [0.72, 0.827]) {
-        tube(graphite, [x, 0.027, s * z], [x, 0.108, s * z], 0.007, 0.005);
-        ellipsoid(titanium, [x, 0.104, s * z], 0.01, 0.005, 0.01);
-      }
-    for (const x of [-2.561, -2.233]) {
-      laminate(carbon, (u, v) => [x + 0.039 * u, 0.016 + 0.013 * v, s * (0.605 + 0.176 * v)], 1, 0.003, 6, 8);
-    }
+    const edge = (x: number) => 0.886 - 0.134 * clamp((x + 2.575) / 0.525);
+    laminate(
+      weave,
+      (u, v) => {
+        const x = mix(-2.745 + 0.075 * v ** 1.6, -2.08, u);
+        return [x, 0.056 + 0.008 * Math.sin(pi * u) * v, s * mix(mix(0.69, 0.6, u), edge(x), v)];
+      },
+      1,
+      0.003,
+      36,
+      14,
+    );
+    // Each slat starts as a flat scoop, then rolls into a rising turning vane.
+    const slats = [
+      [0.08, 0.106],
+      [0.111, 0.153],
+    ].map(([front, back]): Surface => (u, v) => {
+      const x = mix(-2.742 + 0.03 * v ** 2, -2.15, u);
+      const turn = smooth((u - 0.14) / 0.3);
+      const roll = mix(0.08, 0.95, turn),
+        width = mix(0.08, 0.028, turn);
+      return [
+        x,
+        mix(front!, back!, smooth(u)) + width * (1 - v) * Math.sin(roll) + 0.008 * (1 - turn) * (1 - 2 * v) ** 2,
+        s * (edge(x) - width * (1 - v) * Math.cos(roll)),
+      ];
+    });
+    for (const slat of slats) laminate(weave, slat, 1, 0.0018, 48, 10);
     const blade = upright(
       boardCarbon,
       s,
       [
-        [-2.661, 0.104, 0.374, 0.848, -0.031],
-        [-2.654, 0.098, 0.371, 0.85, -0.032],
-        [-2.627, 0.097, 0.381, 0.85, -0.034],
-        [-2.556, 0.096, 0.385, 0.852, -0.037],
-        [-2.536, 0.096, 0.371, 0.851, -0.036],
+        [-2.706, 0.168, 0.372, 0.866, -0.02],
+        [-2.698, 0.152, 0.402, 0.867, -0.022],
+        [-2.682, 0.148, 0.413, 0.867, -0.024],
+        [-2.62, 0.147, 0.417, 0.868, -0.026],
+        [-2.558, 0.149, 0.42, 0.865, -0.028],
       ],
       0.003,
     );
@@ -1861,36 +1912,31 @@ export function geometry() {
       boardCarbon,
       s,
       [
-        [-2.52, 0.099, 0.384, 0.849, -0.037],
-        [-2.449, 0.099, 0.37, 0.848, -0.041],
-        [-2.36, 0.102, 0.327, 0.84, -0.047],
-        [-2.252, 0.102, 0.221, 0.828, -0.044],
-        [-2.149, 0.101, 0.175, 0.815, -0.029],
-        [-2.027, 0.098, 0.14, 0.792, -0.016],
+        [-2.55, 0.15, 0.421, 0.86, -0.03],
+        [-2.5, 0.152, 0.423, 0.85, -0.032],
+        [-2.445, 0.156, 0.421, 0.838, -0.033],
+        [-2.41, 0.163, 0.391, 0.829, -0.032],
+        [-2.345, 0.174, 0.318, 0.812, -0.027],
+        [-2.28, 0.184, 0.278, 0.796, -0.021],
+        [-2.21, 0.193, 0.262, 0.78, -0.015],
+        [-2.152, 0.2, 0.256, 0.766, -0.012],
       ],
       0.0025,
     );
-    for (const u of [0.14, 0.84]) fastener(blade(u, 0.53), s, 0.008);
-    for (const u of [0.07, 0.9]) fastener(fence(u, 0.047), s, 0.006);
-    for (const u of [0.15, 0.77]) {
-      const p = fence(u, 0.57);
-      tube(weave, p, [p[0] + 0.048, p[1] - 0.028, s * 0.234], 0.017, 0.012, 16, 0.28);
+    for (const v of [0.12, 0.88]) tube(carbon, blade(0.97, v), fence(0.02, v), 0.004);
+    for (const v of [0.3, 0.42]) fastener(blade(0.14, v), s, 0.007);
+    // Posts tie the board to both slats and the foot.
+    for (const x of [-2.6, -2.4, -2.22]) {
+      const u = (x + 2.742) / 0.592;
+      const base = slats[0]!(u, 0.5);
+      tube(carbon, [x, 0.056, base[2]], base, 0.006, 0.005, 12, 0.5);
+      tube(carbon, base, slats[1]!(u, 0.5), 0.005, 0.005, 12, 0.5);
+      tube(carbon, slats[1]!(u, 0.3), x < -2.55 ? blade((x + 2.706) / 0.148, 0.02) : fence((x + 2.55) / 0.398, 0.02), 0.005);
     }
-    for (const v of [0.21, 0.84]) tube(carbon, blade(0.84, v), fence(0.07, v), 0.004);
-    for (const u of [0.13, 0.71]) {
-      const p = fence(u, 0.05);
-      tube(graphite, p, [p[0], 0.029, p[2]], 0.006);
-    }
-    laminate(
-      weave,
-      (u, v) => [
-        -2.659 + 0.622 * u,
-        0.102 + 0.006 * Math.sin(pi * u) + 0.009 * v * v,
-        s * (0.851 - 0.058 * u * u - 0.147 * v),
-      ],
-      1,
-      0.002,
-    );
+    const brace = blade(0.5, 0.2);
+    tube(weave, [-2.74, 0.27, s * (wallWidth(-2.74, 0.27) - 0.01)], brace, 0.009, 0.007, 16, 0.6);
+    ellipsoid(carbon, brace, 0.016, 0.012, 0.008);
+    ellipsoid(carbon, [-2.74, 0.27, s * wallWidth(-2.74, 0.27)], 0.019, 0.014, 0.008);
   }
   function mirror(s: number, shell: Surface) {
     // The outer foot follows the sidepod crown. The inboard stay runs above the duct.
@@ -2099,16 +2145,6 @@ export function geometry() {
     // and wheels in their original chassis coordinates.
     panel([-0.53, 0.43, 0]);
     for (const s of [-1, 1]) {
-      for (const y of [0, 0.019])
-        grid(weave, 22, 1, (u, v) => [-2.75 + 1.26 * u, y, s * v * (0.608 + 0.082 * smooth(2.5 * u))]);
-      grid(carbon, 22, 1, (u, v) => [-2.75 + 1.26 * u, 0.019 * v, s * (0.608 + 0.082 * smooth(2.5 * u))]);
-      grid(carbon, 1, 1, (u, v) => [-2.75, 0.019 * u, s * 0.608 * v]);
-      for (const z of [0.402, 0.548])
-        grid(carbon, 16, 1, (u, v) => [
-          -2.68 + 0.655 * u,
-          0.015 + 0.034 * v * Math.sin(pi * u) ** 1.5,
-          s * (z + 0.128 * u * u),
-        ]);
       // Fixed centre and tips carry the flap pivots.
       frontPlanes(s, 0, 1, 0, 0);
       frontPlanes(s, 0, flapRoot, 1, 0);
@@ -2210,32 +2246,177 @@ export function geometry() {
   function panel(delta: V = [0, 0, 0], housing = false, wheels = false) {
     panels.push({ start: panels.at(-1)?.end ?? 0, end: indices.length, delta, housing, wheels });
   }
-  function chassis() {
-    front();
-    panel();
-    // Floor skins share the solver's throat and expansion curve.
-    const skin = (x: number, v: number, y: number): V => {
-      const z = (2 * v - 1) * diffuserWidth(x);
-      return [x, deck(x, z) + y, z];
-    };
-    for (const y of [0, 0.019]) grid(weave, 80, 48, (u, v) => skin(mix(-1.49, 0.57, u), v, y));
-    grid(graphite, 1, 48, (u, v) => skin(0.57, v, 0.019 * u));
+  // Skins share the solver's step, keel and expansion curve.
+  function floorBody() {
+    const { lead, kick, exit, step, wall, corner, skin } = floorPlan;
+    const flat = (x: number, v: number): V => [x, step, mix(-1, 1, v) * floorHalf(x)];
+    grid(weave, 56, 48, (u, v) => flat(mix(lead, kick, u), v));
+    // Between kick and corner the tunnel rises inside the flat outer floor.
+    const roof = (x: number, v: number): V => [x, step + ramp(x), mix(-wall, wall, v)];
+    grid(weave, 40, 24, (u, v) => roof(mix(kick, exit, u), v));
     for (const s of [-1, 1]) {
-      grid(carbon, 80, 1, (u, v) => skin(mix(-1.49, 0.57, u), (s + 1) / 2, 0.019 * v));
-      for (const offset of splitter) {
+      const outer = (u: number, v: number): V => {
+        const x = mix(kick, corner, u);
+        // The rear corner tucks in ahead of the tyre.
+        return [x, step, s * mix(wall, floorHalf(x) - 0.17 * smooth((x + 0.44) / 0.105) ** 2, v)];
+      };
+      grid(weave, 16, 14, outer);
+      grid(weave, 16, 14, (u, v) => {
+        const [x, , z] = outer(u, v);
+        return [x, floorTop(x, z), z];
+      });
+      grid(carbon, 1, 14, (u, v) => {
+        const [x, y, z] = outer(1, v);
+        return [x, mix(y, floorTop(x, z), u), z];
+      });
+      grid(carbon, 48, 1, (u, v) => {
+        const x = mix(kick, exit, u);
+        return [x, mix(x < corner ? step : 0.035, step + ramp(x), v), s * wall];
+      });
+      // Thicken the sidewall behind the corner, with a rolled lower lip.
+      laminate(
+        weave,
+        (u, v) => {
+          const x = mix(corner, exit + 0.03, u);
+          return [x, mix(0.037, floorTop(x, 0), v), s * (wall + 0.008)];
+        },
+        2,
+        0.007,
+        24,
+        10,
+      );
+      laminate(
+        weave,
+        (u, v) => {
+          const x = mix(-0.16, exit - 0.012, u) - 0.05 * u ** 4 * (1 - v);
+          return [x, mix(0.03 + 0.02 * u, step + ramp(x), v), s * (fence - 0.012 * (1 - u))];
+        },
+        2,
+        0.0025,
+        24,
+        8,
+      );
+      // Upturned outer edge, with a slot ahead of the rear corner.
+      grid(weave, 72, 8, (u, v) => {
+        const x = mix(lead + 0.02, -0.46, u);
+        const roll = pi * v;
+        const rise = 0.016 * smooth((x + 2.05) / 0.3);
+        return [
+          x,
+          step + skin / 2 - (skin / 2) * Math.cos(roll) + rise * v,
+          s * (floorHalf(x) + 0.009 * Math.sin(roll) - 0.012 * v),
+        ];
+      });
+      // Four L-shaped vanes and their slots turn tyre squirt away from the diffuser.
+      for (let i = 0; i < 4; i++) {
+        const x0 = -0.805 + 0.092 * i;
+        const path = (u: number) => [x0 + 0.1 * u, floorHalf(x0 + 0.1 * u) - 0.128 * (1 - u) ** 2.4] as const;
         laminate(
           weave,
           (u, v) => {
-            const x = mix(-0.235, 0.556, u) - 0.065 * u ** 4 * v ** 2;
-            const z = s * offset * flare(x);
-            return [x, mix(deck(x, z) + 0.004, 0.008 + 0.023 * u ** 4, v), z];
+            const [x, z] = path(u);
+            return [x - 0.012 * v, floorTop(x, z) + (0.01 + 0.052 * smooth(u / 0.75)) * v, s * (z + 0.01 * v * (1 - u))];
           },
           2,
-          0.0025,
-          32,
-          5,
+          0.0016,
+          24,
+          6,
+        );
+        grid(graphite, 24, 1, (u, v) => {
+          const [x, z] = path(0.92 * u);
+          return [x + 0.004 + 0.02 * v * Math.sin(pi * mix(0.12, 0.9, u)), floorTop(x, z) + 0.0008, s * z];
+        });
+      }
+    }
+    grid(weave, 72, 48, (u, v) => {
+      const [x, , z] = flat(mix(lead, kick, u), v);
+      return [x, floorTop(x, z), z];
+    });
+    grid(weave, 40, 24, (u, v) => {
+      const [x, , z] = roof(mix(kick, exit, u), v);
+      return [x, floorTop(x, z), z];
+    });
+    grid(graphite, 1, 24, (u, v) => {
+      const [x, y, z] = roof(exit, v);
+      return [x, y + skin * u, z];
+    });
+    grid(carbon, 6, 48, (u, v) => {
+      const [x, , z] = flat(lead, v);
+      return [x - 0.006 * Math.sin(pi * u), step + (skin * (1 - Math.cos(pi * u))) / 2, z];
+    });
+    // Reference plane: the bib, the body under the chassis and its boat tail.
+    const keel = (x: number, v: number): V => {
+      const t = 2 * v - 1,
+        half = keelHalf(x);
+      const z = half * Math.min(1, Math.abs(t) / 0.8);
+      const flank = smooth((Math.abs(t) - 0.8) / 0.2);
+      const top = x < lead ? 0.028 : step + ramp(x);
+      return [x, mix(0.08 * Math.max(0, z - 0.25), top, flank), Math.sign(t) * (z + 0.006 * flank)];
+    };
+    grid(carbon, 96, 60, (u, v) => keel(mix(-3.05, exit, u), v));
+    grid(weave, 24, 24, (u, v) => {
+      const x = mix(-3.05, lead + 0.03, u);
+      return [x, 0.028, mix(-1, 1, v) * (keelHalf(x) + 0.006)];
+    });
+    for (const x of [-3.05, exit])
+      grid(carbon, 1, 60, (u, v) => {
+        const [, y, z] = keel(x, v);
+        return [x, mix(y, x < lead ? 0.028 : step + ramp(x), u), z];
+      });
+    tube(carbon, [-2.86, 0.027, 0], [-2.83, 0.17, 0], 0.009, 0.007, 14, 0.5);
+    // Plank, 10 mm thick, with its skid blocks flush in the lower face.
+    const plankHalf = table([
+      [-2.97, 0.075],
+      [-2.71, 0.125],
+      [-1.3, 0.125],
+      [-0.35, 0.05],
+    ]);
+    const plank = (x: number, v: number): V => {
+      const t = 2 * v - 1;
+      return [x, -0.01 * (1 - smooth((Math.abs(t) - 0.96) / 0.04)), plankHalf(x) * clamp(t / 0.96, -1, 1)];
+    };
+    grid(satin, 48, 50, (u, v) => plank(mix(-2.97, -0.35, u), v));
+    for (const x of [-2.97, -0.35])
+      grid(satin, 1, 50, (u, v) => {
+        const [, y, z] = plank(x, v);
+        return [x, y * u, z];
+      });
+    for (const [x, half] of [
+      [-2.72, 0.05],
+      [-1.5, 0.05],
+      [-0.75, 0.035],
+    ] as const)
+      for (const s of [-1, 1])
+        grid(titanium, 1, 1, (u, v) => [x + (u - 0.5) * 0.13, -0.0104, s * (0.028 + half * v)]);
+    // Floor inlet: four strakes under one thick partition.
+    for (const s of [-1, 1]) {
+      const partition: Surface = (u, v) => [
+        mix(-2.32 + 0.05 * (2 * v - 1) ** 2, -2.18, u),
+        0.132 + 0.01 * Math.sin(pi * u) - 0.062 * smooth((v - 0.8) / 0.2),
+        s * mix(0.318, 0.594, v),
+      ];
+      laminate(weave, partition, 1, 0.0055, 14, 28);
+      for (let i = 0; i < 4; i++) {
+        const v0 = 0.12 + 0.2 * i;
+        laminate(
+          weave,
+          (u, v) => {
+            const [x, y, z] = partition(mix(0.06, 0.96, u), v0 + 0.08 * u * u);
+            return [x, mix(floorPlan.step + floorPlan.skin, y, v), z];
+          },
+          2,
+          0.002,
+          12,
+          6,
         );
       }
+    }
+  }
+  function chassis() {
+    front();
+    panel();
+    floorBody();
+    for (const s of [-1, 1]) {
       panel();
       sidepod(s);
       panel([0, 0.21, 1.02 * s]);
@@ -2269,15 +2450,26 @@ export function geometry() {
         [-0.191, 0.484, 0, 0.018, 0.01],
       ],
       1,
-      0.92,
+      0.88,
+      graphite,
+      0.24,
     );
-    lathe(carbon, [0, 0.864, 0], 0, [
-      [-1.494, 0.126],
-      [-1.51, 0.121],
-      [-1.516, 0.105],
-      [-1.497, 0.093],
-      [-1.494, 0.001],
-    ]);
+    // Rounded triangular airbox lip and duct, split by two raked struts.
+    const lip = [
+      [-1.493, 0.139, 0.128],
+      [-1.509, 0.134, 0.123],
+      [-1.516, 0.12, 0.109],
+      [-1.498, 0.108, 0.097],
+      [-1.44, 0.1, 0.09],
+    ];
+    const throat: Surface = (u, v) => {
+      const [x, ry, rz] = station(lip, u) as V;
+      const a = tau * v,
+        round = (n: number) => Math.sign(n) * Math.abs(n) ** 0.88;
+      return [x, 0.864 + ry * round(Math.sin(a)), rz * round(Math.cos(a)) * (1 - 0.24 * Math.sin(a))];
+    };
+    grid(carbon, 24, 64, throat, true);
+    for (const s of [-1, 1]) tube(carbon, [-1.49, 0.762, 0.045 * s], [-1.47, 0.966, 0.02 * s], 0.007, 0.006, 12, 0.6);
     for (const s of [-1, 1]) {
       grid(decal, 18, 4, (u, v) => [
         -0.959 + 0.459 * (s > 0 ? u : 1 - u),
@@ -3510,7 +3702,7 @@ export function geometry() {
     }
     return { parts, pose };
   }
-  return { vertices, indices, chassis, flaps, linkages, panels, powerUnit, axleParts, suspension };
+  return { vertices, indices, chassis, bargeboard, flaps, linkages, panels, powerUnit, axleParts, suspension };
 }
 
 // A fixed-axis rotation is affine in sin(theta) and cos(theta). Three
@@ -3555,72 +3747,66 @@ export function wingBuffer() {
   };
 }
 
-// Sample stream tubes at fixed x stations. Their travel coordinate is the
-// integral of ds / local speed. Only the dye phase advances between changes.
-// Unit-speed incompressible potential flow in a longitudinal sidepod section.
-// Solve Laplace's equation for the streamfunction with constant values on
-// the floor and shell. Cache the field because both move with the chassis.
-function sideField() {
-  const nx = 157,
-    ny = 71,
-    d = 0.02,
-    x0 = -3.04,
-    split = 0.207;
-  const psi = new Float64Array(nx * ny),
-    fixed = new Uint8Array(nx * ny);
-  const profiles = Array.from({ length: nx }, (_, i) => {
-    const x = x0 + i * d;
-    let a = 0,
-      b = 1;
-    for (let n = 0; n < 14; n++) {
-      const m = (a + b) / 2;
-      if (station(podStations, m)[0]! < x) a = m;
-      else b = m;
+// Particle paths over and under the sidepod, traced through the solved 3D
+// flow. Each passes through a seed spread across the crown, around the
+// shoulder or along the undercut. Stations hold x, height above the reference
+// plane, z and velocity over inlet speed.
+type PodPath = { points: number[]; upper: boolean };
+function* tracePod(air: Uint32Array, count: number): Generator<void, PodPath[]> {
+  const lift = fieldRide / 1000;
+  const v: V = [0, 0, 0];
+  const open = (x: number, y: number, z: number) => z > 0 && isAir(air, x, y + lift, z);
+  function trace([x, y, z]: V, step: number) {
+    const points: number[] = [];
+    for (let i = 0; i < 260 && open(x, y, z); i++) {
+      sampleCarField(air, x, y + lift, z, v);
+      const speed = Math.hypot(...v);
+      if (speed < 0.12) break;
+      points.push(x, y, z, speed);
+      if (step > 0 ? x >= 0.75 : x <= -2.95) break;
+      const half = step / speed / 2;
+      sampleCarField(air, x + half * v[0], y + lift + half * v[1], z + half * v[2], v);
+      const k = step / Math.hypot(...v);
+      x += k * v[0];
+      y += k * v[1];
+      z += k * v[2];
     }
-    const u = (a + b) / 2;
-    const [, top, , outer] = station(podStations, u) as [number, number, number, number];
-    const bottom = podSurface(u, -0.098, 1)[1];
-    const nose = smooth((x + 2.216) / 0.148),
-      tail = 1 - smooth((x + 0.86) / 0.55);
-    const low = mix(split, mix(0.308, bottom, nose), tail);
-    const high = mix(split, mix(0.308, top, nose), tail);
-    return { x, outer, low, high, body: nose > 0 && tail > 0 };
-  });
-  for (let i = 0; i < nx; i++)
-    for (let j = 0; j < ny; j++) {
-      const { low, high, body } = profiles[i]!,
-        y = 0.019 + j * d,
-        k = i * ny + j;
-      const solid = body && y >= low - 0.009 && y <= high + 0.009;
-      fixed[k] = solid ? 1 : 0;
-      psi[k] = solid ? split : y;
-    }
-  for (let iter = 0; iter < 350; iter++) {
-    let error = 0;
-    for (let i = 1; i < nx - 1; i++)
-      for (let j = 1; j < ny - 1; j++) {
-        const k = i * ny + j;
-        if (fixed[k]) continue;
-        const diff = (psi[k - 1]! + psi[k + 1]! + psi[k - ny]! + psi[k + ny]!) * 0.25 - psi[k]!;
-        psi[k] = psi[k]! + 1.87 * diff;
-        error = Math.max(error, Math.abs(diff));
-      }
-    if (error < 1e-6) break;
+    return points;
   }
-  return (lower: boolean, f: number) =>
-    profiles.map(({ x, outer }, i) => {
-      const level = lower ? mix(0.066, 0.182, f) : mix(0.23, 0.345, f);
-      let j = 1;
-      while (j < ny - 2 && psi[i * ny + j]! < level) j++;
-      const k = i * ny + j,
-        t = (level - psi[k - 1]!) / Math.max(1e-8, psi[k]! - psi[k - 1]!);
-      const y = 0.019 + (j - 1 + t) * d;
-      const u = (psi[k]! - psi[k - 1]!) / d;
-      const w = i > 0 && i < nx - 1 ? (psi[k - ny]! - psi[k + ny]!) / (2 * d) : 0;
-      return { x, y, outer, speed: Math.hypot(u, w) };
-    });
+  const paths: PodPath[] = [];
+  function add(seed: V, upper: boolean) {
+    const back = trace(seed, -0.024),
+      ahead = trace(seed, 0.024);
+    if (ahead.length < 4 * 40 || back.length < 4 * 20) return;
+    const points: number[] = [];
+    for (let k = back.length - 4; k > 0; k -= 4) points.push(...back.slice(k, k + 4));
+    paths.push({ points: points.concat(ahead), upper });
+  }
+  const over = Math.ceil(count * 0.7),
+    under = Math.ceil(count / 4);
+  for (let i = 0; i < over; i++) {
+    yield;
+    const f = (i + 0.5) / over;
+    const u = mix(0.27, 0.36, (i * 0.618034) % 1);
+    // Even steps from the outboard shoulder, across the scoop, to the engine cover.
+    const across = mix(0.05, 0.41, f ** 0.7);
+    const a = podSurface(u, across, 1),
+      b = podSurface(u, across + 0.004, 1);
+    const n = Math.hypot(b[1] - a[1], b[2] - a[2]);
+    // Step off the skin to the nearest open air, then alternate two layers.
+    let gap = 0.01;
+    const at = (d: number): V => [a[0], a[1] - (d * (b[2] - a[2])) / n, a[2] + (d * (b[1] - a[1])) / n];
+    while (gap < 0.08 && !open(...at(gap))) gap += 0.004;
+    add(at(gap + 0.006 + 0.022 * (i % 2)), true);
+  }
+  for (let i = 0; i < under; i++) {
+    yield;
+    const f = (i + 0.5) / under;
+    add([-1.3, mix(0.1, 0.21, (i * 0.618034 + 0.3) % 1), mix(0.42, 0.62, f)], false);
+  }
+  return paths;
 }
-let podField: ReturnType<typeof sideField> | undefined;
+const podPaths = new WeakMap<Uint32Array, { count: number; paths: PodPath[] }>();
 
 // The GPU evaluates one tracer per cell of convective distance. Wrapping at
 // a whole number of noise periods keeps motion continuous on long runs.
@@ -3858,48 +4044,85 @@ export function wakeRise(setup: Setup, solution = operatingLoads(setup)) {
   return null;
 }
 
-// Use only domains with a 3D velocity model. The near-wheel fields end
-// at the front floor fences and the inlet of the rear wake respectively.
-export function* wheelVortices() {
-  const tyreDomain = (tyre: Tyre, axle: number, count: number) => ({
-    origin: [axle + tyre.radius + 0.018, 0, wheelCenter(tyre) - 0.26] as V,
-    step: [0.031, 0.018, 0.02] as V,
-    counts: [count, 20, 27] as V,
-    sample: (x: number, y: number, z: number) => tyreWake(x - axle, y, z - wheelCenter(tyre), tyre),
-  });
-  return yield* vortexSurface([tyreDomain(frontTyre, -3.4, 10), tyreDomain(rearTyre, 0, 13)], 1);
-}
-
 function rearPair(height: number, cl: number) {
   return wingPair(pivotX, height, span, (cl * chord * span) / 2, 0.069, 0.0065, 0.7);
 }
 
-export function* vortexGeometry(setup: Setup, volume = false) {
-  const solution = operatingLoads(setup);
-  yield;
-  const height = wakeHeight(setup.ride);
-  // Isolate the wing term before differentiating. The projected grid is
-  // too coarse to distinguish a weak tip vortex from its inlet residual.
-  const rear = {
-    origin: [0.75, height - 0.18, 0.27] as V,
-    step: [0.0625, 0.024, 0.025] as V,
-    counts: [41, 26, 21] as V,
-    sample: rearPair(height, solution.cl).sample,
+// The vortices the solved loads shed, on the z > 0 half. Helmholtz's theorem
+// ties each strength to the change in circulation where it leaves the car.
+export function vortexSources(setup: Setup, solution = operatingLoads(setup)): VortexSource[] {
+  const { foreWing, locked, dive, cl, floorCp } = solution;
+  const ground = setup.ride / 1000;
+  const sources: VortexSource[] = [];
+  function shed(
+    name: string,
+    circulation: number,
+    [x, y, z]: V,
+    core: number,
+    end: number,
+    more: Partial<VortexSource> = {},
+  ) {
+    if (Math.abs(circulation) < 0.012) return;
+    const strength = Math.abs(circulation);
+    sources.push({
+      name,
+      spin: circulation > 0 ? 1 : -1,
+      start: [x, y + ground, z],
+      core,
+      end,
+      strength: () => strength,
+      ...more,
+    });
+  }
+  // The front tip load leaves in two parts, over the endplate and round the
+  // footplate. The split is an estimate.
+  const frontChord = frontSections.reduce((sum, f) => sum + f.c, 0);
+  const tip = (foreWing.cl * frontChord) / 2;
+  const [topX, topY, topZ] = endplateWall(1, 1, 1);
+  shed("Front wing tip", 0.6 * tip, [topX, topY, topZ], 0.024, -0.3);
+  const [footX, footY, footZ] = footplate(1, 0.75, 1);
+  shed("Footplate", 0.4 * tip, [footX, footY + 0.02, footZ], 0.022, -0.3);
+  // Open flaps leave the fixed centre section carrying more than its neighbours.
+  const [rootX, rootY, rootZ] = frontPoint(2, 1, flapRoot, 0, 1);
+  shed("Flap root", ((locked.cl - foreWing.cl) * frontChord) / 2, [rootX, rootY, rootZ], 0.02, -0.9);
+  const blade = dive[2]!;
+  shed(
+    "Diveplane",
+    (blade.cl * blade.profile.c) / 2,
+    [blade.profile.x + blade.profile.c, blade.profile.y, diveTip],
+    0.016,
+    -1.6,
+  );
+  // Each tyre leaves a counter-rotating pair beside its contact patch.
+  for (const [tyre, axle, name, end] of [
+    [frontTyre, -3.4, "Front tyre", -0.3],
+    [rearTyre, 0, "Rear tyre", 3.1],
+  ] as const)
+    for (const spin of [1, -1]) {
+      const x = axle + tyre.radius;
+      shed(name, spin * tau * 0.53 * 0.051, [x, 0.145 - ground, wheelCenter(tyre) - spin * 0.29 * tyre.width], 0.051, end, {
+        strength: (at) => (tau * 0.53 * 0.051) / (1 + 0.78 * (at - x)),
+      });
+    }
+  // Air drawn in under the floor edge rolls up along it. The share of the
+  // leakage that gathers into one core is an estimate.
+  const { lead, corner, step } = floorPlan;
+  const totals = [0];
+  for (let i = 0; i < 64; i++) {
+    const cp = floorCp(mix(lead, corner, (i + 0.5) / 64));
+    totals.push(totals[i]! + (0.15 * Math.max(0, -cp) * (corner - lead)) / 128);
+  }
+  const edge = (x: number) => {
+    const t = 64 * clamp((x - lead) / (corner - lead)),
+      i = Math.min(63, Math.floor(t));
+    return mix(totals[i]!, totals[i + 1]!, t - i);
   };
-  if (volume) return yield* vortexSurface([rear], 0.04);
-  // Stop before the tyre and suspension. The panel model gives an
-  // integrated load but cannot predict the downstream interaction.
-  const [x, y, tip] = frontPoint(2, 1, 1, 0, 1, setup.frontOpening);
-  const h = y + (setup.frontRide ?? setup.ride) / 1000;
-  const start = Math.max(x, endplateExit);
-  const tyreInlet = -3.4 - frontTyre.radius;
-  const front = {
-    origin: [start, h - 0.07, tip - 0.12] as V,
-    step: [(tyreInlet - start) / 16, 0.008, 0.008] as V,
-    counts: [17, 20, 24] as V,
-    sample: wingPair(x, h, frontHalf * 2, solution.mainFrontLoad / (2 * solution.q), 0.03, 0.003, 0.58, tip).sample,
-  };
-  return yield* vortexSurface([rear, front], 0.04);
+  shed("Floor edge", edge(corner), [lead, step / 2, floorHalf(lead) - 0.05], 0.02, 1.9, {
+    strength: edge,
+    rail: (x) => (x < corner - 0.05 ? [ground + step / 2, floorHalf(x) - 0.05] : null),
+  });
+  shed("Rear wing tip", (cl * chord) / 2, [0.673, 0.93, span / 2], 0.036, 3.25);
+  return sources;
 }
 
 function* wakeTraces(setup: Settings, count: number, flow: ReturnType<typeof flowBuffer>) {
@@ -4127,40 +4350,47 @@ export function boundaryLayer(edge: { x: number; y: number; speed: number }[], v
 // empirical pressure-recovery loss. Once the layer lifts off, continue
 // the core on the tangent to the roof and mix it out past the exit.
 export function diffuserLayer(speed: number, floorSpeed: (x: number) => number) {
+  const { lead, kick, exit } = floorPlan;
   const edge = Array.from({ length: 97 }, (_, i) => {
-    const x = -0.29 + (0.86 * i) / 96;
-    return { x, y: ramp(x), speed: floorSpeed(x) };
+    const x = mix(kick, exit, i / 96);
+    return { x, y: channelRise(x), speed: floorSpeed(x) };
   });
-  const layer = boundaryLayer(edge, speed / 3.6, 1.2);
-  const release = layer.separationX ?? 0.57;
-  function ceiling(x: number, z: number) {
-    const roof = deck(x, z);
-    if (x <= release) return roof;
-    const h = deck(release, z);
-    const slope = (h - deck(release - 0.001, z)) / 0.001;
-    const tangent = h + slope * (Math.min(x, 0.57) - release);
-    return mix(Math.min(roof, tangent), roof, smooth((x - 0.57) / 0.45));
+  const layer = boundaryLayer(edge, speed / 3.6, kick - lead);
+  const release = layer.separationX ?? exit;
+  function shed(x: number, roof: (x: number) => number) {
+    if (x <= release) return roof(x);
+    const h = roof(release);
+    const slope = (h - roof(release - 0.001)) / 0.001;
+    const tangent = h + slope * (Math.min(x, exit) - release);
+    return mix(Math.min(roof(x), tangent), roof(x), smooth((x - exit) / 0.45));
   }
-  return { edge, layer, release, ceiling };
+  return {
+    edge,
+    layer,
+    release,
+    mean: (x: number) => shed(x, channelRise),
+    ceiling: (x: number, z: number) => shed(x, (at) => deck(at, z)),
+  };
 }
 
-export function streamlines(setup: Setup, count: number, flow = flowBuffer(count)) {
-  const task = buildStreamlines(setup, count, flow);
+export function streamlines(setup: Setup, count: number, air?: Uint32Array, flow = flowBuffer(count)) {
+  const task = buildStreamlines(setup, count, flow, air);
   let result = task.next();
   while (!result.done) result = task.next();
   return result.value;
 }
 
-function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)) {
+function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count), air?: Uint32Array) {
   flow.reset();
   const solution = operatingLoads(setup);
   const { foreWing, field, floorCp, induced, throat, displacementChange, diffuserFlow } = solution;
+  const { lead, kick, exit: tail } = floorPlan;
   const floor = setup.ride * 0.001;
   // The channel solver gives the section mean. Advect the separated
   // core through the available area with the same inlet volume flux.
   const coreHeight = (x: number, z: number) =>
-    floor + diffuserFlow.ceiling(x, z) - displacementChange * smooth((x + 1.49) / 1.2);
-  const coreAxial = (x: number, height: number) => (throat * floor) / (height * flare(x));
+    floor + diffuserFlow.ceiling(x, z) - displacementChange * smooth((x - lead) / (kick - lead));
+  const coreAxial = (height: number) => (throat * floor) / height;
   const flapExit = foil(2, 1, setup.frontOpening ?? 0, 0, frontSections)[1];
   const wakeField = solvedWake(setup, solution);
   const steps = 220;
@@ -4195,21 +4425,20 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
         side = z,
         h = y;
       if (layer === "floor") {
-        side = z * flare(x);
         const gap = coreHeight(x, side);
-        axial = coreAxial(x, gap);
-        const entering = smooth((x + 3.49) / 0.74);
-        const exit = Math.max(0, x - 0.57);
+        axial = coreAxial(gap);
+        const entering = smooth((x - lead + 0.74) / 0.74);
+        const exit = Math.max(0, x - tail);
         // Feed the moving-ground channel from beneath the front mainplane.
-        h = fraction * mix(Math.min(floor * throat, floor + 0.019), gap, entering);
+        h = fraction * mix(Math.min(floor * throat, floor + 0.019), gap, Math.max(entering, smooth((x + 3.5) / 0.4)));
         h += fraction * (0.25 + 0.24 * induced) * (1 - Math.exp(-exit * 2.35));
-        side += z * 0.15 * smooth(exit / 0.88);
+        side += z * 0.45 * smooth(exit / 0.88);
         cp =
           (entering === 1
             ? 0
             : foreWing.field(x - sweep(z / frontHalf), h - floor - frontRise(z / frontHalf, 0)).cp * (1 - entering)) +
           entering * floorCp(x) -
-          0.16 * bell((x - 0.71) / 0.32);
+          0.16 * bell((x - tail - 0.14) / 0.32);
       } else if (layer === "outer") {
         const wheelX = x < -1.7 ? x + 3.4 : x;
         const near = bell(wheelX / 0.415);
@@ -4269,7 +4498,7 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
           ? mix(
               Math.sqrt(Math.max(0.12, 1 - cp)),
               (axial * length) / dx,
-              smooth((x + 3.49) / 0.74) * (1 - smooth((x - 0.57) / 1.2)),
+              smooth((x - lead + 0.74) / 0.74) * (1 - smooth((x - tail) / 1.2)),
             )
           : Math.sqrt(Math.max(0.12, 1 - cp)) * (1 - loss);
       if (j) travel += length / speed;
@@ -4293,11 +4522,11 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
     path(0.608 + f * 0.666, z, "wing");
     path(0.085 + 0.55 * f, 0.961 + 0.134 * f, "outer");
   }
-  // Seed each diffuser channel independently so particles stay between the flared fences.
+  // Seed each diffuser channel independently so particles stay between the fences.
   for (let i = 0; i < count; i++) {
     yield;
-    const channel = i % 3;
-    const z = mix((splitter[channel - 1] ?? 0) + 0.016, splitter[channel]! - 0.023, ((i + 0.5) * 0.618034) % 1);
+    const [inner, outer] = floorLanes[i % 2]!;
+    const z = mix(inner + 0.016, outer - 0.023, ((i + 0.5) * 0.618034) % 1);
     path(0.09 + 0.83 * ((i * 0.414214 + 0.5) % 1), z, "floor");
   }
   // Upper branch of the cylinder streamfunction y(1-R²/r²) = upstream offset.
@@ -4521,7 +4750,7 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
       const u = clamp((x + 2.71) / 0.71);
       const arch = Math.sin(pi * u);
       const z = 0.751 + 0.04 * f + 0.035 * bell((x + 2.82) / 0.16) - 0.068 * smooth((x + 2.46) / 0.72);
-      const y = floor + 0.045 + 0.036 * (i % 2) + 0.009 * arch - 0.004 * smooth((x + 2.31) / 0.46);
+      const y = floor + 0.07 + 0.018 * (i % 2) + 0.009 * arch - 0.004 * smooth((x + 2.31) / 0.46);
       const deficit = 0.26 * Math.exp(-(x + 2.98) / 0.65);
       const speed = (1 - deficit) * (1 + 0.22 * arch);
       if (prev) travel += Math.hypot(0.015, y - prev[1], z - prev[2]) / speed;
@@ -4544,11 +4773,11 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
       const turn = smooth((x + 1.91 - 0.28 * f) / 0.58);
       const angle = pi * turn;
       const z = mix(
-        0.731 + 0.034 * f + 0.021 * Math.sin(angle),
+        floorHalf(x) + 0.015 + 0.02 * f + 0.021 * Math.sin(angle),
         0.353 + 0.117 * f,
         smooth((x + 1.28 - 0.28 * f) / 0.75),
       );
-      const h = mix(floor + 0.044 + 0.035 * f, (floor + deck(x, z)) * (0.36 + 0.45 * f), turn);
+      const h = mix(floor + floorTop(x, z) + 0.02 + 0.035 * f, (floor + deck(x, z)) * (0.36 + 0.45 * f), turn);
       const cp = mix(-0.08, floorCp(x), turn) - 0.45 * Math.sin(angle) ** 2;
       if (prev) travel += Math.hypot(0.018, h - prev[1], z - prev[2]) / Math.sqrt(Math.max(0.15, 1 - cp));
       prev = [x, h, z];
@@ -4556,80 +4785,12 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
     }
     flow.end(start, true);
   }
-  const podStart = flow.length;
-  podField ??= sideField();
   // Approximate wake spreading and attenuation downstream of the front wing.
-  const wake = (x: number, z: number) => {
-    const distance = Math.max(0, x + 4.03);
-    const spread = frontHalf + 0.095 * distance;
-    const weight = (frontHalf / spread) * bell(z / spread);
-    return { rise: 2 * foreWing.induced * distance * weight, deficit: foreWing.induced * foreWing.cl * weight };
-  };
-  for (const lower of [true, false])
-    for (let i = 0; i < Math.ceil(count / 4); i++) {
-      yield;
-      const f = (i + 0.5) / Math.ceil(count / 4),
-        route = podField(lower, f);
-      const base = flow.begin();
-      let prev: V | undefined,
-        travel = 0;
-      for (let j = 0; j < route.length; j++) {
-        const { x, outer } = route[j]!;
-        let y = 0,
-          speed = 0;
-        for (let k = -3; k <= 3; k++) {
-          const q = route[clamp(j + k, 0, route.length - 1)]!,
-            weight = (4 - Math.abs(k)) / 16;
-          y += q.y * weight;
-          speed += q.speed * weight;
-        }
-        const taper = smooth((x + 0.97) / 0.63);
-        const clearance = lower ? 0.038 + 0.019 * f : 0.061 + 0.014 * f;
-        const z = mix(0.399 + 0.127 * f, outer - (lower ? 0.114 : 0.085) + 0.086 * f, smooth((x + 2.88) / 0.94));
-        const edge = outer + 0.029 + 0.029 * f;
-        const outside = mix(z, edge, smooth((x + 1.26) / 0.38));
-        // The shoulder sheet passes outboard of the mirror housing and
-        // relaxes back toward the downwash channel behind it.
-        const bypass = lower ? 0 : smooth((x + 2.78) / 0.36) * (1 - smooth((x + 2.245) / 0.48));
-        const side = mix(
-          mix(outside - (lower ? 0.062 * bell((x + 2.15) / 0.19) : 0), 0.738 + 0.061 * f, bypass),
-          0.38 + 0.08 * f,
-          smooth((x + 0.57) / 0.26),
-        );
-        const { rise, deficit } = wake(x, side);
-        const h =
-          floor +
-          mix(y + (lower ? -1 : 1) * displacementChange * smooth((x + 2.1) / 1.2), ramp(x) + clearance, taper) -
-          (lower ? Math.max(0, y - 0.121) * bell((x + 2.155) / 0.21) : 0) +
-          rise * (1 - smooth((x + 3.04) / 1.02)) * (lower ? 0.28 : 0.6);
-        const mirrorWake = lower
-          ? 0
-          : smooth((x + 2.31) / 0.12) * Math.exp(-Math.max(0, x + 2.22) / 0.38) * bell((side - 0.701) / 0.073);
-        speed = mix(speed, 1, taper) * (1 - deficit) * (1 - 0.15 * mirrorWake);
-        if (prev) travel += Math.hypot(x - prev[0], h - prev[1], side - prev[2]) / Math.max(0.12, speed);
-        prev = [x, h, side];
-        const fade = smooth(j / 22);
-        const loss = deficit + 0.15 * mirrorWake;
-        flow.sample(x, h, side, 1 - speed * speed - loss, travel, fade);
-      }
-      // Pass over the diffuser roof, inside the wheels and below the stays.
-      if (prev) {
-        const [x0, h0, z0] = prev;
-        const gap = h0 - floor - deck(x0, z0);
-        for (let j = 1; j <= 34; j++) {
-          const x = x0 + 0.02 * j;
-          const z = mix(z0, 0.316 + 0.086 * f, smooth((x - x0) / 0.53));
-          const h =
-            floor + deck(x, z) + mix(gap, 0.035 + 0.015 * f, smooth((x - x0) / 0.32)) + 0.19 * Math.max(0, x - 0.57);
-          const cp = field(x, h - floor).cp;
-          travel += Math.hypot(0.02, h - prev[1], z - prev[2]) / Math.sqrt(Math.max(0.12, 1 - cp));
-          flow.sample(x, h, z, cp, travel, 1);
-          prev = [x, h, z];
-        }
-        flow.downstream(wakeField);
-      }
-      flow.end(base, true);
-    }
+  function frontWake(x: number, z: number) {
+    const spread = frontHalf + 0.095 * Math.max(0, x + 4.03);
+    const share = (frontHalf / spread) * bell(z / spread);
+    return { rise: 2 * foreWing.induced * share, deficit: foreWing.induced * foreWing.cl * share };
+  }
   // Cooling stream separates at the projecting lip and terminates at the core.
   for (const s of [-1, 1])
     for (let i = 0; i < 4; i++) {
@@ -4641,15 +4802,14 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
           entry = smooth((x + 2.5) / 0.36),
           inside = smooth((x + 2.14) / 0.53);
         const z = s * (0.365 + 0.049 * i + 0.021 * entry + (0.036 - 0.003 * i) * inside);
-        const { rise, deficit } = wake(x, z);
-        const h = floor + 0.379 + 0.028 * i + 0.018 * entry - 0.026 * inside + rise * 0.32 * (1 - entry);
+        const { rise, deficit } = frontWake(x, z);
+        const h = floor + 0.379 + 0.028 * i + 0.018 * entry - 0.026 * inside + rise * (x + 4.03) * 0.32 * (1 - entry);
         const speed = (1 - deficit) * (1 - 0.23 * entry - 0.36 * inside);
         travel += 0.02 / speed;
         flow.sample(x, h, z, 1 - speed * speed, travel, smooth(j / 20) * (1 - smooth(inside)));
       }
       flow.end(base);
     }
-  const podEnd = flow.length;
   // Trace streamlines in both directions through the open slot. Seeding
   // upstream alone misses the narrow passage between the mainplane and flaps.
   function heightAt(points: V[], x: number, fallback: number) {
@@ -4754,9 +4914,9 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
     for (let lane = 0; lane < lanes; lane++) {
       const start = flow.begin();
       const f = (lane + 0.5) / lanes;
-      const channel = lane % 3;
+      const [inner, outer] = floorLanes[lane % 2]!;
       const z = diffuser
-        ? mix((splitter[channel - 1] ?? 0) + 0.022, splitter[channel]! - 0.024, f)
+        ? mix(inner + 0.022, outer - 0.024, f)
         : 0.176 + 0.265 * f + (f > 0.5 ? 0.04 : 0);
       const wall =
         diffuser || index === 0
@@ -4777,7 +4937,7 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
       for (let j = 0; j <= stations; j++) {
         const point = edge[j]!;
         const [x, y, side] = diffuser
-          ? [point.x, deck(point.x, z * flare(point.x)), z * flare(point.x)]
+          ? [point.x, deck(point.x, z), z]
           : front
             ? frontPoint(index, chordAt(j), z / frontHalf, -1, 1, opening)
             : rearPoint(index, chordAt(j), z, -1, opening);
@@ -4802,7 +4962,7 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
         const limit = wall ? heightAt(wall, x, -floor) + 0.002 : -0.85 * floor;
         const h = Math.max(limit, streamline);
         const deficit = clamp((attached - h) / (0.003 + thickness));
-        const speed = (diffuser ? coreAxial(x, floor + ceiling) : point.speed) * (0.89 - 0.34 * deficit);
+        const speed = (diffuser ? coreAxial(floor + ceiling) : point.speed) * (0.89 - 0.34 * deficit);
         if (j) travel += Math.hypot(x - lastX, h - lastH, side - lastZ) / speed;
         flow.sample(
           x,
@@ -4820,7 +4980,229 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
       flow.end(start, true);
     }
   }
+  // Last, so the other particles keep their places when the flow solve lands.
+  const podStart = flow.length;
+  if (air) {
+    let traced = podPaths.get(air);
+    if (traced?.count !== count) podPaths.set(air, (traced = { count, paths: yield* tracePod(air, count) }));
+    for (const { points, upper } of traced.paths) {
+      yield;
+      // The front wing's upwash bends the approach, and its wake arrives slower.
+      const heights: number[] = [];
+      let drop = 0;
+      for (let k = points.length - 4; k >= 0; k -= 4) {
+        const [x, y, z] = points.slice(k, k + 3) as V;
+        const next = points[k + 4] ?? x;
+        drop += frontWake(x, z).rise * (1 - smooth((x + 2.9) / 0.6)) * (next - x);
+        const thicker = (upper ? 1 : -1) * displacementChange * smooth((x + 2.1) / 1.2) * (1 - smooth((x + 0.4) / 0.4));
+        // The lowest ribbons ride over the rear wishbone, which the grid is too coarse to hold.
+        const over = upper ? Math.max(0, 0.455 - y) * bell((x - 0.05) / 0.16) : 0;
+        heights[k / 4] = Math.max(0.02, y + floor - drop + thicker + over);
+      }
+      const base = flow.begin();
+      let travel = 0;
+      for (let k = 0; k < points.length; k += 4) {
+        const [x, , z] = points.slice(k, k + 3) as V;
+        const h = heights[k / 4]!;
+        const { deficit } = frontWake(x, z);
+        const speed = points[k + 3]! * (1 - deficit);
+        if (k) travel += Math.hypot(x - points[k - 4]!, h - heights[k / 4 - 1]!, z - points[k - 2]!) / speed;
+        flow.sample(x, h, z, 1 - speed * speed - deficit, travel, smooth(k / 64));
+      }
+      if (points[points.length - 4]! >= 0.75) flow.downstream(wakeField);
+      flow.end(base, true);
+    }
+  }
+  const podEnd = flow.length;
   return { ...flow.finish(), podStart, podEnd };
+}
+
+// The drawn bodywork is a hollow shell with open cooling exits. For the 3D
+// flow, close it with closely spaced bulkheads from the skin to the
+// centreline, so no air passes through the car.
+export function bulkheads(): Batch {
+  const vertices: number[] = [],
+    indices: number[] = [];
+  function close(section: (v: number) => V, far?: (v: number) => V) {
+    const steps = 32;
+    const start = vertices.length / stride;
+    for (let i = 0; i <= steps; i++) {
+      const near = section(i / steps);
+      for (const end of [near, far?.(i / steps) ?? [near[0], near[1], 0]]) vertices.push(...end, 0, 0, 0, 0, 0, 0, 1);
+      if (i === steps) continue;
+      const a = start + 2 * i;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  for (let i = 0; i <= 120; i++) {
+    const u = mix(0.09, 0.985, i / 120);
+    // Join the crown to the underside, so the scoop along the deck stays open.
+    close(
+      (v) => podSurface(u, v / 2, 1),
+      (v) => podSurface(u, 1 - v / 2, 1),
+    );
+    close((v) => podSurface(u, mix(6, 11, v) / 16, 1));
+    close((v) => podFoot(u, v, 1));
+    // The undercut closes to less than the grid can carry. Fill it from there.
+    const [along, , under, outer] = station(podStations, u) as [number, number, number, number];
+    const reach = mix(Math.abs(podFoot(u, 0.5, 1)[2]), 0.94 * outer, smooth((0.175 - under) / 0.09));
+    close((v) => [along, mix(floorTop(along, reach), under + 0.03, v), reach]);
+    const x = mix(-1.3, -0.12, i / 120);
+    close((v) => {
+      const y = mix(floorTop(x, 0), 0.92, v);
+      return [x, y, coverWidth(x, y)];
+    });
+    const ahead = mix(-4.6, -1.5, i / 120);
+    const [, top, base] = sectionAtX(tub, ahead, openingStart);
+    close((v) => {
+      const y = mix(base!, top!, v);
+      return [ahead, y, wallWidth(ahead, y)];
+    });
+  }
+  return { vertices: new Float32Array(vertices), indices: new Uint32Array(indices) };
+}
+
+// Where a vertex sits on a lifting element: chord position, table row and
+// span loading. Zero marks every other surface. Rows pair the upper and
+// lower faces of the movable front elements, the fixed front elements, the
+// rear elements and the diveplane.
+export function wingCoordinates(vertices: Float32Array) {
+  const out = new Uint8Array((vertices.length / stride) * 4);
+  function place(p: number, x: number, y: number, load: number, row: number, profiles: typeof sections, index: number) {
+    const f = profiles[index]!;
+    const angle = (f.angle * pi) / 180;
+    const dx = x - f.x,
+      dy = y - f.y;
+    const t = (dx * Math.cos(angle) + dy * Math.sin(angle)) / f.c;
+    if (t < -0.02 || t > 1.02) return;
+    const h = dy * Math.cos(angle) - dx * Math.sin(angle);
+    const u = clamp(t);
+    const upper = foil(index, u, 0, 1, profiles),
+      lower = foil(index, u, 0, -1, profiles);
+    const along = (q: V) => (q[1] - f.y) * Math.cos(angle) - (q[0] - f.x) * Math.sin(angle);
+    const top = along(upper),
+      base = along(lower);
+    if (h > top + 0.003 || h < base - 0.003) return;
+    const q = (4 * p) / stride;
+    out[q] = Math.round((255 * Math.acos(1 - 2 * u)) / pi);
+    out[q + 1] = row + (h > (top + base) / 2 ? 0 : 1);
+    out[q + 2] = Math.round(170 * load);
+  }
+  const shape = (v: number) => (1 - 0.4 * v ** 4) / 0.92;
+  const inner = frontHalf * flapTip;
+  for (let p = 0; p < vertices.length; p += stride) {
+    const x = vertices[p]!,
+      y = vertices[p + 1]!,
+      z = Math.abs(vertices[p + 2]!);
+    if (x > 0.1 && y > 0.6 && z <= span / 2 + 0.001) {
+      const rise = spoon(z);
+      for (let i = 2; i >= 0; i--) {
+        const f = sections[i]!;
+        const u = clamp((x - f.x) / f.c);
+        const lift = i ? 1 : 1 + 0.82 * (1 - u) ** 2;
+        place(p, x, y - rise * lift, shape(z / (span / 2)), 13 + 2 * i, sections, i);
+      }
+    } else if (x < -3.8 && y < 0.45 && z < 0.73) {
+      const tip = tipWidth(x, y);
+      const v = z <= inner ? z / frontHalf : flapTip + ((z - inner) / (tip - inner)) * (1 - flapTip);
+      if (v > 1.004) continue;
+      const fixed = v < flapRoot || v >= flapTip;
+      for (let i = 2; i >= 0; i--) {
+        const f = frontSections[i]!;
+        // The shoulder stretches the chord by its own share of the position.
+        let shoulder = 0;
+        for (let pass = 0; i === 2 && pass < 12; pass++) {
+          const u = clamp((x - sweep(v) - shoulder - f.x) / (f.c * Math.cos((f.angle * pi) / 180)));
+          shoulder = 0.051 * bell((v - 0.755) / 0.163) * u * u;
+        }
+        const row = (i && fixed ? 7 : 1) + 2 * i;
+        place(p, x - sweep(v) - shoulder, y - frontRise(v, i), shape(Math.min(v, 1)), row, frontSections, i);
+      }
+    } else if (x < -3.8 && y < 0.45 && z < diveTip + 0.002) {
+      const root = tipWidth(x, y);
+      const v = clamp((z - root) / (diveTip - root));
+      place(p, x, y, (4 / pi) * Math.sqrt(1 - 0.96 * v * v), 19, [diveSection(v)], 0);
+    }
+  }
+  return out;
+}
+
+// Pressure on both faces of every element from its panel circulation. The
+// loading keeps its leading-edge form, and Riegels' factor rounds the nose.
+export function wingPressures(
+  { foreWing, locked, dive, field, panels, cl, induced }: ReturnType<typeof loads>,
+  { opening, frontOpening = 0, speed }: Setup,
+) {
+  const out = new Float32Array(chordSamples * elementRows);
+  const beta = Math.sqrt(1 - (speed / (3.6 * 343)) ** 2);
+  const primitive = (t: number) => Math.sqrt(t * (1 - t)) + Math.asin(Math.sqrt(t));
+  // Scale each wing's loading so its pressure integrates to the solved lift.
+  let lift = 0,
+    scale = 1;
+  function element(
+    row: number,
+    solution: typeof foreWing,
+    profiles: typeof sections,
+    index: number,
+    angle: number,
+  ) {
+    const { c, thickness } = profiles[index]!;
+    const own = solution.panels.slice(10 * index, 10 * index + 10);
+    const loading = own.map((p, k) => p.strength / c / (primitive((k + 1) / 10) - primitive(k / 10)));
+    for (let i = 0; i < chordSamples; i++) {
+      const t = clamp((1 - Math.cos((pi * i) / (chordSamples - 1))) / 2, 0.0004, 1);
+      const s = clamp(10 * t - 0.5, 0, 9),
+        k = Math.min(8, Math.floor(s));
+      const jump = scale * mix(loading[k]!, loading[k + 1]!, s - k) * Math.sqrt((1 - t) / t);
+      const [x, y] = foil(index, t, angle, 0, profiles);
+      const before = foil(index, Math.max(0, t - 0.02), angle, 0, profiles),
+        after = foil(index, Math.min(1, t + 0.02), angle, 0, profiles);
+      const run = Math.hypot(after[0] - before[0], after[1] - before[1]);
+      const { u, w } = solution.field(x, y);
+      const tangential = (u * (after[0] - before[0]) + w * (after[1] - before[1])) / run;
+      const mean = 1 + scale * (tangential - 1) + 1.2 * thickness;
+      const slope =
+        5 * thickness * (0.14845 / Math.sqrt(t) - 0.126 - 0.7032 * t + 0.8529 * t * t - 0.4144 * t ** 3);
+      const step = Math.sin((pi * i) / (chordSamples - 1)) * (pi / (chordSamples - 1)) * 0.5;
+      lift += (2 * mean * jump * c * step) / (1 + slope * slope) / beta;
+      for (const face of [0, 1]) {
+        const cp = (1 - (mean + (face - 0.5) * jump) ** 2 / (1 + slope * slope)) / beta;
+        // A real nose bubble bursts before thin leading-edge peaks grow past this.
+        out[(row - 1 + face) * chordSamples + i] = cp < -3 ? -3 - 3 * Math.tanh((-3 - cp) / 3) : cp;
+      }
+    }
+  }
+  function surface(row: number, solution: typeof foreWing, profiles: typeof sections, angle: number) {
+    scale = 1;
+    for (let pass = 0; pass < 5; pass++) {
+      lift = 0;
+      for (const i of profiles.keys()) element(row + 2 * i, solution, profiles, i, angle);
+      if (lift * solution.cl > 0) scale *= (solution.cl * profiles.reduce((sum, f) => sum + f.c, 0)) / lift;
+    }
+  }
+  surface(1, foreWing, frontSections, frontOpening);
+  surface(7, locked, frontSections, 0);
+  surface(13, { panels, field, cl, induced }, sections, opening);
+  surface(19, dive[1]!, [dive[1]!.profile], 0);
+  return out;
+}
+
+// Velocity each wing adds to the free stream, in its own section plane.
+export function wingWash({ foreWing, field }: ReturnType<typeof loads>) {
+  const [nx, ny] = washSize;
+  const out = new Float32Array(2 * nx * ny * 2);
+  for (const [layer, box] of washBoxes.entries())
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const { u, w } = (layer ? field : foreWing.field)(
+          box.x + (box.width * (i + 0.5)) / nx,
+          box.y + (box.height * (j + 0.5)) / ny,
+        );
+        const p = 2 * (i + nx * (j + layer * ny));
+        out[p] = u - 1;
+        out[p + 1] = w;
+      }
+  return out;
 }
 
 const projection = `
@@ -4832,9 +5214,7 @@ uniform vec2 scale;
 uniform float ride;
 uniform float pitch;
 uniform float time;
-uniform bool section;
 vec4 project(vec3 p){
-  if(section)return vec4((p.xy+vec2(.338,-.464))*scale/4.53,-p.z*.46,1.);
   vec3 a=p-eye;
   float z=dot(a,forward);
   return vec4(scale*vec2(dot(a,across),dot(a,up)),z*1.01-.20,z);
@@ -4875,13 +5255,16 @@ layout(location=1) in vec3 normal;
 layout(location=2) in float kind;
 layout(location=3) in vec2 tex;
 layout(location=4) in float travel;
+layout(location=5) in vec4 wing;
 ${articulation}
 uniform int selectedGear;
 out vec3 P,N;
 out float lift;
 out vec2 uv;
 flat out int part;
+out vec3 wingAt;
 void main(){
+  wingAt=wing.xyz*vec3(1.,255.,1.5);
   mat4 frame=frameOf(travel);
   lift=travel<0.?1.:travel;
   P=(frame*vec4(pos,1.)).xyz+shift;
@@ -4891,6 +5274,30 @@ void main(){
   uv=tex;
   gl_Position=project(P);
 }`;
+// A diverging scale over a dark neutral: both signs brighten away from
+// ambient, so strong loads stand out in either direction.
+const pressureStops = [
+  [-1, "#d8f6ff"],
+  [-0.62, "#38c1ff"],
+  [-0.28, "#2268cf"],
+  [0, "#30363f"],
+  [0.35, "#a5512a"],
+  [0.7, "#ff9d3c"],
+  [1, "#ffe9b0"],
+] as const;
+const stopColor = (hex: string) =>
+  `vec3(${[1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).join(",")})`;
+const pressurePaint = `
+vec3 pressureTint(float cp){
+  float s=pressureScale(cp);
+  vec3 c=${stopColor(pressureStops[0][1])};
+  ${pressureStops
+    .slice(1)
+    .map(([at, hex], i) => `c=mix(c,${stopColor(hex)},smoothstep(float(${pressureStops[i]![0]}),float(${at}),s));`)
+    .join("\n  ")}
+  return c;
+}`;
+const halfWing = (at: (v: number) => number) => Array.from({ length: 33 }, (_, i) => at(i / 32));
 const fragment = `#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
@@ -4909,6 +5316,17 @@ out vec4 color;
 float sq(float a){return a*a;}
 float soft(float d,float width){return exp(-sq(d/width));}
 float rideAt(vec3 p){return ride+pitch*(p.x+${-throatX});}
+// 1 paints the pressure field, 2 writes it out for the probe.
+uniform int paintMode;
+${surfacePressure({
+  half: frontHalf,
+  sweep: halfWing(sweep),
+  rise: halfWing((v) => frontRise(v, 0)),
+  rearHalf: span / 2,
+  tyres: [frontTyre, rearTyre].map((tyre, i) => ({ x: i ? 0 : -3.4, height: hubHeight(tyre), radius: tyre.radius })),
+  floor: floorPlan,
+})}
+${pressurePaint}
 float hash(vec2 p){
   vec3 p3=fract(p.xyx*.1031);
   p3+=dot(p3,p3.yzx+33.33);
@@ -4944,12 +5362,12 @@ float twill(vec3 p,vec3 r){
   return (crown*(.34+.94*soft(lobe,.45))-.47)*(1.-smoothstep(.20,.92,footprint));
 }
 void main(){
-  if(section&&(part>=20||P.x< -1.54))discard;
   int k=part>=40?part:part%20;
   vec3 p=P;
   bool frontAxle=p.x< -2.;
   float hubHeight=frontAxle?${hubHeight(frontTyre)}:${hubHeight(rearTyre)};
   if(k==11){
+    if(eye.y<0.||paintMode==2)discard;
     vec2 g=abs(fract(p.xz*2.+.5)-.5);
     vec2 line=1.-smoothstep(vec2(0.),fwidth(p.xz)*2.1,g);
     float fade=1.-smoothstep(.89,2.84,length(vec2(max(0.,abs(p.x+1.79)-1.54),p.z)));
@@ -4961,16 +5379,32 @@ void main(){
     float value=(.104+.032*max(line.x,line.y)+.027*pool)*(.46+.54*lit)*(1.-.68*contact)*(1.-.51*pool);
     color=vec4(vec3(.92,1.,1.08)*value*fade,fade);return;
   }
-  vec3 v=section?vec3(0.,0.,1.):normalize(eye-p);
+  vec3 v=normalize(eye-p);
   vec3 n=normalize(dot(N,N)<.0001?cross(dFdx(p),dFdy(p)):N);
   if(dot(v,n)<0.)n=-n;
-  vec3 r=reflect(-v,n);
   float facing=max(0.,dot(n,v));
   vec3 key=normalize(vec3(-.44,1.,.63));
+  if(paintMode>0){
+    // The paint hides the materials, so skip their shading.
+    int region;
+    float cp=surfaceCp(p,n,k,lift,region);
+    if(paintMode==2){color=encodePressure(cp,region);return;}
+    float ao=eye.y<0.?1.:.57+.43*smoothstep(.0,.32,p.y);
+    ao*=1.-.39*soft(length(vec2(p.x,p.y-${hubHeight(rearTyre)})),.394)*soft(abs(p.z)-.54,.21);
+    vec3 tint=pressureTint(cp);
+    // Even light from every side keeps the scale readable, also from below.
+    float form=.62+.22*n.y*n.y+.16*max(dot(key,n),0.)+.16*facing;
+    vec3 c=tint*(form*mix(1.,ao,.45)+.4*pow(1.-min(facing,1.),4.))+.05*soft(reflect(-v,n).y-.69,.11);
+    color=vec4(mix(c,vec3(1.),.34*isobars(cp)),1.);
+    return;
+  }
+  vec3 r=reflect(-v,n);
   float sun=visibility(p+n*(lightFrame.z>1.?.0007:.003));
   p-=shift;
   float diffuse=.32+.293*max(n.y,0.)+.53*max(dot(key,n),0.)*sun+.09*max(n.x,0.);
   float ao=.57+.43*smoothstep(.0,.32,p.y);
+  // A work light from below while the camera inspects the floor.
+  if(eye.y<0.)ao=1.;
   ao*=1.-.39*soft(length(vec2(p.x,p.y-${hubHeight(rearTyre)})),.394)*soft(abs(p.z)-.54,.21);
   float z=abs(p.z);
   if(p.x< -3.79){
@@ -5003,6 +5437,8 @@ void main(){
       if(p.x< -1.28)ink=mix(vec3(.065,.069,.078),ink,smoothstep(-aa,aa,h-belt));
       if(p.x< -4.01)ink=vec3(.065,.069,.078);
       if(p.x> -1.65 && p.x<-.27 && p.x+.93*h>-.954 && p.x+.93*h<-.336)ink=vec3(.06,.067,.086);
+      // Bare carbon below the sidepod overhang.
+      if(p.x> -1.65 && p.x<-.42 && h<.31)ink=vec3(.057,.058,.062);
     }
     if(k==13){
       float edge=p.y-rideAt(p)-.196-.11*(p.x+.84);
@@ -5018,7 +5454,7 @@ void main(){
     float bodyU=max(0.,(uv.x-.2)/.8);
     float split=sin(bodyU*10.+.35)*.023+.068;
     float paintMask=smoothstep(split,split+.002,angle)*(1.-smoothstep(.38,.382,angle));
-    paintMask*=smoothstep(.008,.084,uv.x);
+    paintMask*=smoothstep(.166,.168,uv.x);
     paintMask*=1.-smoothstep(.32,.322,bodyU+.49*(angle-.18)) + smoothstep(.57,.572,bodyU+.49*(angle-.18));
     ink=mix(vec3(.063,.072,.09),vec3(1.,.475,.047),paintMask);
 
@@ -5127,9 +5563,8 @@ void main(){
   }else if(k==0||k==12){
     c+=vec3(.264,.257,.242)*soft(r.z-.39*r.x-.275,.023)*smoothstep(-.06,.52,r.y);
   }
+  if(eye.y<0.)c+=vec3(.44,.46,.49)*pow(max(dot(n,normalize(vec3(.42,-1.,.2*sign(p.z)))),0.),7.);
   c*=ao;
-  if(section&&p.y<ride+.64)c*=.67;
-  if(section&&p.x>.10&&p.y>ride+.655)c=mix(c,vec3(.89,.96,1.),.75);
   color=vec4(c+.012*grain,1.);
 }`;
 
@@ -5148,7 +5583,7 @@ layout(location=1) in vec3 sampleData;
 uniform float pixelHeight;
 uniform bool volume;
 uniform bool meanWake;
-uniform bool vortexMode;
+uniform bool quiet;
 uniform bool handoff;
 uniform highp sampler3D motion;
 uniform float cycle,gain;
@@ -5171,10 +5606,10 @@ void main(){
   float cp=sampleData.x;
   dye=pressure(cp);
   edge=sampleData.z;
-  fade=(section?smoothstep(-3.05,-1.37,pos.x):smoothstep(-5.52,-4.39,pos.x))*(1.-smoothstep(.76,2.45,pos.x));
+  fade=smoothstep(-5.52,-4.39,pos.x)*(1.-smoothstep(.76,2.45,pos.x));
   distanceAlong=sampleData.y;
   vec3 location=pos;
-  if(!section && (meanWake || !handoff) && pos.x>.75){
+  if((meanWake || !handoff) && pos.x>.75){
     float blend=smoothstep(.75,1.02,pos.x)*(1.-smoothstep(1.4375,1.6875,max(pos.y,abs(pos.z))));
     vec4 delta=residual(pos,cycle);
     // Short backward characteristic, trapezoidal integration of the
@@ -5186,11 +5621,7 @@ void main(){
     cp+=blend*(meanWake&&!volume?delta.x:delta.w);
     dye=pressure(cp);
   }
-  if(section){
-    if(abs(pos.z)>.57)fade=0.;
-    if(pos.y<.25)fade*=.48;
-    location.z=pos.y<.25?.62:-.32;
-  }else if(meanWake){
+  if(meanWake){
     fade=smoothstep(.75,1.02,pos.x)*(1.-smoothstep(2.52,3.25,pos.x));
     if(!volume){
       float speed=cp;
@@ -5202,7 +5633,7 @@ void main(){
   }else{
     if(!handoff)fade=.78*smoothstep(-5.52,-4.39,pos.x)*(1.-smoothstep(2.52,3.25,pos.x));
   }
-  if(!section && (!volume || meanWake)){
+  if(!volume || meanWake){
     // Synthetic sub-grid mixing, distinct from the solved residual. A
     // cross-plane streamfunction gives paired lateral and vertical motion.
     // Integer harmonics stay continuous when the particle clock wraps.
@@ -5235,15 +5666,15 @@ void main(){
     fade*=1.-smoothstep(.75,1.02,pos.x);
     if(!volume){dye=vec3(.53,.63,.72);fade*=.33;}
   }
-  if(vortexMode){dye=vec3(.55,.62,.7);fade*=.48;}
+  if(quiet){dye=vec3(.55,.62,.7);fade*=.32;}
   // Paths are traced around the level car. Shear them with the pitched body.
   // Fade the shear out ahead of the nose, behind the gearbox and at the road.
   float onCar=smoothstep(-5.6,-4.9,location.x)*(1.-smoothstep(.8,1.5,location.x))*smoothstep(0.,.04,location.y);
-  if(!section)location.y+=pitch*(location.x+${-throatX})*onCar;
+  location.y+=pitch*(location.x+${-throatX})*onCar;
   gl_Position=project(location);
-  vec2 normal=section?vec2(0.,1.):normalize(vec2(-up.x,across.x+.0001));
-  float width=section?.004:clamp(.0105/scale.y,.0035,.011);
-  float pixels=width*scale.y*pixelHeight/(2.*(section?4.53:gl_Position.w));
+  vec2 normal=normalize(vec2(-up.x,across.x+.0001));
+  float width=clamp(.0105/scale.y,.0035,.011);
+  float pixels=width*scale.y*pixelHeight/(2.*gl_Position.w);
   float halfWidth=max(.95,pixels);
   fade*=min(1.,pixels/halfWidth);
   gl_Position.xy+=normal*edge*halfWidth*2.*gl_Position.w/pixelHeight*vec2(scale.x/scale.y,1.);
@@ -5270,150 +5701,6 @@ void main(){
   if(alpha<.004)discard;
   if(!hardwareDepth&&gl_FragCoord.z>texelFetch(sceneDepth,ivec2(gl_FragCoord.xy),0).r)discard;
   color=vec4(dye*alpha,alpha);
-}`;
-
-// In the longitudinal cut, sample the same circulation directly on a fixed grid.
-// A regularized core keeps the discrete bound vortices finite inside each foil.
-const frontScale = 3.6;
-const frontMid = 4.255;
-const frontSectionX = (x: number) => (x + frontMid) * frontScale - 0.338;
-const frontSectionY = (y: number) => (y - 0.169) * frontScale + 0.464;
-function* frontStreamlines(setup: Settings, flow: ReturnType<typeof flowBuffer>) {
-  const { foreWing } = operatingLoads(setup);
-  flow.reset();
-  const gap = (setup.frontRide ?? setup.ride) / 1000;
-  const dx = 0.005;
-  const count = setup.traces;
-  // Advance with midpoint integration. Discard paths entering the regularized
-  // vortex cores, where the thin camber-line model cannot resolve the skin.
-  const slope = (u: number, w: number) => clamp(w / Math.max(0.2, u), -2, 2);
-  for (let i = 0; i < count; i++) {
-    yield;
-    let y = (0.462 * (i + 0.5)) / count - gap,
-      travel = 0;
-    const base = flow.begin();
-    for (let j = 0; j <= 244; j++) {
-      const x = -4.865 + j * dx;
-      const { u, w, cp } = foreWing.field(x, y);
-      let clearance = Infinity;
-      if (x > -4.57 && x < -3.92) {
-        for (const panel of foreWing.panels) clearance = Math.min(clearance, (x - panel.x) ** 2 + (y - panel.y) ** 2);
-      }
-      const edge = smooth((Math.sqrt(clearance) - 0.018) / 0.018) * smooth(j / 18) * smooth((244 - j) / 18);
-      flow.sample(frontSectionX(x), frontSectionY(y + gap), 0, cp, travel, edge);
-      if (clearance < 0.018 ** 2 || u < 0.12 || y + gap > 0.56) break;
-      const mid = foreWing.field(x + dx / 2, y + dx * 0.5 * slope(u, w));
-      y += dx * slope(mid.u, mid.w);
-      travel += dx / Math.max(0.12, mid.u);
-    }
-    flow.end(base);
-  }
-  return { ...flow.finish(), podStart: 0, podEnd: 0 };
-}
-
-function pressureGrid(front: boolean) {
-  // Topology stays fixed for all slider positions, including both load arrows.
-  const points = front ? 193 * 93 + 4 + 6 * 65 * 2 : 151 * 91 + 96 * 2 + 4 * 4;
-  const cells = front ? 192 * 92 + 1 + 6 * 64 : 150 * 90 + 95 + 4;
-  return { vertices: new Float32Array(points * 5), indices: new Uint32Array(cells * 6), ready: false };
-}
-function pressureSlice(setup: Settings, grid: ReturnType<typeof pressureGrid>) {
-  const { foreWing, field, floorCp, down, drag } = operatingLoads(setup, setup.density);
-  const height = setup.ride * 0.001,
-    frontHeight = (setup.frontRide ?? setup.ride) * 0.001;
-  const { vertices, indices } = grid;
-  let cursor = 0,
-    index = 0;
-  function surface(nx: number, ny: number, sample: (u: number, v: number) => number[]) {
-    const start = cursor / 5;
-    for (let i = 0; i <= nx; i++)
-      for (let j = 0; j <= ny; j++) {
-        const point = sample(i / nx, j / ny);
-        for (let k = 0; k < 5; k++) vertices[cursor++] = point[k]!;
-        if (!grid.ready && i < nx && j < ny) {
-          const a = start + i * (ny + 1) + j,
-            b = a + ny + 1;
-          indices[index++] = a;
-          indices[index++] = b;
-          indices[index++] = b + 1;
-          indices[index++] = a;
-          indices[index++] = b + 1;
-          indices[index++] = a + 1;
-        }
-      }
-  }
-  if (setup.focus === "Front") {
-    // Display the solved inboard section at 3x the rear section scale.
-    const map = (x: number, y: number, z: number, cp: number, alpha: number) => [
-      frontSectionX(x),
-      frontSectionY(y),
-      z,
-      cp,
-      alpha,
-    ];
-    surface(192, 92, (u, v) => {
-      const x = mix(-4.865, -3.645, u),
-        y = 0.56 * v;
-      const { cp } = foreWing.field(x, y - frontHeight);
-      return map(
-        x,
-        y,
-        -0.5,
-        cp,
-        0.84 * smooth(Math.abs(cp) * 2.4) * smooth((1 - v) * 4) * smooth(u * 7) * smooth((1 - u) * 7),
-      );
-    });
-    surface(1, 1, (u, v) => map(mix(-4.865, -3.645, u), -0.002 * v, 0.2, 7, 0.72));
-    for (let i = 0; i < 3; i++)
-      for (const outline of [true, false]) {
-        surface(64, 1, (u, v) => {
-          const q = foil(i, (1 - Math.cos(pi * u)) * 0.5, setup.frontOpening ?? 0, 2 * v - 1, frontSections);
-          return map(q[0], q[1] + frontHeight + (outline ? 0.0014 * (2 * v - 1) : 0), 0.6, outline ? 7 : 6, 1);
-        });
-      }
-    return { vertices, indices };
-  }
-  surface(150, 90, (u, v) => {
-    const x = mix(-0.83, 1.43, u),
-      y = mix(0.24, 1.49, v);
-    const { cp } = field(x, y - height);
-    const alpha =
-      0.76 *
-      smooth(Math.abs(cp) * 2.4) *
-      smooth((y - 0.24) * 4) *
-      smooth((1.49 - y) * 4) *
-      smooth(u * 7) *
-      smooth((1 - u) * 7);
-    return [x, y, -0.54, cp, alpha];
-  });
-  surface(95, 1, (u, v) => {
-    const x = mix(-1.69, 0.57, u);
-    return [x, (height + ramp(x)) * v, 0.58, floorCp(x), 0.77 * smooth(u * 10)];
-  });
-  function arrow(x: number, y: number, length: number, vertical: boolean) {
-    const pt = (a: number, b: number) => (vertical ? [x + b, y - a, 1.1, 5, 1] : [x + a, y + b, 1.1, 5, 1]);
-    const head = Math.min(0.058, length * 0.57);
-    surface(1, 1, (u, v) => pt((length - head) * u, (v - 0.5) * 0.013));
-    surface(1, 1, (u, v) => pt(length - head + head * u, (v - 0.5) * head * (1 - u)));
-  }
-  arrow(-0.221, 0.57, Math.min(down * 0.000038, 0.53 - height - ramp(-0.221)), true);
-  arrow(0.646, 0.366, drag * 0.00014, false);
-  return { vertices, indices };
-}
-const sliceVertex = `#version 300 es
-${projection}
-layout(location=0) in vec3 pos;
-layout(location=1) in vec2 field;
-out vec2 value;
-void main(){value=field;gl_Position=project(pos);}`;
-const sliceFragment = `#version 300 es
-precision highp float;
-${palette}
-in vec2 value;
-out vec4 color;
-void main(){
-  vec3 c=value.x==7.?vec3(.94):value.x==6.?vec3(.06,.07,.09):value.x==5.?vec3(1.,.45,.21):pressure(value.x);
-  color=vec4(c*value.y,value.y);
 }`;
 
 function graphics() {
@@ -5467,6 +5754,7 @@ const views = {
   Bargeboard: { target: -2.34, yaw: -0.29, pitch: 0.196, zoom: 1.4 },
   Sidepod: { target: -1.39, yaw: -0.38, pitch: 0.145, zoom: 1.24 },
   Rear: { target: -0.36, yaw: 0.684, pitch: 0.219, zoom: 1 },
+  Floor: { target: -1.86, yaw: 0.36, pitch: -0.98, zoom: 0.62 },
   Wake: { target: 1.32, yaw: 0.22, pitch: 0.78, zoom: 0.88 },
 };
 type Settings = Setup & {
@@ -5476,7 +5764,7 @@ type Settings = Setup & {
   focus: keyof typeof views;
   view: View;
   density: number;
-  section: boolean;
+  pressure: boolean;
   show: boolean;
   vortices: boolean;
   paused: boolean;
@@ -5600,7 +5888,7 @@ function frozenScene(gl: WebGL2RenderingContext) {
   };
 }
 
-function* voxelize(parts: Batch[], ride: number, dims: number[], spacing: number[], start: number[]) {
+export function* voxelize(parts: Batch[], ride: number, dims: number[], spacing: number[], start: number[]) {
   const nx = dims[0]!,
     ny = dims[1]!,
     nz = dims[2]!,
@@ -5835,11 +6123,10 @@ type VolumeResult = ReturnType<typeof volumeFlow> extends Generator<void, infer 
 // barely change its solid cells, and the drawn paths shear with the
 // pitched body.
 const volumeRide = (ride: number) => Math.round(ride / 5) * 5;
-function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
+function renderer(gl: WebGL2RenderingContext, status: HTMLElement, tags: HTMLElement) {
   const solid = linkProgram(gl, vertex, fragment),
     flow = linkProgram(gl, dyeVertex, dyeFragment);
-  const vortexProgram = linkProgram(gl, vortexVertex(projection), vortexFragment);
-  const sectionProgram = linkProgram(gl, sliceVertex, sliceFragment);
+  const vortexProgram = linkProgram(gl, vortexVertex(projection, -throatX), vortexFragment);
   const shadowProgram = linkProgram(gl, shadowVertex, shadowFragment);
   const backdrop = linkProgram(
     gl,
@@ -5858,11 +6145,10 @@ void main(){
   color=texelFetch(exterior,pixel,0);
 }`,
   );
-  if (!solid || !flow || !vortexProgram || !sectionProgram || !shadowProgram || !backdrop) {
+  if (!solid || !flow || !vortexProgram || !shadowProgram || !backdrop) {
     gl.deleteProgram(vortexProgram);
     gl.deleteProgram(solid);
     gl.deleteProgram(flow);
-    gl.deleteProgram(sectionProgram);
     gl.deleteProgram(shadowProgram);
     gl.deleteProgram(backdrop);
     return null;
@@ -5870,7 +6156,7 @@ void main(){
   const names = [
     "volume",
     "meanWake",
-    "vortexMode",
+    "quiet",
     "cycle",
     "motion",
     "gain",
@@ -5883,7 +6169,6 @@ void main(){
     "ride",
     "pitch",
     "time",
-    "section",
     "hardwareDepth",
     "sceneDepth",
     "pixelHeight",
@@ -5905,13 +6190,13 @@ void main(){
   gl.uniform1i(gl.getUniformLocation(backdrop, "exterior"), 4);
   const shadowRide = gl.getUniformLocation(shadowProgram, "ride");
   const shadowPitch = gl.getUniformLocation(shadowProgram, "pitch");
-  const sectionUniforms = uniformsOf(gl, sectionProgram, names);
   const model = uniformsOf(gl, solid, names),
     air = uniformsOf(gl, flow, names);
   function mesh(layout: number[], mode: number = gl.TRIANGLES) {
     const vao = gl.createVertexArray(),
       vbo = gl.createBuffer(),
-      ibo = gl.createBuffer();
+      ibo = gl.createBuffer(),
+      extra = gl.createBuffer();
     let count = 0;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
@@ -5939,6 +6224,14 @@ void main(){
         );
         count = data.indices.length;
       },
+      // One more attribute from its own buffer: chord, row and load bytes.
+      attach(bytes: Uint8Array) {
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, extra);
+        gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW);
+        gl.vertexAttribPointer(layout.length, 4, gl.UNSIGNED_BYTE, true, 0, 0);
+        gl.enableVertexAttribArray(layout.length);
+      },
       update(vertices: Float32Array) {
         gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
         gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STREAM_DRAW);
@@ -5951,16 +6244,14 @@ void main(){
         gl.deleteVertexArray(vao);
         gl.deleteBuffer(vbo);
         gl.deleteBuffer(ibo);
+        gl.deleteBuffer(extra);
       },
     };
   }
-  const vortexRenderer = vortexPass(gl, vortexProgram, mesh);
+  const vortexRenderer = vortexPass(gl, vortexProgram, mesh([3, 3, 4], gl.TRIANGLE_STRIP));
   const swirl = uniformsOf(gl, vortexProgram, names);
   const wakeMesh = mesh([3, 3], gl.TRIANGLE_STRIP);
   let wakeKey = "";
-  const slice = mesh([3, 2]);
-  let grid: ReturnType<typeof pressureGrid> | undefined;
-  let gridFront = false;
   const body = mesh([3, 3, 1, 2, 1]),
     wingMesh = mesh([3, 3, 1, 2, 1]),
     traces = mesh([3, 3], gl.TRIANGLE_STRIP);
@@ -6021,6 +6312,105 @@ void main(){
     shadowSplit = shadowStart + shadow.split;
     body.upload({ vertices: chassis.vertices, indices: shadow.indices });
   }
+  const paintMode = gl.getUniformLocation(solid, "paintMode"),
+    solvedAmount = gl.getUniformLocation(solid, "solved"),
+    floorField = gl.getUniformLocation(solid, "floorField[0]");
+  const airflow = carFlow([chassis, bulkheads()], voxelize);
+  function sampler(name: string, unit: number, target: number) {
+    const texture = gl.createTexture();
+    gl.useProgram(solid);
+    gl.uniform1i(gl.getUniformLocation(solid!, name), unit);
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(target, texture);
+    for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(target, filter, gl.LINEAR);
+    for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R])
+      gl.texParameteri(target, axis, gl.CLAMP_TO_EDGE);
+    return texture;
+  }
+  const pressureTextures = [
+    sampler("airField", 8, gl.TEXTURE_3D),
+    sampler("wingField", 9, gl.TEXTURE_2D),
+    sampler("washField", 10, gl.TEXTURE_2D),
+  ];
+  gl.activeTexture(gl.TEXTURE8);
+  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGB10_A2, ...carBox.dims);
+  const floorCurve = new Float32Array(floorSamples);
+  let pressureKey = "",
+    pressureShown = false,
+    attached = false,
+    revealed = 0,
+    solving = false;
+  // Bring the pressure textures up to date with the setup and the solve.
+  function pressureUpdate(state: Settings) {
+    gl.useProgram(solid);
+    if (!attached) {
+      attached = true;
+      body.attach(wingCoordinates(chassis.vertices as Float32Array));
+      wingMesh.attach(wingCoordinates(wingBuffer().vertices));
+    }
+    const key = [state.ride, state.frontRide, state.opening, state.frontOpening, state.speed].join("/");
+    if (key !== pressureKey) {
+      pressureKey = key;
+      const solution = operatingLoads(state, state.density);
+      gl.activeTexture(gl.TEXTURE9);
+      const surface = wingPressures(solution, state);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, chordSamples, elementRows, 0, gl.RED, gl.FLOAT, surface);
+      gl.activeTexture(gl.TEXTURE10);
+      const [w, h] = washSize;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, w, h * washBoxes.length, 0, gl.RG, gl.FLOAT, wingWash(solution));
+      const { lead, exit } = floorPlan;
+      for (let i = 0; i < floorSamples; i++)
+        floorCurve[i] = solution.floorCp(mix(lead, exit, i / (floorSamples - 1)));
+      gl.uniform1fv(floorField, floorCurve);
+    }
+    if (revealed) return;
+    const texels = airflow.read();
+    if (!texels) return;
+    gl.activeTexture(gl.TEXTURE8);
+    gl.texSubImage3D(
+      gl.TEXTURE_3D,
+      0,
+      0,
+      0,
+      0,
+      ...carBox.dims,
+      gl.RGBA,
+      gl.UNSIGNED_INT_2_10_10_10_REV,
+      texels,
+    );
+    revealed = 0.001;
+  }
+  const probeTarget = gl.createFramebuffer(),
+    probeColor = gl.createRenderbuffer(),
+    probeDepth = gl.createRenderbuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, probeTarget);
+  for (const [buffer, format, slot] of [
+    [probeColor, gl.RGBA8, gl.COLOR_ATTACHMENT0],
+    [probeDepth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT],
+  ] as const) {
+    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+    gl.renderbufferStorage(gl.RENDERBUFFER, format, 1, 1);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, slot, gl.RENDERBUFFER, buffer);
+  }
+  const reading = new Uint8Array(4);
+  // Draw the pixel under the pointer on its own and read its pressure back.
+  function probe(u: number, v: number) {
+    if (!pressureShown) return null;
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, probeTarget);
+    gl.viewport(-Math.floor(u * w), -Math.floor((1 - v) * h), w, h);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(solid);
+    gl.uniform1i(paintMode, 2);
+    body.draw(0, shadowStart);
+    wingMesh.draw();
+    gl.uniform1i(paintMode, 1);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, reading);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return reading[3] ? decodePressure(reading) : null;
+  }
   const marks = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, marks);
@@ -6049,15 +6439,12 @@ void main(){
   let lastRide = -1,
     lastOpening = -1,
     lastFront = -1,
-    cutUploaded = false,
-    flowKey = "",
-    lastSlice = "";
+    flowKey = "";
   const camera = { ...home };
   const staging = flowBuffer(SLIDERS.traces);
   const wakeStage = flowBuffer(SLIDERS.traces);
   let refining: ReturnType<typeof buildStreamlines> | undefined;
-  let refineKey = "",
-    refineFront = false;
+  let refineKey = "";
   let preparingKey = "";
   let phase = 0,
     cycle = 0,
@@ -6184,6 +6571,79 @@ void main(){
     }
     return true;
   }
+  let placed = "";
+  let shot = { eye: [0, 0, 1] as V, across: [1, 0, 0] as V, up: [0, 1, 0] as V, forward: [0, 0, -1] as V, scale: 1, aspect: 1 };
+  // Name each vortex near where it forms, on the side facing the camera.
+  function label(state: Settings, filaments: Filament[], field?: Uint32Array) {
+    const { clientWidth: w, clientHeight: h, offsetTop } = gl.canvas as HTMLCanvasElement;
+    const names = new Set<string>();
+    const boxes: { x: number; y: number; width: number }[] = [];
+    const wanted = [];
+    const side = shot.eye[2] < 0 ? -1 : 1;
+    const ground = state.ride / 1000 - fieldRide / 1000;
+    // Whether the bodywork leaves a clear line from a point to the camera.
+    function seen(at: V) {
+      const toward = minus(shot.eye, at);
+      const range = Math.hypot(...toward);
+      const ray = toward.map((v) => v / range) as V;
+      for (let d = 0.08; d < 2; d += 0.05)
+        if (!isAir(field!, at[0] + ray[0] * d, at[1] + ray[1] * d - ground, at[2] + ray[2] * d)) return false;
+      return true;
+    }
+    for (const { name, spin, points } of filaments) {
+      if (names.has(name)) continue;
+      let p = 24;
+      while (
+        p < points.length &&
+        (points[p + 5]! < 0.7 || !seen([points[p]!, points[p + 1]!, points[p + 2]! * side]))
+      )
+        p += 12;
+      if (p >= points.length) continue;
+      names.add(name);
+      const at: V = [points[p]!, points[p + 1]!, points[p + 2]! * side];
+      const offset = minus(at, shot.eye);
+      const dot = (v: V) => offset[0] * v[0] + offset[1] * v[1] + offset[2] * v[2];
+      const depth = dot(shot.forward);
+      if (depth < 0.2) continue;
+      const x = ((shot.scale * dot(shot.across)) / (depth * shot.aspect) / 2 + 0.5) * w;
+      const y = (0.5 - (shot.scale * dot(shot.up)) / depth / 2) * h;
+      let peak = 0;
+      for (let i = 4; i < points.length; i += 6) peak = Math.max(peak, points[i]!);
+      wanted.push({ name, spin: spin * side, x, y, peak: (peak * state.speed) / 3.6 });
+    }
+    wanted.sort((a, b) => b.peak - a.peak);
+    const limit = w < 700 ? 3 : 9;
+    const shown = [];
+    for (const { name, spin, x, y, peak } of wanted) {
+      const width = 6.4 * name.length + 74;
+      const left = x + 14 + width > w - 8 ? x - 14 - width : x + 14;
+      if (shown.length >= limit || x < 16 || x > w - 16 || y < 0.2 * h || y > 0.8 * h || left < 8) continue;
+      if (boxes.some((b) => Math.abs(b.y - y) < 28 && left < b.x + b.width + 8 && b.x < left + width + 8)) continue;
+      boxes.push({ x: left, y, width });
+      shown.push({ name, spin, x: Math.round(x), y: Math.round(y + offsetTop), flip: left < x, peak: peak.toFixed(peak < 10 ? 1 : 0) });
+    }
+    const next = JSON.stringify(shown);
+    if (next === placed) return;
+    placed = next;
+    while (tags.childElementCount < shown.length) {
+      const tag = document.createElement("div");
+      const pill = document.createElement("p");
+      pill.append(document.createElement("b"), document.createElement("span"));
+      tag.append(pill);
+      tags.append(tag);
+    }
+    for (const [i, tag] of Array.from(tags.children).entries()) {
+      const at = shown[i];
+      (tag as HTMLElement).hidden = !at;
+      if (!at) continue;
+      (tag as HTMLElement).style.transform = `translate(${at.x}px,${at.y}px)`;
+      (tag as HTMLElement).dataset.spin = at.spin > 0 ? "ccw" : "cw";
+      (tag as HTMLElement).toggleAttribute("data-flip", at.flip);
+      const [name, value] = Array.from(tag.firstElementChild!.children);
+      name!.textContent = at.name;
+      value!.textContent = at.peak + " m²/s";
+    }
+  }
   function paint(state: Settings, dt: number, reduced: boolean) {
     const { ride, opening, view, frontOpening = 0 } = state;
     const factor = reduced ? 1 : 1 - Math.exp(-dt * 0.019);
@@ -6241,8 +6701,7 @@ void main(){
       crank += step;
       shaft += step * driveRatio(drive.gear);
     }
-    const frontCut = state.section && state.focus === "Front";
-    const animate = !drive && (state.show || (state.vortices && !state.section)) && !state.paused && state.progress > 0;
+    const animate = !drive && (state.show || state.vortices) && !state.paused && state.progress > 0;
     if (animate) {
       const distance = ((dt * 0.001 * state.speed) / 3.6) * state.playback * 0.0006 * state.progress;
       phase = (phase + distance) % phasePeriod;
@@ -6257,9 +6716,8 @@ void main(){
     const wakePortrait = smooth((1.05 - aspectRatio) / 0.54) * bell((camera.target - views.Wake.target) / 0.44);
     const yaw = camera.yaw - 0.825 * portrait + 0.56 * wakePortrait;
     const pitch = Math.min(1.42, camera.pitch + 0.425 * portrait - 0.32 * wakePortrait);
-    const scale = state.section
-      ? sectionScale(aspectRatio)
-      : Math.min(3.77, aspectRatio * (2.35 + 0.38 * portrait)) * zoom * framing * (1 - 0.06 * wakePortrait);
+    const scale =
+      Math.min(3.77, aspectRatio * (2.35 + 0.38 * portrait)) * zoom * framing * (1 - 0.06 * wakePortrait);
     const forward: V = [-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
     const across: V = [Math.cos(yaw), 0, -Math.sin(yaw)],
       up = cross(across, forward);
@@ -6271,6 +6729,7 @@ void main(){
         forward[1] * 4.53,
       lateralFocus - forward[2] * 4.53,
     ];
+    shot = { eye, across, up, forward, scale, aspect: aspectRatio };
     function project(u: typeof air) {
       gl.uniform3fv(u.across, across);
       gl.uniform3fv(u.up, up);
@@ -6280,12 +6739,23 @@ void main(){
       gl.uniform1f(u.ride, shownRide * 0.001);
       gl.uniform1f(u.pitch, shownPitch);
       gl.uniform1f(u.time, phase);
-      gl.uniform1i(u.section, state.section ? 1 : 0);
     }
     const resized = cache.resize();
     // During motion, draw the car and particles into one native-resolution
     // target with hardware depth testing. Restore MSAA when the camera settles.
-    const orbit = moving && !state.section;
+    const orbit = moving;
+    const painted = !drive && state.pressure;
+    if (painted) {
+      pressureUpdate(state);
+      if (revealed) revealed = reduced ? 1 : Math.min(1, revealed + dt / 420);
+    }
+    pressureShown = painted;
+    const swirling = !drive && state.vortices;
+    const sweeping = !drive && state.show && state.focus !== "Volume";
+    const field = painted || swirling || sweeping ? airflow.read() : undefined;
+    solving = (painted || swirling || (sweeping && state.focus === "Sidepod")) && !field;
+    if (solving) status.textContent = "Solving bodywork flow…";
+    else if (state.focus !== "Volume" || !state.show) status.textContent = "";
     const frame = [
       study,
       spread,
@@ -6297,9 +6767,8 @@ void main(){
       orbit,
       shownRide,
       shownPitch,
-      frontCut,
-      state.density,
-      state.section,
+      painted && pressureKey,
+      painted && revealed,
       camera.target,
       yaw,
       pitch,
@@ -6307,15 +6776,10 @@ void main(){
     ].join("/");
     const rewing = lastOpening !== opening || lastFront !== frontOpening;
     const updateShell = moving || resized || lastFrame !== frame || rewing;
-    const sliceKey = state.section
-      ? [ride, frontCut ? 0 : opening, frontOpening, state.speed, state.density].join("/")
-      : "";
-    const rearSlice = state.section && !frontCut;
-    const redraw = running || updateShell || (state.section && lastSlice !== sliceKey);
+    const redraw = running || updateShell;
     const reuseShell = assembling && !orbit && spread > 0.01;
     const partial =
       !drive &&
-      !state.section &&
       !orbit &&
       !resized &&
       lastFrame === frame &&
@@ -6326,6 +6790,8 @@ void main(){
       gl.useProgram(solid);
       project(model);
       gl.uniform1i(model.marks, 0);
+      gl.uniform1i(paintMode, painted ? 1 : 0);
+      gl.uniform1f(solvedAmount, smooth(revealed));
       gl.uniform1i(model.depthMap, 1);
 
       const lightFrame = axle
@@ -6500,56 +6966,31 @@ void main(){
         gl.useProgram(solid);
         drawAssembly(false, "mechanism");
       } else if (drive) drawAssembly(false);
-      else if (rearSlice && !updateShell) {
-        // Speed changes the overlay but leaves the cutaway and its depth intact.
-        gl.useProgram(backdrop);
-        cache.restore();
-      } else if (!frontCut) {
+      else {
         body.draw(0, shadowStart);
         wingMesh.draw();
-        if (rearSlice) cache.resolve();
       }
-      if (state.section) {
-        if (sliceKey !== lastSlice) {
-          if (!grid || gridFront !== frontCut) {
-            gridFront = frontCut;
-            grid = pressureGrid(frontCut);
-          }
-          const data = pressureSlice(state, grid);
-          if (grid.ready) slice.update(data.vertices);
-          else slice.upload(data);
-          grid.ready = true;
-          lastSlice = sliceKey;
-        }
-        gl.useProgram(sectionProgram);
-        project(sectionUniforms);
-        gl.enable(gl.BLEND);
-        gl.depthMask(false);
-        slice.draw();
-        gl.depthMask(true);
-        gl.disable(gl.BLEND);
-      }
-      if (!orbit && !reuseShell && !rearSlice) cache.resolve();
+      if (!orbit && !reuseShell) cache.resolve();
       if (partial) gl.disable(gl.SCISSOR_TEST);
       lastFrame = frame;
     }
     if (drive) {
+      label(state, []);
       if (volumeKey) stopVolume();
       cache.present(reuseShell);
       // Restore the complete shadow atlas after leaving component inspection.
       lastRide = -1;
       return moving || running;
     }
-    const volume = !state.section && state.focus === "Volume";
+    const volume = state.focus === "Volume";
     if (!volume && volumeKey) stopVolume();
-    const key = [ride, frontCut ? 0 : opening, frontOpening, state.traces, frontCut, state.speed].join("/");
+    const key = [ride, opening, frontOpening, state.traces, state.speed, !!field].join("/");
     let pending = false;
-    if (volume || !state.show || frontCut !== refineFront || key === flowKey) refining = undefined;
-    if (!volume && (state.focus !== "Wake" || state.section)) preparing = undefined;
-    const vortices = state.vortices && !state.section;
-    if (!vortices) vortexRenderer.cancel();
+    if (volume || !state.show || key === flowKey) refining = undefined;
+    if (!volume && state.focus !== "Wake") preparing = undefined;
+    const { vortices } = state;
     const direct = moving && orbit && (state.show || vortices);
-    if (!direct) cache.present(rearSlice);
+    if (!direct) cache.present();
     if (state.show) {
       if (volume) {
         const volumeKeyNow = [volumeRide(ride), opening, frontOpening, state.traces].join("/");
@@ -6569,10 +7010,7 @@ void main(){
         // integrated, including during continuous speed changes.
         if (!refining) {
           refineKey = key;
-          refineFront = frontCut;
-          refining = frontCut
-            ? frontStreamlines({ ...state }, staging)
-            : buildStreamlines({ ...state }, state.traces, staging);
+          refining = buildStreamlines({ ...state }, state.traces, staging, field);
         }
         const deadline = performance.now() + 3;
         do {
@@ -6583,23 +7021,22 @@ void main(){
             podEnd = paths.podEnd;
             traces.upload(paths);
             flowKey = refineKey;
-            cutUploaded = frontCut;
             refining = undefined;
             break;
           }
         } while (performance.now() < deadline);
         pending = key !== flowKey;
       }
-      if (!volume && (!flowKey || cutUploaded !== frontCut)) {
+      if (!volume && !flowKey) {
         if (direct) cache.present();
         return true;
       }
       gl.useProgram(flow);
-      gl.uniform1i(air.vortexMode, vortices ? 1 : 0);
+      gl.uniform1i(air.quiet, vortices || painted ? 1 : 0);
       gl.uniform1f(air.cycle, cycle);
       gl.uniform1i(air.motion, 3);
       gl.uniform1f(air.gain, wakeAmplitude(state));
-      const handoff = !state.section && (volume || state.focus === "Wake");
+      const handoff = (volume || state.focus === "Wake");
       if (handoff && !prepareWake(state, performance.now() + 1.5)) pending = true;
       gl.uniform1i(air.handoff, handoff ? 1 : 0);
       gl.uniform1i(air.meanWake, 0);
@@ -6610,11 +7047,7 @@ void main(){
       gl.uniform1f(air.pixelHeight, gl.drawingBufferHeight);
       gl.enable(gl.BLEND);
       gl.depthMask(false);
-      if (frontCut) traces.draw();
-      else if (state.section) {
-        traces.draw(0, podStart);
-        traces.draw(podEnd);
-      } else if (state.focus === "Sidepod") traces.draw(podStart, podEnd);
+      if (state.focus === "Sidepod") traces.draw(podStart, podEnd);
       else traces.draw();
       if (handoff) {
         gl.uniform1i(air.meanWake, 1);
@@ -6623,30 +7056,34 @@ void main(){
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
-    if (
-      vortices &&
-      !vortexRenderer.draw(
-        [ride, state.frontRide, frontOpening, opening, state.speed, volume].join("/"),
-        volume ? null : wheelVortices,
-        () => vortexGeometry({ ride, frontRide: state.frontRide, frontOpening, opening, speed: state.speed }, volume),
-        () => project(swirl),
-        direct,
-        false,
-      )
-    )
-      pending = true;
+    if (vortices && field) {
+      const vortexKey = [ride, frontOpening, opening, state.speed].join("/");
+      const current = () => {
+        const { speed } = state;
+        return vortexSources({ ride, frontRide: state.frontRide, frontOpening, opening, speed });
+      };
+      if (!vortexRenderer.prepare(vortexKey, current, field, ride / 1000)) pending = true;
+      vortexRenderer.draw(() => project(swirl), direct, false);
+    }
+    label(state, vortices ? vortexRenderer.filaments : [], field);
     if (direct) cache.present();
-    return moving || animate || pending;
+    return moving || animate || pending || solving || (sweeping && !field) || (painted && revealed < 1);
   }
   return {
     paint,
+    probe,
+    // Start the bodywork solve early, when a view that needs it is likely next.
+    prepare: () => void airflow.read(),
     dispose() {
+      airflow.dispose();
+      for (const texture of pressureTextures) gl.deleteTexture(texture);
+      gl.deleteFramebuffer(probeTarget);
+      gl.deleteRenderbuffer(probeColor);
+      gl.deleteRenderbuffer(probeDepth);
       stopVolume();
       cache.dispose();
       vortexRenderer.dispose();
       wakeMesh.dispose();
-      slice.dispose();
-      gl.deleteProgram(sectionProgram);
       gl.deleteProgram(shadowProgram);
       gl.deleteProgram(backdrop);
       unitMesh.dispose();
@@ -6663,12 +7100,12 @@ void main(){
   };
 }
 
-const sectionScale = (aspect: number) => Math.min(4.71, aspect * 3.06);
 function tunnel(
   canvas: HTMLCanvasElement,
   state: Settings,
   probe: HTMLElement,
   status: HTMLElement,
+  tags: HTMLElement,
   onReduce: () => void,
   onPlay: () => void,
 ) {
@@ -6680,7 +7117,7 @@ function tunnel(
     antialias: false,
     depth: false,
     build(gl) {
-      pipeline = renderer(gl, status);
+      pipeline = renderer(gl, status, tags);
       return !!pipeline;
     },
     lost() {
@@ -6701,6 +7138,9 @@ function tunnel(
     spread = 0,
     spreadZoom = 1;
   const touches = new Map<number, { x: number; y: number }>();
+  // The road clears once the camera passes below it, so the floor can be
+  // inspected from underneath.
+  const lowest = () => (state.drive ? 0.018 : -1.38);
   const maxZoom = () => (state.drive ? 6 : 1.95);
   const gap = () => {
     const [a, b] = [...touches.values()];
@@ -6711,10 +7151,7 @@ function tunnel(
     loop.wake();
   }
   function down(e: PointerEvent) {
-    if (state.section) {
-      inspect(e);
-      return;
-    }
+    if (e.pointerType !== "mouse") inspect(e);
     if (e.button !== 0 || touches.size > 1) return;
     canvas.setPointerCapture(e.pointerId);
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -6728,45 +7165,34 @@ function tunnel(
     prevX = e.clientX;
     prevY = e.clientY;
   }
-  let sample = operatingLoads(state, state.density);
-  let previous = "";
+  let inspected = 0;
+  // Read the pressure under the pointer, at most once a frame.
   function inspect(e: PointerEvent) {
-    const box = canvas.getBoundingClientRect();
-    const scale = (sectionScale(box.width / box.height) * box.height) / 9.06;
-    const left = e.clientX - box.left,
-      top = e.clientY - box.top;
-    const x = (left - box.width / 2) / scale - 0.338,
-      y = (box.height / 2 - top) / scale + 0.464;
-    const floor = state.ride * 0.001;
-    const key = [state.speed, state.opening, state.frontOpening, state.ride, state.frontRide, state.density].join("/");
-    if (key !== previous) {
-      sample = operatingLoads(state, state.density);
-      previous = key;
-    }
-    const channel = x >= -1.49 && x <= 0.57 && y >= -0.025 && y <= floor + ramp(x) + 0.015;
-    const wingZone = x > -0.34 && x < 1.2 && y > 0.53 && y < 1.42;
-    const front = state.focus === "Front";
-    const localX = (x + 0.338) / frontScale - frontMid,
-      localY = (y - 0.464) / frontScale + 0.169;
-    probe.hidden = front ? localY < 0 || localY > 0.56 || Math.abs(localX + frontMid) > 0.61 : !channel && !wingZone;
-    if (probe.hidden) return;
-    const cp = front
-      ? sample.foreWing.field(localX, localY - (state.frontRide ?? state.ride) * 0.001).cp
-      : channel
-        ? sample.floorCp(x)
-        : sample.field(x, y - floor).cp;
-    probe.textContent = "Cₚ " + signed(cp, 2) + "  ·  Δp " + signed((cp * sample.q) / 1000, 2) + " kPa";
-    probe.style.left = clamp(left + 12, 6, box.width - probe.offsetWidth - 6) + "px";
-    probe.style.top = canvas.offsetTop + top - 44 + "px";
+    if (!state.pressure) return;
+    const { clientX, clientY } = e;
+    cancelAnimationFrame(inspected);
+    inspected = requestAnimationFrame(() => {
+      const box = canvas.getBoundingClientRect();
+      const left = clientX - box.left,
+        top = clientY - box.top;
+      const found = pipeline?.probe(left / box.width, top / box.height);
+      probe.hidden = !found;
+      if (!found) return;
+      const q = (0.5 * state.density * (state.speed / 3.6) ** 2) / 1000;
+      const [name, value] = Array.from(probe.children);
+      name!.textContent = found.region;
+      value!.textContent = "Cₚ " + signed(found.cp, 2) + " · " + signed(found.cp * q, 2, "+") + " kPa";
+      probe.style.left = clamp(left + 16, 8, box.width - probe.offsetWidth - 8) + "px";
+      probe.style.top = canvas.offsetTop + Math.max(8, top - probe.offsetHeight - 16) + "px";
+    });
   }
   function hide(e: PointerEvent) {
-    if (e.pointerType === "mouse") probe.hidden = true;
+    if (e.pointerType !== "mouse") return;
+    cancelAnimationFrame(inspected);
+    probe.hidden = true;
   }
   function move(e: PointerEvent) {
-    if (state.section) {
-      inspect(e);
-      return;
-    }
+    if (hold === undefined && e.pointerType === "mouse") inspect(e);
     if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size === 2 && spread) {
       state.view.zoom = clamp((spreadZoom * gap()) / spread, 0.37, maxZoom());
@@ -6774,8 +7200,12 @@ function tunnel(
       return;
     }
     if (hold !== e.pointerId) return;
+    if (e.clientX !== prevX || e.clientY !== prevY) {
+      cancelAnimationFrame(inspected);
+      probe.hidden = true;
+    }
     state.view.yaw -= (e.clientX - prevX) * 0.008;
-    state.view.pitch = clamp(state.view.pitch + (e.clientY - prevY) * 0.007, 0.018, 1.38);
+    state.view.pitch = clamp(state.view.pitch + (e.clientY - prevY) * 0.007, lowest(), 1.38);
     prevX = e.clientX;
     prevY = e.clientY;
     moved();
@@ -6792,13 +7222,12 @@ function tunnel(
     }
   }
   function zoom(e: WheelEvent) {
-    if (state.section || e.ctrlKey || e.metaKey) return;
+    if (e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     state.view.zoom = clamp(state.view.zoom * Math.exp(-e.deltaY * 0.001), 0.37, maxZoom());
     moved();
   }
   function recentre() {
-    if (state.section) return;
     Object.assign(state.view, state.drive ? inspectionView(state.drive.study, state.drive.brakes) : views[state.focus]);
     loop.wake();
   }
@@ -6808,11 +7237,10 @@ function tunnel(
       onPlay();
       return;
     }
-    if (state.section) return;
     if (e.key === "ArrowLeft") state.view.yaw += 0.18;
     else if (e.key === "ArrowRight") state.view.yaw -= 0.18;
-    else if (e.key === "ArrowUp") state.view.pitch = clamp(state.view.pitch + 0.12, 0.018, 1.38);
-    else if (e.key === "ArrowDown") state.view.pitch = clamp(state.view.pitch - 0.12, 0.018, 1.38);
+    else if (e.key === "ArrowUp") state.view.pitch = clamp(state.view.pitch + 0.12, lowest(), 1.38);
+    else if (e.key === "ArrowDown") state.view.pitch = clamp(state.view.pitch - 0.12, lowest(), 1.38);
     else if (e.key === "+" || e.key === "=") state.view.zoom = Math.min(maxZoom(), state.view.zoom + 0.12);
     else if (e.key === "-") state.view.zoom = Math.max(0.37, state.view.zoom - 0.12);
     else if (e.key === "Home") recentre();
@@ -6834,7 +7262,9 @@ function tunnel(
   reduced.addEventListener("change", motion);
   return {
     wake: loop.wake,
+    prepare: () => pipeline?.prepare(),
     dispose() {
+      cancelAnimationFrame(inspected);
       loop.stop();
       pipeline?.dispose();
       surface.dispose();
@@ -6855,8 +7285,21 @@ const styles = `
 .rear-aero *{box-sizing:border-box}
 .rear-aero canvas{position:absolute;left:0;top:6%;width:100%;height:83%;mask-image:linear-gradient(transparent 4%,#000 24%,#000 77%,transparent 92%);cursor:grab;touch-action:none;outline:none}
 .rear-aero canvas:active{cursor:grabbing}
-.rear-aero[data-section="true"] canvas{cursor:crosshair}
+.rear-aero[data-pressure="true"] canvas:not(:active){cursor:crosshair}
 .rear-aero:has(canvas:focus-visible):after{content:"";position:absolute;inset:8px;border-radius:16px;box-shadow:inset 0 0 0 1px #ffffff47;pointer-events:none}
+.rear-aero .tags{position:absolute;inset:0;overflow:hidden;pointer-events:none;font-size:11px;white-space:nowrap}
+.rear-aero .tags>div{position:absolute;left:0;top:0;width:0;height:0}
+.rear-aero .tags [hidden],.rear-aero .tags[hidden]{display:none}
+.rear-aero .tags>div:before{content:"";position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--swirl)}
+.rear-aero .tags [data-spin=cw]{--swirl:var(--spin,#36c4ff)}
+.rear-aero .tags [data-spin=ccw]{--swirl:var(--reverse,#ff9145)}
+.rear-aero .tags p{position:absolute;left:12px;top:-12px;display:flex;align-items:center;gap:8px;height:24px;margin:0;padding:0 8px;border-radius:12px;background:#15181dd9;box-shadow:inset 0 0 0 1px var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
+.rear-aero .tags b{font-weight:500;color:#fff}
+.rear-aero .tags [data-flip] p{left:auto;right:12px}
+.rear-aero .probe[hidden]{display:none}
+.rear-aero .probe b{display:block;font-weight:400;color:var(--muted)}
+.rear-aero .probe b:empty{display:none}
+.rear-aero .probe span{font-variant-numeric:tabular-nums}
 .rear-aero .probe{position:absolute;pointer-events:none;white-space:nowrap;border-radius:8px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line),0 4px 16px #0004;font-size:12px;color:#fff;padding:8px 12px;z-index:1}
 .rear-aero button{position:relative;appearance:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 .rear-aero button:focus-visible{outline:2px solid #ffffffd0;outline-offset:-2px}
@@ -6867,12 +7310,12 @@ const styles = `
 .rear-aero header>div:first-child{position:relative;isolation:isolate;min-width:0}
 .rear-aero header>div:first-child:before{content:"";position:absolute;inset:-60% -42%;background:radial-gradient(ellipse,#101316 26%,#101316dd 44%,transparent 72%);z-index:-1}
 .rear-aero .instruments{display:flex;gap:24px}
-.rear-aero .label{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px}
-.rear-aero .label svg{width:14px;height:14px;color:var(--accent)}
+.rear-aero .label{color:var(--muted);font-size:12px}
 .rear-aero strong{display:block;font-size:28px;font-weight:500;letter-spacing:-.045em;line-height:1.2;white-space:nowrap}
 .rear-aero strong small{font-size:max(12px,.4em);font-weight:500;letter-spacing:0;color:var(--muted)}
 .rear-aero .meter{height:2px;background:#ffffff1f;margin-top:4px}
 .rear-aero .meter span{display:block;height:100%;background:var(--accent);transition:width .3s cubic-bezier(.23,1,.32,1)}
+.rear-aero .status:not(:empty):after{content:" · "}
 .rear-aero .estimate{color:var(--muted);margin-top:8px;font-size:12px}
 .rear-aero .figure{color:#fff;font-variant-numeric:tabular-nums}
 .rear-aero .figure[data-plank]{color:var(--accent)}
@@ -6915,6 +7358,8 @@ const styles = `
 .rear-aero .vortex-switch span{display:none}
 }
 .rear-aero .spectrum{height:4px;width:128px;border-radius:2px;background:linear-gradient(90deg,#288fff,#3cdb9f 64%,#ffe441 78%,#ff462f)}
+.rear-aero .spectrum.skin{position:relative;background:linear-gradient(90deg,${pressureStops.map(([at, hex]) => `${hex} ${50 + 50 * at}%`).join(",")})}
+.rear-aero .skin:after{content:"";position:absolute;left:50%;top:-3px;width:1px;height:10px;background:#fff}
 .rear-aero .spectrum.velocity{position:relative;background:linear-gradient(90deg,#ff462f,#ffe441 45%,#3cdb9f 71%,#288fff)}
 .rear-aero .velocity:after{content:"";position:absolute;left:70.59%;top:-3px;width:2px;height:10px;background:white;box-shadow:0 0 2px #111}
 .rear-aero .inputs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 24px;border-top:1px solid #ffffff1f;padding-top:16px;pointer-events:auto}
@@ -6992,7 +7437,6 @@ const controls = [
 ] as const;
 const modes = ["Aerodynamics", "Power unit"] as const;
 const viewNames = Object.keys(views) as (keyof typeof views)[];
-const sectionNames = ["Front", "Rear"] as const;
 const studies = Object.keys(driveViews) as Study[];
 // Typographic minus, no negative zero, and an optional plus.
 function signed(value: number, digits: number, plus = "") {
@@ -7074,6 +7518,21 @@ function Segmented<T extends string>({
     </div>
   );
 }
+// Capturing the pointer would stop Safari's own thumb drag, so listen for
+// the release on the window instead.
+function scrub(onScrub: (scrubbing: boolean) => void) {
+  onScrub(true);
+  const held = new AbortController();
+  for (const type of ["pointerup", "pointercancel"] as const)
+    window.addEventListener(
+      type,
+      () => {
+        held.abort();
+        onScrub(false);
+      },
+      { signal: held.signal },
+    );
+}
 function Slider({
   label,
   min,
@@ -7118,14 +7577,7 @@ function Slider({
         disabled={disabled}
         aria-valuetext={joined ? shown + unit : shown + " " + unit}
         style={{ "--amount": (100 * (value - min)) / (max - min) + "%" } as React.CSSProperties}
-        onPointerDown={
-          onScrub &&
-          ((e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            onScrub(true);
-          })
-        }
-        onLostPointerCapture={onScrub && (() => onScrub(false))}
+        onPointerDown={onScrub && (() => scrub(onScrub))}
         onChange={(e) => onChange(Number(e.currentTarget.value))}
       />
     </label>
@@ -7138,12 +7590,12 @@ export function Example({
   const [setup, setSetup] = useState(baseline);
   const [drive, setDrive] = useState<Drive | null>(null);
   const axleView = axleName(drive?.study);
-  const savedCamera = useRef({ view: home, section: false });
+  const savedCamera = useRef({ view: home, pressure: false });
   function study(part: Study) {
-    if (!drive) savedCamera.current = { view: { ...state.current.view }, section };
+    if (!drive) savedCamera.current = { view: { ...state.current.view }, pressure };
     setDrive({ ...driveDefaults, cutaway: true, ...drive, brakes: false, study: part });
     Object.assign(state.current.view, driveViews[part]);
-    cut(false);
+    paintPressure(false);
     explain(false);
   }
   function switchMode() {
@@ -7153,12 +7605,12 @@ export function Example({
     }
     setDrive(null);
     explain(false);
-    cut(savedCamera.current.section);
+    paintPressure(savedCamera.current.pressure);
     Object.assign(state.current.view, savedCamera.current.view);
   }
   const [scrubbing, setScrubbing] = useState(false);
   const [focus, focusOn] = useState<keyof typeof views>("Full");
-  const [section, cut] = useState(false);
+  const [pressure, paintPressure] = useState(false);
   const [paused, pause] = useState(
     () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -7169,6 +7621,7 @@ export function Example({
   const canvas = useRef<HTMLCanvasElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLSpanElement>(null);
+  const tags = useRef<HTMLDivElement>(null);
   const notes = useRef<HTMLElement>(null);
   const info = useRef<HTMLButtonElement>(null);
   const play = useRef<HTMLButtonElement>(null);
@@ -7179,7 +7632,7 @@ export function Example({
     view: { ...home },
     density: 1.225,
     pitch: 0,
-    section,
+    pressure,
     paused,
     show,
     vortices,
@@ -7220,11 +7673,10 @@ export function Example({
       balance: 100 * (hi.axles.balance - lo.axles.balance),
     };
   }, [details, parked, loaded, density]);
-  const wakeView = focus === "Wake" && !section;
-  const frontCut = section && focus === "Front";
-  const down = frontCut ? result.frontLoad : result.down + (section ? 0 : result.frontLoad),
-    drag = frontCut ? result.frontDrag : result.drag + (section ? 0 : result.frontDrag);
-  const rise = !drive && (details || (!section && (wakeView || focus === "Rear"))) ? wakeRise(loaded, result) : null;
+  const wakeView = focus === "Wake" && !pressure;
+  const down = result.down + result.frontLoad,
+    drag = result.drag + result.frontDrag;
+  const rise = !drive && (details || focus === "Wake" || focus === "Rear") ? wakeRise(loaded, result) : null;
   const stopped = paused || (!drive && !show && !vortices);
   useLayoutEffect(() => {
     if (probe.current) probe.current.hidden = true;
@@ -7233,7 +7685,7 @@ export function Example({
       drive,
       focus,
       density,
-      section,
+      pressure,
       show,
       vortices,
       paused,
@@ -7243,13 +7695,14 @@ export function Example({
       playback: sliders.playback ?? SLIDERS.playback,
     });
     sim.current?.wake();
-  }, [drive, focus, loaded, platformState, sliders, show, vortices, paused, progress, section, density, scrubbing]);
+  }, [drive, focus, loaded, platformState, sliders, show, vortices, paused, progress, pressure, density, scrubbing]);
   useEffect(() => {
     const instance = tunnel(
       canvas.current!,
       state.current,
       probe.current!,
       status.current!,
+      tags.current!,
       () => pause(true),
       () => play.current?.click(),
     );
@@ -7279,7 +7732,6 @@ export function Example({
     };
   }, [details]);
   function look(label: keyof typeof views) {
-    if (section && label === "Rear" && focus !== "Front") return;
     focusOn(label);
     if (focus === label || views[focus] !== views[label]) Object.assign(state.current.view, views[label]);
     sim.current?.wake();
@@ -7295,7 +7747,7 @@ export function Example({
     setSetup(baseline);
     setVortices(false);
     focusOn("Full");
-    cut(false);
+    paintPressure(false);
     pause(matchMedia("(prefers-reduced-motion: reduce)").matches);
     toggle(true);
     explain(false);
@@ -7318,22 +7770,24 @@ export function Example({
             : drive.study === "Gearbox"
               ? "8 speeds · 4.5:1 final drive"
               : null
-    : section
-      ? frontCut
-        ? "Point at the front wing to read pressure"
-        : "Point at the wing or floor to read pressure"
+    : pressure
+      ? "Point at the car to read its pressure"
       : focus === "Sidepod"
         ? "Shoulder and undercut flow"
         : null;
   return (
-    <div className="rear-aero" role="region" aria-label="Rear aerodynamics simulator" data-section={section}>
+    <div className="rear-aero" role="region" aria-label="Rear aerodynamics simulator" data-pressure={pressure}>
       <style>{styles}</style>
       <canvas
         ref={canvas}
         tabIndex={0}
         aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Scroll, pinch or use plus and minus to zoom. Double-click or Home restores the camera. Space plays or pauses."
       />
-      <div ref={probe} className="probe" hidden />
+      <div ref={tags} className="tags" aria-hidden="true" hidden={!vortices || !!drive} />
+      <div ref={probe} className="probe" hidden>
+        <b />
+        <span />
+      </div>
       {failed && (
         <div role="status" className="empty">
           WebGL 2 is needed for the model. Force estimates remain available.
@@ -7364,15 +7818,12 @@ export function Example({
             ) : (
               (
                 [
-                  ["Downforce", down, 15000, "M12 4v16m-6-6 6 6 6-6"],
-                  ["Drag", drag, 4400, "M4 12h16m-6-6 6 6-6 6"],
+                  ["Downforce", down, 15000],
+                  ["Drag", drag, 4400],
                 ] as const
-              ).map(([name, value, max, d]) => (
+              ).map(([name, value, max]) => (
                 <div key={name} className="reading" aria-label={name + " estimate"}>
-                  <div className="label">
-                    {icon(d)}
-                    {name}
-                  </div>
+                  <div className="label">{name}</div>
                   <strong>
                     {(value / 1000).toFixed(2)} <small>kN</small>
                   </strong>
@@ -7384,8 +7835,7 @@ export function Example({
             )}
           </div>
           <div className="estimate">
-            <span ref={status} hidden={!!drive || section || focus !== "Volume" || !show} />
-            {!drive && focus === "Volume" && !section && show ? " · " : ""}
+            <span ref={status} className="status" hidden={!!drive || !(pressure || vortices || (focus === "Volume" && show))} />
             {drive
               ? {
                   Assembly: "Hybrid power unit",
@@ -7397,10 +7847,10 @@ export function Example({
                 }[drive.study] +
                 " · " +
                 (drive.cutaway ? "Cutaway" : "Enclosed")
-              : (frontCut ? "Front assembly · " : section ? "Rear wing and floor · " : "") + "L/D " + (down / drag).toFixed(2)}
+              : "L/D " + (down / drag).toFixed(2)}
             {!drive && (
               <>
-                {section ? " · Car balance " : " · Balance "}
+                {" · Balance "}
                 <span className="figure">{(result.axles.balance * 100).toFixed(1)}%</span>
                 {focus === "Front" ? " front · Front wing ride " : " front · Loaded ride "}
                 <span className="figure" data-plank={platformState.plank > 0 || undefined}>
@@ -7409,7 +7859,7 @@ export function Example({
                 {platformState.plank > 0 && " on plank"}
               </>
             )}
-            {!section && (wakeView || focus === "Rear") && rise !== null && (
+            {(focus === "Wake" || focus === "Rear") && rise !== null && (
               <> · Wake rise ≈ {(rise * 100).toFixed(1)} cm</>
             )}
           </div>
@@ -7508,20 +7958,22 @@ export function Example({
           ) : (
             <>
               <Segmented
-                label={section ? "Pressure section" : "Camera"}
-                options={section ? sectionNames : viewNames}
-                value={section ? (focus === "Front" ? "Front" : "Rear") : focus}
+                label="Camera"
+                options={viewNames}
+                value={focus}
                 onSelect={look}
               />
               <button
                 type="button"
                 className="toggle vortex-switch"
                 aria-label="Vortices"
-                aria-pressed={vortices && !section}
-                title="Show rotation-dominated regions behind the wings and tyres"
+                aria-pressed={vortices}
+                onPointerEnter={() => sim.current?.prepare()}
+                onFocus={() => sim.current?.prepare()}
+                title="Trace the vortices the wings, floor and tyres shed"
                 onClick={() => {
-                  if (section) cut(false);
-                  setVortices(section || !vortices);
+                  paintPressure(false);
+                  setVortices(!vortices);
                 }}
               >
                 {icon(
@@ -7532,9 +7984,11 @@ export function Example({
               <button
                 type="button"
                 className="toggle"
-                aria-pressed={section}
+                aria-pressed={pressure}
+                onPointerEnter={() => sim.current?.prepare()}
+                onFocus={() => sim.current?.prepare()}
                 onClick={() => {
-                  cut(!section);
+                  paintPressure(!pressure);
                   setVortices(false);
                 }}
               >
@@ -7544,9 +7998,15 @@ export function Example({
             </>
           )}
           <span className={hint ? "hint" : "hint orbit"}>{hint ?? "Drag to orbit · scroll or pinch to zoom"}</span>
-          {drive ? null : vortices && !section ? (
+          {drive ? null : vortices ? (
             <div className="scale rotation" title="Streamwise rotation seen from behind the car">
               <span>↻ CW</span> Seen from behind <span>↺ CCW</span>
+            </div>
+          ) : pressure ? (
+            <div className="scale" title="Surface pressure coefficient, relative to ambient pressure">
+              Cₚ −3
+              <span className="spectrum skin" />
+              +1
             </div>
           ) : wakeView ? (
             <div
@@ -7699,16 +8159,16 @@ export function Example({
               <p>
                 <b>Volume.</b> A 301k-cell steady 3D potential solve follows the car mesh with mirror symmetry and slip
                 walls. The grid is 70 × 17.5 × 70 mm. Thin gaps can close at this resolution. The near field excludes
-                viscous separation. Loads and pressure sections still use the hybrid model.
+                viscous separation. Loads still use the hybrid model.
               </p>
               <p>
-                <b>Vortices.</b> Blue spins clockwise and orange counterclockwise as seen from behind. Brighter traces
-                indicate stronger rotation and follow the estimated mean velocity in each core. Grey particles show the
-                surrounding flow. The surfaces enclose regions where rotation exceeds strain (Q / U² above 0.04 m⁻² for
-                wings and 1 m⁻² for tyres, with U the inlet speed). These are isolated estimates from wing loads and
-                tyre wakes. The front pair stops at the tyre inlet. Tyre cores end at the front floor fences and 0.75 m
-                behind the rear axle. Compare strengths within each family only. Volume shows only the rear wing pair.
-                The model does not resolve individual turbulent eddies.
+                <b>Vortices.</b> Each line of spinning air starts where the car sheds circulation: the wing tips,
+                footplates, flap roots, tyres and floor edges. Its strength comes from the change in load there, in
+                m²/s. The cores drift together with the solved flow around the bodywork, turning around each other and
+                their reflections in the road. Streaks wind at the real swirl rate, so a tight helix marks a strong
+                vortex. Orange spins counterclockwise and blue clockwise, seen from behind. The share of floor-edge
+                leakage that rolls up, the split at the front wing tip, tyre strength and core growth are estimates.
+                Breakdown and merging are not modelled.
               </p>
               <p>
                 <b>Unsteady wake.</b> Full, Volume and Wake blend into a reduced model 0.75–1.02 m behind the rear axle.
@@ -7736,16 +8196,18 @@ export function Example({
                 <b>Wing.</b> The front pair rotates up to 18° about its leading hinge and the rear pair up to 34° about
                 its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. Three
                 sections per fixed diveplane contribute to the loads and guide flow on both faces. Footplate flow uses a
-                variable-area channel and an estimated turn around the tyre. The pressure slice shows the inboard wing
-                only. Intermediate positions let you inspect the transition. Near-surface traces on both wings and the
+                variable-area channel and an estimated turn around the tyre. Intermediate positions let you inspect the transition. Near-surface traces on both wings and the
                 diffuser use Head’s turbulent boundary-layer model. They leave the surface at predicted separation. Wing
                 separation affects the traces only.
               </p>
               <p>
-                <b>Floor.</b> Ride height sets the throat clearance. The channel model balances diffuser recovery
-                against friction and side leakage. Separation limits the available expansion. Too little clearance can
-                reduce suction. Suction builds through the tunnel inlets from the floor&apos;s leading edge, 1.26 m
-                ahead of the channel entry. The pressure section shows the channel only.
+                <b>Floor.</b> The plan, the 50 mm step beside the plank and the diffuser follow the reference volumes
+                in the FIA’s 2026 technical regulations. The bargeboards, sidepods and
+                visible edges were matched by eye to the McLaren MCL40 as upgraded for the 2026 British and Azerbaijan
+                Grands Prix. Teams do not publish their undersides, so the fences and the edge detail
+                are estimates. Suction builds behind the leading edge, runs along the flat floor and recovers through
+                the diffuser, which kicks up 0.53 m ahead of the rear axle. The channel model balances that recovery
+                against friction and leakage at the open edges.
               </p>
               <p>
                 <b>Platform.</b> The slider sets the static ride height, level front to rear. At speed each axle
@@ -7753,25 +8215,30 @@ export function Example({
                 the diffuser throat and the front wing at its own load centre. Each corner is an estimated 450 N/mm
                 heave rate in series with a tyre rate taken from 7 mm static deflection under 800 kg. The rendered
                 body takes all of the travel and the tyres keep their static shape. The skid block touches the road
-                when the clearance there, 1.5 m ahead of the rear axle, falls to 18 mm. The plank then carries the
+                when the clearance there, 1.5 m ahead of the rear axle, falls to the plank’s 10 mm. The plank then carries the
                 remaining load and adds friction drag, which is not included in the aerodynamic drag above. Balance is the front axle&apos;s share of downforce,
                 taken from load centres and the pitching moment of drag about the rear contact patch. Heave
-                sensitivity raises every clearance by 1 mm about the loaded attitude. The floor peaks near 38 mm
-                throat clearance and keeps about half its load at skid-block contact, as diffusers in ground
-                effect do. The default setup settles to about 37 mm at 240 km/h and 23 mm at 340 km/h, where the
-                floor has lost about a quarter of its load and the balance moves forward. A higher static ride
-                recovers it at the cost of low-speed load.
+                sensitivity raises every clearance by 1 mm about the loaded attitude. Floor load peaks near 30 mm
+                throat clearance and falls to about a third at skid-block contact. The default setup settles to about
+                39 mm at 240 km/h and 22 mm at 340 km/h, just past the peak, and the balance moves forward by a point.
               </p>
               <p>
-                <b>Pressure coefficient.</b> Blue indicates suction, green ambient and red higher pressure. Particle
+                <b>Pressure.</b> Amber marks pressure above ambient and blue marks suction. Lines join equal pressure.
+                Point at any part to read it. The bodywork comes from a 3D potential solve around the whole car on a 36
+                × 22 × 28 mm grid, run once in your browser. The wings use their panel loads on every element, scaled
+                to match the lift shown above. The floor uses its channel model. Tyres and steep rear faces take an
+                estimated base pressure, since ideal flow cannot separate. Parts in another part’s wake, such as the
+                rear tyres, see less pressure on a real car.
+              </p>
+              <p>
+                <b>Particles.</b> Blue indicates suction, green ambient and red higher pressure. Particle
                 spacing follows local speed in slow motion. Sidepod flow uses a 2D potential-flow section with a solid
                 floor. Wing slots follow the moving blade surfaces. Nose, halo, floor-edge and cooling paths use
                 estimated deflection and losses. The base flow is steady. Full follows each tyre’s paired vortices into
                 the same mean wake, carrying particle travel time across the transition. Outside Wake, colour represents
                 pressure. Wake strength and unsteady motion are estimates. Combined loads include both wings, the
                 floor, tyres and estimated body drag. Flaps are independently adjustable. The front solution includes a
-                mirrored vortex system below the road and a spreading wake estimate at the sidepods. Pressure sections
-                either the front wing or the rear wing and floor.
+                mirrored vortex system below the road and a spreading wake estimate at the sidepods.
               </p>
               <p>
                 Estimates for this geometry assume air density of {density.toFixed(3)} kg/m³ and empirical floor losses
