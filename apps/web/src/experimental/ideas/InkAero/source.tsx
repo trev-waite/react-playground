@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { linkProgram, startGlCanvas, uniformsOf } from "@/live/kit/glCanvas";
 import { watchTone } from "@/live/kit/Stage/tone";
+import { wingPair, vortexSurface, vortexVertex, vortexFragment, vortexPass } from "@/live/kit/vortexSurface";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 
 const SLIDERS = {"density":1225,"traces":36,"playback":40};
@@ -3576,21 +3577,25 @@ export function tyreWake(distance: number, height: number, lateral: number, tyre
   const deficit =
     0.56 * decay * bell(lateral / spread) * bell((height - 0.72 * tyre.radius) / (tyre.radius + 0.06 * d));
   const core = 0.051 + 0.039 * d;
-  const dy = height - (0.145 + 0.053 * d);
+  const center = 0.145 + 0.053 * d;
+  const dy = height - center,
+    imageY = height + center;
   let vertical = 0,
     transverse = 0,
     suction = 0;
   for (let sign = -1; sign <= 1; sign += 2) {
     const dz = lateral - sign * spread * 0.56;
     const kernel = (core * core) / (core * core + dy * dy + dz * dz);
-    const spin = (sign * 0.53 * kernel * decay) / core;
-    vertical += spin * dz;
-    transverse -= spin * dy;
+    const strength = sign * 0.53 * core * decay;
+    const spin = strength / (core * core + dy * dy + dz * dz);
+    const image = strength / (core * core + imageY * imageY + dz * dz);
+    vertical += (spin - image) * dz;
+    transverse -= spin * dy - image * imageY;
     suction += kernel;
   }
   return {
     axial: 1 - deficit,
-    vertical: vertical * smooth(height / 0.085),
+    vertical,
     transverse,
     cp: -0.32 * deficit - 0.49 * decay * suction,
   };
@@ -3685,12 +3690,8 @@ export function solvedWake(setup: Setup, solution = operatingLoads(setup)) {
   }
   // Replace the unresolved solid-plate deficit behind the slots with a
   // spreading Gaussian sheet. Its momentum thickness is Cd_profile c / 2.
-  const halfSpan = (pi * span) / 8;
   const wingY = wakeHeight(ride);
-  const circulation = (solution.cl * chord) / 2;
-  const strength = circulation / tau;
-  const spacing = 2 * halfSpan;
-  const drift = strength * (1 / spacing - spacing / (spacing ** 2 + 4 * wingY ** 2));
+  const { halfSpan, centerAt, sample: pair } = rearPair(wingY, solution.cl);
   const theta = (solution.profileDrag * chord) / 2;
   const u = new Float64Array(12 * wakePlane),
     v = new Float64Array(11 * wakePlane),
@@ -3698,7 +3699,7 @@ export function solvedWake(setup: Setup, solution = operatingLoads(setup)) {
   const pressure = new Float64Array(11 * wakePlane);
   for (let i = 0; i < 11; i++) {
     const d = 0.75 + 0.25 * i - pivotX;
-    const center = wingY + drift * d;
+    const center = centerAt(d);
     const width = Math.sqrt(0.035 ** 2 + theta * d);
     for (let j = 0; j < 12; j++) {
       const dy = (j + 0.5) / 8 - center;
@@ -3769,24 +3770,7 @@ export function solvedWake(setup: Setup, solution = operatingLoads(setup)) {
       r = a - i,
       s = b - j,
       t = c - k;
-    const d = Math.max(0, x - pivotX);
-    const center = wingY + drift * d;
-    // Core growth diffuses vorticity without removing circulation. The
-    // opposite road images enforce zero normal velocity at ground level.
-    const core2 = 0.115 ** 2 + 0.012 * d;
-    let vertical = 0,
-      transverse = 0,
-      suction = 0;
-    for (let sign = -1; sign <= 1; sign += 2) {
-      const dz = z - sign * halfSpan;
-      const base = core2 + dz * dz;
-      const real = (sign * strength) / (base + (y - center) ** 2);
-      const image = (sign * strength) / (base + (y + center) ** 2);
-      // Integrate the radial pressure gradient of the finite core.
-      suction += sign * strength * (real + image);
-      vertical -= dz * (real - image);
-      transverse += (y - center) * real - (y + center) * image;
-    }
+    const { vertical, transverse, suction } = pair(x, y, z);
     const weight = 1 - smooth((Math.max(y, Math.abs(z)) - 1.4375) / 0.25);
     out.axial = mix(1, component(u, n, wakePlane, wakeRow, 1, r, s, t), weight);
     out.vertical = weight * component(v, n, wakeRow, wakePlane, 1, s, r, t) + vertical;
@@ -3816,6 +3800,50 @@ export function wakeRise(setup: Setup, solution = operatingLoads(setup)) {
     if (x < 0.75 || y <= 0) return null;
   }
   return null;
+}
+
+// Use only domains with a 3D velocity model. The near-wheel fields end
+// at the front floor fences and the inlet of the rear wake respectively.
+export function* wheelVortices() {
+  const tyreDomain = (tyre: Tyre, axle: number, count: number) => ({
+    origin: [axle + tyre.radius + 0.018, 0, wheelCenter(tyre) - 0.26] as V,
+    step: [0.031, 0.018, 0.02] as V,
+    counts: [count, 20, 27] as V,
+    sample: (x: number, y: number, z: number) => tyreWake(x - axle, y, z - wheelCenter(tyre), tyre),
+  });
+  return yield* vortexSurface([tyreDomain(frontTyre, -3.4, 10), tyreDomain(rearTyre, 0, 13)], 1);
+}
+
+function rearPair(height: number, cl: number) {
+  return wingPair(pivotX, height, span, (cl * chord * span) / 2, 0.069, 0.0065, 0.7);
+}
+
+export function* vortexGeometry(setup: Setup, volume = false) {
+  const solution = operatingLoads(setup);
+  yield;
+  const height = wakeHeight(setup.ride);
+  // Isolate the wing term before differentiating. The projected grid is
+  // too coarse to distinguish a weak tip vortex from its inlet residual.
+  const rear = {
+    origin: [0.75, height - 0.18, 0.27] as V,
+    step: [0.0625, 0.024, 0.025] as V,
+    counts: [41, 26, 21] as V,
+    sample: rearPair(height, solution.cl).sample,
+  };
+  if (volume) return yield* vortexSurface([rear], 0.04);
+  // Stop before the tyre and suspension. The panel model gives an
+  // integrated load but cannot predict the downstream interaction.
+  const [x, y, tip] = frontPoint(2, 1, 1, 0, 1, setup.frontOpening);
+  const h = y + setup.ride / 1000;
+  const start = Math.max(x, tipStations[tipStations.length - 1]![0]!);
+  const tyreInlet = -3.4 - frontTyre.radius;
+  const front = {
+    origin: [start, h - 0.07, tip - 0.12] as V,
+    step: [(tyreInlet - start) / 16, 0.008, 0.008] as V,
+    counts: [17, 20, 24] as V,
+    sample: wingPair(x, h, frontHalf * 2, solution.frontLoad / (2 * solution.q), 0.03, 0.003, 0.58, tip).sample,
+  };
+  return yield* vortexSurface([rear, front], 0.04);
 }
 
 function* wakeTraces(setup: Settings, count: number, flow: ReturnType<typeof flowBuffer>) {
@@ -4838,7 +4866,10 @@ const tones = {
 type Tone = keyof typeof tones;
 const toneOrder = Object.keys(tones) as Tone[];
 const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-const rgb = (hex: string) => channels(hex).map((c) => c.toFixed(4)).join(",");
+const rgb = (hex: string) =>
+  channels(hex)
+    .map((c) => c.toFixed(4))
+    .join(",");
 const toneColors = ["paperTop", "paperBottom", "surface", "ink", "calm", "ice", "sand"] as const;
 const toneUniforms = `
 uniform vec3 ${toneColors.map((name) => name + "Tone").join(",")},glowTone;
@@ -5061,6 +5092,7 @@ layout(location=1) in vec3 sampleData;
 uniform float pixelHeight;
 uniform bool volume;
 uniform bool meanWake;
+uniform bool vortexMode;
 uniform bool handoff;
 uniform highp sampler3D motion;
 uniform float cycle,gain;
@@ -5149,6 +5181,7 @@ void main(){
     fade*=1.-smoothstep(.75,1.02,pos.x);
     if(!volume){dye=calmTone;fade*=.33;}
   }
+  if(vortexMode){dye=vec3(.55,.62,.7);fade*=.48;}
   gl_Position=project(location);
   vec2 normal=section?vec2(0.,1.):normalize(vec2(-up.x,across.x+.0001));
   float width=section?.004:clamp(.0105/scale.y,.0035,.011);
@@ -5441,6 +5474,7 @@ type Settings = Setup & {
   density: number;
   section: boolean;
   show: boolean;
+  vortices: boolean;
   paused: boolean;
   scrubbing: boolean;
   accent: "rear" | "front";
@@ -5825,6 +5859,7 @@ type VolumeResult = ReturnType<typeof volumeFlow> extends Generator<void, infer 
 function renderer(gl: WebGL2RenderingContext, status: HTMLElement) {
   const solid = linkProgram(gl, vertex, fragment),
     flow = linkProgram(gl, dyeVertex, dyeFragment);
+  const vortexProgram = linkProgram(gl, vortexVertex(projection), vortexFragment);
   const sectionProgram = linkProgram(gl, sliceVertex, sliceFragment);
   const shadowProgram = linkProgram(gl, shadowVertex, shadowFragment);
   const cover = `#version 300 es
@@ -5846,8 +5881,9 @@ void main(){
   color=texelFetch(exterior,pixel,0);
 }`,
   );
-  if (!solid || !flow || !sectionProgram || !shadowProgram || !backdrop || !contour) {
+  if (!solid || !flow || !vortexProgram || !sectionProgram || !shadowProgram || !backdrop || !contour) {
     gl.deleteProgram(contour);
+    gl.deleteProgram(vortexProgram);
     gl.deleteProgram(solid);
     gl.deleteProgram(flow);
     gl.deleteProgram(sectionProgram);
@@ -5858,6 +5894,7 @@ void main(){
   const names = [
     "volume",
     "meanWake",
+    "vortexMode",
     "cycle",
     "motion",
     "gain",
@@ -5943,6 +5980,8 @@ void main(){
       },
     };
   }
+  const vortexRenderer = vortexPass(gl, vortexProgram, mesh);
+  const swirl = uniformsOf(gl, vortexProgram, names);
   const wakeMesh = mesh([3, 3], gl.TRIANGLE_STRIP);
   let wakeKey = "";
   const slice = mesh([3, 2]);
@@ -6239,7 +6278,7 @@ void main(){
       shaft += step * driveRatio(drive.gear);
     }
     const frontCut = state.section && state.focus === "Front";
-    const animate = !drive && state.show && !state.paused && state.progress > 0;
+    const animate = !drive && (state.show || (state.vortices && !state.section)) && !state.paused && state.progress > 0;
     if (animate) {
       const distance = ((dt * 0.001 * state.speed) / 3.6) * state.playback * 0.0006 * state.progress;
       phase = (phase + distance) % phasePeriod;
@@ -6247,13 +6286,16 @@ void main(){
     }
     const zoom = camera.zoom * mix(1, 0.676, exhaustView) * (axle && !drive?.cutaway ? 0.77 : 1);
     const aspectRatio = gl.drawingBufferWidth / gl.drawingBufferHeight;
-    const portrait = smooth((1.18 - aspectRatio) / 0.55) * bell((camera.target - home.target) / 0.24);
+    const fullView = bell((camera.target - home.target) / 0.24);
+    const portrait = smooth((1.18 - aspectRatio) / 0.55) * fullView;
+    // Leave space for the nose as the car turns across a square viewport.
+    const framing = 1 - 0.115 * fullView * bell((aspectRatio - 1.08) / 0.27);
     const wakePortrait = smooth((1.05 - aspectRatio) / 0.54) * bell((camera.target - views.Wake.target) / 0.44);
     const yaw = camera.yaw - 0.825 * portrait + 0.56 * wakePortrait;
     const pitch = Math.min(1.42, camera.pitch + 0.425 * portrait - 0.32 * wakePortrait);
     const scale = state.section
       ? sectionScale(aspectRatio)
-      : Math.min(3.77, aspectRatio * (2.35 + 0.38 * portrait)) * zoom * (1 - 0.06 * wakePortrait);
+      : Math.min(3.77, aspectRatio * (2.35 + 0.38 * portrait)) * zoom * framing * (1 - 0.06 * wakePortrait);
     const forward: V = [-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
     const across: V = [Math.cos(yaw), 0, -Math.sin(yaw)],
       up = cross(across, forward);
@@ -6588,7 +6630,9 @@ void main(){
     let pending = false;
     if (volume || !state.show || frontCut !== refineFront || key === flowKey) refining = undefined;
     if (!volume && (state.focus !== "Wake" || state.section)) preparing = undefined;
-    const direct = moving && orbit && state.show;
+    const vortices = state.vortices && !state.section;
+    if (!vortices) vortexRenderer.cancel();
+    const direct = moving && orbit && (state.show || vortices);
     if (direct) {
       stale = true;
       dirty = null;
@@ -6637,6 +6681,7 @@ void main(){
         return true;
       }
       gl.useProgram(flow);
+      gl.uniform1i(air.vortexMode, vortices ? 1 : 0);
       gl.uniform1f(air.cycle, cycle);
       gl.uniform1i(air.motion, 3);
       gl.uniform1f(air.gain, wakeAmplitude(state));
@@ -6664,6 +6709,18 @@ void main(){
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
+    if (
+      vortices &&
+      !vortexRenderer.draw(
+        [ride, frontOpening, opening, state.speed, volume].join("/"),
+        volume ? null : wheelVortices,
+        () => vortexGeometry({ ride, frontOpening, opening, speed: state.speed }, volume),
+        () => project(swirl),
+        direct,
+        state.tone === "light",
+      )
+    )
+      pending = true;
     if (direct) show();
     return moving || animate || pending || rough;
   }
@@ -6672,6 +6729,7 @@ void main(){
     dispose() {
       stopVolume();
       cache.dispose();
+      vortexRenderer.dispose();
       wakeMesh.dispose();
       slice.dispose();
       gl.deleteProgram(sectionProgram);
@@ -6938,6 +6996,13 @@ ${toneRules}
 .ink-aero .hint:last-child{text-align:right}
 .ink-aero[data-moved] .hint.orbit{opacity:0}
 .ink-aero .scale{display:flex;flex:none;align-items:center;gap:8px;margin-left:auto;font-size:11px;white-space:nowrap}
+.ink-aero .rotation span{display:flex;align-items:center;gap:4px;font-weight:600;color:var(--spin,#36c4ff)}
+.ink-aero .rotation span:last-child{color:var(--reverse,#ff9145)}
+@container rig (max-width:560px){
+.ink-aero .vortex-switch{width:var(--bar);padding:0;justify-content:center}
+.ink-aero .vortex-switch span{display:none}
+}
+.ink-aero[data-tone=light] .rotation{--spin:#065998;--reverse:#ac380a}
 .ink-aero .spectrum{position:relative;height:2px;width:128px;border-radius:1px;background:linear-gradient(90deg,var(--ice),var(--calm) 63.6%,${ember} 97%)}
 .ink-aero .spectrum:after{content:"";position:absolute;left:63.6%;top:-4px;width:1px;height:10px;background:var(--fg)}
 .ink-aero .spectrum.velocity{background:linear-gradient(90deg,${ember} 3%,var(--sand) 17.6%,var(--calm) 67.6%,var(--ice))}
@@ -6984,6 +7049,13 @@ ${toneRules}
 .ink-aero .notes{top:var(--pad);right:calc(var(--pad) + var(--bar) + 8px);width:auto;left:var(--pad);max-height:calc(100% - 2 * var(--pad) - 232px)}
 .ink-aero .inputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
 .ink-aero .toggle{padding:0 12px}
+}
+@container rig (max-width:560px) and (min-height:471px){
+.ink-aero .meta:has(.rotation){margin-bottom:20px}
+.ink-aero .meta .rotation{bottom:-24px;height:16px;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted)}
+}
+@container rig (max-width:560px) and (min-height:471px) and (max-height:740px){
+.ink-aero canvas{--view:min(96cqw,100% - 272px);height:var(--view);top:calc(46% - var(--view) / 2);mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
 }
 @container rig (max-height:470px){
 .ink-aero>*{--pad:16px;--bar:36px}
@@ -7225,6 +7297,7 @@ export function Example({
     () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
   const [show, toggle] = useState(true);
+  const [vortices, setVortices] = useState(false);
   const [details, explain] = useState(false);
   const [failed, fail] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -7242,6 +7315,7 @@ export function Example({
     section,
     paused,
     show,
+    vortices,
     progress,
     scrubbing,
     accent: "rear",
@@ -7257,7 +7331,7 @@ export function Example({
   const down = frontCut ? result.frontLoad : result.down + (section ? 0 : result.frontLoad),
     drag = frontCut ? result.frontDrag : result.drag + (section ? 0 : result.frontDrag);
   const rise = !drive && (details || (!section && (wakeView || focus === "Rear"))) ? wakeRise(setup, result) : null;
-  const stopped = paused || (!drive && !show);
+  const stopped = paused || (!drive && !show && !vortices);
   useLayoutEffect(() => {
     if (probe.current) probe.current.hidden = true;
     Object.assign(state.current, setup, {
@@ -7266,6 +7340,7 @@ export function Example({
       density,
       section,
       show,
+      vortices,
       paused,
       progress,
       scrubbing,
@@ -7275,7 +7350,7 @@ export function Example({
       playback: sliders.playback ?? SLIDERS.playback,
     });
     sim.current?.wake();
-  }, [drive, focus, setup, sliders, show, paused, progress, section, density, scrubbing, accent, tone]);
+  }, [drive, focus, setup, sliders, show, vortices, paused, progress, section, density, scrubbing, accent, tone]);
   useEffect(() => {
     const instance = tunnel(
       canvas.current!,
@@ -7325,6 +7400,7 @@ export function Example({
       return;
     }
     setSetup(baseline);
+    setVortices(false);
     setAccent("rear");
     focusOn("Full");
     cut(false);
@@ -7480,7 +7556,7 @@ export function Example({
             aria-label={drive ? (paused ? "Play engine" : "Pause engine") : stopped ? "Play airflow" : "Pause airflow"}
             title={stopped ? "Play" : "Pause"}
             onClick={() => {
-              if (!drive && !show) {
+              if (!drive && !show && !vortices) {
                 toggle(true);
                 pause(false);
               } else pause(!paused);
@@ -7560,14 +7636,42 @@ export function Example({
                 value={section ? (focus === "Front" ? "Front" : "Rear") : focus}
                 onSelect={look}
               />
-              <button type="button" className="toggle" aria-pressed={section} onClick={() => cut(!section)}>
+              <button
+                type="button"
+                className="toggle vortex-switch"
+                aria-label="Vortices"
+                aria-pressed={vortices && !section}
+                title="Show rotation-dominated regions behind the wings and tyres"
+                onClick={() => {
+                  if (section) cut(false);
+                  setVortices(section || !vortices);
+                }}
+              >
+                {icon(
+                  "M21 12a9 9 0 1 0-9 9c4 0 7-2.5 7-6.5S16 8 12.5 8 7 10 7 13s2 4.5 4.5 4.5 4-1.5 4-3.5-1.5-3-3-3-2.5 1-2.5 2.2",
+                )}
+                <span>Vortices</span>
+              </button>
+              <button
+                type="button"
+                className="toggle"
+                aria-pressed={section}
+                onClick={() => {
+                  cut(!section);
+                  setVortices(false);
+                }}
+              >
                 {icon("M3 9c3-3 6 3 9 0s6 3 9 0M3 15c3-3 6 3 9 0s6 3 9 0")}
                 Pressure
               </button>
             </>
           )}
           <span className={hint ? "hint" : "hint orbit"}>{hint ?? "Drag to orbit · scroll or pinch to zoom"}</span>
-          {drive ? null : wakeView ? (
+          {drive ? null : vortices && !section ? (
+            <div className="scale rotation" title="Streamwise rotation seen from behind the car">
+              <span>↻ CW</span> Seen from behind <span>↺ CCW</span>
+            </div>
+          ) : wakeView ? (
             <div
               className="scale"
               title="Axial speed divided by free-stream speed. Negative values indicate reverse flow."
@@ -7694,17 +7798,27 @@ export function Example({
                 viscous separation. Loads and pressure sections still use the hybrid model.
               </p>
               <p>
+                <b>Vortices.</b> Blue spins clockwise and orange counterclockwise as seen from behind. Brighter traces
+                indicate stronger rotation and follow the estimated mean velocity in each core. Grey particles show the
+                surrounding flow. The surfaces enclose regions where rotation exceeds strain (Q / U² above 0.04 m⁻² for
+                wings and 1 m⁻² for tyres, with U the inlet speed). These are isolated estimates from wing loads and
+                tyre wakes. The front pair stops at the tyre inlet. Tyre cores end at the front floor fences and 0.75 m
+                behind the rear axle. Compare strengths within each family only. Volume shows only the rear wing pair.
+                The model does not resolve individual turbulent eddies.
+              </p>
+              <p>
                 <b>Unsteady wake.</b> Full, Volume and Wake blend into a reduced model 0.75–1.02 m behind the rear axle.
                 Eight offline lattice Boltzmann runs vary ride and both wings with moving road and rolling tyre
                 boundaries. The fit uses the mean and three linear terms. Wake colours show axial speed relative to the
-                incoming air. Slow air turns sand and stalled or reversed flow orange. Grey traces show the approach. The tick marks
-                free-stream speed. Where the coarse grid closes the wing slots, profile drag sets an estimated velocity
-                deficit. A pressure projection balances the mean flow. A vortex pair sized from the wing load adds
-                upwash. Its spacing is held fixed. The display fades at the sampled boundary, before full recovery.
-                Volume colours show pressure, referenced downstream to the outer edge of each slice. The coarse 62.5 mm
-                grid can seal the floor gap. Reynolds number is much lower than race conditions. A ninth run supplies a
-                repeating 20-frame velocity and pressure history. Its amplitude follows the eight runs. Small eddies
-                around the tyres and wingtips are synthetic. The solver cannot resolve race-scale turbulence.
+                incoming air. Slow air turns sand and stalled or reversed flow orange. Grey traces show the approach.
+                The tick marks free-stream speed. Where the coarse grid closes the wing slots, profile drag sets an
+                estimated velocity deficit. A pressure projection balances the mean flow. A vortex pair sized from the
+                wing load adds upwash. The tips roll inwards as the cores spread. The display fades at the sampled
+                boundary, before full recovery. Volume colours show pressure, referenced downstream to the outer edge of
+                each slice. The coarse 62.5 mm grid can seal the floor gap. Reynolds number is much lower than race
+                conditions. A ninth run supplies a repeating 20-frame velocity and pressure history. Its amplitude
+                follows the eight runs. Small eddies around the tyres and wingtips are synthetic. The solver cannot
+                resolve race-scale turbulence.
               </p>
               <p>
                 <b>Air speed.</b> Higher speed raises dynamic pressure with the square of speed. The path changes more
@@ -7717,9 +7831,10 @@ export function Example({
               <p>
                 <b>Wing.</b> The front pair rotates up to 18° about its leading hinge and the rear pair up to 34° about
                 its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag.
-                Intermediate positions let you inspect the transition. The flap you last moved glows orange at its trailing edge, and so does its slider. Near-surface traces on both wings and the
-                diffuser use Head’s turbulent boundary-layer model. They leave the surface at predicted separation. Wing
-                separation affects the traces only.
+                Intermediate positions let you inspect the transition. The flap you last moved glows orange at its
+                trailing edge, and so does its slider. Near-surface traces on both wings and the diffuser use Head’s
+                turbulent boundary-layer model. They leave the surface at predicted separation. Wing separation affects
+                the traces only.
               </p>
               <p>
                 <b>Floor.</b> Ride height sets the throat clearance. The channel model balances diffuser recovery
