@@ -1,6 +1,17 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { linkProgram, startGlCanvas, uniformsOf } from "@/live/kit/glCanvas";
 import { watchTone } from "@/live/kit/Stage/tone";
+import {
+  endplateFlow,
+  diveSection,
+  diveSpan,
+  diveTip,
+  endplateExit,
+  endplateWall,
+  footplate,
+  footSkin,
+  tipWidth,
+} from "@/live/kit/frontEndplate";
 import { wingPair, vortexSurface, vortexVertex, vortexFragment, vortexPass } from "@/live/kit/vortexSurface";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 
@@ -76,30 +87,9 @@ const frontSections = [
   { x: -4.205, y: 0.098, c: 0.124, angle: 19, camber: 0.036, thickness: 0.084 },
   { x: -4.096, y: 0.155, c: 0.109, angle: 25, camber: 0.031, thickness: 0.076 },
 ];
-const tipStations = [
-  [-4.448, 0.049, 0.123, 0.713, 0.004],
-  [-4.441, 0.04, 0.148, 0.713, 0.008],
-  [-4.325, 0.037, 0.19, 0.715, 0.013],
-  [-4.18, 0.036, 0.264, 0.715, 0.033],
-  [-4.039, 0.036, 0.31, 0.715, 0.049],
-  [-3.943, 0.035, 0.33, 0.717, 0.057],
-  [-3.883, 0.034, 0.321, 0.72, 0.061],
-  [-3.842, 0.033, 0.283, 0.724, 0.056],
-];
 const frontHalf = 0.715;
 function cant(z: number, slope: number, t: number) {
   return z + slope * smooth(t) + 0.003 * Math.sin(pi * t);
-}
-function tipWidth(x: number, y: number) {
-  let lo = 0,
-    hi = 1;
-  for (let n = 0; n < 12; n++) {
-    const t = (lo + hi) / 2;
-    if (station(tipStations, t)[0]! < x) lo = t;
-    else hi = t;
-  }
-  const [, base, top, z, slope] = station(tipStations, (lo + hi) / 2) as [number, number, number, number, number];
-  return cant(z, slope, clamp((y - base) / (top - base)));
 }
 const sweep = (v: number) => 0.105 * smooth((v - 0.12) / 0.88);
 function frontRise(v: number, i: number) {
@@ -113,6 +103,7 @@ function frontRise(v: number, i: number) {
   );
 }
 export function frontPoint(i: number, t: number, v: number, face: number, s: number, opening = 0): V {
+  if (v >= flapTip) opening = 0;
   const [x, y] = foil(i, t, opening, face, frontSections);
   // Broaden the upper flap into the fixed outer shoulder, leaving the hinge line unchanged.
   const shoulder = i === 2 ? 0.051 * bell((v - 0.755) / 0.163) * t * t : 0;
@@ -324,6 +315,16 @@ export function loads(
   const locked = frontOpening === 0 ? foreWing : wing(0, frontSections, 2 * frontHalf, regime, gap);
   const lift = mix(locked.cl, foreWing.cl, flapTip - flapRoot);
   const inducedDrag = mix(locked.cl * locked.induced, foreWing.cl * foreWing.induced, flapTip - flapRoot);
+  // Integrate the fixed diveplanes separately. Mirror each blade across its
+  // endplate for the finite-span correction, then sum both physical sides.
+  const dive = [0.16, 0.5, 0.84].map((v) => {
+    const profile = diveSection(v);
+    const width = 2 * (diveTip - tipWidth(profile.x + profile.c * 0.5, profile.y));
+    const area = (width * profile.c) / 3;
+    return { v, profile, area, ...wing(0, [profile], width, regime, gap) };
+  });
+  const bladeLoad = dive.reduce((sum, s) => sum + s.area * s.cl, 0);
+  const bladeDrag = dive.reduce((sum, s) => sum + s.area * (s.cl * s.induced + 0.008 * layerScale), 0);
   const wingLoad = q * span * chord * cl;
   // Quasi-1D moving-ground channel. Bernoulli with entrance and wall losses,
   // limited diffuser recovery and loss of attachment at excessive expansion.
@@ -371,8 +372,10 @@ export function loads(
     profileDrag,
     foreWing,
     locked,
-    frontLoad: q * foreArea * lift,
-    frontDrag: q * (foreArea * (inducedDrag + profileDrag) + 2 * tyreArea(frontTyre) * 0.56 + 0.047),
+    dive,
+    mainFrontLoad: q * foreArea * lift,
+    frontLoad: q * (foreArea * lift + bladeLoad),
+    frontDrag: q * (foreArea * (inducedDrag + profileDrag) + bladeDrag + 2 * tyreArea(frontTyre) * 0.56 + 0.047),
     down: wingLoad + floorLoad,
     drag,
     wingLoad,
@@ -1722,46 +1725,30 @@ export function geometry() {
     tube(graphite, [x, y, z + s * 0.005], [x, y, z + s * 0.007], r * 0.48, r * 0.48, 6);
   }
   function endplate(s: number) {
-    const wall = upright(wingPaint, s, tipStations, 0.003);
-    // The foot rolls outward into a wavy lip, returning under the leading corner.
-    laminate(
-      weave,
-      (u, v) => {
-        const p = wall(u, 0);
-        const w = 0.13 + 0.02 * Math.sin(pi * u);
-        return [
-          p[0] + v * (0.029 - 0.061 * u),
-          p[1] + 0.001 + 0.047 * bell((v - 0.76) / 0.206) - 0.006 * v + 0.009 * Math.sin(pi * u),
-          s * (Math.abs(p[2]) - 0.006 + w * v),
-        ];
-      },
-      1,
-      0.004,
-    );
-    laminate(
-      carbon,
-      (u, v) => {
-        const p = wall(0.38 + 0.62 * u, 0.743 - 0.036 * u);
-        return [
-          p[0] + v * (0.067 - 0.052 * u),
-          p[1] + 0.013 * Math.sin(v * pi) - 0.012 * v,
-          s * (Math.abs(p[2]) + 0.112 * v * Math.sin(pi * 0.5 * u) ** 0.65),
-        ];
-      },
-      1,
-      0.003,
-    );
-    for (const u of [0.11, 0.53, 0.89]) fastener(wall(u, 0.12), s, 0.006);
-    // Bonded transition from the mainplane to the endplate foot.
-    laminate(
-      weave,
-      (u, v) => {
-        const a = frontPoint(0, u, 1, -1, s);
-        return [a[0], mix(a[1], 0.042, v * v), mix(a[2], s * frontHalf, v)];
-      },
-      2,
-      0.003,
-    );
+    const wall = (u: number, v: number) => endplateWall(u, v, s);
+    laminate(wingPaint, wall, 2, 0.003, 56, 24);
+    laminate(weave, (u, v) => footplate(u, v, s), 1, footSkin, 44, 36);
+    // Cosine spacing resolves the nose radius and the rounded outer corners.
+    const blade = (u: number, v: number, face: number): V => {
+      const f = (1 - Math.cos(pi * v)) / 2;
+      const [x, y] = foil(0, (1 - Math.cos(pi * u)) / 2, 0, face, [diveSection(f)]);
+      return [x, y, s * diveSpan(x, y, f)];
+    };
+    for (const face of [-1, 1])
+      grid(weave, 36, 26, (u, v) => {
+        const [x, y, z] = blade(u, v, face);
+        const h = y + face * 0.0065 * (1 - smooth(v / 0.14)) * Math.sin(pi * u);
+        return [x, h, z + s * (tipWidth(x, h) - tipWidth(x, y))];
+      });
+    grid(carbon, 36, 6, (u, v) => blade(u, 1, 2 * v - 1));
+    // Concave radius at the floor of the tunnel.
+    grid(weave, 44, 10, (u, v) => {
+      const a = wall(u, 0.065),
+        b = footplate(u, 0.09, s),
+        c = wall(u, 0);
+      return [a[0], mix(mix(a[1], c[1], v), b[1], v), mix(mix(a[2], c[2], v), b[2], v)];
+    });
+    for (const u of [0.15, 0.67, 0.91]) fastener(wall(u, 0.085), s, 0.004);
   }
   function bargeboard(s: number) {
     // Three separately supported floor-edge blades leave two clear slots.
@@ -3835,13 +3822,13 @@ export function* vortexGeometry(setup: Setup, volume = false) {
   // integrated load but cannot predict the downstream interaction.
   const [x, y, tip] = frontPoint(2, 1, 1, 0, 1, setup.frontOpening);
   const h = y + setup.ride / 1000;
-  const start = Math.max(x, tipStations[tipStations.length - 1]![0]!);
+  const start = Math.max(x, endplateExit);
   const tyreInlet = -3.4 - frontTyre.radius;
   const front = {
     origin: [start, h - 0.07, tip - 0.12] as V,
     step: [(tyreInlet - start) / 16, 0.008, 0.008] as V,
     counts: [17, 20, 24] as V,
-    sample: wingPair(x, h, frontHalf * 2, solution.frontLoad / (2 * solution.q), 0.03, 0.003, 0.58, tip).sample,
+    sample: wingPair(x, h, frontHalf * 2, solution.mainFrontLoad / (2 * solution.q), 0.03, 0.003, 0.58, tip).sample,
   };
   return yield* vortexSurface([rear, front], 0.04);
 }
@@ -4381,6 +4368,7 @@ function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer(count)
     flow.end(base, true);
     path(0.945 + 0.165 * f, 0.16 + 0.34 * band, "wing");
   }
+  yield* endplateFlow(flow, solution.dive, floor, -3.4, frontTyre.radius, hubHeight(frontTyre), outboard(frontTyre));
   // Trace upwash above the swept nose wing in local section coordinates.
   for (let i = 0; i < Math.ceil(count * 0.55); i++) {
     yield;
@@ -7830,8 +7818,10 @@ export function Example({
               </p>
               <p>
                 <b>Wing.</b> The front pair rotates up to 18° about its leading hinge and the rear pair up to 34° about
-                its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag.
-                Intermediate positions let you inspect the transition. The flap you last moved glows orange at its
+                its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. Three
+                sections per fixed diveplane contribute to the loads and guide flow on both faces. Footplate flow uses a
+                variable-area channel and an estimated turn around the tyre. The pressure slice shows the inboard wing
+                only. Intermediate positions let you inspect the transition. The flap you last moved glows orange at its
                 trailing edge, and so does its slider. Near-surface traces on both wings and the diffuser use Head’s
                 turbulent boundary-layer model. They leave the surface at predicted separation. Wing separation affects
                 the traces only.
