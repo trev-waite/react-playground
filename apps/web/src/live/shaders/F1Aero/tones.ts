@@ -72,7 +72,7 @@ export const tones = {
       fg: "#141518",
       muted: "#62656c",
       body: "#3a3d43",
-      quiet: "#00000085",
+      quiet: "#0000008c",
       fade: "#00000012",
       hair: "#0000001f",
       hairStrong: "#00000047",

@@ -4,6 +4,8 @@
   overflow: hidden;
   pointer-events: none;
   z-index: 1;
+  transform: var(--scene);
+  transition: transform var(--pull);
 }
 
 .spots[hidden] {

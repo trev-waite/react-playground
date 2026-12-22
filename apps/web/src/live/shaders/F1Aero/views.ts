@@ -67,6 +67,8 @@ export type Settings = Setup & {
   car: RaceCar;
   focus: keyof typeof views;
   view: View;
+  /** The share of the canvas's height the controls leave for the car. */
+  room: number;
   pressure: boolean;
   show: boolean;
   vortices: boolean;

@@ -12,9 +12,17 @@
   --bar: 40px;
   --accent: #ff8f45;
   --spring: linear(0, 0.14 3%, 0.5 10%, 0.85 19%, 1.03 28%, 1.05 35%, 1.04 42%, 1.01 54%, 0.998 68%, 1);
+  --open: 0;
+  --scene: none;
+  /* Heavier than --spring, for the whole stage: it starts gently and carries a few pixels past. */
+  --pull: 0.8s linear(0, 0.07, 0.223, 0.399, 0.565, 0.705, 0.813, 0.893, 0.947, 0.981, 1.001, 1.011, 1.015, 1.015, 1.013, 1.01, 1.008, 1.005, 1.004, 1.002, 1);
   overflow: hidden;
   border-radius: 24px;
   -webkit-tap-highlight-color: transparent;
+}
+
+.root[data-open] {
+  --open: 1;
 }
 
 .root * {
@@ -33,7 +41,8 @@
   cursor: grab;
   touch-action: pan-y;
   outline: none;
-  transition: opacity 0.6s;
+  transform: var(--scene);
+  transition: opacity 0.6s, transform var(--pull);
 }
 
 .root:not([data-ready]) canvas {
@@ -43,15 +52,20 @@
 /* In a grid of previews the car and its air fill the tile, and the controls arrive with the page. */
 .root header,
 .root footer,
-.root .modeSwitch {
+.root .dock {
   transition: opacity 0.4s;
 }
 
-[data-showcase] .root :is(header, footer, .modeSwitch) {
+[data-showcase] .root :is(header, footer, .dock) {
   opacity: 0;
 }
 
+[data-showcase] .root[data-open] {
+  --open: 0;
+}
+
 [data-showcase] .root canvas {
+  transform: none;
   top: 0;
   height: 100%;
   mask-image: linear-gradient(transparent, #000 12% 88%, transparent), var(--ends);
@@ -81,6 +95,8 @@
   pointer-events: none;
   font-size: 11px;
   white-space: nowrap;
+  transform: var(--scene);
+  transition: transform var(--pull);
 }
 
 .root .tags>div {
@@ -180,6 +196,8 @@
   color: var(--fg);
   padding: 8px 12px;
   z-index: 1;
+  transform: var(--scene);
+  transition: transform var(--pull);
 }
 
 .root button {
@@ -234,6 +252,10 @@
   right: var(--pad);
   display: flex;
   pointer-events: none;
+}
+
+.root :is(header, footer, .dock) {
+  z-index: 1;
 }
 
 .root header {
@@ -368,12 +390,29 @@
   inset: -4px 0;
 }
 
-.root .modeSwitch {
+.root .dock {
   position: absolute;
   top: var(--pad);
   left: 50%;
   transform: translateX(-50%);
   max-width: calc(100% - 2 * var(--pad));
+}
+
+.root .handle {
+  display: none;
+}
+
+.root .handle circle {
+  fill: var(--glass);
+  transition: transform 0.5s var(--spring);
+}
+
+.root .handle[aria-expanded=true] circle {
+  transform: translateX(7px);
+}
+
+.root .handle[aria-expanded=true] circle:last-child {
+  transform: translateX(-7px);
 }
 
 .root .seg {
@@ -449,7 +488,7 @@
   height: 18px;
 }
 
-.root .toggle[aria-pressed=true] {
+.root .toggle:is([aria-pressed=true], [aria-expanded=true]) {
   color: var(--fg);
   background: var(--mark);
   box-shadow: inset 0 0 0 1px var(--mark-edge), 0 2px 8px var(--fade);
@@ -601,10 +640,12 @@
   min-width: 0;
   cursor: pointer;
   --fill: var(--fg);
+  --ring: var(--mark-edge);
 }
 
 .root label[data-accent] {
   --fill: var(--accent);
+  --ring: var(--accent);
 }
 
 .root .setting {
@@ -626,80 +667,92 @@
 }
 
 .root .rail {
+  --knob: 16px;
   position: relative;
   display: block;
-  margin: 0 -10px;
 }
 
-.root .ticks {
+/* The knob stays inside the line's ends, so both line up with the words above. */
+.root .line {
+  --run: (100% - var(--knob));
   position: absolute;
-  left: 10px;
-  right: 10px;
-  top: 50%;
-  height: 14px;
-  margin-top: -7px;
-  border-radius: 2px;
+  inset: 0;
   pointer-events: none;
 }
 
-.root .ticks i {
-  position: absolute;
-  bottom: 0;
-  left: round(calc((100% - 1px) * var(--at)), 1px);
-  width: 1px;
-  height: 100%;
-  background: var(--hair-strong);
-  transform-origin: 50% 100%;
-  transition: background-color 0.3s;
+.root .line,
+.root .line:before {
+  background: linear-gradient(var(--hair-strong), var(--hair-strong)) 0 50% / 100% 1px no-repeat;
 }
 
-.root .ticks i[data-on] {
-  background: var(--fill);
+.root .line:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: calc(var(--knob) / 2 + var(--run) * var(--at));
+  background-image: linear-gradient(var(--fill), var(--fill));
+}
+
+.root .line[data-centred]:before {
+  left: calc(var(--knob) / 2 + var(--run) * min(var(--at), var(--from)));
+  width: calc(var(--run) * max(var(--at) - var(--from), var(--from) - var(--at)));
+}
+
+.root .line:after {
+  content: "";
+  position: absolute;
+  top: calc(50% - var(--knob) / 2);
+  left: calc(var(--run) * var(--at));
+  width: var(--knob);
+  height: var(--knob);
+  border-radius: 50%;
+  background: var(--mark), var(--paper-bottom);
+  box-shadow: inset 0 0 0 1px var(--ring), 0 2px 8px var(--fade);
+  transition: scale 0.5s var(--spring);
 }
 
 @media (hover: hover) {
-  .root .rail:hover input:not(:disabled)+.ticks i:not([data-on]) {
-    background: var(--quiet);
+  .root .rail:hover input:not(:disabled)+.line:after {
+    scale: 1.125;
   }
 }
 
-.root .rail:has(input:focus-visible) .ticks {
-  outline: 1px solid var(--fg);
-  outline-offset: 6px;
+.root .rail input:not(:disabled):active+.line:after {
+  scale: 1.25;
 }
 
+.root .rail:has(input:focus-visible) .line:after {
+  outline: 1px solid var(--fg);
+  outline-offset: 2px;
+}
+
+/* A thumb wider than the knob, for a finger, with the input stretched so that the two keep the same centre. */
 .root input {
+  --thumb: 40px;
+  --over: calc((var(--thumb) - var(--knob)) / 2);
   position: relative;
   z-index: 1;
   display: block;
-  width: 100%;
+  width: calc(100% + 2 * var(--over));
   height: 32px;
-  margin: 0;
+  margin: 0 calc(-1 * var(--over));
   appearance: none;
   -webkit-appearance: none;
-  background: none;
+  opacity: 0;
   cursor: pointer;
   touch-action: pan-y;
-  outline: none;
 }
 
 .root input::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 20px;
-  height: 32px;
-  border: 0;
-  background: none;
+  width: var(--thumb);
+  height: 100%;
 }
 
 .root input::-moz-range-thumb {
-  width: 20px;
-  height: 32px;
+  width: var(--thumb);
+  height: 100%;
   border: 0;
-  background: none;
-}
-
-.root input::-moz-range-track {
-  background: none;
 }
 
 .root label:has(input:disabled) {
@@ -842,7 +895,7 @@
 }
 
 @container rig (max-width: 999px) and (min-height: 471px) {
-  .root .modeSwitch {
+  .root .dock {
     top: calc(var(--pad) + 104px);
   }
 }
@@ -869,54 +922,12 @@
 }
 
 @container rig (max-width: 560px) {
-  .root .tools {
-    flex-direction: column;
-    width: var(--bar);
-    height: auto;
-    padding: 4px 0;
-  }
-  .root .modeSwitch {
-    top: calc(var(--pad) + 112px);
-    left: var(--pad);
-    transform: none;
-  }
-  .root .notes {
-    top: var(--pad);
-    right: calc(var(--pad) + var(--bar) + 8px);
-    width: auto;
-    left: var(--pad);
-    max-height: calc(100% - 2 * var(--pad) - 232px);
-  }
   .root .inputs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px 24px;
   }
   .root .toggle {
     padding: 0 12px;
-  }
-}
-
-@container rig (max-width: 560px) and (min-height: 471px) {
-  .root .meta:has(.scale) {
-    margin-bottom: 20px;
-  }
-  .root .meta .scale {
-    bottom: -24px;
-    height: 16px;
-    background: none;
-    box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    color: var(--muted);
-  }
-}
-
-@container rig (max-width: 560px) and (min-height: 471px) and (max-height: 740px) {
-  .root canvas {
-    --view: min(96cqw, 100% - 272px);
-    height: var(--view);
-    top: calc(44% - var(--view) / 2);
-    mask-image: linear-gradient(transparent, #000 12%, #000 88%, transparent), var(--ends);
   }
 }
 
@@ -960,7 +971,7 @@
 }
 
 /* A short, narrow stage keeps the figures and the controls, and gives the car the rest. */
-@container rig (max-height: 470px) and (max-width: 719px) {
+@container rig (max-height: 470px) and (min-width: 561px) and (max-width: 719px) {
   .root .estimate,
   .root .meter,
   .root .scale {
@@ -978,7 +989,7 @@
     height: auto;
     padding: 4px 0;
   }
-  .root .modeSwitch {
+  .root .dock {
     top: var(--pad);
     left: auto;
     right: calc(var(--pad) + var(--bar) + 8px);
@@ -991,16 +1002,193 @@
   }
 }
 
-@container rig (max-height: 470px) and (max-width: 489px) {
-  .root .modeSwitch {
-    top: calc(var(--pad) + 56px);
-    left: var(--pad);
-    right: auto;
+/* A small stage is the car's. The controls wait below it until the dock is pulled up or its button pressed. The car then
+   moves up into the room they leave, and the tools take the modes' place in the dock. */
+@container rig (max-width: 560px) or (max-height: 320px) {
+  .root>* {
+    --hood: 104px;
+    --gap: 16px;
+    --tray: 216px;
+    --travel: calc(var(--tray) + var(--gap));
+    --scene: translateY(calc(var(--open) * (var(--hood) - var(--pad) - var(--bar) - var(--travel)) / 2));
+    --lift: translateY(calc(var(--open) * -1 * var(--travel)));
   }
   .root canvas {
-    top: 88px;
-    height: calc(100% - 224px);
+    top: 0;
+    height: 100%;
+    mask-image: linear-gradient(transparent, #000 12% 88%, transparent), var(--ends);
   }
+  .root header {
+    position: static;
+  }
+  .root header>div:first-child {
+    position: absolute;
+    inset: var(--pad) var(--pad) auto;
+  }
+  /* The drawing fades into the ground before it reaches the figures or the dock, and the tray as it leaves the stage. */
+  .root header:before,
+  .root header:after,
+  .root .dock:before {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+  }
+  .root header:before {
+    inset: 0 0 auto;
+    height: calc(var(--hood) + 32px);
+    background: linear-gradient(var(--paper-bottom) var(--hood), transparent);
+  }
+  .root header:after {
+    z-index: 2;
+    inset: auto 0 0;
+    height: 16px;
+    background: linear-gradient(transparent, var(--paper-bottom));
+  }
+  .root .dock:before {
+    z-index: -1;
+    top: -40px;
+    left: calc(-1 * var(--pad));
+    width: 100cqw;
+    height: calc(40px + var(--bar) + var(--travel) + var(--pad));
+    background: linear-gradient(transparent, var(--paper-bottom) 40px);
+  }
+  .root .tools {
+    z-index: 2;
+    flex-direction: row;
+    width: auto;
+    height: var(--bar);
+    padding: 0 4px;
+  }
+  .root :is(.dock, .tools) {
+    position: absolute;
+    inset: auto auto var(--pad) var(--pad);
+    transform: var(--lift);
+  }
+  .root :is(.dock, .tools),
+  .root :is(.dock, .tools) :is(.strip, button) {
+    touch-action: pan-x;
+  }
+  .root .dock {
+    right: var(--pad);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    max-width: none;
+    transition: opacity 0.4s, transform var(--pull);
+  }
+  .root .handle {
+    display: flex;
+    justify-content: center;
+    width: var(--bar);
+    padding: 0;
+  }
+  .root footer {
+    height: var(--tray);
+    gap: 0;
+    justify-content: space-between;
+    transform: translateY(calc((1 - var(--open)) * var(--travel)));
+  }
+  .root .meta .scale {
+    bottom: auto;
+    top: calc(100% + 8px);
+    height: 16px;
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .root :is(footer, .estimate:not([data-hint])) {
+    opacity: clamp(0, var(--open), 1);
+  }
+  /* The modes are gone before the tools show in their place. */
+  .root .dock .seg {
+    opacity: clamp(0, 1 - 2 * var(--open), 1);
+  }
+  .root .tools {
+    opacity: clamp(0, 2 * var(--open) - 1, 1);
+  }
+  .root :is(footer, .tools, .estimate, .dock .seg) {
+    transition: opacity 0.24s, transform var(--pull), visibility 0.4s;
+  }
+  .root:not([data-open]) .tools,
+  .root[data-open] .dock .seg {
+    transition: opacity 0.12s, transform var(--pull), visibility 0.12s;
+  }
+  .root[data-open] .tools,
+  .root:not([data-open]) .dock .seg {
+    transition: opacity 0.24s 0.12s, transform var(--pull), visibility 0.4s;
+  }
+  .root:not([data-open], [data-pulling]) :is(footer, .tools, .estimate:not([data-hint])),
+  .root[data-open]:not([data-pulling]) .dock .seg {
+    visibility: hidden;
+  }
+  .root .notes {
+    top: var(--pad);
+    right: var(--pad);
+    left: var(--pad);
+    width: auto;
+    max-height: calc(100% - 2 * var(--pad) - var(--bar) - var(--travel) - 8px);
+  }
+}
+
+/* On a shorter stage the controls keep the figures and what moves them, and leave the car the rest. */
+@container rig ((max-width: 560px) and (max-height: 500px)) or (max-height: 320px) {
+  .root>* {
+    --hood: 72px;
+    --gap: 8px;
+    --tray: 184px;
+  }
+  .root .estimate:not([data-hint]),
+  .root .scale {
+    display: none;
+  }
+}
+
+/* Shorter still, and no wider, the open controls take the car's place. */
+@container rig ((max-width: 560px) and (max-height: 400px)) or (max-height: 320px) {
+  .root>* {
+    --tray: 176px;
+  }
+  .root :is(.estimate, .meter) {
+    display: none;
+  }
+  .root strong {
+    font-size: 24px;
+  }
+  .root .notes {
+    max-height: calc(100% - 2 * var(--pad));
+  }
+}
+
+@container rig (max-width: 560px) and (max-height: 400px) {
+  .root canvas {
+    opacity: calc(1 - var(--open));
+  }
+  .root[data-open]>:is(.tags, .probe, [role=group]) {
+    display: none;
+  }
+}
+
+@container rig (max-height: 320px) and (min-width: 561px) {
+  .root>* {
+    --hood: 0px;
+    --tray: 112px;
+  }
+  .root .dock {
+    right: auto;
+  }
+  /* Beside the car, the closed dock has nothing to clear. */
+  .root .dock:before {
+    opacity: clamp(0, var(--open), 1);
+    transition: opacity 0.24s;
+  }
+  .root .handle:after {
+    inset: -16px -32px -16px -8px;
+  }
+}
+
+.root[data-pulling] :is(canvas, .tags, .probe, .dock, footer, .tools, .estimate, [role=group], .dock .seg) {
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

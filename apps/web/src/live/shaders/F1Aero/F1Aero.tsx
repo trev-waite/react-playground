@@ -11,6 +11,7 @@ import { PhysicsNotes } from "./PhysicsNotes";
 import { raceCar } from "./raceCar";
 import { RaceControls } from "./RaceControls";
 import { type Tone, toneOrder, toneStyles } from "./tones";
+import { useTray } from "./tray";
 import { tunnel, type Interior, type Tunnel } from "./tunnel";
 import { rearTyre, rollingRatio } from "./tyres";
 import { axleName, type Drive, driveDefaults, driveViews, home, inspectionView, type Mode, modes, type Perch, perches, type Settings, type Study, views } from "./views";
@@ -59,7 +60,6 @@ export function F1Aero() {
   const mode: Mode = cockpit ? "Cockpit" : drive ? "Power unit" : "Aero";
   const axleView = axleName(drive?.study);
 
-  const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const status = useRef<HTMLSpanElement>(null);
@@ -100,7 +100,8 @@ export function F1Aero() {
     accent,
     tone,
   };
-  const state = useRef<Settings>({ ...settings, view: { ...home } });
+  const state = useRef<Settings>({ ...settings, room: 1, view: { ...home } });
+  const { root, tray, handle, open, toggle, grip } = useTray(makeRoom);
   useLayoutEffect(() => {
     probe.current!.hidden = true;
     Object.assign(state.current, settings);
@@ -112,7 +113,7 @@ export function F1Aero() {
         setSiteTone(dark ? "real" : "paper");
         chooseTone(null);
       }),
-    [],
+    [root],
   );
   useEffect(() => {
     const instance = tunnel(
@@ -133,6 +134,10 @@ export function F1Aero() {
   // A press must show at once, also while the lap is paused.
   useEffect(() => car.subscribe(() => sim.current?.wake()), [car]);
 
+  function makeRoom(room: number) {
+    state.current.room = room;
+    sim.current?.wake();
+  }
   function aim(view: Partial<Settings["view"]>) {
     Object.assign(state.current.view, view);
     probe.current!.hidden = true;
@@ -221,6 +226,7 @@ export function F1Aero() {
       aria-label="F1 aerodynamics simulator"
       data-pressure={pressure}
       data-tone={tone}
+      data-open={open || undefined}
       style={toneStyles[tone]}
     >
       <canvas
@@ -289,7 +295,7 @@ export function F1Aero() {
               ))
             )}
           </div>
-          <div className={styles.estimate} data-overlay>
+          <div className={styles.estimate} data-hint={cockpit || undefined} data-overlay>
             <span ref={status} className={styles.status} hidden={!!drive || !(pressure || vortices || (focus === "Volume" && show))} />
             {cockpit
               ? "Press, turn or drag any control"
@@ -317,9 +323,9 @@ export function F1Aero() {
                     <span className={styles.figure}>{(part[1] / 1000).toFixed(2)} kN</span>
                   </>
                 )}
-                {focus === "Front" ? " · Wing ride " : " · Loaded ride "}
+                {focus === "Front" ? " · Wing\u00a0ride\u00a0" : " · Loaded\u00a0ride\u00a0"}
                 <span className={styles.figure} data-plank={platformState.plank > 0 || undefined}>
-                  {Math.round(focus === "Front" ? platformState.wing : platformState.ride)} mm
+                  {Math.round(focus === "Front" ? platformState.wing : platformState.ride)}&nbsp;mm
                 </span>
                 {platformState.plank > 0 && " on plank"}
               </>
@@ -329,7 +335,7 @@ export function F1Aero() {
             )}
           </div>
         </div>
-        <div className={`${styles.pill} ${styles.tools}`} data-overlay>
+        <div className={`${styles.pill} ${styles.tools}`} data-overlay {...grip}>
           {cockpit ? null : drive ? (
             <button
               type="button"
@@ -402,7 +408,7 @@ export function F1Aero() {
           </button>
         </div>
       </header>
-      <div className={styles.modeSwitch} data-overlay>
+      <div className={styles.dock} data-overlay {...grip}>
         <Segmented
           label="Mode"
           options={modes}
@@ -410,8 +416,26 @@ export function F1Aero() {
           onSelect={switchMode}
           onAim={() => sim.current?.openUp()}
         />
+        <button
+          ref={handle}
+          type="button"
+          className={`${styles.toggle} ${styles.handle}`}
+          aria-label="Controls"
+          title="Controls"
+          aria-expanded={open}
+          onClick={() => {
+            toggle();
+            explain(false);
+          }}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8h16M4 16h16" />
+            <circle cx="8.5" cy="8" r="2.5" />
+            <circle cx="15.5" cy="16" r="2.5" />
+          </svg>
+        </button>
       </div>
-      <footer>
+      <footer ref={tray}>
         <div className={styles.meta}>
           {cockpit ? (
             <>

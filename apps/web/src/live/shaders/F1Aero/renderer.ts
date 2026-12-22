@@ -219,6 +219,7 @@ void main(){
     spread = 0,
     lateralFocus = 0,
     centre = 0.44,
+    room = 1,
     exhaustView = 0,
     seated = 0,
     turned = 0,
@@ -412,16 +413,18 @@ void main(){
           Cockpit: 0.526,
         }[study]
       : 0.44;
-    const approach = (from: number, to: number) => {
+    const approach = (from: number, to: number, share = factor) => {
       if (reduced || Math.abs(from - to) < 0.0004) return to;
       moving = true;
-      return mix(from, to, factor);
+      return mix(from, to, share);
     };
     spread = approach(spread, explode);
     accent.rear = state.accent === "rear" ? 1 : 0;
     accent.front = 1 - accent.rear;
     setTone(state.tone);
     centre = approach(centre, aim);
+    // The car turns no faster than the controls slide.
+    room = approach(room, busy ? 1 : state.room, 1 - Math.exp(-dt * 0.011));
     lateralFocus = approach(lateralFocus, drive?.brakes ? (study === "Front axle" ? 0.559 : 0.496) : 0);
     seated = approach(seated, cockpit ? 1 : 0);
     turned = approach(turned, cockpit && drive?.perch === "Paddles" ? 1 : 0);
@@ -464,6 +467,7 @@ void main(){
         seated,
         perch: [perch[0], perch[1] + shownRide * 0.001, perch[2]],
         closer: axle && !drive?.cutaway ? 0.77 : 1,
+        room,
       },
       gl.drawingBufferWidth / gl.drawingBufferHeight,
     );
