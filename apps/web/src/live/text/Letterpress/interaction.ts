@@ -599,6 +599,8 @@ export function connectLetterpress(stage: HTMLDivElement, scrollport: HTMLDivEle
 
   const resize = new ResizeObserver(() => {
     refreshScrollRange();
+    // The show waits for its card to land: on a slow machine the flight can outlast the wait.
+    if (nextShowAt !== null) nextShowAt = Math.max(nextShowAt, performance.now() + SHOW_PILE_MS);
     if (!grab) return;
     grab.space = readSpace(group, buttons[grab.index]!);
     if (grab.id === null) {
