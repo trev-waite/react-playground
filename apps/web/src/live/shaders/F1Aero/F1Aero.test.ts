@@ -15,7 +15,8 @@ import { streamlines } from "./streamlines";
 import { brakeOpening, suspensionPose } from "./suspension";
 import { loadedTread, slickProfile, tyreWake } from "./tyres";
 import { slices } from "./slices";
-import { bulkheads, volumeFlow, voxelize } from "./volumeFlow";
+import { bulkheads } from "./bulkheads";
+import { volumeFlow } from "./volumeFlow";
 import { motionField, solvedWake, wakeAmplitude, wakeRise } from "./wake";
 import { wakeMotion } from "./wakeMotion";
 import { frontPoint, rearPoint, sections, span } from "./wings";
@@ -32,7 +33,7 @@ beforeAll(() => {
   chassis(car);
   const sealed = slices(bulkheads());
   sealed.run();
-  const job = solveCarField([car, sealed.result!], 36, carBox, velocityRange, voxelize);
+  const job = solveCarField([car, sealed.result!], 36, carBox, velocityRange);
   let step = job.next();
   while (!step.done) step = job.next();
   air = step.value.texels;

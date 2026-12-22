@@ -15,8 +15,6 @@ type Panel = { start: number; end: number; delta: V; housing: boolean; wheels: b
 // Corner points of the surface under construction, reused by every surface.
 let scratch = new Float64Array(0);
 
-export type Batch = { vertices: number[] | Float32Array; indices: number[] | Uint32Array };
-
 /** Collects one mesh. `ride` is the share of the body's travel each new vertex takes, and `wheelHardware` moves parts modelled on the rear hub to their own. */
 export function mesher() {
   const vertices: number[] = [],

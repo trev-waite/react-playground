@@ -1,7 +1,6 @@
 import { podSurface } from "./bodywork";
-import { isAir, sampleCarField } from "./carField";
+import { fieldRide, isAir, sampleCarField } from "./carField";
 import { mix, type V } from "./maths";
-import { fieldRide } from "./surfacePressure";
 
 // Particle paths over and under the sidepod, traced through the solved 3D
 // flow. Each passes through a seed spread across the crown, around the

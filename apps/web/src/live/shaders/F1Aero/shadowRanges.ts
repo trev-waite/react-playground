@@ -1,4 +1,5 @@
-import { type Batch, stride } from "./mesher";
+import type { Batch } from "./batch";
+import { stride } from "./mesher";
 
 export const frontCutoff = 0.3,
   rearCutoff = 0.69;

@@ -12,7 +12,6 @@ type Grid = {
 // Potential for the given sources, by multigrid-preconditioned conjugate
 // gradients. outlets ties cells to a fixed potential beyond the x ends or the
 // outer walls, whose value right already includes.
-// Self-contained so a worker can run its source text.
 export function* multigrid(
   grid: Grid,
   spacing: readonly number[],

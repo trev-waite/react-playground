@@ -3,7 +3,7 @@ import { frontAxle } from "../../src/live/shaders/F1Aero/car";
 import { flaps } from "../../src/live/shaders/F1Aero/flapMesh";
 import { mesher } from "../../src/live/shaders/F1Aero/mesher";
 import { frontTyre, hubHeight, rearTyre, wheelCenter } from "../../src/live/shaders/F1Aero/tyres";
-import { voxelize } from "../../src/live/shaders/F1Aero/volumeFlow";
+import { voxelize } from "../../src/live/shaders/F1Aero/voxelize";
 
 /** Marks the wind tunnel's solid cells for wake.cpp: 1 for the car, 2 for a rolling tyre. */
 export function tunnelMask(ride: number, front: number, rear: number) {

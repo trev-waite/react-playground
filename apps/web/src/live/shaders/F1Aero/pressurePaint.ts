@@ -1,13 +1,13 @@
+import type { Batch } from "./batch";
+import { bulkheads } from "./bulkheads";
 import { carBox } from "./carField";
 import { floorPlan } from "./floor";
 import { operatingLoads } from "./loads";
 import { mix, smooth } from "./maths";
 import type { MeshBuffer } from "./meshBuffer";
-import type { Batch } from "./mesher";
 import { slices } from "./slices";
 import { carFlow, chordSamples, decodePressure, elementRows, floorSamples, washBoxes, washSize } from "./surfacePressure";
 import type { Settings } from "./views";
-import { bulkheads, voxelize } from "./volumeFlow";
 import { wingCoordinates, wingPressures, wingWash } from "./wingPressure";
 
 type Skin = { mesh: MeshBuffer; vertices: Float32Array };
@@ -20,7 +20,7 @@ export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, s
   function* closed() {
     return [shell, yield* bulkheads()];
   }
-  const airflow = carFlow(closed(), voxelize);
+  const airflow = carFlow(closed());
   function sampler(name: string, unit: number, target: number) {
     const texture = gl.createTexture();
     gl.useProgram(solid);

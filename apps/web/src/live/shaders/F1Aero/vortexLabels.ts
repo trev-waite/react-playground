@@ -1,7 +1,6 @@
-import { isAir } from "./carField";
+import { fieldRide, isAir } from "./carField";
 import type { Shot } from "./framing";
 import { dot, minus, type V } from "./maths";
-import { fieldRide } from "./surfacePressure";
 import type { Settings } from "./views";
 import type { Filament } from "./vortexFilaments";
 

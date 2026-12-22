@@ -1,13 +1,8 @@
-import { carBox, solveCarField, velocityRange } from "./carField";
-import { multigrid } from "./multigrid";
+import type { Batch } from "./batch";
+import { carBox, fieldRide, velocityRange } from "./carField";
 import { slices } from "./slices";
+import { solve } from "./solve";
 
-type Batch = Parameters<typeof solveCarField>[0][number];
-type Field = ReturnType<typeof solveCarField> extends Generator<void, infer T, unknown> ? T : never;
-
-// Ride height the bodywork flow is solved at, in mm. The field rides with the
-// body, so one solution serves every setup.
-export const fieldRide = 36;
 // The two lifting surfaces' own induced velocity, tabulated in their sections.
 export const washSize = [64, 40] as const;
 export const washBoxes = [
@@ -17,64 +12,18 @@ export const washBoxes = [
 export const chordSamples = 48;
 export const floorSamples = 48;
 
-// Solve the flow around the bodywork once, in a worker where one is allowed
-// and in short slices on the page otherwise.
-export function carFlow(parts: Generator<void, Batch[]>, raster: Parameters<typeof solveCarField>[4]) {
-  let worker: Worker | undefined;
-  let job: ReturnType<typeof solveCarField> | undefined;
-  let field: Uint32Array | undefined;
+/** The flow around the bodywork, solved once from the parts that enclose it. */
+export function carFlow(parts: Generator<void, Batch[]>) {
   const gathering = slices(parts);
-  let started = false;
-  const fallback = (bodies: Batch[]) => {
-    worker?.terminate();
-    worker = undefined;
-    job = solveCarField(bodies, fieldRide, carBox, velocityRange, raster);
-  };
-  function start(bodies: Batch[]) {
-    started = true;
-    const source = `onmessage=({data})=>{const it=(${solveCarField})(...data,(${raster}),(${multigrid}));let r;do{r=it.next()}while(!r.done);postMessage(r.value,[r.value.texels.buffer])}`;
-    const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
-    try {
-      const w = new Worker(url);
-      worker = w;
-      w.onmessage = (event: MessageEvent<Field>) => {
-        field = event.data.texels;
-        w.terminate();
-        worker = undefined;
-      };
-      w.onerror = event => {
-        event.preventDefault();
-        if (worker === w) fallback(bodies);
-      };
-      w.postMessage([bodies, fieldRide, carBox, velocityRange]);
-    } catch {
-      fallback(bodies);
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
+  let solving: ReturnType<typeof solve<"body">> | undefined;
   return {
     // The velocity texels once solved. The first calls build the solve's
     // input, a slice in each frame that asks, and then start it.
     read() {
-      if (field) return field;
-      if (!started) {
-        if (gathering.run(3)) start(gathering.result!);
-        return;
-      }
-      const until = performance.now() + 4;
-      while (job && performance.now() < until) {
-        const step = job.next();
-        if (!step.done) continue;
-        field = step.value.texels;
-        job = undefined;
-      }
-      return field;
+      if (!solving && gathering.run(3)) solving = solve("body", gathering.result!);
+      return solving?.read(4)?.texels;
     },
-    dispose() {
-      worker?.terminate();
-      worker = undefined;
-    },
+    dispose: () => solving?.stop(),
   };
 }
 

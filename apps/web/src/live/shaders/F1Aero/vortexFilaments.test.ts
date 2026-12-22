@@ -8,7 +8,7 @@ import { mesher } from "./mesher";
 import { bargeboard } from "./sidepodMesh";
 import { chordSamples } from "./surfacePressure";
 import { slices } from "./slices";
-import { bulkheads, voxelize } from "./volumeFlow";
+import { bulkheads } from "./bulkheads";
 import { traceVortices, wingPair, type VortexSource } from "./vortexFilaments";
 import { vortexSources } from "./vortexSources";
 import { wingPressures } from "./wingPressure";
@@ -22,7 +22,7 @@ function complete<T>(job: Generator<void, T>) {
   return step.value;
 }
 const solve = (parts: Mesh[], ride: number) =>
-  complete(solveCarField(parts, ride, carBox, velocityRange, voxelize)).texels;
+  complete(solveCarField(parts, ride, carBox, velocityRange)).texels;
 function bodywork(): Mesh[] {
   const car = mesher();
   chassis(car);

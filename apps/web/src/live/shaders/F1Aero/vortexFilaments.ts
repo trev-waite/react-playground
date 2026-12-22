@@ -1,5 +1,4 @@
-import { carBox, isAir, sampleCarField } from "./carField";
-import { fieldRide } from "./surfacePressure";
+import { carBox, fieldRide, isAir, sampleCarField } from "./carField";
 
 // Finite-core, counter-rotating filaments and their opposite road images.
 // Preserve the load impulse as the spacing contracts to π/4 of the span.

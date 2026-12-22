@@ -487,7 +487,10 @@ async function checkF1Aero(page: Page) {
   const interiorLoaded = () => page.evaluate(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
   expect(!(await interiorLoaded()), "F1 Aero should load its engine and cockpit only once someone asks for them");
   await button("Vortices").click();
+  // The site's security policy refuses a worker built from a blob, and the solve then crawls on the page itself.
+  const solving = page.waitForEvent("worker");
   await button("Pressure").click();
+  expect((await solving).url().startsWith(`${origin}/`), "F1 Aero should solve its airflow in a worker the site serves");
   expect((await button("Vortices").getAttribute("aria-pressed")) === "false", "F1 Aero shows pressure or vortices, not both");
   const speed = card.getByRole("slider", { name: "Air speed" });
   const downforce = card.getByRole("group", { name: "Downforce estimate" }).locator("strong");

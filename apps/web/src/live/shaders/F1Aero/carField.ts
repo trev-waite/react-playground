@@ -1,13 +1,6 @@
+import type { Batch } from "./batch";
 import { multigrid } from "./multigrid";
-
-type Batch = { vertices: number[] | Float32Array; indices: number[] | Uint32Array };
-type Raster = (
-  parts: Batch[],
-  ride: number,
-  dims: number[],
-  spacing: number[],
-  start: number[],
-) => Generator<void, Uint8Array>;
+import { voxelize } from "./voxelize";
 
 // The part of the grid around the car, resampled for the GPU. Metres, with
 // the half car at z > 0.
@@ -18,18 +11,18 @@ export const carBox = {
 } as const;
 // Velocities pack into 10 bits over [-1.5, 2.5] times the inlet speed.
 export const velocityRange = [-1.5, 4] as const;
+// Ride height the bodywork flow is solved at, in mm. The field rides with the
+// body, so one solution serves every setup.
+export const fieldRide = 36;
 
 // Steady potential flow past the mesh over a symmetric half of the road. The
 // outer boundary is undisturbed air. Partly blocked faces keep their open
 // fraction, which avoids a staircase on curved bodywork.
-// Self-contained so a worker can run its source text.
 export function* solveCarField(
   parts: Batch[],
   ride: number,
   box: { dims: readonly number[]; spacing: readonly number[]; start: readonly number[] },
   range: readonly number[],
-  raster: Raster,
-  solver = multigrid,
 ) {
   const outer = 16;
   const near = box.dims as number[];
@@ -37,7 +30,7 @@ export function* solveCarField(
   // Rasterize at half the cell size, then keep what the outside air can reach.
   const fine = near.map(n => 2 * n);
   const [fx, fy, fz] = fine as [number, number, number];
-  const shell = yield* raster(parts, ride, fine, h.map(d => d / 2), box.start as number[]);
+  const shell = yield* voxelize(parts, ride, fine, h.map(d => d / 2), box.start as number[]);
   const fxy = fx * fy;
   const queue = new Int32Array(shell.length);
   let tail = 0;
@@ -129,7 +122,7 @@ export function* solveCarField(
         }
       }
   }
-  const { phi, iterations, residual } = yield* solver(top, h, outlets, right, 3e-5);
+  const { phi, iterations, residual } = yield* multigrid(top, h, outlets, right, 3e-5);
 
   // Average the two face velocities of each cell by open area, then extend
   // them a few cells into the bodywork for samples taken at its surface.

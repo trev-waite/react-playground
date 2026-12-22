@@ -1,4 +1,5 @@
 import { beginLink, uniformsOf } from "@/live/kit/glCanvas";
+import type { Batch } from "./batch";
 import { chassisSteps } from "./bodyMesh";
 import { throatX } from "./car";
 import { graphics } from "./decals";
@@ -9,16 +10,17 @@ import { frozenScene, type ShadowAtlas } from "./frozenScene";
 import type { interior } from "./interior";
 import { mix, smooth, tau, type V } from "./maths";
 import { meshBuffer, type MeshBuffer } from "./meshBuffer";
-import { type Batch, bodyLayout, mesher } from "./mesher";
+import { bodyLayout, mesher } from "./mesher";
 import { pressurePaint } from "./pressurePaint";
 import { contourFragment, dyeFragment, dyeVertex, fragment, projection, shadowFragment, shadowVertex, vertex } from "./shaders";
 import { frontCutoff, rearCutoff, shadowRanges } from "./shadowRanges";
+import { solve } from "./solve";
 import { buildStreamlines, flowBuffer, phasePeriod, traceCount, wakeTraces } from "./streamlines";
 import { type AxleRange, identityFrame, runningFrames, steeredFrame, steeredParts } from "./suspension";
 import { channels, type Tone, toneColors, tones } from "./tones";
 import { rearTyre, rollingRatio } from "./tyres";
 import { axleName, perches, type Settings, type View } from "./views";
-import { solveVolume, volumeRide } from "./volumeFlow";
+import { volumeRide } from "./volumeFlow";
 import { vortexFragment, vortexPass, vortexVertex } from "./vortexFilaments";
 import { vortexLabels } from "./vortexLabels";
 import { vortexSources } from "./vortexSources";
@@ -294,7 +296,7 @@ void main(){
   let phase = 0,
     cycle = 0,
     lastFrame = "";
-  let volume: ReturnType<typeof solveVolume> | undefined;
+  let volume: ReturnType<typeof solve<"volume">> | undefined;
   let volumeKey = "",
     uploaded = false,
     volumeLabel = "";
@@ -335,9 +337,9 @@ void main(){
       stopVolume();
       volumeKey = key;
       status.textContent = "Solving 3D flow…";
-      volume = solveVolume([shell, flaps], volumeRide(state.ride), traceCount);
+      volume = solve("volume", [shell, flaps], volumeRide(state.ride), traceCount);
     }
-    const solved = volume?.read();
+    const solved = volume?.read(3);
     if (!solved) return false;
     if (uploaded) status.textContent = volumeLabel;
     if (!uploaded) {

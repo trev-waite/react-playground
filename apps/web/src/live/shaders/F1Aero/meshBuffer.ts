@@ -1,4 +1,4 @@
-import type { Batch } from "./mesher";
+import type { Batch } from "./batch";
 
 export type MeshBuffer = ReturnType<typeof meshBuffer>;
 
