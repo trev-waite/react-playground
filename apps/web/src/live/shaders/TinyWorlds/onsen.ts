@@ -8,7 +8,7 @@ import { shelfStone } from "./carvings/shelfStone";
 import { splitStone } from "./carvings/splitStone";
 import { toroPost } from "./carvings/toroPost";
 import { toroStone } from "./carvings/toroStone";
-import { boulder, carving, currentLines, curtain, dice, disc, ring, rod, slab, strip, stroke, turn } from "./craft";
+import { boulder, carving, currentLines, curtain, dice, disc, ring, pull, rod, slab, stairs, strip, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { Diorama } from "./scene";
 import { paperGrain, tabletop } from "./studio";
@@ -22,6 +22,7 @@ const moss = 0x9c9d45,
   bark = 0x61311e,
   coal = 0x4d3836,
   cream = 0xffe2b6;
+const porch = stairs(3, 4.57, 0, .36, .164, .49, .17);
 const pail = { x: 5.87, z: 2.92 };
 const falls = { x: 2.8, y: 5.98, z: -3.98, width: 1.88, run: 1.91, drop: 4.02 };
 
@@ -82,6 +83,19 @@ vec4 surface(vec3 n,int k) {
     return vec4(c,1.);
   }
 
+  if(k==11){
+    float dye=texture(grain,p.xy*vec2(.57,.11)).r-.5;
+    float border=1.-smoothstep(.012,.028,abs(p.y-2.472-.018*round((p.x+5.64)/.58)));
+    // Screen print follows the folds and breaks at each split in the noren.
+    vec2 q=p.xy-vec2(-5.64,3.02);
+    float bowl=abs(length(q*vec2(.356,1.))-.21);
+    float steam=abs(q.x-.043*sin(16.*q.y)-.2*clamp(round((q.x-.043*sin(16.*q.y))/.2),-1.,1.));
+    float mark=min(max(bowl-.031,q.y),max(steam-.026,abs(q.y-.23)-.205));
+    float aa=max(.002,fwidth(mark)*.62);
+    vec3 cloth=mix(c,vec3(.65,.53,.38),.66*border);
+    cloth=mix(cloth,vec3(1.,.862,.63),1.-smoothstep(-aa,aa,mark));
+    return vec4(cloth*(.86+.21*light+.13*dye)+vec3(.11,.044,.012)*sunlit,1.);
+  }
   if(k==4)return vec4(c,1.);
   vec3 eyeDir=directionToEye(p);
   n=reliefNormal(p,n,.013*grainy);
@@ -197,27 +211,29 @@ function bathhouse(m: Mesh) {
     lantern(m, x * 0.81, 2.01, 3.52, 1.11);
   }
   rod(m, [-1.8, 2.82, 3.46], [1.8, 2.82, 3.46], 0.07, bark);
-  for (let j = -2; j <= 2; j++) slab(m, j * 0.58, 1.34 + 0.018 * j, 3.5, 0.548, 1.31, 0.11, 0.05, 0x283853);
-  const mark: XYZ[] = [];
-  for (let i = 0; i <= 16; i++)
-    mark.push([0.59 * Math.cos((i * Math.PI) / 16), 2.0 - 0.21 * Math.sin((i * Math.PI) / 16), 3.59]);
-  stroke(m, mark, 0.041, cream);
-  for (const x of [-0.2, 0, 0.2])
-    stroke(
-      m,
-      [
-        [x, 2.02, 3.59],
-        [x + 0.069, 2.17, 3.59],
-        [x - 0.04, 2.3, 3.59],
-        [x, 2.44, 3.59],
-      ],
-      0.027,
-      cream,
-    );
+  for (const s of [-1, 1]) {
+    pull(m, s * .39, 1.29, 2.635, .391, .035, brass);
+    rod(m, [s * 1.731, 2.815, 3.46], [s * 1.731, 2.921, 3.46], .038, brass);
+  }
+  m.box(0, .516, 2.756, 3.19, .064, .27, bark);
+  m.material = 11;
+  for (let j = -2; j <= 2; j++) {
+    const center = j * .58;
+    for (const s of [-1, 1]) m.box(center + s * .186, 2.599, 3.51, .092, .255, .089, 0x263757);
+    const hem: XYZ[] = [], top: XYZ[] = [];
+    for (let i = 0; i <= 12; i++) {
+      const u = i / 12, x = center + (u - .5) * .548;
+      const fold = Math.sin(u * 10 + j * 1.2);
+      hem.push([x, 1.344 + .018 * j + .035 * fold, 3.541 + .018 * fold]);
+      top.push([x, 2.65, 3.539 + .009 * fold]);
+    }
+    strip(m, 0x283853, hem, top, false);
+  }
+  m.material = 0;
   for (const x of [-2.53, 2.53]) {
     for (const z of [-1.86, -1.13, -0.4, 0.33, 1.06, 1.79]) m.box(x, 3.12, z, 1.54, 0.19, 0.17, bark);
   }
-  for (let i = 0; i < 3; i++) slab(m, 0, i * 0.164, 4.57 - 0.36 * i, 3.85, 0.17, 0.49, 0.05, maple);
+  for (let i = 0; i < porch.count; i++) slab(m, 0, porch.bottom(i), porch.center(i), 3.85, porch.thickness, porch.depth, 0.05, maple);
   roof(m, 0, 3.39, 0, 7.65, 6.24, 1.77, coal, true);
   for (let i = -9; i <= 9; i++) {
     const v = i / 9;
@@ -568,7 +584,10 @@ export const onsen: Diorama = {
       }
       if (x < 0) {
         if (z < 4.98 || z > 8.23) return;
-        if (Math.abs(x + 5.64) < 2.36 && z < 5.52) return 1.29;
+        if (Math.abs(x + 5.64) < 1.925) {
+          const step = porch.floor(z - 1.3);
+          if (step !== undefined) return 1.02 + step;
+        }
       } else {
         if (Math.hypot((x - 3.03) * 0.93, z + 0.68) < 3.85 || Math.hypot(x - 8.16, z - 7.45) < 0.58) return;
         if (z < 0.51 || (x > 8.7 && z < 4.6)) return;

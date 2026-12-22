@@ -2,7 +2,7 @@ import { surveyLight } from "./bakes/surveyLight";
 import { butte } from "./carvings/butte";
 import { hoodoo } from "./carvings/hoodoo";
 import { spire } from "./carvings/spire";
-import { carving, dice, ring, rod, strip, disc, turn } from "./craft";
+import { carving, dice, ring, pull, rod, strip, disc, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { AnimationView, Diorama } from "./scene";
 import { glider, flight, landing, wings } from "./skiff";
@@ -97,6 +97,12 @@ vec4 surface(vec3 n,int k){
     float blockTone=grit((floor(tile)+.5)/128.);
     key=max(0.,dot(reliefNormal(p,n,.005*grainy-.021*cut),L));
     c*=1.+.19*grainy+.25*grit(uv*.04)+.083*blockTone-.28*cut;
+    // Pale, polished foot traffic between the darker ends of each tread.
+    if(p.z>-.33 && p.z<3.63 && p.y<2.01 && n.y>.8){
+      float wear=1.-smoothstep(.25,1.39,abs(p.x+2.74+.08*sin(3.*p.z))+.24*grainy);
+      c*=.89+.19*wear;
+      c+=vec3(.09,.068,.04)*wear*pow(max(0.,dot(reflect(-v,n),L)),14.);
+    }
     c*=1.-.17*exp(-abs(p.y)*1.87);
   }else if(k==4){
     float seam=sin(p.y*21.+grit(uv*.031)*3.);
@@ -113,6 +119,10 @@ vec4 surface(vec3 n,int k){
     lit+=mix(vec3(.31,.148,.071),vec3(.289,.372,.399),smoothstep(-.19,.22,ray.y))*(.054+.42*glass);
     lit+=vec3(.48,.357,.211)*exp(-abs(ray.y-.29)*16.)*glass;
     lit+=.073*grainy*(1.-glass);
+    if(k==5 && abs(p.x+2.74)<.6 && p.z< -3.5){
+      vec3 seam=normalize(vec3(-2.74-p.x,.17,-3.78-p.z));
+      lit+=vec3(.67,.33,.085)*pow(max(0.,dot(reflect(-v,n),seam)),5.);
+    }
     lit+=.38*fifth(1.-abs(dot(v,n)));
     lit=printHighlights(lit);
   }
@@ -308,6 +318,15 @@ function sanctum(m: Mesh) {
       m.face(shale, l[0]!, l[1]!, l[2]!, l[3]!);
       m.face(shale, r[0]!, r[1]!, r[2]!, r[3]!);
     }
+    const x = s * 1.494;
+    const railHeight = (z: number) => .675 + (3.506 - z) * .101 / .207;
+    for (let i = 0; i <= 4; i++) {
+      const z = 3.32 - i * .846;
+      const h = railHeight(z);
+      rod(m, [x, h - .259, z], [x, h, z], .022, iron);
+      rod(m, [x, h - .214, z], [x, h - .183, z], .046, 0xb48c57);
+    }
+    rod(m, [x, railHeight(3.462), 3.462], [x, railHeight(-.2), -.2], .031, 0x886342, .031, 10);
     m.box(s * 0.935, 1.93, -3.12, 0.264, 5.74, 4.66, iron);
     m.box(s * 0.914, 1.93, -0.807, 0.091, 5.22, 0.097, 0xb58c61);
     m.material = 7;
@@ -345,6 +364,17 @@ function sanctum(m: Mesh) {
   mass(m, 0, 1.91, -6.94, 4.74, 5.57, 4.13, 0.55, shale);
   m.box(0, 1.931, -4.14, 1.91, 5.72, 0.38, 0x140e0c);
   for (let i = -6; i <= 6; i++) m.box(i * 0.118, 1.94, -3.91, 0.055, 4.81, 0.12, 0x503a27);
+  for (const s of [-1, 1]) {
+    const x = s * .354;
+    for (const y of [2.19, 3.28, 5.84]) {
+      m.box(s * .434, y, -3.832, .694, .067, .071, iron);
+      for (const u of [.143, .695]) rod(m, [s * u, y + .033, -3.801], [s * u, y + .033, -3.776], .021, 0xb18a51, .016, 8);
+    }
+    m.box(x, 2.265, -3.805, .156, .919, .115, iron);
+    m.material = 5;
+    pull(m, x, 2.396, -3.748, .654, .033, 0xb78b53);
+    m.material = 0;
+  }
   m.box(0, 6.56, -3.11, 1.93, 1.07, 4.68, shale);
   mass(m, 0, 7.59, -4.96, 3.04, 0.78, 4.09, 0.189, sandstone);
   m.material = 7;

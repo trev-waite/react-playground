@@ -154,6 +154,11 @@ function bridge(m: Mesh) {
       const b = a + railing / 5;
       const slope = Math.atan2(arch(b) - arch(a), b - a);
       const run = Math.hypot(b - a, arch(b) - arch(a));
+      for (const s of [-1, 1]) {
+        const anchor = s * run * .303;
+        m.place(x + (a + b) / 2 + anchor * Math.cos(slope) - .331 * Math.sin(slope), v, 0, (arch(a) + arch(b)) / 2 + .331 * Math.cos(slope) + anchor * Math.sin(slope), slope - s * .82);
+        m.box(0, -.048, 0, .917, .096, .089, 0x795237);
+      }
       m.place(x + (a + b) / 2, v, 0, (arch(a) + arch(b)) / 2, slope);
       m.box(0, -0.415, 0, run + 0.029, 0.31, 0.2, wood);
       m.box(0, 0.64, 0, run - .14, 0.084, 0.095, wood);

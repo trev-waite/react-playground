@@ -97,6 +97,30 @@ export function stroke(m: Mesh, points: XYZ[], r: number, color: number, sides =
   for (let i = 1; i < points.length; i++) rod(m, points[i - 1]!, points[i]!, r, color, r, sides);
 }
 
+/** Treads run toward negative Z. The leading edge includes the overhang. */
+export function stairs(count: number, firstZ: number, base: number, run: number, rise: number, depth: number, thickness: number) {
+  const edge = firstZ + depth / 2;
+  const bottom = (i: number) => base + i * rise;
+  const top = (i: number) => bottom(i) + thickness;
+  return {
+    count, depth, thickness, bottom, top,
+    center: (i: number) => firstZ - i * run,
+    floor(z: number) {
+      return z > edge ? undefined : top(Math.min(count - 1, Math.floor((edge - z) / run)));
+    },
+  };
+}
+
+/** Return a round pull into the mounting surface at both ends. */
+export function pull(m: Mesh, x: number, y: number, z: number, height: number, r: number, color: number) {
+  const front = z + 4 * r;
+  for (const h of [y, y + height]) {
+    rod(m, [x, h, z], [x, h, z + r], r * 2, color, r * 1.65, 8);
+    rod(m, [x, h, z + r], [x, h, front], r, color, r, 8);
+  }
+  rod(m, [x, y - r, front], [x, y + height + r, front], r, color, r, 8);
+}
+
 /** Rounded plan with a separate, smaller bevel along the top and bottom. */
 export function slab(
   m: Mesh,

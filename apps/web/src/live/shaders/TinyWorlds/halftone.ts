@@ -11,7 +11,7 @@ import { halftonePost } from "./carvings/halftonePost";
 import { halftoneRibs } from "./carvings/halftoneRibs";
 import { halftoneShade } from "./carvings/halftoneShade";
 import { halftoneStairs } from "./carvings/halftoneStairs";
-import { carving, dice, ring, rod, stroke, turn } from "./craft";
+import { carving, dice, ring, pull, rod, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { Diorama, RigidBody } from "./scene";
 
@@ -324,6 +324,27 @@ function block(m: Mesh, x: number, z: number, w: number, d: number, floors: numb
     m.material = 7;
     for (const u of [-0.44, -0.22, 0, 0.16, 0.44]) m.box(u * w, 0.05, d / 2 + 0.28, 0.134, 2.33, 0.17, ink);
     for (const y of [0.2, 1.12, 1.88]) m.box(0, y, d / 2 + 0.3, w * 0.91, 0.081, 0.08, walnut);
+    const door = d / 2 + .39;
+    const middle = w * .08;
+    const width = w * .16 - .09;
+    m.box(middle, .201, door, width, 1.68, .074, iron);
+    m.material = 1;
+    m.box(middle, .64, door + .044, width - .126, 1.135, .033, 0xffb336);
+    m.material = 7;
+    m.box(middle, .282, door + .042, width - .122, .246, .042, walnut);
+    m.box(middle, .195, door + .084, width + .06, .038, .26, iron);
+    m.box(middle, 1.422, door + .067, .482, .158, .025, ink);
+    for (const y of [.41, 1.59]) m.box(width + .041, y, door + .05, .049, .146, .059, iron);
+    pull(m, .161, .934, door + .060, .311, .024, 0x26173d);
+    m.material = 1;
+    const open = ["11101110111010001", "10101010100011001", "10101110111010101", "10101000100010011", "11101000111010001"];
+    for (const [row, line] of open.entries()) {
+      for (let i = 0; i < line.length; i++) {
+        if (line[i] !== "1") continue;
+        const x = middle + (i - 8.5) * .023, y = 1.444 + (4 - row) * .023, z = door + .081;
+        m.face(0xff85a3, [x, y, z], [x + .023, y, z], [x + .023, y + .023, z], [x, y + .023, z]);
+      }
+    }
     m.material = 6;
     for (let i = 0; i < 11; i++) {
       const a = w * (i / 11 - 0.5),
@@ -729,7 +750,7 @@ export const halftone: Diorama = {
     height: 1.71,
     floor(x, z) {
       if (Math.abs(x) > 10.54 || Math.abs(z) > 9.58) return;
-      if ((x < -3.51 && z < 5.12 && z > -8.54) || (x > 0.83 && x < 6.16 && z < 1.46 && z > -5.04)) return;
+      if ((x < -3.51 && z < 5.53 && z > -8.54) || (x > 0.83 && x < 6.16 && z < 1.46 && z > -5.04)) return;
       for (const pillar of pillars) if (Math.abs(x - pillar[0]) < 0.31 && Math.abs(z - pillar[2]) < 0.31) return;
       if (Math.abs(z - 6.66) < 0.37 && (Math.abs(x + 4.21) < 0.37 || Math.abs(x + 8.93) < 0.37)) return;
       if (

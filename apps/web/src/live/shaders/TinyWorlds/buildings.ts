@@ -197,8 +197,22 @@ export function skyline(m: Mesh) {
       wing(m, s * 1.92, s * 6.86, 0.38, 3.65);
       wing(m, s * 1.4, s * 5.77, 2.19, 2.6);
       wing(m, s * 6.24, s * 10.82, -0.84, 3.72);
-      for (let j = 0; j < 7; j++) {
-        const x = 3.4 + j * 0.26;
+      const entry = s * 3.69;
+      m.box(entry, 0, 3.812, 1.316, 1.31, .086, black);
+      m.box(entry, 1.26, 3.88, 1.48, .091, .29, 0x103349);
+      inlay(m, entry, 1.272, 4.028, 1.362, .022, ice);
+      for (const side of [-1, 1]) {
+        const panel = entry + side * .269;
+        m.box(panel, .025, 3.867, .521, 1.168, .054, 0x124057);
+        inlay(m, panel, .184, 3.897, .463, .938, 0x06263b);
+        inlay(m, panel, .64, 3.901, .457, .022, 0x4cbbcf);
+        inlay(m, entry + side * .584, .042, 3.858, .027, 1.161, ice);
+      }
+      m.box(entry, .002, 3.892, 1.28, .026, .164, 0x284c5a);
+      m.box(entry + s * .714, .473, 3.813, .116, .255, .069, 0x1b4652);
+      inlay(m, entry + s * .714, .629, 3.851, .076, .043, 0xffb35b);
+      for (let j = 0; j < 4; j++) {
+        const x = 4.6 + j * 0.26;
         inlay(m, s * x, 0.47, 3.82, 0.18, 0.039, j % 3 === 0 ? 0x5fe0eb : 0x174051);
       }
       wing(m, s * 9.65, s * 13.22, -1.74, 1.7);

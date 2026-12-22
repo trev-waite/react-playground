@@ -58,8 +58,12 @@ vec4 surface(vec3 n,int k){
   }else if(k==5){
     gloss=1.;
   }else if(k==6){
-    c*=1.+.95*timber(p,n);
-    gloss=.18;
+    float grainHeight=timber(p,n);
+    float lane=abs(p.z+3.5+.053*sin(p.x*1.67));
+    float wear=(1.-smoothstep(.22,.92,lane+.12*grainHeight))*smoothstep(.8,.98,n.y);
+    c*=.91+.21*wear+(.98-.42*wear)*grainHeight;
+    n=reliefNormal(p,n,.014*grainHeight*(1.-.66*wear));
+    gloss=.12+.22*wear;
   }else if(k==7){
     // Strata: each bed keeps its own tone, parts on a dark seam and carries the odd pebble.
     float y=p.y*2.2+.35*grit((p.xz+p.y)*.23);
@@ -106,6 +110,7 @@ vec4 surface(vec3 n,int k){
     float glancing=fifth(1.-clamp(-dot(incident,ripple),0.,1.));
     vec3 mirrored=mix(vec3(.203,.31,.241),vec3(.88,.887,.766),smoothstep(.08,.39,reflection.y));
     float sparkle=smoothstep(.985,.999,dot(reflection,L));
+    mirrored=mix(mirrored,field.rgb+vec3(.097,.143,.081),.58*(1.-field.a));
     lit=mix(lit,mirrored,.12+.49*glancing)+(.046*waves+.62*sparkle)*sun;
   }
   lit=mix(lit,sky,clamp(-shade.z*.0045,0.,.11));
