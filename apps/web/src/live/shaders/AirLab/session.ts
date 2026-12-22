@@ -5,7 +5,7 @@ import type { View } from "./camera";
 import type { Plan, Tree } from "./grid";
 import type { Sample } from "./loads";
 import { renderPipelines } from "./renderPipelines";
-import { createRenderer, type Look, type Reading, type Taps } from "./renderer";
+import { createRenderer, type Look, type Mark, type Reading, type Taps } from "./renderer";
 import { createSolver, OUT_OF_MEMORY, type Solver, solverPipelines } from "./solver";
 
 export type Report = {
@@ -44,6 +44,9 @@ export type Live = {
 type Events = {
   onReport: (report: Report) => void;
   onProbe: (reading: Reading | null) => void;
+  /** The places to label, and then where each shows on the canvas, every frame. */
+  onMarks: (marks: Mark[]) => void;
+  onPlace: (places: { x: number; y: number }[]) => void;
   /** The section moved by itself. */
   onSweep: (tunnel: Plan) => void;
 };
@@ -52,13 +55,13 @@ type Events = {
 const tile: { case: Case; view: View; look: Partial<Look> } = {
   case: { model: "Race car", speed: 240, ride: 40, grid: 0, up: 1, turns: 0, length: 1 },
   view: { yaw: -0.26, pitch: 0.8, zoom: 2, pan: [0.05, 0] },
-  look: { airflow: true, pressure: true, vortices: false, section: false, region: "Whole", part: -1 },
+  look: { lens: "Pressure", streaks: true, region: "Whole", part: -1 },
 };
 const FORMED = 3;
 const UNSTABLE = "The solve became unstable. Lower the air speed or change the detail.";
 
 /** Solves and draws whatever `live` asks for, from when the canvas first comes on screen. */
-export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { current: Live }, { onReport, onProbe, onSweep }: Events) {
+export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { current: Live }, { onReport, onProbe, onMarks, onPlace, onSweep }: Events) {
   const device = gpu.gpu;
   const f16 = device.features.has("shader-f16");
   const timer = device.features.has("timestamp-query")
@@ -121,6 +124,11 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     }
     if (await full) throw Error(OUT_OF_MEMORY);
   }
+  let marks: Mark[] = [],
+    marked = "";
+  function mark(next: Mark[]) {
+    if (marks.length || next.length) onMarks((marks = next));
+  }
   function clear() {
     solver?.dispose();
     renderer?.dispose();
@@ -135,6 +143,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     building = key;
     leaving = true;
     onProbe(null);
+    mark([]);
     let current = true;
     solverPipes ??= solverPipelines(device, f16);
     renderPipes ??= renderPipelines(device, surface.format);
@@ -236,6 +245,12 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     shown.zoom *= Math.exp(Math.log(view.zoom / shown.zoom) * k);
     shown.pan = [shown.pan[0] + (view.pan[0] - shown.pan[0]) * k, shown.pan[1] + (view.pan[1] - shown.pan[1]) * k];
     renderer.draw(enc, shown, look, dt, timer && { querySet: timer.set, endOfPassWriteIndex: 2 });
+    if (look.lens + look.part !== marked) {
+      marked = look.lens + look.part;
+      nextRead = 0;
+      mark([]);
+    }
+    if (marks.length) onPlace(marks.map(m => renderer!.project(m.at)));
     const measuring = ran && timer && timer.read.mapState === "unmapped" ? timer : null;
     if (measuring) {
       enc.resolveQuerySet(measuring.set, 0, 3, measuring.out, 0);
@@ -277,10 +292,12 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       nextRead = now + (pointer ? 90 : 600);
       const r = renderer;
       r.aim(pointer, look);
-      void r.read().then(d => {
+      void r.read(look).then(d => {
         if (!d || r !== renderer || leaving) return;
         taps = d.taps;
         swirl = d.swirl;
+        // The first rush of air says nothing about the flow that follows, so it goes unlabelled.
+        mark(solver && solver.step > 0.4 * through ? d.marks : []);
         onProbe(live.current.pointer ? d.probe : null);
       });
     }

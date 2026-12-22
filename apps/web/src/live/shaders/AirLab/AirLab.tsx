@@ -6,11 +6,13 @@ import { readFile } from "./build";
 import { type Case, type Model, models, opening, published } from "./cases";
 import { icon, Segmented, Slider } from "./Controls";
 import { EngineeringData } from "./EngineeringData";
-import { fmt, miss, mm, range } from "./format";
+import { fmt, mm } from "./format";
 import { finest, gridNames, plan, type Plan } from "./grid";
+import { Legend, scaleOf } from "./Legend";
 import { readLoads } from "./loads";
+import { type Before, Metrics, Parts } from "./Metrics";
 import { aim, orbit, views } from "./orbit";
-import { type Field, fields, type Look, type Plane, planeAt, planes, type Reading, type Region, regions } from "./renderer";
+import { type Field, fields, inFrame, type Lens, lenses, type Look, type Mark, type Plane, planeAt, planes, type Reading, type Region, regions } from "./renderer";
 import { type Live, type Report, startAirLab } from "./session";
 import { StillModel } from "./StillModel";
 
@@ -24,24 +26,10 @@ const glyph = {
   restart: "M4.5 5v5h5M5 10a8 8 0 1 1 .9 6",
   open: "M12 15V4m-4 4 4-4 4 4M5 15v4h14v-4",
   data: "M4 19V5m0 14h16M8 15l3.5-5 3 3L20 6",
-  down: "M12 4v16m-6-6 6 6 6-6",
-  along: "M4 12h16m-6-6 6 6-6 6",
-  up: "M12 20V4m-6 6 6-6 6 6",
 };
-const layerNames = [
-  ["airflow", "Airflow", "Streaks carried by the solved flow, coloured by speed"],
-  ["pressure", "Pressure", "Surface pressure over the whole model"],
-  ["vortices", "Vortices", "Tubes of rotating air, coloured by which way they turn"],
-  ["section", "Section", "A cut through the flow"],
-] as const;
-const pressureScale = ["Cₚ −2.5", "spectrum", "+1", "Pressure coefficient, relative to the free stream"] as const;
-const sectionScales = {
-  Cp: pressureScale,
-  Speed: ["Speed 1.5× U", "velocity", "−0.2×", "Streamwise speed over the inlet speed. Red includes reversed flow."],
-  Losses: ["Cₚ₀ 1", "total", "0", "Total pressure coefficient. 1 is undisturbed air; lower values are energy lost to wakes and vortex cores."],
-  Spin: null,
-} as const;
-const flowScale = ["Speed 1.5× U", "velocity", "−0.2×", "Local speed over the inlet speed. Red includes reversed flow."] as const;
+// Drawn before their words in the switch between views.
+const lensIcons = { Airflow: glyph.airflow, Pressure: glyph.pressure, Vortices: glyph.vortices, Section: glyph.section };
+const markNames = { high: "Strongest push", low: "Strongest pull", vortex: "Vortex" };
 // Where each section opens, over the model's more telling half.
 const cuts: Record<Plane, number> = { Side: 0.02, Top: 0.06, Cross: 0.62 };
 
@@ -61,6 +49,25 @@ function placeCut(slider: HTMLInputElement | null, tunnel: Plan | undefined, loo
   slider.closest("label")!.querySelector("output")!.firstElementChild!.textContent = at;
 }
 
+/** Moves each label to its place on the model. Labels near the edges go, and ones that would touch stack up. */
+function placeLabels(host: HTMLDivElement | null, canvas: HTMLCanvasElement | null, places: { x: number; y: number }[]) {
+  if (!host || !canvas) return;
+  const w = canvas.clientWidth,
+    h = canvas.clientHeight;
+  const tops: { x: number; y: number }[] = [];
+  places.forEach(({ x, y }, i) => {
+    const label = host.children[i] as HTMLElement | undefined;
+    if (!label) return;
+    let top = y * h - 40;
+    for (const t of tops) if (Math.abs(t.x - x * w) < 136 && Math.abs(t.y - top) < 40) top = t.y - 40;
+    tops.push({ x: x * w, y: top });
+    label.style.translate = `${x * w}px ${y * h}px`;
+    label.style.setProperty("--lift", y * h - top + "px");
+    label.toggleAttribute("data-flip", x > 0.72);
+    label.toggleAttribute("data-on", inFrame({ x, y }) && top > 0.1 * h);
+  });
+}
+
 /** A wind tunnel for any closed shape: it solves the air around the model on the GPU and reads off its loads. */
 export function AirLab() {
   const root = useRef<HTMLDivElement>(null);
@@ -74,13 +81,20 @@ export function AirLab() {
   const [draft, setDraft] = useState(c);
   const [runs, restart] = useState(0);
   const [region, setRegion] = useState<Region>("Whole");
-  const [layers, setLayers] = useState({ airflow: true, pressure: true, vortices: false, section: false });
+  const [lens, setLens] = useState<Lens>("Pressure");
+  // Each view remembers whether the air's path is drawn over it.
+  const [streaked, setStreaked] = useState<Record<Lens, boolean>>({ Airflow: true, Pressure: false, Vortices: false, Section: false });
+  const [before, setBefore] = useState<Before | null>(null);
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const labels = useRef<HTMLDivElement>(null);
+  const cutting = lens === "Section";
   const [field, setField] = useState<Field>("Losses");
   const [plane, setPlane] = useState<Plane>("Cross");
   const [sweeping, sweep] = useState(false);
   // Until the slider is moved, the flow itself sets which vortices show.
   const [chosen, setStrength] = useState<number | null>(null);
   const [part, pick] = useState(-1);
+  const [pointed, pointAt] = useState(-1);
   const [paused, pause] = useState(() => matches("(prefers-reduced-motion: reduce)"));
   const [details, explain] = useState(false);
   const [latest, setReport] = useState<Report>(idle);
@@ -94,8 +108,17 @@ export function AirLab() {
   // Numbers solved for another setup are never shown for this one.
   const report = latest.key === key ? latest : idle;
   const { laid } = report;
+  const imported = c.model === "Your model";
+  const title = imported ? (c.name ?? c.model) : c.model;
+  const vehicle = c.model === "Race car" || (imported && rolls);
+  const figures = readLoads(report);
+  const developing = figures?.developing ?? true;
+  // How far through its start-up the air is, and whether the loads are past the worst of it.
+  const travelled = laid && report.phase === "running" ? report.steps / laid.plan.through : 0;
+  const progress = Math.min(1, travelled / (vehicle ? 3.5 : 9));
+  const ready = travelled > (vehicle ? 1.5 : 5);
   const strength = chosen ?? Math.min(200, Math.max(2, report.swirl || 16));
-  const look = { ...layers, running: !paused, field, plane, strength, region, part };
+  const look = { lens, streaks: streaked[lens], running: !paused, field, plane, strength, region, part: pointed < 0 ? part : pointed };
   const [first] = useState((): Live => ({
     case: c,
     key,
@@ -107,7 +130,7 @@ export function AirLab() {
   }));
   const live = useRef(first);
   useLayoutEffect(() => {
-    Object.assign(live.current, { case: c, key, sweeping: sweeping && layers.section });
+    Object.assign(live.current, { case: c, key, sweeping: sweeping && cutting });
     Object.assign(live.current.look, look);
     placeCut(cut.current, laid?.plan, live.current.look);
   });
@@ -123,6 +146,8 @@ export function AirLab() {
           if (next.laid) setRolls(!!next.laid.mesh.axles);
         },
         onProbe: setReading,
+        onMarks: setMarks,
+        onPlace: places => placeLabels(labels.current, canvas.current, places),
         onSweep: tunnel => placeCut(cut.current, tunnel, live.current.look),
       }),
   });
@@ -131,8 +156,11 @@ export function AirLab() {
     () =>
       orbit(canvas.current!, live, {
         onPoint(at) {
-          if (at) tip.current?.style.setProperty("translate", `${at.x}px ${at.y}px`);
-          else setReading(null);
+          if (!at) return setReading(null);
+          tip.current?.style.setProperty("translate", `${at.x}px ${at.y}px`);
+          // Low down it opens upward, clear of the controls.
+          tip.current?.toggleAttribute("data-up", at.y > 0.5 * root.current!.clientHeight);
+          tip.current?.toggleAttribute("data-left", at.x > 0.8 * root.current!.clientWidth);
         },
         onPlay: () => pause(p => !p),
       }),
@@ -157,6 +185,21 @@ export function AirLab() {
     setDraft(next);
     setCase(next);
   }
+  /** Runs what the sliders were left at, keeping the last run's loads to compare with. */
+  function adjust() {
+    if (figures && ready && JSON.stringify([draft.speed, draft.ride, draft.length, draft.grid]) !== JSON.stringify([c.speed, c.ride, c.length, c.grid])) setBefore({ case: c, figures });
+    setCase(draft);
+  }
+  function forget() {
+    setStrength(null);
+    setBefore(null);
+    pick(-1);
+    pointAt(-1);
+  }
+  function turn(to: Partial<Case>) {
+    setBefore(null);
+    commit(now => ({ ...now, ...to }));
+  }
   function choose(model: Model) {
     if (model === "Your model" && !c.raw) {
       file.current?.click();
@@ -164,7 +207,7 @@ export function AirLab() {
     }
     asked.current++;
     setError("");
-    setStrength(null);
+    forget();
     commit(now => ({ ...now, model, ...opening(model, coarse) }));
     focus("Whole");
   }
@@ -175,7 +218,7 @@ export function AirLab() {
     // A model picked or dropped since then wins.
     if (mine !== asked.current) return;
     if (!("opened" in read)) return setError("error" in read ? read.error : "");
-    setStrength(null);
+    forget();
     setRolls(false);
     // Two files may share a name, so a load always counts as a new run.
     restart(n => n + 1);
@@ -202,37 +245,25 @@ export function AirLab() {
     };
   }, []);
 
-  const imported = c.model === "Your model";
-  const title = imported ? (c.name ?? c.model) : c.model;
-  const vehicle = c.model === "Race car" || (imported && rolls);
-  const figures = readLoads(report);
-  const developing = figures?.developing ?? true;
   const known = published[c.model];
-  const most = Math.max(...(figures?.parts.map(p => Math.abs(p.share)) ?? []), 1e-9);
   const spacing = laid ? finest(c.grid === draft.grid ? laid.plan : plan(laid.mesh, { speed: 1, grid: draft.grid, road: true, belt: true })) : 0;
   const caution = c.grid === 0 ? draftNote : report.sketchy ? sketchNote : report.thin.length ? thinNote : "";
-  // One legend for the layer that carries colour.
-  const scale = layers.section ? sectionScales[field] : layers.pressure ? pressureScale : layers.vortices ? null : flowScale;
-  // Liutex is twice the core's angular speed.
-  const spin = laid ? (strength * laid.plan.speed) / laid.plan.length / (4 * Math.PI) : 0;
-  const travelled = laid ? report.steps / laid.plan.through : 0;
+  // Liutex and vorticity are both twice the core's angular speed.
+  const turns = laid ? laid.plan.speed / laid.plan.length / (4 * Math.PI) : 0;
+  const spin = strength * turns;
   const statusText =
     report.phase === "error"
       ? report.message
       : report.phase === "meshing"
         ? "Building the grid"
-        : figures?.drift == null
-          ? "Flow developing"
-          : `${developing ? "Settling" : "Steady"}, loads moving ${fmt(Math.max(0.1, figures.drift * 100), 1)}%`;
-  const instruments = vehicle
-    ? ([
-        ["Downforce", figures && figures.down / 1000, 16, "kN", glyph.down, 2],
-        ["Drag", figures && figures.drag / 1000, 5, "kN", glyph.along, 2],
-      ] as const)
-    : ([
-        ["Drag", figures && figures.cd, 0.6, "Cd", glyph.along, 3],
-        ["Lift", figures && figures.cl, 0.6, "Cl", glyph.up, 3],
-      ] as const);
+        : paused
+          ? "Paused"
+          : developing
+            ? progress < 1
+              ? `Settling, ${Math.round(100 * progress)}%`
+              : "Settling, still moving"
+            : "Steady";
+  const sayMark = ({ kind, value }: Mark) => (kind === "vortex" ? `${fmt(value * turns, 0)} rev/s` : lens === "Pressure" ? `Cₚ ${value > 0 ? "+" : ""}${fmt(value, 1)}` : `${fmt(Math.max(0, value) * c.speed, 0)} km/h`);
 
   return (
     <div ref={root} className={styles.root} role="region" aria-label="Air Lab, a 3D wind tunnel" data-unsupported={unsupported || undefined}>
@@ -255,18 +286,31 @@ export function AirLab() {
           if (f) void load(f);
         }}
       />
+      <div ref={labels} className={styles.marks} aria-hidden="true">
+        {marks.map((m, i) => (
+          <div key={m.kind + i}>
+            <span>
+              {lens === "Airflow" ? "Fastest air" : markNames[m.kind]}
+              <b>{sayMark(m)}</b>
+            </span>
+          </div>
+        ))}
+      </div>
       <div ref={tip} className={styles.probe} data-on={!!reading || undefined} aria-hidden="true">
         {reading && (
           <>
             <b>{reading.part}</b>
             <span>
-              C<sub>p</sub> <i>{fmt(reading.cp, 2)}</i>
+              Pressure <i>{fmt(reading.cp * 0.5 * 0.001225 * (c.speed / 3.6) ** 2, 2)} kPa</i>
             </span>
             <span>
-              <i>{Math.round(reading.speed * c.speed)}</i> km/h
+              Cₚ <i>{fmt(reading.cp, 2)}</i>
             </span>
             <span>
-              C<sub>p0</sub> <i>{fmt(reading.head, 2)}</i>
+              Speed <i>{Math.round(reading.speed * c.speed)} km/h</i>
+            </span>
+            <span>
+              Energy lost <i>{fmt(100 * Math.min(1, Math.max(0, 1 - reading.head)), 0)}%</i>
             </span>
           </>
         )}
@@ -278,107 +322,47 @@ export function AirLab() {
       ) : (
         <>
           <header>
-            <div>
-              <div className={styles.instruments} aria-busy={(!figures && !paused && report.phase !== "error") || undefined}>
-                {instruments.map(([name, value, max, unit, path, digits]) => (
-                  <div key={name} role="group" aria-label={name}>
-                    <div className={styles.label}>
-                      {icon(path)}
-                      {name}
-                    </div>
-                    <strong data-pending={value === null || developing || report.sketchy || c.grid === 0 || undefined}>
-                      {value === null ? "—" : fmt(value, digits)} <small>{unit}</small>
-                    </strong>
-                    <div className={styles.meter}>
-                      <span style={{ transform: `scaleX(${Math.min(1, Math.abs(value ?? 0) / max)})` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className={styles.estimate}>
-                {vehicle ? (
-                  <>
-                    L/D <span className={styles.figure}>{figures ? fmt(figures.down / figures.drag, 2) : "—"}</span> · Front{" "}
-                    <span className={styles.figure}>{figures?.balance != null ? fmt(figures.balance * 100, 0) + "%" : "—"}</span>
-                    <span className={styles.areas}>
-                      {" "}
-                      · C<sub>l</sub>A <span className={styles.figure}>{figures ? fmt(figures.down / figures.q, 2) : "—"}</span> · C<sub>d</sub>A{" "}
-                      <span className={styles.figure}>{figures ? fmt(figures.drag / figures.q, 2) : "—"}</span> m²
-                    </span>
-                  </>
-                ) : known ? (
-                  <span title={known.from}>
-                    {known.theory ? "Theory" : "Published"} C<sub>d</sub> <span className={styles.figure}>{range(known.cd, 3)}</span>
-                    {known.cl && (
-                      <>
-                        {" "}
-                        · C<sub>l</sub> <span className={styles.figure}>{range(known.cl, 3)}</span>
-                      </>
-                    )}
-                    {figures && !developing && (
-                      <>
-                        {" "}
-                        · {miss(known.cd, figures.cd)}
-                        {known.cl && ` and ${miss(known.cl, figures.cl)}`}
-                      </>
-                    )}
-                  </span>
-                ) : (
-                  <>
-                    A <span className={styles.figure}>{laid ? fmt(laid.area, 3) : "—"}</span> m² · Re{" "}
-                    <span className={styles.figure}>{laid ? (laid.plan.reynolds / 1e6).toFixed(1) + "M" : "—"}</span>
-                  </>
-                )}
-                <div className={styles.status} role="status">
-                  <span className={styles.run}>
-                    <span style={{ transform: `scaleX(${report.phase === "running" ? Math.min(1, travelled / (vehicle ? 2.5 : 7)) : 0})` }} />
-                  </span>
-                  {statusText}
-                </div>
+            <Metrics
+              figures={figures}
+              wheeled={vehicle}
+              known={known}
+              before={before}
+              now={c}
+              rough={developing || report.sketchy || c.grid === 0}
+              ready={ready}
+              busy={!figures && !paused && report.phase !== "error"}
+              progress={progress}
+              status={statusText}
+            />
+            <div className={styles.side}>
+              <div className={`${styles.pill} ${styles.tools}`}>
+                <button type="button" className={styles.tool} aria-label={paused ? "Run solver" : "Hold solver"} title={paused ? "Run" : "Hold"} onClick={() => pause(!paused)}>
+                  {icon(paused ? glyph.play : glyph.hold)}
+                </button>
+                <button type="button" className={`${styles.tool} ${styles.restart}`} aria-label="Restart from still air" title="Restart" onClick={() => restart(runs + 1)}>
+                  {icon(glyph.restart)}
+                </button>
+                <button type="button" className={styles.tool} aria-label="Open an STL model" title="Open STL" onClick={() => file.current?.click()}>
+                  {icon(glyph.open)}
+                </button>
+                <button type="button" className={styles.tool} aria-label="Engineering data" aria-expanded={details} title="Engineering data" onClick={() => explain(!details)}>
+                  {icon(glyph.data)}
+                </button>
               </div>
               {figures && figures.parts.length > 1 && (
-                <ul className={styles.split} aria-label={vehicle ? "Downforce by part, kilonewtons" : "Drag coefficient by part"} onPointerLeave={() => pick(-1)}>
-                  {figures.parts.map(({ id, name, share }) => {
-                    const thin = report.thin.includes(id);
-                    return (
-                      <li key={id} data-on={part === id || undefined} onPointerEnter={() => pick(id)}>
-                        <span data-thin={thin || undefined} title={thin ? thinNote : undefined}>
-                          {name}
-                        </span>
-                        <span className={styles.bar}>
-                          <span data-lift={share < 0 || undefined} style={{ transform: `scaleX(${Math.abs(share) / most})` }} />
-                        </span>
-                        <span className={styles.figure}>{fmt(share, vehicle ? 2 : 3)}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <Parts figures={figures} wheeled={vehicle} thin={report.thin} note={thinNote} chosen={part} onPoint={pointAt} onChoose={id => pick(part === id ? -1 : id)} />
               )}
               {figures && caution && <p className={styles.caution}>{caution}</p>}
-            </div>
-            <div className={`${styles.pill} ${styles.tools}`}>
-              <button type="button" className={styles.tool} aria-label={paused ? "Run solver" : "Hold solver"} title={paused ? "Run" : "Hold"} onClick={() => pause(!paused)}>
-                {icon(paused ? glyph.play : glyph.hold)}
-              </button>
-              <button type="button" className={`${styles.tool} ${styles.restart}`} aria-label="Restart from still air" title="Restart" onClick={() => restart(runs + 1)}>
-                {icon(glyph.restart)}
-              </button>
-              <button type="button" className={styles.tool} aria-label="Open an STL model" title="Open STL" onClick={() => file.current?.click()}>
-                {icon(glyph.open)}
-              </button>
-              <button type="button" className={styles.tool} aria-label="Engineering data" aria-expanded={details} title="Engineering data" onClick={() => explain(!details)}>
-                {icon(glyph.data)}
-              </button>
             </div>
           </header>
           <div className={styles.modeSwitch}>
             <Segmented label="Model" options={models} value={c.model} onSelect={choose} />
             {imported && (
               <div className={`${styles.pill} ${styles.place}`} role="group" aria-label="Model placement">
-                <button type="button" onClick={() => commit(now => ({ ...now, up: (now.up + 1) % 3 }))}>
+                <button type="button" onClick={() => turn({ up: (c.up + 1) % 3 })}>
                   Up <b>{"XYZ"[c.up]}</b>
                 </button>
-                <button type="button" onClick={() => commit(now => ({ ...now, turns: (now.turns + 1) % 4 }))}>
+                <button type="button" onClick={() => turn({ turns: (c.turns + 1) % 4 })}>
                   Turn 90°
                 </button>
                 <button type="button" onClick={() => file.current?.click()}>
@@ -394,7 +378,7 @@ export function AirLab() {
             </div>
           )}
           <footer>
-            {layers.section && (
+            {cutting && (
               <div className={styles.cut}>
                 <Segmented label="Section shows" options={fields} value={field} onSelect={setField} />
                 <Segmented
@@ -409,24 +393,20 @@ export function AirLab() {
               </div>
             )}
             <div className={styles.meta}>
-              <Segmented label="Camera" options={regions} value={region} onSelect={focus} />
-              <div className={styles.layers} role="group" aria-label="Layers">
-                {layerNames.map(([id, name, hint]) => (
-                  <button type="button" key={id} className={styles.toggle} aria-label={name} aria-pressed={layers[id]} title={hint} onClick={() => setLayers({ ...layers, [id]: !layers[id] })}>
-                    {icon(glyph[id])}
-                    <span>{name}</span>
-                  </button>
-                ))}
-              </div>
-              {scale ? (
-                <div className={styles.scale} title={scale[3]}>
-                  {scale[0]} <span className={styles.spectrum} data-scale={scale[1]} /> {scale[2]}
-                </div>
-              ) : (
-                <div className={`${styles.scale} ${styles.rotation}`} title="Rotation about the stream, seen from behind the model">
-                  <span>↻</span> From behind <span>↺</span>
-                </div>
+              <Segmented label="View" options={lenses} icons={lensIcons} strong value={lens} onSelect={setLens} />
+              {lens !== "Airflow" && (
+                <button
+                  type="button"
+                  className={styles.toggle}
+                  title="Show the air's path"
+                  aria-pressed={streaked[lens]}
+                  onClick={() => setStreaked({ ...streaked, [lens]: !streaked[lens] })}
+                >
+                  Streaks
+                </button>
               )}
+              <Segmented label="Camera" options={regions} value={region} onSelect={focus} />
+              <Legend scale={scaleOf(lens, field, c.speed, spin, 60 * turns)} reading={reading} />
             </div>
             <div className={styles.inputs}>
               <Slider
@@ -437,10 +417,10 @@ export function AirLab() {
                 unit="km/h"
                 value={draft.speed}
                 onChange={speed => setDraft({ ...draft, speed })}
-                onCommit={() => setCase(draft)}
+                onCommit={adjust}
               />
               {c.model === "Race car" && (
-                <Slider label="Ride height" min={20} max={70} step={1} unit="mm" value={draft.ride} onChange={ride => setDraft({ ...draft, ride })} onCommit={() => setCase(draft)} />
+                <Slider label="Ride height" min={20} max={70} step={1} unit="mm" value={draft.ride} onChange={ride => setDraft({ ...draft, ride })} onCommit={adjust} />
               )}
               {imported && (
                 <Slider
@@ -452,10 +432,10 @@ export function AirLab() {
                   shown={fmt(draft.length, 2)}
                   value={Math.log10(draft.length)}
                   onChange={v => setDraft({ ...draft, length: 10 ** v })}
-                  onCommit={() => setCase(draft)}
+                  onCommit={adjust}
                 />
               )}
-              {layers.section && (
+              {cutting && (
                 <div className={styles.sweep}>
                   <label>
                     <span className={styles.setting}>
@@ -484,9 +464,9 @@ export function AirLab() {
                   </button>
                 </div>
               )}
-              {layers.vortices && (
+              {lens === "Vortices" && (
                 <Slider
-                  label="Slowest vortex"
+                  label="Hide slower than"
                   min={0.3}
                   max={2.3}
                   step={0.01}
@@ -505,7 +485,7 @@ export function AirLab() {
                 shown={gridNames[draft.grid]}
                 value={draft.grid}
                 onChange={grid => setDraft({ ...draft, grid })}
-                onCommit={() => setCase(draft)}
+                onCommit={adjust}
               />
             </div>
           </footer>

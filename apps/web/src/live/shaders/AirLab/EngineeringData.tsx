@@ -89,6 +89,7 @@ const checks = [
 /** Where the numbers come from: pressure along the model, loads by part, the grid, and how the solver does on published shapes. */
 export function EngineeringData({ title, model, report, figures, vehicle, caution, onClose }: { title: string; model: Model; report: Report; figures: Figures | null; vehicle: boolean; caution: string; onClose: () => void }) {
   const { mesh, plan } = report.laid ?? {};
+  const over = figures && report.laid ? figures.q * (vehicle ? 1 : report.laid.area) : 1;
   return (
     <aside className={styles.notes} aria-label="Engineering data">
       <div>
@@ -112,17 +113,20 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
                 </tr>
               </thead>
               <tbody>
-                {figures.parts.map(({ id, name, force }) => {
-                  const over = figures.q * (vehicle ? 1 : report.laid!.area);
-                  return (
-                    <tr key={id}>
-                      <td>{name}</td>
-                      <td>{fmt((vehicle ? -force[1] : force[1]) / over, vehicle ? 2 : 3)}</td>
-                      <td>{fmt(force[0] / over, vehicle ? 2 : 3)}</td>
-                      <td>{vehicle ? fmt((100 * -force[1]) / figures.down, 0) + "%" : fmt(force[0], 1)}</td>
-                    </tr>
-                  );
-                })}
+                <tr>
+                  <td>Whole model</td>
+                  <td>{fmt((vehicle ? figures.down : -figures.down) / over, vehicle ? 2 : 3)}</td>
+                  <td>{fmt(figures.drag / over, vehicle ? 2 : 3)}</td>
+                  <td>{vehicle ? "100%" : fmt(figures.drag, 1)}</td>
+                </tr>
+                {figures.parts.map(({ id, name, force }) => (
+                  <tr key={id}>
+                    <td>{name}</td>
+                    <td>{fmt((vehicle ? -force[1] : force[1]) / over, vehicle ? 2 : 3)}</td>
+                    <td>{fmt(force[0] / over, vehicle ? 2 : 3)}</td>
+                    <td>{vehicle ? fmt((100 * -force[1]) / figures.down, 0) + "%" : fmt(force[0], 1)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
             <Spark samples={figures.history} value={figures.watched} label={vehicle ? "Downforce history in kilonewtons" : "Drag coefficient history"} />

@@ -5,6 +5,8 @@ export const STRIDE = 3;
 export const TRACERS = 9000;
 // Points sampled for the hover probe (first) and the pressure taps.
 export const TAPS = 257;
+// Points spread over the whole surface, among which the strongest are found.
+export const PLACES = 2048;
 
 const camera = /* wgsl */ `
 struct Cam {
@@ -15,7 +17,7 @@ struct Cam {
   mode: vec4f,
   // Vortex threshold, surface pressure on, model centre x, model length.
   look: vec4f,
-  // Part to pick out (-1 none), solver ready, road.
+  // Part to pick out (-1 none), solver ready, road, streaks coloured by speed.
   pick: vec4f,
 };
 @group(0) @binding(0) var<uniform> cam: Cam;
@@ -82,23 +84,28 @@ fn air(p: vec3f, n: vec3f, lift: f32) -> Air {
 fn airAt(p: vec3f) -> vec4f { return air(p, vec3f(0.0), 0.0).v; }
 `;
 
+// Blue is pulled or fast, orange is pushed or slow, and grey is air as it arrived. The legend repeats these colours.
 const palette = /* wgsl */ `
-fn ramp4(t: f32, a: vec3f, b: vec3f, c: vec3f, d: vec3f, s1: f32, s2: f32) -> vec3f {
-  let x = clamp(t, 0.0, 1.0);
-  if (x < s1) { return mix(a, b, x / s1); }
-  if (x < s2) { return mix(b, c, (x - s1) / (s2 - s1)); }
-  return mix(c, d, (x - s2) / (1.0 - s2));
+const calm = vec3f(0.50, 0.53, 0.56);
+const wind = vec3f(0.80, 0.84, 0.88);
+const warm = vec3f(1.0, 0.36, 0.16);
+const cool = vec3f(0.16, 0.47, 1.0);
+const ice = vec3f(0.60, 0.92, 1.0);
+fn cpColor(cp: f32) -> vec3f {
+  if (cp > 0.0) { return mix(calm, warm, min(cp, 1.0)); }
+  if (cp > -1.0) { return mix(calm, cool, -cp); }
+  return mix(cool, ice, min((-cp - 1.0) / 1.5, 1.0));
 }
-const blue = vec3f(0.157, 0.561, 1.0);
-const green = vec3f(0.235, 0.859, 0.624);
-const yellow = vec3f(1.0, 0.894, 0.255);
-const red = vec3f(1.0, 0.275, 0.184);
-fn srgb(c: vec3f) -> vec3f { return pow(c, vec3f(2.2)); }
-// Cp from -2.5 (suction, blue) through 0 (green) to +1 (stagnation, red).
-fn cpColor(cp: f32) -> vec3f { return srgb(ramp4((cp + 2.5) / 3.5, blue, green, yellow, red, 0.714, 0.86)); }
-// Speed from -0.2 U (red) through U (white tick at 70.6 %) to 1.5 U (blue).
-fn speedColor(s: f32) -> vec3f { return srgb(ramp4((s + 0.2) / 1.7, red, yellow, green, blue, 0.45, 0.71)); }
-fn spinColor(w: f32) -> vec3f { return srgb(select(vec3f(0.212, 0.769, 1.0), vec3f(1.0, 0.569, 0.271), w > 0.0)); }
+fn speedColor(s: f32) -> vec3f {
+  if (s < 1.0) { return mix(wind, warm, min(1.3 * (1.0 - s), 1.0)); }
+  return mix(wind, cool, min(2.0 * (s - 1.0), 1.0));
+}
+fn lossColor(l: f32) -> vec3f {
+  let x = clamp(l, 0.0, 1.0) * 2.0;
+  if (x < 1.0) { return mix(vec3f(0.27, 0.18, 0.55), vec3f(0.93, 0.33, 0.45), x); }
+  return mix(vec3f(0.93, 0.33, 0.45), vec3f(1.0, 0.93, 0.68), x - 1.0);
+}
+fn spinColor(w: f32) -> vec3f { return select(vec3f(0.18, 0.60, 1.0), vec3f(1.0, 0.45, 0.18), w > 0.0); }
 `;
 
 // Resamples the solver around the model for the vortex search, a few layers a frame.
@@ -198,8 +205,10 @@ fn vortices(@builtin(global_invocation_id) g: vec3u) {
   textureStore(out, id, r);
   let blocks = (region.dims.xyz + 7u) / 8u;
   let b = id / 8u;
-  // Ordered as integers, positive floats keep their order.
-  atomicMax(&peak[b.x + blocks.x * (b.y + blocks.y * b.z)], bitcast<u32>(r.w));
+  let k = b.x + blocks.x * (b.y + blocks.y * b.z);
+  // Ordered as integers, positive floats keep their order. Turning about the stream alone follows, for the labels.
+  atomicMax(&peak[k], bitcast<u32>(r.w));
+  atomicMax(&peak[k + blocks.x * blocks.y * blocks.z], bitcast<u32>(abs(r.x)));
 }
 `;
 
@@ -222,10 +231,10 @@ struct Out { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location
   let v = normalize(cam.eye.xyz - i.world);
   // The side in view is the side whose air matters.
   if (dot(n, v) < 0.0) { n = -n; }
-  var base = srgb(vec3f(0.46, 0.49, 0.53));
+  var base = vec3f(0.18, 0.21, 0.25);
   if (cam.look.y > 0.5 && cam.pick.y > 0.5) {
     let s = air(i.world, n, 1.8).v;
-    if (s.w > -50.0) { base = cpColor(s.w) * 0.85; }
+    if (s.w > -50.0) { base = cpColor(s.w); }
   }
   if (cam.pick.x >= 0.0 && u32(cam.pick.x) != i.part) { base = mix(base, vec3f(0.03), 0.82); }
   let key = normalize(vec3f(-0.4, 0.9, 0.5));
@@ -233,7 +242,9 @@ struct Out { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location
   let sky = 0.5 + 0.5 * n.y;
   let rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
   let spec = pow(max(dot(reflect(-key, n), v), 0.0), 40.0);
-  let c = base * (0.3 + 0.5 * diff + 0.35 * sky) + vec3f(0.12) * spec + vec3f(0.05, 0.06, 0.07) * rim;
+  // Colours to be read off a scale are shaded only enough to show the form.
+  let form = mix(0.3 + 0.5 * diff + 0.35 * sky, 0.7 + 0.24 * diff + 0.1 * sky, select(0.0, 1.0, cam.look.y > 0.5 && cam.pick.y > 0.5));
+  let c = base * form + vec3f(0.12) * spec + vec3f(0.05, 0.06, 0.07) * rim;
   return vec4f(c, 1.0);
 }
 `;
@@ -297,13 +308,13 @@ struct Out { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location
   else if (m == 1) { c = speedColor(s.x); a = smoothstep(0.01, 0.08, abs(length(s.xyz) - 1.0)); }
   else if (m == 2) {
     let head = s.w + dot(s.xyz, s.xyz);
-    c = speedColor(-0.2 + 1.7 * clamp(head, 0.0, 1.0));
+    c = lossColor(1.0 - head);
     a = smoothstep(0.02, 0.12, 1.0 - head);
   } else {
     let h = A.dx;
     let wx = (airAt(i.world + vec3f(0.0, h, 0.0)).z - airAt(i.world - vec3f(0.0, h, 0.0)).z - airAt(i.world + vec3f(0.0, 0.0, h)).y + airAt(i.world - vec3f(0.0, 0.0, h)).y) / (2.0 * h) * cam.look.w;
     let k = clamp(abs(wx) / 60.0, 0.0, 1.0);
-    c = mix(vec3f(0.02), spinColor(wx), sqrt(k));
+    c = spinColor(wx) * sqrt(k);
     a = smoothstep(0.02, 0.2, k);
   }
   let e = min(i.uv, 1.0 - i.uv) / fwidth(i.uv);
@@ -359,6 +370,10 @@ fn swirl(q: vec3f) -> vec4f {
   var alpha = 0.0;
   var t = near + fract(sin(dot(pos.xy, vec2f(12.9898, 78.233))) * 43758.5453);
   var was = 0.0;
+  // The fastest turning met behind the skin sets how bright a tube is.
+  var most = 0.0;
+  var deep = 0;
+  var along = 0.0;
   for (var k = 0; k < 420; k++) {
     if (t >= far) { break; }
     let q = a + dir * t;
@@ -377,6 +392,13 @@ fn swirl(q: vec3f) -> vec4f {
       continue;
     }
     let s = swirl(q);
+    if (alpha > 0.0) { most = max(most, s.w); }
+    if (alpha > 0.96) {
+      deep++;
+      if (deep > 24 || s.w < thr) { break; }
+      t += 1.0;
+      continue;
+    }
     for (var shell = 0; shell < 2; shell++) {
       let level = thr * select(1.0, 3.0, shell == 1);
       if (s.w > level && was <= level) {
@@ -391,9 +413,11 @@ fn swirl(q: vec3f) -> vec4f {
         let face = abs(dot(n, dir));
         let key = max(dot(n, normalize(vec3f(-0.4, 0.9, 0.5))), 0.0);
         let sheen = pow(max(dot(reflect(normalize(vec3f(0.4, -0.9, -0.5)), n), -dir), 0.0), 24.0);
-        // Rotation about the stream sets the colour; across it, the tube pales.
+        // Rotation about the stream sets the colour; across it, the tube is grey.
         let axial = s.x / max(s.w, 1e-6);
-        let tint = mix(vec3f(0.62, 0.66, 0.7), spinColor(axial), smoothstep(0.1, 0.55, abs(axial)));
+        let streamwise = smoothstep(0.1, 0.55, abs(axial));
+        if (alpha == 0.0) { along = streamwise; }
+        let tint = mix(vec3f(0.24, 0.26, 0.29), spinColor(axial), streamwise);
         let lit = tint * (0.32 + 0.55 * key + 0.25 * (0.5 + 0.5 * n.y)) + vec3f(0.35) * sheen;
         let o = select(mix(0.75, 0.22, face), 0.94, shell == 1) * (1.0 - alpha);
         col += lit * o;
@@ -401,11 +425,11 @@ fn swirl(q: vec3f) -> vec4f {
       }
     }
     was = s.w;
-    if (alpha > 0.96) { break; }
     t += 1.0;
   }
   if (alpha < 0.01) { discard; }
-  return vec4f(col, alpha);
+  let force = clamp(log(max(most, thr) / thr) / log(10.0), 0.0, 1.0);
+  return vec4f(mix(col * mix(0.42, 1.15, min(1.0, 1.6 * force)), vec3f(alpha), 0.75 * along * smoothstep(0.55, 1.0, force)), alpha);
 }
 `;
 
@@ -486,7 +510,7 @@ fn signed(w: f32) -> f32 { return select(w, w - 10.0, w > 5.0); }
   let whole = p.w > -50.0 && a.w > -50.0;
   let alpha = select(0.0, fade * fade * cam.view.w * close * stir, whole);
   o.pos = clip + vec4f(n * side * clip.w, 0.0, 0.0);
-  o.color = vec4f(speedColor(signed(p.w)), alpha);
+  o.color = vec4f(select(vec3f(0.72, 0.76, 0.80), speedColor(signed(p.w)), cam.pick.w > 0.5), alpha);
   return o;
 }
 @fragment fn fs(i: Out) -> @location(0) vec4f {

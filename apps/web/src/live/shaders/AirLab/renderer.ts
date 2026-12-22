@@ -3,23 +3,25 @@ import { finest, type Plan } from "./grid";
 import { hit } from "./mesh";
 import type { Laid } from "./cases";
 import type { renderPipelines } from "./renderPipelines";
-import { MAX_LEVELS, STRIDE, TAPS, TRACERS, TRAIL } from "./renderShaders";
+import { MAX_LEVELS, PLACES, STRIDE, TAPS, TRACERS, TRAIL } from "./renderShaders";
 import type { Solver } from "./solver";
-import { norm, sub, type V3 } from "./vectors";
+import { dot, norm, sub, type V3 } from "./vectors";
 
 export const regions = ["Whole", "Front", "Floor", "Rear", "Wake"] as const;
 export type Region = (typeof regions)[number];
 export const planes = ["Side", "Top", "Cross"] as const;
 export type Plane = (typeof planes)[number];
-export const fields = ["Cp", "Speed", "Losses", "Spin"] as const;
+export const fields = ["Pressure", "Speed", "Losses", "Spin"] as const;
 export type Field = (typeof fields)[number];
+export const lenses = ["Airflow", "Pressure", "Vortices", "Section"] as const;
+export type Lens = (typeof lenses)[number];
 
 export type Look = {
   running: boolean;
-  airflow: boolean;
-  pressure: boolean;
-  vortices: boolean;
-  section: boolean;
+  /** The one thing drawn in colour. */
+  lens: Lens;
+  /** Whether streaks show the air's path in the other views. */
+  streaks: boolean;
   field: Field;
   plane: Plane;
   position: number;
@@ -28,7 +30,12 @@ export type Look = {
   part: number;
 };
 export type Reading = { part: string; cp: number; speed: number; head: number };
+/** A place worth a label: the top or bottom of what the view colours, or a vortex and its turning rate. */
+export type Mark = { kind: "high" | "low" | "vortex"; at: V3; value: number };
 export type Taps = { x: number; top: number | null; under: number | null }[];
+
+/** Whether a spot, 0..1 across and down the canvas, leaves room for a label clear of the controls. */
+export const inFrame = ({ x, y }: { x: number; y: number }) => x > 0.06 && x < 0.94 && y > 0.2 && y < 0.8;
 
 /** Where a section slider at 0..1 puts the plane, in metres. */
 export function planeAt(p: Plan, plane: Plane, position: number) {
@@ -53,6 +60,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
   const h = Math.max(finest(p), Math.cbrt((ext[0] * ext[1] * ext[2]) / 6e6), Math.max(...ext) / 2000);
   const dims = ext.map(e => Math.max(8, Math.ceil(e / h) + 1)) as V3;
   const blocks = dims.map(d => Math.ceil(d / 8)) as V3;
+  const N = blocks[0] * blocks[1] * blocks[2];
   const owned: { destroy(): void }[] = [];
   const keep = <T extends { destroy(): void }>(r: T) => (owned.push(r), r);
   const volume = (label: string) =>
@@ -68,6 +76,9 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
 
   // Mesh: triangles with smoothed normals and their part.
   const T = mesh.xyz.length / 9;
+  let eye: V3 = [0, 0, 0],
+    inverse: Mat = new Float32Array(16),
+    vp: Mat = new Float32Array(16);
   const vbuf = buffer(surface.vertices.byteLength, GPUBufferUsage.VERTEX);
   device.queue.writeBuffer(vbuf, 0, surface.vertices as Float32Array<ArrayBuffer>);
 
@@ -126,10 +137,69 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
 
   // Pressure taps down the model at an eighth of its half width: the first surface met from above
   // and from below at each station.
-  const tapsBuf = buffer(TAPS * 32, GPUBufferUsage.STORAGE),
-    tapOut = keep(device.createBuffer({ size: TAPS * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })),
-    tapRead = keep(device.createBuffer({ size: TAPS * 16 + 4 * blocks[0] * blocks[1] * blocks[2], usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }));
+  const POINTS = TAPS + PLACES;
+  const tapsBuf = buffer(POINTS * 32, GPUBufferUsage.STORAGE),
+    tapOut = keep(device.createBuffer({ size: POINTS * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })),
+    tapRead = keep(device.createBuffer({ size: POINTS * 16 + 8 * N, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }));
   device.queue.writeBuffer(tapsBuf, 0, surface.taps as Float32Array<ArrayBuffer>);
+  const project = ([x, y, z]: V3) => {
+    const [cx, cy, , w] = [0, 1, 2, 3].map(r => vp[r]! * x + vp[4 + r]! * y + vp[8 + r]! * z + vp[12 + r]!);
+    return { x: 0.5 + cx! / w! / 2, y: 0.5 - cy! / w! / 2 };
+  };
+  const seen = (at: V3, slack: number) => {
+    const away = sub(at, eye);
+    const wall = hit(mesh, surface.runs, eye, norm(away));
+    return !wall || wall.t > Math.hypot(...away) - slack * L;
+  };
+  // Labels stay where they are until somewhere else is clearly stronger, so they don't hop about.
+  const held: Record<string, { i: number; side: number }> = {};
+  /** The highest or lowest readings over the surface in view. */
+  function extremes(d: Float32Array, channel: number, kinds: ("high" | "low")[], part: number): Mark[] {
+    const value = (i: number) => d[(TAPS + i) * 4 + channel]!;
+    const open = Array.from({ length: PLACES }, (_, i) => i).filter(i => d[(TAPS + i) * 4 + 3]! > 0.5 && (part < 0 || surface.taps[(TAPS + i) * 8 + 7] === part));
+    open.sort((a, b) => value(b) - value(a));
+    const facing = (i: number, side: number) => {
+      const o = (TAPS + i) * 8;
+      const at: V3 = [surface.taps[o]!, surface.taps[o + 1]!, surface.taps[o + 2]! * side],
+        n: V3 = [surface.taps[o + 4]!, surface.taps[o + 5]!, surface.taps[o + 6]! * side];
+      return dot(n, norm(sub(eye, at))) > 0.2 && inFrame(project(at)) ? at : null;
+    };
+    // The last few at either end is where the grid's steps show, not the air.
+    const skip = Math.ceil(open.length / 200);
+    return kinds.flatMap(kind => {
+      const ranked = kind === "high" ? open.filter(i => value(i) > 0) : open.filter(i => value(i) < 0).reverse();
+      const id = channel + kind;
+      const was = held[id];
+      const near = eye[2] < 0 ? -1 : 1;
+      let tries = 160;
+      for (const i of ranked.slice(skip))
+        for (const side of mesh.half ? [near, -near] : [1]) {
+          const at = facing(i, side);
+          if (!at) continue;
+          if (!tries--) return [];
+          if (!seen(at, 0.0005)) continue;
+          const old = was && open.includes(was.i) && Math.abs(value(was.i) - value(i)) < 0.12 * Math.abs(value(i)) ? facing(was.i, was.side) : null;
+          const kept = old && seen(old, 0.0005) ? old : null;
+          held[id] = kept ? was! : { i, side };
+          return [{ kind, at: kept ?? at, value: value(held[id].i) }];
+        }
+      return [];
+    });
+  }
+  /** The fastest vortices that run with the stream, in view and well apart from one another. */
+  function cores(peaks: Float32Array, least: number): Mark[] {
+    const found: Mark[] = [];
+    const order = Array.from(peaks.keys()).filter(b => peaks[b]! > least);
+    order.sort((a, b) => peaks[b]! - peaks[a]!);
+    for (const b of order.slice(0, 400)) {
+      const at = [b % blocks[0], Math.floor(b / blocks[0]) % blocks[1], Math.floor(b / (blocks[0] * blocks[1]))].map((k, a) => Math.min(vhi[a]!, vlo[a]! + (8 * k + 4) * h)) as V3;
+      if (mesh.half && eye[2] < 0) at[2] = -at[2];
+      if (found.some(f => Math.hypot(...sub(f.at, at)) < 0.2 * L) || !inFrame(project(at)) || !seen(at, 0.02)) continue;
+      found.push({ kind: "vortex", at, value: peaks[b]! });
+      if (found.length === 3) break;
+    }
+    return found;
+  }
   let aimed: { part: string } | null = null,
     busy = false;
 
@@ -159,7 +229,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
     const idsBuf = store(ids);
     const fieldTex = volume("Air Lab field"),
       vortTex = volume("Air Lab vortices");
-    const peak = buffer(4 * blocks[0] * blocks[1] * blocks[2], GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+    const peak = buffer(8 * N, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     const reader = (pipe: GPURenderPipeline | GPUComputePipeline) => bind(pipe, 1, { 0: gridU, 1: idsBuf, 2: solver.mean });
     return {
       vortTex,
@@ -192,8 +262,6 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
     ticks = 0,
     layer = 0,
     searching = false;
-  let eye: V3 = [0, 0, 0],
-    inverse: Mat = new Float32Array(16);
 
   /** Advances the vortex search by some whole blocks of layers: resampling first, then the search. */
   function search(enc: GPUCommandEncoder, layers: number) {
@@ -205,7 +273,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
     device.queue.writeBuffer(regionU, 16, new Uint32Array([...dims, 0, from, 0, 0, 0]));
     const [pipe, g] = half ? [searchPipe, air!.search] : [compositePipe, air!.composite];
     const row = 4 * blocks[0] * blocks[1];
-    if (half) enc.clearBuffer(air!.peak, (from / 8) * row, Math.ceil(n / 8) * row);
+    if (half) for (const start of [0, 4 * N]) enc.clearBuffer(air!.peak, start + (from / 8) * row, Math.ceil(n / 8) * row);
     const pass = enc.beginComputePass();
     pass.setPipeline(pipe);
     pass.setBindGroup(0, g[0]);
@@ -221,6 +289,8 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       vortexGroup = null;
       layer = 0;
     },
+    /** Where a point in the tunnel shows, as 0..1 across and down the canvas. */
+    project,
     /** Points the probe through a pixel, given as 0..1 across and down the canvas. */
     aim(at: { x: number; y: number } | null, look: Look) {
       aimed = null;
@@ -230,7 +300,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       const dir = norm(sub([q[0]! / q[3]!, q[1]! / q[3]!, q[2]! / q[3]!], eye));
       const wall = hit(mesh, surface.runs, eye, dir);
       const axis = look.plane === "Side" ? 2 : look.plane === "Top" ? 1 : 0;
-      const t = look.section ? (planeAt(p, look.plane, look.position) - eye[axis]) / dir[axis] : -1;
+      const t = look.lens === "Section" ? (planeAt(p, look.plane, look.position) - eye[axis]) / dir[axis] : -1;
       if (t > 0 && t < (wall?.t ?? Infinity)) {
         const q3: V3 = [eye[0] + t * dir[0], eye[1] + t * dir[1], eye[2] + t * dir[2]];
         if (q3.some((v, a) => v > rhi[a]! || (a === 2 && mesh.half ? -v > rhi[2] : v < rlo[a]!))) return;
@@ -242,7 +312,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       }
     },
     /** Reads the probe and the pressure taps back from the latest mean field. */
-    async read(): Promise<{ probe: Reading | null; taps: Taps; swirl: number } | null> {
+    async read(look: Look): Promise<{ probe: Reading | null; taps: Taps; swirl: number; marks: Mark[] } | null> {
       if (!air || busy) return null;
       busy = true;
       const target = aimed;
@@ -251,7 +321,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       pass.setPipeline(tapPipe);
       pass.setBindGroup(0, groups.tap);
       pass.setBindGroup(1, air.tap);
-      pass.dispatchWorkgroups(Math.ceil(TAPS / 64));
+      pass.dispatchWorkgroups(Math.ceil(POINTS / 64));
       pass.end();
       enc.copyBufferToBuffer(tapOut, 0, tapRead, 0, tapOut.size);
       if (searching) enc.copyBufferToBuffer(air.peak, 0, tapRead, tapOut.size, tapRead.size - tapOut.size);
@@ -265,10 +335,11 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       tapRead.unmap();
       busy = false;
       // Show the strongest twentieth of the searched space by default.
-      const swirls = searching ? d.slice(TAPS * 4).sort() : null;
+      const swirls = searching ? d.slice(POINTS * 4, POINTS * 4 + N).sort() : null;
       const cp = (i: number) => (d[i * 4 + 3]! > 0.5 ? d[i * 4]! : null);
       return {
         probe: target && d[3]! > 0.5 ? { part: target.part, cp: d[0]!, speed: d[1]!, head: d[2]! } : null,
+        marks: look.lens === "Vortices" ? (searching ? cores(d.subarray(POINTS * 4 + N), look.strength) : []) : look.lens === "Section" ? [] : look.lens === "Pressure" ? extremes(d, 0, ["high", "low"], look.part) : extremes(d, 1, ["high"], look.part),
         swirl: swirls ? swirls[Math.floor(0.95 * swirls.length)]! : 0,
         taps: tapped.map((t, i) => ({ x: t.x, top: t.top ? cp(1 + 2 * i) : null, under: t.under ? cp(2 + 2 * i) : null })),
       };
@@ -293,25 +364,28 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
         center[1] + dist * Math.sin(view.pitch),
         center[2] + dist * Math.cos(view.pitch) * Math.sin(view.yaw),
       ];
-      const vp = mul(perspective(0.6, W / H, dist * 0.02, dist * 30), lookAt(eye, center));
+      vp = mul(perspective(0.6, W / H, dist * 0.02, dist * 30), lookAt(eye, center));
       inverse = invert(vp);
       const cam = new Float32Array(64);
       cam.set(vp, 0);
       cam.set(inverse, 16);
       const dpr = Math.max(1, W / Math.max(1, (context.canvas as HTMLCanvasElement).clientWidth || W));
-      const crowded = (look.vortices ? 0.45 : 1) * (look.section ? 0.5 : 1);
+      const vortices = look.lens === "Vortices",
+        section = look.lens === "Section",
+        airflow = look.lens === "Airflow",
+        streaks = airflow || look.streaks;
       cam.set([...eye, 0], 32);
-      cam.set([W, H, 0.65 * dpr, 0.85 * crowded], 36);
+      cam.set([W, H, 0.65 * dpr, airflow ? 0.95 : 0.22], 36);
       cam.set([...rlo, 0], 40);
       cam.set([...rhi, 0], 44);
       cam.set([fields.indexOf(look.field), planes.indexOf(look.plane), planeAt(p, look.plane, look.position), mesh.half ? 1 : 0], 48);
       strength += (look.strength - strength) * (strength ? 0.08 : 1);
-      cam.set([strength, look.pressure ? 1 : 0, (lo[0] + hi[0]) / 2, L], 52);
-      cam.set([look.part, air ? 1 : 0, p.road ? 1 : 0, 0], 56);
+      cam.set([strength, look.lens === "Pressure" ? 1 : 0, (lo[0] + hi[0]) / 2, L], 52);
+      cam.set([look.part, air ? 1 : 0, p.road ? 1 : 0, airflow ? 1 : 0], 56);
       device.queue.writeBuffer(camU, 0, cam);
 
-      if (air && look.vortices) search(enc, 8 * Math.ceil(dims[2] / 96));
-      if (air && look.airflow) {
+      if (air && vortices) search(enc, 8 * Math.ceil(dims[2] / 96));
+      if (air && streaks) {
         const pass = enc.beginComputePass();
         // Tracers advance on a display clock: a model length every 2.5 s at any speed.
         if (look.running || filled < TRAIL) {
@@ -335,8 +409,8 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
 
       const target = paper!.createView();
       // Only the frame's last pass resolves to the canvas.
-      const veiled = !!air && look.vortices && searching,
-        lined = !!air && (look.section || look.airflow);
+      const veiled = !!air && vortices && searching,
+        lined = !!air && (section || streaks);
       const resolve = (last: boolean) => (last ? { resolveTarget: tex.createView(), storeOp: "discard" as const } : { storeOp: "store" as const });
       const timed = (last: boolean) => (last ? timestampWrites : undefined);
       const a = enc.beginRenderPass({
@@ -370,13 +444,13 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
         colorAttachments: [{ view: target, loadOp: "load", ...resolve(true) }],
         depthStencilAttachment: { view: depth.createView(), depthReadOnly: true },
       });
-      if (look.section) {
+      if (section) {
         b.setPipeline(slicePipe);
         b.setBindGroup(0, groups.slice);
         b.setBindGroup(1, air.slice);
         b.draw(6);
       }
-      if (look.airflow) {
+      if (streaks) {
         b.setPipeline(trailPipe);
         b.setBindGroup(0, groups.trail);
         b.draw(TRAIL * 2, TRACERS);

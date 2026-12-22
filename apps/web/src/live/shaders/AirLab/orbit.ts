@@ -5,7 +5,7 @@ import type { Live } from "./session";
 export const views: Record<Region, View> = {
   Whole: { yaw: -0.62, pitch: 0.3, zoom: 1, pan: [0, 0] },
   Front: { yaw: -0.82, pitch: 0.3, zoom: 2.3, pan: [-0.36, -0.04] },
-  Floor: { yaw: -0.5, pitch: -0.62, zoom: 1.2, pan: [0, -0.06] },
+  Floor: { yaw: -0.5, pitch: -0.62, zoom: 1.0, pan: [0.02, -0.02] },
   Rear: { yaw: 2.45, pitch: 0.3, zoom: 1.75, pan: [0.36, 0.02] },
   Wake: { yaw: 2.85, pitch: 0.5, zoom: 0.8, pan: [0.5, 0] },
 };
