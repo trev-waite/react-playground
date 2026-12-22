@@ -880,6 +880,8 @@ void main(){
   }
   return {
     paint,
+    /** Turns the camera to a view at once, without gliding there. */
+    face: (view: View) => Object.assign(camera, view),
     probe: (u: number, v: number) => (pressureShown ? pressure.probe(u, v) : null),
     /** Starts the bodywork solve early, when a view that needs it is likely next. */
     prepare() {

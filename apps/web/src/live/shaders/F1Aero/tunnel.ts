@@ -38,7 +38,10 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     {
       initiallyVisible: false,
       onVisibleChange(visible) {
-        if (!visible || surface) return;
+        if (!visible) return;
+        // Whatever moved the view while nobody could see it, there is no glide to show.
+        pipeline?.face(state.view);
+        if (surface) return;
         surface = startGlCanvas(canvas, {
           maxDpr: 1.65,
           depth: false,
@@ -47,7 +50,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
             return true;
           },
           resize() {
-            pipeline?.paint(state, 0, reduced.matches);
+            if (loop.visible) pipeline?.paint(state, 0, reduced.matches);
             loop.wake();
           },
           lost() {

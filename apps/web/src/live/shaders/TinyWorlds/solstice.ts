@@ -10,7 +10,7 @@ import { stoneware } from "./carvings/stoneware";
 import { throwPillow } from "./carvings/throwPillow";
 import { loungeLight } from "./loungeLight";
 import { loungeChair, livingRoom } from "./pavilion";
-import { boulder, carving, currentLines, curtain, dice, ring, rod, slab, strip, turn } from "./craft";
+import { boulder, carving, currentLines, curtain, dice, ring, pull, rod, slab, stairs, strip, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import type { Diorama } from "./scene";
 import { paper, tabletop } from "./studio";
@@ -21,6 +21,7 @@ const sand = 0xe5c59d,
   ash = 0x685947,
   ivory = 0xffe3b1,
   rust = 0xd3632b;
+const approach = stairs(12, 8.76, .26, .578, .267, .67, .24);
 const spout = { x: 1.55, y: 2.64, z: 1.93, width: 2.63, run: 1.15, drop: 2.63 };
 
 const sun = { x: 5.54, y: 5.12, drop: 3.6, radius: 4.05 };
@@ -176,7 +177,7 @@ vec4 surface(vec3 n,int k) {
     float band=fract(.14*p.x+.14*p.z-.18*p.y);
     float sheen=smoothstep(.91,.99,band)*smoothstep(1.67,4.2,abs(p.x));
     vec3 ray=reflect(-directionToEye(p),n);
-    float edge=fifth(1.-abs(dot(n,normalize(p-eye))));
+    float edge=fifth(1.-clamp(abs(dot(n,directionToEye(p))),0.,1.));
     vec3 film=mix(vec3(.072,.146,.166),vec3(.749,.676,.528),smoothstep(-.31,.41,ray.y));
     return vec4(mix(film,vec3(.94,.85,.68),sheen),.063+.062*sheen+.317*edge);
   }
@@ -311,6 +312,10 @@ function pavilion(m: Mesh) {
   }
   rod(m, [7.47, 4.41, 2.04], [7.47, 4.41, -6.42], 0.044, walnut);
   for (const z of [-4.3, -2.19, -0.1]) rod(m, [7.47, 3.49, z], [7.47, 4.41, z], 0.036, steel);
+  // The sliding panel parks behind the fixed light to the right of the opening.
+  for (const x of [-3.08, -1.04]) m.box(x, 3.57, 1.228, .069, 3.548, .062, steel);
+  for (const y of [3.578, 7.034]) m.box(-2.06, y, 1.228, 2.08, .062, .066, steel);
+  pull(m, -3.08, 4.34, 1.259, .652, .026, walnut);
   const rng = dice(27);
   m.material = 6;
   m.box(-6.57, 2.39, 0.5, 2.27, 6.47, 2.28, ash);
@@ -546,10 +551,19 @@ function garden(m: Mesh) {
   }
   boulder(m, -8.61, 0, 2.37, 2.19, 3.29, 2.56, ash);
   boulder(m, 7.67, -0.12, 6.06, 2.13, 1.25, 2.18, ash);
-  for (let i = 0; i < 12; i++) {
-    slab(m, -4.9, 0.26 + i * 0.267, 8.76 - i * 0.578, 2.51, 0.24, 0.67, 0.027, 0xe1bd90);
-    m.box(-4.9, 0, 8.73 - i * 0.578, 2.18, 0.26 + i * 0.267, 0.6, ash);
+  for (let i = 0; i < approach.count; i++) {
+    slab(m, -4.9, approach.bottom(i), approach.center(i), 2.51, approach.thickness, approach.depth, 0.027, 0xe1bd90);
+    m.box(-4.9, 0, approach.center(i) - .03, 2.18, approach.bottom(i), 0.6, ash);
   }
+  const railX = -3.87;
+  for (const i of [0, 3, 6, 9, 11]) {
+    const z = approach.center(i), y = approach.top(i);
+    rod(m, [railX, y, z], [railX, y + .984, z], .032, steel, .032, 8);
+    rod(m, [railX, y - .003, z], [railX, y + .058, z], .093, steel, .079, 10);
+  }
+  m.material = 5;
+  rod(m, [railX, 1.389, 8.96], [railX, 4.519, 2.184], .053, walnut, .053, 12);
+  m.material = 0;
   m.box(-4.9, 0, 9.43, 2.82, 0.24, 0.95, sand);
   for (const x of [-6.27, -3.53]) {
     boulder(m, x, -0.06, 7.71, 0.57, 0.59, 0.8, ash);
@@ -643,8 +657,8 @@ export const solstice: Diorama = {
     speed: 2.12,
     floor(x, z) {
       if (z > 2.16) {
-        if (Math.abs(x + 4.9) > 1.17 || z > 9.63) return;
-        return 0.24 + 0.267 * Math.max(0, Math.min(12, Math.round((9.338 - z) / 0.578)));
+        if (x < -6.07 || x > -4.01 || z > 9.63) return;
+        return approach.floor(z) ?? .24;
       }
       if (x < -7.45 || x > 7.37 || z < -5.52) return;
       if (z > 1.26) return x > -5.27 ? 3.49 : undefined;
