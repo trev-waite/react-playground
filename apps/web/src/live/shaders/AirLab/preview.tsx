@@ -3,7 +3,7 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Air Lab",
-  description: "A wind tunnel that solves the air around any shape as you watch. Drop in an STL, then turn the model, follow its vortices and read its drag and downforce.",
+  description: "A wind tunnel for any shape. Drop in an STL, and a lattice Boltzmann solver runs the air on your GPU, live. Simple shapes land within about 10% of published drag and lift; treat full cars as a guide.",
   size: "tall",
   surface: {
     light: { swatch: "night", ground: "#111418", content: ["#f4f5f5", "#ff794a"] },
