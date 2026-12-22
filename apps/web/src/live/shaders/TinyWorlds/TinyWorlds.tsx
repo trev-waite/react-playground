@@ -202,7 +202,7 @@ function explore(
             view.footer = showing || !strip ? 0 : Math.min(0.14, 52 / size.height);
             if (!showing) centerPicker(strip, false);
             engine.resize(size, budget);
-            if (loop.visible) engine.paint(view, seconds, staging, driver, clock.value, paths);
+            engine.paint(view, seconds, staging, driver, clock.value, paths);
             if (!staging) loop.wake();
           },
           lost() {

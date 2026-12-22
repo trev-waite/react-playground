@@ -1,14 +1,16 @@
 import path from "node:path";
 import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { preview } from "vite";
-import { drawnTooSlowly, judgeFlight } from "./flight/judge.ts";
+import { drawnTooSlowly, judgeFlight, judgeOffscreen, longestHold } from "./flight/judge.ts";
+import { installOffscreenWatch, type OffscreenWatch, type OffscreenWork } from "./flight/offscreen.ts";
 import { installFlightRecorder, type FlightRecorder, type Frame } from "./flight/recorder.ts";
 import { deckCard, deckTile } from "./deckCards.ts";
 
 /**
  * Flies cards between the grid and their pages in the built app: a preview
  * must arrive at its rest size with nothing left to lay out. A flight the
- * machine drew too slowly is judged only by where it rests. Run it after
+ * machine drew too slowly is judged only by where it rests. Cards out of sight
+ * must sit each flight out, and one that does not is named. Run it after
  * `bun run build`; `--all` flies every card rather than one of each kind.
  */
 
@@ -28,7 +30,7 @@ const BACK = "Show all components";
 /** A page rests evenly inset from every edge of the window, by its gutter. */
 const PAGE_INSET_MAX = 24;
 
-type InPage = { flightRecorder: FlightRecorder; turnedBack?: boolean };
+type InPage = { flightRecorder: FlightRecorder; offscreenWatch: OffscreenWatch; turnedBack?: boolean };
 
 const webRoot = path.resolve(import.meta.dirname, "..");
 const server = await preview({ root: webRoot, preview: { port: 0 }, logLevel: "warn" });
@@ -37,6 +39,7 @@ if (!url) throw new Error("vite preview did not report a local URL.");
 
 const browser = await chromium.launch();
 const failures: string[] = [];
+const offscreen: { what: string; work: OffscreenWork[] }[] = [];
 let flights = 0;
 let slow = 0;
 
@@ -44,6 +47,7 @@ let slow = 0;
 async function recordingPage(options: BrowserContextOptions) {
   const page = await (await browser.newContext(options)).newPage();
   await page.addInitScript(installFlightRecorder);
+  await page.addInitScript(installOffscreenWatch);
   return page;
 }
 
@@ -59,24 +63,30 @@ async function atRest(page: Page, layout: "pages" | "grid") {
   );
 }
 
-/** Records `title`'s card through `action` until the deck rests in `layout`, and for a few frames after. */
-async function fly(page: Page, title: string, action: () => Promise<unknown>, layout: "pages" | "grid"): Promise<Frame[]> {
+/** Records `title`'s card, and the work of cards out of sight, through `action` until the deck rests in `layout`, and for a few frames after. */
+async function fly(page: Page, what: string, title: string, action: () => Promise<unknown>, layout: "pages" | "grid"): Promise<Frame[]> {
   await page.evaluate(name => (window as unknown as InPage).flightRecorder.record(name, name === "text/Letterpress" ? {
     stage: "[data-letterpress]",
     targets: ['[data-letter="0"] [data-glyph-art]', '[role="slider"]'],
   } : undefined), title);
+  await page.evaluate(() => (window as unknown as InPage).offscreenWatch.start());
   await action();
   // Off the deck, so the page that lands is not hovered: a control that grows under the pointer is not a jump.
   await page.mouse.move(1, 1);
   await atRest(page, layout);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
-  return page.evaluate(() => (window as unknown as InPage).flightRecorder.stop());
+  const { frames, work } = await page.evaluate(() => {
+    const { flightRecorder, offscreenWatch } = window as unknown as InPage;
+    return { frames: flightRecorder.stop(), work: offscreenWatch.stop() };
+  });
+  offscreen.push({ what, work });
+  return frames;
 }
 
 async function roundTrip(page: Page, title: string, note = "") {
   const tile = deckTile(page, title);
   await tile.scrollIntoViewIfNeeded();
-  const opened = await fly(page, title, () => tile.click(), "pages");
+  const opened = await fly(page, `opening ${title}${note}`, title, () => tile.click(), "pages");
   const inset = await deckCard(page, title).evaluate(card => {
     const box = card.getBoundingClientRect();
     return [box.left, box.top, innerWidth - box.right, innerHeight - box.bottom];
@@ -85,7 +95,7 @@ async function roundTrip(page: Page, title: string, note = "") {
     failures.push(`Opening ${title}${note}: the page came to rest ${inset.map(Math.round).join(", ")}px in from the window's edges, not on its page.`);
   }
   const back = page.getByRole("button", { name: BACK });
-  const closed = await fly(page, title, () => back.click(), "grid");
+  const closed = await fly(page, `closing ${title}${note}`, title, () => back.click(), "grid");
   for (const [direction, frames] of [["Opening", opened], ["Closing", closed]] as const) {
     flights++;
     if (drawnTooSlowly(frames)) {
@@ -192,10 +202,11 @@ try {
   await server.close();
 }
 
+failures.push(...judgeOffscreen(offscreen));
 if (failures.length > 0) {
   console.error(`Flights between the grid and a page:\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
 console.log(
-  `Cards of every kind, and the newest from the bottom of the grid, fly to their pages and back on a desktop, a phone, a short landscape phone, and at 200% text, and land without a jump, a late layout, or a stop short of the page. Turning back during a landing leaves nothing hidden.${slow > 0 ? ` This machine drew ${slow} of ${flights} flights too slowly to judge more than where they came to rest.` : ""}`,
+  `Cards of every kind, and the newest from the bottom of the grid, fly to their pages and back on a desktop, a phone, a short landscape phone, and at 200% text, and land without a jump, a late layout, or a stop short of the page. No card out of sight redraws its WebGL canvas or holds the page while another flies (longest hold: ${longestHold(offscreen)}). Turning back during a landing leaves nothing hidden.${slow > 0 ? ` This machine drew ${slow} of ${flights} flights too slowly to judge more than where they came to rest.` : ""}`,
 );
