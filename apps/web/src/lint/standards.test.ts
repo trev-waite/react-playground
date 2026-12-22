@@ -178,7 +178,7 @@ describe("standards lint: code", () => {
     for (const { file, text } of await sources(OWNED_DIRS, "**/*.{ts,tsx}")) {
       for (const index of unservedWorkers(file, text)) {
         violations.push(
-          `${file}:${lineOf(text, index)} starts a worker the live site would refuse, though it runs in dev and in the browser checks. ` +
+          `${file}:${lineOf(text, index)} starts a worker that is not a file of its own. The live site refuses one built from generated code, though it runs in dev and in the browser checks. ` +
             'Put its code in a file and start it with `new Worker(new URL("./name.ts", import.meta.url), { type: "module" })`.',
         );
       }
@@ -193,6 +193,7 @@ describe("standards lint: code", () => {
       "new SharedWorker(`data:text/javascript,${code}`);",
       "new Worker(new URL(URL.createObjectURL(blob), import.meta.url));",
       'import Solver from "./solver.ts?worker&inline";',
+      'export { default } from "./solver.ts?worker&inline";',
       'const Solver = await import("./solver.ts?worker");',
     ];
     for (const code of refused) expect(unservedWorkers("sample.ts", code), code).toHaveLength(1);

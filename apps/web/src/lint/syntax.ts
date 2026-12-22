@@ -696,7 +696,7 @@ export function unservedWorkers(file: string, text: string): number[] {
       if (/^(?:Shared)?Worker$/.test(name) && !isServed(node.arguments?.[0])) found.push(node.getStart(source));
     } else if (ts.isStringLiteralLike(node) && /\?(?:[^?]*&)?(?:shared)?worker\b/.test(node.text)) {
       const { parent } = node;
-      const imported = ts.isImportDeclaration(parent) || (ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword);
+      const imported = ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent) || (ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword);
       if (imported) found.push(parent.getStart(source));
     }
     ts.forEachChild(node, visit);

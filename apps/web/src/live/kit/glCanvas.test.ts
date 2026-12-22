@@ -93,18 +93,19 @@ describe("GL canvas on and off screen", () => {
     expect(approach).toBeNull();
   });
 
-  test("back at its old size it draws again as it nears, since what it shows may have changed, without clearing the canvas", () => {
+  test("back at its old size it draws again as it nears, since what it shows may have changed, with its backing store whole", () => {
     start();
     take(TILE);
     top = 3000;
     take(PAGE);
-    canvas.width = -1;
+    // As Wrap Scroll does, to draw only the part its shape can reach.
+    canvas.width = 90;
     take(TILE);
     expect(drawn).toHaveLength(1);
     approach!([{ isIntersecting: true }]);
     expect(drawn).toHaveLength(2);
     expect(drawn[1]).toBe(drawn[0]!);
-    expect(canvas.width).toBe(-1);
+    expect(canvas.width).toBe(300);
   });
 
   test("a resize seen on screen settles what it owed, and disposing stops the watch", () => {

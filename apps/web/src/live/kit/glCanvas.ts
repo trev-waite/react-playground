@@ -105,7 +105,7 @@ type GlCanvasOptions = {
   /**
    * Runs when the canvas takes a new size, after its backing store is resized. Draw here: resizing cleared it. A canvas
    * resized off screen keeps its last picture, and this runs once as it nears the screen: with the same `size` object as before
-   * if it is back at its old size, when only the drawing needs doing again.
+   * if it is back at its old size, when only the drawing needs doing again. The backing store always matches `size` here.
    */
   resize: (size: CanvasSize) => void;
   lost: () => void;
@@ -161,17 +161,19 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
       return;
     }
     settle();
-    if (!size || !same) {
-      size = next;
-      canvas.width = next.pixelWidth;
-      canvas.height = next.pixelHeight;
+    if (!size || !same) size = next;
+    // A card may have cropped its own backing store since; setting it clears it, so only when it differs.
+    if (!same || canvas.width !== size.pixelWidth || canvas.height !== size.pixelHeight) {
+      canvas.width = size.pixelWidth;
+      canvas.height = size.pixelHeight;
     }
     options.resize(size);
   };
 
   function awaitApproach() {
     if (approach) return;
-    // The deck scrolls inside the window, where only scrollMargin looks past the scroller's edge.
+    // The deck scrolls inside the window, where only scrollMargin looks past the scroller's edge. A browser without it
+    // catches up as the canvas enters.
     const margins = { rootMargin: `${APPROACH}px`, scrollMargin: `${APPROACH}px` };
     approach = new IntersectionObserver(entries => {
       if (entries.at(-1)?.isIntersecting) apply(true);

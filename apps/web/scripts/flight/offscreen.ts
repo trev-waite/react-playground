@@ -12,6 +12,7 @@ export type OffscreenWatch = { start: () => void; stop: () => OffscreenWork[] };
  * Runs in the page before its own scripts, handed over as source, so it uses nothing from outside itself. The deck
  * resizes every card as one flies, and this notes what each card out of sight does about it. A card is judged by where
  * its box is as its callback starts, when the layout is still clean and reading it costs nothing.
+ * It sees WebGL draws made in the callback itself, not 2D canvases or a redraw put off to a later frame.
  */
 export function installOffscreenWatch() {
   /** Cards this near the screen may catch up before they show. */
