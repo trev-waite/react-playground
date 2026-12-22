@@ -124,7 +124,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
   const partsBuf = store(new Float32Array(TRACERS * 4).fill(1e9)),
     trailBuf = store(new Float32Array(TRACERS * TRAIL * 4).fill(-100));
 
-  // Pressure taps down the model at a quarter of its half width: the first surface met from above
+  // Pressure taps down the model at an eighth of its half width: the first surface met from above
   // and from below at each station.
   const tapsBuf = buffer(TAPS * 32, GPUBufferUsage.STORAGE),
     tapOut = keep(device.createBuffer({ size: TAPS * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })),
@@ -228,7 +228,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       const ndc = [at.x * 2 - 1, 1 - at.y * 2, 1, 1];
       const q = [0, 1, 2, 3].map(r => ndc.reduce((v, n, c) => v + inverse[c * 4 + r]! * n, 0));
       const dir = norm(sub([q[0]! / q[3]!, q[1]! / q[3]!, q[2]! / q[3]!], eye));
-      const wall = hit(mesh, eye, dir);
+      const wall = hit(mesh, surface.runs, eye, dir);
       const axis = look.plane === "Side" ? 2 : look.plane === "Top" ? 1 : 0;
       const t = look.section ? (planeAt(p, look.plane, look.position) - eye[axis]) / dir[axis] : -1;
       if (t > 0 && t < (wall?.t ?? Infinity)) {

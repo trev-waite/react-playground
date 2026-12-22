@@ -126,8 +126,24 @@ export function smoothNormals(xyz: Float32Array) {
   return out;
 }
 
+// Neighbours in a file are neighbours in space, so a box round each run rules most of a model out.
+const RUN = 64 * 9;
+
+/** The corners of a box round each run of triangles, for `hit`. */
+export function boxRuns(xyz: Float32Array) {
+  const runs = new Float32Array(Math.ceil(xyz.length / RUN) * 6);
+  for (let r = 0; r < runs.length; r += 6) {
+    runs.set([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], r);
+    for (let i = r * (RUN / 6), end = Math.min(xyz.length, i + RUN); i < end; i++) {
+      runs[r + (i % 3)] = Math.min(runs[r + (i % 3)]!, xyz[i]!);
+      runs[r + 3 + (i % 3)] = Math.max(runs[r + 3 + (i % 3)]!, xyz[i]!);
+    }
+  }
+  return runs;
+}
+
 /** Nearest triangle along a ray through the model, mirrored half included. */
-export function hit(mesh: Mesh, eye: V3, dir: V3) {
+export function hit(mesh: Mesh, runs: Float32Array, eye: V3, dir: V3) {
   let best = Infinity,
     tri = -1,
     flip = 1;
@@ -136,6 +152,22 @@ export function hit(mesh: Mesh, eye: V3, dir: V3) {
       d: V3 = [dir[0], dir[1], dir[2] * s];
     const v = mesh.xyz;
     for (let t = 0; t < v.length; t += 9) {
+      if (t % RUN === 0) {
+        const r = t / (RUN / 6);
+        let near = 0,
+          far = best;
+        for (let a = 0; a < 3; a++) {
+          const one = (runs[r + a]! - o[a]!) / d[a]!,
+            two = (runs[r + 3 + a]! - o[a]!) / d[a]!;
+          near = Math.max(near, Math.min(one, two));
+          far = Math.min(far, Math.max(one, two));
+        }
+        // A ray lying in a box's own face divides nought by nought, and then the run is searched.
+        if (near > far * 1.0001 + 1e-6) {
+          t += RUN - 9;
+          continue;
+        }
+      }
       const e1x = v[t + 3]! - v[t]!, e1y = v[t + 4]! - v[t + 1]!, e1z = v[t + 5]! - v[t + 2]!;
       const e2x = v[t + 6]! - v[t]!, e2y = v[t + 7]! - v[t + 1]!, e2z = v[t + 8]! - v[t + 2]!;
       const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;

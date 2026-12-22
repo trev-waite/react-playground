@@ -1,5 +1,5 @@
 import type { Plan } from "./grid";
-import { hit, type Mesh, smoothNormals } from "./mesh";
+import { boxRuns, hit, type Mesh, smoothNormals } from "./mesh";
 import { TAPS } from "./renderShaders";
 import { cross, sub, type V3 } from "./vectors";
 
@@ -37,13 +37,14 @@ export function dress(mesh: Mesh, p: Plan) {
   const tapped: { x: number; top: boolean; under: boolean }[] = [];
   const z = 0.12 * hi[2];
   const taps = new Float32Array(TAPS * 8);
+  const runs = boxRuns(mesh.xyz);
   for (let i = 0; i < stations; i++) {
     const x = lo[0] + ((i + 0.5) / stations) * (hi[0] - lo[0]);
-    const above = hit(mesh, [x, hi[1] + L, z], [0, -1, 0]),
-      below = hit(mesh, [x, lo[1] - L, z], [0, 1, 0]);
+    const above = hit(mesh, runs, [x, hi[1] + L, z], [0, -1, 0]),
+      below = hit(mesh, runs, [x, lo[1] - L, z], [0, 1, 0]);
     tapped.push({ x, top: !!above, under: !!below });
     if (above) taps.set([...above.at, 1, ...above.normal, 0], (1 + 2 * i) * 8);
     if (below) taps.set([...below.at, 1, ...below.normal, 0], (2 + 2 * i) * 8);
   }
-  return { normals, vertices: vf, spots, areas, taps, tapped };
+  return { normals, runs, vertices: vf, spots, areas, taps, tapped };
 }

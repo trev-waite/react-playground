@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useGpu } from "@/gpu";
 import { watchShowcase } from "@/live/kit/showcase";
 import styles from "./AirLab.module.css";
+import { readFile } from "./build";
 import { type Case, type Model, models, opening, published } from "./cases";
 import { icon, Segmented, Slider } from "./Controls";
 import { EngineeringData } from "./EngineeringData";
@@ -11,7 +12,6 @@ import { readLoads } from "./loads";
 import { aim, orbit, views } from "./orbit";
 import { type Field, fields, type Look, type Plane, planeAt, planes, type Reading, type Region, regions } from "./renderer";
 import { type Live, type Report, startAirLab } from "./session";
-import { guess, openSTL } from "./stl";
 import { StillModel } from "./StillModel";
 
 const glyph = {
@@ -49,7 +49,7 @@ const thinNote = "Some parts are thinner than three cells, so their loads are ro
 const sketchNote = "Most of this model is thinner than three cells. Read its loads as a sketch only, and raise Detail.";
 const draftNote = "Draft is for seeing the air move. Raise Detail before reading the loads.";
 const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches;
-const idle: Report = { phase: "meshing", cells: 0, samples: [], steps: 0, rate: 0, memory: 0, taps: [], swirl: 0, thin: [], sketchy: false };
+const idle: Report = { key: "", phase: "meshing", cells: 0, samples: [], steps: 0, rate: 0, memory: 0, taps: [], swirl: 0, thin: [], sketchy: false };
 
 /** Writes the section's place onto its slider, which moves every frame while it sweeps. */
 function placeCut(slider: HTMLInputElement | null, tunnel: Plan | undefined, look: Look) {
@@ -83,14 +83,19 @@ export function AirLab() {
   const [part, pick] = useState(-1);
   const [paused, pause] = useState(() => matches("(prefers-reduced-motion: reduce)"));
   const [details, explain] = useState(false);
-  const [report, setReport] = useState<Report>(idle);
+  const [latest, setReport] = useState<Report>(idle);
   const [reading, setReading] = useState<Reading | null>(null);
   const [error, setError] = useState("");
+  // Whether the imported model rolls. It holds while the grid is rebuilt, as the speed range hangs on it.
+  const [rolls, setRolls] = useState(false);
+  const asked = useRef(0);
 
+  const key = JSON.stringify([c.model, c.ride, c.speed, c.grid, c.name, c.up, c.turns, c.length, runs]);
+  // Numbers solved for another setup are never shown for this one.
+  const report = latest.key === key ? latest : idle;
   const { laid } = report;
   const strength = chosen ?? Math.min(200, Math.max(2, report.swirl || 16));
   const look = { ...layers, running: !paused, field, plane, strength, region, part };
-  const key = JSON.stringify([c.model, c.ride, c.speed, c.grid, c.name, c.up, c.turns, c.length, runs]);
   const [first] = useState((): Live => ({
     case: c,
     key,
@@ -111,7 +116,15 @@ export function AirLab() {
     label: "Air Lab",
     features: ["shader-f16", "timestamp-query"],
     maxLimits: ["maxStorageBufferBindingSize", "maxBufferSize", "maxStorageBuffersPerShaderStage"],
-    start: session => startAirLab(session, live, { onReport: setReport, onProbe: setReading, onSweep: tunnel => placeCut(cut.current, tunnel, live.current.look) }),
+    start: session =>
+      startAirLab(session, live, {
+        onReport(next) {
+          setReport(next);
+          if (next.laid) setRolls(!!next.laid.mesh.axles);
+        },
+        onProbe: setReading,
+        onSweep: tunnel => placeCut(cut.current, tunnel, live.current.look),
+      }),
   });
   const unsupported = !!gpuError || status === "unsupported";
   useEffect(
@@ -140,7 +153,7 @@ export function AirLab() {
     live.current.look.position = position;
     placeCut(cut.current, laid?.plan, live.current.look);
   }
-  function commit(next: Case) {
+  function commit(next: (now: Case) => Case) {
     setDraft(next);
     setCase(next);
   }
@@ -149,27 +162,49 @@ export function AirLab() {
       file.current?.click();
       return;
     }
+    asked.current++;
+    setError("");
     setStrength(null);
-    commit({ ...c, model, ...opening(model, coarse) });
+    commit(now => ({ ...now, model, ...opening(model, coarse) }));
     focus("Whole");
   }
   async function load(f: File) {
-    try {
-      const raw = await openSTL(f);
-      setError("");
-      setStrength(null);
-      // Two files may share a name, so a load always counts as a new run.
-      restart(n => n + 1);
-      commit({ ...c, model: "Your model", raw, name: f.name, ...guess(raw), ...opening("Your model", coarse) });
-      focus("Whole");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not read the STL file.");
-    }
+    const mine = ++asked.current;
+    setError("");
+    const read = await readFile(f);
+    // A model picked or dropped since then wins.
+    if (mine !== asked.current) return;
+    if (!("opened" in read)) return setError("error" in read ? read.error : "");
+    setStrength(null);
+    setRolls(false);
+    // Two files may share a name, so a load always counts as a new run.
+    restart(n => n + 1);
+    commit(now => ({ ...now, model: "Your model", name: f.name, ...read.opened, ...opening("Your model", coarse) }));
+    focus("Whole");
   }
+
+  const onDrop = useEffectEvent((f: File | undefined) => {
+    if (f && !unsupported) void load(f);
+  });
+  // A file let go of anywhere on the card is a model. The browser would leave the page to open it.
+  useEffect(() => {
+    const over = (e: DragEvent) => e.preventDefault();
+    const drop = (e: DragEvent) => {
+      e.preventDefault();
+      onDrop(e.dataTransfer?.files[0]);
+    };
+    const on = root.current!;
+    on.addEventListener("dragover", over);
+    on.addEventListener("drop", drop);
+    return () => {
+      on.removeEventListener("dragover", over);
+      on.removeEventListener("drop", drop);
+    };
+  }, []);
 
   const imported = c.model === "Your model";
   const title = imported ? (c.name ?? c.model) : c.model;
-  const vehicle = c.model === "Race car" || !!laid?.mesh.axles;
+  const vehicle = c.model === "Race car" || (imported && rolls);
   const figures = readLoads(report);
   const developing = figures?.developing ?? true;
   const known = published[c.model];
@@ -200,17 +235,11 @@ export function AirLab() {
       ] as const);
 
   return (
-    <div ref={root} className={styles.root} role="region" aria-label="Air Lab, a 3D wind tunnel" data-unsupported={unsupported || undefined} aria-busy={(!unsupported && !figures && report.phase !== "error") || undefined}>
+    <div ref={root} className={styles.root} role="region" aria-label="Air Lab, a 3D wind tunnel" data-unsupported={unsupported || undefined}>
       <canvas
         ref={canvas}
         tabIndex={unsupported ? -1 : 0}
         aria-label="Flow around the model. Drag or use arrows to orbit, Shift-drag to pan, pinch or use plus and minus to zoom. Home resets the camera. Space pauses."
-        onDragOver={e => e.preventDefault()}
-        onDrop={e => {
-          e.preventDefault();
-          const f = e.dataTransfer.files[0];
-          if (f) void load(f);
-        }}
       />
       {unsupported && <StillModel className={styles.still!} />}
       <input
@@ -250,7 +279,7 @@ export function AirLab() {
         <>
           <header>
             <div>
-              <div className={styles.instruments}>
+              <div className={styles.instruments} aria-busy={(!figures && !paused && report.phase !== "error") || undefined}>
                 {instruments.map(([name, value, max, unit, path, digits]) => (
                   <div key={name} role="group" aria-label={name}>
                     <div className={styles.label}>
@@ -346,10 +375,10 @@ export function AirLab() {
             <Segmented label="Model" options={models} value={c.model} onSelect={choose} />
             {imported && (
               <div className={`${styles.pill} ${styles.place}`} role="group" aria-label="Model placement">
-                <button type="button" onClick={() => commit({ ...c, up: (c.up + 1) % 3 })}>
+                <button type="button" onClick={() => commit(now => ({ ...now, up: (now.up + 1) % 3 }))}>
                   Up <b>{"XYZ"[c.up]}</b>
                 </button>
-                <button type="button" onClick={() => commit({ ...c, turns: (c.turns + 1) % 4 })}>
+                <button type="button" onClick={() => commit(now => ({ ...now, turns: (now.turns + 1) % 4 }))}>
                   Turn 90°
                 </button>
                 <button type="button" onClick={() => file.current?.click()}>

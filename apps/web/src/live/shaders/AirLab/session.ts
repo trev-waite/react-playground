@@ -6,9 +6,11 @@ import type { Plan, Tree } from "./grid";
 import type { Sample } from "./loads";
 import { renderPipelines } from "./renderPipelines";
 import { createRenderer, type Look, type Reading, type Taps } from "./renderer";
-import { createSolver, type Solver, solverPipelines } from "./solver";
+import { createSolver, OUT_OF_MEMORY, type Solver, solverPipelines } from "./solver";
 
 export type Report = {
+  /** The `Live` key it was solved for. */
+  key: string;
   phase: "meshing" | "running" | "error";
   message?: string;
   /** The model and tunnel the numbers belong to, once they are laid out. */
@@ -53,6 +55,7 @@ const tile: { case: Case; view: View; look: Partial<Look> } = {
   look: { airflow: true, pressure: true, vortices: false, section: false, region: "Whole", part: -1 },
 };
 const FORMED = 3;
+const UNSTABLE = "The solve became unstable. Lower the air speed or change the detail.";
 
 /** Solves and draws whatever `live` asks for, from when the canvas first comes on screen. */
 export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { current: Live }, { onReport, onProbe, onSweep }: Events) {
@@ -71,6 +74,8 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   let renderer: ReturnType<typeof createRenderer> | null = null;
   let laid: Laid | null = null;
   let building = "";
+  // Whether the model on screen is the last one, waiting for the next to take its place.
+  let leaving = false;
   let abandon = () => {};
   let samples: Sample[] = [];
   let taps: Taps = [],
@@ -91,6 +96,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     nextRead = 0;
   const send = (phase: Report["phase"], message?: string) =>
     onReport({
+      key: building,
       phase,
       message,
       laid: laid ?? undefined,
@@ -104,6 +110,17 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       thin: solver?.tree.thin ?? [],
       sketchy: solver?.tree.sketchy ?? false,
     });
+  /** Runs `make`, and refuses what the GPU had no memory for. */
+  async function fits(make: () => void) {
+    device.pushErrorScope("out-of-memory");
+    let full: Promise<GPUError | null> | undefined;
+    try {
+      make();
+    } finally {
+      full = device.popErrorScope();
+    }
+    if (await full) throw Error(OUT_OF_MEMORY);
+  }
   function clear() {
     solver?.dispose();
     renderer?.dispose();
@@ -111,10 +128,13 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     samples = [];
     taps = [];
     swirl = 0;
+    leaving = false;
   }
   function start(key: string, c: Case) {
     abandon();
     building = key;
+    leaving = true;
+    onProbe(null);
     let current = true;
     solverPipes ??= solverPipelines(device, f16);
     renderPipes ??= renderPipelines(device, surface.format);
@@ -127,37 +147,38 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       if (current) fail(e instanceof Error ? e.message : String(e));
     };
     async function fill(tree: Tree, on: Laid) {
-      const s = await createSolver(device, on.plan, tree, await solverPipes!);
+      const pipes = await solverPipes!;
+      if (!current) return;
+      const s = await createSolver(device, on.plan, tree, pipes);
       if (!current) return s.dispose();
-      renderer!.attach(s);
       solver = s;
       fresh = true;
       averaged = spentTotal = 0;
       nextLoad = Math.round(on.plan.through / 8);
       since = performance.now();
-      send("running");
+      await fits(() => renderer!.attach(s));
+      if (current) send("running");
     }
     async function show(next: Laid) {
       const pipes = await renderPipes!;
       if (!current) return;
-      // The last model stays until the next is ready to take its place.
       clear();
       laid = next;
-      renderer = createRenderer(device, surface.context, surface.format, pipes, next);
-      send("meshing");
+      await fits(() => (renderer = createRenderer(device, surface.context, surface.format, pipes, next)));
+      if (current) send("meshing");
     }
     let shown: Promise<void> | undefined;
     const stop = build(c, built => {
       if (!current) return;
       if ("error" in built) return fail(built.error);
       if ("laid" in built) shown = show(built.laid).catch(give);
-      else void shown!.then(() => laid && fill(built.tree, laid)).catch(give);
+      else if ("tree" in built) void shown!.then(() => laid && fill(built.tree, laid)).catch(give);
     });
     abandon = () => {
       current = false;
       stop();
     };
-    onReport({ phase: "meshing", cells: 0, samples: [], steps: 0, rate: 0, memory: 0, taps: [], swirl: 0, thin: [], sketchy: false });
+    onReport({ key, phase: "meshing", cells: 0, samples: [], steps: 0, rate: 0, memory: 0, taps: [], swirl: 0, thin: [], sketchy: false });
   }
   function sweep(look: Look, dt: number) {
     look.position += way * 0.09 * Math.min(0.1, dt);
@@ -188,7 +209,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     const look = showing ? { ...live.current.look, ...tile.look, running: !still.matches } : live.current.look;
     const { through } = laid.plan;
     const enc = device.createCommandEncoder();
-    const ran = look.running && !!solver && !(showing && solver.step > FORMED * through);
+    const ran = look.running && !!solver && !leaving && !(showing && solver.step > FORMED * through);
     let spent = 0;
     if (solver) {
       if (ran) {
@@ -252,23 +273,27 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       spentTotal = 0;
       since = now;
     }
-    if (solver && !showing && now > nextRead) {
+    if (solver && !leaving && !showing && now > nextRead) {
       nextRead = now + (pointer ? 90 : 600);
       const r = renderer;
       r.aim(pointer, look);
       void r.read().then(d => {
-        if (!d || r !== renderer) return;
+        if (!d || r !== renderer || leaving) return;
         taps = d.taps;
         swirl = d.swirl;
         onProbe(live.current.pointer ? d.probe : null);
       });
     }
-    if (solver && !showing && solver.step >= nextLoad) {
+    if (solver && !leaving && !showing && solver.step >= nextLoad) {
       nextLoad = solver.step + Math.round(through / 8);
       const s = solver,
         t = s.step / through;
       void s.loads().then(l => {
-        if (!l || s !== solver) return;
+        if (!l || s !== solver || leaving) return;
+        if (![...l.parts.values()].every(p => [...p.force, ...p.moment].every(Number.isFinite))) {
+          clear();
+          return send("error", UNSTABLE);
+        }
         samples = [...samples, { t, loads: l.parts }];
         send("running");
       });

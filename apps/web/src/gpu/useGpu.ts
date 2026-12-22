@@ -67,20 +67,20 @@ async function initClient(
   maxLimits: readonly LimitName[] = [],
 ): Promise<GpuClient> {
   // Only an effect that raises limits pays for asking the adapter first.
-  const { features, limits: requiredLimits } = maxLimits.length
-    ? await adapterOffer(wanted, maxLimits)
+  const { features, limits } = maxLimits.length
+    ? await Promise.race([adapterOffer(wanted, maxLimits), initTimeout(label)])
     : { features: wanted, limits: undefined };
-  const create = (requiredFeatures: readonly GPUFeatureName[]) =>
+  const create = (requiredFeatures: readonly GPUFeatureName[], requiredLimits?: typeof limits) =>
     Promise.race([
       init({ powerPreference: "high-performance", label, requiredFeatures, requiredLimits }),
       initTimeout(label),
     ]);
-  if (features.length === 0) return create([]);
+  if (features.length === 0 && !limits) return create([]);
   try {
-    return await create(features);
+    return await create(features, limits);
   } catch (caught) {
-    // Optional features (timestamp-query for timers) are nice-to-have; run without them.
-    console.warn(`${label}: WebGPU features unavailable, retrying without ${features.join(", ")}`, caught);
+    // Optional features (timestamp-query for timers) and raised limits are nice-to-have; run without them.
+    console.warn(`${label}: WebGPU features unavailable, retrying without ${[...features, ...maxLimits].join(", ")}`, caught);
     return create([]);
   }
 }

@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import { cube } from "../../../../scripts/aero/airLabCases";
 import { grow, plan } from "./grid";
-import { summarise } from "./loads";
-import { extents, frontalArea, type Mesh } from "./mesh";
+import { layOut } from "./cases";
+import { readLoads, summarise } from "./loads";
+import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import type { Loads } from "./solver";
 import { guess, orient, prepareSTL, readSTL } from "./stl";
+import { norm, type V3 } from "./vectors";
 
 const SOLID = 0xffffffff;
 
@@ -74,6 +76,43 @@ test("text and binary STL files read alike, and what is no closed shape is refus
   expect(() => readSTL(text(corners.slice(0, 9)))).toThrow("flat");
   expect(() => readSTL(text([NaN, ...corners.slice(1)]))).toThrow("no readable triangles");
   expect(() => readSTL(stl(mesh, NaN, [0, 1, 2]))).toThrow("no readable triangles");
+});
+
+test("untidy STL files still read, and hostile ones cannot stall the page", () => {
+  const facet = "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 1\nendloop\nendfacet\n";
+  const read = (text: string) => readSTL(new TextEncoder().encode(text).buffer);
+  const two = read(`solid\n${facet}endsolid\n  solid wing\n${facet}${facet}vertex 1 2 3\nendsolid wing`);
+  expect(two.names).toEqual(["Part 1", "wing"]);
+  expect([...two.part]).toEqual([0, 1, 1]);
+  const longer = new Uint8Array(84 + 50 * (sphereMesh().xyz.length / 9) + 7);
+  longer.set(new Uint8Array(stl(sphereMesh(), 1, [0, 1, 2])));
+  expect(readSTL(longer.buffer).xyz.length).toBe(sphereMesh().xyz.length);
+  const began = performance.now();
+  expect(() => read("solid a" + "\n".repeat(2e6))).toThrow("no readable triangles");
+  expect(() => read("solid a\n" + "vertex 1 1 1\n".repeat(6_000_003))).toThrow("2 million");
+  expect(performance.now() - began).toBeLessThan(10_000);
+});
+
+test("a ray meets the same face whether or not runs of triangles are ruled out first", () => {
+  const mesh = carMesh(0.04);
+  const runs = boxRuns(mesh.xyz);
+  const all = runs.map((_, i) => (i % 6 < 3 ? -Infinity : Infinity));
+  let met = 0;
+  for (let i = 0; i < 400; i++) {
+    const eye: V3 = [6 * Math.sin(i), 3, 6 * Math.cos(i)];
+    const dir = norm([2.5 + 2 * Math.sin(7 * i) - eye[0], 0.4 - eye[1], Math.cos(5 * i) - eye[2]]);
+    const found = hit(mesh, runs, eye, dir);
+    expect(found).toEqual(hit(mesh, all, eye, dir));
+    if (found) met++;
+  }
+  expect(met).toBeGreaterThan(50);
+});
+
+test("loads that are not numbers never read as steady", () => {
+  const laid = layOut({ model: "Sphere", speed: 72, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
+  const samples = (drag: number) => Array.from({ length: 120 }, (_, i) => ({ t: i / 8, loads: new Map([[0, { force: [drag, 0, 0], moment: [0, 0, 0] }]]) as Loads }));
+  expect(readLoads({ laid, samples: samples(1) })!.developing).toBe(false);
+  expect(readLoads({ laid, samples: samples(NaN) })!.developing).toBe(true);
 });
 
 test("the grid closes round a body, and both sides of every wall link agree", () => {

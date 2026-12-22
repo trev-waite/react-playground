@@ -60,7 +60,7 @@ const shifts: [number, number][] = [
 ];
 const wing = { speed: 40, grid: 2, road: false, area: 0.24, from: 11, until: 14, shifts };
 
-// Tolerances were fixed before the solver was run against them. Sources are in GenericAir.md.
+// Tolerances were fixed before the solver was run against them. Sources are in AirLab.md.
 export const cases: Case[] = [
   { name: "Ahmed body 25°", mesh: () => ahmedMesh(25), ...ahmed, cd: { published: [0.285, 0.299], within: 0.1 }, cl: { published: [0.345, 0.345], within: 0.15 } },
   { name: "Ahmed body 35°", mesh: () => ahmedMesh(35), ...ahmed, cd: { published: [0.257, 0.26], within: 0.1 } },

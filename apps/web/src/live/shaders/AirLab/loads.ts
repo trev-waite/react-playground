@@ -71,7 +71,7 @@ export function readLoads({ laid, samples }: { laid?: Laid; samples: Sample[] })
     balance: sum.balance,
     drift: sum.drift,
     // Lift takes several lengths of travel to build, so loads count once they stop moving.
-    developing: !sum.settled || sum.drift === null || sum.drift > 0.02,
+    developing: !sum.settled || sum.drift === null || !(sum.drift <= 0.02),
     /** The load being watched: downforce in kilonewtons for a vehicle, a drag coefficient otherwise. */
     watched: measure(sum.total.force),
     history: samples.map(s => ({ t: s.t, v: measure(summarise([s], mesh, plan.speed).total.force) })),

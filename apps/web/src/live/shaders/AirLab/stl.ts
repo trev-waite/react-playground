@@ -1,7 +1,7 @@
 import { extents, type Mesh, type Rotor } from "./mesh";
 import type { V3 } from "./vectors";
 
-// A bigger file would hold the page up while it is read.
+// More than this takes too long to grid and draw.
 const MOST_TRIANGLES = 2_000_000;
 const TOO_MANY = "The model has over 2 million triangles. Simplify it first.";
 // Beyond this even a text file holds more triangles than that.
@@ -21,45 +21,59 @@ function checked(mesh: Mesh): Mesh {
 export function readSTL(buffer: ArrayBuffer): Mesh {
   const view = new DataView(buffer);
   const count = buffer.byteLength >= 84 ? view.getUint32(80, true) : 0;
-  if (buffer.byteLength >= 134 && 84 + count * 50 === buffer.byteLength) {
-    if (count > MOST_TRIANGLES) throw Error(TOO_MANY);
-    const xyz = new Float32Array(count * 9),
-      part = new Uint8Array(count);
-    // The attribute word carries a part id; "parts=A,B,…" in the header names them.
-    const header = new TextDecoder().decode(new Uint8Array(buffer, 0, 80));
-    const titles = /parts=([^\0]*)/.exec(header)?.[1]?.split(",");
-    const ids = new Map<number, number>();
-    for (let i = 0; i < count; i++) {
-      for (let j = 0; j < 9; j++) xyz[9 * i + j] = view.getFloat32(96 + i * 50 + j * 4, true);
-      const attr = view.getUint16(132 + i * 50, true);
-      if (!ids.has(attr) && ids.size < MOST_PARTS) ids.set(attr, ids.size);
-      part[i] = ids.get(attr) ?? 0;
-    }
-    const names = [...ids.keys()].map(a => named(titles?.[a], ids.size > 1 ? `Part ${a}` : "Model"));
-    return checked({ xyz, part, names, half: false, rotors: [] });
+  const said = 84 + count * 50;
+  const worded = /^\s*solid/.test(new TextDecoder().decode(new Uint8Array(buffer, 0, Math.min(1000, buffer.byteLength))));
+  // Some programs start a binary file with "solid" as well, and some add bytes at the end.
+  if (count && (said === buffer.byteLength || (!worded && said < buffer.byteLength))) return readBinary(view, count);
+  if (!worded) throw Error("That is not an STL file.");
+  return readText(new TextDecoder().decode(buffer));
+}
+
+function readBinary(view: DataView<ArrayBuffer>, count: number): Mesh {
+  if (count > MOST_TRIANGLES) throw Error(TOO_MANY);
+  const xyz = new Float32Array(count * 9),
+    part = new Uint8Array(count);
+  // The attribute word carries a part id; "parts=A,B,…" in the header names them.
+  const header = new TextDecoder().decode(new Uint8Array(view.buffer, 0, 80));
+  const titles = /parts=([^\0]*)/.exec(header)?.[1]?.split(",");
+  const ids = new Map<number, number>();
+  for (let i = 0; i < count; i++) {
+    for (let j = 0; j < 9; j++) xyz[9 * i + j] = view.getFloat32(96 + i * 50 + j * 4, true);
+    const attr = view.getUint16(132 + i * 50, true);
+    if (!ids.has(attr) && ids.size < MOST_PARTS) ids.set(attr, ids.size);
+    part[i] = ids.get(attr) ?? 0;
   }
-  const text = new TextDecoder().decode(buffer);
-  if (!/^\s*solid/.test(text)) throw Error("That is not an STL file.");
+  const names = [...ids.keys()].map(a => named(titles?.[a], ids.size > 1 ? `Part ${a}` : "Model"));
+  return checked({ xyz, part, names, half: false, rotors: [] });
+}
+
+function readText(text: string): Mesh {
   const xyz: number[] = [],
     part: number[] = [],
     names: string[] = [];
-  for (const block of text.split(/^\s*solid\s*/m).slice(1)) {
-    if (names.length < MOST_PARTS) names.push(named(block.split(/\r?\n/)[0], `Part ${names.length + 1}`));
-    const v = [...block.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].map(m => [+m[1]!, +m[2]!, +m[3]!]);
-    for (let i = 0; i + 2 < v.length; i += 3) {
-      xyz.push(...v[i]!, ...v[i + 1]!, ...v[i + 2]!);
-      part.push(names.length - 1);
+  // Read in one pass, so a huge file is refused as soon as it is over the limit.
+  for (const [, solid, x, y, z] of text.matchAll(/^[ \t]*solid\b[ \t]*(.*)|vertex\s+(\S+)\s+(\S+)\s+(\S+)/gm)) {
+    if (x === undefined) {
+      xyz.length = 9 * part.length;
+      if (names.length < MOST_PARTS) names.push(named(solid, `Part ${names.length + 1}`));
+      continue;
     }
+    xyz.push(+x, +y!, +z!);
+    if (xyz.length < 9 * (part.length + 1)) continue;
+    part.push(names.length - 1);
     if (part.length > MOST_TRIANGLES) throw Error(TOO_MANY);
   }
+  xyz.length = 9 * part.length;
   return checked({ xyz: new Float32Array(xyz), part: new Uint8Array(part), names, half: false, rotors: [] });
 }
 
-/** Reads a file the visitor chose. */
+/** Reads a file the visitor chose, and guesses how it sits. */
 export async function openSTL(file: File) {
   if (file.size > MOST_BYTES) throw Error("The file is over 500 MB. Simplify the model first.");
-  return readSTL(await file.arrayBuffer());
+  const raw = readSTL(await file.arrayBuffer());
+  return { raw, ...guess(raw) };
 }
+export type Opened = Awaited<ReturnType<typeof openSTL>>;
 
 /** A first guess at how an imported model sits: flattest way up, longest side along the flow. */
 export function guess(mesh: Mesh) {

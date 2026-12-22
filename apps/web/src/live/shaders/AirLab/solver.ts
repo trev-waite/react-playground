@@ -5,6 +5,8 @@ import type { V3 } from "./vectors";
 export type Loads = Map<number, { force: V3; moment: V3 }>;
 export type Solver = Awaited<ReturnType<typeof createSolver>>;
 
+export const OUT_OF_MEMORY = "This GPU ran out of memory. Lower the detail.";
+
 /** Compiles the solver's shaders without holding up the page. Every case on a device shares them. */
 export async function solverPipelines(device: GPUDevice, f16: boolean) {
   const compile = async (code: string, label: string) => {
@@ -192,7 +194,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: A
   }
   if (await device.popErrorScope()) {
     dispose();
-    throw Error("This GPU ran out of memory. Lower the detail.");
+    throw Error(OUT_OF_MEMORY);
   }
   let job: Generator<number> | null = null;
 

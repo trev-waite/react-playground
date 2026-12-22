@@ -1,11 +1,17 @@
 import type { Built } from "./build";
 import { type Case, layOut } from "./cases";
 import { grow } from "./grid";
+import { openSTL } from "./stl";
 
 const post = (built: Built, transfer: Transferable[] = []) => self.postMessage(built, { transfer });
 
-self.onmessage = ({ data }: MessageEvent<Case>) => {
+self.onmessage = async ({ data }: MessageEvent<Case | File>) => {
+  const reading = data instanceof File;
   try {
+    if (reading) {
+      const opened = await openSTL(data);
+      return post({ opened }, [opened.raw.xyz.buffer, opened.raw.part.buffer]);
+    }
     const laid = layOut(data);
     // The model shows while its grid is built.
     const { normals, vertices, taps } = laid.surface;
@@ -13,6 +19,7 @@ self.onmessage = ({ data }: MessageEvent<Case>) => {
     const tree = grow(laid.mesh, laid.plan);
     post({ tree }, [tree.cells.buffer, tree.near.buffer, tree.records.buffer]);
   } catch (e) {
-    post({ error: e instanceof RangeError ? "This model needs too fine a grid. Lower the detail." : e instanceof Error ? e.message : String(e) });
+    const tooBig = reading ? "The file is too large to read." : "This model needs too fine a grid. Lower the detail.";
+    post({ error: e instanceof RangeError ? tooBig : e instanceof Error ? e.message : String(e) });
   }
 };

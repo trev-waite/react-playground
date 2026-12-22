@@ -709,6 +709,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
         const id = idAt(g, nx, ny, nz);
         near[b * 28 + k] = ((id < 0 ? b : id) | flag) >>> 0;
       }
+      if (x > 4095 || y > 1023 || z > 1023) throw RangeError("The grid is too tall or too wide.");
       near[b * 28 + 27] = (x | (y << 12) | (z << 22)) >>> 0;
     }
   }
