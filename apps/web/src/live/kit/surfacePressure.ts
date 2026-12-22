@@ -1,4 +1,5 @@
 import { carBox, solveCarField, velocityRange } from "./carField";
+import { multigrid } from "./multigrid";
 
 type Batch = Parameters<typeof solveCarField>[0][number];
 type Field = ReturnType<typeof solveCarField> extends Generator<void, infer T, unknown> ? T : never;
@@ -9,7 +10,7 @@ export const fieldRide = 36;
 // The two lifting surfaces' own induced velocity, tabulated in their sections.
 export const washSize = [64, 40] as const;
 export const washBoxes = [
-  { x: -4.95, y: -0.03, width: 1.5, height: 0.78 },
+  { x: -4.8, y: -0.03, width: 1.5, height: 0.78 },
   { x: -0.7, y: 0.25, width: 1.9, height: 1.2 },
 ] as const;
 export const chordSamples = 48;
@@ -17,18 +18,19 @@ export const floorSamples = 48;
 
 // Solve the flow around the bodywork once, in a worker where one is allowed
 // and in short slices on the page otherwise.
-export function carFlow(parts: Batch[], raster: Parameters<typeof solveCarField>[4]) {
+export function carFlow(parts: () => Batch[], raster: Parameters<typeof solveCarField>[4]) {
   let worker: Worker | undefined;
   let job: ReturnType<typeof solveCarField> | undefined;
   let field: Uint32Array | undefined;
-  const inputs = [parts, fieldRide, carBox, velocityRange] as const;
-  const fallback = () => {
+  let starting: ReturnType<typeof setTimeout> | undefined;
+  const fallback = (bodies: Batch[]) => {
     worker?.terminate();
     worker = undefined;
-    job = solveCarField(...inputs, raster);
+    job = solveCarField(bodies, fieldRide, carBox, velocityRange, raster);
   };
   function start() {
-    const source = `onmessage=({data})=>{const it=(${solveCarField})(...data,(${raster}));let r;do{r=it.next()}while(!r.done);postMessage(r.value,[r.value.texels.buffer])}`;
+    const bodies = parts();
+    const source = `onmessage=({data})=>{const it=(${solveCarField})(...data,(${raster}),(${multigrid}));let r;do{r=it.next()}while(!r.done);postMessage(r.value,[r.value.texels.buffer])}`;
     const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     try {
       const w = new Worker(url);
@@ -40,20 +42,21 @@ export function carFlow(parts: Batch[], raster: Parameters<typeof solveCarField>
       };
       w.onerror = event => {
         event.preventDefault();
-        if (worker === w) fallback();
+        if (worker === w) fallback(bodies);
       };
-      w.postMessage(inputs);
+      w.postMessage([bodies, fieldRide, carBox, velocityRange]);
     } catch {
-      fallback();
+      fallback(bodies);
     } finally {
       URL.revokeObjectURL(url);
     }
   }
   return {
-    // The velocity texels once solved. Starts the solve on the first call.
+    // The velocity texels once solved. The first call schedules the solve
+    // after the frame that asked, so building its input holds up no paint.
     read() {
       if (field) return field;
-      if (!worker && !job) start();
+      starting ??= setTimeout(start);
       const until = performance.now() + 4;
       while (job && performance.now() < until) {
         const step = job.next();
@@ -64,6 +67,7 @@ export function carFlow(parts: Batch[], raster: Parameters<typeof solveCarField>
       return field;
     },
     dispose() {
+      clearTimeout(starting);
       worker?.terminate();
       worker = undefined;
     },
@@ -176,7 +180,7 @@ float surfaceCp(vec3 p,vec3 n,int k,float lift,out int region){
     // Steep aft-facing skin sits in separated flow, without the recovery
     // an ideal fluid would show.
     cp=mix(cp,min(cp,-.14),smoothstep(.45,.8,n.x));
-    region=ahead?(p.x< -3.78?(z>.6?15:16):p.x> -2.62&&z>.55&&body.y<.36?20:17):
+    region=ahead?(p.x< -3.63?(z>.6?15:16):p.x> -2.48&&z>.55&&body.y<.36?20:17):
       k==14?18:p.x>.02&&z>.5&&body.y>.3?21:19;
   }
   cp*=solved;

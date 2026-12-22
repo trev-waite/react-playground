@@ -57,7 +57,7 @@ test("ride falls with speed, barely moves at low speed and bottoms on the plank"
   // contact clearance, and the springs carry only what the plank does not.
   for (const [rest, speed] of [
     [rear.plankContact, 240],
-    [30, 340],
+    [28, 340],
     [22, 300],
   ] as const) {
     const p = run(rest, speed);

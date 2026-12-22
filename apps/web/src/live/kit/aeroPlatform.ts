@@ -8,7 +8,8 @@ const mass = 800;
 // Heave wheel rate per corner. Teams do not publish theirs. From 55 mm
 // static, this estimate lowers the throat about 16 mm at 240 km/h.
 const wheelRate = 450e3;
-export const wheelbase = 3.4;
+// The MCL40 runs about 150 mm inside the 3.4 m limit.
+export const wheelbase = 3.25;
 // Skid blocks centre on the plank, about 1.5 m ahead of the rear axle.
 const plankX = -1.5;
 // Titanium skid blocks on asphalt.

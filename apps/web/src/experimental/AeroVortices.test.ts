@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { carBox, isAir, sampleCarField, solveCarField, velocityRange } from "@/live/kit/carField";
 import { chordSamples } from "@/live/kit/surfacePressure";
+import { wheelbase } from "@/live/kit/aeroPlatform";
 import { traceVortices, wingPair, type VortexSource } from "@/live/kit/vortexFilaments";
 import * as original from "./ideas/RearAero/source";
 import * as ink from "./ideas/InkAero/source";
@@ -65,11 +66,11 @@ test("air stagnates at the nose, speeds over the tyre and never enters the bodyw
     sampleCarField(car, x, y, z, v);
     return Math.hypot(...v);
   };
-  expect(speed(-3.8, .34, .77)).toBeLessThan(.6);
-  expect(speed(-3.4, .75, .77)).toBeGreaterThan(1.2);
+  expect(speed(-3.65, .34, .77)).toBeLessThan(.6);
+  expect(speed(-3.25, .75, .77)).toBeGreaterThan(1.2);
   expect(speed(-4.88, 1.2, .9)).toBeCloseTo(1, 1);
-  for (const [x, y, z] of [[-3, .4, 0], [-1.4, .5, .1], [-1.2, .38, .45], [-1, .2, .2]] as const) expect(isAir(car, x, y, z)).toBe(false);
-  for (const [x, y, z] of [[-1.2, .2, .55], [-1.2, 1.3, 0], [-2.9, .3, .6]] as const) expect(isAir(car, x, y, z)).toBe(true);
+  for (const [x, y, z] of [[-2.85, .4, 0], [-1.4, .5, .1], [-1.2, .34, .45], [-1, .2, .2]] as const) expect(isAir(car, x, y, z)).toBe(false);
+  for (const [x, y, z] of [[-1.2, .2, .55], [-1.2, 1.3, 0], [-2.75, .3, .6]] as const) expect(isAir(car, x, y, z)).toBe(true);
 });
 
 test("painted wing pressure integrates to the load the readout reports", () => {
@@ -202,13 +203,13 @@ test("vortices grow along the drawn edge that feeds them", () => {
 test("the floor and its board stay inside the FIA's 2026 reference volumes", () => {
   const { lead, kick, exit, step, wall } = original.floorPlan;
   // C2 §4: floor plan. The diffuser roof stays above a line rising 115 mm.
-  expect([lead + 3.4, kick, exit, step, wall]).toEqual([1.1, -.525, .3, .05, .345].map(v => expect.closeTo(v, 9)));
+  expect([lead + wheelbase, kick, exit, step, wall]).toEqual([1.1, -.525, .3, .05, .345].map(v => expect.closeTo(v, 9)));
   for (let i = 0; i <= 20; i++) expect(original.ramp(kick + (exit - kick) * i / 20)).toBeGreaterThan(.115 * i / 20 - .001);
   const floor = original.geometry();
   floor.bargeboard(1);
   // C2 §6 and §7: the foot and board share one outer edge and a falling roof.
   for (let i = 0; i < floor.vertices.length; i += 10) {
-    const [x, y, z] = [floor.vertices[i]! + 3.4, floor.vertices[i + 1]!, floor.vertices[i + 2]!];
+    const [x, y, z] = [floor.vertices[i]! + wheelbase, floor.vertices[i + 1]!, floor.vertices[i + 2]!];
     expect(x).toBeGreaterThanOrEqual(.64);
     expect(x).toBeLessThanOrEqual(1.35);
     expect(z).toBeLessThanOrEqual((x < .825 ? .89 : .89 - (.14 * (x - .825)) / .525) + .006);

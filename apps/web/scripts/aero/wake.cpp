@@ -42,6 +42,22 @@ int main(int argc, char **argv) {
   int offset[Q];
   for (int q = 0; q < Q; q++)
     offset[q] = dx[q] + X * (dy[q] + Y * dz[q]);
+  // Seal passages one cell wide and high. The lattice cannot resolve them, and
+  // the moving road pumps false pressure into them.
+  for (bool changed = true; changed;) {
+    changed = false;
+    for (int p = 0; p < N; p++) {
+      int x = p % X, y = p / X % Y, z = p / (X * Y);
+      if (solid[p] || !x || x == X - 1 || y == Y - 1 || z == Z - 1)
+        continue;
+      int walls = 0;
+      for (int q = 1; q <= 6; q++)
+        if (y + dy[q] >= 0 && z + dz[q] >= 0)
+          walls += solid[p + offset[q]] > 0;
+      if (walls >= 4)
+        solid[p] = changed = true;
+    }
+  }
   // Seal isolated cavities before applying moving boundaries.
   vector<int> queue{0};
   vector<bool> seen(N);
@@ -97,9 +113,9 @@ int main(int argc, char **argv) {
                p + offset[q] < N && !solid[p + offset[q]]) {
         // Rolling tyre velocity at the halfway bounce-back link.
         float h = y + .5f - .5f * dy[q], s = x + .5f - .5f * dx[q] - 88;
-        bool front = s < -27;
+        bool front = s < -26;
         if (front)
-          s += 54.4f;
+          s += 52;
         float radius = front ? 5.53f : 5.57f;
         a = U * (1 - h / radius);
         b = U * s / radius;

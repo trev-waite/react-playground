@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { diveSection, diveSpan, diveTip, endplateFlow, endplateWall, footplate, footSkin, tipWidth } from "@/live/kit/frontEndplate";
+import { wheelbase } from "@/live/kit/aeroPlatform";
 import * as rear from "./ideas/RearAero/source";
 import * as ink from "./ideas/InkAero/source";
 
@@ -54,8 +55,8 @@ test("blade streams split around both faces and footplate flow accelerates with 
       begin: () => 0,
       end: () => {},
       sample(x, h, z, cp) {
-        if (Math.hypot(x + 3.4, h - .3455) < .3525) expect(z).toBeGreaterThan(.931);
-        if (x < -4.4 || x > -3.86) return;
+        if (Math.hypot(x + wheelbase, h - .3455) < .3525) expect(z).toBeGreaterThan(.931);
+        if (x < -4.25 || x > -3.71) return;
         if (h - floor > .12) {
           expect(z).toBeGreaterThan(tipWidth(x, h - floor));
           if (Math.abs(x + 4.02) < .007) {
@@ -76,7 +77,7 @@ test("blade streams split around both faces and footplate flow accelerates with 
           under++;
         }
       },
-    }, dive, floor, -3.4, .3525, .3455, .931);
+    }, dive, floor, -wheelbase, .3525, .3455, .931);
     while (!job.next().done) {}
     expect(above * below * under).toBeGreaterThan(0);
     return minimum;

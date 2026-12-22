@@ -4,8 +4,8 @@ const ramp = (n: number) => {
   const t = clamp(n);
   return t * t * (3 - 2 * t);
 };
-const start = -4.448;
-const endplateExit = -3.842;
+const start = -4.298;
+const endplateExit = -3.692;
 const chord = endplateExit - start;
 export const footSkin = .0036;
 const root = (u: number) => .704 + .021 * u ** 3;
@@ -53,8 +53,8 @@ export const diveTip = .868;
 const bladeHeight = (v: number) => .244 - .012 * v - .004 * v ** 2;
 export function diveSection(v: number) {
   const cap = 1 - Math.sqrt(Math.max(0, 1 - clamp((v - .92) / .08) ** 2));
-  const x = -4.216 + .126 * v ** 1.34 + .015 * cap;
-  const end = -3.883 - .016 * v - .013 * cap;
+  const x = -4.066 + .126 * v ** 1.34 + .015 * cap;
+  const end = -3.733 - .016 * v - .013 * cap;
   const angle = -2.2 + 1.25 * v;
   return { x, y: bladeHeight(v), c: (end - x) / Math.cos(angle * Math.PI / 180),
     angle, thickness: .056 - .012 * v, camber: -.022 + .012 * v };

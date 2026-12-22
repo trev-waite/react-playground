@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { carBox, isAir, solveCarField, velocityRange } from "@/live/kit/carField";
-import { settle } from "@/live/kit/aeroPlatform";
-import { operatingLoads, wakeRise, brakeOpening, suspensionPose, crankPose, driveRatio, selector, valveLift, shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth, platform, floorPlan, floorTop, channelRise, ramp, deck, keelHalf, bulkheads, voxelize } from "./ideas/RearAero/source";
+import { settle, wheelbase } from "@/live/kit/aeroPlatform";
+import { operatingLoads, wakeRise, brakeOpening, suspensionPose, crankPose, driveRatio, selector, valveLift, shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, span as wingSpan, sections, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth, platform, floorPlan, floorTop, channelRise, ramp, deck, keelHalf, bulkheads, voxelize } from "./ideas/RearAero/source";
 
 const reference = { speed: 240, ride: 45, opening: 0 };
 const car = geometry();
@@ -145,8 +145,8 @@ test("sidepod ribbons cover the crown and undercut without crossing the bodywork
 
 test("the solver leaves the scoop along the sidepod deck open to the air", () => {
   const lift = .036;
-  expect(isAir(air, -1.2, .45 + lift, .45)).toBe(true);
-  expect(isAir(air, -1.2, .35 + lift, .45)).toBe(false);
+  expect(isAir(air, -1.2, .41 + lift, .45)).toBe(true);
+  expect(isAir(air, -1.2, .31 + lift, .45)).toBe(false);
 });
 
 test("front flap sweep unloads the movable elements and preserves the road boundary", () => {
@@ -159,7 +159,7 @@ test("front flap sweep unloads the movable elements and preserves the road bound
       expect(current.frontLoad).toBeGreaterThan(0);
       expect(current.wingLoad).toBe(previous.wingLoad);
       expect(current.locked.cl).toBe(previous.locked.cl);
-      for (const x of [-4.5, -4.38, -4.18, -3.99, -3.6]) {
+      for (const x of [-4.35, -4.23, -4.03, -3.84, -3.45]) {
         expect(current.foreWing.field(x, -ride / 1000).w).toBeCloseTo(0, 10);
       }
       previous = current;
@@ -265,18 +265,20 @@ test("slick shoulders transition from the bead to the narrower tread on each axl
 
 test("rear flap assembly rotates rigidly around both bearings and clears the mainplane", () => {
   const distance = (a: number[], b: number[]) => Math.hypot(...a.map((x, i) => x - b[i]!));
-  for (const z of [-.595, -.34, 0, .34, .595]) {
-    const hinge = rearPoint(2, 1, .595, 0, 0);
+  const tip = wingSpan / 2;
+  for (const z of [-tip, -.34, 0, .34, tip]) {
+    const hinge = rearPoint(2, 1, tip, 0, 0);
     const radius = distance(hinge, rearPoint(1, 0, z, 0, 0));
     for (let opening = 0; opening <= 100; opening += 5) {
       expect(distance(hinge, rearPoint(1, 0, z, 0, opening))).toBeCloseTo(radius, 9);
-      if (Math.abs(z) === .595) expect(distance(rearPoint(2, 1, z, 0, opening), rearPoint(2, 1, z, 0, 0))).toBeLessThan(1e-9);
+      if (Math.abs(z) === tip) expect(distance(rearPoint(2, 1, z, 0, opening), rearPoint(2, 1, z, 0, 0))).toBeLessThan(1e-9);
       let gap = Infinity;
       for (let j = 0; j <= 24; j++) {
         const lower = rearPoint(0, j / 24, z, 1, 0);
         for (let k = 0; k <= 24; k++) gap = Math.min(gap, distance(lower, rearPoint(1, k / 24, z, -1, opening)));
       }
-      expect(gap).toBeGreaterThan(.012);
+      // The rules allow the slots 8 to 12 mm.
+      expect(gap).toBeGreaterThan(.008);
     }
   }
 });
@@ -288,12 +290,12 @@ test("airflow spans both tyre crowns, the engine cover, rear slots and diffuser 
     for (let j = 0; j < v.length; j += 12) {
       const x = v[j]!, y = v[j + 1]!, z = v[j + 2]!, side = Math.sign(z), span = Math.abs(z);
       if (span > .61 && span < .94 && y > .71 && y < .89) {
-        if (Math.abs(x + 3.4) < .012) lanes.add("front" + side);
+        if (Math.abs(x + wheelbase) < .012) lanes.add("front" + side);
         if (Math.abs(x) < .012) lanes.add("rear" + side);
       }
       if (Math.abs(x + 1) < .012 && span < .2 && y > .79 && y < 1) lanes.add("cover" + side);
       if (Math.abs(x - .57) < .016 && y < .19 && span < .5) lanes.add("exit" + side + ":" + Number(span > .15) + Number(span > .33));
-      if (Math.abs(x - .32) < .009 && span < .5 && y > .79 && y < .965) lanes.add("slot" + side);
+      if (Math.abs(x - .32) < .009 && span < .5 && y > .757 && y < .92) lanes.add("slot" + side);
     }
     expect(lanes.size).toBe(14);
   }
@@ -324,10 +326,10 @@ test("floor entry, cockpit and front suspension routes respect the chassis at bo
       if (Math.abs(v[k + 5]!) < .05) continue;
       const bib = x < floorPlan.lead;
       const base = floor + (bib ? 0 : deck(x, z)), top = floor + (bib ? .028 : floorTop(x, z));
-      if (x >= -3.05 && x < -.55 && z < (bib ? keelHalf(x) : .7) && h > base && h < top) throw new Error("Flow inside floor skin");
-      if (Math.abs(x + 2.72) < .02 && h < floor && z < .5) channel++;
-      if (Math.abs(x + 3.4) < .014 && z > .27 && z < .45 && h > .27 && h < .39) inboard++;
-      if (Math.abs(x + 2.325) < .018 && z < .17 && h > floor + .79) nose++;
+      if (x >= -2.9 && x < -.55 && z < (bib ? keelHalf(x) : .7) && h > base && h < top) throw new Error("Flow inside floor skin");
+      if (Math.abs(x + 2.57) < .02 && h < floor && z < .5) channel++;
+      if (Math.abs(x + wheelbase) < .014 && z > .27 && z < .45 && h > .27 && h < .39) inboard++;
+      if (Math.abs(x + 2.175) < .018 && z < .17 && h > floor + .79) nose++;
       if (Math.abs(x + .82) < .014 && z > .5 && z < .79 && h < floor + deck(x, z)) edge++;
     }
     for (const samples of [inboard, nose, edge, channel]) expect(samples).toBeGreaterThan(0);
@@ -469,12 +471,12 @@ test("car dimensions include the nose, airbox camera and rear overhang", () => {
     limits[2] = Math.max(limits[2]!, h);
     limits[3] = Math.max(limits[3]!, Math.abs(car.vertices[i + 2]!));
   }
-  expect(limits[0]).toBeCloseTo(-4.60, 2);
+  expect(limits[0]).toBeCloseTo(-4.45, 2);
   expect(limits[1]).toBeGreaterThan(.66);
   expect(limits[2]).toBeCloseTo(1.13, 2);
   expect(limits[3]).toBeLessThan(.96);
-  expect(frontPoint(0, 0, 0, 0, 1)[0]).toBeCloseTo(-4.53, 3);
-  expect(rearPoint(2, 1, .595, 0, 0)[0]).toBeGreaterThan(.6);
+  expect(frontPoint(0, 0, 0, 0, 1)[0]).toBeCloseTo(-4.38, 3);
+  expect(rearPoint(2, 1, wingSpan / 2, 0, 0)[0]).toBeGreaterThan(.6);
 });
 
 test("full-car paths retain their travel clock and follow the solved wake downstream", () => {
@@ -602,15 +604,15 @@ test("front feet stay inboard and the rear endplate skirts clear the tyres at mi
   let foot = 0, skirt = Infinity, clearance = Infinity;
   for (let i = 0; i < v.length; i += 10) {
     const x = v[i]!, y = v[i + 1]!, z = Math.abs(v[i + 2]!);
-    if (x < -3.8 && y < .115 && v[i + 6]! % 20 === 12) foot = Math.max(foot, z);
-    if (v[i + 6]! % 20 === 18 && z > .59) {
+    if (x < -3.65 && y < .115 && v[i + 6]! % 20 === 12) foot = Math.max(foot, z);
+    if (v[i + 6]! % 20 === 18 && z > .3) {
       skirt = Math.min(skirt, y);
-      clearance = Math.min(clearance, Math.hypot(x, y + .018 - .348) - .355);
+      if (z > .528) clearance = Math.min(clearance, Math.hypot(x, y + .018 - .348) - .355);
     }
   }
   expect(foot).toBeGreaterThan(.84);
   expect(foot).toBeLessThan(.88);
-  expect(skirt).toBeCloseTo(.34, 2);
+  expect(skirt).toBeCloseTo(.256, 2);
   expect(clearance).toBeGreaterThan(.035);
 });
 
@@ -692,11 +694,11 @@ test("upright hardpoints stay inside the rims and both rockers preserve the push
       expect(length(pose.foot, pose.head)).toBeCloseTo(length(rest.foot, rest.head), 9);
       expect(length(pose.pin, pose.head)).toBeCloseTo(length(rest.pin, rest.head), 9);
       expect(length(pose.pin, pose.pivot)).toBeCloseTo(length(rest.pin, rest.pivot), 9);
-      for (const key of ["apex", "base", "toe", "foot", "head", "pin", "anchor", "pivot", "diff"] as const) {
+      for (const key of ["apex", "base", "heel", "toe", "foot", "head", "pin", "anchor", "pivot", "diff"] as const) {
         const [x, y, z] = pose[key];
         expect(mirrored[key]).toEqual([x, y, -z]);
       }
-      for (const [x, y, z] of [pose.apex, pose.base, pose.toe, pose.foot]) {
+      for (const [x, y, z] of [pose.apex, pose.base, pose.heel, pose.toe, pose.foot]) {
         expect(z).toBeGreaterThan(innerPlane);
         expect(y - pose.hub[1]).toBeGreaterThan(front ? -.1 : -.04);
         expect(Math.hypot(x - pose.hub[0], y - pose.hub[1])).toBeLessThan(front ? .194 : .174);
@@ -709,6 +711,41 @@ test("upright hardpoints stay inside the rims and both rockers preserve the push
       }
     }
   }
+});
+
+test("the survival cell and crash structures stay inside the painted skin", () => {
+  const car = geometry();
+  car.chassis();
+  const skin = car.panels.filter(p => p.delta[1] > .5);
+  const section = new Map<number, { wide: number; high: number; low: number }>();
+  const at = (x: number) => Math.round(x / .05);
+  for (const { start, end } of skin) for (let j = start; j < end; j += 3) {
+    const p = [0, 1, 2].map(i => car.indices[j + i]! * 10);
+    const xs = p.map(k => car.vertices[k]!);
+    for (let i = at(Math.min(...xs)); i <= at(Math.max(...xs)); i++) {
+      const s = section.get(i) ?? { wide: 0, high: 0, low: 9 };
+      for (const k of p) {
+        s.wide = Math.max(s.wide, Math.abs(car.vertices[k + 2]!));
+        s.high = Math.max(s.high, car.vertices[k + 1]!);
+        s.low = Math.min(s.low, car.vertices[k + 1]!);
+      }
+      section.set(i, s);
+    }
+  }
+  const mesh = geometry();
+  const unit = mesh.powerUnit();
+  const cell = unit.parts.filter(p => p.part === "cell" && p.caseSide !== 0);
+  expect(cell.map(p => p.caseSide).sort()).toEqual([-1, 1]);
+  let nose = 0;
+  for (const { start, end } of cell) for (let j = start; j < end; j++) {
+    const k = mesh.indices[j]! * 10;
+    const [x, y, z] = [mesh.vertices[k]!, mesh.vertices[k + 1]!, Math.abs(mesh.vertices[k + 2]!)];
+    const s = section.get(at(x));
+    if (!s) throw new Error(`No skin over the cell at ${x}`);
+    if (z > s.wide || y > s.high || y < s.low - .001) throw new Error(`Cell breaks the skin at ${x}, ${y}, ${z}`);
+    if (x < -3.55) nose++;
+  }
+  expect(nose).toBeGreaterThan(0);
 });
 
 test("all four brake scoops fit their aperture envelopes and feed stationary drums", () => {
@@ -758,7 +795,7 @@ test("operating speed changes the wing circulation and channel losses independen
       expect(result.foreWing.field(-4.19, -ride / 1000).w).toBeCloseTo(0, 9);
       expect(result.floorCp(floorPlan.exit)).toBeCloseTo(0, 9);
       expect(result.floorSpeed(floorPlan.exit) * (ride + 1000 * channelRise(floorPlan.exit))).toBeCloseTo(result.throat * ride, 8);
-      expect(result.wingLoad / result.q).toBeCloseTo(result.cl * 1.19 * .47, 8);
+      expect(result.wingLoad / result.q).toBeCloseTo(result.cl * wingSpan * sections.reduce((sum, s) => sum + s.c, 0), 8);
     }
   }
 });
@@ -791,7 +828,7 @@ test("air speed moves rendered paths through both tyre wakes, the sidepod and th
     for (let k = 0; k < v.length; k += 12) {
       const x = v[k]!, y = v[k + 1]!, z = v[k + 2]!;
       if (z < 0) continue;
-      if (Math.abs(x + 2.94) < .008 && z > .7 && y < .5) add("front", k);
+      if (Math.abs(x + 2.79) < .008 && z > .7 && y < .5) add("front", k);
       if (Math.abs(x - .497) < .006 && z > .6 && y < .5) add("rear", k);
       if (Math.abs(x - .45) < .014 && y < .11 && z < .5) add("floor", k);
     }
@@ -914,4 +951,27 @@ test("the reconstructed mean velocity conserves mass between wake stations", () 
     }
     expect(total / count).toBeLessThan(.03);
   }
+});
+
+test("the wheelbase, rear wing and airbox fit the FIA's 2026 reference volumes", () => {
+  // C2.3 and C3.11.1. Heights are from the reference plane, in metres.
+  expect(wheelbase).toBeLessThanOrEqual(3.4);
+  expect(wingSpan / 2).toBeLessThanOrEqual(.575);
+  for (const z of [0, .2, .4, wingSpan / 2]) for (const element of [0, 1, 2]) for (const face of [-1, 1]) {
+    for (let k = 0; k <= 40; k++) {
+      const [x, y] = rearPoint(element, k / 40, z, face, 0);
+      expect(x).toBeGreaterThan(.165);
+      expect(x).toBeLessThan(.631);
+      expect(y).toBeGreaterThan(.725);
+      expect(y).toBeLessThan(.8805);
+    }
+  }
+  // The airbox and engine cover end at 970 mm. The camera stands between them.
+  let top = 0;
+  for (let i = 0; i < car.vertices.length; i += 10) {
+    const [x, y, z] = car.vertices.slice(i, i + 3) as Point;
+    if (Math.abs(x + 1.43) > .06 && x < .1 && Math.abs(z) < .15) top = Math.max(top, y);
+  }
+  expect(top).toBeGreaterThan(.94);
+  expect(top).toBeLessThan(.971);
 });

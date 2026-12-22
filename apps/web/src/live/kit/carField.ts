@@ -1,3 +1,5 @@
+import { multigrid } from "./multigrid";
+
 type Batch = { vertices: number[] | Float32Array; indices: number[] | Uint32Array };
 type Raster = (
   parts: Batch[],
@@ -27,6 +29,7 @@ export function* solveCarField(
   box: { dims: readonly number[]; spacing: readonly number[]; start: readonly number[] },
   range: readonly number[],
   raster: Raster,
+  solver = multigrid,
 ) {
   const outer = 16;
   const near = box.dims as number[];
@@ -71,32 +74,18 @@ export function* solveCarField(
     return shell[x + y * fx + z * fxy]! > 7;
   };
 
-  // Each level pads its cells by one so neighbours need no bounds tests.
-  // a, b and c hold the conductance of the faces towards +x, +y and +z.
-  type Level = {
-    n: number[];
-    row: number;
-    slab: number;
-    a: Float32Array;
-    b: Float32Array;
-    c: Float32Array;
-    inverse: Float32Array;
-    phi: Float32Array;
-    source: Float32Array;
-  };
-  function level(n: number[]): Level {
-    const row = n[0]! + 2,
-      slab = row * (n[1]! + 2),
-      total = slab * (n[2]! + 2);
-    const make = () => new Float32Array(total);
-    return { n, row, slab, a: make(), b: make(), c: make(), inverse: make(), phi: make(), source: make() };
-  }
-  const levels = [level(near.map((n, axis) => n + outer * (axis ? 1 : 2)))];
-  const top = levels[0]!;
-  const [nx, ny, nz] = top.n as [number, number, number];
-  const areas = [0, 1, 2].map(() => new Float32Array(top.phi.length));
-  const outlets = [new Float32Array(top.phi.length)];
-  const right = new Float32Array(top.phi.length);
+  // Cells carry one of padding, so neighbours need no bounds tests. a, b and
+  // c hold the conductance of the faces towards +x, +y and +z.
+  const n = near.map((n, axis) => n + outer * (axis ? 1 : 2));
+  const [nx, ny, nz] = n as [number, number, number];
+  const row = nx + 2,
+    slab = row * (ny + 2),
+    total = slab * (nz + 2);
+  const make = () => new Float32Array(total);
+  const top = { n, row, slab, a: make(), b: make(), c: make() };
+  const areas = [make(), make(), make()];
+  const outlets = make(),
+    right = make();
   // Offsets of the four half-size cells on a face towards +axis, and of the
   // four behind it.
   const probes = [0, 1, 2].map(axis =>
@@ -133,138 +122,14 @@ export function* solveCarField(
           else {
             // Undisturbed air beyond the outlet, roof and side.
             const drop = (2 * area) / h[axis]!;
-            outlets[0]![p]! += drop;
+            outlets[p]! += drop;
             if (axis) right[p]! += drop * (nx - i - 0.5) * h[0]!;
           }
           if (axis === 0 && i === 0) right[p]! += area;
         }
       }
   }
-  // Coarse cells merge 2 x 2 x 2 blocks. Halving the summed conductance
-  // accounts for the doubled spacing between their centres.
-  while (Math.min(...levels[levels.length - 1]!.n) > 3) {
-    const f = levels[levels.length - 1]!,
-      depth = levels.length - 1;
-    const c = level(f.n.map(n => Math.ceil(n / 2)));
-    const out = new Float32Array(c.phi.length);
-    for (let k = 1; k <= f.n[2]!; k++)
-      for (let j = 1; j <= f.n[1]!; j++)
-        for (let i = 1; i <= f.n[0]!; i++) {
-          const p = i + j * f.row + k * f.slab;
-          const q = ((i + 1) >> 1) + ((j + 1) >> 1) * c.row + ((k + 1) >> 1) * c.slab;
-          if (!(i & 1)) c.a[q]! += f.a[p]! / 2;
-          if (!(j & 1)) c.b[q]! += f.b[p]! / 2;
-          if (!(k & 1)) c.c[q]! += f.c[p]! / 2;
-          out[q]! += outlets[depth]![p]! / 2;
-        }
-    levels.push(c);
-    outlets.push(out);
-    yield;
-  }
-  for (const [depth, l] of levels.entries())
-    for (let p = l.slab; p < l.phi.length - l.slab; p++) {
-      const sum =
-        l.a[p]! + l.a[p - 1]! + l.b[p]! + l.b[p - l.row]! + l.c[p]! + l.c[p - l.slab]! + outlets[depth]![p]!;
-      l.inverse[p] = sum > 0 ? 1 / sum : 0;
-    }
-  // Red-black Gauss-Seidel. The reversed colour order after the coarse
-  // correction keeps the cycle symmetric for the conjugate gradients.
-  function smooth({ n, row, slab, a, b, c, inverse, phi, source }: Level, colour: number) {
-    for (let k = 1; k <= n[2]!; k++)
-      for (let j = 1; j <= n[1]!; j++) {
-        const base = j * row + k * slab;
-        for (let p = base + 1 + ((j + k + colour) & 1); p <= base + n[0]!; p += 2)
-          phi[p] =
-            inverse[p]! *
-            (source[p]! +
-              a[p]! * phi[p + 1]! +
-              a[p - 1]! * phi[p - 1]! +
-              b[p]! * phi[p + row]! +
-              b[p - row]! * phi[p - row]! +
-              c[p]! * phi[p + slab]! +
-              c[p - slab]! * phi[p - slab]!);
-      }
-  }
-  function apply({ n, row, slab, a, b, c, inverse }: Level, x: Float32Array, out: Float32Array) {
-    for (let k = 1; k <= n[2]!; k++)
-      for (let j = 1; j <= n[1]!; j++) {
-        const base = j * row + k * slab;
-        for (let p = base + 1; p <= base + n[0]!; p++)
-          out[p] = inverse[p]!
-            ? x[p]! / inverse[p]! -
-                a[p]! * x[p + 1]! -
-                a[p - 1]! * x[p - 1]! -
-                b[p]! * x[p + row]! -
-                b[p - row]! * x[p - row]! -
-                c[p]! * x[p + slab]! -
-                c[p - slab]! * x[p - slab]!
-            : 0;
-      }
-  }
-  const scratch = levels.map(l => new Float32Array(l.phi.length));
-  function cycle(depth: number) {
-    const l = levels[depth]!;
-    l.phi.fill(0);
-    const last = depth === levels.length - 1;
-    for (let i = 0; i < (last ? 12 : 2); i++) for (const colour of [0, 1]) smooth(l, colour);
-    if (!last) {
-      const c = levels[depth + 1]!,
-        left = scratch[depth]!;
-      apply(l, l.phi, left);
-      c.source.fill(0);
-      for (let pass = 0; pass < 2; pass++) {
-        if (pass) cycle(depth + 1);
-        for (let k = 1; k <= l.n[2]!; k++)
-          for (let j = 1; j <= l.n[1]!; j++) {
-            const base = j * l.row + k * l.slab,
-              coarse = ((j + 1) >> 1) * c.row + ((k + 1) >> 1) * c.slab;
-            for (let i = 1; i <= l.n[0]!; i++) {
-              const p = base + i,
-                q = coarse + ((i + 1) >> 1);
-              if (!l.inverse[p]) continue;
-              if (pass) l.phi[p]! += c.phi[q]!;
-              else c.source[q]! += l.source[p]! - left[p]!;
-            }
-          }
-      }
-    }
-    for (let i = 0; i < (last ? 12 : 2); i++) for (const colour of [1, 0]) smooth(l, colour);
-  }
-  const dot = (x: Float32Array, y: Float32Array) => {
-    let sum = 0;
-    for (let p = 0; p < x.length; p++) sum += x[p]! * y[p]!;
-    return sum;
-  };
-  // Multigrid-preconditioned conjugate gradients.
-  const phi = new Float32Array(top.phi.length),
-    image = new Float32Array(top.phi.length);
-  const left = top.source;
-  left.set(right);
-  const goal = 3e-5 * Math.sqrt(dot(left, left));
-  let direction: Float32Array | undefined,
-    previous = 1,
-    residual = Infinity,
-    iterations = 0;
-  for (; iterations < 60; iterations++) {
-    cycle(0);
-    yield;
-    const energy = dot(left, top.phi);
-    if (!direction) direction = top.phi.slice();
-    else {
-      const beta = energy / previous;
-      for (let p = 0; p < phi.length; p++) direction[p] = top.phi[p]! + beta * direction[p]!;
-    }
-    previous = energy;
-    apply(top, direction, image);
-    const step = energy / dot(direction, image);
-    for (let p = 0; p < phi.length; p++) {
-      phi[p]! += step * direction[p]!;
-      left[p]! -= step * image[p]!;
-    }
-    residual = Math.sqrt(dot(left, left));
-    yield;
-    if (residual < goal) break;
-  }
+  const { phi, iterations, residual } = yield* solver(top, h, outlets, right, 3e-5);
 
   // Average the two face velocities of each cell by open area, then extend
   // them a few cells into the bodywork for samples taken at its surface.
@@ -326,7 +191,7 @@ export function* solveCarField(
     // The alpha bits are 3 in open air, 1 for an extended value, 0 deep inside.
     texels[q] = (packed | (known[q]! << 30)) >>> 0;
   }
-  return { texels, iterations, residual: (residual / goal) * 3e-5 };
+  return { texels, iterations, residual };
 }
 
 // Whether a point lies in open air. Beyond the grid everything does.
