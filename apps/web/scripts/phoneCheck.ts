@@ -95,6 +95,118 @@ async function openPage(page: Page, slug: string) {
   return card;
 }
 
+/**
+ * Safari on an iPhone 17 Pro Max with its toolbars collapsed, as it shows them
+ * once the reader scrolls: the layout viewport, where fixed chrome like the
+ * search rests, is the large viewport, 40pt taller than the small one the pages
+ * are laid out by, and the screen runs on 58pt below it under the toolbar's
+ * glass, where Safari still draws the page; above it is the status bar. The
+ * runner's small and large viewports are one, so the deck's probe of the small
+ * one is made shorter, and the page is told it is iOS Safari on a screen that size.
+ */
+const COLLAPSED_TOOLBARS_PX = 40;
+const SAFARI_TOOLBAR_FOOT_PX = 58;
+const SAFARI = { ...PHONE, screen: { width: PHONE.viewport.width, height: 62 + PHONE.viewport.height + SAFARI_TOOLBAR_FOOT_PX } };
+/** A phone page's margin from the screen's edges. */
+const PHONE_PAGE_INSET = 8;
+
+async function collapseToolbars(page: Page) {
+  await page.addStyleTag({
+    content: `div:has(+ [data-layout]) { height: calc(100svh - ${COLLAPSED_TOOLBARS_PX}px) !important; margin-bottom: ${COLLAPSED_TOOLBARS_PX}px !important; }`,
+  });
+  if (!(await comesTrue(page, short => document.querySelector("div:has(+ [data-layout])")?.clientHeight === innerHeight - short, COLLAPSED_TOOLBARS_PX))) {
+    throw new Error("The deck's small viewport probe should sit just before its scroller.");
+  }
+}
+
+type Edges = { top: number; right: number; bottom: number; left: number };
+type MorphSample = { progress: number; shutting: boolean; clip: string; box: Edges };
+
+/** Records the code sheet's morph at every frame from now until it has opened and closed again: its progress, its clip, and its box. */
+function recordSheetMorph(page: Page) {
+  return page.evaluate(() => {
+    const samples: MorphSample[] = [];
+    Object.assign(window, { sheetMorph: samples });
+    let opened = false;
+    const log = () => {
+      const sheet = document.querySelector("dialog");
+      opened ||= Boolean(sheet?.open);
+      if (opened && !sheet?.open) return;
+      if (sheet?.open && sheet.style.clipPath) {
+        const { top, right, bottom, left } = sheet.getBoundingClientRect();
+        samples.push({
+          progress: Number.parseFloat(sheet.style.getPropertyValue("--morph-progress")),
+          shutting: sheet.hasAttribute("data-shutting"),
+          clip: sheet.style.clipPath,
+          box: { top, right, bottom, left },
+        });
+      }
+      requestAnimationFrame(log);
+    };
+    requestAnimationFrame(log);
+  });
+}
+
+/**
+ * How far the recorded sheet strayed from the straight path between `bar` and
+ * its own place, at its progress in each frame: 0 when it grew out of the bar
+ * and shrank back into it, however few frames the runner drew.
+ */
+async function sheetMorphStray(page: Page, bar: Edges): Promise<{ opening: number; closing: number; stray: number }> {
+  const samples = await page.evaluate(() => (window as unknown as { sheetMorph: MorphSample[] }).sheetMorph);
+  let stray = 0;
+  for (const { progress, clip, box } of samples) {
+    // inset() as the browser gives it back: one to four lengths, the missing ones copied as in `margin`.
+    const [top = NaN, right = top, bottom = top, left = right] = (/^inset\(([^)]*?) round /.exec(clip)?.[1] ?? "").split(" ").map(Number.parseFloat);
+    const drawn = { top: box.top + top, right: box.right - right, bottom: box.bottom - bottom, left: box.left + left };
+    for (const side of ["top", "right", "bottom", "left"] as const) {
+      const off = Math.abs(drawn[side] - (bar[side] + (box[side] - bar[side]) * progress));
+      // An unreadable clip or progress is as far off as can be.
+      stray = Number.isNaN(off) ? Infinity : Math.max(stray, off);
+    }
+  }
+  return {
+    opening: samples.filter(sample => !sample.shutting && sample.progress < 0.99).length,
+    closing: samples.filter(sample => sample.shutting).length,
+    stray,
+  };
+}
+
+/** Opens `slug` from the grid and returns how far the search ends from the caption bar it hands over to. */
+async function captionHandoffGap(page: Page, slug: string): Promise<number> {
+  await page.evaluate(() => {
+    let dock = document.querySelector<HTMLElement>('[role="search"]');
+    while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
+    const surface = dock!.firstElementChild!;
+    const shown: DOMRect[] = [];
+    Object.assign(window, { dockFrames: shown });
+    const log = () => {
+      if (dock!.style.visibility !== "hidden") shown.push(surface.getBoundingClientRect());
+      if (!document.querySelector('[data-layout="pages"]:not([data-flying])')) requestAnimationFrame(log);
+    };
+    requestAnimationFrame(log);
+  });
+  await deckTile(page, slug).tap();
+  await page.waitForFunction(() => document.querySelector('[data-layout="pages"]:not([data-flying])') !== null, undefined, { timeout: SETTLE_TIMEOUT_MS });
+  return deckCard(page, slug).evaluate(article => {
+    const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
+    const last = (window as unknown as { dockFrames: DOMRect[] }).dockFrames.at(-1);
+    if (!last) return Infinity;
+    return Math.max(...(["top", "bottom", "left", "right"] as const).map(side => Math.abs(bar[side] - last[side])));
+  });
+}
+
+/** The pages beside the open one that show: none should while it rests, since they sit under Safari's toolbars. */
+function besideShown(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const articles = Array.from(document.querySelectorAll<HTMLElement>("article[data-deck-card]"));
+    const open = articles.findIndex(article => article.hasAttribute("data-current"));
+    return [articles[open - 1], articles[open + 1]]
+      .filter(article => article && getComputedStyle(article).opacity !== "0")
+      .map(article => article!.getAttribute("aria-label") ?? "");
+  });
+}
+
 async function checkPortableHologram(page: Page) {
   const slug = "particles/GandalfHologram";
   const sources = await Bun.file(path.join(webRoot, "dist/code", slug + ".json")).json() as SourceFile[];
@@ -152,6 +264,7 @@ async function checkTouchRelease(canvas: Locator) {
     const deadline = Date.now() + SETTLE_TIMEOUT_MS;
     while (!wanted(await pose())) {
       if (Date.now() > deadline) return false;
+      // clock-allow: the pause between polls of the pose, under a deadline.
       await page.waitForTimeout(100);
     }
     return true;
@@ -295,6 +408,8 @@ async function checkLargeText() {
 async function checkGallery() {
   const page = await browser.newPage(PHONE);
   await page.goto(url!);
+  // The page loads before the deck renders its cards, which a busy machine shows.
+  await page.locator("article[data-deck-card]").first().waitFor();
   const cards = await page
     .locator("article[data-deck-card]")
     .evaluateAll(cards => cards.map(card => ({ slug: card.getAttribute("data-deck-card") ?? "", title: card.getAttribute("aria-label") ?? "" })));
@@ -369,7 +484,7 @@ async function checkGallery() {
     await finger.send("Input.dispatchTouchEvent", { type: step ? "touchMove" : "touchStart", touchPoints: [{ x: 200, y: above - (above - 40) / 12 * step }] });
   }
   await page.waitForFunction(() => scrollY > 400);
-  // A finger that rests before lifting leaves no glide for the tap to land in.
+  // A finger that rests before lifting leaves no glide for the tap to land in. clock-allow: the finger's own rest.
   await page.waitForTimeout(120);
   await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   const swiped = await page.locator("article[data-deck-card] > a").evaluateAll(links => {
@@ -409,26 +524,7 @@ async function checkGallery() {
 
   // Opening a card from the grid, the search grows and rises onto its caption bar, and hands over to it there.
   const [opened] = cards;
-  await page.evaluate(() => {
-    let dock = document.querySelector<HTMLElement>('[role="search"]');
-    while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
-    const surface = dock!.firstElementChild!;
-    const shown: DOMRect[] = [];
-    Object.assign(window, { dockFrames: shown });
-    const log = () => {
-      if (dock!.style.visibility !== "hidden") shown.push(surface.getBoundingClientRect());
-      if (!document.querySelector('[data-layout="pages"]:not([data-flying])')) requestAnimationFrame(log);
-    };
-    requestAnimationFrame(log);
-  });
-  await deckTile(page, opened!.slug).tap();
-  await page.waitForFunction(() => document.querySelector('[data-layout="pages"]:not([data-flying])') !== null, undefined, { timeout: SETTLE_TIMEOUT_MS });
-  const landed = await deckCard(page, opened!.slug).evaluate(article => {
-    const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
-    const last = (window as unknown as { dockFrames: DOMRect[] }).dockFrames.at(-1);
-    if (!last) return Infinity;
-    return Math.max(...(["top", "bottom", "left", "right"] as const).map(side => Math.abs(bar[side] - last[side])));
-  });
+  const landed = await captionHandoffGap(page, opened!.slug);
   if (landed > 0.5) failures.push(`Opening ${opened!.title} from the grid, the search ends ${landed.toFixed(1)}px off its caption bar, so the bar jumps when the card takes it over.`);
 
   if (await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY !== "none")) {
@@ -439,20 +535,17 @@ async function checkGallery() {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);
     if (await search.isVisible()) failures.push(`${title}'s page still shows the search over its caption.`);
-    // The search grows into this caption bar about their shared middle, rising by --dock-rise to their shared bottom edge, and hands over to it there.
+    // The search grows into this caption bar about their shared middle, rising straight up to it.
     const apart = await card.evaluate(article => {
       let dock = document.querySelector<HTMLElement>('[role="search"]');
       while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
       const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
       const rest = dock!.getBoundingClientRect();
-      const rise = document.createElement("div");
-      rise.style.cssText = "position: absolute; height: var(--dock-rise)";
-      dock!.append(rise);
-      const lift = rise.getBoundingClientRect().height;
-      rise.remove();
-      return Math.max(Math.abs(bar.bottom - (rest.bottom - lift)), Math.abs((bar.left + bar.right) / 2 - (rest.left + rest.right) / 2));
+      return Math.abs((bar.left + bar.right) / 2 - (rest.left + rest.right) / 2);
     });
-    if (apart > 0.5) failures.push(`${title}'s caption bar rests ${apart.toFixed(1)}px from where the search rises to, so the search cannot grow into it.`);
+    if (apart > 0.5) failures.push(`${title}'s caption bar is centered ${apart.toFixed(1)}px off the search, so the search cannot grow straight into it.`);
+    const beside = await besideShown(page);
+    if (beside.length) failures.push(`On ${title}'s page at rest, ${beside.join(" and ")} show beside it, under where Safari's toolbars sit.`);
     const fit = card.locator("[data-deck-fit]");
     const transform = await fit.evaluate(element => (element as HTMLElement).style.transform);
     const scale = /scale\(([\d.]+)\)/.exec(transform)?.[1];
@@ -571,6 +664,7 @@ async function checkGestures() {
       await send("touchMove", { x, y: from.y + from.height / 2 + ((to.y - from.y) * step) / 10 });
     }
     await send("touchEnd");
+    // clock-allow: a span after the lift in which the deck must not page.
     await page.waitForTimeout(400);
     return page.evaluate(() => (window as unknown as { heldMoves: boolean[] }).heldMoves);
   };
@@ -597,20 +691,21 @@ async function checkGestures() {
     held.heldMoves = [];
     document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
   });
-  const dragWorld = async (dx: number, dy: number) => {
+  const dragFrom = async (middle: { x: number; y: number }, dx: number, dy: number) => {
     await page.evaluate(() => { (window as unknown as { heldMoves: boolean[] }).heldMoves.length = 0; });
     const before = await page.evaluate(() => document.scrollingElement!.scrollTop);
     await send("touchStart", { x: middle.x - dx / 2, y: middle.y - dy / 2 });
     for (let step = 1; step <= 10; step++) await send("touchMove", { x: middle.x - dx / 2 + (dx * step) / 10, y: middle.y - dy / 2 + (dy * step) / 10 });
     await send("touchEnd");
+    // clock-allow: a span after the lift in which the deck must not page.
     await page.waitForTimeout(400);
     const after = await page.evaluate(() => document.scrollingElement!.scrollTop);
     const moves = await page.evaluate(() => (window as unknown as { heldMoves: boolean[] }).heldMoves);
     // The first moves come before the finger has travelled far enough to say which way it is going.
     return { kept: moves.length > 0 && moves.slice(-5).every(Boolean), paged: after !== before };
   };
-  if (!(await dragWorld(120, 0)).kept) failures.push("A sideways spin of Tiny Worlds' overview should keep the finger, not page the deck.");
-  if ((await dragWorld(0, 120)).kept) failures.push("A vertical swipe over Tiny Worlds' overview should be free to page the deck.");
+  if (!(await dragFrom(middle, 120, 0)).kept) failures.push("A sideways spin of Tiny Worlds' overview should keep the finger, not page the deck.");
+  if ((await dragFrom(middle, 0, 120)).kept) failures.push("A vertical swipe over Tiny Worlds' overview should be free to page the deck.");
   // That swipe may have paged on; come back to the world before tapping into it.
   await openPage(page, "shaders/TinyWorlds");
   await world.and(page.locator(":enabled")).waitFor({ timeout: SETTLE_TIMEOUT_MS });
@@ -622,8 +717,30 @@ async function checkGestures() {
   await send("touchStart", middle);
   await send("touchEnd");
   await worlds.getByRole("button", { name: /^Zoom into /, pressed: true }).waitFor({ timeout: SETTLE_TIMEOUT_MS });
-  const zoomedDrag = await dragWorld(0, 120);
+  const zoomedDrag = await dragFrom(middle, 0, 120);
   if (!zoomedDrag.kept || zoomedDrag.paged) failures.push("Dragging a zoomed-in Tiny World up or down should keep the finger to look around, not page the deck.");
+
+  // F1 Aero lets a finger page over the whole car, and keeps it close up, where it looks around.
+  const aero = await openPage(page, "shaders/F1Aero");
+  await aero.locator("[data-ready] canvas").waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  const carBox = await aero.locator("canvas").first().boundingBox();
+  if (!carBox) throw new Error("F1 Aero should show its car.");
+  const overCar = { x: carBox.x + carBox.width / 2, y: carBox.y + carBox.height / 2 };
+  await page.evaluate(() => {
+    const held = window as unknown as { heldMoves: boolean[] };
+    held.heldMoves = [];
+    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
+  });
+  if ((await dragFrom(overCar, 0, 80)).kept) failures.push("A vertical swipe over F1 Aero's whole car should be free to page the deck.");
+  await openPage(page, "shaders/F1Aero");
+  await aero.getByRole("button", { name: "Front", exact: true }).tap();
+  await page.evaluate(() => {
+    const held = window as unknown as { heldMoves: boolean[] };
+    held.heldMoves = [];
+    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
+  });
+  const closeDrag = await dragFrom(overCar, 0, 80);
+  if (!closeDrag.kept || closeDrag.paged) failures.push("Dragging F1 Aero's close-up up or down should keep the finger to look around, not page the deck.");
 
   await page.addInitScript(() => { Math.random = () => 0; });
   for (const [width, height] of [[320, 320], [667, 375], [390, 390]] as const) {
@@ -704,6 +821,7 @@ async function checkGestures() {
     await send("touchStart", first);
     if (alreadyLifted) await tallLifted.waitFor({ timeout: SETTLE_TIMEOUT_MS });
     await send("touchStart", first, { x: first.x + 60, y: 38 });
+    // clock-allow: a span in which a hold the second finger cancelled must not lift the letter.
     if (!alreadyLifted) await page.waitForTimeout(200);
     if (await tallLifted.count() > 0) failures.push("A second touch should cancel a Letterpress hold.");
     await send("touchEnd");
@@ -716,6 +834,7 @@ async function checkGestures() {
   await send("touchStart", dragStart);
   await send("touchMove", dragPause);
   await tee.and(tallLifted).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  // clock-allow: the finger's own pause mid-drag.
   await page.waitForTimeout(260);
   await send("touchMove", dragEnd);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -775,6 +894,7 @@ async function checkGestures() {
   const next = order[order.indexOf("text/Letterpress") + 1];
   const duringFresh = await swipe(525);
   if (!next) {
+    // clock-allow: a span in which a swipe past the last card must not page.
     await page.waitForTimeout(600);
     if (new URL(page.url()).pathname !== "/text/Letterpress") failures.push("A swipe past the last card should leave the deck on Letterpress.");
   } else if (duringFresh === deckStart) {
@@ -811,8 +931,145 @@ async function checkGestures() {
   await page.close();
 }
 
+/**
+ * With Safari's toolbars collapsed, the search still lands on the caption bar it
+ * hands over to, and the pages beside a resting page stay out of sight, now
+ * partly in the layout viewport, until a finger pulls the page toward them.
+ */
+async function checkCollapsedToolbars() {
+  const page = await browser.newPage(SAFARI);
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS) as (...args: string[]) => boolean;
+    CSS.supports = ((...args: string[]) => args[0] === "-webkit-touch-callout" || supports(...args)) as typeof CSS.supports;
+  });
+  await page.goto(url!);
+  await collapseToolbars(page);
+  const opened = await page.locator("article[data-deck-card]").first().getAttribute("data-deck-card");
+  const title = await deckCard(page, opened!).getAttribute("aria-label");
+  const landed = await captionHandoffGap(page, opened!);
+  if (landed > 0.5) failures.push(`With Safari's toolbars collapsed, opening ${title} from the grid, the search ends ${landed.toFixed(1)}px off its caption bar, so the bar jumps when the card takes it over.`);
+  // Let the open card finish settling, so the page column is at rest.
+  await page.waitForFunction(() => document.querySelector("article[data-current]")!.getAnimations({ subtree: false }).length === 0, undefined, { timeout: SETTLE_TIMEOUT_MS });
+  const atRest = await besideShown(page);
+  if (atRest.length) failures.push(`With Safari's toolbars collapsed, ${atRest.join(" and ")} show beside ${title} at rest, under the toolbars.`);
+  // The page runs on under Safari's toolbar to a margin short of the screen's foot, its bottom corners inside the screen's,
+  // and its caption bar rests above the toolbar, where the search does with the toolbar up.
+  const foot = await page.evaluate(() => {
+    const article = document.querySelector("article[data-current]")!;
+    return {
+      card: article.getBoundingClientRect().bottom,
+      bar: article.querySelector(":scope > footer")!.getBoundingClientRect().bottom,
+      corner: getComputedStyle(article).borderBottomLeftRadius,
+      large: innerHeight,
+      small: document.querySelector("div:has(+ [data-layout])")!.clientHeight,
+    };
+  });
+  const screenFoot = foot.large + SAFARI_TOOLBAR_FOOT_PX;
+  if (Math.abs(foot.card - (screenFoot - PHONE_PAGE_INSET)) > 0.5 || foot.corner !== "54px") {
+    failures.push(`In Safari, ${title}'s page should run under the toolbar to ${PHONE_PAGE_INSET}px short of the screen's foot with 54px corners; it ends ${(screenFoot - foot.card).toFixed(1)}px short with ${foot.corner} corners.`);
+  }
+  if (Math.abs(foot.bar - (foot.small - 16)) > 0.5) {
+    failures.push(`In Safari, ${title}'s caption bar should rest 16px above the small viewport's bottom, clear of the toolbar; it rests ${(foot.small - foot.bar).toFixed(1)}px above.`);
+  }
+
+  const finger = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove", y: number) => finger.send("Input.dispatchTouchEvent", { type, touchPoints: [{ x: 200, y }] });
+  // Less than a page turn, so the page springs back when the finger lifts.
+  await touch("touchStart", 600);
+  for (let step = 1; step <= 6; step++) await touch("touchMove", 600 - step * 10);
+  // The page below shows from the scroll the pull makes, which lands a frame after the touch.
+  const pulled = await comesTrue(page, () => {
+    const articles = Array.from(document.querySelectorAll<HTMLElement>("article[data-deck-card]"));
+    return getComputedStyle(articles[articles.findIndex(article => article.hasAttribute("data-current")) + 1]!).opacity === "1";
+  }, undefined);
+  if (!pulled) failures.push(`Pulling ${title}'s page up should bring in the page below it; it stayed hidden.`);
+  await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  const settled = await comesTrue(page, inset => {
+    const articles = Array.from(document.querySelectorAll<HTMLElement>("article[data-deck-card]"));
+    const open = articles.findIndex(article => article.hasAttribute("data-current"));
+    return Math.abs(articles[open]!.getBoundingClientRect().top - inset) < 0.5 && getComputedStyle(articles[open + 1]!).opacity === "0";
+  }, PHONE_PAGE_INSET);
+  if (!settled) failures.push(`Once ${title}'s page springs back to rest, the page below it should be out of sight again.`);
+
+  // The code sheet grows out of the caption bar, over it, and shrinks back into it, which then shows again with focus on its Code button.
+  const article = page.locator("article[data-current]");
+  const shown = await article.getAttribute("aria-label");
+  const bar = await article.evaluate(element => {
+    const { top, right, bottom, left } = element.querySelector(":scope > footer")!.getBoundingClientRect();
+    return { top, right, bottom, left };
+  });
+  await recordSheetMorph(page);
+  await article.getByRole("button", { name: "Code" }).tap();
+  await page.locator("dialog[open]").waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  // Grown, if it grows at all: the samples below say whether it did.
+  if (await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined)) {
+    const rest = await page.locator("dialog[open]").evaluate(sheet => sheet.getBoundingClientRect().bottom);
+    if (Math.abs(rest - bar.bottom) > 0.5) {
+      failures.push(`${shown}'s code sheet should rest on the caption bar's bottom edge, as one surface; it rests ${(bar.bottom - rest).toFixed(1)}px above it.`);
+    }
+    // A morph frame restyles only the elements that read it: one reaching the listing's thousands of tokens restyles them all, every frame.
+    // Found and read in one call: the highlighter swaps the tokens, and one read after it left reads as unstyled.
+    const reached: string[] = await page
+      .waitForFunction(() => {
+        const token = document.querySelector("dialog[open] pre code span span");
+        return token && ["--morph-in", "--morph-paint"].filter(name => getComputedStyle(token).getPropertyValue(name).trim() !== "0");
+      }, undefined, { timeout: SETTLE_TIMEOUT_MS })
+      .then(found => found.jsonValue() as Promise<string[]>);
+    if (reached.length) failures.push(`${shown}'s code listing inherits ${reached.join(" and ")} from its sheet, so every frame of the morph restyles all of its code.`);
+  }
+  await page.getByRole("button", { name: "Close code" }).tap();
+  const returned = await comesTrue(page, () => {
+    const footer = document.querySelector("article[data-current] > footer")!;
+    return !document.querySelector("dialog[open]") && getComputedStyle(footer).visibility === "visible" && footer.contains(document.activeElement);
+  }, undefined);
+  if (!returned) failures.push(`Once ${shown}'s code sheet has shrunk away, its caption bar should show again with focus back on Code.`);
+  const morph = await sheetMorphStray(page, bar);
+  if (!morph.opening || !morph.closing) {
+    failures.push(`${shown}'s code sheet should grow out of its caption bar and shrink back into it; it ${morph.opening ? "closed at once" : "opened at once"}.`);
+  } else if (morph.stray > 0.5) {
+    failures.push(`${shown}'s code sheet strayed ${morph.stray.toFixed(1)}px off the path between its caption bar and its place, so it does not grow out of the bar or back into it.`);
+  }
+
+  // Escape shrinks the sheet; a second Escape as it shrinks the browser lets no page stop, which closes it at once, with focus still back on Code.
+  await article.getByRole("button", { name: "Code" }).tap();
+  await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const escaped = await comesTrue(page, () => {
+    const footer = document.querySelector("article[data-current] > footer")!;
+    return !document.querySelector("dialog[open]") && footer.contains(document.activeElement);
+  }, undefined);
+  if (!escaped) failures.push(`Escaping ${shown}'s code sheet twice as it shrinks should still hand focus back to Code.`);
+
+  // Turned on its side with the sheet open, the phone shows the whole sheet, which then closes.
+  await article.getByRole("button", { name: "Code" }).tap();
+  if (!(await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined))) {
+    const state = await page.evaluate(() => `open: ${Boolean(document.querySelector("dialog[open]"))}, at ${location.pathname}`);
+    failures.push(`${shown}'s code sheet should open and grow again once escaped (${state}).`);
+    await page.close();
+    return;
+  }
+  await page.setViewportSize({ width: SAFARI.viewport.height, height: SAFARI.viewport.width });
+  const turned = await comesTrue(page, () => {
+    const sheet = document.querySelector<HTMLDialogElement>("dialog[open]");
+    const box = sheet?.getBoundingClientRect();
+    return box !== undefined && box.top >= 0 && box.bottom <= innerHeight && !sheet!.style.bottom && !sheet!.style.maxHeight;
+  }, undefined);
+  if (!turned) {
+    const state = await page.evaluate(() => `open: ${Boolean(document.querySelector("dialog[open]"))}, at ${location.pathname}`);
+    failures.push(`Turning the phone with ${shown}'s code sheet open should show the whole sheet (${state}).`);
+    await page.close();
+    return;
+  }
+  await page.getByRole("button", { name: "Close code" }).tap();
+  if (!(await comesTrue(page, () => !document.querySelector("dialog[open]"), undefined))) {
+    failures.push(`Once the phone has turned, ${shown}'s code sheet should still close.`);
+  }
+  await page.close();
+}
+
 try {
-  await Promise.all([checkGallery(), checkGestures()]);
+  await Promise.all([checkGallery(), checkGestures(), checkCollapsedToolbars()]);
 } finally {
   await browser.close();
   await server.close();
@@ -822,4 +1079,4 @@ if (failures.length > 0) {
   console.error(`Phone or standalone checks failed.\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, touch targeting works in Spacing Tidy, Focus Pull, Letterpress, and Tiny Worlds, and the hologram fits compact screens, large text, and a standalone host.`);
+console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Letterpress, Tiny Worlds, and F1 Aero, and the hologram fits compact screens, large text, and a standalone host.`);

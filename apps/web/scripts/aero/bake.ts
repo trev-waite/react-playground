@@ -2,7 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tunnelMask } from "../../src/experimental/ideas/F1Aero/source";
+import { tunnelMask } from "./tunnelMask";
 
 const corners = [18, 95].flatMap(ride => [0, 100].flatMap(front => [0, 100].map(rear => [ride, front, rear] as const)));
 const holdout = [56.5, 50, 50] as const;
@@ -87,7 +87,6 @@ try {
   const peaks = [0, 0, 0, 0];
   history.forEach((v, i) => { peaks[i % 4] = Math.max(peaks[i % 4]!, Math.abs(v)); });
   const motion = Uint8Array.from(history, (v, i) => 128 + Math.round(127 * v / Math.max(1e-9, peaks[i % 4]!)));
-  const encoded = Buffer.from(motion).toString("base64");
   // Orthogonal projection on a constant and three signed setup coordinates.
   const modes = Array.from({ length: 4 }, (_, m) => Float32Array.from(check, (_, i) => fields.reduce((sum, f, j) => sum + f[i]! * (m === 0 || j & (8 >> m) ? 1 : -1) / 8, 0)));
   const scales = modes.flatMap(mode => Array.from({ length: 4 }, (_, c) => Math.max(...mode.filter((_, i) => i % 4 === c).map(Math.abs), 1e-6) / 127));
@@ -97,15 +96,15 @@ try {
     for (let i = c; i < length; i += 4) error += (bytes[i]! * scales[c]! - check[i]!) ** 2;
     console.log(["axial", "vertical", "lateral", "pressure"][c], "holdout RMSE", Math.sqrt(error / (length / 4)));
   }
-  const source = Bun.file(join(import.meta.dir, "../../src/experimental/ideas/F1Aero/source.tsx"));
-  const before = await source.text();
-  const next = before
-    .replace(/const wakeMotion =[^;]*;/, 'const wakeMotion = "' + encoded + '";')
-    .replace(/const motionScale =[^;]*;/, "const motionScale = " + JSON.stringify(peaks) + ";")
-    .replace(/const motionGain =[^;]*;/, "const motionGain = " + JSON.stringify(amplitudes) + ";")
-    .replace(/const wakeScales =\s*[^;]*;/, "const wakeScales = " + JSON.stringify(scales) + ";").replace(/const wakeBytes =\s*[^;]*;/, 'const wakeBytes = "' + Buffer.from(bytes.buffer).toString("base64") + '";');
-  if (!next.includes(encoded) || !next.includes(Buffer.from(bytes.buffer).toString("base64"))) throw new Error("Missing wake coefficients");
-  await Bun.write(source, next);
-  const metadata = Bun.file(join(import.meta.dir, "../../src/experimental/ideas/F1Aero/project.json"));
-  await Bun.write(metadata, JSON.stringify({ ...await metadata.json(), sourceDigest: new Bun.CryptoHasher("sha256").update(next).digest("hex") }, null, 2) + "\n");
+  const component = join(import.meta.dir, "../../src/live/shaders/F1Aero");
+  await Bun.write(join(component, "wakeData.ts"), `// Written by scripts/aero/bake.ts: the wake's mean and its first-order response to each setup control.
+// Each station stores signed axial, vertical and lateral velocities and relative pressure.
+export const wakeScales = [${scales.join(", ")}];
+export const motionScale = [${peaks.join(", ")}];
+export const motionGain = [${amplitudes.join(", ")}];
+export const wakeBytes = "${Buffer.from(bytes.buffer).toString("base64")}";
+`);
+  await Bun.write(join(component, "wakeMotion.ts"), `// Written by scripts/aero/bake.ts: 20 frames of the wake's unsteady velocity and pressure.
+export const wakeMotion = "${Buffer.from(motion).toString("base64")}";
+`);
 } finally { await rm(dir, { recursive: true, force: true }); }

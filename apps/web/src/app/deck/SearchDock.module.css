@@ -1,18 +1,17 @@
 /* Floats just below where the open card's caption bar rests, and is that bar while the
-   card flies. SearchDock drives it from the open card's flight, each value 0
-   on the grid and 1 on the page: --dock-leave fades the search, --dock-show
-   brings the caption up, --dock-tint turns the bar's colors to the card's,
-   and --dock-thin thins the glass while a light bar turns dark or back. */
+   card flies: the bottom bar's morph from search to caption (see ../bar/morph.ts),
+   0 on the grid and 1 on the page. SearchDock draws it; this sheet reads its frame:
+   --morph-out fades the search, --morph-in brings the caption up, and
+   --morph-paint turns the bar's colors to the card's. They stop at the dock, which hands
+   them on to its few parts as --dock-out, --dock-in, and --dock-paint. */
 .dock {
-  --dock-leave: 0;
-  --dock-show: 0;
-  --dock-tint: 0;
+  --dock-out: var(--morph-out);
+  --dock-in: var(--morph-in);
+  --dock-paint: var(--morph-paint);
   --dock-thin: 0;
   /* The bar as it is now, for what grows out of it, like the filters. */
-  --dock-bar: color-mix(in oklab, color-mix(in oklab, var(--from-bar), var(--to-bar) calc(var(--dock-tint) * 100%)) calc(100% - var(--dock-thin) * 100%), transparent);
-  --dock-edge: color-mix(in oklab, var(--from-edge), var(--to-edge) calc(var(--dock-tint) * 100%));
-  /* How far above the dock a page's caption bar rests, which the bar rises as it grows into one. */
-  --dock-rise: calc(var(--page-inset) + var(--footer-inset) - var(--dock-inset));
+  --dock-bar: color-mix(in oklab, color-mix(in oklab, var(--from-bar), var(--to-bar) calc(var(--morph-paint) * 100%)) calc(100% - var(--dock-thin) * 100%), transparent);
+  --dock-edge: color-mix(in oklab, var(--from-edge), var(--to-edge) calc(var(--morph-paint) * 100%));
 
   position: fixed;
   z-index: 60;
@@ -46,6 +45,12 @@
   --from-edge: rgb(255 255 255 / 0.08);
 }
 
+/* Between a light bar and a dark one the glass thins as it turns, rather than going grey. */
+.dock[data-from="light"][data-to="dark"],
+.dock[data-from="dark"][data-to="light"] {
+  --dock-thin: calc(0.5 * sin(var(--morph-paint) * 180deg));
+}
+
 /* The caption bar's colors, as each card theme sets them in DeckCard.module.css. */
 .dock[data-to="light"] {
   --to-bar: rgb(255 255 255 / 0.9);
@@ -57,7 +62,7 @@
   --to-edge: rgb(255 255 255 / 0.08);
 }
 
-/* The bar. SearchDock sets its inset as it grows. The fill sits here, not on
+/* The bar. SearchDock sets its inset as it morphs. The fill sits here, not on
    the fixed dock, so Safari has none to sample. */
 .surface {
   position: absolute;
@@ -81,7 +86,7 @@
   inset: -1px;
   border-radius: inherit;
   box-shadow: var(--chrome-shadow);
-  opacity: calc(1 - var(--dock-tint));
+  opacity: calc(1 - var(--dock-paint));
   pointer-events: none;
 }
 
@@ -93,26 +98,15 @@
   border-radius: inherit;
 }
 
-/* The card's caption bar, laid out at its own size and resting on the bar's
-   bottom edge, so it lands exactly on the one it hands over to. */
+/* The card's caption bar, standing in for it at its own size and resting on the
+   bar's bottom edge, so it lands exactly on the one it hands over to. Arriving
+   content rises into place as it comes in, here and in the code sheet. */
 .caption {
   position: absolute;
   bottom: -1px;
   left: 50%;
-  color: var(--card-ink);
-  opacity: var(--dock-show);
-  translate: -50% calc((1 - var(--dock-show)) * var(--space-1));
-}
-
-.caption > footer {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  max-width: none;
-  max-height: none;
-  border-color: transparent;
-  background: none;
-  translate: none;
+  opacity: var(--dock-in);
+  translate: -50% calc((1 - var(--dock-in)) * var(--space-1));
 }
 
 .face {
@@ -120,8 +114,8 @@
   display: flex;
   flex: 1;
   min-width: 0;
-  opacity: calc(1 - var(--dock-leave));
-  transform: scale(calc(1 - var(--dock-leave) * 0.04));
+  opacity: calc(1 - var(--dock-out));
+  transform: scale(calc(1 - var(--dock-out) * 0.04));
   transform-origin: left center;
 }
 

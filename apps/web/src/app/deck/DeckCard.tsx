@@ -19,6 +19,7 @@ import { opacity, px, transform, useMotionStyle } from "../motion/hooks";
 import type { MotionValue } from "../motion/motionValue";
 import type { PreviewModule } from "../../lib/types";
 import { useTheme } from "../theme/theme";
+import { CAPTION_BAR_MARK } from "../bar/captionLoan";
 import type { CardMotion } from "./cardMotion";
 import { footerOpacity, type Size } from "./deckLayout";
 import { familyLayoutWidth, observeFit, refitArea } from "./fitPreview";
@@ -32,7 +33,7 @@ function topPadding(chrome: number) {
 }
 
 function footerPadding(chrome: number) {
-  const page = `var(--footer-height) + var(--footer-inset) + var(--footer-gap) - ${px(TILE_PADDING)}`;
+  const page = `var(--footer-height) + var(--footer-bottom) + var(--footer-gap) - ${px(TILE_PADDING)}`;
   return `calc(${px(TILE_PADDING)} + (${page}) * ${chrome} + ${chrome} * var(--safe-bottom))`;
 }
 
@@ -43,6 +44,8 @@ type DeckCardProps = {
   tile: Size;
   /** The card's size as a full page. */
   page: Size;
+  /** How much rounder than its top corners a full page's bottom corners are, to sit concentric in a phone screen's. */
+  footRound: number;
   /** Render the previews. Off for pages far from view. */
   mounted: boolean;
   /** Previews take input; off while the card is a tile or in flight. */
@@ -63,6 +66,7 @@ export function DeckCard({
   motion: values,
   tile,
   page,
+  footRound,
   mounted,
   interactive,
   current,
@@ -85,13 +89,15 @@ export function DeckCard({
     page.width - PAGE_INLINE_PADDING * 2,
   );
 
-  const cardStyle = useMotionStyle(cardRef, [left, top, width, height, x, y, scale, radius], style => {
+  const cardStyle = useMotionStyle(cardRef, [left, top, width, height, x, y, scale, radius, chrome], style => {
     style("left", px(left.get()));
     style("top", px(top.get()));
     style("width", px(width.get()));
     style("height", px(height.get()));
     style("transform", transform({ x: x.get(), y: y.get(), scale: scale.get() }));
-    style("borderRadius", px(radius.get()));
+    const round = radius.get();
+    const foot = round + footRound * Math.min(1, Math.max(0, chrome.get()));
+    style("borderRadius", foot === round ? px(round) : `${px(round)} ${px(round)} ${px(foot)} ${px(foot)}`);
   });
 
   const previewStyle = useMotionStyle(previewRef, [chrome], style => {
@@ -142,6 +148,8 @@ export function DeckCard({
             aria-haspopup="dialog"
             onClick={event => onShowCode(event.currentTarget)}
             onPointerEnter={onPrepareCode}
+            // A finger has no hover: the press itself is the first sign, a moment before the click.
+            onPointerDown={onPrepareCode}
             onFocus={onPrepareCode}
           >
             <CodeIcon />
@@ -179,7 +187,10 @@ export function DeckCard({
   );
 }
 
-/** The page's caption bar. It tells the card its height, so the preview above never runs under it. */
+/**
+ * The page's caption bar, the bottom bar's caption form (see ../bar/morph.ts). It tells the card its height,
+ * so the preview above never runs under it.
+ */
 function CardFooter({ chrome, interactive, title, description, children }: {
   chrome: MotionValue;
   interactive: boolean;
@@ -249,7 +260,7 @@ function CardFooter({ chrome, interactive, title, description, children }: {
   }, [interactive]);
 
   return (
-    <footer ref={ref} className={styles.footer} style={footerStyle} inert={interactive ? undefined : true}>
+    <footer ref={ref} className={styles.footer} style={footerStyle} inert={interactive ? undefined : true} {...CAPTION_BAR_MARK}>
       <div className={styles.captionFrame}>
         <div
           ref={captionRef}

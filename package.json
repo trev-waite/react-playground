@@ -16,6 +16,7 @@
     "lint": "oxlint --deny-warnings",
     "check": "bun run lint && bun run format:check && bun run unused && bun run typecheck && bun run test",
     "check:built": "bun run --cwd apps/web check:built",
+    "check:soak": "bun run --cwd apps/web check:soak",
     "start": "turbo run start",
     "smoke:local": "bun run --cwd apps/web smoke:local",
     "format": "bun packages/format/src/cli.ts",

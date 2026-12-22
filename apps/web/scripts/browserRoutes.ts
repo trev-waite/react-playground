@@ -80,6 +80,7 @@ async function settle(page: Page, done: (current: State) => boolean): Promise<St
     const resting = current.layout !== "flight" && !current.flying && !current.gliding;
     if (resting && done(current)) return current;
     if (stopped.has(page) ? waited >= SETTLE_TIMEOUT_MS : Date.now() > deadline) return current;
+    // clock-allow: the pause between polls, under a deadline.
     await (stopped.has(page) ? page.clock.runFor(POLL_MS) : Bun.sleep(POLL_MS));
   }
 }
@@ -112,6 +113,7 @@ async function openedTab(open: () => Promise<void>): Promise<string | null> {
   tabs.on("Target.targetCreated", onTarget).on("Target.targetInfoChanged", onTarget);
   try {
     await open();
+    // clock-allow: a deadline on the tab, not a wait for it.
     const tab = await Promise.race([opened, Bun.sleep(SETTLE_TIMEOUT_MS).then(() => null)]);
     if (tab) await tabs.send("Target.closeTarget", { targetId: tab.id });
     return tab?.url ?? null;
@@ -428,6 +430,7 @@ async function checkLetterpressRouting(page: Page) {
     if (!bounds) throw new Error("Letterpress should show its scene at the wheel boundary.");
     await page.mouse.move(bounds.x + bounds.width / 4, bounds.y + bounds.height / 3);
     await page.mouse.wheel(0, delta);
+    // clock-allow: a span in which a wheel step past the end must not page.
     await page.waitForTimeout(800);
     expect((await state(page)).path === route, "a wheel step past the end of the deck should leave it on Letterpress");
   }
@@ -473,6 +476,38 @@ async function checkTinyWorlds(page: Page) {
   expect((await state(page)).path === route, "arrows and Space on the court should never page the deck");
 }
 
+async function checkF1Aero(page: Page) {
+  const slug = "shaders/F1Aero";
+  const route = livePath(slug);
+  await page.goto(`${origin}${route}`);
+  await settle(page, current => current.path === route && isPageOf(current, slug));
+  const card = deckCard(page, slug);
+  const button = (name: string) => card.getByRole("button", { name, exact: true });
+  await card.locator("[data-ready] canvas").waitFor();
+  const interiorLoaded = () => page.evaluate(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
+  expect(!(await interiorLoaded()), "F1 Aero should load its engine and cockpit only once someone asks for them");
+  await button("Vortices").click();
+  // The site's security policy refuses a worker built from a blob, and the solve then crawls on the page itself.
+  const solving = page.waitForEvent("worker");
+  await button("Pressure").click();
+  expect((await solving).url().startsWith(`${origin}/`), "F1 Aero should solve its airflow in a worker the site serves");
+  expect((await button("Vortices").getAttribute("aria-pressed")) === "false", "F1 Aero shows pressure or vortices, not both");
+  const speed = card.getByRole("slider", { name: "Air speed" });
+  const downforce = card.getByRole("group", { name: "Downforce estimate" }).locator("strong");
+  const before = await downforce.textContent();
+  await speed.press("End");
+  expect((await downforce.textContent()) !== before, "F1 Aero's downforce should follow the air speed");
+  await button("Cockpit").click();
+  await card.getByRole("group", { name: "Viewpoint" }).waitFor();
+  await page.waitForFunction(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
+  // The wheel's controls take their place only once the cockpit is drawn.
+  await card.getByRole("spinbutton", { name: "Strategy" }).waitFor();
+  await button("Aero").click();
+  const canvas = card.locator("canvas").first();
+  for (const key of ["ArrowDown", "ArrowUp", "Space", "Home"]) await canvas.press(key);
+  expect((await state(page)).path === route, "arrows and Space on F1 Aero's car should never page the deck");
+}
+
 async function checkInWebKit() {
   const engine = await webkit.launch();
   try {
@@ -505,6 +540,7 @@ async function checkInWebKit() {
     }
     await page.emulateMedia({ reducedMotion: "reduce" });
     await checkTinyWorlds(page);
+    await checkF1Aero(page);
   } finally {
     await engine.close();
   }
@@ -818,6 +854,7 @@ try {
   await revisit.close();
 
   await checkTinyWorlds(calm);
+  await checkF1Aero(calm);
   if (process.argv.includes("--webkit")) await checkInWebKit();
 } finally {
   await browser.close();

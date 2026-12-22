@@ -196,6 +196,25 @@ try {
       ["the grip drawing back in", released, checks(rest)],
     ];
   });
+
+  await scenario("F1 Aero", async () => {
+    const { page, card } = await open("shaders/F1Aero");
+    const camera = page.locator(card).getByRole("group", { name: "Camera" });
+    const mark = `${card} [role="group"][aria-label="Camera"] [class*="mark"]`;
+    const placeOf = () => camera.locator('[class*="mark"]').evaluate(element => element.getBoundingClientRect().x);
+    const from = await placeOf();
+    const glide = await record(page, async time => {
+      await camera.getByRole("button", { name: "Rear", exact: true }).evaluate((button: HTMLElement) => button.click());
+      await time.advance(700);
+    }, { tracks: [{ name: "mark.x", selector: mark, property: "x" }], tailMs: 300 });
+    const to = await placeOf();
+    await page.close();
+    return [["the mark gliding to the view picked", glide, [
+      { check: "stall", track: "mark.x" },
+      { check: "overshoot", track: "mark.x", to, max: Math.abs(to - from) * 0.06 },
+      { check: "settle", track: "mark.x", to, within: 0.5 },
+    ]]];
+  });
 } finally {
   await browser.close();
   await server.close();

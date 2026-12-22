@@ -6,7 +6,7 @@ import type { CardMeta } from "@/lib/types";
 export const meta: CardMeta = {
   title: "Menu Pill",
   description: "A quiet island that stretches open into the whole menu on hover or tap.",
-  size: "wide",
+  size: "small",
   surface: {
     light: { swatch: "paper", content: ["#000000"] },
     dark: { swatch: "green", content: ["#000000"] },

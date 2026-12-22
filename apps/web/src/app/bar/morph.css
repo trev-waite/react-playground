@@ -1,0 +1,25 @@
+/* A morph's frame (see surface.ts). None inherits, so a frame written on a surface holding thousands of
+   elements, like the code sheet's listing, restyles only the element that reads it. */
+@property --morph-out {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --morph-in {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --morph-paint {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --morph-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}

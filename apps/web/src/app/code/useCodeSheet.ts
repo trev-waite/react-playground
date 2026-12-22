@@ -103,6 +103,8 @@ export function useCodeSheet() {
       load(card, 0);
     },
     retry,
+    /** The Code button last pressed. */
+    trigger: () => origin.current,
     /** The reader closed the sheet, dismissed the toast, or left the card: nothing pending may act now. Runs at once, before the dialog's queued close event. */
     abandon: () => {
       attempt.current++;
