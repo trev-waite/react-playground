@@ -1,0 +1,66 @@
+import { podSurface } from "./bodywork";
+import { fieldRide, isAir, sampleCarField } from "./carField";
+import { mix, type V } from "./maths";
+
+// Particle paths over and under the sidepod, traced through the solved 3D
+// flow. Each passes through a seed spread across the crown, around the
+// shoulder or along the undercut. Stations hold x, height above the reference
+// plane, z and velocity over inlet speed.
+type PodPath = { points: number[]; upper: boolean };
+
+export function* tracePod(air: Uint32Array, count: number): Generator<void, PodPath[]> {
+  const lift = fieldRide / 1000;
+  const v: V = [0, 0, 0];
+  const open = (x: number, y: number, z: number) => z > 0 && isAir(air, x, y + lift, z);
+  function trace([x, y, z]: V, step: number) {
+    const points: number[] = [];
+    for (let i = 0; i < 260 && open(x, y, z); i++) {
+      sampleCarField(air, x, y + lift, z, v);
+      const speed = Math.hypot(...v);
+      if (speed < 0.12) break;
+      points.push(x, y, z, speed);
+      if (step > 0 ? x >= 0.75 : x <= -2.8) break;
+      const half = step / speed / 2;
+      sampleCarField(air, x + half * v[0], y + lift + half * v[1], z + half * v[2], v);
+      const k = step / Math.hypot(...v);
+      x += k * v[0];
+      y += k * v[1];
+      z += k * v[2];
+    }
+    return points;
+  }
+  const paths: PodPath[] = [];
+  function add(seed: V, upper: boolean) {
+    const back = trace(seed, -0.024),
+      ahead = trace(seed, 0.024);
+    if (ahead.length < 4 * 40 || back.length < 4 * 20) return;
+    const points: number[] = [];
+    for (let k = back.length - 4; k > 0; k -= 4) points.push(...back.slice(k, k + 4));
+    paths.push({ points: points.concat(ahead), upper });
+  }
+  const over = Math.ceil(count * 0.7),
+    under = Math.ceil(count / 4);
+  for (let i = 0; i < over; i++) {
+    yield;
+    const f = (i + 0.5) / over;
+    const u = mix(0.27, 0.36, (i * 0.618034) % 1);
+    // Even steps from the outboard shoulder, across the scoop, to the engine cover.
+    const across = mix(0.05, 0.41, f ** 0.7);
+    const a = podSurface(u, across, 1),
+      b = podSurface(u, across + 0.004, 1);
+    const n = Math.hypot(b[1] - a[1], b[2] - a[2]);
+    // Step off the skin to the nearest open air, then alternate two layers.
+    let gap = 0.01;
+    const at = (d: number): V => [a[0], a[1] - (d * (b[2] - a[2])) / n, a[2] + (d * (b[1] - a[1])) / n];
+    while (gap < 0.08 && !open(...at(gap))) gap += 0.004;
+    add(at(gap + 0.006 + 0.022 * (i % 2)), true);
+  }
+  for (let i = 0; i < under; i++) {
+    yield;
+    const f = (i + 0.5) / under;
+    add([-1.3, mix(0.1, 0.21, (i * 0.618034 + 0.3) % 1), mix(0.42, 0.62, f)], false);
+  }
+  return paths;
+}
+
+export const podPaths = new WeakMap<Uint32Array, { count: number; paths: PodPath[] }>();

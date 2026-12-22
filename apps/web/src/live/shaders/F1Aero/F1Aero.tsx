@@ -1,0 +1,568 @@
+import { watchTone } from "@/live/kit/Stage/tone";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { baseline } from "./car";
+import { icon, Segmented, signed, Slider } from "./Controls";
+import { DriverInputs, DriverModes, DriverReadings } from "./DriverPanel";
+import { driveRatio, finalDrive } from "./drivetrain";
+import styles from "./F1Aero.module.css";
+import { coefficients, heavedBy, parkedAt, settled, totals } from "./loads";
+import { clamp } from "./maths";
+import { PhysicsNotes } from "./PhysicsNotes";
+import { raceCar } from "./raceCar";
+import { RaceControls } from "./RaceControls";
+import { type Tone, toneOrder, toneStyles } from "./tones";
+import { tunnel, type Interior, type Tunnel } from "./tunnel";
+import { rearTyre, rollingRatio } from "./tyres";
+import { axleName, type Drive, driveDefaults, driveViews, home, inspectionView, type Mode, modes, type Perch, perches, type Settings, type Study, views } from "./views";
+import { wakeRise } from "./wake";
+
+const driveControls = [
+  ["spread", "Bodywork", 0, 100, 1, "%"],
+  ["rpm", "Engine", 3000, 15000, 100, "rpm"],
+  ["gear", "Gear", 1, 8, 1, ""],
+  ["play", "Playback", 0.25, 2, 0.25, "%"],
+] as const;
+const controls = [
+  ["ride", "Static ride", 18, 95, 1, "mm"],
+  ["frontOpening", "Front flap", 0, 100, 1, "%"],
+  ["opening", "Rear flap", 0, 100, 1, "%"],
+  ["speed", "Air speed", 60, 340, 5, "km/h"],
+] as const;
+const viewNames = Object.keys(views) as (keyof typeof views)[];
+const studies = (Object.keys(driveViews) as Study[]).filter(name => name !== "Cockpit");
+const perchNames = Object.keys(perches) as Perch[];
+const stillness = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A 2026 F1 car in moving air, its power unit and its cockpit, each open to look around and adjust. */
+export function F1Aero() {
+  const [setup, setSetup] = useState(baseline);
+  const [drive, setDrive] = useState<Drive | null>(null);
+  const [focus, focusOn] = useState<keyof typeof views>("Full");
+  const [pressure, paintPressure] = useState(false);
+  const [vortices, showVortices] = useState(false);
+  const [show, showAir] = useState(true);
+  const [paused, pause] = useState(stillness);
+  const [scrubbing, setScrubbing] = useState(false);
+  const [accent, setAccent] = useState<Settings["accent"]>("rear");
+  const [details, explain] = useState(false);
+  const [failed, fail] = useState(false);
+  const [interior, setInterior] = useState<Interior>("ready");
+  // The finish follows the site's light or dark theme until the visitor picks one here.
+  const [siteTone, setSiteTone] = useState<Tone>("paper");
+  const [chosenTone, chooseTone] = useState<Tone | null>(null);
+  const [turns, turn] = useState(0);
+  const [car] = useState(() => raceCar(gear => finalDrive / driveRatio(gear), rearTyre.radius));
+  const tone = chosenTone ?? siteTone;
+  const real = tone === "real";
+  const toneName = tone[0]!.toUpperCase() + tone.slice(1);
+  const cockpit = drive?.study === "Cockpit";
+  const mode: Mode = cockpit ? "Cockpit" : drive ? "Power unit" : "Aero";
+  const axleView = axleName(drive?.study);
+
+  const root = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const probe = useRef<HTMLDivElement>(null);
+  const status = useRef<HTMLSpanElement>(null);
+  const tags = useRef<HTMLDivElement>(null);
+  const spots = useRef<HTMLDivElement>(null);
+  const info = useRef<HTMLButtonElement>(null);
+  const play = useRef<HTMLButtonElement>(null);
+  const sim = useRef<Tunnel>(null);
+  const savedCamera = useRef({ view: home, pressure: false });
+
+  // On track the springs carry the downforce. In power-unit mode the car is parked.
+  const platformState = drive ? parkedAt(setup) : settled(setup);
+  const result = platformState.solution;
+  const loaded = heavedBy(setup, platformState);
+  const { down, drag } = totals(result);
+  const reference = totals(settled({ ...baseline, speed: setup.speed }).solution);
+  // The load on the part this view looks at.
+  const part = {
+    Front: ["Front wing", result.frontLoad] as const,
+    Floor: ["Floor", result.floorLoad] as const,
+    Rear: ["Rear wing", result.wingLoad] as const,
+  }[focus as "Front" | "Floor" | "Rear"];
+  const rise = !drive && (details || focus === "Wake") ? wakeRise(loaded, result) : null;
+  const wakeView = focus === "Wake" && !pressure;
+  const stopped = paused || (!drive && !show && !vortices);
+
+  const settings = {
+    ...loaded,
+    pitch: platformState.rake,
+    drive,
+    car,
+    focus,
+    pressure,
+    show,
+    vortices,
+    paused,
+    scrubbing,
+    accent,
+    tone,
+  };
+  const state = useRef<Settings>({ ...settings, view: { ...home } });
+  useLayoutEffect(() => {
+    probe.current!.hidden = true;
+    Object.assign(state.current, settings);
+    sim.current?.wake();
+  });
+  useLayoutEffect(
+    () =>
+      watchTone(root.current!.parentElement ?? root.current!, dark => {
+        setSiteTone(dark ? "real" : "paper");
+        chooseTone(null);
+      }),
+    [],
+  );
+  useEffect(() => {
+    const instance = tunnel(
+      { canvas: canvas.current!, probe: probe.current!, status: status.current!, tags: tags.current!, spots: spots.current! },
+      state.current,
+      { onReduce: () => pause(true), onPlay: () => play.current?.click(), onFail: () => fail(true), onInterior: setInterior },
+    );
+    sim.current = instance;
+    return () => {
+      instance.dispose();
+      sim.current = null;
+    };
+  }, []);
+  // The driver feels the forces this setup makes with the wings shut and open.
+  useEffect(() => {
+    if (cockpit) car.aero({ corner: coefficients(setup, 0), straight: coefficients(setup, 100) });
+  }, [cockpit, setup, car]);
+  // A press must show at once, also while the lap is paused.
+  useEffect(() => car.subscribe(() => sim.current?.wake()), [car]);
+
+  function aim(view: Partial<Settings["view"]>) {
+    Object.assign(state.current.view, view);
+    probe.current!.hidden = true;
+    sim.current?.wake();
+  }
+  function study(part: Study) {
+    if (!drive) savedCamera.current = { view: { ...state.current.view }, pressure };
+    void sim.current?.openUp();
+    setDrive({ ...driveDefaults, cutaway: true, ...drive, brakes: false, study: part });
+    aim(driveViews[part]);
+    paintPressure(false);
+    explain(false);
+  }
+  function sit(perch: Perch) {
+    if (!drive) return;
+    const { yaw, pitch, zoom } = perches[perch];
+    setDrive({ ...drive, perch });
+    aim({ yaw, pitch, zoom });
+  }
+  function switchMode(next: Mode) {
+    if (next !== "Aero") return study(next === "Cockpit" ? "Cockpit" : "Assembly");
+    if (!drive) return;
+    setDrive(null);
+    explain(false);
+    paintPressure(savedCamera.current.pressure);
+    aim(savedCamera.current.view);
+  }
+  function look(label: keyof typeof views) {
+    focusOn(label);
+    if (focus === label || views[focus] !== views[label]) aim(views[label]);
+  }
+  function reset() {
+    pause(stillness());
+    explain(false);
+    if (cockpit) {
+      car.reset();
+      sit("Driver");
+    } else if (drive) {
+      setSetup({ ...setup, ride: baseline.ride });
+      setDrive({ ...driveDefaults, study: "Assembly", cutaway: true });
+      aim(driveViews.Assembly);
+    } else {
+      setSetup(baseline);
+      showVortices(false);
+      setAccent("rear");
+      focusOn("Full");
+      paintPressure(false);
+      showAir(true);
+      aim(home);
+    }
+  }
+  const covered = cockpit ? "cockpit" : "engine";
+  const notice = failed
+    ? "WebGL 2 is needed for the model. Force estimates remain available."
+    : !drive || interior === "ready"
+      ? null
+      : interior === "loading"
+        ? `Loading the ${covered}…`
+        : `The ${covered} could not load. Pick it again to retry.`;
+  const hint = drive
+    ? drive.brakes
+      ? drive.study === "Front axle"
+        ? "335 mm front disc · carbon-carbon"
+        : "270 mm rear disc · carbon-carbon"
+      : axleView
+        ? drive.study === "Rear axle"
+          ? "Half-shafts · CV joints · pushrods"
+          : "Steering rack · pushrods · heave spring"
+        : drive.study === "Battery"
+          ? "Energy store · inverter · MGU-K"
+          : drive.study === "V6"
+            ? "90° V6 · twin overhead cams per bank"
+            : drive.study === "Gearbox"
+              ? "8 speeds · 4.5:1 final drive"
+              : null
+    : pressure
+      ? "Point at the car to read its pressure"
+      : focus === "Sidepod"
+        ? "Shoulder and undercut flow"
+        : null;
+  return (
+    <div
+      ref={root}
+      className={styles.root}
+      role="region"
+      aria-label="F1 aerodynamics simulator"
+      data-pressure={pressure}
+      data-tone={tone}
+      style={toneStyles[tone]}
+    >
+      <canvas
+        ref={canvas}
+        tabIndex={0}
+        aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Pinch or use plus and minus to zoom. Double-click or Home restores the camera. Space plays or pauses."
+      />
+      <RaceControls car={car} spots={spots} active={cockpit} />
+      <div ref={tags} className={styles.tags} aria-hidden="true" hidden={!vortices || !!drive} />
+      <div ref={probe} className={styles.probe} hidden>
+        <b />
+        <span />
+      </div>
+      {notice && (
+        <div role="status" className={styles.notice}>
+          {notice}
+        </div>
+      )}
+      <header>
+        <div>
+          <div className={styles.instruments} data-overlay>
+            {cockpit ? (
+              <DriverReadings car={car} />
+            ) : drive ? (
+              <>
+                <div>
+                  <div className={styles.label}>Crankshaft</div>
+                  <strong>
+                    {drive.rpm.toLocaleString("en-US")} <small>rpm</small>
+                  </strong>
+                </div>
+                <div>
+                  <div className={styles.label}>{drive.study === "Front axle" ? "Front axle" : "Rear axle"}</div>
+                  <strong>
+                    {Math.round(
+                      ((drive.rpm * driveRatio(drive.gear)) / finalDrive) *
+                        (drive.study === "Front axle" ? rollingRatio : 1),
+                    ).toLocaleString("en-US")}{" "}
+                    <small>rpm</small>
+                  </strong>
+                </div>
+              </>
+            ) : (
+              (
+                [
+                  ["Downforce", down, 15000, reference.down],
+                  ["Drag", drag, 4400, reference.drag],
+                ] as const
+              ).map(([name, value, max, from]) => (
+                <div key={name} role="group" aria-label={name + " estimate"}>
+                  <div className={styles.label}>
+                    {name}
+                    {Math.abs(value - from) >= 5 && (
+                      <span className={styles.figure} title="Change from the default setup at this speed, in kN">
+                        {signed((value - from) / 1000, 2, "+")}
+                      </span>
+                    )}
+                  </div>
+                  <strong>
+                    {(value / 1000).toFixed(2)} <small>kN</small>
+                  </strong>
+                  <div className={styles.meter}>
+                    <span style={{ width: clamp(value / max) * 100 + "%" }} />
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          <div className={styles.estimate} data-overlay>
+            <span ref={status} className={styles.status} hidden={!!drive || !(pressure || vortices || (focus === "Volume" && show))} />
+            {cockpit
+              ? "Press, turn or drag any control"
+              : drive
+                ? {
+                    Assembly: "Hybrid power unit",
+                    Battery: "Battery & MGU-K",
+                    Gearbox: "Transmission",
+                    V6: "1.6 L V6",
+                    "Front axle": "Front suspension",
+                    "Rear axle": "Rear suspension",
+                    Cockpit: "",
+                  }[drive.study] +
+                    " · " +
+                    (drive.cutaway ? "Cutaway" : "Enclosed")
+                : "L/D " + (down / drag).toFixed(2)}
+            {!drive && (
+              <>
+                {" · Balance "}
+                <span className={styles.figure}>{(result.axles.balance * 100).toFixed(1)}%</span>
+                {" front"}
+                {part && (
+                  <>
+                    {` · ${part[0]} `}
+                    <span className={styles.figure}>{(part[1] / 1000).toFixed(2)} kN</span>
+                  </>
+                )}
+                {focus === "Front" ? " · Wing ride " : " · Loaded ride "}
+                <span className={styles.figure} data-plank={platformState.plank > 0 || undefined}>
+                  {Math.round(focus === "Front" ? platformState.wing : platformState.ride)} mm
+                </span>
+                {platformState.plank > 0 && " on plank"}
+              </>
+            )}
+            {focus === "Wake" && rise !== null && (
+              <> · Wake rise ≈ {(rise * 100).toFixed(1)} cm</>
+            )}
+          </div>
+        </div>
+        <div className={`${styles.pill} ${styles.tools}`} data-overlay>
+          {cockpit ? null : drive ? (
+            <button
+              type="button"
+              className={styles.tool}
+              aria-label="Cutaway"
+              title="Cutaway"
+              aria-pressed={drive.cutaway}
+              onClick={() => {
+                if (drive.brakes) Object.assign(state.current.view, driveViews[drive.study]);
+                setDrive({ ...drive, brakes: false, cutaway: !drive.cutaway });
+              }}
+            >
+              {icon("M4 5h16v14H4zM12 5v14M4 12l7-7M5 19l7-7")}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={styles.tool}
+              aria-label="Airflow"
+              title="Airflow"
+              aria-pressed={show}
+              onClick={() => showAir(!show)}
+            >
+              {icon("M3 8h9a3 3 0 1 0-3-3M3 12h15a3 3 0 1 0-3-3M6 16h8a3 3 0 1 1-3 3")}
+            </button>
+          )}
+          <button
+            ref={play}
+            type="button"
+            className={styles.tool}
+            aria-label={cockpit ? (paused ? "Play lap" : "Pause lap") : drive ? (paused ? "Play engine" : "Pause engine") : stopped ? "Play airflow" : "Pause airflow"}
+            title={stopped ? "Play" : "Pause"}
+            onClick={() => {
+              if (!drive && !show && !vortices) {
+                showAir(true);
+                pause(false);
+              } else pause(!paused);
+            }}
+          >
+            {icon(stopped ? "M8 5.5v13l10.5-6.5z" : "M9 6v12M15 6v12")}
+          </button>
+          <button type="button" className={styles.tool} aria-label="Reset setup and camera" title="Reset" onClick={reset}>
+            {icon("M4.5 5v5h5M5 10a8 8 0 1 1 .9 6")}
+          </button>
+          <button
+            type="button"
+            className={`${styles.tool} ${styles.tone}`}
+            aria-label={"Finish: " + toneName}
+            title={"Finish: " + toneName}
+            onClick={() => {
+              chooseTone(toneOrder[(toneOrder.indexOf(tone) + 1) % toneOrder.length]!);
+              turn(turns + 1);
+            }}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 3.5a8.5 8.5 0 0 1 0 17z" style={{ transform: `rotate(${turns * 180}deg)` }} />
+            </svg>
+          </button>
+          <button
+            ref={info}
+            type="button"
+            className={styles.tool}
+            aria-label="About the physics"
+            aria-expanded={details}
+            title="About the physics"
+            onClick={() => explain(!details)}
+          >
+            {icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-8.5v.5")}
+          </button>
+        </div>
+      </header>
+      <div className={styles.modeSwitch} data-overlay>
+        <Segmented
+          label="Mode"
+          options={modes}
+          value={mode}
+          onSelect={switchMode}
+          onAim={() => sim.current?.openUp()}
+        />
+      </div>
+      <footer>
+        <div className={styles.meta}>
+          {cockpit ? (
+            <>
+              <Segmented label="Viewpoint" options={perchNames} value={drive.perch} onSelect={sit} />
+              <DriverModes car={car} />
+            </>
+          ) : drive ? (
+            <>
+              <Segmented label="Subsystem" options={studies} value={drive.study} onSelect={study} />
+              {axleView && (
+                <button
+                  className={styles.toggle}
+                  type="button"
+                  aria-pressed={drive.brakes}
+                  onClick={() => {
+                    const brakes = !drive.brakes;
+                    Object.assign(state.current.view, inspectionView(drive.study, brakes));
+                    setDrive({ ...drive, brakes, cutaway: brakes || drive.cutaway });
+                  }}
+                >
+                  {icon(
+                    "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM12 3v3M12 18v3",
+                  )}
+                  Brake detail
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <Segmented
+                label="Camera"
+                options={viewNames}
+                value={focus}
+                onSelect={look}
+              />
+              <button
+                type="button"
+                className={`${styles.toggle} ${styles.compact}`}
+                aria-label="Vortices"
+                aria-pressed={vortices}
+                onPointerEnter={() => sim.current?.prepare()}
+                onFocus={() => sim.current?.prepare()}
+                title="Trace the vortices the wings, floor and tyres shed"
+                onClick={() => {
+                  paintPressure(false);
+                  showVortices(!vortices);
+                }}
+              >
+                {icon(
+                  "M21 12a9 9 0 1 0-9 9c4 0 7-2.5 7-6.5S16 8 12.5 8 7 10 7 13s2 4.5 4.5 4.5 4-1.5 4-3.5-1.5-3-3-3-2.5 1-2.5 2.2",
+                )}
+                <span>Vortices</span>
+              </button>
+              <button
+                type="button"
+                className={styles.toggle}
+                aria-pressed={pressure}
+                onPointerEnter={() => sim.current?.prepare()}
+                onFocus={() => sim.current?.prepare()}
+                onClick={() => {
+                  paintPressure(!pressure);
+                  showVortices(false);
+                }}
+              >
+                {icon("M3 9c3-3 6 3 9 0s6 3 9 0M3 15c3-3 6 3 9 0s6 3 9 0")}
+                Pressure
+              </button>
+            </>
+          )}
+          <span className={hint ? styles.hint : `${styles.hint} ${styles.orbit}`}>{hint ?? (cockpit ? "Drag to look around · pinch to zoom" : "Drag to orbit · pinch to zoom")}</span>
+          {drive ? null : vortices ? (
+            <div className={`${styles.scale} ${styles.rotation}`} data-overlay title="Streamwise rotation seen from behind the car">
+              <span>Clockwise</span> seen from behind <span>Counterclockwise</span>
+            </div>
+          ) : pressure ? (
+            <div className={styles.scale} data-overlay title="Surface pressure coefficient, relative to ambient pressure">
+              Cₚ −3
+              <span className={`${styles.spectrum} ${styles.skin}`} />
+              +1
+            </div>
+          ) : !show ? null : wakeView ? (
+            <div
+              className={styles.scale} data-overlay
+              title="Axial speed divided by free-stream speed. Negative values indicate reverse flow."
+            >
+              Axial speed −0.2× <span className={`${styles.spectrum} ${styles.velocity}`} /> 1.5×
+            </div>
+          ) : (
+            <div className={styles.scale} data-overlay title="Pressure coefficient, relative to ambient pressure">
+              Cₚ −1.4
+              <span className={styles.spectrum} />
+              +0.8
+            </div>
+          )}
+        </div>
+        <div className={styles.inputs}>
+          {cockpit ? (
+            <DriverInputs car={car} />
+          ) : drive
+            ? driveControls.map(control => {
+                const [key, label, min, max, step, unit] = axleView && control[0] === "spread" ? controls[0] : control;
+                const locked = key === "spread" && drive.study !== "Assembly";
+                return (
+                  <Slider
+                    key={key}
+                    label={label}
+                    min={min}
+                    max={max}
+                    step={step}
+                    unit={unit}
+                    value={key === "ride" ? setup.ride : drive[key]}
+                    disabled={locked}
+                    title={locked ? "Bodywork moves in Assembly" : undefined}
+                    onChange={next => {
+                      if (key === "ride") setSetup({ ...setup, ride: next });
+                      else setDrive({ ...drive, [key]: next });
+                    }}
+                  />
+                );
+              })
+            : controls.map(([key, name, min, max, step, unit]) => (
+                <Slider
+                  key={key}
+                  label={name}
+                  min={min}
+                  max={max}
+                  step={step}
+                  unit={unit}
+                  value={setup[key] ?? 0}
+                  accent={!real && ((key === "opening" && accent === "rear") || (key === "frontOpening" && accent === "front"))}
+                  onScrub={setScrubbing}
+                  onChange={next => {
+                    if (key === "opening") setAccent("rear");
+                    if (key === "frontOpening") setAccent("front");
+                    setSetup({ ...setup, [key]: next });
+                  }}
+                />
+              ))}
+        </div>
+      </footer>
+      {details && (
+        <PhysicsNotes
+          mode={mode}
+          real={real}
+          setup={setup}
+          platform={platformState}
+          rise={rise}
+          anchor={info}
+          onClose={() => explain(false)}
+        />
+      )}
+    </div>
+  );
+}

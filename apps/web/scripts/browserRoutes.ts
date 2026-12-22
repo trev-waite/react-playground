@@ -476,6 +476,38 @@ async function checkTinyWorlds(page: Page) {
   expect((await state(page)).path === route, "arrows and Space on the court should never page the deck");
 }
 
+async function checkF1Aero(page: Page) {
+  const slug = "shaders/F1Aero";
+  const route = livePath(slug);
+  await page.goto(`${origin}${route}`);
+  await settle(page, current => current.path === route && isPageOf(current, slug));
+  const card = deckCard(page, slug);
+  const button = (name: string) => card.getByRole("button", { name, exact: true });
+  await card.locator("[data-ready] canvas").waitFor();
+  const interiorLoaded = () => page.evaluate(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
+  expect(!(await interiorLoaded()), "F1 Aero should load its engine and cockpit only once someone asks for them");
+  await button("Vortices").click();
+  // The site's security policy refuses a worker built from a blob, and the solve then crawls on the page itself.
+  const solving = page.waitForEvent("worker");
+  await button("Pressure").click();
+  expect((await solving).url().startsWith(`${origin}/`), "F1 Aero should solve its airflow in a worker the site serves");
+  expect((await button("Vortices").getAttribute("aria-pressed")) === "false", "F1 Aero shows pressure or vortices, not both");
+  const speed = card.getByRole("slider", { name: "Air speed" });
+  const downforce = card.getByRole("group", { name: "Downforce estimate" }).locator("strong");
+  const before = await downforce.textContent();
+  await speed.press("End");
+  expect((await downforce.textContent()) !== before, "F1 Aero's downforce should follow the air speed");
+  await button("Cockpit").click();
+  await card.getByRole("group", { name: "Viewpoint" }).waitFor();
+  await page.waitForFunction(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
+  // The wheel's controls take their place only once the cockpit is drawn.
+  await card.getByRole("spinbutton", { name: "Strategy" }).waitFor();
+  await button("Aero").click();
+  const canvas = card.locator("canvas").first();
+  for (const key of ["ArrowDown", "ArrowUp", "Space", "Home"]) await canvas.press(key);
+  expect((await state(page)).path === route, "arrows and Space on F1 Aero's car should never page the deck");
+}
+
 async function checkInWebKit() {
   const engine = await webkit.launch();
   try {
@@ -508,6 +540,7 @@ async function checkInWebKit() {
     }
     await page.emulateMedia({ reducedMotion: "reduce" });
     await checkTinyWorlds(page);
+    await checkF1Aero(page);
   } finally {
     await engine.close();
   }
@@ -821,6 +854,7 @@ try {
   await revisit.close();
 
   await checkTinyWorlds(calm);
+  await checkF1Aero(calm);
   if (process.argv.includes("--webkit")) await checkInWebKit();
 } finally {
   await browser.close();

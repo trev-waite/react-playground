@@ -1,0 +1,151 @@
+import type { Setup } from "./car";
+import { diveSection, diveTip, tipWidth } from "./frontEndplate";
+import { loads } from "./loads";
+import { bell, clamp, mix, pi, type V } from "./maths";
+import { stride } from "./mesher";
+import { chordSamples, elementRows, washBoxes, washSize } from "./surfacePressure";
+import { flapRoot, flapTip, foil, frontHalf, frontRise, frontSections, sections, span, spoon, sweep, tipLift } from "./wings";
+
+// Where a vertex sits on a lifting element: chord position, table row and
+// span loading. Zero marks every other surface. Rows pair the upper and
+// lower faces of the movable front elements, the fixed front elements, the
+// rear elements and the diveplane.
+export function* wingCoordinates(vertices: Float32Array) {
+  const out = new Uint8Array((vertices.length / stride) * 4);
+  function place(p: number, x: number, y: number, load: number, row: number, profiles: typeof sections, index: number) {
+    const f = profiles[index]!;
+    const angle = (f.angle * pi) / 180;
+    const dx = x - f.x,
+      dy = y - f.y;
+    const t = (dx * Math.cos(angle) + dy * Math.sin(angle)) / f.c;
+    if (t < -0.02 || t > 1.02) return;
+    const h = dy * Math.cos(angle) - dx * Math.sin(angle);
+    const u = clamp(t);
+    const upper = foil(index, u, 0, 1, profiles),
+      lower = foil(index, u, 0, -1, profiles);
+    const along = (q: V) => (q[1] - f.y) * Math.cos(angle) - (q[0] - f.x) * Math.sin(angle);
+    const top = along(upper),
+      base = along(lower);
+    if (h > top + 0.003 || h < base - 0.003) return;
+    const q = (4 * p) / stride;
+    out[q] = Math.round((255 * Math.acos(1 - 2 * u)) / pi);
+    out[q + 1] = row + (h > (top + base) / 2 ? 0 : 1);
+    out[q + 2] = Math.round(170 * load);
+  }
+  const shape = (v: number) => (1 - 0.4 * v ** 4) / 0.92;
+  const inner = frontHalf * flapTip;
+  for (let p = 0; p < vertices.length; p += stride) {
+    if (p % (2048 * stride) === 0) yield;
+    const x = vertices[p]!,
+      y = vertices[p + 1]!,
+      z = Math.abs(vertices[p + 2]!);
+    if (x > 0.1 && y > 0.6 && z <= span / 2 + 0.001) {
+      const rise = spoon(z);
+      for (let i = 2; i >= 0; i--) {
+        const f = sections[i]!;
+        const u = clamp((x - f.x) / f.c);
+        const lift = i ? 1 : 1 + tipLift * (1 - u) ** 2;
+        place(p, x, y - rise * lift, shape(z / (span / 2)), 13 + 2 * i, sections, i);
+      }
+    } else if (x < -3.65 && y < 0.45 && z < 0.73) {
+      const tip = tipWidth(x, y);
+      const v = z <= inner ? z / frontHalf : flapTip + ((z - inner) / (tip - inner)) * (1 - flapTip);
+      if (v > 1.004) continue;
+      const fixed = v < flapRoot || v >= flapTip;
+      for (let i = 2; i >= 0; i--) {
+        const f = frontSections[i]!;
+        // The shoulder stretches the chord by its own share of the position.
+        let shoulder = 0;
+        for (let pass = 0; i === 2 && pass < 12; pass++) {
+          const u = clamp((x - sweep(v) - shoulder - f.x) / (f.c * Math.cos((f.angle * pi) / 180)));
+          shoulder = 0.051 * bell((v - 0.755) / 0.163) * u * u;
+        }
+        const row = (i && fixed ? 7 : 1) + 2 * i;
+        place(p, x - sweep(v) - shoulder, y - frontRise(v, i), shape(Math.min(v, 1)), row, frontSections, i);
+      }
+    } else if (x < -3.65 && y < 0.45 && z < diveTip + 0.002) {
+      const root = tipWidth(x, y);
+      const v = clamp((z - root) / (diveTip - root));
+      place(p, x, y, (4 / pi) * Math.sqrt(1 - 0.96 * v * v), 19, [diveSection(v)], 0);
+    }
+  }
+  return out;
+}
+
+// Pressure on both faces of every element from its panel circulation. The
+// loading keeps its leading-edge form, and Riegels' factor rounds the nose.
+export function wingPressures(
+  { foreWing, locked, dive, field, panels, cl, induced }: ReturnType<typeof loads>,
+  { opening, frontOpening = 0, speed }: Setup,
+) {
+  const out = new Float32Array(chordSamples * elementRows);
+  const beta = Math.sqrt(1 - (speed / (3.6 * 343)) ** 2);
+  const primitive = (t: number) => Math.sqrt(t * (1 - t)) + Math.asin(Math.sqrt(t));
+  // Scale each wing's loading so its pressure integrates to the solved lift.
+  let lift = 0,
+    scale = 1;
+  function element(
+    row: number,
+    solution: typeof foreWing,
+    profiles: typeof sections,
+    index: number,
+    angle: number,
+  ) {
+    const { c, thickness } = profiles[index]!;
+    const own = solution.panels.slice(10 * index, 10 * index + 10);
+    const loading = own.map((p, k) => p.strength / c / (primitive((k + 1) / 10) - primitive(k / 10)));
+    for (let i = 0; i < chordSamples; i++) {
+      const t = clamp((1 - Math.cos((pi * i) / (chordSamples - 1))) / 2, 0.0004, 1);
+      const s = clamp(10 * t - 0.5, 0, 9),
+        k = Math.min(8, Math.floor(s));
+      const jump = scale * mix(loading[k]!, loading[k + 1]!, s - k) * Math.sqrt((1 - t) / t);
+      const [x, y] = foil(index, t, angle, 0, profiles);
+      const before = foil(index, Math.max(0, t - 0.02), angle, 0, profiles),
+        after = foil(index, Math.min(1, t + 0.02), angle, 0, profiles);
+      const run = Math.hypot(after[0] - before[0], after[1] - before[1]);
+      const { u, w } = solution.field(x, y);
+      const tangential = (u * (after[0] - before[0]) + w * (after[1] - before[1])) / run;
+      const mean = 1 + scale * (tangential - 1) + 1.2 * thickness;
+      const slope =
+        5 * thickness * (0.14845 / Math.sqrt(t) - 0.126 - 0.7032 * t + 0.8529 * t * t - 0.4144 * t ** 3);
+      const step = Math.sin((pi * i) / (chordSamples - 1)) * (pi / (chordSamples - 1)) * 0.5;
+      lift += (2 * mean * jump * c * step) / (1 + slope * slope) / beta;
+      for (const face of [0, 1]) {
+        const cp = (1 - (mean + (face - 0.5) * jump) ** 2 / (1 + slope * slope)) / beta;
+        // A real nose bubble bursts before thin leading-edge peaks grow past this.
+        out[(row - 1 + face) * chordSamples + i] = cp < -3 ? -3 - 3 * Math.tanh((-3 - cp) / 3) : cp;
+      }
+    }
+  }
+  function surface(row: number, solution: typeof foreWing, profiles: typeof sections, angle: number) {
+    scale = 1;
+    for (let pass = 0; pass < 5; pass++) {
+      lift = 0;
+      for (const i of profiles.keys()) element(row + 2 * i, solution, profiles, i, angle);
+      if (lift * solution.cl > 0) scale *= (solution.cl * profiles.reduce((sum, f) => sum + f.c, 0)) / lift;
+    }
+  }
+  surface(1, foreWing, frontSections, frontOpening);
+  surface(7, locked, frontSections, 0);
+  surface(13, { panels, field, cl, induced }, sections, opening);
+  surface(19, dive[1]!, [dive[1]!.profile], 0);
+  return out;
+}
+
+// Velocity each wing adds to the free stream, in its own section plane.
+export function wingWash({ foreWing, field }: ReturnType<typeof loads>) {
+  const [nx, ny] = washSize;
+  const out = new Float32Array(2 * nx * ny * 2);
+  for (const [layer, box] of washBoxes.entries())
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const { u, w } = (layer ? field : foreWing.field)(
+          box.x + (box.width * (i + 0.5)) / nx,
+          box.y + (box.height * (j + 0.5)) / ny,
+        );
+        const p = 2 * (i + nx * (j + layer * ny));
+        out[p] = u - 1;
+        out[p + 1] = w;
+      }
+  return out;
+}

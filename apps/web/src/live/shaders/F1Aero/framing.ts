@@ -1,0 +1,65 @@
+import { bell, cross, dot, minus, mix, smooth, type V } from "./maths";
+import { home, type View, views } from "./views";
+
+/** Where the camera stands and what it covers, for the shaders and for anything placed over the canvas. */
+export type Shot = { eye: V; across: V; up: V; forward: V; scale: number; aspect: number; yaw: number; pitch: number };
+
+/** The camera's eased state: its view, the height and side it looks at, and how far it has moved to the exhaust or the seat. */
+type Camera = { view: View; centre: number; lateral: number; exhaust: number; seated: number; perch: V; closer: number };
+
+const BACK = 4.53;
+
+export function frameShot({ view, centre, lateral, exhaust, seated, perch, closer }: Camera, aspect: number): Shot {
+  const zoom = view.zoom * mix(1, 0.676, exhaust) * closer;
+  const fullView = (1 - seated) * bell((view.target - home.target) / 0.24);
+  const portrait = smooth((1.18 - aspect) / 0.55) * fullView;
+  // Leave space for the nose as the car turns across a square viewport.
+  const framing = 1 - 0.115 * fullView * bell((aspect - 1.08) / 0.27);
+  const wakePortrait = smooth((1.05 - aspect) / 0.54) * bell((view.target - views.Wake.target) / 0.44);
+  const yaw = view.yaw - 0.825 * portrait + 0.56 * wakePortrait;
+  const pitch = Math.min(1.42, view.pitch + 0.425 * portrait - 0.32 * wakePortrait);
+  const scale =
+    mix(
+      Math.min(3.77, aspect * (2.35 + 0.38 * portrait)) * framing * (1 - 0.06 * wakePortrait),
+      Math.min(2.45, aspect * 2.9),
+      seated,
+    ) * zoom;
+  const forward: V = [-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+  const across: V = [Math.cos(yaw), 0, -Math.sin(yaw)],
+    up = cross(across, forward);
+  const orbit: V = [
+    view.target + 0.318 * exhaust - 0.45 * wakePortrait - forward[0] * BACK,
+    centre - 0.193 * bell((view.target + 4.03) / 0.39) - 0.12 * bell((view.target + 2.34) / 0.26) - forward[1] * BACK,
+    lateral - forward[2] * BACK,
+  ];
+  const eye = orbit.map((from, k) => mix(from, perch[k]!, seated)) as V;
+  return { eye, across, up, forward, scale, aspect, yaw, pitch };
+}
+
+/** The pixels a moving front or rear flap can change: a box around its blades and everything they shade, down to the road. */
+export function flapBox({ eye, across, up, forward, scale, aspect }: Shot, front: boolean, width: number, height: number) {
+  let l = 1,
+    r = -1,
+    b = 1,
+    t = -1;
+  corners: for (const x of front ? [-4.45, -3.38] : [0.02, 1.25])
+    for (const y of [0, front ? 0.58 : 1.17])
+      for (const z of [-1.38, 1.02]) {
+        const offset = minus([x, y, z], eye);
+        const depth = dot(offset, forward);
+        if (depth <= 0.1) {
+          l = b = -1;
+          r = t = 1;
+          break corners;
+        }
+        const u = (scale * dot(offset, across)) / (depth * aspect),
+          v = (scale * dot(offset, up)) / depth;
+        l = Math.min(l, u);
+        r = Math.max(r, u);
+        b = Math.min(b, v);
+        t = Math.max(t, v);
+      }
+  const w = width / 2,
+    h = height / 2;
+  return [Math.floor((l + 1) * w), Math.floor((b + 1) * h), Math.ceil((r - l) * w) + 2, Math.ceil((t - b) * h) + 2] as const;
+}

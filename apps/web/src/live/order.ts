@@ -13,6 +13,7 @@ export const cardOrder: readonly string[] = [
   "text/FlipDots",
   "particles/GandalfHologram",
   "dither/EPaper",
+  "shaders/F1Aero",
   "navigation/MenuPill",
   "navigation/ProjectRail",
   "svgs/BlobPet",

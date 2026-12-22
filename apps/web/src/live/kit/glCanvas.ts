@@ -51,6 +51,7 @@ export function beginLink(gl: WebGL2RenderingContext, vertexSource: string, frag
     gl.deleteProgram(program);
   }
   return {
+    program,
     dispose,
     finish() {
       // Querying LINK_STATUS is the synchronization point. Read individual logs only on failure.
