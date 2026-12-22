@@ -27,14 +27,21 @@ test("the upright seats the fixed wing tips, the diveplane and the arched foot",
   expect(footplate(0, .63, 1)[1]).toBeGreaterThan(footplate(1, .83, 1)[1]);
 });
 
-test("both designs integrate the same fixed-blade load independently of the movable flaps", () => {
+test("both designs count the winglet load, and the wing tip's downwash makes it push down", () => {
   const setup = { ride: 45, opening: 0, speed: 240 };
   const a = rear.operatingLoads(setup);
   const b = ink.operatingLoads({ ...setup, frontOpening: 100 });
-  const contribution = a.dive.reduce((sum, s) => sum + s.area * s.cl * a.q, 0);
-  expect(Math.abs(contribution)).toBeGreaterThan(0);
-  expect(a.frontLoad - a.mainFrontLoad).toBeCloseTo(contribution, 8);
-  expect(b.frontLoad - b.mainFrontLoad).toBeCloseTo(contribution, 8);
+  for (const { dive, frontLoad, mainFrontLoad, q } of [a, b]) {
+    const contribution = dive.reduce((sum, s) => sum + s.area * s.cl * q, 0);
+    expect(frontLoad - mainFrontLoad).toBeCloseTo(contribution, 8);
+  }
+  // Air falls outboard of a wing that pushes down. Less wing load means less of it.
+  for (const [i, { onset, cl }] of a.dive.entries()) {
+    expect(onset).toBeLessThan(0);
+    expect(cl).toBeGreaterThan(0);
+    expect(b.dive[i]!.onset).toBeGreaterThan(onset);
+    expect(b.dive[i]!.cl).toBeLessThan(cl);
+  }
   expect(b.frontLoad).toBeLessThan(a.frontLoad);
 });
 

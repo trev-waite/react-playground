@@ -91,6 +91,18 @@ export const sections = [
   { x: 0.426, y: 0.761, c: 0.124, angle: 32, camber: 0.032, thickness: 0.091 },
   { x: 0.518, y: 0.844, c: 0.113, angle: 38, camber: 0.024, thickness: 0.079 },
 ];
+// Lower and upper edge of the rear endplate at each station.
+const rearEndplate = [
+  [0.212, 0.737, 0.765],
+  [0.27, 0.64, 0.83],
+  [0.34, 0.55, 0.9],
+  [0.39, 0.45, 0.935],
+  [0.42, 0.36, 0.945],
+  [0.47, 0.34, 0.956],
+  [0.572, 0.34, 0.96],
+  [0.65, 0.34, 0.959],
+  [0.673, 0.35, 0.943],
+];
 const spoon = (z: number) => 0.03 * smooth((Math.abs(z) / (span / 2)) ** 1.6);
 const topFlap = sections[2]!;
 const pivotX = topFlap.x + topFlap.c * Math.cos((topFlap.angle * pi) / 180);
@@ -183,6 +195,50 @@ export const keelHalf = table([
 export const ramp = (x: number) => 0.155 * clamp((x - floorPlan.kick) / (floorPlan.exit - floorPlan.kick)) ** 1.1;
 // Mean height gained by the channel between the sidewalls, net of the keel.
 export const channelRise = (x: number) => (floorPlan.step + ramp(x)) * (1 - Math.min(1, keelHalf(x) / floorPlan.wall));
+// Each station of the bargeboard's two panels: x, foot, crown, z and cant.
+const boardPanels = [
+  [
+    [-2.706, 0.168, 0.372, 0.866, -0.02],
+    [-2.698, 0.152, 0.402, 0.867, -0.022],
+    [-2.682, 0.148, 0.413, 0.867, -0.024],
+    [-2.62, 0.147, 0.417, 0.868, -0.026],
+    [-2.558, 0.149, 0.42, 0.865, -0.028],
+  ],
+  [
+    [-2.55, 0.15, 0.421, 0.86, -0.03],
+    [-2.5, 0.152, 0.423, 0.85, -0.032],
+    [-2.445, 0.156, 0.421, 0.838, -0.033],
+    [-2.41, 0.163, 0.391, 0.829, -0.032],
+    [-2.345, 0.174, 0.318, 0.812, -0.027],
+    [-2.28, 0.184, 0.278, 0.796, -0.021],
+    [-2.21, 0.193, 0.262, 0.78, -0.015],
+    [-2.152, 0.2, 0.256, 0.766, -0.012],
+  ],
+] satisfies [number[][], number[][]];
+// Circulation of the board over inlet speed, positive when it turns air
+// inboard. Thin-aerofoil theory on its plan shape, with Helmbold's low-aspect
+// correction, in the slower air behind the front tyre.
+const boardLine = boardPanels.flat() as [number, number, number, number, number][];
+const boardCirculation = (() => {
+  const first = boardLine[0]!,
+    last = boardLine.at(-1)!;
+  const length = last[0] - first[0];
+  const side = table(boardLine.map(([x, , , z]) => [x, z]));
+  let turning = 0,
+    area = 0;
+  for (let i = 0; i < 64; i++) {
+    const theta = (pi * (i + 0.5)) / 64;
+    const x = first[0] + (length * (1 - Math.cos(theta))) / 2;
+    turning -= ((side(x + 0.01) - side(x - 0.01)) / 0.02) * (1 - Math.cos(theta)) * (pi / 64);
+  }
+  for (const [i, [x, foot, crown]] of boardLine.entries()) {
+    const next = boardLine[i + 1];
+    if (next) area += ((next[0] - x) * (crown - foot + next[2] - next[1])) / 2;
+  }
+  const aspect = area / length ** 2;
+  const slower = 0.74;
+  return slower * turning * length * (aspect / (2 + Math.sqrt(4 + aspect * aspect)));
+})();
 const fence = 0.235;
 const floorLanes = [
   [0.012, fence],
@@ -214,6 +270,7 @@ function wing(
   width: number,
   { layerScale, beta }: FlowRegime,
   groundGap?: number,
+  onset = 0,
 ) {
   // Estimate the change in slot mass flow from boundary-layer displacement
   // on the upstream lip. Scale only the turning of the slot-fed elements.
@@ -276,7 +333,7 @@ function wing(
       const { u, w } = velocity(p.cx, p.cy, q);
       return w - u * p.slope + (2 * spanFactor(p.cx, p.cy)) / (pi * efficiency * width);
     });
-    return [...row, p.slope];
+    return [...row, p.slope - onset * spanFactor(p.cx, p.cy)];
   });
   for (let j = 0; j < n; j++) {
     let pivot = j;
@@ -323,7 +380,7 @@ function wing(
         w -= dx * image;
       }
     }
-    w += induced * spanFactor(x, y);
+    w += (induced + onset) * spanFactor(x, y);
     return { u, w, cp: 1 - u * u - w * w };
   }
   return { cl, induced, panels, field };
@@ -343,6 +400,46 @@ function centroid(panels: { x: number; y: number; strength: number }[]) {
   }
   return { x: x / sum, y: y / sum };
 }
+// The front tip load leaves in two parts, over the endplate and round the
+// footplate. The split is an estimate.
+const topShare = 0.6;
+const tipEdges = [
+  { share: topShare, at: (u: number) => endplateWall(u, 1, 1) },
+  { share: 1 - topShare, at: (u: number) => footplate(u, 1, 1) },
+];
+// Vertical velocity a straight vortex from a to b adds at p (Biot–Savart).
+function lift(p: V, a: V, b: V, strength: number) {
+  const from = minus(p, a),
+    to = minus(p, b),
+    along = minus(b, a);
+  const turn = cross(along, from);
+  const unitFrom = 1 / Math.hypot(...from),
+    unitTo = 1 / Math.hypot(...to);
+  const reach = along.reduce((sum, d, i) => sum + d * (from[i]! * unitFrom - to[i]! * unitTo), 0);
+  // The core keeps the velocity finite close to the line.
+  const core = 0.02 ** 2 * along.reduce((sum, d) => sum + d * d, 0);
+  return (strength * reach * turn[1]) / (4 * pi * (turn.reduce((sum, d) => sum + d * d, 0) + core));
+}
+// Downwash that the front wing's horseshoe of vortices puts on the diveplane,
+// with its mirror image under the road.
+function diveOnset([x, y, z]: V, circulation: number, gap: number) {
+  const parts = 6;
+  let w = 0;
+  for (const [level, sign] of [
+    [y, 1],
+    [-y - 2 * gap, -1],
+  ] as const) {
+    const p: V = [x, level, z];
+    for (const { share, at } of tipEdges)
+      for (let i = 0; i < parts; i++) {
+        const [a, b, c] = at((i + 0.5) / parts);
+        const strength = (sign * share * circulation) / parts;
+        for (const side of [1, -1]) w += lift(p, [a, b, side * c], [a + 6, b, side * c], side * strength);
+        w += lift(p, [a, b, -c], [a, b, c], strength);
+      }
+  }
+  return w;
+}
 const meanSweep = Array.from({ length: 65 }, (_, i) => sweep(i / 64)).reduce((a, b) => a + b) / 65;
 const meanSpoon = Array.from({ length: 65 }, (_, i) => spoon((span / 2) * (i / 64))).reduce((a, b) => a + b) / 65;
 // Clearance of the reference plane at the skid block, in mm, when the 10 mm
@@ -353,7 +450,8 @@ export const plankContact = 10;
 const throatX = -0.6,
   frontWingX = -4.37;
 export const platform = { contact: plankContact, stiffness: heaveStiffness(deflection), throat: throatX, wing: frontWingX };
-const foreArea = 2 * frontHalf * frontSections.reduce((a, b) => a + b.c, 0);
+const frontChord = frontSections.reduce((a, b) => a + b.c, 0);
+const foreArea = 2 * frontHalf * frontChord;
 
 // At fixed geometry Re varies with U. The turbulent flat-plate estimates for
 // displacement thickness and skin friction both scale as Re^(-1/5).
@@ -383,13 +481,16 @@ export function loads(
   const locked = frontOpening === 0 ? foreWing : wing(0, frontSections, 2 * frontHalf, regime, wingGap);
   const lift = mix(locked.cl, foreWing.cl, flapTip - flapRoot);
   const inducedDrag = mix(locked.cl * locked.induced, foreWing.cl * foreWing.induced, flapTip - flapRoot);
+  const foreCirculation = (foreWing.cl * frontChord) / 2;
   // Integrate the fixed diveplanes separately. Mirror each blade across its
   // endplate for the finite-span correction, then sum both physical sides.
   const dive = [0.16, 0.5, 0.84].map((v) => {
     const profile = diveSection(v);
     const width = 2 * (diveTip - tipWidth(profile.x + profile.c * 0.5, profile.y));
     const area = (width * profile.c) / 3;
-    return { v, profile, area, ...wing(0, [profile], width, regime, wingGap) };
+    const x = profile.x + profile.c / 2;
+    const onset = diveOnset([x, profile.y, diveSpan(x, profile.y, v)], foreCirculation, wingGap);
+    return { v, profile, area, onset, ...wing(0, [profile], width, regime, wingGap, onset) };
   });
   const bladeLoad = dive.reduce((sum, s) => sum + s.area * s.cl, 0);
   const bladeDrag = dive.reduce((sum, s) => sum + s.area * (s.cl * s.induced + 0.008 * layerScale), 0);
@@ -487,6 +588,7 @@ export function loads(
     profileDrag,
     foreWing,
     locked,
+    foreCirculation,
     dive,
     mainFrontLoad,
     frontLoad: q * (foreArea * lift + bladeLoad),
@@ -1900,28 +2002,13 @@ export function geometry() {
     const blade = upright(
       boardCarbon,
       s,
-      [
-        [-2.706, 0.168, 0.372, 0.866, -0.02],
-        [-2.698, 0.152, 0.402, 0.867, -0.022],
-        [-2.682, 0.148, 0.413, 0.867, -0.024],
-        [-2.62, 0.147, 0.417, 0.868, -0.026],
-        [-2.558, 0.149, 0.42, 0.865, -0.028],
-      ],
+      boardPanels[0],
       0.003,
     );
     const fence = upright(
       boardCarbon,
       s,
-      [
-        [-2.55, 0.15, 0.421, 0.86, -0.03],
-        [-2.5, 0.152, 0.423, 0.85, -0.032],
-        [-2.445, 0.156, 0.421, 0.838, -0.033],
-        [-2.41, 0.163, 0.391, 0.829, -0.032],
-        [-2.345, 0.174, 0.318, 0.812, -0.027],
-        [-2.28, 0.184, 0.278, 0.796, -0.021],
-        [-2.21, 0.193, 0.262, 0.78, -0.015],
-        [-2.152, 0.2, 0.256, 0.766, -0.012],
-      ],
+      boardPanels[1],
       0.0025,
     );
     for (const v of [0.12, 0.88]) tube(carbon, blade(0.97, v), fence(0.02, v), 0.004);
@@ -2588,21 +2675,10 @@ export function geometry() {
         true,
       );
       const edge = span / 2 + 0.005;
-      const outline = [
-        [0.212, 0.737, 0.765],
-        [0.27, 0.64, 0.83],
-        [0.34, 0.55, 0.9],
-        [0.39, 0.45, 0.935],
-        [0.42, 0.36, 0.945],
-        [0.47, 0.34, 0.956],
-        [0.572, 0.34, 0.96],
-        [0.65, 0.34, 0.959],
-        [0.673, 0.35, 0.943],
-      ];
       laminate(
         rearPaint,
         (u, v) => {
-          const [x, base, top] = station(outline, u) as V;
+          const [x, base, top] = station(rearEndplate, u) as V;
           return [x, mix(base, top, v), s * edge];
         },
         2,
@@ -4045,25 +4121,24 @@ export function wakeRise(setup: Setup, solution = operatingLoads(setup)) {
   return null;
 }
 
+// Circulation of each tyre vortex over inlet speed, where it forms.
+const tyreCirculation = tau * 0.53 * 0.051;
+
 function rearPair(height: number, cl: number) {
   return wingPair(pivotX, height, span, (cl * chord * span) / 2, 0.069, 0.0065, 0.7);
 }
 
 // The vortices the solved loads shed, on the z > 0 half. Helmholtz's theorem
 // ties each strength to the change in circulation where it leaves the car.
+// The sign follows from the load: air spills round a free edge from the high
+// pressure face to the low. Downforce makes every outboard tip positive.
 export function vortexSources(setup: Setup, solution = operatingLoads(setup)): VortexSource[] {
-  const { foreWing, locked, dive, cl, floorCp } = solution;
+  const { foreWing, locked, foreCirculation, dive, cl, floorCp } = solution;
   const ground = setup.ride / 1000;
   const sources: VortexSource[] = [];
-  function shed(
-    name: string,
-    circulation: number,
-    [x, y, z]: V,
-    core: number,
-    end: number,
-    more: Partial<VortexSource> = {},
-  ) {
-    if (Math.abs(circulation) < 0.012) return;
+  function shed(name: string, circulation: number, start: V, core: number, end: number, more: Partial<VortexSource> = {}) {
+    if (Math.abs(circulation) < 0.004) return;
+    const [x, y, z] = start;
     const strength = Math.abs(circulation);
     sources.push({
       name,
@@ -4075,54 +4150,101 @@ export function vortexSources(setup: Setup, solution = operatingLoads(setup)): V
       ...more,
     });
   }
-  // The front tip load leaves in two parts, over the endplate and round the
-  // footplate. The split is an estimate.
-  const frontChord = frontSections.reduce((sum, f) => sum + f.c, 0);
-  const tip = (foreWing.cl * frontChord) / 2;
-  const [topX, topY, topZ] = endplateWall(1, 1, 1);
-  shed("Front wing tip", 0.6 * tip, [topX, topY, topZ], 0.024, -0.3);
-  const [footX, footY, footZ] = footplate(1, 0.75, 1);
-  shed("Footplate", 0.4 * tip, [footX, footY + 0.02, footZ], 0.022, -0.3);
+  // A vortex gathers strength along the free edge that feeds it, then leaves.
+  // Its core on departure is 6% of the edge length, an estimate.
+  function along(name: string, circulation: number, edge: number[][], end: number) {
+    const first = edge[0] as V,
+      last = edge.at(-1) as V;
+    const from = first[0],
+      length = last[0] - from;
+    const height = table(edge.map(([x, y]) => [x!, y!])),
+      side = table(edge.map(([x, , z]) => [x!, z!]));
+    shed(name, circulation, first, Math.max(0.01, 0.06 * length), end, {
+      strength: (x) => Math.abs(circulation) * clamp((x - from) / length),
+      edge: { length, at: (x) => [ground + height(x), side(x)] },
+    });
+  }
+  const trace = (at: (u: number) => V) => Array.from({ length: 25 }, (_, i) => at(i / 24));
+  const [over, round] = tipEdges.map(({ share, at }) => ({ circulation: share * foreCirculation, path: trace(at) }));
+  along("Front wing tip", over!.circulation, over!.path, -0.3);
+  along("Footplate", round!.circulation, round!.path, -0.3);
   // Open flaps leave the fixed centre section carrying more than its neighbours.
   const [rootX, rootY, rootZ] = frontPoint(2, 1, flapRoot, 0, 1);
   shed("Flap root", ((locked.cl - foreWing.cl) * frontChord) / 2, [rootX, rootY, rootZ], 0.02, -0.9);
-  const blade = dive[2]!;
-  shed(
-    "Diveplane",
-    (blade.cl * blade.profile.c) / 2,
-    [blade.profile.x + blade.profile.c, blade.profile.y, diveTip],
-    0.016,
-    -1.6,
+  // The endplate mirrors the winglet, so its whole load leaves at the free tip.
+  const width = dive.reduce((sum, s) => sum + s.area / s.profile.c, 0);
+  const winglet = dive.reduce((sum, s) => sum + s.area * s.cl, 0) / width / 2;
+  along(
+    "Endplate winglet",
+    winglet,
+    trace((u) => {
+      const [px, py] = foil(0, u, 0, 0, [diveSection(0.92)]);
+      return [px, py, diveTip];
+    }),
+    -0.3,
   );
-  // Each tyre leaves a counter-rotating pair beside its contact patch.
+  // The board turns the tyre wake inboard, so air spills outboard over its
+  // crown and under its foot.
+  const crown = boardLine.map(([x, , top, z, cant]) => [x, top, z + cant]);
+  const foot = boardLine.map(([x, base, , z]) => [x, base, z]);
+  along("Bargeboard", boardCirculation, crown, -0.3);
+  along("Bargeboard foot", -boardCirculation, foot, -0.3);
+  // Each tyre leaves a counter-rotating pair beside its contact patch and
+  // another off its shoulders. Air descends behind the tyre in both.
   for (const [tyre, axle, name, end] of [
     [frontTyre, -3.4, "Front tyre", -0.3],
     [rearTyre, 0, "Rear tyre", 3.1],
   ] as const)
-    for (const spin of [1, -1]) {
-      const x = axle + tyre.radius;
-      shed(name, spin * tau * 0.53 * 0.051, [x, 0.145 - ground, wheelCenter(tyre) - spin * 0.29 * tyre.width], 0.051, end, {
-        strength: (at) => (tau * 0.53 * 0.051) / (1 + 0.78 * (at - x)),
-      });
-    }
+    for (const [part, back, height, offset, core] of [
+      ["", tyre.radius, 0.145, 0.29, 0.051],
+      [" shoulder", 0.27, 0.6, 0.36, 0.045],
+    ] as const)
+      for (const spin of [1, -1]) {
+        const x = axle + back;
+        shed(name + part, spin * tyreCirculation, [x, height - ground, wheelCenter(tyre) - spin * offset * tyre.width], core, end, {
+          strength: (at) => tyreCirculation / (1 + 0.78 * (at - x)),
+          growth: 0.0016,
+          separated: 1,
+        });
+      }
   // Air drawn in under the floor edge rolls up along it. The share of the
   // leakage that gathers into one core is an estimate.
-  const { lead, corner, step } = floorPlan;
-  const totals = [0];
-  for (let i = 0; i < 64; i++) {
-    const cp = floorCp(mix(lead, corner, (i + 0.5) / 64));
-    totals.push(totals[i]! + (0.15 * Math.max(0, -cp) * (corner - lead)) / 128);
+  const { lead, kick, exit, corner, step, wall } = floorPlan;
+  function leakage(from: number, to: number) {
+    const totals: [number, number][] = [[from, 0]];
+    for (let i = 0; i < 64; i++) {
+      const cp = floorCp(mix(from, to, (i + 0.5) / 64));
+      totals.push([mix(from, to, (i + 1) / 64), totals[i]![1] + (0.15 * Math.max(0, -cp) * (to - from)) / 128]);
+    }
+    return { total: totals[64]![1], at: table(totals) };
   }
-  const edge = (x: number) => {
-    const t = 64 * clamp((x - lead) / (corner - lead)),
-      i = Math.min(63, Math.floor(t));
-    return mix(totals[i]!, totals[i + 1]!, t - i);
-  };
-  shed("Floor edge", edge(corner), [lead, step / 2, floorHalf(lead) - 0.05], 0.02, 1.9, {
-    strength: edge,
-    rail: (x) => (x < corner - 0.05 ? [ground + step / 2, floorHalf(x) - 0.05] : null),
+  const outer = leakage(lead, corner);
+  shed("Floor edge", outer.total, [lead, step / 2, floorHalf(lead) - 0.05], 0.035, 1.9, {
+    strength: outer.at,
+    edge: { length: corner - 0.05 - lead, at: (x) => [ground + step / 2, floorHalf(x) - 0.05] },
   });
-  shed("Rear wing tip", (cl * chord) / 2, [0.673, 0.93, span / 2], 0.036, 3.25);
+  const inner = leakage(kick, exit);
+  shed("Diffuser", inner.total, [kick, step / 2, wall + 0.02], 0.03, 2.2, {
+    strength: inner.at,
+    edge: { length: exit - kick, at: () => [ground + 0.037, wall + 0.02] },
+  });
+  // The four floor vanes turn air outboard, so their tips spin the other way.
+  // Their combined circulation is an estimate.
+  along(
+    "Floor vanes",
+    -0.04,
+    trace((u) => {
+      const x = mix(-0.76, -0.44, u);
+      return [x, floorTop(x, floorHalf(x)) + 0.062, floorHalf(x)];
+    }),
+    1.2,
+  );
+  // The endplate spreads the rear tip load between its two free edges. The
+  // wing sits close to the upper one. The split is an estimate.
+  const rear = (cl * chord) / 2;
+  const plate = span / 2 + 0.005;
+  along("Rear wing tip", 0.7 * rear, rearEndplate.map(([x, , top]) => [x!, top!, plate]), 3.25);
+  along("Rear endplate", 0.3 * rear, rearEndplate.slice(4).map(([x, base]) => [x!, base!, plate]), 3.25);
   return sources;
 }
 
@@ -5576,7 +5698,7 @@ layout(location=1) in vec3 sampleData;
 uniform float pixelHeight;
 uniform bool volume;
 uniform bool meanWake;
-uniform bool quiet;
+uniform int quiet;
 uniform bool handoff;
 uniform highp sampler3D motion;
 uniform float cycle,gain;
@@ -5661,7 +5783,7 @@ void main(){
     fade*=1.-smoothstep(.75,1.02,pos.x);
     if(!volume){dye=calmTone;fade*=.33;}
   }
-  if(quiet){dye=vec3(.55,.62,.7);fade*=.32;}
+  if(quiet>0){dye=vec3(.55,.62,.7);fade*=quiet>1?.18:.32;}
   // Paths are traced around the level car. Shear them with the pitched body.
   // Fade the shear out ahead of the nose, behind the gearbox and at the road.
   float onCar=smoothstep(-5.6,-4.9,location.x)*(1.-smoothstep(.8,1.5,location.x))*smoothstep(0.,.04,location.y);
@@ -5924,7 +6046,9 @@ function frozenScene(gl: WebGL2RenderingContext) {
     resolve() {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, resolved);
-      copy(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      // WebKit can lose the colour when one blit resolves both.
+      copy(gl.COLOR_BUFFER_BIT);
+      copy(gl.DEPTH_BUFFER_BIT);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target);
     },
     restore() {
@@ -5943,7 +6067,8 @@ function frozenScene(gl: WebGL2RenderingContext) {
       if (multisampled) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, final);
-        copy(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        copy(gl.COLOR_BUFFER_BIT);
+      copy(gl.DEPTH_BUFFER_BIT);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -6690,7 +6815,15 @@ void main(){
   function label(state: Settings, filaments: Filament[], field?: Uint32Array) {
     const { clientWidth: w, clientHeight: h, offsetTop } = gl.canvas as HTMLCanvasElement;
     const names = new Set<string>();
-    const boxes: { x: number; y: number; width: number }[] = [];
+    // Labels keep clear of the readouts and controls over the model.
+    const frame = tags.getBoundingClientRect();
+    const boxes = Array.from(
+      tags.parentElement!.querySelectorAll(".instruments,.estimate,.tools,.mode-switch,.scale"),
+      (panel) => {
+        const { left, top, width, height } = panel.getBoundingClientRect();
+        return { x: left - frame.left, y: top - frame.top + height / 2 - offsetTop, width, reach: height / 2 + 16 };
+      },
+    );
     const wanted = [];
     const side = shot.eye[2] < 0 ? -1 : 1;
     const ground = state.ride / 1000 - fieldRide / 1000;
@@ -6705,35 +6838,50 @@ void main(){
     }
     for (const { name, spin, points } of filaments) {
       if (names.has(name)) continue;
-      let p = 24;
-      while (
-        p < points.length &&
-        (points[p + 5]! < 0.7 || !seen([points[p]!, points[p + 1]!, points[p + 2]! * side]))
-      )
-        p += 12;
-      if (p >= points.length) continue;
+      // Open spots along the vortex, nearest its source first.
+      const spots: { x: number; y: number }[] = [];
+      for (let p = 24; p < points.length && spots.length < 6; p += 12) {
+        const at: V = [points[p]!, points[p + 1]!, points[p + 2]! * side];
+        if (points[p + 5]! < 0.7 || !seen(at)) continue;
+        const offset = minus(at, shot.eye);
+        const dot = (v: V) => offset[0] * v[0] + offset[1] * v[1] + offset[2] * v[2];
+        const depth = dot(shot.forward);
+        if (depth < 0.2) continue;
+        spots.push({
+          x: ((shot.scale * dot(shot.across)) / (depth * shot.aspect) / 2 + 0.5) * w,
+          y: (0.5 - (shot.scale * dot(shot.up)) / depth / 2) * h,
+        });
+      }
+      if (!spots.length) continue;
       names.add(name);
-      const at: V = [points[p]!, points[p + 1]!, points[p + 2]! * side];
-      const offset = minus(at, shot.eye);
-      const dot = (v: V) => offset[0] * v[0] + offset[1] * v[1] + offset[2] * v[2];
-      const depth = dot(shot.forward);
-      if (depth < 0.2) continue;
-      const x = ((shot.scale * dot(shot.across)) / (depth * shot.aspect) / 2 + 0.5) * w;
-      const y = (0.5 - (shot.scale * dot(shot.up)) / depth / 2) * h;
       let peak = 0;
       for (let i = 4; i < points.length; i += 6) peak = Math.max(peak, points[i]!);
-      wanted.push({ name, spin: spin * side, x, y, peak: (peak * state.speed) / 3.6 });
+      // The turn as this camera sees it. Colours keep the sense from behind.
+      const turn = spin * side * (shot.forward[0] < 0 ? 1 : -1);
+      wanted.push({ name, spin: spin * side, turn, spots, peak: (peak * state.speed) / 3.6 });
     }
     wanted.sort((a, b) => b.peak - a.peak);
-    const limit = w < 700 ? 3 : 9;
+    const limit = w < 700 ? 4 : 12;
     const shown = [];
-    for (const { name, spin, x, y, peak } of wanted) {
-      const width = 6.4 * name.length + 74;
-      const left = x + 14 + width > w - 8 ? x - 14 - width : x + 14;
-      if (shown.length >= limit || x < 16 || x > w - 16 || y < 0.2 * h || y > 0.8 * h || left < 8) continue;
-      if (boxes.some((b) => Math.abs(b.y - y) < 28 && left < b.x + b.width + 8 && b.x < left + width + 8)) continue;
-      boxes.push({ x: left, y, width });
-      shown.push({ name, spin, x: Math.round(x), y: Math.round(y + offsetTop), flip: left < x, peak: peak.toFixed(peak < 10 ? 1 : 0) });
+    for (const { name, spin, turn, spots, peak } of wanted) {
+      if (shown.length >= limit) break;
+      const width = 6.4 * name.length + 92;
+      for (const { x, y } of spots) {
+        const left = x + 14 + width > w - 8 ? x - 14 - width : x + 14;
+        if (x < 16 || x > w - 16 || y < 0.2 * h || y > 0.8 * h || left < 8) continue;
+        if (boxes.some((b) => Math.abs(b.y - y) < b.reach && left < b.x + b.width + 8 && b.x < left + width + 8)) continue;
+        boxes.push({ x: left, y, width, reach: 28 });
+        shown.push({
+          name,
+          spin,
+          turn,
+          x: Math.round(x),
+          y: Math.round(y + offsetTop),
+          flip: left < x,
+          peak: peak.toFixed(peak < 10 ? 1 : 0),
+        });
+        break;
+      }
     }
     const next = JSON.stringify(shown);
     if (next === placed) return;
@@ -6741,7 +6889,7 @@ void main(){
     while (tags.childElementCount < shown.length) {
       const tag = document.createElement("div");
       const pill = document.createElement("p");
-      pill.append(document.createElement("b"), document.createElement("span"));
+      pill.append(document.createElement("i"), document.createElement("b"), document.createElement("span"));
       tag.append(pill);
       tags.append(tag);
     }
@@ -6752,7 +6900,8 @@ void main(){
       (tag as HTMLElement).style.transform = `translate(${at.x}px,${at.y}px)`;
       (tag as HTMLElement).dataset.spin = at.spin > 0 ? "ccw" : "cw";
       (tag as HTMLElement).toggleAttribute("data-flip", at.flip);
-      const [name, value] = Array.from(tag.firstElementChild!.children);
+      const [turn, name, value] = Array.from(tag.firstElementChild!.children);
+      turn!.textContent = at.turn > 0 ? "↺" : "↻";
       name!.textContent = at.name;
       value!.textContent = at.peak + " m²/s";
     }
@@ -7176,21 +7325,21 @@ void main(){
       dirty = null;
     }
     if (!direct) show();
-    if (state.show) {
-      if (volume) {
-        const volumeKeyNow = [volumeRide(ride), opening, frontOpening, state.traces].join("/");
-        // Keep showing a finished solve while a slider is held. Solve again
-        // on release only if the shape changed.
-        if (state.scrubbing && !(uploaded && volumeKeyNow === volumeKey)) {
-          status.textContent = "Release to solve";
-          if (direct) show();
-          return moving || rough;
-        }
-        if (!volumeUpdate(volumeKeyNow, state)) {
-          if (direct) show();
-          return true;
-        }
-      } else if (key !== flowKey) {
+    let airborne = state.show;
+    if (airborne && volume) {
+      const volumeKeyNow = [volumeRide(ride), opening, frontOpening, state.traces].join("/");
+      // Keep showing a finished solve while a slider is held. Solve again
+      // on release only if the shape changed.
+      if (state.scrubbing && !(uploaded && volumeKeyNow === volumeKey)) {
+        status.textContent = "Release to solve";
+        airborne = false;
+      } else if (!volumeUpdate(volumeKeyNow, state)) {
+        airborne = false;
+        pending = true;
+      }
+    }
+    if (airborne) {
+      if (!volume && key !== flowKey) {
         // Keep a complete field on screen while a newer snapshot is
         // integrated, including during continuous speed changes.
         if (!refining) {
@@ -7213,11 +7362,12 @@ void main(){
         pending = key !== flowKey;
       }
       if (!volume && !flowKey) {
+        label(state, []);
         if (direct) show();
         return true;
       }
       gl.useProgram(flow);
-      gl.uniform1i(air.quiet, vortices || painted ? 1 : 0);
+      gl.uniform1i(air.quiet, vortices ? 2 : painted ? 1 : 0);
       gl.uniform1f(air.cycle, cycle);
       gl.uniform1i(air.motion, 3);
       gl.uniform1f(air.gain, wakeAmplitude(state));
@@ -7325,6 +7475,7 @@ function tunnel(
     prevY = 0,
     spread = 0,
     spreadZoom = 1;
+  let inspected = 0;
   const touches = new Map<number, { x: number; y: number }>();
   // The road clears once the camera passes below it, so the floor can be
   // inspected from underneath.
@@ -7334,8 +7485,13 @@ function tunnel(
     const [a, b] = [...touches.values()];
     return Math.hypot(a!.x - b!.x, a!.y - b!.y);
   };
+  function unread() {
+    cancelAnimationFrame(inspected);
+    probe.hidden = true;
+  }
   function moved() {
     canvas.parentElement?.setAttribute("data-moved", "");
+    unread();
     loop.wake();
   }
   function down(e: PointerEvent) {
@@ -7353,7 +7509,6 @@ function tunnel(
     prevX = e.clientX;
     prevY = e.clientY;
   }
-  let inspected = 0;
   // Read the pressure under the pointer, at most once a frame.
   function inspect(e: PointerEvent) {
     if (!state.pressure) return;
@@ -7375,9 +7530,7 @@ function tunnel(
     });
   }
   function hide(e: PointerEvent) {
-    if (e.pointerType !== "mouse") return;
-    cancelAnimationFrame(inspected);
-    probe.hidden = true;
+    if (e.pointerType === "mouse") unread();
   }
   function move(e: PointerEvent) {
     if (hold === undefined && e.pointerType === "mouse") inspect(e);
@@ -7387,11 +7540,7 @@ function tunnel(
       moved();
       return;
     }
-    if (hold !== e.pointerId) return;
-    if (e.clientX !== prevX || e.clientY !== prevY) {
-      cancelAnimationFrame(inspected);
-      probe.hidden = true;
-    }
+    if (hold !== e.pointerId || (e.clientX === prevX && e.clientY === prevY)) return;
     state.view.yaw -= (e.clientX - prevX) * 0.008;
     state.view.pitch = clamp(state.view.pitch + (e.clientY - prevY) * 0.007, lowest(), 1.38);
     prevX = e.clientX;
@@ -7410,19 +7559,35 @@ function tunnel(
     }
   }
   function zoom(e: WheelEvent) {
-    if (e.ctrlKey || e.metaKey) return;
+    if (e.metaKey) return;
     e.preventDefault();
-    state.view.zoom = clamp(state.view.zoom * Math.exp(-e.deltaY * 0.001), 0.37, maxZoom());
+    const turn = e.deltaY * (e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
+    // Browsers report a trackpad pinch as a small wheel turn with Ctrl held.
+    const step = e.ctrlKey ? clamp(turn, -25, 25) * 0.01 : turn * 0.001;
+    state.view.zoom = clamp(state.view.zoom * Math.exp(-step), 0.37, maxZoom());
     moved();
+  }
+  // Safari on a Mac sends its own events for a trackpad pinch. On an iPhone
+  // they arrive alongside the touches, which already zoom.
+  function pinch(e: Event) {
+    e.preventDefault();
+    if (touches.size) return;
+    if (e.type === "gesturestart") spreadZoom = state.view.zoom;
+    else {
+      state.view.zoom = clamp(spreadZoom * (e as Event & { scale: number }).scale, 0.37, maxZoom());
+      moved();
+    }
   }
   function recentre() {
     Object.assign(state.view, state.drive ? inspectionView(state.drive.study, state.drive.brakes) : views[state.focus]);
+    unread();
     loop.wake();
   }
   function keys(e: KeyboardEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === " ") {
       e.preventDefault();
-      onPlay();
+      if (!e.repeat) onPlay();
       return;
     }
     if (e.key === "ArrowLeft") state.view.yaw += 0.18;
@@ -7431,16 +7596,18 @@ function tunnel(
     else if (e.key === "ArrowDown") state.view.pitch = clamp(state.view.pitch - 0.12, lowest(), 1.38);
     else if (e.key === "+" || e.key === "=") state.view.zoom = Math.min(maxZoom(), state.view.zoom + 0.12);
     else if (e.key === "-") state.view.zoom = Math.max(0.37, state.view.zoom - 0.12);
-    else if (e.key === "Home") recentre();
-    else return;
+    else if (e.key !== "Home") return;
     e.preventDefault();
-    loop.wake();
+    if (e.key === "Home") recentre();
+    else moved();
   }
   canvas.addEventListener("pointerleave", hide);
   canvas.addEventListener("pointerdown", down);
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("lostpointercapture", release);
   canvas.addEventListener("wheel", zoom, { passive: false });
+  canvas.addEventListener("gesturestart", pinch);
+  canvas.addEventListener("gesturechange", pinch);
   canvas.addEventListener("keydown", keys);
   canvas.addEventListener("dblclick", recentre);
   function motion() {
@@ -7461,6 +7628,8 @@ function tunnel(
       canvas.removeEventListener("pointermove", move);
       canvas.removeEventListener("lostpointercapture", release);
       canvas.removeEventListener("wheel", zoom);
+      canvas.removeEventListener("gesturestart", pinch);
+      canvas.removeEventListener("gesturechange", pinch);
       canvas.removeEventListener("keydown", keys);
       canvas.removeEventListener("dblclick", recentre);
       reduced.removeEventListener("change", motion);
@@ -7483,6 +7652,7 @@ ${toneRules}
 .ink-aero .tags [data-spin=cw]{--swirl:var(--spin,#36c4ff)}
 .ink-aero .tags [data-spin=ccw]{--swirl:var(--reverse,#ff9145)}
 .ink-aero .tags p{position:absolute;left:12px;top:-12px;display:flex;align-items:center;gap:8px;height:24px;margin:0;padding:0 8px;border-radius:12px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--hair);color:var(--muted);font-variant-numeric:tabular-nums}
+.ink-aero .tags i{font-style:normal;font-size:14px;line-height:1;color:var(--swirl)}
 .ink-aero .tags b{font-weight:500;color:var(--fg)}
 .ink-aero .tags [data-flip] p{left:auto;right:12px}
 .ink-aero .probe[hidden]{display:none}
@@ -7498,7 +7668,8 @@ ${toneRules}
 .ink-aero header{top:var(--pad);justify-content:space-between;align-items:flex-start;gap:16px}
 .ink-aero header>div:first-child{min-width:0}
 .ink-aero .instruments{display:flex;gap:24px}
-.ink-aero .label{color:var(--muted);font-size:12px;letter-spacing:.01em}
+.ink-aero .label .figure{margin-left:8px}
+.ink-aero .label{white-space:nowrap;color:var(--muted);font-size:12px;letter-spacing:.01em}
 .ink-aero strong{display:block;font-size:28px;font-weight:300;letter-spacing:-.04em;line-height:1.2;white-space:nowrap}
 .ink-aero strong small{font-size:max(12px,.36em);font-weight:400;letter-spacing:0;color:var(--muted)}
 .ink-aero .meter{height:1px;background:var(--hair);margin-top:8px}
@@ -7536,8 +7707,10 @@ ${toneRules}
 }
 .ink-aero footer{bottom:var(--pad);flex-direction:column;gap:16px}
 .ink-aero .meta{position:relative;display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:12px}
-.ink-aero .hint{flex:1;min-width:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity .4s}
-.ink-aero .hint:last-child{text-align:right}
+.ink-aero .hint{display:flex;flex:1;flex-wrap:wrap;justify-content:center;min-width:0;height:1lh;white-space:nowrap;overflow:hidden;transition:opacity .4s}
+/* A hint too long for its space wraps below this pixel, out of sight. */
+.ink-aero .hint:before{content:"";width:1px;height:1lh}
+.ink-aero .hint:last-child{justify-content:flex-end}
 .ink-aero[data-moved] .hint.orbit{opacity:0}
 .ink-aero .scale{display:flex;flex:none;align-items:center;gap:8px;margin-left:auto;font-size:11px;white-space:nowrap}
 .ink-aero .rotation span{display:flex;align-items:center;gap:4px;font-weight:600;color:var(--spin,#36c4ff)}
@@ -7546,7 +7719,7 @@ ${toneRules}
 .ink-aero .vortex-switch{width:var(--bar);padding:0;justify-content:center}
 .ink-aero .vortex-switch span{display:none}
 }
-.ink-aero[data-tone=light] .rotation{--spin:#065998;--reverse:#ac380a}
+.ink-aero[data-tone=light] :is(.rotation,.tags){--spin:#065998;--reverse:#ac380a}
 .ink-aero .spectrum{position:relative;height:2px;width:128px;border-radius:1px;background:linear-gradient(90deg,var(--ice),var(--calm) 63.6%,${ember} 97%)}
 .ink-aero .spectrum:after{content:"";position:absolute;left:63.6%;top:-4px;width:1px;height:10px;background:var(--fg)}
 .ink-aero .spectrum.skin{background:linear-gradient(90deg,color-mix(in srgb,var(--ice),var(--fg) 40%),var(--ice) 19%,var(--surface) 50%,${ember} 85%,color-mix(in srgb,${ember},var(--fg) 22%))}
@@ -7571,10 +7744,10 @@ ${toneRules}
 .ink-aero input::-moz-range-track{background:none}
 .ink-aero label:has(input:disabled){opacity:.4;cursor:default}
 .ink-aero input:disabled{cursor:default}
-.ink-aero .notes{position:absolute;right:var(--pad);top:calc(var(--pad) + var(--bar) + 8px);z-index:2;display:flex;flex-direction:column;width:min(384px,calc(100% - 2 * var(--pad)));max-height:min(560px,calc(100% - 2 * var(--pad) - var(--bar) - 160px));border-radius:16px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--hair),inset 0 1px var(--rim),0 24px 48px var(--drop);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);color:var(--body);line-height:1.55;transform-origin:top right;animation:ink-aero-in .22s cubic-bezier(.23,1,.32,1)}
-.ink-aero .notes>div:first-child{display:flex;flex:none;align-items:center;justify-content:space-between;padding:4px 4px 0 24px}
+.ink-aero .notes{position:absolute;right:var(--pad);top:calc(var(--pad) + var(--bar) + 8px);z-index:2;overflow:auto;overscroll-behavior:contain;width:min(384px,calc(100% - 2 * var(--pad)));max-height:min(560px,calc(100% - 2 * var(--pad) - var(--bar) - 160px));border-radius:16px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--hair),inset 0 1px var(--rim),0 24px 48px var(--drop);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);color:var(--body);line-height:1.55;transform-origin:top right;animation:ink-aero-in .22s cubic-bezier(.23,1,.32,1)}
+.ink-aero .notes>div:first-child{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:4px 4px 0 24px;background:var(--paper-top)}
 .ink-aero .notes b{color:var(--fg);font-weight:600}
-.ink-aero .notes>div:last-child{overflow:auto;overscroll-behavior:contain;padding:0 24px 24px}
+.ink-aero .notes>div:last-child{padding:0 24px 24px}
 .ink-aero .notes p{margin:8px 0 0}
 .ink-aero .notes p:first-child{margin:0}
 @keyframes ink-aero-in{from{opacity:0;transform:translateY(-4px) scale(.98)}}
@@ -7591,7 +7764,7 @@ ${toneRules}
 }
 @container rig (max-width:560px){
 .ink-aero .tools{flex-direction:column;width:var(--bar);height:auto;padding:4px 0}
-.ink-aero .mode-switch{top:calc(var(--pad) + 96px)}
+.ink-aero .mode-switch{top:calc(var(--pad) + 112px)}
 .ink-aero .notes{top:var(--pad);right:calc(var(--pad) + var(--bar) + 8px);width:auto;left:var(--pad);max-height:calc(100% - 2 * var(--pad) - 232px)}
 .ink-aero .inputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
 .ink-aero .toggle{padding:0 12px}
@@ -7615,9 +7788,20 @@ ${toneRules}
 .ink-aero .inputs{grid-template-columns:repeat(4,minmax(0,1fr))}
 .ink-aero .scale{position:static;transform:none;height:auto;margin-left:auto;padding:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 }
-@container rig (max-height:470px) and (max-width:799px){.ink-aero .mode-switch{top:calc(var(--pad) + 64px);left:var(--pad);transform:none}}
+@container rig (max-height:470px) and (max-width:719px){.ink-aero .mode-switch{top:calc(var(--pad) + 104px);left:var(--pad);transform:none}}
+@container rig (max-width:340px){.ink-aero .mode-switch{left:var(--pad);transform:none}}
 @media (prefers-reduced-motion:reduce){.ink-aero *,.ink-aero *:before,.ink-aero *:after{transition:none!important;animation:none!important}}
 `;
+const totals = ({ down, frontLoad, drag, frontDrag }: ReturnType<typeof operatingLoads>) => ({
+  down: down + frontLoad,
+  drag: drag + frontDrag,
+});
+const settled = (setup: typeof baseline, density: number) =>
+  settle(
+    { ...platform, rest: setup.ride },
+    (ride, frontRide) => operatingLoads({ ...setup, ride, frontRide }, density),
+    (solution) => solution.axles,
+  );
 const driveControls = [
   ["spread", "Bodywork", 0, 100, 1, "%"],
   ["rpm", "Engine", 3000, 15000, 100, "rpm"],
@@ -7798,7 +7982,7 @@ function Slider({
           value={value}
           disabled={disabled}
           aria-valuetext={joined ? shown + unit : shown + " " + unit}
-          onPointerDown={onScrub && (() => scrub(onScrub))}
+          onPointerDown={onScrub && ((e) => e.button === 0 && scrub(onScrub))}
           onChange={(e) => onChange(Number(e.currentTarget.value))}
         />
         <Ticks position={(value - min) / (max - min)} />
@@ -7886,16 +8070,13 @@ export function Example({
   const density = (sliders.density ?? SLIDERS.density) / 1000;
   // On track the springs carry the downforce. In power-unit mode the car is parked.
   const parked = !!drive;
+  const reference = useMemo(() => totals(settled({ ...baseline, speed: setup.speed }, density).solution), [setup.speed, density]);
   const platformState = useMemo(() => {
     if (parked) {
       const { ride } = setup;
       return { ride, wing: ride, skid: ride, front: ride, rear: ride, rake: 0, plank: 0, plankDrag: 0, solution: operatingLoads(setup, density) };
     }
-    return settle(
-      { ...platform, rest: setup.ride },
-      (ride, frontRide) => operatingLoads({ ...setup, ride, frontRide }, density),
-      (solution) => solution.axles,
-    );
+    return settled(setup, density);
   }, [setup, density, parked]);
   const result = platformState.solution;
   const loaded = useMemo(
@@ -7915,9 +8096,14 @@ export function Example({
     };
   }, [details, parked, loaded, density]);
   const wakeView = focus === "Wake" && !pressure;
-  const down = result.down + result.frontLoad,
-    drag = result.drag + result.frontDrag;
-  const rise = !drive && (details || focus === "Wake" || focus === "Rear") ? wakeRise(loaded, result) : null;
+  const { down, drag } = totals(result);
+  // The load on the part this view looks at.
+  const part = {
+    Front: ["Front wing", result.frontLoad] as const,
+    Floor: ["Floor", result.floorLoad] as const,
+    Rear: ["Rear wing", result.wingLoad] as const,
+  }[focus as "Front" | "Floor" | "Rear"];
+  const rise = !drive && (details || focus === "Wake") ? wakeRise(loaded, result) : null;
   const stopped = paused || (!drive && !show && !vortices);
   useLayoutEffect(() => {
     if (probe.current) probe.current.hidden = true;
@@ -7958,6 +8144,7 @@ export function Example({
   }, []);
   useEffect(() => {
     if (!details) return;
+    notes.current?.querySelector("button")?.focus();
     function closeInfo(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       explain(false);
@@ -7977,10 +8164,13 @@ export function Example({
   function look(label: keyof typeof views) {
     focusOn(label);
     if (focus === label || views[focus] !== views[label]) Object.assign(state.current.view, views[label]);
+    probe.current!.hidden = true;
     sim.current?.wake();
   }
   function reset() {
+    probe.current!.hidden = true;
     if (drive) {
+      setSetup({ ...setup, ride: baseline.ride });
       setDrive({ ...driveDefaults, study: "Assembly", cutaway: true });
       Object.assign(state.current.view, driveViews.Assembly);
       pause(matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -8069,12 +8259,19 @@ export function Example({
             ) : (
               (
                 [
-                  ["Downforce", down, 15000],
-                  ["Drag", drag, 4400],
+                  ["Downforce", down, 15000, reference.down],
+                  ["Drag", drag, 4400, reference.drag],
                 ] as const
-              ).map(([name, value, max]) => (
-                <div key={name} className="reading" aria-label={name + " estimate"}>
-                  <div className="label">{name}</div>
+              ).map(([name, value, max, from]) => (
+                <div key={name} className="reading" role="group" aria-label={name + " estimate"}>
+                  <div className="label">
+                    {name}
+                    {Math.abs(value - from) >= 5 && (
+                      <span className="figure" title="Change from the default setup at this speed, in kN">
+                        {signed((value - from) / 1000, 2, "+")}
+                      </span>
+                    )}
+                  </div>
                   <strong>
                     {(value / 1000).toFixed(2)} <small>kN</small>
                   </strong>
@@ -8103,14 +8300,21 @@ export function Example({
               <>
                 {" · Balance "}
                 <span className="figure">{(result.axles.balance * 100).toFixed(1)}%</span>
-                {focus === "Front" ? " front · Front wing ride " : " front · Loaded ride "}
+                {" front"}
+                {part && (
+                  <>
+                    {` · ${part[0]} `}
+                    <span className="figure">{(part[1] / 1000).toFixed(2)} kN</span>
+                  </>
+                )}
+                {focus === "Front" ? " · Wing ride " : " · Loaded ride "}
                 <span className="figure" data-plank={platformState.plank > 0 || undefined}>
                   {Math.round(focus === "Front" ? platformState.wing : platformState.ride)} mm
                 </span>
                 {platformState.plank > 0 && " on plank"}
               </>
             )}
-            {(focus === "Wake" || focus === "Rear") && rise !== null && (
+            {focus === "Wake" && rise !== null && (
               <> · Wake rise ≈ {(rise * 100).toFixed(1)} cm</>
             )}
           </div>
@@ -8266,7 +8470,7 @@ export function Example({
           <span className={hint ? "hint" : "hint orbit"}>{hint ?? "Drag to orbit · scroll or pinch to zoom"}</span>
           {drive ? null : vortices ? (
             <div className="scale rotation" title="Streamwise rotation seen from behind the car">
-              <span>↻ CW</span> Seen from behind <span>↺ CCW</span>
+              <span>Clockwise</span> seen from behind <span>Counterclockwise</span>
             </div>
           ) : pressure ? (
             <div className="scale" title="Surface pressure coefficient, relative to ambient pressure">
@@ -8274,7 +8478,7 @@ export function Example({
               <span className="spectrum skin" />
               +1
             </div>
-          ) : wakeView ? (
+          ) : !show ? null : wakeView ? (
             <div
               className="scale"
               title="Axial speed divided by free-stream speed. Negative values indicate reverse flow."
@@ -8433,13 +8637,16 @@ export function Example({
                 viscous separation. Loads still use the hybrid model.
               </p>
               <p>
-                <b>Vortices.</b> Each line of spinning air starts where the car sheds circulation: the wing tips,
-                footplates, flap roots, tyres and floor edges. Its strength comes from the change in load there, in
-                m²/s. The cores drift together with the solved flow around the bodywork, turning around each other and
-                their reflections in the road. Streaks wind at the real swirl rate, so a tight helix marks a strong
-                vortex. Orange spins counterclockwise and blue clockwise, seen from behind. The share of floor-edge
-                leakage that rolls up, the split at the front wing tip, tyre strength and core growth are estimates.
-                Breakdown and merging are not modelled.
+                <b>Vortices.</b> Air spills round every free edge that carries load, from its high-pressure face to the low
+                one, and winds up into a vortex. They form along the front endplates, footplates and endplate winglets,
+                the flap roots when the flaps open, the bargeboards, floor edges, floor vanes and diffuser walls, and
+                the rear endplates. Each tyre adds a pair at the road and a pair off its shoulders. Strength is the
+                change in load at the edge, in m²/s. The winglet load includes downwash from the front wing tip.
+                Orange spins counterclockwise and blue clockwise, seen from behind. The arrow on each label shows the
+                turn from where you are looking. Cores widen along the edge that feeds them, then spread slowly
+                downstream, drifting with the solved flow, each other and their reflections in the road. Streaks wind
+                at the real swirl rate. Core sizes, tyre and floor-vane strength, the splits between endplate edges and
+                the share of floor leakage that rolls up are estimates. Breakdown and merging are not modelled.
               </p>
               <p>
                 <b>Unsteady wake.</b> Full, Volume and Wake blend into a reduced model 0.75–1.02 m behind the rear axle.
@@ -8504,8 +8711,7 @@ export function Example({
               </p>
               <p>
                 <b>Particles.</b> Blue indicates suction, grey ambient and orange higher pressure. Particle
-                spacing follows local speed in slow motion. Sidepod flow uses a 2D potential-flow section with a solid
-                floor. Wing slots follow the moving blade surfaces. Nose, halo, floor-edge and cooling paths use
+                spacing follows local speed in slow motion. Sidepod flow is traced through the same 3D solve as the pressure. Wing slots follow the moving blade surfaces. Nose, halo, floor-edge and cooling paths use
                 estimated deflection and losses. The base flow is steady. Full follows each tyre’s paired vortices into
                 the same mean wake, carrying particle travel time across the transition. Outside Wake, colour represents
                 pressure. Wake strength and unsteady motion are estimates. Combined loads include both wings, the

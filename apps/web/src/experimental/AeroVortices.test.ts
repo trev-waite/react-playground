@@ -147,6 +147,58 @@ test("wing-tip circulation follows wing load, and opening one flap spares the ot
   expect(strength(rear, 0, 100)).toBe(strength(rear, 0, 0));
 });
 
+test("every loaded free edge sheds a vortex that spins from its high-pressure face to the low", () => {
+  const at = { ...setup, frontOpening: 40 };
+  const loads = original.operatingLoads(at);
+  const sources = original.vortexSources(at);
+  const spins = new Map<string, number[]>();
+  for (const { name, spin } of sources) spins.set(name, [...(spins.get(name) ?? []), spin]);
+  expect(Object.fromEntries(spins)).toEqual({
+    // Downforce: air rounds the outboard tip from above to below.
+    "Front wing tip": [1], "Footplate": [1], "Flap root": [1], "Endplate winglet": [1], "Rear wing tip": [1], "Rear endplate": [1],
+    // Suction under the floor draws air in below its edges.
+    "Floor edge": [1], "Diffuser": [1],
+    // A board that turns air inboard sheds opposite vortices from crown and foot. The vanes turn it outboard.
+    "Bargeboard": [1], "Bargeboard foot": [-1], "Floor vanes": [-1],
+    "Front tyre": [1, -1], "Front tyre shoulder": [1, -1], "Rear tyre": [1, -1], "Rear tyre shoulder": [1, -1],
+  });
+  // The two endplate edges together shed the whole tip load of each wing.
+  const shed = (name: string) => {
+    const { strength, start, edge } = sources.find(s => s.name === name)!;
+    return strength(start[0] + edge!.length);
+  };
+  expect(shed("Front wing tip") + shed("Footplate")).toBeCloseTo(loads.foreCirculation, 9);
+  expect(shed("Rear wing tip") + shed("Rear endplate")).toBeCloseTo(
+    loads.cl * original.sections.reduce((sum, { c }) => sum + c, 0) / 2, 9);
+});
+
+test("vortices grow along the drawn edge that feeds them", () => {
+  const car = original.geometry();
+  car.chassis();
+  const ground = setup.ride / 1000;
+  const sources = original.vortexSources(setup);
+  const paths = complete(traceVortices(sources, still, ground));
+  for (const [i, { edge, strength, start, core }] of sources.entries()) {
+    if (!edge) continue;
+    const { points } = paths[i]!;
+    const end = start[0] + edge.length;
+    let previous = 0;
+    for (let k = 0; points[k]! < end; k += 6) {
+      const [x, y, z, radius, circulation] = points.slice(k, k + 5) as [number, number, number, number, number];
+      expect(circulation).toBeGreaterThanOrEqual(previous);
+      expect(radius).toBeLessThanOrEqual(core);
+      previous = circulation;
+      let gap = Infinity;
+      for (let v = 0; v < car.vertices.length; v += 10) {
+        const dx = car.vertices[v]! - x;
+        if (Math.abs(dx) < .05) gap = Math.min(gap, Math.hypot(dx, car.vertices[v + 1]! + ground - y, car.vertices[v + 2]! - z));
+      }
+      expect(gap).toBeLessThan(.045);
+    }
+    expect(strength(end)).toBeGreaterThan(.004);
+  }
+});
+
 test("the floor and its board stay inside the FIA's 2026 reference volumes", () => {
   const { lead, kick, exit, step, wall } = original.floorPlan;
   // C2 §4: floor plan. The diffuser roof stays above a line rising 115 mm.

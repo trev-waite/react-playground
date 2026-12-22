@@ -52,8 +52,15 @@ export type VortexSource = {
   end: number;
   core: number;
   strength: (x: number) => number;
-  // Holds the vortex to the edge that feeds it, up to where this returns null.
-  rail?: (x: number) => [number, number] | null;
+  // The free edge that feeds the vortex. It holds the vortex over this length
+  // from the start, while the core widens in proportion to the distance run.
+  edge?: { length: number; at: (x: number) => [number, number] };
+  // Growth of the squared core radius per metre. The default is Squire's law
+  // with the eddy viscosity Bhagwat and Leishman fitted to tip vortices.
+  growth?: number;
+  // Length of the separated wake it starts in. The solved flow closes up
+  // behind a tyre as real air does not, so its drift fades in over this length.
+  separated?: number;
 };
 export type Filament = {
   name: string;
@@ -69,6 +76,8 @@ const smooth = (x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+const peak = ({ strength, start, end, edge }: VortexSource) => strength(Math.min(end, start[0] + (edge?.length ?? 0)));
+
 // March every vortex downstream together. Each one drifts with the solved flow
 // around the bodywork and with the velocity all the others induce, including
 // their mirror images across the centreline and below the road.
@@ -80,8 +89,9 @@ export function* traceVortices(sources: VortexSource[], air: Uint32Array, ride: 
   const lift = ride - fieldRide / 1000;
   const exit = carBox.start[0] + carBox.dims[0] * carBox.spacing[0];
   function drift(x: number, y: number, z: number, self: number) {
+    const { start, separated = 0 } = sources[self]!;
     sampleCarField(air, x, y - lift, z, flow);
-    const inside = 1 - smooth((x - exit + 0.3) / 0.25);
+    const inside = (1 - smooth((x - exit + 0.3) / 0.25)) * (separated ? smooth((x - start[0]) / separated) : 1);
     const u = Math.max(0.35, 1 + (flow[0] - 1) * inside);
     let v = flow[1] * inside,
       w = flow[2] * inside;
@@ -126,14 +136,15 @@ export function* traceVortices(sources: VortexSource[], air: Uint32Array, ride: 
       }
       let state = active.find(a => a.index === index);
       if (!state) active.push((state = { y: y0, z: z0, core2: 0, g: 0, index }));
-      const held = source.rail?.(x);
-      if (held) [state.y, state.z] = held;
       const d = x - x0;
+      const { edge } = source;
+      const run = edge?.length ?? 0;
+      if (edge && d < run) [state.y, state.z] = edge.at(x);
       const strength = source.strength(x);
-      // The core spreads by turbulent diffusion.
-      state.core2 = source.core ** 2 + 0.0016 * d;
+      const formed = run ? Math.min(1, 0.25 + (0.75 * d) / run) : 1;
+      state.core2 = (source.core * formed) ** 2 + (source.growth ?? 0.001 * peak(source)) * Math.max(0, d - run);
       state.g = (source.spin * strength) / (2 * Math.PI);
-      const visible = smooth(d / 0.12) * smooth((source.end - x) / 0.6) * smooth((strength - 0.006) / 0.03);
+      const visible = smooth(d / 0.06) * smooth((source.end - x) / 0.6) * smooth(strength / 0.012);
       filaments[index]!.points.push(x, state.y, state.z, Math.sqrt(state.core2), strength, visible);
     }
     const next = active.map(a => {
@@ -156,13 +167,13 @@ export function* traceVortices(sources: VortexSource[], air: Uint32Array, ride: 
 // own angular speed, so a tight helix marks a strong, concentrated core.
 const streaks = [
   { radius: 0.6, count: 2, level: 1 },
-  { radius: 1.2, count: 3, level: 0.8 },
-  { radius: 2, count: 3, level: 0.42 },
+  { radius: 1.2, count: 3, level: 1 },
+  { radius: 2, count: 4, level: 0.7 },
 ];
 function* vortexMesh(filaments: Filament[]) {
   const vertices: number[] = [],
     indices: number[] = [];
-  function strip(points: number[], spin: number, radius: number, phase: number, level: number, wide: boolean) {
+  function strip(points: number[], strongest: number, spin: number, radius: number, phase: number, level: number, wide: boolean) {
     const start = vertices.length / 10;
     let travel = phase * 0.37,
       angle = phase,
@@ -176,9 +187,9 @@ function* vortexMesh(filaments: Filament[]) {
       for (let c = 0; c < cuts; c++) {
         const f = c / cuts;
         const at = (k: number) => (last ? points[p + k]! : points[p + k]! * (1 - f) + points[p + pointSize + k]! * f);
-        const glow = level * at(5) * (0.35 + 0.65 * smooth(at(4) / 0.3));
+        const glow = level * at(5) * (0.6 + 0.4 * smooth(at(4) / 0.25)) * Math.sqrt(at(4) / strongest);
         for (const edge of [-1, 1])
-          vertices.push(at(0), at(1), at(2), r, angle, twist, edge, travel, spin * glow, wide ? 2.1 * core : 0);
+          vertices.push(at(0), at(1), at(2), r, angle, twist, edge, travel, spin * glow, wide ? 2.6 * core : 0);
         samples++;
         angle += (twist * stationStep) / cuts;
         travel += (stationStep / cuts) * Math.hypot(1, r * twist);
@@ -191,10 +202,12 @@ function* vortexMesh(filaments: Filament[]) {
   }
   for (const { points, spin } of filaments) {
     yield;
-    strip(points, spin, 0, 0, 0.5, true);
+    let strongest = 0;
+    for (let p = 4; p < points.length; p += pointSize) strongest = Math.max(strongest, points[p]!);
+    strip(points, strongest, spin, 0, 0, 0.45, true);
     for (const { radius, count, level } of streaks)
       for (let i = 0; i < count; i++)
-        strip(points, spin, radius, (2 * Math.PI * (i + radius)) / count, level, false);
+        strip(points, strongest, spin, radius, (2 * Math.PI * (i + radius)) / count, level, false);
   }
   return { vertices: new Float32Array(vertices), indices: new Uint32Array(indices) };
 }
@@ -219,11 +232,12 @@ void main(){
   vec2 along=vec2(dot(across,tangent),dot(up,tangent));
   vec2 lateral=vec2(-along.y,along.x)/max(.001,length(along));
   float metres=scale.y*pixelHeight/(2.*gl_Position.w);
-  float width=ribbon.w>0.?max(2.,ribbon.w*metres):clamp(.0042*metres,1.1,2.6);
+  float width=ribbon.w>0.?max(2.,ribbon.w*metres):clamp(.0065*metres,1.5,4.5);
   gl_Position.xy+=lateral*ribbon.x*width*2.*gl_Position.w/pixelHeight*vec2(scale.x/scale.y,1.);
   across1=ribbon.x;
   travel=ribbon.y;
-  spin=ribbon.z*mirror;
+  // A ribbon has no width to show when seen end on.
+  spin=ribbon.z*mirror*(ribbon.w>0.?smoothstep(.2,.7,length(along)):1.);
   soft=ribbon.w>0.?1:0;
 }`;
 }
@@ -234,9 +248,10 @@ flat in int soft;
 uniform float time;
 uniform highp sampler2D sceneDepth;
 uniform bool hardwareDepth,lightPaper;
+uniform float hidden;
 out vec4 color;
 void main(){
-  if(!hardwareDepth&&gl_FragCoord.z>texelFetch(sceneDepth,ivec2(gl_FragCoord.xy),0).r)discard;
+  bool behind=hardwareDepth?hidden>0.:gl_FragCoord.z>texelFetch(sceneDepth,ivec2(gl_FragCoord.xy),0).r;
   vec3 cool=lightPaper?vec3(.02,.36,.68):vec3(.21,.77,1.);
   vec3 warm=lightPaper?vec3(.83,.26,.045):vec3(1.,.52,.18);
   vec3 c=spin<0.?cool:warm;
@@ -247,10 +262,11 @@ void main(){
     // and an integer number of pulses per main particle cycle.
     float wave=fract((travel-time)*3.125);
     float pulse=smoothstep(.1,.86,wave)*(1.-smoothstep(.86,1.,wave));
-    alpha=(.3+.7*pulse)*(1.-smoothstep(.2,1.,abs(across1)));
+    alpha=(.5+.5*pulse)*(1.-smoothstep(.2,1.,abs(across1)));
     c=mix(c,lightPaper?c*.55:vec3(1.),.5*pulse);
   }
-  alpha*=abs(spin);
+  // What the car covers stays faintly visible through it.
+  alpha*=abs(spin)*(behind?.1:1.);
   color=vec4(c*alpha,alpha);
 }`;
 
@@ -263,6 +279,7 @@ export function vortexPass(gl: WebGL2RenderingContext, program: WebGLProgram, bu
   const hardware = gl.getUniformLocation(program, "hardwareDepth");
   const depth = gl.getUniformLocation(program, "sceneDepth");
   const pixels = gl.getUniformLocation(program, "pixelHeight");
+  const hidden = gl.getUniformLocation(program, "hidden");
   let job: Generator<void, { filaments: Filament[]; mesh: VortexMesh }> | undefined;
   let ready = "",
     building = "",
@@ -303,10 +320,16 @@ export function vortexPass(gl: WebGL2RenderingContext, program: WebGLProgram, bu
       gl.uniform1i(light, lightPaper ? 1 : 0);
       gl.enable(gl.BLEND);
       gl.depthMask(false);
-      for (const side of [-1, 1]) {
-        gl.uniform1f(mirror, side);
-        buffer.draw();
+      // Sampled depth settles both cases at once. The depth test needs a pass for each.
+      for (const covered of direct ? [1, 0] : [0]) {
+        gl.uniform1f(hidden, covered);
+        gl.depthFunc(covered ? gl.GREATER : gl.LESS);
+        for (const side of [-1, 1]) {
+          gl.uniform1f(mirror, side);
+          buffer.draw();
+        }
       }
+      gl.depthFunc(gl.LESS);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     },
