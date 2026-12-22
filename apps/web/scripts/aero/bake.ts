@@ -2,7 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tunnelMask } from "../../src/experimental/ideas/RearAero/source";
+import { tunnelMask } from "../../src/experimental/ideas/F1Aero/source";
 
 const corners = [18, 95].flatMap(ride => [0, 100].flatMap(front => [0, 100].map(rear => [ride, front, rear] as const)));
 const holdout = [56.5, 50, 50] as const;
@@ -97,7 +97,7 @@ try {
     for (let i = c; i < length; i += 4) error += (bytes[i]! * scales[c]! - check[i]!) ** 2;
     console.log(["axial", "vertical", "lateral", "pressure"][c], "holdout RMSE", Math.sqrt(error / (length / 4)));
   }
-  const source = Bun.file(join(import.meta.dir, "../../src/experimental/ideas/RearAero/source.tsx"));
+  const source = Bun.file(join(import.meta.dir, "../../src/experimental/ideas/F1Aero/source.tsx"));
   const before = await source.text();
   const next = before
     .replace(/const wakeMotion =[^;]*;/, 'const wakeMotion = "' + encoded + '";')
@@ -106,6 +106,6 @@ try {
     .replace(/const wakeScales =\s*[^;]*;/, "const wakeScales = " + JSON.stringify(scales) + ";").replace(/const wakeBytes =\s*[^;]*;/, 'const wakeBytes = "' + Buffer.from(bytes.buffer).toString("base64") + '";');
   if (!next.includes(encoded) || !next.includes(Buffer.from(bytes.buffer).toString("base64"))) throw new Error("Missing wake coefficients");
   await Bun.write(source, next);
-  const metadata = Bun.file(join(import.meta.dir, "../../src/experimental/ideas/RearAero/project.json"));
+  const metadata = Bun.file(join(import.meta.dir, "../../src/experimental/ideas/F1Aero/project.json"));
   await Bun.write(metadata, JSON.stringify({ ...await metadata.json(), sourceDigest: new Bun.CryptoHasher("sha256").update(next).digest("hex") }, null, 2) + "\n");
 } finally { await rm(dir, { recursive: true, force: true }); }

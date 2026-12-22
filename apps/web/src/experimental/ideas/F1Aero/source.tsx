@@ -5829,16 +5829,61 @@ export function wingWash({ foreWing, field }: ReturnType<typeof loads>) {
   return out;
 }
 
-// Each tone sets the card's ground, top to bottom, and everything drawn
-// on it. Surfaces take their own colour, or follow the ground behind them
-// to sit a small step off it. Glow is the falloff inside an edge, light
-// added in the dark tones and shade taken away in the light one. Base
-// starts the light tone's shading below white so bright parts keep their
-// form, and depth sets how far shadows and occlusion fall. Ice marks
-// suction, and ember pressure and the one warm accent, in every tone.
+// Each finish sets the card's ground and everything drawn on it. Real
+// paints the car and lights it. The others draw it in line, on a ground that
+// runs from paperTop to paperBottom. There, surfaces take their own colour,
+// or follow the ground behind them to sit a small step off it. Glow is the
+// falloff inside an edge, light added in the dark finishes and shade taken
+// away in Paper. Base starts Paper's shading below white so bright parts keep
+// their form, and depth sets how far shadows and occlusion fall. Ice marks
+// suction, and ember pressure and the one warm accent, in every line finish.
 const ember = "#ff8f45";
+// A diverging scale over a dark neutral: both signs brighten away from
+// ambient, so strong loads stand out in either direction.
+const pressureStops = [
+  [-1, "#d8f6ff"],
+  [-0.62, "#38c1ff"],
+  [-0.28, "#2268cf"],
+  [0, "#30363f"],
+  [0.35, "#a5512a"],
+  [0.7, "#ff9d3c"],
+  [1, "#ffe9b0"],
+] as const;
 const tones = {
-  light: {
+  real: {
+    paperTop: "#181c21",
+    paperBottom: "#0d1013",
+    surface: "#30363f",
+    ink: "#f4f5f5",
+    calm: "#87a1b8",
+    ice: "#36c4ff",
+    sand: "#ffe441",
+    glow: [0, 0, 0],
+    follow: 0,
+    base: 1,
+    depth: 1,
+    page: {
+      scheme: "dark",
+      fg: "#f4f5f5",
+      muted: "#a3aab2",
+      body: "#c9ced3",
+      quiet: "#ffffffa8",
+      fade: "#ffffff12",
+      hair: "#ffffff26",
+      hairStrong: "#ffffff63",
+      rim: "#ffffff1f",
+      drop: "#00000088",
+      sheen: "linear-gradient(#1f242aeb,#15181deb)",
+      glass: "#15181df2",
+      mark: "linear-gradient(#ffffff2e,#ffffff14 70%)",
+      markEdge: "#ffffff70",
+      ground: "radial-gradient(ellipse at 50% 47%,#22282e 0%,#111418 59%,#0d1013)",
+      cpScale: "linear-gradient(90deg,#288fff,#3cdb9f 64%,#ffe441 78%,#ff462f)",
+      skinScale: `linear-gradient(90deg,${pressureStops.map(([at, hex]) => `${hex} ${50 + 50 * at}%`).join(",")})`,
+      speedScale: "linear-gradient(90deg,#ff462f,#ffe441 45%,#3cdb9f 71%,#288fff)",
+    },
+  },
+  paper: {
     paperTop: "#ffffff",
     paperBottom: "#f8f8f7",
     surface: "#fdfdfc",
@@ -5867,7 +5912,7 @@ const tones = {
       markEdge: "#141518",
     },
   },
-  dark: {
+  ink: {
     paperTop: "#060607",
     paperBottom: "#161618",
     surface: "#1c1c1f",
@@ -5935,6 +5980,7 @@ const rgb = (hex: string) =>
     .join(",");
 const toneColors = ["paperTop", "paperBottom", "surface", "ink", "calm", "ice", "sand"] as const;
 const toneUniforms = `
+uniform bool painted;
 uniform vec3 ${toneColors.map((name) => name + "Tone").join(",")},glowTone;
 uniform float followTone,baseTone,depthTone;`;
 const toneRules = toneOrder
@@ -5944,7 +5990,7 @@ const toneRules = toneOrder
     const variables = Object.entries({ paperTop, paperBottom, surface, calm, ice, sand, ...colors })
       .map(([key, value]) => `--${key.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}:${value}`)
       .join(";");
-    return `.ink-aero[data-tone=${name}]{color-scheme:${scheme};${variables}}`;
+    return `.f1-aero[data-tone=${name}]{color-scheme:${scheme};${variables}}`;
   })
   .join("\n");
 const projection = `
@@ -6023,9 +6069,19 @@ void main(){
 }`;
 // Ambient skin keeps the surface tone. Suction cools to ice and pressure
 // warms to ember, and both extremes lean towards the ink.
+const stopColor = (hex: string) =>
+  `vec3(${[1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).join(",")})`;
 const pressurePaint = `
 vec3 pressureTint(float cp){
   float s=pressureScale(cp);
+  if(painted){
+    vec3 c=${stopColor(pressureStops[0][1])};
+    ${pressureStops
+      .slice(1)
+      .map(([at, hex], i) => `c=mix(c,${stopColor(hex)},smoothstep(float(${pressureStops[i]![0]}),float(${at}),s));`)
+      .join("\n    ")}
+    return c;
+  }
   vec3 rest=mix(surfaceTone,backdrop(),followTone);
   vec3 cool=mix(mix(rest,iceTone,smoothstep(0.,.62,-s)),inkTone,.42*smoothstep(.62,1.1,-s));
   vec3 warm=mix(mix(rest,vec3(${rgb(ember)}),smoothstep(0.,.7,s)),inkTone,.22*smoothstep(.7,1.,s));
@@ -6054,7 +6110,7 @@ out vec4 color;
 float sq(float a){return a*a;}
 float soft(float d,float width){return exp(-sq(d/width));}
 float rideAt(vec3 p){return ride+pitch*(p.x+${-throatX});}
-// 1 paints the pressure field, 2 writes it out for the probe.
+// 1 paints the pressure field, 2 writes it out for the probe and -1 mutes the car.
 uniform int paintMode;
 ${surfacePressure({
   half: frontHalf,
@@ -6088,6 +6144,27 @@ vec3 backdrop(){
   return mix(paperTopTone,paperBottomTone,t);
 }
 ${pressurePaint}
+vec3 studio(vec3 r,float rough){
+  float ceiling=soft(r.y-.69,.05+.27*rough);
+  float stripe=soft(r.x+.31*r.z-.17,.051+.3*rough);
+  float edge=soft(abs(r.z)-.88,.04+.22*rough);
+  return vec3(.12,.15,.18)*(.51+.48*r.y)+
+    vec3(.94,.965,1.)*(ceiling*(.62+.38*r.z)+stripe*.52*smoothstep(.02,.33,r.y)+edge*.29+.31*soft(r.x-.73,.04+.13*rough))
+    +vec3(.45,.29,.17)*soft(r.y-.04,.056+.11*rough)*max(r.x,0.)
+    +vec3(.43,.52,.63)*soft(r.y+.19*r.z-.23,.016+.19*rough)*smoothstep(.2,.82,-r.x);
+}
+// Two-over, two-under twill. Fade the tow relief before its projected
+// period falls below the pixel footprint. Keep the resin reflection smooth.
+float twill(vec3 p,vec3 r){
+  vec2 q=vec2(p.x+.81*p.z,p.y-.73*p.z)*385.;
+  q=mat2(.7071,-.7071,.7071,.7071)*q;
+  float footprint=max(length(dFdx(q)),length(dFdy(q)));
+  float warp=step(2.,mod(floor(q.x)+floor(q.y),4.));
+  vec2 tow=fract(q)*2.-1.;
+  float crown=1.-mix(tow.x*tow.x,tow.y*tow.y,warp);
+  float lobe=mix(r.x+.61*r.z,r.y-.51*r.z,warp);
+  return (crown*(.34+.94*soft(lobe,.45))-.47)*(1.-smoothstep(.20,.92,footprint));
+}
 void main(){
   int k=part>=40?part:part%20;
   vec3 p=P;
@@ -6103,7 +6180,8 @@ void main(){
     float contact=exp(-sq(min(abs(p.x),abs(p.x+${-frontAxle}))/.244)-sq((abs(p.z)-wheelZ)/halfWidth));
     float pool=exp(-sq((p.x+1.55)/2.)-sq(p.z/.735));
     float lit=visibility(p);
-    float shade=(1.-.38*(1.-lit)*(1.-smoothstep(1.4,2.6,length(vec2(p.x+1.72,p.z)))))*(1.-.5*contact)*(1.-.1*pool);
+    float shade=painted?(.46+.54*lit)*(1.-.68*contact)*(1.-.51*pool):
+      (1.-.38*(1.-lit)*(1.-smoothstep(1.4,2.6,length(vec2(p.x+1.72,p.z)))))*(1.-.5*contact)*(1.-.1*pool);
     vec3 ground=backdrop();
     if(road.z>0.){
       float ahead=max(0.,-1.8-p.x),along=road.x-1.8-p.x,at=min(ahead/${roadSpacing}.,${roadPoints - 1.01}),t=fract(at);
@@ -6121,10 +6199,20 @@ void main(){
       float rubber=exp(-sq((abs(p.z-offset)-.78)/.42));
       float grit=(hash(floor(vec2(along*3.,p.z*22.)))-.5)*(1.-smoothstep(.05,.5,max(blur*.6,px*6.)));
       float haze=exp(-sq(length(p.xz-eye.xz)/95.));
+      if(painted){
+        vec3 tone=vec3(.92,1.,1.08)*(.15-.045*rubber+.03*grit-.05*seam-.07*verge);
+        tone=mix(tone,vec3(.62),edge);
+        tone=mix(tone,mix(vec3(.86,.36,.04),vec3(.7),stripe),kerb);
+        color=vec4(tone*shade*haze,haze);return;
+      }
       float tone=.09+.05*rubber+.03*grit+.05*seam-.05*verge;
       tone=mix(tone,.5,edge*.8);
       vec3 mark=mix(mix(ground,inkTone,tone),mix(vec3(1.,.42,.12),surfaceTone,stripe),kerb*.85);
       color=vec4(mix(ground,mark*shade,haze),1.);return;
+    }
+    if(painted){
+      float value=(.104+.032*max(line.x,line.y)+.027*pool)*shade;
+      color=vec4(vec3(.92,1.,1.08)*value*fade,fade);return;
     }
     vec3 tone=ground*shade+(inkTone-ground)*.035*max(line.x,line.y);
     color=vec4(tone*fade,fade);return;
@@ -6142,6 +6230,13 @@ void main(){
     float ao=eye.y<0.?1.:.57+.43*smoothstep(.0,.32,p.y);
     ao*=1.-.39*soft(length(vec2(p.x,p.y-${hubHeight(rearTyre)})),.394)*soft(abs(p.z)-.54,.21);
     vec3 tint=pressureTint(cp);
+    if(painted){
+      // Even light from every side keeps the scale readable, also from below.
+      float form=.62+.22*n.y*n.y+.16*max(dot(key,n),0.)+.16*facing;
+      vec3 c=tint*(form*mix(1.,ao,.45)+.4*pow(1.-min(facing,1.),4.))+.05*soft(reflect(-v,n).y-.69,.11);
+      color=vec4(mix(c,vec3(1.),.34*isobars(cp)),1.);
+      return;
+    }
     float form=(.5+.5*dot(key,n))*(1.-.1*depthTone),rim=1.-min(facing,1.);
     vec3 c=tint*(eye.y<0.?.86+.14*facing:(.8+.3*form+.05*n.y)*mix(1.,ao,.4));
     c+=glowTone*(.2*pow(rim,2.6)+.34*pow(rim,7.)+.02)*.7*tint;
@@ -6151,12 +6246,12 @@ void main(){
   vec3 r=reflect(-v,n);
   float sun=visibility(p+n*(lightFrame.z>1.?.0007:.003));
   p-=shift;
-  float ao=1.;
+  float ao=1.,z=abs(p.z);
   // Contact shade follows the bodywork. The power unit sets its own below.
   if(part<40){
-    ao=.57+.43*smoothstep(.0,.32,p.y);
+    // A work light from below while the camera inspects the painted floor.
+    ao=painted&&eye.y<0.?1.:.57+.43*smoothstep(.0,.32,p.y);
     ao*=1.-.39*soft(length(vec2(p.x,p.y-${hubHeight(rearTyre)})),.394)*soft(abs(p.z)-.54,.21);
-    float z=abs(p.z);
     if(p.x< -3.64){
       ao*=1.-.39*soft(z-.715,.031)*soft(p.y-rideAt(p)-.136,.116);
       ao*=1.-.45*soft(z-.103,.038)*soft(p.x+4.206,.091)*soft(p.y-rideAt(p)-.097,.075);
@@ -6171,7 +6266,169 @@ void main(){
     if(lightFrame.z>1.6&&lightFrame.w<1.)ao=mix(ao,1.,.54);
   }
   float grain=hash(floor(gl_FragCoord.xy))-.5;
-  // Every surface is one tone close to the ground. Form comes from a
+  if(painted){
+    float diffuse=.32+.293*max(n.y,0.)+.53*max(dot(key,n),0.)*sun+.09*max(n.x,0.);
+    if(part<40&&lightFrame.z>1.6&&lightFrame.w<1.)
+      diffuse+=.19*facing+.21*max(dot(n,normalize(vec3(-.8,.52,-.69))),0.);
+    vec3 ink=vec3(.057,.058,.062);
+    float rough=.24,shine=.36;
+    if(part<40){
+      if(k==1||k==13){
+        ink=vec3(1.,.475,.047);
+        rough=.165;shine=.25;
+        if(k==1){
+          float h=p.y-rideAt(p);
+          float belt=.213+.147*(p.x+3.9)-.058*smoothstep(-2.59,-1.99,p.x);
+          belt=mix(belt,.502,smoothstep(-2.29,-2.05,p.x));
+          belt*=1.-smoothstep(-1.605,-1.28,p.x);
+          float aa=max(.0005,.55*fwidth(h-belt));
+          if(p.x< -1.28)ink=mix(vec3(.065,.069,.078),ink,smoothstep(-aa,aa,h-belt));
+          if(p.x< -3.86)ink=vec3(.065,.069,.078);
+          if(p.x> -1.65 && p.x<-.27 && p.x+.93*h>-.954 && p.x+.93*h<-.336)ink=vec3(.06,.067,.086);
+          // Bare carbon below the sidepod overhang.
+          if(p.x> -1.65 && p.x<-.42 && h<.31)ink=vec3(.057,.058,.062);
+        }
+        if(k==13){
+          float edge=p.y-rideAt(p)-.196-.11*(p.x+.84);
+          if(abs(p.z)<.024)edge=p.y-rideAt(p)-.724+.239*(p.x+.78);
+          ink=mix(vec3(.061,.071,.094),vec3(1.,.265,.046),smoothstep(.044,.05,edge));
+          ink=mix(ink,vec3(1.,.475,.047),smoothstep(.156,.162,edge));
+          ink*=1.-.68*soft(edge-.024,.007);
+          if(abs(p.z)<.024)ink=mix(vec3(.054,.057,.06),vec3(1.,.46,.036),smoothstep(-.037,-.032,edge));
+        }
+      }
+      if(k==14){
+        float angle=fract(uv.y+.17);
+        float bodyU=max(0.,(uv.x-.2)/.8);
+        float split=sin(bodyU*10.+.35)*.023+.068;
+        float paintMask=smoothstep(split,split+.002,angle)*(1.-smoothstep(.38,.382,angle));
+        paintMask*=smoothstep(.166,.168,uv.x);
+        paintMask*=1.-smoothstep(.32,.322,bodyU+.49*(angle-.18)) + smoothstep(.57,.572,bodyU+.49*(angle-.18));
+        ink=mix(vec3(.063,.072,.09),vec3(1.,.475,.047),paintMask);
+        float panel=min(abs(bodyU-.12),abs(bodyU-.57));
+        float footprint=max(fwidth(bodyU),.0001);
+        float seam=(1.-smoothstep(.00045,.00045+footprint,panel))*min(1.,.0015/footprint);
+        ink*=1.-.77*seam*(1.-smoothstep(.36,.414,angle));
+        rough=.174;
+      }
+      if(k==18){
+        float line=p.y-rideAt(p)-.679+.097*(p.x-.42);
+        ink=mix(vec3(.054,.055,.057),vec3(1.,.46,.034),smoothstep(0.,.002,line));
+        rough=.18;
+      }
+      if(k==15){
+        bool face=abs(n.z)>.72&&z>.65;
+        float band=face?min(min(min(uv.y-.124,.939-uv.y),uv.x-.048),.72-uv.x+.58*(uv.y-.5)):min(min(z-.156,.646-z),min(uv.x-.12,.91-uv.x)*.31);
+        if(face && n.z*p.z<0.)band=-1.;
+        ink=mix(vec3(.067,.073,.082),vec3(1.,.49,.054),smoothstep(0.,.007,band));
+        rough=.155;shine=.29;
+      }
+      if(k==16){ink=vec3(.095,.097,.101);rough=.28;shine=.3;}
+      if(k==17){
+        float radius=length(vec2(frontAxle?p.x+${-frontAxle}:p.x,p.y-hubHeight));
+        ink=mix(vec3(.12,.124,.128),vec3(1.,.48,.043),soft(radius-.181,.0017));
+        shine=.61;
+        rough=.197;
+      }
+      if(k==2||k==9){
+        rough=.74;shine=.196;
+        float wear=sin(840.*p.z+sin(p.y*55.)*.08)*(1.-smoothstep(.3,2.7,fwidth(p.z)*840.));
+        ink=vec3(.083,.084,.087)+.036*grain+.034*soft(abs(n.z)-.49,.23)+.007*wear;
+        if(k==9){
+          vec2 d=vec2(p.x< -2.?p.x+${-frontAxle}:p.x,p.y-hubHeight);
+          float angle=frontAxle?tireSpin.x:tireSpin.y;
+          d=mat2(cos(angle),-sin(angle),sin(angle),cos(angle))*d;
+          vec2 st=vec2(d.x*sign(p.z),-d.y)/.7+.5;
+          float mark=texture(marks,vec2(st.x,st.y*.80)).r;
+          ink=mix(ink,vec3(.89,.901,.905),mark);
+        }
+      }
+      if(k==3||k==7){
+        ink=k==3?vec3(.32,.341,.366):vec3(.334,.328,.317);
+        rough=k==3?.25:.185;shine=.86;
+      }
+      if(k==19){ink=vec3(.24,.295,.338);rough=.055;shine=1.12;}
+      if(k==4)ink=vec3(.11,.125,.153);
+      if(k==5){color=vec4(1.,.078+.28*pow(facing,6.),.02,1.);return;}
+      if(k==6){ink=vec3(.18,.20,.223);shine=.323;}
+      if(k==8){
+        float stamp=texture(marks,vec2(uv.x,.802+.194*(1.-uv.y))).r;
+        if(stamp<.25)discard;
+        ink=abs(p.z)<.08?vec3(.96):vec3(.03,.04,.058);
+        shine=.13;
+      }
+      if(k==0||k==12||k==10||k==16){
+        float loom=twill(p,r);
+        ink=(k==16?vec3(.078,.081,.086):vec3(.049,.05,.053))+loom*.05;
+        rough=k==0?.31:.164;
+        shine=(k==0?.178:.276)+.092*loom;
+        if(k==10){
+          float t=.5+.5*cos(uv.x*3.14159);
+          float text=texture(marks,vec2(1.-uv.y,.802+.194*t)).r;
+          ink=mix(ink,vec3(1.95,2.,2.1),text);
+        }
+      }
+    }else{
+      float tool=.012*grain;
+      diffuse=.34+.24*max(n.y,0.)+.61*max(dot(key,n),0.)*sun+.17*facing;
+      ao=.82+.18*smoothstep(0.,.19,p.y);
+      ink=vec3(.291,.309,.331);rough=.19;shine=.83;
+      if(part==41){ink=vec3(.424,.437,.449);rough=.116;shine=.95;}
+      if(part==60){ink=texture(art,uv).rgb*1.12;rough=.42;shine=.16;}
+      if(part==61){
+        vec3 lit=texture(dash,uv).rgb;
+        color=vec4(lit+studio(r,.12)*(.018+.12*pow(1.-facing,4.)),1.);
+        return;
+      }
+      if(part==62){
+        float loom=twill(vec3(uv,0.),r);
+        ink=vec3(.086,.09,.096)+.05*loom;rough=.2;shine=.25+.09*loom;tool*=.3;
+      }
+      if(part==42){ink=vec3(.07,.078,.083);rough=.35;shine=.21;}
+      if(part==49){
+        float phase=uv.y*150.79645;
+        float twillAmt=cos(phase)*sin(uv.x*760.+phase)*(1.-smoothstep(.7,2.8,fwidth(phase)));
+        ink=vec3(.079,.082,.087)+.005*twillAmt;rough=.31;shine=.205+.009*twillAmt;
+        tool*=.18;
+      }
+      if(part==44||part==46){ink=vec3(.77,.322,.118);rough=.23;}
+      if(part==45){ink=vec3(1.,.405,.043);rough=.22;shine=.29;}
+      if(part==47){
+        float heat=(1.-smoothstep(.31,.78,uv.x))*step(p.x,-.5);
+        ink=mix(vec3(.114,.102,.098),vec3(.279,.191,.123),heat*.76);
+        ink=mix(ink,vec3(.167,.146,.19),soft(heat-.55,.25));
+        rough=.33;shine=.42;
+      }
+      if(part==48){ink=vec3(.279,.287,.295);rough=.34;shine=.49;tool*=2.4;}
+      ink+=tool;
+    }
+    float fresnel=pow(1.-clamp(facing,0.,1.),4.);
+    vec3 env=studio(r,rough);
+    if(k==3||k==7||k==41||k==43||k==44||k==46||k==47||k==48){
+      // Brushed metals broaden the strip light along the grinding direction.
+      float brush=soft(r.y-.45*r.z-.31,.045+rough*.32)*(.27+.73*abs(r.x));
+      env=(env+vec3(.42,.435,.45)*brush)*mix(vec3(1.),ink/max(.001,max(ink.r,ink.b)),k==47?.35:.78);
+      env=env/(1.+.34*env);
+      if(k==7)env*=vec3(1.,.995,.98);
+    }
+    vec3 c=ink*diffuse+env*(shine+.33*fresnel)*(part>=40?.55+.45*sun:.31+.69*sun);
+    // Daylight fills the open cockpit.
+    if(road.z>0.&&k!=1&&(k<13||k>18||k==16))c=c*1.3+ink*.14;
+    c+=vec3(.26,.315,.407)*fresnel*(1.-rough*.64);
+    if(k==1||k==13||k==14||k==15||k==18){
+      c+=vec3(.255,.257,.26)*soft(r.y+.21*r.z-.45,.025)*smoothstep(.28,.81,-r.x)*(.48+.52*sun);
+      c+=vec3(.119,.118,.111)*soft(r.x+.47*r.z-.35,.082)*smoothstep(.2,.7,r.y);
+    }else if(k==0||k==12){
+      c+=vec3(.264,.257,.242)*soft(r.z-.39*r.x-.275,.023)*smoothstep(-.06,.52,r.y);
+    }
+    if(eye.y<0.)c+=vec3(.44,.46,.49)*pow(max(dot(n,normalize(vec3(.42,-1.,.2*sign(p.z)))),0.),7.);
+    c*=ao;
+    // Vortices glow orange and blue. A quiet car keeps them apart from its paint.
+    if(paintMode<0)c=mix(vec3(dot(c,vec3(.3,.59,.11))),c,.2)*.55;
+    color=vec4(c+.012*grain,1.);
+    return;
+  }
+  // Every line surface is one tone close to the ground. Form comes from a
   // wrapped key light and a thin falloff at grazing angles.
   float lift=.06,sheen=1.;
   if(k==2||k==9){lift=-.05;sheen=.6;}
@@ -6230,9 +6487,15 @@ void main(){
 
 const palette = `
 ${toneUniforms}
-// Diverging about ambient: suction cools to ice, pressure warms to ember,
+// Real runs blue, green and red. In line, suction cools to ice, pressure warms to ember,
 // and air near ambient settles to a quiet tone close to the ground.
 vec3 pressure(float cp){
+  if(painted){
+    vec3 green=vec3(.20,.909,.58);
+    vec3 yellow=vec3(1.,.85,.16);
+    return cp<0.?mix(green,vec3(.09,.564,1.),smoothstep(0.,1.36,-cp)):
+      mix(mix(green,yellow,smoothstep(.0,.275,cp)),vec3(1.,.157,.048),smoothstep(.275,.75,cp));
+  }
   return cp<0.?mix(calmTone,iceTone,smoothstep(0.,1.36,-cp)):
     mix(calmTone,vec3(${rgb(ember)}),smoothstep(.04,.75,cp));
 }`;
@@ -6288,7 +6551,7 @@ void main(){
       float speed=cp;
       // Slow air warms to sand; only stalled and reversed flow reaches the accent.
       float slow=1.-speed;
-      dye=speed>1.?pressure(-2.72*slow):mix(mix(calmTone,sandTone,smoothstep(.05,.9,slow)),vec3(${rgb(ember)}),smoothstep(.85,1.2,slow));
+      dye=speed>1.?pressure(-2.72*slow):painted?pressure(.625*slow):mix(mix(calmTone,sandTone,smoothstep(.05,.9,slow)),vec3(${rgb(ember)}),smoothstep(.85,1.2,slow));
       fade*=(.48+.37*smoothstep(.0,.5,abs(1.-speed)))*mix(.26,1.,smoothstep(.02,.14,abs(1.-speed)));
     }else fade*=.6;
   }else if(volume){
@@ -6505,21 +6768,26 @@ export function shadowRanges({ vertices, indices }: Batch) {
   const combined = new Uint32Array(indices.length * 3);
   combined.set(indices);
   let tail = indices.length;
-  const lightX = (k: number, ride: number) => {
-    const p = indices[k]! * stride;
-    return 0.5 + 0.1605 * (vertices[p]! + 0.44 * (vertices[p + 1]! + ride * vertices[p + 9]!) + 1.78);
-  };
-  const append = (i: number) => {
-    combined[tail++] = indices[i]!;
-    combined[tail++] = indices[i + 1]!;
-    combined[tail++] = indices[i + 2]!;
-  };
-  for (let i = 0; i < indices.length; i += 3) {
-    if (Math.min(lightX(i, 0.018), lightX(i + 1, 0.018), lightX(i + 2, 0.018)) <= frontCutoff + 0.001) append(i);
+  const count = vertices.length / stride;
+  // Whether each vertex can reach the front cut (1) or the rear cut (2).
+  const reach = new Uint8Array(count);
+  for (let i = 0, p = 0; i < count; i++, p += stride) {
+    const lightX = (ride: number) =>
+      0.5 + 0.1605 * (vertices[p]! + 0.44 * (vertices[p + 1]! + ride * vertices[p + 9]!) + 1.78);
+    reach[i] = (lightX(0.018) <= frontCutoff + 0.001 ? 1 : 0) | (lightX(0.095) >= rearCutoff - 0.001 ? 2 : 0);
   }
-  const split = tail - indices.length;
-  for (let i = 0; i < indices.length; i += 3) {
-    if (Math.max(lightX(i, 0.095), lightX(i + 1, 0.095), lightX(i + 2, 0.095)) >= rearCutoff - 0.001) append(i);
+  let split = 0;
+  for (const side of [1, 2]) {
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = indices[i]!,
+        b = indices[i + 1]!,
+        c = indices[i + 2]!;
+      if (!((reach[a]! | reach[b]! | reach[c]!) & side)) continue;
+      combined[tail++] = a;
+      combined[tail++] = b;
+      combined[tail++] = c;
+    }
+    if (side === 1) split = tail - indices.length;
   }
   return { indices: combined.subarray(0, tail), split };
 }
@@ -6609,9 +6877,18 @@ function frozenScene(gl: WebGL2RenderingContext) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.depthFunc(gl.LESS);
     },
-    // Bind the finished colour and depth on units 5 and 6 for the contour
+    // Show the finished colour as it is, or bind the finished colour and depth on units 5 and 6 for the contour
     // pass, resolving the multisampled target into its own pair first.
-    present(multisampled = false) {
+    present(multisampled: boolean, line: boolean) {
+      if (!line) {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, multisampled ? target : resolved);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        // Clear before blitting so the browser cannot defer its canvas clear until the dye draw.
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        copy(gl.COLOR_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        return;
+      }
       if (multisampled) {
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, final);
@@ -6641,7 +6918,7 @@ function frozenScene(gl: WebGL2RenderingContext) {
   };
 }
 
-function* voxelize(parts: Batch[], ride: number, dims: number[], spacing: number[], start: number[]) {
+export function* voxelize(parts: Batch[], ride: number, dims: number[], spacing: number[], start: number[]) {
   const nx = dims[0]!,
     ny = dims[1]!,
     nz = dims[2]!,
@@ -7181,6 +7458,7 @@ void main(){
       gl.useProgram(program);
       for (const name of toneColors)
         gl.uniform3fv(gl.getUniformLocation(program, name + "Tone"), channels(values[name]));
+      gl.uniform1i(gl.getUniformLocation(program, "painted"), next === "real" ? 1 : 0);
       gl.uniform3fv(gl.getUniformLocation(program, "glowTone"), values.glow);
       gl.uniform1f(gl.getUniformLocation(program, "followTone"), values.follow);
       gl.uniform1f(gl.getUniformLocation(program, "baseTone"), values.base);
@@ -7710,7 +7988,12 @@ void main(){
     // Contour the scene only when it changed, inside the redrawn box when
     // only a flap moved, and keep the result for frames that add only air.
     function show(multisampled = false) {
-      cache.present(multisampled);
+      const line = state.tone !== "real";
+      cache.present(multisampled, line);
+      if (!line) {
+        rough = false;
+        return;
+      }
       // A running power unit changes every frame, so its contours skip the kept copy.
       const direct = running && !!drive;
       if (stale || direct) {
@@ -7767,6 +8050,7 @@ void main(){
     }
     pressureShown = painted;
     const swirling = !drive && state.vortices;
+    const muted = swirling && state.tone === "real";
     const sweeping = !drive && state.show && state.focus !== "Volume";
     const field = painted || swirling || sweeping ? airflow.read() : undefined;
     solving = (painted || swirling || (sweeping && state.focus === "Sidepod")) && !field;
@@ -7781,6 +8065,7 @@ void main(){
       accent.rear,
       accent.front,
       tone,
+      muted,
       drive?.cutaway,
       drive?.gear,
       cockpit && car.presses(),
@@ -7820,7 +8105,7 @@ void main(){
       );
       gl.uniform2f(accentWeights, accent.rear, accent.front);
       gl.uniform1i(model.marks, 0);
-      gl.uniform1i(paintMode, painted ? 1 : 0);
+      gl.uniform1i(paintMode, painted ? 1 : muted ? -1 : 0);
       gl.uniform1f(solvedAmount, smooth(revealed));
       gl.uniform1i(model.depthMap, 1);
 
@@ -8146,7 +8431,7 @@ void main(){
         return vortexSources({ ride, frontRide: state.frontRide, frontOpening, opening, speed });
       };
       if (!vortexRenderer.prepare(vortexKey, current, field, ride / 1000)) pending = true;
-      vortexRenderer.draw(() => project(swirl), direct, state.tone === "light");
+      vortexRenderer.draw(() => project(swirl), direct, state.tone === "paper");
     }
     label(state, vortices ? vortexRenderer.filaments : [], field);
     if (direct) show();
@@ -8410,158 +8695,159 @@ function tunnel(
 }
 
 const styles = `
-.ink-aero{position:relative;isolation:isolate;container:rig / size;width:100%;height:100%;color:var(--fg);background:linear-gradient(var(--paper-top),var(--paper-bottom));font:400 13px/1.3 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums;--pad:16px;--bar:40px;--accent:${ember};--spring:linear(0,.14 3%,.5 10%,.85 19%,1.03 28%,1.05 35%,1.04 42%,1.01 54%,.998 68%,1);overflow:hidden;border-radius:24px;-webkit-tap-highlight-color:transparent}
+.f1-aero{position:relative;isolation:isolate;container:rig / size;width:100%;height:100%;color:var(--fg);background:var(--ground,linear-gradient(var(--paper-top),var(--paper-bottom)));font:400 13px/1.3 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;font-variant-numeric:tabular-nums;--pad:16px;--bar:40px;--accent:${ember};--spring:linear(0,.14 3%,.5 10%,.85 19%,1.03 28%,1.05 35%,1.04 42%,1.01 54%,.998 68%,1);overflow:hidden;border-radius:24px;-webkit-tap-highlight-color:transparent}
 ${toneRules}
-.ink-aero *{box-sizing:border-box}
-.ink-aero canvas{position:absolute;left:0;top:6%;width:100%;height:83%;mask-image:linear-gradient(transparent 4%,#000 24%,#000 77%,transparent 92%);cursor:grab;touch-action:none;outline:none}
-.ink-aero canvas:active{cursor:grabbing}
-.ink-aero[data-pressure="true"] canvas:not(:active){cursor:crosshair}
-.ink-aero:has(canvas:focus-visible):after{content:"";position:absolute;inset:8px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--hair-strong);pointer-events:none}
-.ink-aero .tags{position:absolute;inset:0;overflow:hidden;pointer-events:none;font-size:11px;white-space:nowrap}
-.ink-aero .tags>div{position:absolute;left:0;top:0;width:0;height:0}
-.ink-aero .tags [hidden],.ink-aero .tags[hidden]{display:none}
-.ink-aero .tags>div:before{content:"";position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--swirl)}
-.ink-aero .tags [data-spin=cw]{--swirl:var(--spin,#36c4ff)}
-.ink-aero .tags [data-spin=ccw]{--swirl:var(--reverse,#ff9145)}
-.ink-aero .tags p{position:absolute;left:12px;top:-12px;display:flex;align-items:center;gap:8px;height:24px;margin:0;padding:0 8px;border-radius:12px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--hair);color:var(--muted);font-variant-numeric:tabular-nums}
-.ink-aero .tags i{font-style:normal;font-size:14px;line-height:1;color:var(--swirl)}
-.ink-aero .tags b{font-weight:500;color:var(--fg)}
-.ink-aero .tags [data-flip] p{left:auto;right:12px}
-.ink-aero .probe[hidden]{display:none}
-.ink-aero .probe b{display:block;font-weight:400;color:var(--muted)}
-.ink-aero .probe b:empty{display:none}
-.ink-aero .probe span{font-variant-numeric:tabular-nums}
-.ink-aero .probe{position:absolute;pointer-events:none;white-space:nowrap;border-radius:8px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--hair),inset 0 1px var(--rim);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);font-size:12px;color:var(--fg);padding:8px 12px;z-index:1}
-.ink-aero button{position:relative;appearance:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;touch-action:manipulation;-webkit-user-select:none;user-select:none}
-.ink-aero button:focus-visible{outline:1px solid var(--fg);outline-offset:2px}
-.ink-aero svg{width:20px;height:20px;flex:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round;fill:none}
-.ink-aero .pill,.ink-aero .toggle{display:flex;align-items:center;height:var(--bar);border-radius:999px;background:var(--sheen);box-shadow:inset 0 0 0 1px var(--hair);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);pointer-events:auto}
-.ink-aero header,.ink-aero footer{position:absolute;left:var(--pad);right:var(--pad);display:flex;pointer-events:none}
-.ink-aero header{top:var(--pad);justify-content:space-between;align-items:flex-start;gap:16px}
-.ink-aero header>div:first-child{min-width:0}
-.ink-aero .instruments{display:flex;gap:24px}
-.ink-aero .label .figure{margin-left:8px}
-.ink-aero .label{white-space:nowrap;color:var(--muted);font-size:12px;letter-spacing:.01em}
-.ink-aero strong{display:block;font-size:28px;font-weight:300;letter-spacing:-.04em;line-height:1.2;white-space:nowrap}
-.ink-aero strong small{font-size:max(12px,.36em);font-weight:400;letter-spacing:0;color:var(--muted)}
-.ink-aero .meter{height:1px;background:var(--hair);margin-top:8px}
-.ink-aero .meter span{display:block;height:100%;background:linear-gradient(90deg,var(--fade),var(--fg));transition:width .3s cubic-bezier(.23,1,.32,1)}
-.ink-aero .status:not(:empty):after{content:" · "}
-.ink-aero .estimate{color:var(--muted);margin-top:8px;font-size:12px}
-.ink-aero .figure{color:var(--fg);font-variant-numeric:tabular-nums}
-.ink-aero .figure[data-plank]{color:var(--accent)}
-.ink-aero .tools{padding:0 4px}
-.ink-aero .tool{display:grid;place-items:center;width:calc(var(--bar) - 4px);height:calc(var(--bar) - 4px);border-radius:50%;color:var(--quiet);transition:color .16s}
-.ink-aero .tool:before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--sheen);box-shadow:inset 0 0 0 1px var(--hair-strong);opacity:0;transition:opacity .16s}
-.ink-aero .tool svg{position:relative;transition:transform .18s cubic-bezier(.23,1,.32,1)}
-.ink-aero .tool:active svg{transform:scale(.88)}
-.ink-aero .tone path{fill:currentColor;stroke:none;transform-origin:12px 12px;transition:transform .5s var(--spring)}
-.ink-aero .tool:is([aria-pressed=true],[aria-expanded=true]){color:var(--fg)}
-.ink-aero .tool:is([aria-pressed=true],[aria-expanded=true]):before{opacity:1}
-.ink-aero .tool:after,.ink-aero .seg button:after,.ink-aero .toggle:after{content:"";position:absolute;inset:-4px 0}
-.ink-aero .mode-switch{position:absolute;top:var(--pad);left:50%;transform:translateX(-50%);max-width:calc(100% - 2 * var(--pad))}
-.ink-aero .seg{max-width:100%;min-width:0;overflow:hidden}
-.ink-aero .strip{position:relative;display:flex;height:100%;padding:4px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-inline:contain;border-radius:inherit}
-.ink-aero .strip::-webkit-scrollbar{display:none}
-.ink-aero .seg[data-fade=start] .strip{mask-image:linear-gradient(90deg,transparent,#000 32px)}
-.ink-aero .seg[data-fade=end] .strip{mask-image:linear-gradient(270deg,transparent,#000 32px)}
-.ink-aero .seg[data-fade="start end"] .strip{mask-image:linear-gradient(90deg,transparent,#000 32px calc(100% - 32px),transparent)}
-.ink-aero .seg button{flex:none;height:100%;padding:0 16px;border-radius:999px;color:var(--quiet);white-space:nowrap;transition:color .16s}
-.ink-aero .seg button[aria-pressed=true]{color:var(--fg)}
-.ink-aero .mark{position:absolute;left:0;top:4px;bottom:4px;border-radius:999px;background:var(--mark);box-shadow:inset 0 0 0 1px var(--mark-edge),0 2px 8px var(--fade);transition:transform .5s var(--spring),width .5s var(--spring);pointer-events:none}
-.ink-aero .toggle{flex:none;gap:8px;padding:0 16px 0 12px;color:var(--quiet);white-space:nowrap;transition:color .2s,box-shadow .2s}
-.ink-aero .toggle svg{width:18px;height:18px}
-.ink-aero .toggle[aria-pressed=true]{color:var(--fg);background:var(--mark);box-shadow:inset 0 0 0 1px var(--mark-edge),0 2px 8px var(--fade)}
+.f1-aero *{box-sizing:border-box}
+.f1-aero canvas{position:absolute;left:0;top:6%;width:100%;height:83%;mask-image:linear-gradient(transparent 4%,#000 24%,#000 77%,transparent 92%);cursor:grab;touch-action:none;outline:none}
+.f1-aero canvas:active{cursor:grabbing}
+.f1-aero[data-pressure="true"] canvas:not(:active){cursor:crosshair}
+.f1-aero:has(canvas:focus-visible):after{content:"";position:absolute;inset:8px;border-radius:16px;box-shadow:inset 0 0 0 1px var(--hair-strong);pointer-events:none}
+.f1-aero .tags{position:absolute;inset:0;overflow:hidden;pointer-events:none;font-size:11px;white-space:nowrap}
+.f1-aero .tags>div{position:absolute;left:0;top:0;width:0;height:0}
+.f1-aero .tags [hidden],.f1-aero .tags[hidden]{display:none}
+.f1-aero .tags>div:before{content:"";position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;background:var(--swirl)}
+.f1-aero .tags [data-spin=cw]{--swirl:var(--spin,#36c4ff)}
+.f1-aero .tags [data-spin=ccw]{--swirl:var(--reverse,#ff9145)}
+.f1-aero .tags p{position:absolute;left:12px;top:-12px;display:flex;align-items:center;gap:8px;height:24px;margin:0;padding:0 8px;border-radius:12px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--hair);color:var(--muted);font-variant-numeric:tabular-nums}
+.f1-aero .tags i{font-style:normal;font-size:14px;line-height:1;color:var(--swirl)}
+.f1-aero .tags b{font-weight:500;color:var(--fg)}
+.f1-aero .tags [data-flip] p{left:auto;right:12px}
+.f1-aero .probe[hidden]{display:none}
+.f1-aero .probe b{display:block;font-weight:400;color:var(--muted)}
+.f1-aero .probe b:empty{display:none}
+.f1-aero .probe span{font-variant-numeric:tabular-nums}
+.f1-aero .probe{position:absolute;pointer-events:none;white-space:nowrap;border-radius:8px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--hair),inset 0 1px var(--rim);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);font-size:12px;color:var(--fg);padding:8px 12px;z-index:1}
+.f1-aero button{position:relative;appearance:none;border:0;margin:0;padding:0;background:none;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.f1-aero button:focus-visible{outline:1px solid var(--fg);outline-offset:2px}
+.f1-aero svg{width:20px;height:20px;flex:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.f1-aero .pill,.f1-aero .toggle{display:flex;align-items:center;height:var(--bar);border-radius:999px;background:var(--sheen);box-shadow:inset 0 0 0 1px var(--hair);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);pointer-events:auto}
+.f1-aero header,.f1-aero footer{position:absolute;left:var(--pad);right:var(--pad);display:flex;pointer-events:none}
+.f1-aero header{top:var(--pad);justify-content:space-between;align-items:flex-start;gap:16px}
+.f1-aero header>div:first-child{min-width:0}
+.f1-aero .instruments{display:flex;gap:24px}
+.f1-aero .label .figure{margin-left:8px}
+.f1-aero .label{white-space:nowrap;color:var(--muted);font-size:12px;letter-spacing:.01em}
+.f1-aero strong{display:block;font-size:28px;font-weight:300;letter-spacing:-.04em;line-height:1.2;white-space:nowrap}
+.f1-aero strong small{font-size:max(12px,.36em);font-weight:400;letter-spacing:0;color:var(--muted)}
+.f1-aero .meter{height:1px;background:var(--hair);margin-top:8px}
+.f1-aero .meter span{display:block;height:100%;background:linear-gradient(90deg,var(--fade),var(--fg));transition:width .3s cubic-bezier(.23,1,.32,1)}
+.f1-aero .status:not(:empty):after{content:" · "}
+.f1-aero .estimate{color:var(--muted);margin-top:8px;font-size:12px}
+.f1-aero .figure{color:var(--fg);font-variant-numeric:tabular-nums}
+.f1-aero .figure[data-plank]{color:var(--accent)}
+.f1-aero .tools{padding:0 4px}
+.f1-aero .tool{display:grid;place-items:center;width:calc(var(--bar) - 4px);height:calc(var(--bar) - 4px);border-radius:50%;color:var(--quiet);transition:color .16s}
+.f1-aero .tool:before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--sheen);box-shadow:inset 0 0 0 1px var(--hair-strong);opacity:0;transition:opacity .16s}
+.f1-aero .tool svg{position:relative;transition:transform .18s cubic-bezier(.23,1,.32,1)}
+.f1-aero .tool:active svg{transform:scale(.88)}
+.f1-aero .tone path{fill:currentColor;stroke:none;transform-origin:12px 12px;transition:transform .5s var(--spring)}
+.f1-aero .tool:is([aria-pressed=true],[aria-expanded=true]){color:var(--fg)}
+.f1-aero .tool:is([aria-pressed=true],[aria-expanded=true]):before{opacity:1}
+.f1-aero .tool:after,.f1-aero .seg button:after,.f1-aero .toggle:after{content:"";position:absolute;inset:-4px 0}
+.f1-aero .mode-switch{position:absolute;top:var(--pad);left:50%;transform:translateX(-50%);max-width:calc(100% - 2 * var(--pad))}
+.f1-aero .seg{max-width:100%;min-width:0;overflow:hidden}
+.f1-aero .strip{position:relative;display:flex;height:100%;padding:4px;overflow-x:auto;scrollbar-width:none;overscroll-behavior-inline:contain;border-radius:inherit}
+.f1-aero .strip::-webkit-scrollbar{display:none}
+.f1-aero .seg[data-fade=start] .strip{mask-image:linear-gradient(90deg,transparent,#000 32px)}
+.f1-aero .seg[data-fade=end] .strip{mask-image:linear-gradient(270deg,transparent,#000 32px)}
+.f1-aero .seg[data-fade="start end"] .strip{mask-image:linear-gradient(90deg,transparent,#000 32px calc(100% - 32px),transparent)}
+.f1-aero .seg button{flex:none;height:100%;padding:0 16px;border-radius:999px;color:var(--quiet);white-space:nowrap;transition:color .16s}
+.f1-aero .seg button[aria-pressed=true]{color:var(--fg)}
+.f1-aero .mark{position:absolute;left:0;top:4px;bottom:4px;border-radius:999px;background:var(--mark);box-shadow:inset 0 0 0 1px var(--mark-edge),0 2px 8px var(--fade);transition:transform .5s var(--spring),width .5s var(--spring);pointer-events:none}
+.f1-aero .toggle{flex:none;gap:8px;padding:0 16px 0 12px;color:var(--quiet);white-space:nowrap;transition:color .2s,box-shadow .2s}
+.f1-aero .toggle svg{width:18px;height:18px}
+.f1-aero .toggle[aria-pressed=true]{color:var(--fg);background:var(--mark);box-shadow:inset 0 0 0 1px var(--mark-edge),0 2px 8px var(--fade)}
 @media (hover:hover){
-.ink-aero .tool:hover,.ink-aero .seg button:hover,.ink-aero .toggle:hover{color:var(--fg)}
-.ink-aero .tool:not([aria-pressed=true],[aria-expanded=true]):hover:before{opacity:.55}
-.ink-aero .toggle:not([aria-pressed=true]):hover{box-shadow:inset 0 0 0 1px var(--hair-strong)}
+.f1-aero .tool:hover,.f1-aero .seg button:hover,.f1-aero .toggle:hover{color:var(--fg)}
+.f1-aero .tool:not([aria-pressed=true],[aria-expanded=true]):hover:before{opacity:.55}
+.f1-aero .toggle:not([aria-pressed=true]):hover{box-shadow:inset 0 0 0 1px var(--hair-strong)}
 }
-.ink-aero footer{bottom:var(--pad);flex-direction:column;gap:16px}
-.ink-aero .meta{position:relative;display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:12px}
-.ink-aero .hint{display:flex;flex:1;flex-wrap:wrap;justify-content:center;min-width:0;height:1lh;white-space:nowrap;overflow:hidden;transition:opacity .4s}
+.f1-aero footer{bottom:var(--pad);flex-direction:column;gap:16px}
+.f1-aero .meta{position:relative;display:flex;align-items:center;gap:8px;min-width:0;color:var(--muted);font-size:12px}
+.f1-aero .hint{display:flex;flex:1;flex-wrap:wrap;justify-content:center;min-width:0;height:1lh;white-space:nowrap;overflow:hidden;transition:opacity .4s}
 /* A hint too long for its space wraps below this pixel, out of sight. */
-.ink-aero .hint:before{content:"";width:1px;height:1lh}
-.ink-aero .hint:last-child{justify-content:flex-end}
-.ink-aero[data-moved] .hint.orbit{opacity:0}
-.ink-aero .scale{display:flex;flex:none;align-items:center;gap:8px;margin-left:auto;font-size:11px;white-space:nowrap}
-.ink-aero .rotation span{display:flex;align-items:center;gap:4px;font-weight:600;color:var(--spin,#36c4ff)}
-.ink-aero .rotation span:last-child{color:var(--reverse,#ff9145)}
+.f1-aero .hint:before{content:"";width:1px;height:1lh}
+.f1-aero .hint:last-child{justify-content:flex-end}
+.f1-aero[data-moved] .hint.orbit{opacity:0}
+.f1-aero .scale{display:flex;flex:none;align-items:center;gap:8px;margin-left:auto;font-size:11px;white-space:nowrap}
+.f1-aero .rotation span{display:flex;align-items:center;gap:4px;font-weight:600;color:var(--spin,#36c4ff)}
+.f1-aero .rotation span:last-child{color:var(--reverse,#ff9145)}
 @container rig (max-width:560px){
-.ink-aero .compact{width:var(--bar);padding:0;justify-content:center}
-.ink-aero .compact span{display:none}
+.f1-aero .compact{width:var(--bar);padding:0;justify-content:center}
+.f1-aero .compact span{display:none}
+.f1-aero .seg button{padding:0 12px}
 }
-.ink-aero[data-tone=light] :is(.rotation,.tags){--spin:#065998;--reverse:#ac380a}
-.ink-aero .spectrum{position:relative;height:2px;width:128px;border-radius:1px;background:linear-gradient(90deg,var(--ice),var(--calm) 63.6%,${ember} 97%)}
-.ink-aero .spectrum:after{content:"";position:absolute;left:63.6%;top:-4px;width:1px;height:10px;background:var(--fg)}
-.ink-aero .spectrum.skin{background:linear-gradient(90deg,color-mix(in srgb,var(--ice),var(--fg) 40%),var(--ice) 19%,var(--surface) 50%,${ember} 85%,color-mix(in srgb,${ember},var(--fg) 22%))}
-.ink-aero .spectrum.skin:after{left:50%}
-.ink-aero .spectrum.velocity{background:linear-gradient(90deg,${ember} 3%,var(--sand) 17.6%,var(--calm) 67.6%,var(--ice))}
-.ink-aero .spectrum.velocity:after{left:70.59%}
-.ink-aero .inputs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 24px;border-top:1px solid var(--hair);padding-top:16px;pointer-events:auto}
-.ink-aero label{display:block;min-width:0;cursor:pointer;--fill:var(--fg)}
-.ink-aero label[data-accent]{--fill:var(--accent)}
-.ink-aero .setting{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:var(--muted);white-space:nowrap}
-.ink-aero output{color:var(--fg)}
-.ink-aero output span{margin-left:4px;color:var(--muted)}
-.ink-aero .rail{position:relative;display:block;margin:0 -10px}
-.ink-aero .ticks{position:absolute;left:10px;right:10px;top:50%;height:14px;margin-top:-7px;border-radius:2px;pointer-events:none}
-.ink-aero .ticks i{position:absolute;bottom:0;left:round(calc((100% - 1px) * var(--at)),1px);width:1px;height:100%;background:var(--hair-strong);transform-origin:50% 100%;transition:background-color .3s}
-.ink-aero .ticks i[data-on]{background:var(--fill)}
-@media (hover:hover){.ink-aero .rail:hover input:not(:disabled)+.ticks i:not([data-on]){background:var(--quiet)}}
-.ink-aero .rail:has(input:focus-visible) .ticks{outline:1px solid var(--fg);outline-offset:6px}
-.ink-aero input{position:relative;z-index:1;display:block;width:100%;height:32px;margin:0;appearance:none;-webkit-appearance:none;background:none;cursor:pointer;touch-action:pan-y;outline:none}
-.ink-aero input::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:32px;border:0;background:none}
-.ink-aero input::-moz-range-thumb{width:20px;height:32px;border:0;background:none}
-.ink-aero input::-moz-range-track{background:none}
-.ink-aero label:has(input:disabled){opacity:.4;cursor:default}
-.ink-aero input:disabled{cursor:default}
-.ink-aero .notes{position:absolute;right:var(--pad);top:calc(var(--pad) + var(--bar) + 8px);z-index:2;overflow:auto;overscroll-behavior:contain;width:min(384px,calc(100% - 2 * var(--pad)));max-height:min(560px,calc(100% - 2 * var(--pad) - var(--bar) - 160px));border-radius:16px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--hair),inset 0 1px var(--rim),0 24px 48px var(--drop);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);color:var(--body);line-height:1.55;transform-origin:top right;animation:ink-aero-in .22s cubic-bezier(.23,1,.32,1)}
-.ink-aero .notes>div:first-child{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:4px 4px 0 24px;background:var(--paper-top)}
-.ink-aero .notes b{color:var(--fg);font-weight:600}
-.ink-aero .notes>div:last-child{padding:0 24px 24px}
-.ink-aero .notes p{margin:8px 0 0}
-.ink-aero .notes p:first-child{margin:0}
-@keyframes ink-aero-in{from{opacity:0;transform:translateY(-4px) scale(.98)}}
-.ink-aero .empty{position:absolute;inset:42% 10% auto;text-align:center}
-@media (pointer:coarse){.ink-aero input{height:40px}}
-@container rig (min-width:561px){.ink-aero>*{--pad:24px}.ink-aero strong{font-size:32px}.ink-aero .instruments{gap:32px}}
-@container rig (min-width:900px){.ink-aero>*{--pad:32px}.ink-aero strong{font-size:40px}.ink-aero .instruments{gap:48px}.ink-aero .inputs{gap:8px 32px}.ink-aero .setting{font-size:14px}}
-@container rig (min-width:1200px){.ink-aero>*{--pad:48px}.ink-aero strong{font-size:48px}.ink-aero .inputs{gap:8px 48px}}
-@container rig (max-width:1099px){.ink-aero .hint{display:none}}
-@container rig (max-width:999px) and (min-height:471px){.ink-aero .mode-switch{top:calc(var(--pad) + 104px)}}
+.f1-aero[data-tone=paper] :is(.rotation,.tags){--spin:#065998;--reverse:#ac380a}
+.f1-aero .spectrum{position:relative;height:2px;width:128px;border-radius:1px;background:var(--cp-scale,linear-gradient(90deg,var(--ice),var(--calm) 63.6%,${ember} 97%))}
+.f1-aero .spectrum:after{content:"";position:absolute;left:63.6%;top:-4px;width:1px;height:10px;background:var(--fg)}
+.f1-aero .spectrum.skin{background:var(--skin-scale,linear-gradient(90deg,color-mix(in srgb,var(--ice),var(--fg) 40%),var(--ice) 19%,var(--surface) 50%,${ember} 85%,color-mix(in srgb,${ember},var(--fg) 22%)))}
+.f1-aero .spectrum.skin:after{left:50%}
+.f1-aero .spectrum.velocity{background:var(--speed-scale,linear-gradient(90deg,${ember} 3%,var(--sand) 17.6%,var(--calm) 67.6%,var(--ice)))}
+.f1-aero .spectrum.velocity:after{left:70.59%}
+.f1-aero .inputs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 24px;border-top:1px solid var(--hair);padding-top:16px;pointer-events:auto}
+.f1-aero label{display:block;min-width:0;cursor:pointer;--fill:var(--fg)}
+.f1-aero label[data-accent]{--fill:var(--accent)}
+.f1-aero .setting{display:flex;align-items:baseline;justify-content:space-between;gap:8px;color:var(--muted);white-space:nowrap}
+.f1-aero output{color:var(--fg)}
+.f1-aero output span{margin-left:4px;color:var(--muted)}
+.f1-aero .rail{position:relative;display:block;margin:0 -10px}
+.f1-aero .ticks{position:absolute;left:10px;right:10px;top:50%;height:14px;margin-top:-7px;border-radius:2px;pointer-events:none}
+.f1-aero .ticks i{position:absolute;bottom:0;left:round(calc((100% - 1px) * var(--at)),1px);width:1px;height:100%;background:var(--hair-strong);transform-origin:50% 100%;transition:background-color .3s}
+.f1-aero .ticks i[data-on]{background:var(--fill)}
+@media (hover:hover){.f1-aero .rail:hover input:not(:disabled)+.ticks i:not([data-on]){background:var(--quiet)}}
+.f1-aero .rail:has(input:focus-visible) .ticks{outline:1px solid var(--fg);outline-offset:6px}
+.f1-aero input{position:relative;z-index:1;display:block;width:100%;height:32px;margin:0;appearance:none;-webkit-appearance:none;background:none;cursor:pointer;touch-action:pan-y;outline:none}
+.f1-aero input::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:32px;border:0;background:none}
+.f1-aero input::-moz-range-thumb{width:20px;height:32px;border:0;background:none}
+.f1-aero input::-moz-range-track{background:none}
+.f1-aero label:has(input:disabled){opacity:.4;cursor:default}
+.f1-aero input:disabled{cursor:default}
+.f1-aero .notes{position:absolute;right:var(--pad);top:calc(var(--pad) + var(--bar) + 8px);z-index:2;overflow:auto;overscroll-behavior:contain;width:min(384px,calc(100% - 2 * var(--pad)));max-height:min(560px,calc(100% - 2 * var(--pad) - var(--bar) - 160px));border-radius:16px;background:var(--glass);box-shadow:inset 0 0 0 1px var(--hair),inset 0 1px var(--rim),0 24px 48px var(--drop);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);color:var(--body);line-height:1.55;transform-origin:top right;animation:f1-aero-in .22s cubic-bezier(.23,1,.32,1)}
+.f1-aero .notes>div:first-child{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;padding:4px 4px 0 24px;background:var(--paper-top)}
+.f1-aero .notes b{color:var(--fg);font-weight:600}
+.f1-aero .notes>div:last-child{padding:0 24px 24px}
+.f1-aero .notes p{margin:8px 0 0}
+.f1-aero .notes p:first-child{margin:0}
+@keyframes f1-aero-in{from{opacity:0;transform:translateY(-4px) scale(.98)}}
+.f1-aero .empty{position:absolute;inset:42% 10% auto;text-align:center}
+@media (pointer:coarse){.f1-aero input{height:40px}}
+@container rig (min-width:561px){.f1-aero>*{--pad:24px}.f1-aero strong{font-size:32px}.f1-aero .instruments{gap:32px}}
+@container rig (min-width:900px){.f1-aero>*{--pad:32px}.f1-aero strong{font-size:40px}.f1-aero .instruments{gap:48px}.f1-aero .inputs{gap:8px 32px}.f1-aero .setting{font-size:14px}}
+@container rig (min-width:1200px){.f1-aero>*{--pad:48px}.f1-aero strong{font-size:48px}.f1-aero .inputs{gap:8px 48px}}
+@container rig (max-width:1099px){.f1-aero .hint{display:none}}
+@container rig (max-width:999px) and (min-height:471px){.f1-aero .mode-switch{top:calc(var(--pad) + 104px)}}
 @container rig (max-width:899px){
-.ink-aero .scale{position:absolute;bottom:calc(100% + 16px);left:50%;transform:translateX(-50%);height:32px;margin:0;padding:0 16px;border-radius:999px;background:var(--sheen);box-shadow:inset 0 0 0 1px var(--hair);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--muted)}
-.ink-aero .spectrum{width:96px}
+.f1-aero .scale{position:absolute;bottom:calc(100% + 16px);left:50%;transform:translateX(-50%);height:32px;margin:0;padding:0 16px;border-radius:999px;background:var(--sheen);box-shadow:inset 0 0 0 1px var(--hair);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:var(--muted)}
+.f1-aero .spectrum{width:96px}
 }
 @container rig (max-width:560px){
-.ink-aero .tools{flex-direction:column;width:var(--bar);height:auto;padding:4px 0}
-.ink-aero .mode-switch{top:calc(var(--pad) + 112px);left:var(--pad);transform:none}
-.ink-aero .notes{top:var(--pad);right:calc(var(--pad) + var(--bar) + 8px);width:auto;left:var(--pad);max-height:calc(100% - 2 * var(--pad) - 232px)}
-.ink-aero .inputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
-.ink-aero .toggle{padding:0 12px}
+.f1-aero .tools{flex-direction:column;width:var(--bar);height:auto;padding:4px 0}
+.f1-aero .mode-switch{top:calc(var(--pad) + 112px);left:var(--pad);transform:none}
+.f1-aero .notes{top:var(--pad);right:calc(var(--pad) + var(--bar) + 8px);width:auto;left:var(--pad);max-height:calc(100% - 2 * var(--pad) - 232px)}
+.f1-aero .inputs{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 24px}
+.f1-aero .toggle{padding:0 12px}
 }
 @container rig (max-width:560px) and (min-height:471px){
-.ink-aero .meta:has(.rotation){margin-bottom:20px}
-.ink-aero .meta .rotation{bottom:-24px;height:16px;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted)}
+.f1-aero .meta:has(.rotation){margin-bottom:20px}
+.f1-aero .meta .rotation{bottom:-24px;height:16px;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--muted)}
 }
 @container rig (max-width:560px) and (min-height:471px) and (max-height:740px){
-.ink-aero canvas{--view:min(96cqw,100% - 272px);height:var(--view);top:calc(46% - var(--view) / 2);mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
+.f1-aero canvas{--view:min(96cqw,100% - 272px);height:var(--view);top:calc(46% - var(--view) / 2);mask-image:linear-gradient(transparent,#000 12%,#000 88%,transparent)}
 }
 @container rig (max-height:470px){
-.ink-aero>*{--pad:16px;--bar:36px}
-.ink-aero canvas{height:76%}
-.ink-aero strong{font-size:28px}
-.ink-aero footer{gap:8px}
-.ink-aero .inputs{padding-top:8px}
-.ink-aero .notes{max-height:calc(100% - 2 * var(--pad) - var(--bar) - 8px)}
+.f1-aero>*{--pad:16px;--bar:36px}
+.f1-aero canvas{height:76%}
+.f1-aero strong{font-size:28px}
+.f1-aero footer{gap:8px}
+.f1-aero .inputs{padding-top:8px}
+.f1-aero .notes{max-height:calc(100% - 2 * var(--pad) - var(--bar) - 8px)}
 }
 @container rig (max-height:470px) and (min-width:561px){
-.ink-aero .inputs{grid-template-columns:repeat(4,minmax(0,1fr))}
-.ink-aero .scale{position:static;transform:none;height:auto;margin-left:auto;padding:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+.f1-aero .inputs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.f1-aero .scale{position:static;transform:none;height:auto;margin-left:auto;padding:0;background:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
 }
-@container rig (max-height:470px) and (max-width:719px){.ink-aero .mode-switch{top:calc(var(--pad) + 104px);left:var(--pad);transform:none}}
-@media (prefers-reduced-motion:reduce){.ink-aero *,.ink-aero *:before,.ink-aero *:after{transition:none!important;animation:none!important}}
+@container rig (max-height:470px) and (max-width:719px){.f1-aero .mode-switch{top:calc(var(--pad) + 104px);left:var(--pad);transform:none}}
+@media (prefers-reduced-motion:reduce){.f1-aero *,.f1-aero *:before,.f1-aero *:after{transition:none!important;animation:none!important}}
 `;
 const totals = ({ down, frontLoad, drag, frontDrag }: ReturnType<typeof operatingLoads>) => ({
   down: down + frontLoad,
@@ -8843,16 +9129,17 @@ export function Example({
   const [scrubbing, setScrubbing] = useState(false);
   const [accent, setAccent] = useState<Settings["accent"]>("rear");
   // Follow the site's light or dark theme until the visitor picks a tone here.
-  const [siteTone, setSiteTone] = useState<Tone>("light");
+  const [siteTone, setSiteTone] = useState<Tone>("paper");
   const [chosenTone, chooseTone] = useState<Tone | null>(null);
   const [turns, turn] = useState(0);
   const tone = chosenTone ?? siteTone;
+  const real = tone === "real";
   const toneName = tone[0]!.toUpperCase() + tone.slice(1);
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(
     () =>
       watchTone(root.current!.parentElement ?? root.current!, (dark) => {
-        setSiteTone(dark ? "dark" : "light");
+        setSiteTone(dark ? "real" : "paper");
         chooseTone(null);
       }),
     [],
@@ -9058,9 +9345,9 @@ export function Example({
   return (
     <div
       ref={root}
-      className="ink-aero"
+      className="f1-aero"
       role="region"
-      aria-label="Aerodynamics simulator, line view"
+      aria-label="F1 aerodynamics simulator"
       data-pressure={pressure} data-cockpit={cockpit || undefined}
       data-tone={tone}
     >
@@ -9219,8 +9506,8 @@ export function Example({
           <button
             type="button"
             className="tool tone"
-            aria-label={"Tone: " + toneName}
-            title={"Tone: " + toneName}
+            aria-label={"Finish: " + toneName}
+            title={"Finish: " + toneName}
             onClick={() => {
               chooseTone(toneOrder[(toneOrder.indexOf(tone) + 1) % toneOrder.length]!);
               turn(turns + 1);
@@ -9382,7 +9669,7 @@ export function Example({
                   step={step}
                   unit={unit}
                   value={setup[key] ?? 0}
-                  accent={(key === "opening" && accent === "rear") || (key === "frontOpening" && accent === "front")}
+                  accent={!real && ((key === "opening" && accent === "rear") || (key === "frontOpening" && accent === "front"))}
                   onScrub={setScrubbing}
                   onChange={(next) => {
                     if (key === "opening") setAccent("rear");
@@ -9435,7 +9722,7 @@ export function Example({
             <div>
               <p>
                 Bodywork lifts the painted panels off the survival cell, halo, roll hoop and crash structures. Select a subsystem to inspect it in place. Cutaway reveals the near
-                bank, motor windings and gear train. The engaged gear glows orange. Pause to study a stroke.
+                bank, motor windings and gear train. The engaged gear {real ? "is copper" : "glows orange"}. Pause to study a stroke.
               </p>
               <p>
                 The car is rear-wheel drive. Half-shafts turn the rear hubs. The front hubs carry only steering and brakes. Axle cutaways remove the wheels. Adjust ride height to move the pushrods, rockers, dampers and front heave spring. The steel
@@ -9447,7 +9734,7 @@ export function Example({
                 crank speed. Playback at 1% slows 9,600 rpm to 1.6 revolutions per second.
               </p>
               <p>
-                Warm-tinted high-voltage cables connect the pack and inverter to the crank-driven MGU-K. The turbo is
+                {real ? "Orange" : "Warm-tinted"} high-voltage cables connect the pack and inverter to the crank-driven MGU-K. The turbo is
                 exhaust-driven. Its displayed speed is illustrative.
               </p>
               <p>
@@ -9530,7 +9817,7 @@ export function Example({
                 <b>Unsteady wake.</b> Full, Volume and Wake blend into a reduced model 0.75–1.02 m behind the rear axle.
                 Eight offline lattice Boltzmann runs vary ride and both wings with moving road and rolling tyre
                 boundaries. The fit uses the mean and three linear terms. Wake colours show axial speed relative to the
-                incoming air. Slow air turns sand and stalled or reversed flow orange. Grey traces show the approach.
+                incoming air. {real ? "Red includes" : "Slow air turns sand, and orange marks stalled or"} reversed flow. Grey traces show the approach.
                 The tick marks free-stream speed. Where the coarse grid closes the wing slots, profile drag sets an
                 estimated velocity deficit. A pressure projection balances the mean flow. A vortex pair sized from the
                 wing load adds upwash. The tips roll inwards as the cores spread. The display fades at the sampled
@@ -9552,8 +9839,7 @@ export function Example({
                 <b>Wing.</b> The front pair rotates up to 18° about its leading hinge and the rear pair up to 28° about
                 its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. Three
                 sections per fixed diveplane contribute to the loads and guide flow on both faces. Footplate flow uses a
-                variable-area channel and an estimated turn around the tyre. Intermediate positions let you inspect the transition. The flap you last moved glows orange at its
-                trailing edge, and so does its slider. Near-surface traces on both wings and the diffuser use Head’s
+                variable-area channel and an estimated turn around the tyre. Intermediate positions let you inspect the transition. {!real && "The flap you last moved glows orange at its trailing edge, and so does its slider. "}Near-surface traces on both wings and the diffuser use Head’s
                 turbulent boundary-layer model. They leave the surface at predicted separation. Wing separation affects
                 the traces only.
               </p>
@@ -9578,7 +9864,7 @@ export function Example({
                 41 mm at 240 km/h and 25 mm at 340 km/h, past the peak, and the balance moves forward by about half a point.
               </p>
               <p>
-                <b>Pressure.</b> Orange marks pressure above ambient and blue marks suction. Lines join equal pressure.
+                <b>Pressure.</b> {real ? "Amber" : "Orange"} marks pressure above ambient and blue marks suction. Lines join equal pressure.
                 Point at any part to read it. The bodywork comes from a 3D potential solve around the whole car on a 36
                 × 22 × 28 mm grid, run once in your browser. The wings use their panel loads on every element, scaled
                 to match the lift shown above. The floor uses its channel model. Tyres and steep rear faces take an
@@ -9586,7 +9872,7 @@ export function Example({
                 rear tyres, see less pressure on a real car.
               </p>
               <p>
-                <b>Particles.</b> Blue indicates suction, grey ambient and orange higher pressure. Particle
+                <b>Particles.</b> Blue indicates suction, {real ? "green ambient and red" : "grey ambient and orange"} higher pressure. Particle
                 spacing follows local speed in slow motion. Sidepod flow is traced through the same 3D solve as the pressure. Wing slots follow the moving blade surfaces. Nose, halo, floor-edge and cooling paths use
                 estimated deflection and losses. The base flow is steady. Full follows each tyre’s paired vortices into
                 the same mean wake, carrying particle travel time across the transition. Outside Wake, colour represents

@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import { diveSection, diveSpan, diveTip, endplateFlow, endplateWall, footplate, footSkin, tipWidth } from "@/live/kit/frontEndplate";
 import { wheelbase } from "@/live/kit/aeroPlatform";
-import * as rear from "./ideas/RearAero/source";
-import * as ink from "./ideas/InkAero/source";
+import * as f1 from "./ideas/F1Aero/source";
 
 test("the upright seats the fixed wing tips, the diveplane and the arched foot", () => {
   for (let i = 0; i <= 64; i++) {
@@ -14,9 +13,8 @@ test("the upright seats the fixed wing tips, the diveplane and the arched foot",
     expect(diveSpan(x, y, 0)).toBeCloseTo(z, 10);
     expect(diveSpan(x, y, 1)).toBeCloseTo(diveTip, 10);
     for (const k of [0, 1, 2]) for (const face of [-1, 1]) {
-      const p = rear.frontPoint(k, t, 1, face, 1);
-      expect(ink.frontPoint(k, t, 1, face, 1, 100)).toEqual(p);
-      expect(rear.frontPoint(k, t, 1, face, 1, 100)).toEqual(p);
+      const p = f1.frontPoint(k, t, 1, face, 1);
+      expect(f1.frontPoint(k, t, 1, face, 1, 100)).toEqual(p);
       expect(p[2]).toBeCloseTo(tipWidth(p[0], p[1]), 9);
       const u = (p[0] - endplateWall(0, 1, 1)[0]) / (endplateWall(1, 1, 1)[0] - endplateWall(0, 1, 1)[0]);
       expect(u).toBeGreaterThan(0);
@@ -28,10 +26,10 @@ test("the upright seats the fixed wing tips, the diveplane and the arched foot",
   expect(footplate(0, .63, 1)[1]).toBeGreaterThan(footplate(1, .83, 1)[1]);
 });
 
-test("both designs count the winglet load, and the wing tip's downwash makes it push down", () => {
+test("the loads count the winglet, and the wing tip's downwash makes it push down", () => {
   const setup = { ride: 45, opening: 0, speed: 240 };
-  const a = rear.operatingLoads(setup);
-  const b = ink.operatingLoads({ ...setup, frontOpening: 100 });
+  const a = f1.operatingLoads(setup);
+  const b = f1.operatingLoads({ ...setup, frontOpening: 100 });
   for (const { dive, frontLoad, mainFrontLoad, q } of [a, b]) {
     const contribution = dive.reduce((sum, s) => sum + s.area * s.cl * q, 0);
     expect(frontLoad - mainFrontLoad).toBeCloseTo(contribution, 8);
@@ -48,7 +46,7 @@ test("both designs count the winglet load, and the wing tip's downwash makes it 
 
 test("blade streams split around both faces and footplate flow accelerates with a tighter road gap", () => {
   function pressure(ride: number) {
-    const { dive } = rear.operatingLoads({ ride, speed: 240, opening: 0 });
+    const { dive } = f1.operatingLoads({ ride, speed: 240, opening: 0 });
     const floor = ride / 1000;
     let above = 0, below = 0, under = 0, minimum = 0;
     const job = endplateFlow({

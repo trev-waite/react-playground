@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { carBox, isAir, solveCarField, velocityRange } from "@/live/kit/carField";
 import { settle, wheelbase } from "@/live/kit/aeroPlatform";
-import { operatingLoads, wakeRise, brakeOpening, suspensionPose, crankPose, driveRatio, selector, valveLift, shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, span as wingSpan, sections, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth, platform, floorPlan, floorTop, channelRise, ramp, deck, keelHalf, bulkheads, voxelize } from "./ideas/RearAero/source";
+import { operatingLoads, wakeRise, brakeOpening, suspensionPose, crankPose, driveRatio, selector, valveLift, shadowRanges, diffuserLayer, motionField, wakeAmplitude, boundaryLayer, geometry, wingBuffer, tunnelMask, solvedWake, span as wingSpan, sections, loadedTread, volumeFlow, tyreWake, rearPoint, slickProfile, frontPoint, intakePoint, loads, podFoot, streamlines, wallWidth, platform, floorPlan, floorTop, channelRise, ramp, deck, keelHalf, bulkheads, voxelize } from "./ideas/F1Aero/source";
 
 const reference = { speed: 240, ride: 45, opening: 0 };
 const car = geometry();

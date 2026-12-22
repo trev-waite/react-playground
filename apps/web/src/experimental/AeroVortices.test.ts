@@ -3,8 +3,7 @@ import { carBox, isAir, sampleCarField, solveCarField, velocityRange } from "@/l
 import { chordSamples } from "@/live/kit/surfacePressure";
 import { wheelbase } from "@/live/kit/aeroPlatform";
 import { traceVortices, wingPair, type VortexSource } from "@/live/kit/vortexFilaments";
-import * as original from "./ideas/RearAero/source";
-import * as ink from "./ideas/InkAero/source";
+import * as f1 from "./ideas/F1Aero/source";
 
 const setup = { ride: 38.6, frontRide: 42.3, opening: 0, frontOpening: 0, speed: 240 };
 type Mesh = Parameters<typeof solveCarField>[0][number];
@@ -14,11 +13,11 @@ function complete<T>(job: Generator<void, T>) {
   return step.value;
 }
 const solve = (parts: Mesh[], ride: number) =>
-  complete(solveCarField(parts, ride, carBox, velocityRange, original.voxelize)).texels;
-function bodywork({ geometry, bulkheads }: Pick<typeof original, "geometry" | "bulkheads">): Mesh[] {
-  const car = geometry();
+  complete(solveCarField(parts, ride, carBox, velocityRange, f1.voxelize)).texels;
+function bodywork(): Mesh[] {
+  const car = f1.geometry();
   car.chassis();
-  return [{ vertices: new Float32Array(car.vertices), indices: new Uint32Array(car.indices) }, bulkheads()];
+  return [{ vertices: new Float32Array(car.vertices), indices: new Uint32Array(car.indices) }, f1.bulkheads()];
 }
 
 const still = new Uint32Array(carBox.dims[0] * carBox.dims[1] * carBox.dims[2]);
@@ -27,11 +26,7 @@ beforeAll(() => {
   // Uniform flow at the inlet speed, open everywhere.
   const pack = (v: number) => Math.round(((v - velocityRange[0]) / velocityRange[1]) * 1023);
   still.fill(((3 << 30) | (pack(0) << 20) | (pack(0) << 10) | pack(1)) >>> 0);
-  car = solve(bodywork(original), 36);
-});
-
-test("both designs hand the same bodywork to the flow solver", () => {
-  expect(bodywork(ink)).toEqual(bodywork(original));
+  car = solve(bodywork(), 36);
 });
 
 test("the flow solver reproduces ideal pressure on the windward half of a sphere", () => {
@@ -76,14 +71,13 @@ test("air stagnates at the nose, speeds over the tyre and never enters the bodyw
 test("painted wing pressure integrates to the load the readout reports", () => {
   for (const [opening, frontOpening] of [[0, 0], [100, 0], [0, 100]] as const) {
     const at = { ...setup, opening, frontOpening };
-    const loads = original.operatingLoads(at);
-    const cp = original.wingPressures(loads, at);
-    expect(ink.wingPressures(ink.operatingLoads(at), at)).toEqual(cp);
+    const loads = f1.operatingLoads(at);
+    const cp = f1.wingPressures(loads, at);
     // Compressibility lifts stagnation a little above one.
     expect(Math.max(...cp)).toBeLessThan(1.05);
     for (const [row, profiles, cl] of [
-      [0, original.frontSections, loads.foreWing.cl],
-      [12, original.sections, loads.cl],
+      [0, f1.frontSections, loads.foreWing.cl],
+      [12, f1.sections, loads.cl],
     ] as const) {
       let force = 0, chord = 0;
       for (const [k, { c }] of profiles.entries()) {
@@ -113,9 +107,7 @@ test("a counter-rotating pair sinks or climbs at the speed its circulation sets"
 test("vortices keep their shed strength, spread, and stay clear of the car, road and centreline", () => {
   for (const [ride, opening, frontOpening, speed] of [[18, 0, 100, 60], [38.6, 0, 0, 240], [95, 100, 0, 340]] as const) {
     const at = { ...setup, ride, opening, frontOpening, speed };
-    const sources = original.vortexSources(at);
-    const fixed = (all: VortexSource[]) => all.map(({ name, spin, start, end, core }) => ({ name, spin, start, end, core }));
-    expect(fixed(ink.vortexSources(at))).toEqual(fixed(sources));
+    const sources = f1.vortexSources(at);
     const paths = complete(traceVortices(sources, car, ride / 1000));
     expect(paths.map(p => p.name)).toEqual(sources.map(s => s.name));
     for (const [i, { points }] of paths.entries()) {
@@ -137,7 +129,7 @@ test("vortices keep their shed strength, spread, and stay clear of the car, road
 
 test("wing-tip circulation follows wing load, and opening one flap spares the other wing", () => {
   const strength = (name: string, opening: number, frontOpening: number) => {
-    const source = original.vortexSources({ ...setup, opening, frontOpening }).find(s => s.name === name)!;
+    const source = f1.vortexSources({ ...setup, opening, frontOpening }).find(s => s.name === name)!;
     expect(source.spin).toBe(1);
     return source.strength(source.start[0] + .1);
   };
@@ -150,8 +142,8 @@ test("wing-tip circulation follows wing load, and opening one flap spares the ot
 
 test("every loaded free edge sheds a vortex that spins from its high-pressure face to the low", () => {
   const at = { ...setup, frontOpening: 40 };
-  const loads = original.operatingLoads(at);
-  const sources = original.vortexSources(at);
+  const loads = f1.operatingLoads(at);
+  const sources = f1.vortexSources(at);
   const spins = new Map<string, number[]>();
   for (const { name, spin } of sources) spins.set(name, [...(spins.get(name) ?? []), spin]);
   expect(Object.fromEntries(spins)).toEqual({
@@ -170,14 +162,14 @@ test("every loaded free edge sheds a vortex that spins from its high-pressure fa
   };
   expect(shed("Front wing tip") + shed("Footplate")).toBeCloseTo(loads.foreCirculation, 9);
   expect(shed("Rear wing tip") + shed("Rear endplate")).toBeCloseTo(
-    loads.cl * original.sections.reduce((sum, { c }) => sum + c, 0) / 2, 9);
+    loads.cl * f1.sections.reduce((sum, { c }) => sum + c, 0) / 2, 9);
 });
 
 test("vortices grow along the drawn edge that feeds them", () => {
-  const car = original.geometry();
+  const car = f1.geometry();
   car.chassis();
   const ground = setup.ride / 1000;
-  const sources = original.vortexSources(setup);
+  const sources = f1.vortexSources(setup);
   const paths = complete(traceVortices(sources, still, ground));
   for (const [i, { edge, strength, start, core }] of sources.entries()) {
     if (!edge) continue;
@@ -201,11 +193,11 @@ test("vortices grow along the drawn edge that feeds them", () => {
 });
 
 test("the floor and its board stay inside the FIA's 2026 reference volumes", () => {
-  const { lead, kick, exit, step, wall } = original.floorPlan;
+  const { lead, kick, exit, step, wall } = f1.floorPlan;
   // C2 §4: floor plan. The diffuser roof stays above a line rising 115 mm.
   expect([lead + wheelbase, kick, exit, step, wall]).toEqual([1.1, -.525, .3, .05, .345].map(v => expect.closeTo(v, 9)));
-  for (let i = 0; i <= 20; i++) expect(original.ramp(kick + (exit - kick) * i / 20)).toBeGreaterThan(.115 * i / 20 - .001);
-  const floor = original.geometry();
+  for (let i = 0; i <= 20; i++) expect(f1.ramp(kick + (exit - kick) * i / 20)).toBeGreaterThan(.115 * i / 20 - .001);
+  const floor = f1.geometry();
   floor.bargeboard(1);
   // C2 §6 and §7: the foot and board share one outer edge and a falling roof.
   for (let i = 0; i < floor.vertices.length; i += 10) {

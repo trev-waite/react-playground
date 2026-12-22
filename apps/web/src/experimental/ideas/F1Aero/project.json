@@ -1,10 +1,10 @@
 {
-  "id": "e7cff9b9-f5f7-4460-975e-fa657808efe4",
+  "id": "92de2bfe-de6a-40e8-a0f8-59fdbfcbc725",
   "revision": 1,
-  "name": "Ink Aero",
-  "componentName": "InkAero",
-  "updatedAt": "2026-12-20T16:07:05.332073Z",
-  "createdAt": "2026-12-20T18:00:00.000Z",
+  "name": "F1 Aero",
+  "componentName": "F1Aero",
+  "updatedAt": "2026-12-22T00:00:00.000Z",
+  "createdAt": "2026-12-22T00:00:00.000Z",
   "schemaVersion": 3,
   "sourceFile": "source.tsx",
   "draft": {
@@ -29,7 +29,7 @@
     "sliders": [
       {
         "id": "density",
-        "label": "Air density (g/m\u00b3)",
+        "label": "Air density (g/m³)",
         "min": 900,
         "max": 1350,
         "step": 5,
@@ -53,5 +53,5 @@
       }
     ]
   },
-  "sourceDigest": "b4e80cb2d5c77794924e17739d9de61192a46dd2a0c6166440f943d6c6870047"
+  "sourceDigest": "108f5a3da0e681309d9db6c51abf2477988f1956404b3f8ad66a53153d0a9b6c"
 }
