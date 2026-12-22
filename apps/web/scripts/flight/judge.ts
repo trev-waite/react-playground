@@ -1,3 +1,4 @@
+import type { OffscreenWork } from "./offscreen.ts";
 import type { Frame } from "./recorder.ts";
 
 /** A layout this far from the last is a new one; less is rounding. */
@@ -14,6 +15,9 @@ const SLOW_FRAME_MS = 50;
 const JUMP_PX = 12;
 /** Speeds are per frame at 60 Hz, so one long frame reads as the steady motion it covers, not a jump. */
 const FRAME_MS = 1000 / 60;
+
+/** Longer than any card out of sight takes to follow a resize, even on a starved runner. */
+const HELD_PAGE_MS = 1000;
 
 /** Whether the machine drew a flight's landing too slowly to judge. That is the machine's speed, not the site's. */
 export function drawnTooSlowly(frames: Frame[]): boolean {
@@ -70,4 +74,40 @@ export function judgeFlight(what: string, frames: Frame[]): string[] {
   }
 
   return failures;
+}
+
+type WatchedFlight = { what: string; work: OffscreenWork[] };
+
+/**
+ * Cards that worked out of sight while another card flew, which is what slows a flight whose own card is innocent.
+ * A redraw is counted, not timed, so a slow machine and a fast one agree on it.
+ */
+export function judgeOffscreen(flights: WatchedFlight[]): string[] {
+  const cards = new Set(flights.flatMap(({ work }) => work.map(({ card }) => card)));
+  return Array.from(cards).flatMap(card => {
+    const own = flights.flatMap(({ what, work }) => work.filter(each => each.card === card).map(each => ({ what, ...each })));
+    const redrew = own.filter(({ redraws }) => redraws > 0);
+    const held = own.filter(({ longest }) => longest > HELD_PAGE_MS).sort((a, b) => b.longest - a.longest);
+    const failures: string[] = [];
+    if (redrew[0]) {
+      const total = redrew.reduce((sum, { redraws }) => sum + redraws, 0);
+      failures.push(
+        `The slow card is ${card}: resized out of sight, it made ${total} WebGL draws nobody could see over ${redrew.length} flight(s), ` +
+          `the first while ${redrew[0].what}. Draw through startGlCanvas, which waits until the card nears the screen.`,
+      );
+    }
+    if (held[0]) {
+      failures.push(
+        `The slow card is ${card}: resized out of sight, its own script held the page for ${Math.round(held[0].longest)}ms while ${held[0].what}. ` +
+          "Leave that work until the card is on screen.",
+      );
+    }
+    return failures;
+  });
+}
+
+/** The longest any card out of sight held the page, so a log shows how much room is left under the limit. */
+export function longestHold(flights: WatchedFlight[]): string {
+  const [longest] = flights.flatMap(({ work }) => work).sort((a, b) => b.longest - a.longest);
+  return longest ? `${Math.round(longest.longest)}ms of ${HELD_PAGE_MS}ms, by ${longest.card}` : "none";
 }

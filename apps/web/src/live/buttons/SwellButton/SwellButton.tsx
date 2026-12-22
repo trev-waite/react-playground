@@ -207,8 +207,9 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
       return true;
     },
     resize: next => {
+      const resized = size !== next;
       size = next;
-      rasterize();
+      if (resized) rasterize();
       draw(performance.now());
       loop.wake();
     },

@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.4.0",
+  "packageManager": "bun@1.4.3",
   "engines": {
-    "bun": ">=1.4.0"
+    "bun": ">=1.4.3"
   },
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
@@ -28,7 +28,7 @@
     "ws": "8.23.0"
   },
   "devDependencies": {
-    "bun": "1.4.0",
+    "bun": "1.4.3",
     "oxlint": "1.91.0",
     "turbo": "^2.10.11",
     "typescript": "^5.9.2"

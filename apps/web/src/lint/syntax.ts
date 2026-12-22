@@ -675,3 +675,32 @@ export function selfSchedulingTimeouts(file: string, text: string): number[] {
   visit(source);
   return found;
 }
+
+/**
+ * Workers whose script the build does not emit as a file of its own: anything but
+ * `new Worker(new URL("./x.ts", import.meta.url))`, and Vite's `?worker` imports, which can inline one as a blob.
+ */
+export function unservedWorkers(file: string, text: string): number[] {
+  const source = parse(file, text);
+  const found: number[] = [];
+  const isServed = (script: ts.Expression | undefined) => {
+    const url = script && unwrap(script);
+    if (!url || !ts.isNewExpression(url) || url.expression.getText(source) !== "URL") return false;
+    const [relative, base] = url.arguments ?? [];
+    return !!relative && ts.isStringLiteralLike(relative) && /^\.\.?\//.test(relative.text) && base?.getText(source) === "import.meta.url";
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isNewExpression(node)) {
+      const made = unwrap(node.expression);
+      const name = ts.isPropertyAccessExpression(made) ? made.name.text : made.getText(source);
+      if (/^(?:Shared)?Worker$/.test(name) && !isServed(node.arguments?.[0])) found.push(node.getStart(source));
+    } else if (ts.isStringLiteralLike(node) && /\?(?:[^?]*&)?(?:shared)?worker\b/.test(node.text)) {
+      const { parent } = node;
+      const imported = ts.isImportDeclaration(parent) || (ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword);
+      if (imported) found.push(parent.getStart(source));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}

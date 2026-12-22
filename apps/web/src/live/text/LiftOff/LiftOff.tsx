@@ -319,8 +319,9 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
       return true;
     },
     resize: next => {
+      const resized = size !== next;
       size = next;
-      paintAtlas();
+      if (resized) paintAtlas();
       draw(performance.now());
       loop.wake();
     },

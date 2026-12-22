@@ -1,6 +1,7 @@
-import { describe, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import path from "node:path";
 import { allowedNear, cssRules, declarations, lineOf, PORTABLE_IMPORTS, report, sources, stripCssComments } from "./source";
+import { unservedWorkers } from "./syntax";
 
 /**
  * Standards lint for the house rules that no off-the-shelf linter knows. Each
@@ -172,6 +173,37 @@ describe("standards lint: CSS", () => {
 });
 
 describe("standards lint: code", () => {
+  test("workers run from a file the site serves, since its security policy refuses one built from a blob", async () => {
+    const violations: string[] = [];
+    for (const { file, text } of await sources(OWNED_DIRS, "**/*.{ts,tsx}")) {
+      for (const index of unservedWorkers(file, text)) {
+        violations.push(
+          `${file}:${lineOf(text, index)} starts a worker the live site would refuse, though it runs in dev and in the browser checks. ` +
+            'Put its code in a file and start it with `new Worker(new URL("./name.ts", import.meta.url), { type: "module" })`.',
+        );
+      }
+    }
+    report(violations);
+  });
+
+  test("the worker rule sees generated code however it is spelled, and leaves other object URLs alone", () => {
+    const refused = [
+      "new Worker(URL.createObjectURL(new Blob([code])));",
+      "const url = URL.createObjectURL(blob); const worker = new window.Worker(url, { type: 'module' });",
+      "new SharedWorker(`data:text/javascript,${code}`);",
+      "new Worker(new URL(URL.createObjectURL(blob), import.meta.url));",
+      'import Solver from "./solver.ts?worker&inline";',
+      'const Solver = await import("./solver.ts?worker");',
+    ];
+    for (const code of refused) expect(unservedWorkers("sample.ts", code), code).toHaveLength(1);
+    const allowed = [
+      'new Worker(new URL("./solver.ts", import.meta.url), { type: "module" });',
+      "image.src = URL.createObjectURL(blob);",
+      "link.href = URL.createObjectURL(new Blob([csv])); link.download = 'data.csv';",
+    ];
+    for (const code of allowed) expect(unservedWorkers("sample.ts", code), code).toEqual([]);
+  });
+
   test("no commented-out code; delete it, git keeps the history", async () => {
     const violations: string[] = [];
     const code = /^\s*\/\/\s*(import\s|export\s|const\s|let\s|var\s|return\b|await\s|if\s*\(|for\s*\(|[\w$.]+\s*=\s|[\w$.]+\(.*\);\s*$)/;

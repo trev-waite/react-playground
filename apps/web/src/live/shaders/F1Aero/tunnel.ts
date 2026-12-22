@@ -50,7 +50,8 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
             return true;
           },
           resize() {
-            if (loop.visible) pipeline?.paint(state, 0, reduced.matches);
+            if (!loop.visible) pipeline?.face(state.view);
+            pipeline?.paint(state, 0, reduced.matches);
             loop.wake();
           },
           lost() {

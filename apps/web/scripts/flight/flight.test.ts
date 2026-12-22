@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { drawnTooSlowly, judgeFlight } from "./judge.ts";
+import { drawnTooSlowly, judgeFlight, judgeOffscreen } from "./judge.ts";
+import { installOffscreenWatch, type OffscreenWatch } from "./offscreen.ts";
 import { installFlightRecorder, type FlightRecorder, type Frame } from "./recorder.ts";
 
 /** A flight sampled every 16ms: the card moves `speed` pixels a frame until `lands`, then stays put. */
@@ -208,5 +209,94 @@ describe("the flight recorder", () => {
     paint();
     expect(recorder().stop()).toHaveLength(2);
     expect(() => recorder().stop()).toThrow("No flight is being recorded.");
+  });
+});
+
+describe("judgeOffscreen", () => {
+  test("names the card that drew out of sight, not the one that flew, once however many flights it slowed", () => {
+    const work = [{ card: "shaders/F1Aero", redraws: 3, longest: 13 }, { card: "text/LiftOff", redraws: 0, longest: 160 }];
+    const failures = judgeOffscreen([{ what: "opening controls", work }, { what: "closing text/Letterpress", work }]);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain("The slow card is shaders/F1Aero: resized out of sight, it made 6 WebGL draws nobody could see over 2 flight(s), the first while opening controls.");
+  });
+
+  test("names a card whose script held the page, with its longest hold", () => {
+    const flight = (what: string, longest: number) => ({ what, work: [{ card: "text/SlitType", redraws: 0, longest }] });
+    const failures = judgeOffscreen([flight("opening controls", 1200), flight("closing controls", 2134.4), flight("opening tools/SpacingTidy", 40)]);
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain("The slow card is text/SlitType: resized out of sight, its own script held the page for 2134ms while closing controls.");
+  });
+});
+
+describe("the off-screen watch", () => {
+  const names = ["window", "Element", "HTMLCanvasElement", "WebGL2RenderingContext", "ResizeObserver", "innerWidth", "innerHeight"] as const;
+  const real = names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+  let resized: (target: unknown) => void = () => {};
+
+  class FakeElement {
+    constructor(readonly slug: string, readonly top: number) {}
+    closest = () => this;
+    getAttribute = () => this.slug;
+    getBoundingClientRect = () => ({ top: this.top, bottom: this.top + 300, left: 0, right: 400 });
+  }
+  class FakeContext {
+    constructor(readonly canvas: FakeElement) {}
+    drawArrays() {}
+    drawElements() {}
+    drawArraysInstanced() {}
+    drawElementsInstanced() {}
+    drawRangeElements() {}
+  }
+
+  beforeAll(() => {
+    const fakes = {
+      window: globalThis,
+      Element: FakeElement,
+      HTMLCanvasElement: FakeElement,
+      WebGL2RenderingContext: FakeContext,
+      ResizeObserver: class {
+        constructor(callback: (entries: { target: unknown }[]) => void) {
+          resized = target => callback([{ target }]);
+        }
+      },
+      innerWidth: 1280,
+      innerHeight: 800,
+    };
+    for (const name of names) Object.defineProperty(globalThis, name, { value: fakes[name], configurable: true, writable: true });
+    installOffscreenWatch();
+  });
+
+  afterAll(() => {
+    for (const [name, descriptor] of real) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete (globalThis as Record<string, unknown>)[name];
+    }
+  });
+
+  const watch = () => (globalThis as unknown as { offscreenWatch: OffscreenWatch }).offscreenWatch;
+  /** What the watch says about a card at `top` that draws twice whenever it is resized. */
+  const resizeAt = (top: number, { drawnBefore = true } = {}) => {
+    const card = new FakeElement("shaders/F1Aero", top);
+    const context = new FakeContext(card);
+    const draw = () => {
+      context.drawArrays();
+      context.drawElements();
+    };
+    new ResizeObserver(draw);
+    if (drawnBefore) draw();
+    watch().start();
+    resized(card);
+    draw();
+    return watch().stop().map(({ card: name, redraws }) => ({ name, redraws }));
+  };
+
+  test("counts the draws a resize sets off out of sight, and no others", () => {
+    expect(resizeAt(3000)).toEqual([{ name: "shaders/F1Aero", redraws: 2 }]);
+  });
+
+  test("leaves alone a card on or near the screen, and a card's first picture", () => {
+    expect(resizeAt(100)).toEqual([]);
+    expect(resizeAt(880)).toEqual([]);
+    expect(resizeAt(3000, { drawnBefore: false })).toEqual([{ name: "shaders/F1Aero", redraws: 0 }]);
   });
 });

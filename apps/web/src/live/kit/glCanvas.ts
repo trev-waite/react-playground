@@ -87,6 +87,14 @@ export function showLive(root: HTMLElement, surface: HTMLButtonElement, live: bo
   surface.disabled = !live;
 }
 
+/** How far off screen, in pixels, a canvas catches up with its size, so the first frame that shows it is already right. */
+const APPROACH = 64;
+
+function nearScreen(target: Element): boolean {
+  const { top, right, bottom, left } = target.getBoundingClientRect();
+  return bottom >= -APPROACH && right >= -APPROACH && top <= window.innerHeight + APPROACH && left <= window.innerWidth + APPROACH;
+}
+
 type GlCanvasOptions = {
   maxDpr: number;
   antialias?: boolean;
@@ -94,7 +102,11 @@ type GlCanvasOptions = {
   depth?: boolean;
   /** Builds the GPU resources. Runs at start and after a lost context comes back; return false when it cannot. */
   build: (gl: WebGL2RenderingContext) => boolean;
-  /** Runs when the canvas takes a new size, after its backing store is resized. Draw here: resizing cleared it. */
+  /**
+   * Runs when the canvas takes a new size, after its backing store is resized. Draw here: resizing cleared it. A canvas
+   * resized off screen keeps its last picture, and this runs once as it nears the screen: with the same `size` object as before
+   * if it is back at its old size, when only the drawing needs doing again.
+   */
   resize: (size: CanvasSize) => void;
   lost: () => void;
   /** The element whose box sets the drawing buffer's size, when the canvas is placed over only part of it; the canvas by default. */
@@ -127,17 +139,45 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
   let cssWidth = 0;
   let cssHeight = 0;
   let tolerance = 0;
+  const box = options.sizeFrom ?? canvas;
+  /** Watches for the canvas to come near the screen, while it owes a resize. */
+  let approach: IntersectionObserver | null = null;
 
-  const apply = () => {
+  const settle = () => {
+    approach?.disconnect();
+    approach = null;
+  };
+
+  const apply = (near?: boolean) => {
     if (!ready || !cssWidth || !cssHeight) return;
     const next = canvasSize(cssWidth, cssHeight, window.devicePixelRatio, options.maxDpr);
-    if (size && next.pixelWidth === size.pixelWidth && next.pixelHeight === size.pixelHeight && next.width === size.width && next.height === size.height) return;
+    const same =
+      size !== null && next.pixelWidth === size.pixelWidth && next.pixelHeight === size.pixelHeight && next.width === size.width && next.height === size.height;
+    if (same && !approach) return;
     if (size && tolerance > 0 && Math.abs((next.width * size.height) / (next.height * size.width) - 1) <= tolerance) return;
-    size = next;
-    canvas.width = next.pixelWidth;
-    canvas.height = next.pixelHeight;
-    options.resize(next);
+    // The first size is drawn wherever the canvas is: a card mounts in a quiet moment so that scrolling to it costs nothing.
+    if (size && !near && !nearScreen(box)) {
+      awaitApproach();
+      return;
+    }
+    settle();
+    if (!size || !same) {
+      size = next;
+      canvas.width = next.pixelWidth;
+      canvas.height = next.pixelHeight;
+    }
+    options.resize(size);
   };
+
+  function awaitApproach() {
+    if (approach) return;
+    // The deck scrolls inside the window, where only scrollMargin looks past the scroller's edge.
+    const margins = { rootMargin: `${APPROACH}px`, scrollMargin: `${APPROACH}px` };
+    approach = new IntersectionObserver(entries => {
+      if (entries.at(-1)?.isIntersecting) apply(true);
+    }, margins);
+    approach.observe(box);
+  }
 
   const observer = new ResizeObserver(([entry]) => {
     if (!entry) return;
@@ -145,7 +185,7 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
     cssHeight = entry.contentRect.height;
     apply();
   });
-  observer.observe(options.sizeFrom ?? canvas);
+  observer.observe(box);
 
   const ratio = () => apply();
   window.addEventListener("resize", ratio);
@@ -177,6 +217,7 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
     },
     dispose() {
       observer.disconnect();
+      settle();
       window.removeEventListener("resize", ratio);
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", restored);
