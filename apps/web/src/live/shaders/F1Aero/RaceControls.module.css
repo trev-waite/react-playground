@@ -1,0 +1,98 @@
+.spots {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.spots[hidden] {
+  display: none;
+}
+
+.spots button {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  pointer-events: auto;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  visibility: hidden;
+}
+
+.spots button[data-dial] {
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.spots button[data-kind=screen] {
+  border-radius: 8px;
+}
+
+.spots button[data-kind=thumb],
+.spots button[data-kind=paddle] {
+  border-radius: 8px;
+}
+
+.spots button:focus-visible {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px #000;
+}
+
+.spots button:focus-visible {
+  z-index: 1;
+}
+
+@media (hover: hover) {
+  .spots button:hover:not(:focus-visible) {
+    box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.55);
+  }
+  .spots button:hover {
+    z-index: 1;
+  }
+}
+
+.spots .tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 216px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: rgb(12 13 15 / 0.92);
+  color: #c9ccd1;
+  font: 400 13px/16px system-ui, sans-serif;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.32);
+}
+
+.spots .tip b {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  color: #fff;
+  font-weight: 600;
+  line-height: 16px;
+  margin-bottom: 4px;
+}
+
+.spots .tip em {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: #ff9a3d;
+}
+
+.spots [data-edge=left] .tip {
+  left: 0;
+  transform: none;
+}
+
+.spots [data-edge=right] .tip {
+  left: auto;
+  right: 0;
+  transform: none;
+}

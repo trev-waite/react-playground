@@ -691,7 +691,7 @@ async function checkGestures() {
     held.heldMoves = [];
     document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
   });
-  const dragWorld = async (dx: number, dy: number) => {
+  const dragFrom = async (middle: { x: number; y: number }, dx: number, dy: number) => {
     await page.evaluate(() => { (window as unknown as { heldMoves: boolean[] }).heldMoves.length = 0; });
     const before = await page.evaluate(() => document.scrollingElement!.scrollTop);
     await send("touchStart", { x: middle.x - dx / 2, y: middle.y - dy / 2 });
@@ -704,8 +704,8 @@ async function checkGestures() {
     // The first moves come before the finger has travelled far enough to say which way it is going.
     return { kept: moves.length > 0 && moves.slice(-5).every(Boolean), paged: after !== before };
   };
-  if (!(await dragWorld(120, 0)).kept) failures.push("A sideways spin of Tiny Worlds' overview should keep the finger, not page the deck.");
-  if ((await dragWorld(0, 120)).kept) failures.push("A vertical swipe over Tiny Worlds' overview should be free to page the deck.");
+  if (!(await dragFrom(middle, 120, 0)).kept) failures.push("A sideways spin of Tiny Worlds' overview should keep the finger, not page the deck.");
+  if ((await dragFrom(middle, 0, 120)).kept) failures.push("A vertical swipe over Tiny Worlds' overview should be free to page the deck.");
   // That swipe may have paged on; come back to the world before tapping into it.
   await openPage(page, "shaders/TinyWorlds");
   await world.and(page.locator(":enabled")).waitFor({ timeout: SETTLE_TIMEOUT_MS });
@@ -717,8 +717,30 @@ async function checkGestures() {
   await send("touchStart", middle);
   await send("touchEnd");
   await worlds.getByRole("button", { name: /^Zoom into /, pressed: true }).waitFor({ timeout: SETTLE_TIMEOUT_MS });
-  const zoomedDrag = await dragWorld(0, 120);
+  const zoomedDrag = await dragFrom(middle, 0, 120);
   if (!zoomedDrag.kept || zoomedDrag.paged) failures.push("Dragging a zoomed-in Tiny World up or down should keep the finger to look around, not page the deck.");
+
+  // F1 Aero lets a finger page over the whole car, and keeps it close up, where it looks around.
+  const aero = await openPage(page, "shaders/F1Aero");
+  await aero.locator("[data-ready] canvas").waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  const carBox = await aero.locator("canvas").first().boundingBox();
+  if (!carBox) throw new Error("F1 Aero should show its car.");
+  const overCar = { x: carBox.x + carBox.width / 2, y: carBox.y + carBox.height / 2 };
+  await page.evaluate(() => {
+    const held = window as unknown as { heldMoves: boolean[] };
+    held.heldMoves = [];
+    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
+  });
+  if ((await dragFrom(overCar, 0, 80)).kept) failures.push("A vertical swipe over F1 Aero's whole car should be free to page the deck.");
+  await openPage(page, "shaders/F1Aero");
+  await aero.getByRole("button", { name: "Front", exact: true }).tap();
+  await page.evaluate(() => {
+    const held = window as unknown as { heldMoves: boolean[] };
+    held.heldMoves = [];
+    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
+  });
+  const closeDrag = await dragFrom(overCar, 0, 80);
+  if (!closeDrag.kept || closeDrag.paged) failures.push("Dragging F1 Aero's close-up up or down should keep the finger to look around, not page the deck.");
 
   await page.addInitScript(() => { Math.random = () => 0; });
   for (const [width, height] of [[320, 320], [667, 375], [390, 390]] as const) {
@@ -1057,4 +1079,4 @@ if (failures.length > 0) {
   console.error(`Phone or standalone checks failed.\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Letterpress, and Tiny Worlds, and the hologram fits compact screens, large text, and a standalone host.`);
+console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Letterpress, Tiny Worlds, and F1 Aero, and the hologram fits compact screens, large text, and a standalone host.`);

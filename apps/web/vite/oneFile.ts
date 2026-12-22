@@ -280,10 +280,11 @@ function dropUnused(code: string, fileName: string): string {
     const source = ts.createSourceFile(fileName, code, ts.ScriptTarget.Latest, true, fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const uses = new Map<string, number>();
     const count = (node: ts.Node) => {
-      if (ts.isIdentifier(node)) uses.set(node.text, (uses.get(node.text) ?? 0) + 1);
+      const member = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node;
+      if (ts.isIdentifier(node) && !member) uses.set(node.text, (uses.get(node.text) ?? 0) + 1);
       ts.forEachChild(node, count);
     };
-    count(source);
+    ts.forEachChild(source, count);
     const unused = source.statements.filter(statement => {
       const exported = ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword);
       const names = declaredNames(statement);
