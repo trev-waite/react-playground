@@ -1,3 +1,4 @@
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium, webkit, type Page } from "playwright";
 import { preview } from "vite";
@@ -508,6 +509,36 @@ async function checkF1Aero(page: Page) {
   expect((await state(page)).path === route, "arrows and Space on F1 Aero's car should never page the deck");
 }
 
+/** The runners have no WebGPU, so this covers what every browser gets: a still car, a word on why, and the worker that builds the grid. */
+async function checkAirLab(page: Page) {
+  const slug = "shaders/AirLab";
+  const route = livePath(slug);
+  await page.goto(`${origin}${route}`);
+  await settle(page, current => current.path === route && isPageOf(current, slug));
+  const card = deckCard(page, slug);
+  if (await page.evaluate(() => !("gpu" in navigator))) {
+    await card.getByRole("img", { name: "An open-wheel race car" }).waitFor();
+    await card.getByText("needs WebGPU").waitFor();
+    expect((await card.getByRole("slider").count()) === 0, "Air Lab should offer no controls where it cannot solve");
+  }
+  const worker = (await readdir(path.join(webRoot, "dist/assets"))).find(file => /^buildWorker-.+\.js$/.test(file));
+  const built = await page.evaluate(
+    url =>
+      new Promise<string>(resolve => {
+        const worker = new Worker(url, { type: "module" });
+        worker.onerror = () => resolve("refused");
+        worker.onmessage = ({ data }) => {
+          if ("laid" in data) return;
+          worker.terminate();
+          resolve("tree" in data && data.tree.solved > 0 ? "built" : String(data.error));
+        };
+        worker.postMessage({ model: "Sphere", speed: 72, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
+      }),
+    `${origin}/assets/${worker}`,
+  );
+  expect(built === "built", `Air Lab's worker should build a grid under the site's security policy, and it said: ${built}`);
+}
+
 async function checkInWebKit() {
   const engine = await webkit.launch();
   try {
@@ -541,6 +572,7 @@ async function checkInWebKit() {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await checkTinyWorlds(page);
     await checkF1Aero(page);
+    await checkAirLab(page);
   } finally {
     await engine.close();
   }
@@ -855,6 +887,7 @@ try {
 
   await checkTinyWorlds(calm);
   await checkF1Aero(calm);
+  await checkAirLab(calm);
   if (process.argv.includes("--webkit")) await checkInWebKit();
 } finally {
   await browser.close();

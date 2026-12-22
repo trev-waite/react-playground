@@ -50,10 +50,29 @@ function waitForLayout(canvas: HTMLCanvasElement, signal: AbortSignal) {
   });
 }
 
-async function initClient(label: string, features: readonly GPUFeatureName[]): Promise<GpuClient> {
+type LimitName = "maxStorageBufferBindingSize" | "maxBufferSize" | "maxStorageBuffersPerShaderStage";
+
+async function adapterOffer(features: readonly GPUFeatureName[], names: readonly LimitName[]) {
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  if (!adapter) return { features, limits: undefined };
+  return {
+    features: features.filter(feature => adapter.features.has(feature)),
+    limits: Object.fromEntries(names.map(name => [name, adapter.limits[name]])) as Record<LimitName, number>,
+  };
+}
+
+async function initClient(
+  label: string,
+  wanted: readonly GPUFeatureName[],
+  maxLimits: readonly LimitName[] = [],
+): Promise<GpuClient> {
+  // Only an effect that raises limits pays for asking the adapter first.
+  const { features, limits: requiredLimits } = maxLimits.length
+    ? await adapterOffer(wanted, maxLimits)
+    : { features: wanted, limits: undefined };
   const create = (requiredFeatures: readonly GPUFeatureName[]) =>
     Promise.race([
-      init({ powerPreference: "high-performance", label, requiredFeatures }),
+      init({ powerPreference: "high-performance", label, requiredFeatures, requiredLimits }),
       initTimeout(label),
     ]);
   if (features.length === 0) return create([]);
@@ -74,6 +93,8 @@ type UseGpuOptions = {
   dpr?: readonly [number, number];
   /** Optional device features. Init falls back to none if the adapter lacks them. */
   features?: readonly GPUFeatureName[];
+  /** Limits to raise to the adapter's maximum, for large compute buffers. */
+  maxLimits?: readonly LimitName[];
   start: (session: GpuSession) => (() => void) | void;
 };
 
@@ -108,7 +129,7 @@ function runGpu(
       await waitForLayout(canvas, abort.signal);
       if (mine !== session.epoch || abort.signal.aborted) return;
 
-      const created = await initClient(readOptions().label, readOptions().features ?? []);
+      const created = await initClient(readOptions().label, readOptions().features ?? [], readOptions().maxLimits);
       if (mine !== session.epoch || abort.signal.aborted) {
         created.dispose();
         return;
