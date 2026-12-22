@@ -763,6 +763,15 @@ async function checkGestures() {
   });
   const closeDrag = await dragFrom(overCar, 0, 80);
   if (!closeDrag.kept || closeDrag.paged) failures.push("Dragging F1 Aero's close-up up or down should keep the finger to look around, not page the deck.");
+  // The open controls go down with a finger the same way, from any part of them.
+  const volume = await aero.getByRole("button", { name: "Volume", exact: true }).boundingBox();
+  if (!volume) throw new Error("F1 Aero's open controls should show its cameras.");
+  const dismissal = await dragFrom({ x: volume.x + volume.width / 2, y: volume.y + volume.height / 2 + 80 }, 0, 160);
+  const shut = aero.getByRole("button", { name: "Controls", exact: true, expanded: false });
+  if (dismissal.paged || !(await shut.waitFor({ timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false))) failures.push("Dragging F1 Aero's open controls down should close them, not page the deck.");
+  if ((await aero.locator("[aria-label=Camera] [aria-pressed=true]").textContent()) !== "Front") failures.push("Dragging F1 Aero's controls down by a camera should not press it.");
+  await controls.tap();
+  await opened.waitFor({ timeout: SETTLE_TIMEOUT_MS });
   // Left open, they still give the tile in the grid to the car.
   await page.getByRole("button", { name: "Show all components" }).tap();
   const cleared = await comesTrue(page, slug => {

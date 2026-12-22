@@ -12,7 +12,7 @@ const PROJECT_SECONDS = 0.18;
 /** The share of its pull the tray still gives past either end. */
 const GIVE = 0.16;
 
-/** On a small stage the controls wait below the dock. Its button brings them up, or a finger pulls them, as far as it goes. */
+/** On a small stage the controls wait below the dock. Its button brings them up, or a finger pulls them either way, as far as it goes. */
 export function useTray(onPull: (room: number) => void) {
   const root = useRef<HTMLDivElement>(null);
   const tray = useRef<HTMLElement>(null);
@@ -41,34 +41,10 @@ export function useTray(onPull: (room: number) => void) {
     return () => watch.disconnect();
   }, []);
   function down(event: ReactPointerEvent) {
-    if (event.button !== 0 || !event.isPrimary || !small()) return;
+    // A slider keeps its finger.
+    if (event.button !== 0 || !event.isPrimary || !small() || event.target instanceof HTMLInputElement) return;
     held.current = { id: event.pointerId, x: event.clientX, y: event.clientY, from: 0, at: 0, pulling: false };
     flick.current.reset({ x: event.clientX, y: event.clientY, at: event.timeStamp });
-  }
-  function move(event: ReactPointerEvent) {
-    const grip = held.current;
-    if (grip?.id !== event.pointerId) return;
-    // A mouse let go elsewhere before the pull began.
-    if (!event.buttons) return void (held.current = null);
-    const across = Math.abs(event.clientX - grip.x),
-      along = Math.abs(event.clientY - grip.y);
-    if (!grip.pulling) {
-      if (Math.max(across, along) < SLOP) return;
-      // Sideways, the finger is scrolling the modes.
-      if (across > along) return void (held.current = null);
-      const dock = event.currentTarget as HTMLElement;
-      grip.pulling = true;
-      grip.y = event.clientY;
-      // It may still be settling, so take it from where it is.
-      grip.from = -new DOMMatrix(getComputedStyle(dock).transform).m42 / travel();
-      dock.setPointerCapture(event.pointerId);
-      root.current!.dataset.pulling = "";
-    }
-    flick.current.add({ x: event.clientX, y: event.clientY, at: event.timeStamp });
-    grip.at = grip.from + (grip.y - event.clientY) / reach();
-    const inside = clamp(grip.at);
-    root.current!.style.setProperty("--open", String(inside + (grip.at - inside) * GIVE));
-    onPull(roomAt(inside));
   }
   function release(event: ReactPointerEvent) {
     const grip = held.current;
@@ -80,6 +56,30 @@ export function useTray(onPull: (room: number) => void) {
     delete root.current!.dataset.pulling;
     root.current!.style.removeProperty("--open");
     settle(next);
+  }
+  function move(event: ReactPointerEvent) {
+    const grip = held.current;
+    if (grip?.id !== event.pointerId) return;
+    // A mouse let go elsewhere, or a stage grown past needing a tray.
+    if (!event.buttons || !small()) return release(event);
+    const across = Math.abs(event.clientX - grip.x),
+      along = Math.abs(event.clientY - grip.y);
+    if (!grip.pulling) {
+      if (Math.max(across, along) < SLOP) return;
+      // Sideways, the finger is scrolling the modes.
+      if (across > along) return void (held.current = null);
+      grip.pulling = true;
+      grip.y = event.clientY;
+      // It may still be settling, so take it from where it is.
+      grip.from = -new DOMMatrix(getComputedStyle(handle.current!.parentElement!).transform).m42 / travel();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      root.current!.dataset.pulling = "";
+    }
+    flick.current.add({ x: event.clientX, y: event.clientY, at: event.timeStamp });
+    grip.at = grip.from + (grip.y - event.clientY) / reach();
+    const inside = clamp(grip.at);
+    root.current!.style.setProperty("--open", String(inside + (grip.at - inside) * GIVE));
+    onPull(roomAt(inside));
   }
   return {
     root,

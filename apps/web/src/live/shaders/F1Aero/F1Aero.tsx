@@ -435,7 +435,7 @@ export function F1Aero() {
           </svg>
         </button>
       </div>
-      <footer ref={tray}>
+      <footer ref={tray} {...grip}>
         <div className={styles.meta}>
           {cockpit ? (
             <>

@@ -640,12 +640,10 @@
   min-width: 0;
   cursor: pointer;
   --fill: var(--fg);
-  --ring: var(--mark-edge);
 }
 
 .root label[data-accent] {
   --fill: var(--accent);
-  --ring: var(--accent);
 }
 
 .root .setting {
@@ -707,7 +705,7 @@
   height: var(--knob);
   border-radius: 50%;
   background: var(--mark), var(--paper-bottom);
-  box-shadow: inset 0 0 0 1px var(--ring), 0 2px 8px var(--fade);
+  box-shadow: inset 0 0 0 1px var(--mark-edge), 0 2px 8px var(--fade);
   transition: scale 0.5s var(--spring);
 }
 
@@ -1064,8 +1062,8 @@
     inset: auto auto var(--pad) var(--pad);
     transform: var(--lift);
   }
-  .root :is(.dock, .tools),
-  .root :is(.dock, .tools) :is(.strip, button) {
+  .root :is(.dock, .tools, footer),
+  .root :is(.dock, .tools, footer) :is(.strip, button) {
     touch-action: pan-x;
   }
   .root .dock {
@@ -1087,6 +1085,14 @@
     gap: 0;
     justify-content: space-between;
     transform: translateY(calc((1 - var(--open)) * var(--travel)));
+  }
+  /* A finger can pull the open controls down by any of the ground they stand on. */
+  .root footer:before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: calc(-1 * var(--gap)) calc(-1 * var(--pad)) calc(-1 * var(--pad));
+    pointer-events: auto;
   }
   .root .meta .scale {
     bottom: auto;
