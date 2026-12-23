@@ -1,5 +1,5 @@
 import { frontAxle, throatX } from "./car";
-import { floorPlan } from "./floor";
+import { floorPlan, slotRoot } from "./floor";
 import { roadPoints, roadSpacing } from "./raceCar";
 import { particleRate, phasePeriod } from "./streamlines";
 import { surfacePressure } from "./surfacePressure";
@@ -144,10 +144,11 @@ uniform int paintMode;
 ${surfacePressure({
   half: frontHalf,
   sweep: halfWing(sweep),
-  rise: halfWing(v => frontRise(v, 0)),
+  rise: halfWing(v => frontRise(v, -4.13)),
   rearHalf: span / 2,
   tyres: [frontTyre, rearTyre].map((tyre, i) => ({ x: i ? 0 : frontAxle, height: hubHeight(tyre), radius: tyre.radius })),
   floor: floorPlan,
+  slots: [slotRoot(floorPlan.cut), slotRoot(floorPlan.corner)],
 })}
 float hash(vec2 p){
   vec3 p3=fract(p.xyx*.1031);
@@ -346,9 +347,7 @@ void main(){
         rough=.18;
       }
       if(k==15){
-        bool face=abs(n.z)>.72&&z>.65;
-        float band=face?min(min(min(uv.y-.124,.939-uv.y),uv.x-.048),.72-uv.x+.58*(uv.y-.5)):min(min(z-.156,.646-z),min(uv.x-.12,.91-uv.x)*.31);
-        if(face && n.z*p.z<0.)band=-1.;
+        float band=n.z*p.z<0.?-1.:min(min(min(uv.y-.124,.939-uv.y),uv.x-.048),.72-uv.x+.58*(uv.y-.5));
         ink=mix(vec3(.067,.073,.082),vec3(1.,.49,.054),smoothstep(0.,.007,band));
         rough=.155;shine=.29;
       }

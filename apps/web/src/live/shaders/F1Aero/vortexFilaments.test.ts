@@ -144,7 +144,7 @@ test("wing-tip circulation follows wing load, and opening one flap spares the ot
     expect(source.spin).toBe(1);
     return source.strength(source.start[0] + .1);
   };
-  const [front, rear] = ["Endplate top edge", "Rear wing tip"] as const;
+  const [front, rear] = ["Endplate top", "Rear wing tip"] as const;
   expect(strength(rear, 100, 0)).toBeLessThan(strength(rear, 0, 0));
   expect(strength(front, 0, 100)).toBeLessThan(strength(front, 0, 0));
   expect(strength(front, 100, 0)).toBe(strength(front, 0, 0));
@@ -159,7 +159,7 @@ test("every loaded free edge sheds a vortex that spins from its high-pressure fa
   for (const { name, spin } of sources) spins.set(name, [...(spins.get(name) ?? []), spin]);
   expect(Object.fromEntries(spins)).toEqual({
     // Downforce: air rounds the outboard tip from above to below.
-    "Endplate top edge": [1], "Endplate outer edge": [1], "Flap root": [1], "Endplate winglet": [1], "Rear wing tip": [1], "Rear endplate": [1],
+    "Endplate top": [1], "Endplate foot": [1], "Flap root": [1], "Endplate winglet": [1], "Rear wing tip": [1], "Rear endplate": [1],
     // Suction under the floor draws air in below its edges.
     "Floor edge": [1], "Diffuser": [1],
     // A board that turns air inboard sheds opposite vortices from crown and foot. The fences turn it outboard.
@@ -171,7 +171,7 @@ test("every loaded free edge sheds a vortex that spins from its high-pressure fa
     const { strength, start, edge } = sources.find(s => s.name === name)!;
     return strength(start[0] + edge!.length);
   };
-  expect(shed("Endplate top edge") + shed("Endplate outer edge")).toBeCloseTo(loads.foreCirculation, 9);
+  expect(shed("Endplate top") + shed("Endplate foot")).toBeCloseTo(loads.foreCirculation, 9);
   expect(shed("Rear wing tip") + shed("Rear endplate")).toBeCloseTo(
     loads.cl * sections.reduce((sum, { c }) => sum + c, 0) / 2, 9);
 });

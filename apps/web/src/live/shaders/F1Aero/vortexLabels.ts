@@ -63,14 +63,14 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
     const shown = [];
     for (const { name, spin, turn, spots, peak } of wanted) {
       if (shown.length >= limit) break;
-      const width = 5.4 * name.length + 62;
+      const width = 4.8 * name.length + 36;
       const open = (x: number, y: number, left: number) =>
         x > 16 && x < w - 16 && y > 0.2 * h && y < 0.86 * h && left >= 8 && left + width <= w - 8 &&
         !boxes.some(b => Math.abs(b.y - y) < b.reach && left < b.x + b.width + 8 && b.x < left + width + 8);
       for (const { x, y } of spots) {
         const left = [x + 8, x - 8 - width].find(edge => open(x, y, edge));
         if (left === undefined) continue;
-        boxes.push({ x: left, y, width, reach: 18 });
+        boxes.push({ x: left, y, width, reach: 14 });
         shown.push({
           name,
           spin,
@@ -103,7 +103,7 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
       const [turn, name, value] = Array.from(tag.firstElementChild!.children);
       turn!.textContent = at.turn > 0 ? "↺" : "↻";
       name!.textContent = at.name;
-      value!.textContent = at.peak + " m²/s";
+      value!.textContent = at.peak;
     }
   };
 }

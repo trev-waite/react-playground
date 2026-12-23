@@ -1,10 +1,10 @@
 import type { Setup } from "./car";
 import { diveSection, diveTip, tipWidth } from "./frontEndplate";
 import { loads } from "./loads";
-import { bell, clamp, mix, pi, type V } from "./maths";
+import { clamp, mix, pi, type V } from "./maths";
 import { stride } from "./mesher";
 import { chordSamples, elementRows, washBoxes, washSize } from "./surfacePressure";
-import { flapRoot, flapTip, foil, frontHalf, frontRise, frontSections, sections, span, spoon, sweep, tipLift } from "./wings";
+import { flapGrowth, flapRoot, flapTip, foil, frontHalf, frontRise, frontSections, sections, span, spoon, sweep, tipLift } from "./wings";
 
 // Where a vertex sits on a lifting element: chord position, table row and
 // span loading. Zero marks every other surface. Rows pair the upper and
@@ -54,14 +54,15 @@ export function* wingCoordinates(vertices: Float32Array) {
       const fixed = v < flapRoot || v >= flapTip;
       for (let i = 2; i >= 0; i--) {
         const f = frontSections[i]!;
-        // The shoulder stretches the chord by its own share of the position.
-        let shoulder = 0;
-        for (let pass = 0; i === 2 && pass < 12; pass++) {
-          const u = clamp((x - sweep(v) - shoulder - f.x) / (f.c * Math.cos((f.angle * pi) / 180)));
-          shoulder = 0.051 * bell((v - 0.755) / 0.163) * u * u;
-        }
+        const local = x - sweep(v),
+          level = y - frontRise(v, i === 2 ? f.x : local);
+        // Take out the top flap's growth, which stretches its chord by the square of the position.
+        const angle = (f.angle * pi) / 180,
+          along = clamp(((local - f.x) * Math.cos(angle) + (level - f.y) * Math.sin(angle)) / f.c, 0, 2);
+        const extra = i === 2 ? flapGrowth(v) / f.c : 0;
+        const growth = f.c * extra * ((2 * along) / (1 + Math.sqrt(Math.max(0, 1 + 4 * extra * along)))) ** 2;
         const row = (i && fixed ? 7 : 1) + 2 * i;
-        place(p, x - sweep(v) - shoulder, y - frontRise(v, i), shape(Math.min(v, 1)), row, frontSections, i);
+        place(p, local - growth * Math.cos(angle), level - growth * Math.sin(angle), shape(Math.min(v, 1)), row, frontSections, i);
       }
     } else if (x < -3.65 && y < 0.45 && z < diveTip + 0.002) {
       const root = tipWidth(x, y);

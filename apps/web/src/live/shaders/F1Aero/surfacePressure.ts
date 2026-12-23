@@ -60,14 +60,16 @@ type Shape = {
   rise: number[];
   rearHalf: number;
   tyres: { x: number; height: number; radius: number }[];
-  floor: { lead: number; kick: number; exit: number; step: number; wall: number; corner: number };
+  floor: { lead: number; kick: number; exit: number; step: number; wall: number; corner: number; cut: number };
+  // Where the floor's slots begin at the cut and at the corner.
+  slots: [number, number];
 };
 
 // Pressure coefficient at a point on the car. The bodywork flow comes from the
 // solved 3D field, sampled just off the skin with its normal component removed.
 // The wings add their induced velocity, and carry their own chordwise pressure.
 // Expects rideAt(p) and a wingAt varying: chord, row and span loading.
-export function surfacePressure({ half, sweep, rise, rearHalf, tyres, floor }: Shape) {
+export function surfacePressure({ half, sweep, rise, rearHalf, tyres, floor, slots }: Shape) {
   const n = sweep.length;
   const list = (values: number[]) => values.map(v => v.toFixed(5)).join(",");
   const [front, rear] = tyres as [Shape["tyres"][number], Shape["tyres"][number]];
@@ -149,8 +151,11 @@ float surfaceCp(vec3 p,vec3 n,int k,float lift,out int region){
     if(flank)inside=1.;
     inside*=smoothstep(0.,.05,along);
     if(p.x>${f(floor.corner)})inside*=1.-smoothstep(${f(floor.wall)},${f(floor.wall + 0.03)},z);
-    cp=mix(cp,under,inside);
     if(inside>.5)region=p.x>${f(floor.kick)}?12:11;
+    // The slots behind the cut hold no suction.
+    float root=mix(${f(slots[0])},${f(slots[1])},clamp((p.x-${f(floor.cut)})/${f(+(floor.corner - floor.cut).toFixed(4))},0.,1.));
+    if(p.x>${f(floor.cut)})inside*=1.-smoothstep(root,root+.03,z);
+    cp=mix(cp,under,inside);
   }
   return cp;
 }

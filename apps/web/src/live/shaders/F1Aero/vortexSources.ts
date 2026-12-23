@@ -45,8 +45,8 @@ export function vortexSources(setup: Setup, solution = operatingLoads(setup)): V
   }
   const trace = (at: (u: number) => V) => Array.from({ length: 25 }, (_, i) => at(i / 24));
   const [over, round] = tipEdges.map(({ share, at }) => ({ circulation: share * foreCirculation, path: trace(at) }));
-  along("Endplate top edge", over!.circulation, over!.path, -0.3);
-  along("Endplate outer edge", round!.circulation, round!.path, -0.3);
+  along("Endplate top", over!.circulation, over!.path, -0.3);
+  along("Endplate foot", round!.circulation, round!.path, -0.3);
   // Open flaps leave the fixed centre section carrying more than its neighbours.
   const [rootX, rootY, rootZ] = frontPoint(2, 1, flapRoot, 0, 1);
   shed("Flap root", ((locked.cl - foreWing.cl) * frontChord) / 2, [rootX, rootY, rootZ], 0.02, -0.9);

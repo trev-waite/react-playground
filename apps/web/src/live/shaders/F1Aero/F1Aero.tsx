@@ -508,7 +508,7 @@ export function F1Aero() {
           <span className={hint ? styles.hint : `${styles.hint} ${styles.orbit}`}>{hint ?? (cockpit ? "Drag to look around · pinch to zoom" : "Drag to orbit · pinch to zoom")}</span>
           {drive ? null : vortices ? (
             <div className={`${styles.scale} ${styles.rotation}`} data-overlay title="Streamwise rotation seen from behind the car">
-              <span>Clockwise</span> seen from behind <span>Counterclockwise</span>
+              <span>Clockwise</span> seen from behind · m²/s <span>Counterclockwise</span>
             </div>
           ) : pressure ? (
             <div className={styles.scale} data-overlay title="Surface pressure coefficient, relative to ambient pressure">

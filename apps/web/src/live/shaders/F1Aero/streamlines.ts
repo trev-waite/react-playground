@@ -246,7 +246,8 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         cp =
           (entering === 1
             ? 0
-            : foreWing.field(x - sweep(z / frontHalf), h - floor - frontRise(z / frontHalf, 0)).cp * (1 - entering)) +
+            : foreWing.field(x - sweep(z / frontHalf), h - floor - frontRise(z / frontHalf, x - sweep(z / frontHalf))).cp *
+                (1 - entering)) +
           entering * floorCp(x) -
           0.16 * bell((x - tail - 0.14) / 0.32);
       } else if (layer === "outer") {
@@ -489,7 +490,7 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
     for (let j = 0; j <= 113; j++) {
       const x = -5.53 + j * 0.024,
         local = x - sweep(v),
-        dy = frontRise(v, 2);
+        dy = frontRise(v, local);
       const slope = (a: number, b: number) => {
         const q = foreWing.field(a, b);
         return clamp(q.w / Math.max(q.u, 0.48), -0.42, 0.85);
@@ -532,18 +533,18 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
       spills = f > 0.55 && band > 0.45,
       inner = band < 0.45;
     const share = mix(0.74, 0.975, band),
-      dy = frontRise(share, 2),
       swept = sweep(share);
     const blades = [0, 1, 2].map(index =>
       Array.from({ length: 33 }, (_, k) => frontPoint(index, k / 32, share, 1, 1, setup.frontOpening ?? 0)),
     );
     const base = flow.begin();
-    const end = spills ? 100 : inner ? 84 : 66;
+    const end = spills ? 100 : inner ? 72 : 66;
     let prev: V | undefined,
       travel = 0,
-      y = 0.1 + dy * 0.5 + 0.17 * f;
+      y = 0.105 + 0.17 * f;
     for (let j = 0; j <= end; j++) {
       const x = -5.1 + j * 0.022,
+        dy = frontRise(share, x - swept),
         { u, w } = foreWing.field(x - swept, y - dy);
       y += 0.022 * clamp(w / Math.max(u, 0.48), -0.3, 0.7) * (1 - smooth((x + 3.75) / 0.2));
       // Rise over each blade from just ahead of its leading edge.
@@ -591,8 +592,8 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
     }
     flow.end(start, true);
   }
-  // Inboard branch of the wheel wake between the slotted floor blades.
-  // Use the same camber and station spacing as the bargeboard assembly.
+  // Inboard branch of the wheel wake. It slips between the bargeboard's foot
+  // and its lower slat, then climbs inboard of the slats onto the floor.
   for (let i = 0; i < Math.ceil(count / 5); i++) {
     yield;
     const f = (i + 0.5) / Math.ceil(count / 5);
@@ -603,8 +604,9 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
       const x = -2.83 + j * 0.015;
       const u = clamp((x + 2.56) / 0.71);
       const arch = Math.sin(pi * u);
-      const z = 0.751 + 0.04 * f + 0.035 * bell((x + 2.67) / 0.16) - 0.068 * smooth((x + 2.31) / 0.72);
-      const y = floor + 0.07 + 0.018 * (i % 2) + 0.009 * arch - 0.004 * smooth((x + 2.16) / 0.46);
+      const aboard = smooth((x + 2.36) / 0.18);
+      const z = mix(0.745 + 0.04 * f + 0.035 * bell((x + 2.67) / 0.16), floorHalf(x) - 0.07 + 0.04 * f, smooth((x + 2.36) / 0.4));
+      const y = floor + mix(0.073 + 0.004 * (i % 2), floorTop(x, z) + 0.012 + 0.016 * (i % 2), aboard);
       const deficit = 0.26 * Math.exp(-(x + 2.83) / 0.65);
       const speed = (1 - deficit) * (1 + 0.22 * arch);
       if (prev) travel += Math.hypot(0.015, y - prev[1], z - prev[2]) / speed;
@@ -687,13 +689,14 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
     const front = i >= rearRoutes;
     const f = front ? (i - rearRoutes + 0.5) / frontRoutes : (i + 0.5) / rearRoutes;
     const band = (i * 0.618034 + 0.33) % 1;
-    // Leave room for the inter-element links at 55% span and the rear slot stays.
+    const second = front ? i % 2 === 1 : i % 4 === 2;
+    // Leave room for the front slot brackets and the rear slot stays.
     const z = front
-      ? 0.182 + 0.41 * band + (band > 0.48 ? 0.032 : 0)
+      ? 0.196 + 0.33 * band + (band > (second ? 0.227 : 0.118) ? 0.03 : 0)
       : 0.163 + 0.28 * band + (band > 0.27 ? 0.036 : 0);
     const spanwise = z / frontHalf;
-    const rise = front ? frontRise(spanwise, 1) : spoon(z);
     const offset = front ? sweep(spanwise) : 0;
+    const rise = (x: number) => (front ? frontRise(spanwise, x - offset) : spoon(z));
     const localField = front ? foreWing.field : field;
     const slotSkin = (index: number, face: number) =>
       Array.from({ length: 33 }, (_, j) =>
@@ -702,7 +705,6 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
           : rearPoint(index, j / 32, z, face, setup.opening),
       );
     const slotWalls = [slotSkin(0, 1), slotSkin(1, -1), slotSkin(1, 1), slotSkin(2, -1)];
-    const second = front ? i % 2 === 1 : i % 4 === 2;
     const bottom = slotWalls[second ? 2 : 0]!,
       top = slotWalls[second ? 3 : 1]!;
     const leading = top[0]!;
@@ -719,14 +721,14 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         y = clamp(y, minY, maxY);
         if (second && x < leading[0] - 0.067) break;
         if (!second && x > leading[0] && y > heightAt(slotWalls[3]!, x, Infinity) - 0.004) break;
-        const { u, w, cp: cpLocal } = localField(x - offset, y - rise);
+        const { u, w, cp: cpLocal } = localField(x - offset, y - rise(x));
         const mid = localField(
           x - offset + step / 2,
-          y - rise + (step * clamp(w / Math.max(0.42, u), -0.72, 0.88)) / 2,
+          y - rise(x) + (step * clamp(w / Math.max(0.42, u), -0.72, 0.88)) / 2,
         );
         route.push([x, y + floor, cpLocal]);
         x += step;
-        y += step * clamp(mid.w / Math.max(0.42, mid.u), -0.72, 0.88);
+        y += step * clamp(mid.w / Math.max(0.42, mid.u), -0.72, 0.88) + rise(x) - rise(x - step);
       }
       return route;
     };

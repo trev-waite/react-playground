@@ -93,7 +93,7 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  font-size: 10px;
+  font-size: 9px;
   white-space: nowrap;
   transform: var(--scene);
   transition: transform var(--pull);
@@ -134,14 +134,14 @@
 .root .tags p {
   position: absolute;
   left: 8px;
-  top: -8px;
+  top: -6px;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 16px;
+  height: 12px;
   margin: 0;
-  padding: 0 8px;
-  border-radius: 8px;
+  padding: 0 4px;
+  border-radius: 6px;
   background: var(--glass);
   box-shadow: inset 0 0 0 1px var(--hair);
   color: var(--muted);
@@ -150,7 +150,6 @@
 
 .root .tags i {
   font-style: normal;
-  font-size: 10px;
   line-height: 1;
   color: var(--swirl);
 }

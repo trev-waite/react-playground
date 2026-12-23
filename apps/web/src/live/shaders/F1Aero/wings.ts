@@ -36,12 +36,13 @@ const pivotY = topFlap.y + topFlap.c * Math.sin((topFlap.angle * pi) / 180) + sp
 export const rearRotation = (opening: number) => (((28 * pi) / 180) * opening) / 100;
 
 export const frontSections = [
-  { x: -4.38, y: 0.059, c: 0.346, angle: 3.4, camber: 0.049, thickness: 0.103 },
-  { x: -4.055, y: 0.098, c: 0.124, angle: 16, camber: 0.036, thickness: 0.084 },
-  { x: -3.946, y: 0.155, c: 0.109, angle: 20, camber: 0.031, thickness: 0.076 },
+  { x: -4.38, y: 0.06, c: 0.165, angle: 2.6, camber: 0.024, thickness: 0.1 },
+  { x: -4.228, y: 0.083, c: 0.236, angle: 6, camber: 0.026, thickness: 0.08 },
+  { x: -4.01, y: 0.118, c: 0.18, angle: 22, camber: 0.016, thickness: 0.07 },
 ];
 
 export const frontHalf = 0.715;
+export const frontRotation = (opening: number) => (((18 * pi) / 180) * opening) / 100;
 
 export function cant(z: number, slope: number, t: number) {
   return z + slope * smooth(t) + 0.003 * Math.sin(pi * t);
@@ -49,25 +50,23 @@ export function cant(z: number, slope: number, t: number) {
 
 export const sweep = (v: number) => 0.105 * smooth((v - 0.12) / 0.88);
 
-export function frontRise(v: number, i: number) {
-  const crown = bell((v - 0.811) / 0.215);
-  return (
-    0.045 * smooth((v - 0.36) / 0.59) -
-    0.009 * bell((v - 0.265) / 0.24) +
-    0.008 * crown +
-    0.047 * smooth((v - 0.62) / 0.36) +
-    i * (0.021 * crown - 0.01 * v ** 5 - 0.006 * bell((v - 0.19) / 0.247))
-  );
+// How far the wing climbs across its span at a local chord position. The leading
+// edge rises outboard, then rolls down into the footplate. The top slot runs level.
+export function frontRise(v: number, x: number) {
+  const nose = 0.036 * smooth((v - 0.2) / 0.62) - 0.046 * smooth((v - 0.82) / 0.18);
+  return mix(nose, 0.012 * smooth(v), smooth((x + 4.24) / 0.21));
 }
+
+// The top flap's chord swells to a broad hump and tapers into the endplate.
+export const flapGrowth = (v: number) => 0.066 * bell((v - 0.55) / 0.25) - 0.018 - 0.06 * smooth((v - 0.72) / 0.28);
 
 export function frontPoint(i: number, t: number, v: number, face: number, s: number, opening = 0): V {
   if (v >= flapTip) opening = 0;
   const [x, y] = foil(i, t, opening, face, frontSections);
-  // Broaden the upper flap into the fixed outer shoulder, leaving the hinge line unchanged.
-  const shoulder = i === 2 ? 0.051 * bell((v - 0.755) / 0.163) * t * t : 0;
-  const theta = (opening * 0.18 * pi) / 180;
-  const px = x + sweep(v) + shoulder * Math.cos(theta),
-    py = y + frontRise(v, i) - shoulder * Math.sin(theta);
+  const growth = i === 2 ? flapGrowth(v) * t * t : 0;
+  const slope = (frontSections[2]!.angle * pi) / 180 - frontRotation(opening);
+  const px = x + sweep(v) + growth * Math.cos(slope),
+    py = y + frontRise(v, i === 2 ? frontSections[2]!.x : x) + growth * Math.sin(slope);
   const z = v <= flapTip ? frontHalf * v : mix(frontHalf * flapTip, tipWidth(px, py), (v - flapTip) / (1 - flapTip));
   return [px, py, s * z];
 }
@@ -81,9 +80,10 @@ export function foil(index: number, t: number, opening: number, side = 0, profil
   const x = f.x + f.c * t * Math.cos(angle) - h * Math.sin(angle);
   const y = f.y + f.c * t * Math.sin(angle) + h * Math.cos(angle);
   const front = profiles === frontSections;
-  const px = front ? frontSections[1]!.x : pivotX,
-    py = front ? frontSections[1]!.y : pivotY;
-  const a = index === 0 ? 0 : front ? (opening * pi) / 1000 : rearRotation(opening);
+  const px = front ? frontSections[2]!.x : pivotX,
+    py = front ? frontSections[2]!.y : pivotY;
+  // Only the top front flap moves. The rear pair turns together.
+  const a = front ? (index === 2 ? frontRotation(opening) : 0) : index ? rearRotation(opening) : 0;
   return [
     px + (x - px) * Math.cos(a) + (y - py) * Math.sin(a),
     py - (x - px) * Math.sin(a) + (y - py) * Math.cos(a),

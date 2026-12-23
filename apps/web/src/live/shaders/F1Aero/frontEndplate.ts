@@ -18,7 +18,7 @@ export const endplateCrown = (x: number) => crown(clamp((x - start) / chord));
 function width(u: number, v: number) {
   const twist = smooth(u / .68);
   const neck = .008 + .038 * twist - .023 * smooth((u - .72) / .28);
-  return root(u) - neck * smooth((v - .19) / .74) + .008 * smooth((v - .87) / .13);
+  return root(u) - neck * smooth((v - .27) / .66) + .008 * smooth((v - .87) / .13);
 }
 export function tipWidth(x: number, y: number) {
   const u = clamp((x - start) / chord);
