@@ -21,10 +21,16 @@ export type Case = {
 
 const isAhmed = (model: Model) => model.startsWith("Ahmed");
 
-/** The speed and detail each shape opens at. The reference shapes run as their published tests did. */
-export function opening(model: Model, coarse: boolean) {
-  const [speed, grid] = isAhmed(model) || model === "Wing" ? [144, 2] : model === "Sphere" ? [72, 1] : [240, 1];
-  return { speed, grid: coarse ? grid - 1 : grid };
+/** The detail a shape is best run at, and the most to give it unasked. Reference shapes stay on the grid they are checked on. */
+export function detailRange(model: Model, touch: boolean) {
+  const usual = isAhmed(model) || model === "Wing" ? 2 : 1;
+  // A phone closes a page that takes too much memory, and gives no error to catch.
+  return { usual, top: touch ? 1 : published[model] ? usual : 3 };
+}
+/** The speed each shape opens at, as its published tests ran, and its detail so many steps from the usual. */
+export function opening(model: Model, steps: number, touch: boolean) {
+  const { usual, top } = detailRange(model, touch);
+  return { speed: isAhmed(model) || model === "Wing" ? 144 : model === "Sphere" ? 72 : 240, grid: Math.min(top, Math.max(0, usual + steps)) };
 }
 
 /** What published tunnel tests or theory give for the reference shapes. */

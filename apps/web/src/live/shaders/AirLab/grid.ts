@@ -103,6 +103,9 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
     reynolds: (o.speed * L) / NU,
   };
 }
+/** How many times the work settling takes at one detail than at another, as counted on the built-in shapes. */
+export const effort = (from: number, to: number, wheels: boolean) => (detail[from]![wheels ? 1 : 0]! / detail[to]![wheels ? 1 : 0]!) ** 2.9;
+
 /** Spacing at the finest level, in metres. */
 export const finest = (p: Plan) => p.dx0 / 2 ** (p.levels - 1);
 

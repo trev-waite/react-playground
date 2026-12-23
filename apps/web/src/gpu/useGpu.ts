@@ -89,7 +89,7 @@ type UseGpuOptions = {
   label: string;
   alphaMode?: GPUCanvasAlphaMode;
   clearColor?: readonly [number, number, number, number];
-  /** Device pixel ratio clamp. Defaults to `GPU_DPR_RANGE`; heavy effects can pass `[1, 1.5]`. */
+  /** Device pixel ratio clamp. Defaults to `GPU_DPR_RANGE`; heavy effects can pass `[1, 1.5]`. Read every frame, so the pair can be changed as it runs. */
   dpr?: readonly [number, number];
   /** Optional device features. Init falls back to none if the adapter lacks them. */
   features?: readonly GPUFeatureName[];

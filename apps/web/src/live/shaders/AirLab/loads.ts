@@ -3,6 +3,9 @@ import type { Mesh } from "./mesh";
 import type { Loads } from "./solver";
 import type { V3 } from "./vectors";
 
+/** Model lengths of travel before loads can be called steady. */
+export const settling = (mesh: Mesh) => (mesh.axles ? 3.5 : 9);
+
 export type Sample = { t: number; loads: Loads };
 
 /** Mean whole-model loads once the start-up has passed, times in model lengths of travel. */

@@ -344,7 +344,8 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
         taps: tapped.map((t, i) => ({ x: t.x, top: t.top ? cp(1 + 2 * i) : null, under: t.under ? cp(2 + 2 * i) : null })),
       };
     },
-    draw(enc: GPUCommandEncoder, view: View, look: Look, dt: number, timestampWrites?: GPURenderPassTimestampWrites) {
+    /** `wash` says how far down the model its colours have come, and how strongly light runs along it while it loads. */
+    draw(enc: GPUCommandEncoder, view: View, look: Look, wash: { front: number; glow: number; beat: number }, dt: number, timestampWrites?: GPURenderPassTimestampWrites) {
       const tex = context.getCurrentTexture();
       const W = tex.width,
         H = tex.height;
@@ -380,8 +381,11 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       cam.set([...rhi, 0], 44);
       cam.set([fields.indexOf(look.field), planes.indexOf(look.plane), planeAt(p, look.plane, look.position), mesh.half ? 1 : 0], 48);
       strength += (look.strength - strength) * (strength ? 0.08 : 1);
-      cam.set([strength, look.lens === "Pressure" ? 1 : 0, (lo[0] + hi[0]) / 2, L], 52);
+      // The surface wears what its view's scale reads. Turning has no meaning on a wall.
+      const worn = look.lens === "Pressure" ? 1 : section ? (fields.indexOf(look.field) + 1) % fields.length : 0;
+      cam.set([strength, worn, (lo[0] + hi[0]) / 2, L], 52);
       cam.set([look.part, air ? 1 : 0, p.road ? 1 : 0, airflow ? 1 : 0], 56);
+      cam.set([wash.front, wash.glow, wash.beat, 0], 60);
       device.queue.writeBuffer(camU, 0, cam);
 
       if (air && vortices) search(enc, 8 * Math.ceil(dims[2] / 96));

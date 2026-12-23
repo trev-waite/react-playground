@@ -3,15 +3,18 @@ import { useGpu } from "@/gpu";
 import { watchShowcase } from "@/live/kit/showcase";
 import styles from "./AirLab.module.css";
 import { readFile } from "./build";
-import { type Case, type Model, models, opening, published } from "./cases";
+import { type Case, detailRange, type Model, models, opening, published } from "./cases";
 import { icon, Segmented, Slider } from "./Controls";
 import { EngineeringData } from "./EngineeringData";
 import { fmt, mm } from "./format";
 import { finest, gridNames, plan, type Plan } from "./grid";
 import { Legend, scaleOf } from "./Legend";
-import { readLoads } from "./loads";
-import { type Before, Metrics, Parts } from "./Metrics";
+import { readLoads, settling } from "./loads";
+import { Menu } from "./Menu";
+import { type Before, Metrics } from "./Metrics";
 import { aim, orbit, views } from "./orbit";
+import { keep, recall } from "./pace";
+import { Progress } from "./Progress";
 import { type Field, fields, inFrame, type Lens, lenses, type Look, type Mark, type Plane, planeAt, planes, type Reading, type Region, regions } from "./renderer";
 import { type Live, type Report, startAirLab } from "./session";
 import { StillModel } from "./StillModel";
@@ -24,11 +27,20 @@ const glyph = {
   play: "M8 5.500v13l10.5-6.500z",
   hold: "M9 6v12M15 6v12",
   restart: "M4.5 5v5h5M5 10a8 8 0 1 1 .9 6",
-  open: "M12 15V4m-4 4 4-4 4 4M5 15v4h14v-4",
+  camera: "M4 8h3.5L9 5.500h6L16.500 8H20v11H4zM12 16.500a3.250 3.250 0 1 0 0-6.500a3.250 3.250 0 0 0 0 6.500",
   data: "M4 19V5m0 14h16M8 15l3.5-5 3 3L20 6",
 };
 // Drawn before their words in the switch between views.
 const lensIcons = { Airflow: glyph.airflow, Pressure: glyph.pressure, Vortices: glyph.vortices, Section: glyph.section };
+const hints: Record<Model, string> = {
+  "Race car": "Open wheels, moving road",
+  "Ahmed 25°": "Checked against wind tunnels",
+  "Ahmed 35°": "Same body, steeper tail",
+  Wing: "Checked against theory",
+  Sphere: "Checked against wind tunnels",
+  "Your model": "",
+};
+const planeNames: Record<Plane, string> = { Side: "From the side", Top: "From above", Cross: "Across the flow" };
 const markNames = { high: "Strongest push", low: "Strongest pull", vortex: "Vortex" };
 // Where each section opens, over the model's more telling half.
 const cuts: Record<Plane, number> = { Side: 0.02, Top: 0.06, Cross: 0.62 };
@@ -37,7 +49,7 @@ const thinNote = "Some parts are thinner than three cells, so their loads are ro
 const sketchNote = "Most of this model is thinner than three cells. Read its loads as a sketch only, and raise Detail.";
 const draftNote = "Draft is for seeing the air move. Raise Detail before reading the loads.";
 const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches;
-const idle: Report = { key: "", phase: "meshing", cells: 0, samples: [], steps: 0, rate: 0, memory: 0, taps: [], swirl: 0, thin: [], sketchy: false };
+const idle: Report = { key: "", phase: "meshing", cells: 0, samples: [], steps: 0, rate: 0, left: null, memory: 0, taps: [], swirl: 0, thin: [], sketchy: false };
 
 /** Writes the section's place onto its slider, which moves every frame while it sweeps. */
 function placeCut(slider: HTMLInputElement | null, tunnel: Plan | undefined, look: Look) {
@@ -49,7 +61,7 @@ function placeCut(slider: HTMLInputElement | null, tunnel: Plan | undefined, loo
   slider.closest("label")!.querySelector("output")!.firstElementChild!.textContent = at;
 }
 
-/** Moves each label to its place on the model. Labels near the edges go, and ones that would touch stack up. */
+/** Moves each label to its place on the model. Labels near the edges or under the words at the top go, and ones that would touch stack up. */
 function placeLabels(host: HTMLDivElement | null, canvas: HTMLCanvasElement | null, places: { x: number; y: number }[]) {
   if (!host || !canvas) return;
   const w = canvas.clientWidth,
@@ -64,7 +76,7 @@ function placeLabels(host: HTMLDivElement | null, canvas: HTMLCanvasElement | nu
     label.style.translate = `${x * w}px ${y * h}px`;
     label.style.setProperty("--lift", y * h - top + "px");
     label.toggleAttribute("data-flip", x > 0.72);
-    label.toggleAttribute("data-on", inFrame({ x, y }) && top > 0.1 * h);
+    label.toggleAttribute("data-on", inFrame({ x, y }) && host.offsetTop + top > 128);
   });
 }
 
@@ -76,7 +88,12 @@ export function AirLab() {
   const tip = useRef<HTMLDivElement>(null);
   const cut = useRef<HTMLInputElement>(null);
   const [coarse] = useState(() => matches("(pointer: coarse)"));
-  const [c, setCase] = useState<Case>(() => ({ model: "Race car", ...opening("Race car", coarse), ride: 40, up: 1, turns: 0, length: 1 }));
+  // Until the user sets the detail, it follows what this device proves able to run.
+  const [auto, setAuto] = useState(true);
+  const [steps, setSteps] = useState(() => recall(coarse ? -1 : 0));
+  const [fitted, setFitted] = useState<"up" | "down" | null>(null);
+  const [sharpness] = useState((): [number, number] => [1, 2]);
+  const [c, setCase] = useState<Case>(() => ({ model: "Race car", ...opening("Race car", steps, coarse), ride: 40, up: 1, turns: 0, length: 1 }));
   // The committed case drives the solver; the draft follows sliders while they move.
   const [draft, setDraft] = useState(c);
   const [runs, restart] = useState(0);
@@ -115,7 +132,9 @@ export function AirLab() {
   const developing = figures?.developing ?? true;
   // How far through its start-up the air is, and whether the loads are past the worst of it.
   const travelled = laid && report.phase === "running" ? report.steps / laid.plan.through : 0;
-  const progress = Math.min(1, travelled / (vehicle ? 3.5 : 9));
+  const progress = laid ? Math.min(1, travelled / settling(laid.mesh)) : 0;
+  const steady = !developing && progress === 1;
+  const top = auto ? detailRange(c.model, coarse).top : null;
   const ready = travelled > (vehicle ? 1.5 : 5);
   const strength = chosen ?? Math.min(200, Math.max(2, report.swirl || 16));
   const look = { lens, streaks: streaked[lens], running: !paused, field, plane, strength, region, part: pointed < 0 ? part : pointed };
@@ -127,10 +146,12 @@ export function AirLab() {
     pointer: null,
     showing: false,
     sweeping: false,
+    top,
+    steady: false,
   }));
   const live = useRef(first);
   useLayoutEffect(() => {
-    Object.assign(live.current, { case: c, key, sweeping: sweeping && cutting });
+    Object.assign(live.current, { case: c, key, sweeping: sweeping && cutting, top, steady });
     Object.assign(live.current.look, look);
     placeCut(cut.current, laid?.plan, live.current.look);
   });
@@ -139,13 +160,15 @@ export function AirLab() {
     label: "Air Lab",
     features: ["shader-f16", "timestamp-query"],
     maxLimits: ["maxStorageBufferBindingSize", "maxBufferSize", "maxStorageBuffersPerShaderStage"],
+    dpr: sharpness,
     start: session =>
-      startAirLab(session, live, {
+      startAirLab(session, live, sharpness, {
         onReport(next) {
           setReport(next);
           if (next.laid) setRolls(!!next.laid.mesh.axles);
         },
         onProbe: setReading,
+        onFit,
         onMarks: setMarks,
         onPlace: places => placeLabels(labels.current, canvas.current, places),
         onSweep: tunnel => placeCut(cut.current, tunnel, live.current.look),
@@ -177,6 +200,19 @@ export function AirLab() {
     setRegion(next);
     aim(live.current.view, next);
   }
+  /** Moves to the detail the device turned out to suit, and opens every model that way from now on. */
+  function onFit(grid: number) {
+    const { model, grid: was } = live.current.case;
+    const next = grid - detailRange(model, coarse).usual;
+    setFitted(grid > was ? "up" : "down");
+    setSteps(next);
+    keep(next);
+    commit(now => ({ ...now, grid }));
+  }
+  function setDetail(grid: number) {
+    setAuto(grid < 0);
+    setDraft({ ...draft, grid: grid < 0 ? opening(c.model, steps, coarse).grid : grid });
+  }
   function cutAt(position: number) {
     live.current.look.position = position;
     placeCut(cut.current, laid?.plan, live.current.look);
@@ -187,10 +223,12 @@ export function AirLab() {
   }
   /** Runs what the sliders were left at, keeping the last run's loads to compare with. */
   function adjust() {
+    setFitted(null);
     if (figures && ready && JSON.stringify([draft.speed, draft.ride, draft.length, draft.grid]) !== JSON.stringify([c.speed, c.ride, c.length, c.grid])) setBefore({ case: c, figures });
     setCase(draft);
   }
   function forget() {
+    setFitted(null);
     setStrength(null);
     setBefore(null);
     pick(-1);
@@ -201,14 +239,10 @@ export function AirLab() {
     commit(now => ({ ...now, ...to }));
   }
   function choose(model: Model) {
-    if (model === "Your model" && !c.raw) {
-      file.current?.click();
-      return;
-    }
     asked.current++;
     setError("");
     forget();
-    commit(now => ({ ...now, model, ...opening(model, coarse) }));
+    commit(now => ({ ...now, model, ...opening(model, auto ? steps : 0, coarse) }));
     focus("Whole");
   }
   async function load(f: File) {
@@ -222,7 +256,7 @@ export function AirLab() {
     setRolls(false);
     // Two files may share a name, so a load always counts as a new run.
     restart(n => n + 1);
-    commit(now => ({ ...now, model: "Your model", name: f.name, ...read.opened, ...opening("Your model", coarse) }));
+    commit(now => ({ ...now, model: "Your model", name: f.name, ...read.opened, ...opening("Your model", auto ? steps : 0, coarse) }));
     focus("Whole");
   }
 
@@ -251,18 +285,17 @@ export function AirLab() {
   // Liutex and vorticity are both twice the core's angular speed.
   const turns = laid ? laid.plan.speed / laid.plan.length / (4 * Math.PI) : 0;
   const spin = strength * turns;
-  const statusText =
+  const building = fitted ? `${fitted === "up" ? "This GPU can do more. Building" : "Keeping up with this GPU. Building"} ${gridNames[c.grid]} detail` : laid ? "Building the grid" : "Loading the model";
+  const [stage, words] =
     report.phase === "error"
-      ? report.message
+      ? (["still", report.message ?? ""] as const)
       : report.phase === "meshing"
-        ? "Building the grid"
+        ? (["building", building] as const)
         : paused
-          ? "Paused"
-          : developing
-            ? progress < 1
-              ? `Settling, ${Math.round(100 * progress)}%`
-              : "Settling, still moving"
-            : "Steady";
+          ? (["still", "Paused"] as const)
+          : steady
+            ? (["steady", "Steady"] as const)
+            : (["settling", progress < 1 ? "Air is settling" : "Settled enough to read, still moving"] as const);
   const sayMark = ({ kind, value }: Mark) => (kind === "vortex" ? `${fmt(value * turns, 0)} rev/s` : lens === "Pressure" ? `Cₚ ${value > 0 ? "+" : ""}${fmt(value, 1)}` : `${fmt(Math.max(0, value) * c.speed, 0)} km/h`);
 
   return (
@@ -321,7 +354,7 @@ export function AirLab() {
         </p>
       ) : (
         <>
-          <header>
+          <div className={styles.hud}>
             <Metrics
               figures={figures}
               wheeled={vehicle}
@@ -331,84 +364,124 @@ export function AirLab() {
               rough={developing || report.sketchy || c.grid === 0}
               ready={ready}
               busy={!figures && !paused && report.phase !== "error"}
-              progress={progress}
-              status={statusText}
+              settling={stage === "building" || stage === "settling"}
+              thin={report.thin}
+              note={thinNote}
+              chosen={part}
+              onPoint={pointAt}
+              onChoose={id => pick(part === id ? -1 : id)}
             />
-            <div className={styles.side}>
-              <div className={`${styles.pill} ${styles.tools}`}>
-                <button type="button" className={styles.tool} aria-label={paused ? "Run solver" : "Hold solver"} title={paused ? "Run" : "Hold"} onClick={() => pause(!paused)}>
-                  {icon(paused ? glyph.play : glyph.hold)}
-                </button>
-                <button type="button" className={`${styles.tool} ${styles.restart}`} aria-label="Restart from still air" title="Restart" onClick={() => restart(runs + 1)}>
-                  {icon(glyph.restart)}
-                </button>
-                <button type="button" className={styles.tool} aria-label="Open an STL model" title="Open STL" onClick={() => file.current?.click()}>
-                  {icon(glyph.open)}
-                </button>
-                <button type="button" className={styles.tool} aria-label="Engineering data" aria-expanded={details} title="Engineering data" onClick={() => explain(!details)}>
-                  {icon(glyph.data)}
-                </button>
-              </div>
-              {figures && figures.parts.length > 1 && (
-                <Parts figures={figures} wheeled={vehicle} thin={report.thin} note={thinNote} chosen={part} onPoint={pointAt} onChoose={id => pick(part === id ? -1 : id)} />
-              )}
-              {figures && caution && <p className={styles.caution}>{caution}</p>}
-            </div>
-          </header>
-          <div className={styles.modeSwitch}>
-            <Segmented label="Model" options={models} value={c.model} onSelect={choose} />
-            {imported && (
-              <div className={`${styles.pill} ${styles.place}`} role="group" aria-label="Model placement">
-                <button type="button" onClick={() => turn({ up: (c.up + 1) % 3 })}>
-                  Up <b>{"XYZ"[c.up]}</b>
-                </button>
-                <button type="button" onClick={() => turn({ turns: (c.turns + 1) % 4 })}>
-                  Turn 90°
-                </button>
-                <button type="button" onClick={() => file.current?.click()}>
-                  Replace
-                </button>
-                {laid && <span title={vehicle ? "The road moves and the wheels turn" : "The road stands still"}>{vehicle ? `${2 * laid.mesh.rotors.length} wheels` : "No wheels found"}</span>}
-              </div>
-            )}
-          </div>
-          {error && (
-            <div className={styles.error} role="alert">
-              {error}
-            </div>
-          )}
-          <footer>
-            {cutting && (
-              <div className={styles.cut}>
-                <Segmented label="Section shows" options={fields} value={field} onSelect={setField} />
-                <Segmented
-                  label="Section plane"
-                  options={planes}
-                  value={plane}
-                  onSelect={next => {
-                    setPlane(next);
-                    live.current.look.position = cuts[next];
-                  }}
+            <div className={styles.subject}>
+              <div className={styles.named}>
+                <Menu
+                  label="Model"
+                  value={c.model}
+                  options={models.filter(m => m !== "Your model" || c.raw).map(m => (m === "Your model" ? { value: m, text: c.name } : { value: m, hint: hints[m] }))}
+                  extra={{ text: "Open an STL…", hint: "Or drop one anywhere", onSelect: () => file.current?.click() }}
+                  onSelect={choose}
                 />
+                {imported && (
+                  <div className={styles.place} role="group" aria-label="Model placement">
+                    <button type="button" onClick={() => turn({ up: (c.up + 1) % 3 })}>
+                      Up <b>{"XYZ"[c.up]}</b>
+                    </button>
+                    <button type="button" onClick={() => turn({ turns: (c.turns + 1) % 4 })}>
+                      Turn 90°
+                    </button>
+                    {laid && <span title={vehicle ? "The road moves and the wheels turn" : "The road stands still"}>{vehicle ? `${2 * laid.mesh.rotors.length} wheels` : "No wheels found"}</span>}
+                  </div>
+                )}
               </div>
-            )}
-            <div className={styles.meta}>
-              <Segmented label="View" options={lenses} icons={lensIcons} strong value={lens} onSelect={setLens} />
-              {lens !== "Airflow" && (
-                <button
-                  type="button"
-                  className={styles.toggle}
-                  title="Show the air's path"
-                  aria-pressed={streaked[lens]}
-                  onClick={() => setStreaked({ ...streaked, [lens]: !streaked[lens] })}
-                >
-                  Streaks
-                </button>
+              <Progress stage={stage} words={words} share={progress} left={report.left} />
+              {error && (
+                <div className={styles.error} role="alert">
+                  {error}
+                </div>
               )}
-              <Segmented label="Camera" options={regions} value={region} onSelect={focus} />
-              <Legend scale={scaleOf(lens, field, c.speed, spin, 60 * turns)} reading={reading} />
             </div>
-            <div className={styles.inputs}>
+            <div className={`${styles.pill} ${styles.tools}`}>
+              <button type="button" className={styles.tool} aria-label={paused ? "Run solver" : "Hold solver"} title={paused ? "Run" : "Hold"} onClick={() => pause(!paused)}>
+                {icon(paused ? glyph.play : glyph.hold)}
+              </button>
+              <button type="button" className={styles.tool} aria-label="Restart from still air" title="Restart" onClick={() => restart(runs + 1)}>
+                {icon(glyph.restart)}
+              </button>
+              <button type="button" className={styles.tool} aria-label="Engineering data" aria-expanded={details} title="Engineering data" onClick={() => explain(!details)}>
+                {icon(glyph.data)}
+              </button>
+            </div>
+            <div className={styles.view}>
+              {cutting && (
+                <div className={`${styles.pill} ${styles.context}`}>
+                  <Menu label="Section shows" up value={field} options={fields.map(value => ({ value }))} onSelect={setField} />
+                  <Menu
+                    label="Section plane"
+                    up
+                    value={plane}
+                    options={planes.map(value => ({ value, hint: planeNames[value] }))}
+                    onSelect={next => {
+                      setPlane(next);
+                      live.current.look.position = cuts[next];
+                    }}
+                  />
+                  <label>
+                    <input
+                      ref={cut}
+                      type="range"
+                      aria-label={plane + " position"}
+                      min={0}
+                      max={1}
+                      step={0.002}
+                      defaultValue={cuts.Cross}
+                      onChange={e => {
+                        sweep(false);
+                        cutAt(Number(e.currentTarget.value));
+                      }}
+                    />
+                    <output>
+                      <b />
+                      <span>m</span>
+                    </output>
+                  </label>
+                  <button type="button" className={styles.tool} aria-label={sweeping ? "Stop sweeping" : "Sweep the section"} title={sweeping ? "Stop" : "Sweep"} onClick={() => sweep(!sweeping)}>
+                    {icon(sweeping ? glyph.hold : glyph.play)}
+                  </button>
+                </div>
+              )}
+              {lens === "Vortices" && (
+                <div className={`${styles.pill} ${styles.context}`}>
+                  <Slider
+                    label="Hide slower than"
+                    min={0.3}
+                    max={2.3}
+                    step={0.01}
+                    unit="rev/s"
+                    shown={fmt(spin, spin < 10 ? 1 : 0)}
+                    value={Math.log10(strength)}
+                    onChange={v => setStrength(10 ** v)}
+                  />
+                </div>
+              )}
+              <div className={styles.meta}>
+                <div className={styles.eye}>
+                  <Menu label="Camera" up glyph={glyph.camera} value={region} options={regions.map(value => ({ value }))} onSelect={focus} />
+                  {lens !== "Airflow" && (
+                    <button
+                      type="button"
+                      className={styles.toggle}
+                      title="Show the air's path"
+                      aria-pressed={streaked[lens]}
+                      onClick={() => setStreaked({ ...streaked, [lens]: !streaked[lens] })}
+                    >
+                      Streaks
+                    </button>
+                  )}
+                </div>
+                <Segmented label="View" options={lenses} icons={lensIcons} value={lens} onSelect={setLens} />
+                <Legend scale={scaleOf(lens, field, c.speed, spin, 60 * turns)} reading={reading} />
+              </div>
+            </div>
+            <div className={styles.setup}>
               <Slider
                 label="Air speed"
                 min={vehicle ? 100 : 36}
@@ -435,60 +508,20 @@ export function AirLab() {
                   onCommit={adjust}
                 />
               )}
-              {cutting && (
-                <div className={styles.sweep}>
-                  <label>
-                    <span className={styles.setting}>
-                      {plane} position
-                      <output>
-                        <b />
-                        <span>m</span>
-                      </output>
-                    </span>
-                    <input
-                      ref={cut}
-                      type="range"
-                      aria-label={plane + " position"}
-                      min={0}
-                      max={1}
-                      step={0.002}
-                      defaultValue={cuts.Cross}
-                      onChange={e => {
-                        sweep(false);
-                        cutAt(Number(e.currentTarget.value));
-                      }}
-                    />
-                  </label>
-                  <button type="button" className={styles.tool} aria-label={sweeping ? "Stop sweeping" : "Sweep the section"} title={sweeping ? "Stop" : "Sweep"} onClick={() => sweep(!sweeping)}>
-                    {icon(sweeping ? glyph.hold : glyph.play)}
-                  </button>
-                </div>
-              )}
-              {lens === "Vortices" && (
-                <Slider
-                  label="Hide slower than"
-                  min={0.3}
-                  max={2.3}
-                  step={0.01}
-                  unit="rev/s"
-                  shown={fmt(spin, spin < 10 ? 1 : 0)}
-                  value={Math.log10(strength)}
-                  onChange={v => setStrength(10 ** v)}
-                />
-              )}
               <Slider
                 label="Detail"
-                min={0}
+                min={-1}
                 max={3}
                 step={1}
                 unit={spacing ? mm(spacing) : ""}
-                shown={gridNames[draft.grid]}
-                value={draft.grid}
-                onChange={grid => setDraft({ ...draft, grid })}
+                shown={(auto ? "Auto, " : "") + gridNames[draft.grid]}
+                value={auto ? -1 : draft.grid}
+                onChange={setDetail}
                 onCommit={adjust}
               />
+              {figures && caution && <p className={styles.caution}>{caution}</p>}
             </div>
-          </footer>
+          </div>
           {details && <EngineeringData title={title} model={c.model} report={report} figures={figures} vehicle={vehicle} caution={figures ? caution : ""} onClose={() => explain(false)} />}
         </>
       )}

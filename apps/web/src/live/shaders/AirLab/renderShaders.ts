@@ -15,10 +15,12 @@ struct Cam {
   lo: vec4f, hi: vec4f,
   // Section field, plane axis, plane position, mirrored model.
   mode: vec4f,
-  // Vortex threshold, surface pressure on, model centre x, model length.
+  // Vortex threshold, what the surface shows (0 nothing, then as the section's fields), model centre x, model length.
   look: vec4f,
   // Part to pick out (-1 none), solver ready, road, streaks coloured by speed.
   pick: vec4f,
+  // While loading: how far down the model the colours have come, how strongly light runs along it, and where that light is.
+  wash: vec4f,
 };
 @group(0) @binding(0) var<uniform> cam: Cam;
 `;
@@ -232,9 +234,24 @@ struct Out { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location
   // The side in view is the side whose air matters.
   if (dot(n, v) < 0.0) { n = -n; }
   var base = vec3f(0.18, 0.21, 0.25);
-  if (cam.look.y > 0.5 && cam.pick.y > 0.5) {
-    let s = air(i.world, n, 1.8).v;
-    if (s.w > -50.0) { base = cpColor(s.w); }
+  let along = (i.world.x - cam.look.z) / cam.look.w + 0.5;
+  let shown = i32(cam.look.y) * i32(cam.pick.y);
+  let come = 1.0 - smoothstep(1.2 * cam.wash.x - 0.2, 1.2 * cam.wash.x, along);
+  if (shown > 0 && come > 0.0) {
+    let A = air(i.world, n, 1.8);
+    if (A.v.w > -50.0) {
+      var c = cpColor(A.v.w);
+      if (shown > 1) {
+        // Beside a wall the air is always slow, so speed and losses are read a little way off it, the same everywhere.
+        let off = airAt(i.world + 6.0 * spacing(grid.info.x - 1u) * n);
+        if (shown == 2) { c = speedColor(length(off.xyz)); }
+        else {
+          let lost = 1.0 - off.w - dot(off.xyz, off.xyz);
+          c = mix(base, lossColor(lost), smoothstep(0.02, 0.12, lost));
+        }
+      }
+      base = mix(base, c, come);
+    }
   }
   if (cam.pick.x >= 0.0 && u32(cam.pick.x) != i.part) { base = mix(base, vec3f(0.03), 0.82); }
   let key = normalize(vec3f(-0.4, 0.9, 0.5));
@@ -243,8 +260,11 @@ struct Out { @builtin(position) pos: vec4f, @location(0) world: vec3f, @location
   let rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
   let spec = pow(max(dot(reflect(-key, n), v), 0.0), 40.0);
   // Colours to be read off a scale are shaded only enough to show the form.
-  let form = mix(0.3 + 0.5 * diff + 0.35 * sky, 0.7 + 0.24 * diff + 0.1 * sky, select(0.0, 1.0, cam.look.y > 0.5 && cam.pick.y > 0.5));
-  let c = base * form + vec3f(0.12) * spec + vec3f(0.05, 0.06, 0.07) * rim;
+  let form = mix(0.3 + 0.5 * diff + 0.35 * sky, 0.7 + 0.24 * diff + 0.1 * sky, select(0.0, come, shown > 0));
+  // Light runs from nose to tail while there is more to come.
+  let gap = (along - 1.5 * cam.wash.z + 0.25) / select(0.05, 0.16, along < 1.5 * cam.wash.z - 0.25);
+  let light = cam.wash.y * (0.55 * exp(-gap * gap) + 0.06);
+  let c = mix(base, vec3f(0.80, 0.90, 1.0), light) * form + vec3f(0.12) * spec + vec3f(0.05, 0.06, 0.07) * rim;
   return vec4f(c, 1.0);
 }
 `;

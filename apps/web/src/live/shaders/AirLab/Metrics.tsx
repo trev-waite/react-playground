@@ -12,8 +12,8 @@ type Metric = { name: string; unit: string; digits: number; most: number; of: (f
 const vehicle: Metric[] = [
   { name: "Downforce", unit: "kN", digits: 2, most: 16, of: f => f.down / 1000 },
   { name: "Drag", unit: "kN", digits: 2, most: 6, of: f => f.drag / 1000 },
-  { name: "Downforce per drag", unit: "", digits: 2, most: 6, of: f => f.down / f.drag },
-  { name: "On the front axle", unit: "%", digits: 0, most: 100, of: f => f.balance && 100 * f.balance },
+  { name: "Downforce per drag", unit: "", digits: 2, most: 0, of: f => f.down / f.drag },
+  { name: "On the front axle", unit: "%", digits: 0, most: 0, of: f => f.balance && 100 * f.balance },
 ];
 const body = (known: Known): Metric[] => [
   { name: "Drag", unit: "Cd", digits: 3, most: 0.5, of: f => f.cd, known: known?.cd },
@@ -34,41 +34,38 @@ function differs(was: Case, now: Case) {
     .join(", ");
 }
 
-/** The whole model's loads, how they compare with the last run or with published ones, and whether they have settled. */
-export function Metrics({ figures, wheeled, known, before, now, rough, ready, busy, progress, status }: { figures: Figures | null; wheeled: boolean; known: Known; before: Before | null; now: Case; rough: boolean; ready: boolean; busy: boolean; progress: number; status: string | undefined }) {
+type Props = { figures: Figures | null; wheeled: boolean; known: Known; before: Before | null; now: Case; rough: boolean; ready: boolean; busy: boolean; settling: boolean } & Omit<PartsProps, "figures">;
+
+/** The model's loads and what makes them, and how they compare with the last run or with published ones. */
+export function Metrics({ figures, wheeled, known, before, now, rough, ready, busy, settling, ...parts }: Props) {
   const against = before && differs(before.case, now);
+  const metrics = (wheeled ? vehicle : body(known)).map(m => {
+    const value = figures && m.of(figures);
+    const was = against ? m.of(before.figures) : null;
+    const change = value !== null && was !== null ? value - was : 0;
+    const moved = was === null ? "" : !ready ? `was ${fmt(was, m.digits)}` : Math.abs(change) < 0.5 * 10 ** -m.digits ? "No change" : `${change > 0 ? "▲" : "▼"} ${fmt(Math.abs(change), m.digits)}`;
+    return { ...m, value, was, moved, text: value === null ? "—" : fmt(value, m.digits) };
+  });
+  const pending = (value: number | null) => value === null || rough || undefined;
   return (
-    <div>
-      <div className={styles.instruments} aria-busy={busy || undefined}>
-        {(wheeled ? vehicle : body(known)).map(({ name, unit, digits, most, of, known: band }) => {
-          const value = figures && of(figures);
-          const was = against ? of(before.figures) : null;
-          const change = value !== null && was !== null ? value - was : 0;
+    <section className={styles.instruments} aria-label="Loads" aria-busy={busy || undefined} data-settling={settling || undefined}>
+      <div className={styles.main}>
+        {metrics.slice(0, 2).map(({ name, unit, most, known: band, value, was, moved, text }) => {
           const share = (v: number) => 100 * Math.min(1, Math.max(0, v / most)) + "%";
           return (
             <div key={name} role="group" aria-label={name}>
               <div className={styles.label}>{name}</div>
-              <strong data-pending={value === null || rough || undefined}>
-                {value === null ? "—" : fmt(value, digits)}
-                {unit && <small>{unit}</small>}
+              <strong data-pending={pending(value)}>
+                {text}
+                <small>{unit}</small>
               </strong>
-              {most > 0 && (
-                <div className={styles.meter}>
-                  <span style={{ transform: `scaleX(${value === null ? 0 : Math.min(1, Math.max(0, value / most))})` }} />
-                  {band && <i data-band style={{ left: share(band[0]), right: `calc(100% - ${share(band[1])})` }} />}
-                  {was !== null && <i style={{ left: share(was) }} />}
-                </div>
-              )}
-              {was !== null ? (
-                <p>
-                  {ready ? (
-                    <b>
-                      {Math.abs(change) < 0.5 * 10 ** -digits ? "No change" : `${change > 0 ? "▲" : "▼"} ${fmt(Math.abs(change), digits)}`}
-                    </b>
-                  ) : (
-                    `was ${fmt(was, digits)}`
-                  )}
-                </p>
+              <div className={styles.meter}>
+                <span style={{ transform: `scaleX(${value === null ? 0 : Math.min(1, Math.max(0, value / most))})` }} />
+                {band && <i data-band style={{ left: share(band[0]), right: `calc(100% - ${share(band[1])})` }} />}
+                {was !== null && <i style={{ left: share(was) }} />}
+              </div>
+              {moved ? (
+                <p>{ready ? <b>{moved}</b> : moved}</p>
               ) : (
                 band && (
                   <p>
@@ -81,21 +78,31 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
           );
         })}
       </div>
-      <div className={styles.status} role="status">
-        <span className={styles.run}>
-          <span style={{ transform: `scaleX(${progress})` }} />
-        </span>
-        {status}
-        {against && <span>· compared with {against}</span>}
+      {against && <div className={styles.against}>Compared with {against}</div>}
+      <div className={styles.rest}>
+        {metrics.slice(2).map(({ name, unit, value, moved, text }) => (
+          <div key={name} role="group" aria-label={name}>
+            <span>{name}</span>
+            {moved && <span>{moved}</span>}
+            <strong data-pending={pending(value)}>
+              {text}
+              {unit && <small>{unit}</small>}
+            </strong>
+          </div>
+        ))}
       </div>
-    </div>
+      {figures && figures.parts.length > 1 && <Parts figures={figures} wheeled={wheeled} {...parts} />}
+    </section>
   );
 }
 
+type PartsProps = { figures: Figures; wheeled: boolean; thin: number[]; note: string; chosen: number; onPoint: (id: number) => void; onChoose: (id: number) => void };
+
 /** Which parts make the load. Pointing at one, or choosing it, picks it out on the model. */
-export function Parts({ figures, wheeled, thin, note, chosen, onPoint, onChoose }: { figures: Figures; wheeled: boolean; thin: number[]; note: string; chosen: number; onPoint: (id: number) => void; onChoose: (id: number) => void }) {
+function Parts({ figures, wheeled, thin, note, chosen, onPoint, onChoose }: PartsProps) {
   // The biggest few, kept in the model's own order so rows don't swap as the loads move.
-  const least = figures.parts.map(p => Math.abs(p.share)).sort((a, b) => b - a)[7] ?? 0;
+  const sizes = figures.parts.map(p => Math.abs(p.share)).sort((a, b) => b - a);
+  const least = sizes[7] ?? 0;
   const shown = figures.parts.filter(p => Math.abs(p.share) >= least).slice(0, 8);
   const most = Math.max(...shown.map(p => Math.abs(p.share)), 1e-9);
   return (
@@ -106,7 +113,7 @@ export function Parts({ figures, wheeled, thin, note, chosen, onPoint, onChoose 
       </div>
       <ul onPointerLeave={() => onPoint(-1)}>
         {shown.map(({ id, name, share }) => (
-          <li key={id}>
+          <li key={id} data-minor={Math.abs(share) < (sizes[3] ?? 0) || undefined}>
             <button type="button" aria-pressed={chosen === id} title={thin.includes(id) ? note : undefined} onPointerEnter={e => e.pointerType === "mouse" && onPoint(id)} onClick={() => onChoose(id)}>
               <span data-thin={thin.includes(id) || undefined}>{name}</span>
               <span className={styles.bar}>

@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { cube } from "../../../../scripts/aero/airLabCases";
-import { grow, plan } from "./grid";
-import { layOut } from "./cases";
+import { effort, grow, plan } from "./grid";
+import { layOut, models, opening, published } from "./cases";
 import { readLoads, summarise } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
+import { fit } from "./pace";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import type { Loads } from "./solver";
 import { guess, orient, prepareSTL, readSTL } from "./stl";
@@ -38,6 +39,33 @@ test("reference shapes are closed surfaces of the published size", () => {
   for (const mesh of [sphereMesh(), cube(), wingMesh(8)]) expect(openness(mesh)).toBeLessThan(1e-4);
   expect(extents(sphereMesh()).every(e => Math.abs(e - 0.1) < 1e-4)).toBe(true);
   expect(extents(ahmedMesh(25))[0]).toBeCloseTo(1.044, 3);
+});
+
+test("automatic detail follows how fast a device is", () => {
+  // Going from Fast to Standard takes the car about 2.7 times as long.
+  expect(fit(1, 30, true, 3)).toBe(2);
+  expect(fit(1, 5, true, 3)).toBe(3);
+  expect(fit(1, 60, true, 3)).toBe(1);
+  expect(fit(1, 60, true, 1)).toBe(1);
+  expect(fit(1, 600, true, 3)).toBe(0);
+  expect(fit(0, 6000, true, 3)).toBe(0);
+  // It never raises itself to a detail it would then lower.
+  for (const wheels of [true, false])
+    for (let seconds = 1; seconds < 2000; seconds *= 1.3)
+      for (const grid of [0, 1, 2, 3]) {
+        const next = fit(grid, seconds, wheels, 3);
+        expect(fit(next, seconds * effort(grid, next, wheels), wheels, 3)).toBe(next);
+      }
+});
+
+test("no device is given a detail outside a shape's range", () => {
+  for (const model of models)
+    for (let steps = -3; steps <= 3; steps++) {
+      expect(opening(model, steps, true).grid).toBeOneOf([0, 1]);
+      expect(opening(model, steps, false).grid).toBeOneOf([0, 1, 2, 3]);
+      // Reference shapes are never taken past the grid they were checked on.
+      if (published[model]) expect(opening(model, 3, false).grid).toBe(opening(model, 0, false).grid);
+    }
 });
 
 test("frontal area counts both halves of a mirrored model", () => {

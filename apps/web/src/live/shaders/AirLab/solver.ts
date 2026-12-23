@@ -290,6 +290,8 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: A
     /** Running mean per cell: velocity and density deviation; solids hold -1 density. */
     mean,
     memory: owned.reduce((a, b) => a + b.size, 0),
+    /** Cell updates a level-0 step takes, with every finer level's share. */
+    work: levels.reduce((sum, g, l) => sum + 2 ** l * (64 * g.stepG[0]!.plain.reduce((n, c) => n + c.size, 0) + 128 * g.stepG[0]!.wall.reduce((n, c) => n + c.size, 0)), 0),
     dispose,
   };
 }

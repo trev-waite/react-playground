@@ -8,7 +8,7 @@ export function icon(path: string) {
     </svg>
   );
 }
-export function Segmented<T extends string>({ label, options, icons, strong, value, onSelect }: { label: string; options: readonly T[]; icons?: Record<T, string>; strong?: boolean; value: T; onSelect: (option: T) => void }) {
+export function Segmented<T extends string>({ label, options, icons, value, onSelect }: { label: string; options: readonly T[]; icons: Record<T, string>; value: T; onSelect: (option: T) => void }) {
   const strip = useRef<HTMLDivElement>(null);
   const [mark, setMark] = useState({ x: 0, width: 0 });
   useLayoutEffect(() => {
@@ -25,12 +25,12 @@ export function Segmented<T extends string>({ label, options, icons, strong, val
     return () => watch.disconnect();
   }, [value, options]);
   return (
-    <div className={`${styles.pill} ${styles.seg}`} role="group" aria-label={label} data-strong={strong || undefined}>
+    <div className={`${styles.pill} ${styles.seg}`} role="group" aria-label={label}>
       <div ref={strip} className={styles.strip}>
         {mark.width > 0 && <span className={styles.mark} style={{ width: mark.width, transform: `translateX(${mark.x}px)` }} />}
         {options.map(option => (
           <button type="button" key={option} aria-pressed={option === value} onClick={() => onSelect(option)}>
-            {icons && icon(icons[option])}
+            {icon(icons[option])}
             {option}
           </button>
         ))}
