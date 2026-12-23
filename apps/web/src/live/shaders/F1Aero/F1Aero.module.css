@@ -639,6 +639,10 @@
   display: block;
   min-width: 0;
   cursor: pointer;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   --fill: var(--fg);
 }
 
@@ -709,12 +713,13 @@
   transition: scale 0.5s var(--spring);
 }
 
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .root .rail:hover input:not(:disabled)+.line:after {
     scale: 1.125;
   }
 }
 
+.root label[data-touched] .line:after,
 .root .rail input:not(:disabled):active+.line:after {
   scale: 1.25;
 }
@@ -844,6 +849,7 @@
 @media (pointer: coarse) {
   .root input {
     height: 40px;
+    pointer-events: none;
   }
 }
 

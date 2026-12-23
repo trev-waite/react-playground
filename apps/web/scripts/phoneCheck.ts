@@ -763,11 +763,27 @@ async function checkGestures() {
   });
   const closeDrag = await dragFrom(overCar, 0, 80);
   if (!closeDrag.kept || closeDrag.paged) failures.push("Dragging F1 Aero's close-up up or down should keep the finger to look around, not page the deck.");
+  // A finger slides them from anywhere on their rows, by as far as it goes, and one swiping down past them changes nothing.
+  const ride = aero.getByRole("slider", { name: "Static ride" });
+  const line = await ride.boundingBox();
+  if (!line) throw new Error("F1 Aero's open controls should show its sliders.");
+  const rideFrom = Number(await ride.inputValue());
+  const nearEnd = { x: line.x + line.width - 40, y: line.y + line.height / 2 };
+  const slid = await dragFrom(nearEnd, -44, 0);
+  const rideTo = Number(await ride.inputValue());
+  // The slider's 77mm run across its input less a 40px thumb, and the finger's first step shows its direction.
+  const rideDue = rideFrom - (77 * 39.6) / (line.width - 40);
+  if (slid.paged || Math.abs(rideTo - rideDue) > 1.5) failures.push(`A finger sliding F1 Aero's Static ride should move it by as far as it goes, to about ${rideDue.toFixed(0)}mm; it went from ${rideFrom} to ${rideTo}mm.`);
+  const swiped = await dragFrom({ x: nearEnd.x, y: nearEnd.y + 80 }, 0, 160);
+  const shut = aero.getByRole("button", { name: "Controls", exact: true, expanded: false });
+  if (swiped.paged || !(await shut.waitFor({ timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false))) failures.push("Swiping down over F1 Aero's sliders should close its controls, not page the deck.");
+  await controls.tap();
+  await opened.waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  if (Number(await ride.inputValue()) !== rideTo) failures.push("Swiping down over F1 Aero's sliders should not change them.");
   // The open controls go down with a finger the same way, from any part of them.
   const volume = await aero.getByRole("button", { name: "Volume", exact: true }).boundingBox();
   if (!volume) throw new Error("F1 Aero's open controls should show its cameras.");
   const dismissal = await dragFrom({ x: volume.x + volume.width / 2, y: volume.y + volume.height / 2 + 80 }, 0, 160);
-  const shut = aero.getByRole("button", { name: "Controls", exact: true, expanded: false });
   if (dismissal.paged || !(await shut.waitFor({ timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false))) failures.push("Dragging F1 Aero's open controls down should close them, not page the deck.");
   if ((await aero.locator("[aria-label=Camera] [aria-pressed=true]").textContent()) !== "Front") failures.push("Dragging F1 Aero's controls down by a camera should not press it.");
   await controls.tap();

@@ -1,6 +1,7 @@
 import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import styles from "./F1Aero.module.css";
 import { clamp } from "./maths";
+import { useSlide } from "./slide";
 
 // Typographic minus, no negative zero, and an optional plus.
 export function signed(value: number, digits: number, plus = "") {
@@ -104,7 +105,7 @@ function scrub(onScrub: (scrubbing: boolean) => void) {
     );
 }
 
-/** A hairline inked up to the value, from zero where the range runs both ways, with a ring to drag. The native input over it is unseen, and keeps keys, touch and labels. */
+/** A hairline inked up to the value, from zero where the range runs both ways, with a ring to drag. The native input over it is unseen, and keeps the mouse, keys and labels. */
 export function Slider({
   label,
   min,
@@ -134,8 +135,10 @@ export function Slider({
   const joined = unit === "%" || !unit;
   const at = (value: number) => (value - min) / (max - min);
   const from = clamp(0, min, max);
+  const start = onScrub && (() => scrub(onScrub));
+  const { input, touched, slide } = useSlide(onChange, start);
   return (
-    <label title={title} data-accent={accent || undefined}>
+    <label title={title} data-accent={accent || undefined} data-touched={touched || undefined} {...slide}>
       <span className={styles.setting}>
         {label}
         <output>
@@ -145,6 +148,7 @@ export function Slider({
       </span>
       <span className={styles.rail}>
         <input
+          ref={input}
           type="range"
           aria-label={label}
           min={min}
@@ -153,7 +157,7 @@ export function Slider({
           value={value}
           disabled={disabled}
           aria-valuetext={joined ? shown + unit : shown + " " + unit}
-          onPointerDown={onScrub && (e => e.button === 0 && scrub(onScrub))}
+          onPointerDown={start && (e => e.button === 0 && start())}
           onChange={e => onChange(Number(e.currentTarget.value))}
         />
         <span className={styles.line} aria-hidden="true" data-centred={from > min || undefined} style={{ "--at": at(value), "--from": at(from) } as CSSProperties} />
