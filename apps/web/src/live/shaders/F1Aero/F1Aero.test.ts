@@ -10,6 +10,7 @@ import { channelRise, deck, floorPlan, floorTop, keelHalf, ramp } from "./floor"
 import { loads, operatingLoads, platform } from "./loads";
 import { mesher } from "./mesher";
 import { powerUnitSteps } from "./powerUnitMesh";
+import { finishFragment, fragment } from "./shaders";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
 import { brakeOpening, suspensionPose } from "./suspension";
@@ -992,4 +993,14 @@ test("the wheelbase, rear wing and airbox fit the FIA's 2026 reference volumes",
   }
   expect(top).toBeGreaterThan(.94);
   expect(top).toBeLessThan(.971);
+});
+
+test("a finish compiled on its own settles both choices the shared shader leaves open", () => {
+  const open = ["uniform bool painted;", "uniform int paintMode;"];
+  for (const choice of open) expect(fragment).toContain(choice);
+  for (const painted of [true, false]) {
+    const source = finishFragment(painted);
+    for (const choice of open) expect(source).not.toContain(choice);
+    expect(source).toContain(`const bool painted=${painted};`);
+  }
 });

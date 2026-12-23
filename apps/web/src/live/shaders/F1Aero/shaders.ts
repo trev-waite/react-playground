@@ -514,6 +514,10 @@ void main(){
   color=vec4(c+.008*grain,1.);
 }`;
 
+/** The car's own finish alone, painted or in line, with no pressure to show. */
+export const finishFragment = (painted: boolean) =>
+  fragment.replace("uniform bool painted;", `const bool painted=${painted};`).replace("uniform int paintMode;", "const int paintMode=0;");
+
 const palette = `
 ${toneUniforms}
 // Real runs blue, green and red. In line, suction cools to ice, pressure warms to ember,

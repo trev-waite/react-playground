@@ -16,7 +16,7 @@ const ART = 11,
   DASH = 12;
 
 /** Everything under the bodywork: the power unit, the suspension mounts, and the driver's wheel with its artwork and display. */
-export function interior(gl: WebGL2RenderingContext, solid: WebGLProgram, spots: HTMLElement) {
+export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
   const unitMesh = meshBuffer(gl, bodyLayout),
     wheel = meshBuffer(gl, bodyLayout);
   const dashboard = wheelDisplay();
@@ -33,9 +33,6 @@ export function interior(gl: WebGL2RenderingContext, solid: WebGLProgram, spots:
     if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return texture;
   });
-  gl.useProgram(solid);
-  gl.uniform1i(gl.getUniformLocation(solid, "art"), ART);
-  gl.uniform1i(gl.getUniformLocation(solid, "dash"), DASH);
   function print(slot: number, page: TexImageSource) {
     gl.activeTexture(gl.TEXTURE0 + slot);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, page);
@@ -60,6 +57,8 @@ export function interior(gl: WebGL2RenderingContext, solid: WebGLProgram, spots:
   return {
     unitMesh,
     wheel,
+    artUnit: ART,
+    dashUnit: DASH,
     /** Builds a little more of it, and says whether all of it is there. */
     build: () => job.run(6),
     get unit() {

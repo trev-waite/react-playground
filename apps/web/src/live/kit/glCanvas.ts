@@ -119,6 +119,11 @@ export type GlCanvas = {
   readonly size: CanvasSize | null;
   /** Let CSS scale the last frame during a transition. Zero flushes any deferred resize. */
   holdAspect(tolerance: number): void;
+  /**
+   * Calls `draw` once this frame is laid out, before it is shown. In a frame that resizes the canvas, `resize` draws
+   * instead: anything drawn before it would be cleared unseen. Off screen, neither does.
+   */
+  afterLayout(draw: () => void): void;
   dispose(): void;
 };
 
@@ -139,6 +144,8 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
   let cssWidth = 0;
   let cssHeight = 0;
   let tolerance = 0;
+  /** What draws this frame, unless a resize does first. */
+  let queued: (() => void) | null = null;
   const box = options.sizeFrom ?? canvas;
   /** Watches for the canvas to come near the screen, while it owes a resize. */
   let approach: IntersectionObserver | null = null;
@@ -161,6 +168,7 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
       return;
     }
     settle();
+    queued = null;
     if (!size || !same) size = next;
     // A card may have cropped its own backing store since; setting it clears it, so only when it differs.
     if (!same || canvas.width !== size.pixelWidth || canvas.height !== size.pixelHeight) {
@@ -188,6 +196,16 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
     apply();
   });
   observer.observe(box);
+
+  let laidOut: ResizeObserver | null = null;
+  /** Runs before the canvas takes a size that changed in this frame, so its box may be ahead of `size`. */
+  const drawLaidOut = () => {
+    const draw = queued;
+    queued = null;
+    if (!draw || !ready || !size || !nearScreen(box)) return;
+    if (tolerance === 0 && (Math.abs(box.clientWidth - size.width) > 1 || Math.abs(box.clientHeight - size.height) > 1)) return;
+    draw();
+  };
 
   const ratio = () => apply();
   window.addEventListener("resize", ratio);
@@ -217,8 +235,16 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
       tolerance = value;
       if (!value) apply();
     },
+    afterLayout(draw) {
+      queued = draw;
+      // An observer reports a box it has just begun to watch in the same frame, after everything that moves layout.
+      laidOut ??= new ResizeObserver(drawLaidOut);
+      laidOut.unobserve(box);
+      laidOut.observe(box);
+    },
     dispose() {
       observer.disconnect();
+      laidOut?.disconnect();
       settle();
       window.removeEventListener("resize", ratio);
       canvas.removeEventListener("webglcontextlost", lost);
