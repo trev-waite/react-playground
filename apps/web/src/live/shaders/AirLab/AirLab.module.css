@@ -1,0 +1,1547 @@
+.root {
+  position: relative;
+  isolation: isolate;
+  container: lab / size;
+  width: 100%;
+  height: 100%;
+  color: #f4f5f5;
+  background: radial-gradient(ellipse at 50% 47%, #22282e 0%, #111418 64%);
+  font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  font-variant-numeric: tabular-nums;
+  --pad: 16px;
+  --bar: 40px;
+  --track: 32px;
+  --muted: #a3aab2;
+  --accent: #ff794a;
+  --panel: #15181deb;
+  --line: #ffffff21;
+  --chip: #ffffff24;
+  --spring: linear(0, 0.14 3%, 0.5 10%, 0.85 19%, 1.03 28%, 1.05 35%, 1.04 42%, 1.01 54%, 0.998 68%, 1);
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.root * {
+  box-sizing: border-box;
+}
+
+.root > :is(canvas, .marks) {
+  position: absolute;
+  left: 0;
+  top: 6%;
+  width: 100%;
+  height: 83%;
+}
+
+.root > canvas {
+  mask-image: linear-gradient(transparent 4%, #000 24%, #000 77%, transparent 92%);
+  cursor: grab;
+  touch-action: pan-y;
+  outline: none;
+}
+
+/* In a grid of previews the model and its air fill the tile, and the controls arrive with the page. */
+.root .hud,
+.root .unsupported {
+  transition: opacity 0.4s;
+}
+
+[data-showcase] .root :is(.hud, .marks, .notes, .probe, .unsupported) {
+  opacity: 0;
+}
+
+[data-showcase] .root > canvas {
+  top: 0;
+  height: 100%;
+  mask-image: linear-gradient(transparent, #000 12% 88%, transparent), linear-gradient(90deg, transparent, #000 16% 84%, transparent);
+  mask-composite: intersect;
+}
+
+.root .still {
+  cursor: default;
+  pointer-events: none;
+}
+
+.root .unsupported {
+  position: absolute;
+  right: var(--pad);
+  bottom: var(--pad);
+  left: var(--pad);
+  max-width: 400px;
+  margin: 0 auto;
+  color: var(--muted);
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.root > canvas:active {
+  cursor: grabbing;
+}
+
+.root:has(> canvas:focus-visible):after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px #ffffff47;
+  pointer-events: none;
+}
+
+.root button {
+  position: relative;
+  appearance: none;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.root button:focus-visible {
+  outline: 2px solid #ffffffd0;
+  outline-offset: -2px;
+}
+
+.root svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.root .pill {
+  display: flex;
+  align-items: center;
+  height: var(--bar);
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line), 0 4px 16px #0003;
+  pointer-events: auto;
+}
+
+/* Results on the left, setup on the right, the model named above it and the way it is seen along the bottom. */
+.root .hud {
+  position: absolute;
+  inset: var(--pad);
+  display: grid;
+  grid-template: "results subject tools" auto "results subject setup" 1fr "view view view" auto / 272px minmax(0, 1fr) 272px;
+  gap: 16px;
+  pointer-events: none;
+}
+
+.root .instruments {
+  position: relative;
+  isolation: isolate;
+  grid-area: results;
+  align-self: start;
+  min-width: 0;
+}
+
+.root .instruments:before,
+.root .setup:before {
+  content: "";
+  position: absolute;
+  inset: -20% -40%;
+  background: radial-gradient(ellipse, #111418 20%, #111418cc 44%, transparent 70%);
+  z-index: -1;
+}
+
+.root .main {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.root .main p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.root .main p b {
+  color: #fff;
+  font-weight: 500;
+}
+
+.root .rest {
+  margin-top: 16px;
+}
+
+.root .rest > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: #c3c8cd;
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.root .rest span:first-child {
+  margin-right: auto;
+}
+
+.root .rest span + span {
+  color: var(--muted);
+}
+
+.root .rest strong {
+  font-size: 13px;
+  letter-spacing: 0;
+  line-height: 24px;
+}
+
+.root .rest small {
+  margin-left: 2px;
+  font-size: 12px;
+}
+
+.root .subject {
+  grid-area: subject;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.root .menu {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  pointer-events: auto;
+}
+
+.root .opener {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: var(--bar);
+  padding: 0 8px 0 16px;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line), 0 4px 16px #0003;
+  white-space: nowrap;
+  transition: background-color 0.2s;
+}
+
+.root .opener span {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.root .opener svg {
+  color: var(--muted);
+}
+
+.root .opener svg:first-child {
+  width: 18px;
+  height: 18px;
+  margin: 0 4px 0 -4px;
+}
+
+.root .opener svg:last-child {
+  transition: transform 0.18s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.root .opener[aria-expanded=true] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.root .subject .opener {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.root .list {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 3;
+  min-width: 100%;
+  padding: 8px;
+  border-radius: 16px;
+  background: #15181d;
+  box-shadow: inset 0 0 0 1px var(--line), 0 16px 48px #0008;
+  transform-origin: top;
+  animation: arrive 0.18s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.root .list[data-up] {
+  top: auto;
+  bottom: calc(100% + 8px);
+  transform-origin: bottom;
+}
+
+.root .subject .list {
+  left: 50%;
+  width: max-content;
+  translate: -50%;
+}
+
+.root .list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: #dfe3e7;
+  white-space: nowrap;
+}
+
+.root .list small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.root .list [aria-checked=true] {
+  background: var(--chip);
+  color: #fff;
+}
+
+.root .list [role=menuitem] {
+  margin-top: 8px;
+}
+
+.root .list [role=menuitem]:before {
+  content: "";
+  position: absolute;
+  inset: -4px 8px auto;
+  height: 1px;
+  background: var(--line);
+}
+
+/* The streamlines straighten as the air does. */
+.root .progress {
+  width: min(320px, 100%);
+  text-align: center;
+}
+
+.root .progress p {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 16px;
+  text-shadow: 0 0 4px #111418, 0 0 12px #111418;
+  white-space: nowrap;
+}
+
+.root .progress b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+/* What went wrong ends in what to do about it, so it is never cut short. */
+.root .progress[data-stage=still] b {
+  text-wrap: balance;
+  white-space: normal;
+}
+
+.root .progress span {
+  color: #c3c8cd;
+}
+
+.root .progress canvas {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin-top: 8px;
+  mask-image: linear-gradient(90deg, transparent, #000 16% 84%, transparent);
+  pointer-events: none;
+  transition: opacity 1.2s 0.6s;
+}
+
+.root .progress[data-stage=steady] canvas {
+  opacity: 0;
+}
+
+.root .progress[data-stage=steady] b {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.root .progress[data-stage=still] canvas {
+  opacity: 0.4;
+}
+
+.root .error {
+  padding: 8px 16px;
+  border-radius: 16px;
+  background: #3a1714f0;
+  color: #ffd5cc;
+  font-size: 12px;
+}
+
+.root .tools {
+  grid-area: tools;
+  justify-self: end;
+  align-self: start;
+  padding: 0 4px;
+}
+
+.root .setup {
+  position: relative;
+  isolation: isolate;
+  grid-area: setup;
+  justify-self: end;
+  align-self: start;
+  display: grid;
+  gap: 8px;
+  width: 240px;
+}
+
+.root .setup > * {
+  pointer-events: auto;
+}
+
+.root .caution {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.root :is(.named, .place) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.root .named {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.root .place button {
+  height: var(--bar);
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: #ffffffbd;
+  white-space: nowrap;
+}
+
+.root .place b {
+  color: #fff;
+  font-weight: 600;
+}
+
+.root .place span {
+  margin-left: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.root .view {
+  grid-area: view;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* What only this view can be set to. */
+.root .context {
+  max-width: 100%;
+  padding: 0 4px;
+  animation: arrive 0.22s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.root .context .opener {
+  height: 32px;
+  padding: 0 4px 0 12px;
+  background: none;
+  box-shadow: none;
+}
+
+.root .context label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  margin: 0 8px 0 12px;
+}
+
+.root .context .setting {
+  display: contents;
+}
+
+.root .context input {
+  flex: 1;
+  width: 176px;
+  min-width: 0;
+}
+
+.root .context output {
+  order: 1;
+  min-width: 56px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.root .meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.root .eye {
+  display: flex;
+  gap: 8px;
+}
+
+.root .legend {
+  justify-self: end;
+  width: min(304px, 100%);
+  min-width: 0;
+  pointer-events: auto;
+}
+
+.root .label {
+  display: flex;
+  justify-content: space-between;
+  color: #c3c8cd;
+  font-size: 13px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.root strong {
+  display: block;
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 32px;
+  white-space: nowrap;
+  transition: color 0.3s;
+}
+
+/* Not settled, or not to be relied on. */
+.root strong[data-pending] {
+  color: #b4bac1;
+}
+
+.root strong small {
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 0;
+  color: var(--muted);
+}
+
+.root .meter {
+  position: relative;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: #ffffff1f;
+}
+
+.root .meter span {
+  position: relative;
+  z-index: 1;
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #f2f3f4;
+  transform-origin: left;
+  transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* Where the last run stood, or the range published tests give. */
+.root .meter i {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+.root .meter i[data-band] {
+  width: auto;
+  min-width: 2px;
+}
+
+.root .against {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Numbers that are still coming breathe with the model. */
+.root [data-settling] strong {
+  animation: breathe 2.6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.root .parts {
+  margin-top: 16px;
+}
+
+.root .parts .label span {
+  color: var(--muted);
+}
+
+.root .parts ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: auto;
+}
+
+.root .parts button {
+  display: grid;
+  grid-template-columns: 80px 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 24px;
+  color: #c3c8cd;
+  font-size: 12px;
+  text-align: left;
+  transition: color 0.16s;
+}
+
+.root .parts button[aria-pressed=true] {
+  color: #fff;
+}
+
+.root .parts button > span:last-child {
+  color: #fff;
+  text-align: right;
+}
+
+.root .parts [data-thin] {
+  text-decoration: underline dotted #ffffff80;
+  text-underline-offset: 4px;
+}
+
+.root .bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: #ffffff1a;
+}
+
+.root .bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #f2f3f4;
+  transform-origin: left;
+  transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1), background-color 0.16s;
+}
+
+/* A part that works against the rest. */
+.root .bar span[data-against] {
+  background: #ffffff52;
+}
+
+.root [aria-pressed=true] .bar span {
+  background: var(--accent);
+}
+
+.root .tool {
+  display: grid;
+  place-items: center;
+  width: calc(var(--bar) - 4px);
+  height: calc(var(--bar) - 4px);
+  border-radius: 50%;
+  color: #ffffffb0;
+  transition: color 0.16s;
+}
+
+.root .tool:before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--chip);
+  opacity: 0;
+  transition: opacity 0.16s;
+}
+
+.root .tool svg {
+  position: relative;
+  transition: transform 0.18s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.root .tool:active svg {
+  transform: scale(0.88);
+}
+
+.root .tool[aria-expanded=true] {
+  color: #fff;
+}
+
+.root .tool[aria-expanded=true]:before {
+  opacity: 1;
+}
+
+.root .tool:after,
+.root .seg button:after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+.root .seg {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.root .strip {
+  position: relative;
+  display: flex;
+  height: 100%;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: inherit;
+}
+
+.root .strip::-webkit-scrollbar {
+  display: none;
+}
+
+.root .seg button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: #ffffffa8;
+  white-space: nowrap;
+  transition: color 0.16s;
+}
+
+.root .seg button[aria-pressed=true] {
+  color: #121519;
+}
+
+.root .seg svg {
+  position: relative;
+  width: 18px;
+  height: 18px;
+}
+
+.root .mark {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 999px;
+  background: #f2f3f4;
+  transition: transform 0.5s var(--spring), width 0.5s var(--spring);
+  pointer-events: none;
+}
+
+.root .toggle {
+  flex: none;
+  height: var(--bar);
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line), 0 4px 16px #0003;
+  color: #ffffffbd;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.root .toggle[aria-pressed=true] {
+  background: #f2f3f4;
+  color: #121519;
+}
+
+.root .toggle:after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+@media (hover: hover) {
+  .root .tool:hover,
+  .root .seg button:not([aria-pressed=true]):hover,
+  .root .toggle:not([aria-pressed=true]):hover {
+    color: #fff;
+  }
+
+  .root .toggle:not([aria-pressed=true]):hover {
+    background: #22262c;
+  }
+
+  .root .tool:not([aria-expanded=true]):hover:before {
+    opacity: 0.45;
+  }
+
+  .root .parts button:hover {
+    color: #fff;
+  }
+
+  .root .parts button:hover .bar span {
+    background: var(--accent);
+  }
+
+  .root :is(.place, .list) button:hover {
+    color: #fff;
+  }
+
+  .root :is(.opener, .place button, .list button):hover {
+    background-color: #22262c;
+  }
+}
+
+.root .probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  min-width: 160px;
+  margin: 16px 0 0 16px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: #15181df2;
+  box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px #0006;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s;
+}
+
+.root .probe[data-up] {
+  margin-top: -16px;
+  transform: translateY(-100%);
+}
+
+.root .probe[data-left] {
+  margin-left: -16px;
+  transform: translateX(-100%);
+}
+
+.root .probe[data-up][data-left] {
+  transform: translate(-100%, -100%);
+}
+
+.root .probe[data-on] {
+  opacity: 1;
+}
+
+.root .probe b {
+  color: #fff;
+  font-weight: 600;
+}
+
+.root .probe span {
+  display: flex;
+  gap: 2px;
+}
+
+.root .probe i {
+  margin-left: auto;
+  padding-left: 16px;
+  color: #fff;
+  font-style: normal;
+}
+
+.root .marks {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.root .marks > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  transition: opacity 0.24s;
+}
+
+.root .marks > div[data-on] {
+  opacity: 1;
+}
+
+.root .marks > div:before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 4px 2px #11141880;
+}
+
+.root .marks > div:after {
+  content: "";
+  position: absolute;
+  left: -0.5px;
+  bottom: 4px;
+  width: 1px;
+  height: calc(var(--lift) - 4px);
+  background: #ffffffb0;
+}
+
+.root .marks span {
+  position: absolute;
+  left: 8px;
+  top: calc(-1 * var(--lift));
+  color: #dfe3e7;
+  font-size: 12px;
+  line-height: 16px;
+  text-shadow: 0 0 2px #111418, 0 0 6px #111418, 0 0 12px #111418;
+  white-space: nowrap;
+}
+
+.root .marks [data-flip] span {
+  left: auto;
+  right: 8px;
+  text-align: right;
+}
+
+.root .marks b {
+  display: block;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.root .taps {
+  margin: 0 0 16px;
+}
+
+.root .taps svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.root .taps line {
+  stroke: #ffffff14;
+  stroke-width: 1;
+}
+
+.root .taps line[data-zero] {
+  stroke: #ffffff3d;
+}
+
+.root .taps text {
+  fill: var(--muted);
+  stroke: none;
+  font-size: 9px;
+  text-anchor: end;
+}
+
+.root .taps path {
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+.root .taps path.under {
+  stroke: var(--accent);
+}
+
+.root .taps figcaption {
+  display: flex;
+  gap: 16px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.root .taps figcaption span {
+  color: #fff;
+}
+
+.root .taps figcaption .under {
+  color: var(--accent);
+}
+
+.root .ends {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.root .ends b {
+  color: #fff;
+  font-weight: 500;
+}
+
+.root .ramp {
+  position: relative;
+  height: 8px;
+  margin: 4px 0;
+  border-radius: 4px;
+}
+
+.root .ramp span {
+  position: absolute;
+  top: -3px;
+  width: 4px;
+  height: 14px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 2px #111418;
+  opacity: 0;
+  transition: opacity 0.16s, left 0.12s linear;
+}
+
+.root .ramp span[data-on] {
+  opacity: 1;
+}
+
+.root .ticks {
+  position: relative;
+  height: 16px;
+  color: #c3c8cd;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.root .ticks span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.root label {
+  display: block;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.root .setting {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: #c3c8cd;
+  white-space: nowrap;
+}
+
+.root output {
+  color: #fff;
+}
+
+.root output b {
+  font-weight: inherit;
+}
+
+.root output span {
+  margin-left: 4px;
+  color: var(--muted);
+}
+
+.root input[type=range] {
+  display: block;
+  width: 100%;
+  height: var(--track);
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: linear-gradient(to right, #f2f3f4 var(--amount), #ffffff2e var(--amount)) center/100% 2px no-repeat;
+  cursor: pointer;
+  touch-action: pan-y;
+  outline: none;
+}
+
+.root input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px #0009;
+  transition: box-shadow 0.18s, transform 0.18s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.root input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px #0009;
+}
+
+@media (hover: hover) {
+  .root input:hover::-webkit-slider-thumb {
+    box-shadow: 0 1px 4px #0009, 0 0 0 6px #ffffff1c;
+  }
+}
+
+.root input:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 1px 4px #0009, 0 0 0 8px #ffffff24;
+}
+
+.root input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px #121519, 0 0 0 5px #ffffffd0;
+}
+
+.root .notes {
+  position: absolute;
+  right: var(--pad);
+  top: calc(var(--pad) + var(--bar) + 8px);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100% - 2 * var(--pad)));
+  max-height: calc(100% - 2 * var(--pad) - var(--bar) - 72px);
+  border-radius: 16px;
+  background: #15181d;
+  box-shadow: inset 0 0 0 1px var(--line), 0 16px 48px #0008;
+  color: #c9ced3;
+  font-weight: 400;
+  line-height: 1.55;
+  transform-origin: top right;
+  animation: arrive 0.22s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.root .notes > div:first-child {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 0 24px;
+}
+
+.root .notes b {
+  color: #fff;
+  font-weight: 600;
+}
+
+.root .notes > div:last-child {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 8px 24px 24px;
+}
+
+.root .notes p {
+  margin: 16px 0 0;
+}
+
+.root .notes .caption {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.root table {
+  width: 100%;
+  margin-top: 16px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.root th {
+  text-align: right;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 0 0 8px;
+}
+
+.root td {
+  text-align: right;
+  padding: 4px 0;
+  border-top: 1px solid #ffffff12;
+  color: #fff;
+}
+
+.root th:first-child,
+.root td:first-child {
+  text-align: left;
+  color: #c9ced3;
+}
+
+.root .spark {
+  display: block;
+  width: 100%;
+  height: 48px;
+  margin-top: 16px;
+}
+
+.root .spark rect {
+  fill: #ffffff0d;
+}
+
+.root .spark line {
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.root .spark polyline {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@container lab (min-width: 561px) {
+  .root > * {
+    --pad: 24px;
+  }
+}
+
+@container lab (min-width: 900px) {
+  .root > * {
+    --pad: 32px;
+  }
+
+  .root > :is(canvas, .marks) {
+    top: 1%;
+    height: 92%;
+  }
+
+  .root .main strong {
+    font-size: 36px;
+    line-height: 40px;
+  }
+}
+
+/* Short of room, the words give way to the numbers. */
+@container lab (max-width: 1199px) {
+  .root .seg svg {
+    display: none;
+  }
+
+  .root .ends span {
+    display: none;
+  }
+}
+
+@container lab (min-width: 900px) and (max-height: 519px) {
+  .root > :is(canvas, .marks) {
+    top: 11%;
+    height: 82%;
+  }
+}
+
+@container lab (max-height: 519px) {
+  .root .parts [data-minor] {
+    display: none;
+  }
+}
+
+@container lab (max-width: 899px) {
+  .root .hud {
+    grid-template: "results subject tools" auto ". . ." 1fr "view view view" auto "setup setup setup" auto / auto minmax(0, 1fr) auto;
+  }
+
+  .root :is(.rest, .parts, .caution) {
+    display: none;
+  }
+
+  .root .main {
+    grid-template-columns: repeat(2, 88px);
+  }
+
+  .root .setup {
+    display: flex;
+    gap: 24px;
+    width: 100%;
+  }
+
+  .root .setup > label {
+    flex: 1;
+  }
+
+  .root .meta {
+    grid-template-columns: 1fr auto;
+  }
+
+  .root .legend {
+    order: -1;
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .root .ends span {
+    display: inline;
+  }
+}
+
+@container lab (max-width: 560px) {
+  .root > :is(canvas, .marks) {
+    top: 8%;
+  }
+
+  .root .hud {
+    grid-template-areas: "results results tools" "subject subject subject" "view view view" "setup setup setup";
+    grid-template-rows: auto 1fr auto minmax(calc(32px + var(--track)), auto);
+    gap: 8px;
+  }
+
+  .root :is(.eye, .against, .main p) {
+    display: none;
+  }
+
+  .root .main {
+    grid-template-columns: repeat(2, minmax(0, 80px));
+    gap: 8px;
+  }
+
+  .root .subject {
+    gap: 8px;
+  }
+
+  .root .progress canvas {
+    height: 24px;
+    margin-top: 4px;
+  }
+
+  /* A phone has room for the view's own controls or the setup, not both. The tabs stay where they are. */
+  .root .view {
+    display: contents;
+  }
+
+  .root .context {
+    grid-area: setup;
+    align-self: center;
+    width: 100%;
+  }
+
+  .root .view:has(.context) ~ .setup {
+    display: none;
+  }
+
+  .root .context .menu ~ label output {
+    display: none;
+  }
+
+  .root .meta {
+    grid-area: view;
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .root .meta .strip {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .root .setup {
+    flex-wrap: wrap;
+    gap: 8px 16px;
+  }
+
+  .root .setup > label:last-of-type {
+    flex: 1.5;
+  }
+
+  .root .setup .setting {
+    flex-direction: column;
+    gap: 0;
+    font-size: 12px;
+  }
+
+  .root .place span {
+    display: none;
+  }
+
+  .root .notes {
+    width: auto;
+    left: var(--pad);
+    max-height: calc(100% - 2 * var(--pad) - var(--bar) - 8px);
+  }
+}
+
+/* A short window keeps its height for the model. */
+@container lab (max-height: 400px) {
+  .root > :is(canvas, .marks) {
+    top: 13%;
+    height: 74%;
+  }
+
+  .root .hud {
+    gap: 8px;
+  }
+
+  .root :is(.rest, .parts, .against, .caution) {
+    display: none;
+  }
+
+  .root .main strong {
+    font-size: 24px;
+    line-height: 32px;
+  }
+
+  .root .subject {
+    gap: 8px;
+  }
+
+  .root .progress canvas {
+    height: 16px;
+    margin-top: 4px;
+  }
+}
+
+@container lab (max-width: 439px) and (max-height: 400px) {
+  .root > :is(canvas, .marks) {
+    top: 10%;
+    height: 68%;
+  }
+
+  .root .subject {
+    flex-flow: wrap;
+    align-content: flex-start;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+
+  .root .subject .list {
+    left: 0;
+    translate: none;
+  }
+
+  .root .progress {
+    flex: 0 1 160px;
+  }
+
+  .root .progress[data-stage=settling] b {
+    display: none;
+  }
+
+  .root .legend {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    column-gap: 8px;
+    align-items: center;
+  }
+
+  .root .ends {
+    display: contents;
+  }
+
+  .root .ends span {
+    display: none;
+  }
+
+  .root .ramp,
+  .root .ends b {
+    grid-row: 1;
+  }
+
+  .root .ramp,
+  .root .ticks {
+    grid-column: 2;
+  }
+}
+
+/* Wide enough for one row at the top, and for the scale beside the tabs. */
+@container lab (min-width: 440px) and (max-width: 560px) and (max-height: 400px) {
+  .root > :is(canvas, .marks) {
+    top: 6%;
+    height: 68%;
+  }
+
+  .root .hud {
+    grid-template-areas: "results subject tools" ". subject ." "view view view" "setup setup setup";
+  }
+
+  .root .progress {
+    width: 100%;
+  }
+
+  .root .meta {
+    grid-template-columns: 1fr auto;
+    gap: 16px;
+  }
+
+  .root .legend {
+    grid-column: 1;
+  }
+
+  .root :is(.ends span, .progress[data-stage=settling] b) {
+    display: none;
+  }
+}
+
+/* On its side, a phone's page buttons cover the right edge. */
+@container lab (min-width: 900px) and (max-height: 400px) {
+  .root .hud {
+    right: 96px;
+    grid-template-columns: 272px minmax(0, 1fr) 400px;
+  }
+
+  .root .subject {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 16px;
+  }
+
+  .root .setup {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 24px;
+    width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .root {
+    --track: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root *,
+  .root *:before,
+  .root *:after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
