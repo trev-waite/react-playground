@@ -1,5 +1,7 @@
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import styles from "./F1Aero.module.css";
+import { clamp } from "./maths";
+import { useSlide } from "./slide";
 
 // Typographic minus, no negative zero, and an optional plus.
 export function signed(value: number, digits: number, plus = "") {
@@ -87,32 +89,6 @@ export function Segmented<T extends string>({
   );
 }
 
-// The site's own sliders: fine ticks that rise toward the value, inked up
-// to it, each on a whole pixel so the hairlines stay even. The native range
-// input above them keeps keys, touch and labels.
-const tickCount = 39;
-const ticks = Array.from({ length: tickCount }, (_, i) => i);
-
-const Ticks = memo(function Ticks({ position }: { position: number }) {
-  const at = position * (tickCount - 1);
-  return (
-    <span className={styles.ticks} aria-hidden="true">
-      {ticks.map(i => (
-        <i
-          key={i}
-          data-on={i <= at + 0.5 || undefined}
-          style={
-            {
-              "--at": i / (tickCount - 1),
-              transform: `scaleY(${0.14 + 0.86 * Math.exp(-((i - at) ** 2) / (2 * 3.2 * 3.2))})`,
-            } as React.CSSProperties
-          }
-        />
-      ))}
-    </span>
-  );
-});
-
 // Capturing the pointer would stop Safari's own thumb drag, so listen for
 // the release on the window instead.
 function scrub(onScrub: (scrubbing: boolean) => void) {
@@ -129,6 +105,7 @@ function scrub(onScrub: (scrubbing: boolean) => void) {
     );
 }
 
+/** A hairline inked up to the value, from zero where the range runs both ways, with a ring to drag. The native input over it is unseen, and keeps the mouse, keys and labels. */
 export function Slider({
   label,
   min,
@@ -156,8 +133,12 @@ export function Slider({
 }) {
   const shown = unit === "rpm" ? value.toLocaleString("en-US") : String(value);
   const joined = unit === "%" || !unit;
+  const at = (value: number) => (value - min) / (max - min);
+  const from = clamp(0, min, max);
+  const start = onScrub && (() => scrub(onScrub));
+  const { input, touched, slide } = useSlide(onChange, start);
   return (
-    <label title={title} data-accent={accent || undefined}>
+    <label title={title} data-accent={accent || undefined} data-touched={touched || undefined} {...slide}>
       <span className={styles.setting}>
         {label}
         <output>
@@ -167,6 +148,7 @@ export function Slider({
       </span>
       <span className={styles.rail}>
         <input
+          ref={input}
           type="range"
           aria-label={label}
           min={min}
@@ -175,10 +157,10 @@ export function Slider({
           value={value}
           disabled={disabled}
           aria-valuetext={joined ? shown + unit : shown + " " + unit}
-          onPointerDown={onScrub && (e => e.button === 0 && scrub(onScrub))}
+          onPointerDown={start && (e => e.button === 0 && start())}
           onChange={e => onChange(Number(e.currentTarget.value))}
         />
-        <Ticks position={(value - min) / (max - min)} />
+        <span className={styles.line} aria-hidden="true" data-centred={from > min || undefined} style={{ "--at": at(value), "--from": at(from) } as CSSProperties} />
       </span>
     </label>
   );

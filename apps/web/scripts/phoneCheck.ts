@@ -732,8 +732,30 @@ async function checkGestures() {
     document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
   });
   if ((await dragFrom(overCar, 0, 80)).kept) failures.push("A vertical swipe over F1 Aero's whole car should be free to page the deck.");
+  // Its controls wait below the stage. A finger on the dock carries them up, whatever it lands on, and lets them settle.
   await openPage(page, "shaders/F1Aero");
-  await aero.getByRole("button", { name: "Front", exact: true }).tap();
+  const controls = aero.getByRole("button", { name: "Controls", exact: true });
+  const front = aero.getByRole("button", { name: "Front", exact: true });
+  const cockpit = aero.getByRole("button", { name: "Cockpit", exact: true });
+  if (await front.isVisible()) failures.push("F1 Aero should leave a phone's stage to the car until its controls are asked for.");
+  const grabbed = await cockpit.boundingBox();
+  if (!grabbed) throw new Error("F1 Aero should show its modes in the dock.");
+  const handleAt = async () => (await controls.boundingBox())!.y;
+  const pulledFrom = await handleAt();
+  const pull = { x: grabbed.x + grabbed.width / 2, y: grabbed.y + grabbed.height / 2 };
+  const pagedFrom = await page.evaluate(() => document.scrollingElement!.scrollTop);
+  await send("touchStart", pull);
+  for (let step = 1; step <= 10; step++) await send("touchMove", { x: pull.x, y: pull.y - step * 16 });
+  const carried = pulledFrom - (await handleAt());
+  // The dock takes hold once the finger has shown its direction, so it trails by that first step.
+  if (Math.abs(carried - 144) > 2) failures.push(`F1 Aero's dock should follow the finger pulling it up; 160px carried it ${carried.toFixed(0)}px.`);
+  await send("touchEnd");
+  const opened = aero.getByRole("button", { name: "Controls", exact: true, expanded: true });
+  if (!(await opened.waitFor({ timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false))) failures.push("F1 Aero's controls should open once pulled most of the way up.");
+  const mode = await aero.locator("[aria-label=Mode] [aria-pressed=true]").textContent();
+  if (mode !== "Aero") failures.push("Pulling F1 Aero's dock up by a mode should not press it.");
+  if ((await page.evaluate(() => document.scrollingElement!.scrollTop)) !== pagedFrom) failures.push("Pulling F1 Aero's dock up should not page the deck.");
+  await front.tap();
   await page.evaluate(() => {
     const held = window as unknown as { heldMoves: boolean[] };
     held.heldMoves = [];
@@ -741,6 +763,39 @@ async function checkGestures() {
   });
   const closeDrag = await dragFrom(overCar, 0, 80);
   if (!closeDrag.kept || closeDrag.paged) failures.push("Dragging F1 Aero's close-up up or down should keep the finger to look around, not page the deck.");
+  // A finger slides them from anywhere on their rows, by as far as it goes, and one swiping down past them changes nothing.
+  const ride = aero.getByRole("slider", { name: "Static ride" });
+  const line = await ride.boundingBox();
+  if (!line) throw new Error("F1 Aero's open controls should show its sliders.");
+  const rideFrom = Number(await ride.inputValue());
+  const nearEnd = { x: line.x + line.width - 40, y: line.y + line.height / 2 };
+  const slid = await dragFrom(nearEnd, -44, 0);
+  const rideTo = Number(await ride.inputValue());
+  // The slider's 77mm run across its input less a 40px thumb, and the finger's first step shows its direction.
+  const rideDue = rideFrom - (77 * 39.6) / (line.width - 40);
+  if (slid.paged || Math.abs(rideTo - rideDue) > 1.5) failures.push(`A finger sliding F1 Aero's Static ride should move it by as far as it goes, to about ${rideDue.toFixed(0)}mm; it went from ${rideFrom} to ${rideTo}mm.`);
+  const swiped = await dragFrom({ x: nearEnd.x, y: nearEnd.y + 80 }, 0, 160);
+  const shut = aero.getByRole("button", { name: "Controls", exact: true, expanded: false });
+  if (swiped.paged || !(await shut.waitFor({ timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false))) failures.push("Swiping down over F1 Aero's sliders should close its controls, not page the deck.");
+  await controls.tap();
+  await opened.waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  if (Number(await ride.inputValue()) !== rideTo) failures.push("Swiping down over F1 Aero's sliders should not change them.");
+  // The open controls go down with a finger the same way, from any part of them.
+  const volume = await aero.getByRole("button", { name: "Volume", exact: true }).boundingBox();
+  if (!volume) throw new Error("F1 Aero's open controls should show its cameras.");
+  const dismissal = await dragFrom({ x: volume.x + volume.width / 2, y: volume.y + volume.height / 2 + 80 }, 0, 160);
+  if (dismissal.paged || !(await shut.waitFor({ timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false))) failures.push("Dragging F1 Aero's open controls down should close them, not page the deck.");
+  if ((await aero.locator("[aria-label=Camera] [aria-pressed=true]").textContent()) !== "Front") failures.push("Dragging F1 Aero's controls down by a camera should not press it.");
+  await controls.tap();
+  await opened.waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  // Left open, they still give the tile in the grid to the car.
+  await page.getByRole("button", { name: "Show all components" }).tap();
+  const cleared = await comesTrue(page, slug => {
+    const stage = document.querySelector(`[data-layout="grid"] article[data-deck-card="${slug}"] [data-showcase] [data-open]`);
+    const opacity = (selector: string) => stage && getComputedStyle(stage.querySelector(selector)!).opacity;
+    return opacity("canvas") === "1" && opacity("footer") === "0";
+  }, "shaders/F1Aero");
+  if (!cleared) failures.push("F1 Aero's tile in the grid should show the car, not the controls left open on its page.");
 
   await page.addInitScript(() => { Math.random = () => 0; });
   for (const [width, height] of [[320, 320], [667, 375], [390, 390]] as const) {
