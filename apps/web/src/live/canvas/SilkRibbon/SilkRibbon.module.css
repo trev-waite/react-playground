@@ -1,0 +1,55 @@
+.stage {
+  --stage-accent: #fff4e4;
+
+  background: none;
+}
+
+.air {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* The air ends softly, so a ribbon flung past it fades out and is never cut by a straight edge. */
+.canvas {
+  --edge: 48px;
+
+  mask-image:
+    linear-gradient(to right, transparent, #000 var(--edge) calc(100% - var(--edge)), transparent),
+    linear-gradient(to bottom, transparent, #000 var(--edge) calc(100% - var(--edge)), transparent);
+  mask-composite: intersect;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.surface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.surface:focus-visible {
+  outline-offset: -4px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface {
+    cursor: grab;
+  }
+
+  .surface:active {
+    cursor: grabbing;
+  }
+}
