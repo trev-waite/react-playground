@@ -245,7 +245,8 @@ export function AirLab() {
   /** Where a model opens. Detail set by hand carries over to it. */
   function opened(model: Model, known: number | undefined, now: Case) {
     const { speed, grid } = opening(model, known, coarse);
-    return { speed, grid: auto ? grid : now.grid };
+    // Asked of `live`, since a file can take long enough to read for the detail to be set meanwhile.
+    return { speed, grid: live.current.top === null ? now.grid : grid };
   }
   function choose(model: Model) {
     asked.current++;
@@ -262,6 +263,8 @@ export function AirLab() {
     if (mine !== asked.current) return;
     if (!("opened" in read)) return setError("error" in read ? read.error : "");
     forget();
+    // What suited the last file says nothing about this one.
+    setFound(all => ({ ...all, "Your model": undefined }));
     setRolls(false);
     // Two files may share a name, so a load always counts as a new run.
     restart(n => n + 1);

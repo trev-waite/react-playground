@@ -42,18 +42,19 @@ function draw(canvas: HTMLCanvasElement) {
 /** Redraws `canvas` once it is on screen and has settled at a size. CSS stretches the picture until then, as when the card opens. */
 function keepDrawn(canvas: HTMLCanvasElement) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let due = false;
+  let due: { width: number; height: number } | null = null;
   const loop = visibleLoop(canvas, () => {
-    if (due) draw(canvas);
-    due = false;
+    if (!due) return;
+    // Setting the size clears the canvas, so it waits for the drawing that fills it.
+    Object.assign(canvas, due);
+    due = null;
+    draw(canvas);
   });
   const watch = new ResizeObserver(() => {
     clearTimeout(timer);
     timer = setTimeout(() => {
       const scale = Math.min(2, devicePixelRatio);
-      canvas.width = canvas.clientWidth * scale;
-      canvas.height = canvas.clientHeight * scale;
-      due = true;
+      due = { width: canvas.clientWidth * scale, height: canvas.clientHeight * scale };
       loop.wake();
     }, 120);
   });

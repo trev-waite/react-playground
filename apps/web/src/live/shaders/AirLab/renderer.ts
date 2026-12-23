@@ -172,25 +172,28 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
     return kinds.flatMap(kind => {
       const ranked = kind === "high" ? open.filter(i => value(i) > 0) : open.filter(i => value(i) < 0).reverse();
       const id = channel + kind;
+      until = performance.now() + 6;
       const was = held[id];
+      const place = was && open.includes(was.i) ? facing(was.i, was.side) : null;
+      const old = place && seen(place, 0.0005) ? [{ kind, at: place, value: value(was!.i) }] : null;
       const near = eye[2] < 0 ? -1 : 1;
       let tries = 160;
       for (const i of ranked.slice(skip))
         for (const side of mesh.half ? [near, -near] : [1]) {
           const at = facing(i, side);
           if (!at) continue;
-          if (!tries--) return [];
+          if (!tries-- || performance.now() > until) return old ?? [];
           if (!seen(at, 0.0005)) continue;
-          const old = was && open.includes(was.i) && Math.abs(value(was.i) - value(i)) < 0.12 * Math.abs(value(i)) ? facing(was.i, was.side) : null;
-          const kept = old && seen(old, 0.0005) ? old : null;
-          held[id] = kept ? was! : { i, side };
-          return [{ kind, at: kept ?? at, value: value(held[id].i) }];
+          if (old && Math.abs(old[0]!.value - value(i)) < 0.12 * Math.abs(value(i))) return old;
+          held[id] = { i, side };
+          return [{ kind, at, value: value(i) }];
         }
       return [];
     });
   }
   /** The fastest vortices that run with the stream, in view and well apart from one another. */
   function cores(peaks: Float32Array, least: number): Mark[] {
+    until = performance.now() + 12;
     const found: Mark[] = [];
     const order = Array.from(peaks.keys()).filter(b => peaks[b]! > least);
     order.sort((a, b) => peaks[b]! - peaks[a]!);
@@ -337,7 +340,6 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       const d = new Float32Array(tapRead.getMappedRange().slice(0));
       tapRead.unmap();
       busy = false;
-      until = performance.now() + 12;
       // Show the strongest twentieth of the searched space by default.
       const swirls = searching ? d.slice(POINTS * 4, POINTS * 4 + N).sort() : null;
       const cp = (i: number) => (d[i * 4 + 3]! > 0.5 ? d[i * 4]! : null);
