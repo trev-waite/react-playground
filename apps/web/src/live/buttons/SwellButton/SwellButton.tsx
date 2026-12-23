@@ -207,8 +207,10 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
       return true;
     },
     resize: next => {
+      const resized = size !== next;
       size = next;
-      rasterize();
+      // A font that loads while the button is resized off screen draws its words at that size.
+      if (resized || fontSize !== parseFloat(getComputedStyle(button).fontSize)) rasterize();
       draw(performance.now());
       loop.wake();
     },
