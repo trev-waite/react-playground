@@ -90,10 +90,10 @@ export function AirLab() {
   const [coarse] = useState(() => matches("(pointer: coarse)"));
   // Until the user sets the detail, it follows what this device proves able to run.
   const [auto, setAuto] = useState(true);
-  const [steps, setSteps] = useState(() => recall(coarse ? -1 : 0));
+  const [found, setFound] = useState(recall);
   const [fitted, setFitted] = useState<"up" | "down" | null>(null);
   const [sharpness] = useState((): [number, number] => [1, 2]);
-  const [c, setCase] = useState<Case>(() => ({ model: "Race car", ...opening("Race car", steps, coarse), ride: 40, up: 1, turns: 0, length: 1 }));
+  const [c, setCase] = useState<Case>(() => ({ model: "Race car", ...opening("Race car", found["Race car"], coarse), ride: 40, up: 1, turns: 0, length: 1 }));
   // The committed case drives the solver; the draft follows sliders while they move.
   const [draft, setDraft] = useState(c);
   const [runs, restart] = useState(0);
@@ -123,7 +123,7 @@ export function AirLab() {
 
   const key = JSON.stringify([c.model, c.ride, c.speed, c.grid, c.name, c.up, c.turns, c.length, runs]);
   // Numbers solved for another setup are never shown for this one.
-  const report = latest.key === key ? latest : idle;
+  const report = latest.key === key || latest.final ? latest : idle;
   const { laid } = report;
   const imported = c.model === "Your model";
   const title = imported ? (c.name ?? c.model) : c.model;
@@ -136,8 +136,11 @@ export function AirLab() {
   const steady = !developing && progress === 1;
   const top = auto ? detailRange(c.model, coarse).top : null;
   const ready = travelled > (vehicle ? 1.5 : 5);
+  // A part the model no longer has, as after it is turned, picks out nothing.
+  const wanted = pointed < 0 ? part : pointed;
+  const lit = laid && !laid.mesh.names[wanted] ? -1 : wanted;
   const strength = chosen ?? Math.min(200, Math.max(2, report.swirl || 16));
-  const look = { lens, streaks: streaked[lens], running: !paused, field, plane, strength, region, part: pointed < 0 ? part : pointed };
+  const look = { lens, streaks: streaked[lens], running: !paused, field, plane, strength, region, part: lit };
   const [first] = useState((): Live => ({
     case: c,
     key,
@@ -169,6 +172,7 @@ export function AirLab() {
         },
         onProbe: setReading,
         onFit,
+        onProven: () => keep(live.current.case.model, live.current.case.grid),
         onMarks: setMarks,
         onPlace: places => placeLabels(labels.current, canvas.current, places),
         onSweep: tunnel => placeCut(cut.current, tunnel, live.current.look),
@@ -200,18 +204,16 @@ export function AirLab() {
     setRegion(next);
     aim(live.current.view, next);
   }
-  /** Moves to the detail the device turned out to suit, and opens every model that way from now on. */
+  /** Moves to the detail the device turned out to suit, and opens this model that way from now on. */
   function onFit(grid: number) {
     const { model, grid: was } = live.current.case;
-    const next = grid - detailRange(model, coarse).usual;
     setFitted(grid > was ? "up" : "down");
-    setSteps(next);
-    keep(next);
+    setFound(all => ({ ...all, [model]: grid }));
     commit(now => ({ ...now, grid }));
   }
   function setDetail(grid: number) {
     setAuto(grid < 0);
-    setDraft({ ...draft, grid: grid < 0 ? opening(c.model, steps, coarse).grid : grid });
+    setDraft({ ...draft, grid: grid < 0 ? opening(c.model, found[c.model], coarse).grid : grid });
   }
   function cutAt(position: number) {
     live.current.look.position = position;
@@ -235,14 +237,21 @@ export function AirLab() {
     pointAt(-1);
   }
   function turn(to: Partial<Case>) {
+    setFitted(null);
     setBefore(null);
+    pick(-1);
     commit(now => ({ ...now, ...to }));
+  }
+  /** Where a model opens. Detail set by hand carries over to it. */
+  function opened(model: Model, known: number | undefined, now: Case) {
+    const { speed, grid } = opening(model, known, coarse);
+    return { speed, grid: auto ? grid : now.grid };
   }
   function choose(model: Model) {
     asked.current++;
     setError("");
     forget();
-    commit(now => ({ ...now, model, ...opening(model, auto ? steps : 0, coarse) }));
+    commit(now => ({ ...now, model, ...opened(model, found[model], now) }));
     focus("Whole");
   }
   async function load(f: File) {
@@ -256,7 +265,7 @@ export function AirLab() {
     setRolls(false);
     // Two files may share a name, so a load always counts as a new run.
     restart(n => n + 1);
-    commit(now => ({ ...now, model: "Your model", name: f.name, ...read.opened, ...opening("Your model", auto ? steps : 0, coarse) }));
+    commit(now => ({ ...now, model: "Your model", name: f.name, ...read.opened, ...opened("Your model", undefined, now) }));
     focus("Whole");
   }
 
@@ -361,7 +370,7 @@ export function AirLab() {
               known={known}
               before={before}
               now={c}
-              rough={developing || report.sketchy || c.grid === 0}
+              rough={!steady || report.sketchy || c.grid === 0}
               ready={ready}
               busy={!figures && !paused && report.phase !== "error"}
               settling={stage === "building" || stage === "settling"}
@@ -403,7 +412,12 @@ export function AirLab() {
               <button type="button" className={styles.tool} aria-label={paused ? "Run solver" : "Hold solver"} title={paused ? "Run" : "Hold"} onClick={() => pause(!paused)}>
                 {icon(paused ? glyph.play : glyph.hold)}
               </button>
-              <button type="button" className={styles.tool} aria-label="Restart from still air" title="Restart" onClick={() => restart(runs + 1)}>
+              <button type="button" className={styles.tool} aria-label="Restart from still air" title="Restart"
+                onClick={() => {
+                  setFitted(null);
+                  restart(runs + 1);
+                }}
+              >
                 {icon(glyph.restart)}
               </button>
               <button type="button" className={styles.tool} aria-label="Engineering data" aria-expanded={details} title="Engineering data" onClick={() => explain(!details)}>

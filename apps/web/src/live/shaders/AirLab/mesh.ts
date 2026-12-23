@@ -72,15 +72,17 @@ export function frontalArea(mesh: Mesh, n = 384) {
     z0 = Math.min(z0, mesh.xyz[i + 2]!);
     z1 = Math.max(z1, mesh.xyz[i + 2]!);
   }
-  const h = Math.max(y1 - y0, z1 - z0) / n;
-  const W = Math.ceil((z1 - z0) / h) + 1,
-    Hn = Math.ceil((y1 - y0) / h) + 1;
+  // Cells as wide and tall as the model needs, so a thin plate still covers some.
+  const dy = (y1 - y0) / n,
+    dz = (z1 - z0) / n;
+  const W = n + 1,
+    Hn = n + 1;
   const hit = new Uint8Array(W * Hn);
   const t = mesh.xyz;
   for (let i = 0; i < t.length; i += 9) {
-    const ay = (t[i + 1]! - y0) / h, az = (t[i + 2]! - z0) / h;
-    const by = (t[i + 4]! - y0) / h, bz = (t[i + 5]! - z0) / h;
-    const cy = (t[i + 7]! - y0) / h, cz = (t[i + 8]! - z0) / h;
+    const ay = (t[i + 1]! - y0) / dy, az = (t[i + 2]! - z0) / dz;
+    const by = (t[i + 4]! - y0) / dy, bz = (t[i + 5]! - z0) / dz;
+    const cy = (t[i + 7]! - y0) / dy, cz = (t[i + 8]! - z0) / dz;
     const det = (bz - az) * (cy - ay) - (cz - az) * (by - ay);
     if (Math.abs(det) < 1e-12) continue;
     for (let y = Math.floor(Math.min(ay, by, cy)); y <= Math.ceil(Math.max(ay, by, cy)); y++)
@@ -88,13 +90,13 @@ export function frontalArea(mesh: Mesh, n = 384) {
         const pz = z + 0.5, py = y + 0.5;
         const u = ((pz - az) * (cy - ay) - (cz - az) * (py - ay)) / det;
         const v = ((bz - az) * (py - ay) - (pz - az) * (by - ay)) / det;
-        const inside = !mesh.half || z0 + pz * h >= 0;
+        const inside = !mesh.half || z0 + pz * dz >= 0;
         if (inside && u >= 0 && v >= 0 && u + v <= 1 && y >= 0 && y < Hn && z >= 0 && z < W) hit[z + W * y] = 1;
       }
   }
   let count = 0;
   for (const v of hit) count += v;
-  return count * h * h * (mesh.half ? 2 : 1);
+  return count * dy * dz * (mesh.half ? 2 : 1);
 }
 
 /** Normals averaged across edges that bend less than about 40 degrees. */

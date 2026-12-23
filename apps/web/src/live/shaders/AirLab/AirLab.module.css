@@ -352,6 +352,12 @@
   text-overflow: ellipsis;
 }
 
+/* What went wrong ends in what to do about it, so it is never cut short. */
+.root .progress[data-stage=still] b {
+  text-wrap: balance;
+  white-space: normal;
+}
+
 .root .progress span {
   color: #c3c8cd;
 }

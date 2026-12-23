@@ -1,6 +1,6 @@
 import type { Built } from "./build";
 import { type Case, layOut } from "./cases";
-import { grow } from "./grid";
+import { grow, TooFine } from "./grid";
 import { openSTL } from "./stl";
 
 const post = (built: Built, transfer: Transferable[] = []) => self.postMessage(built, { transfer });
@@ -19,7 +19,9 @@ self.onmessage = async ({ data }: MessageEvent<Case | File>) => {
     const tree = grow(laid.mesh, laid.plan);
     post({ tree }, [tree.cells.buffer, tree.near.buffer, tree.records.buffer]);
   } catch (e) {
-    const tooBig = reading ? "The file is too large to read." : "This model needs too fine a grid. Lower the detail.";
-    post({ error: e instanceof RangeError ? tooBig : e instanceof Error ? e.message : String(e) });
+    // An array too long to allocate is a RangeError.
+    const tooFine = !reading && (e instanceof RangeError || e instanceof TooFine);
+    if (tooFine) post({ error: "This model needs too fine a grid. Lower the detail.", tooFine });
+    else post({ error: e instanceof RangeError ? "The file is too large to read." : e instanceof Error ? e.message : String(e) });
   }
 };

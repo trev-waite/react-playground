@@ -4,7 +4,7 @@ import { effort, grow, plan } from "./grid";
 import { layOut, models, opening, published } from "./cases";
 import { readLoads, summarise } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
-import { fit } from "./pace";
+import { fit, keep, recall } from "./pace";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import type { Loads } from "./solver";
 import { guess, orient, prepareSTL, readSTL } from "./stl";
@@ -60,18 +60,45 @@ test("automatic detail follows how fast a device is", () => {
 
 test("no device is given a detail outside a shape's range", () => {
   for (const model of models)
-    for (let steps = -3; steps <= 3; steps++) {
-      expect(opening(model, steps, true).grid).toBeOneOf([0, 1]);
-      expect(opening(model, steps, false).grid).toBeOneOf([0, 1, 2, 3]);
+    for (const found of [undefined, 0, 1, 2, 3]) {
+      expect(opening(model, found, true).grid).toBeOneOf([0, 1]);
+      expect(opening(model, found, false).grid).toBeOneOf([0, 1, 2, 3]);
       // Reference shapes are never taken past the grid they were checked on.
-      if (published[model]) expect(opening(model, 3, false).grid).toBe(opening(model, 0, false).grid);
+      if (published[model]) expect(opening(model, 3, false).grid).toBe(opening(model, undefined, false).grid);
     }
+});
+
+test("detail found for one model leaves the others alone, and junk in storage is ignored", () => {
+  const held = new Map<string, string>();
+  const was = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => held.set(k, v) } });
+  try {
+    expect(recall()).toEqual({});
+    keep("Wing", 1);
+    keep("Your model", 3);
+    expect(recall()).toEqual({ Wing: 1 });
+    keep("Race car", 2);
+    expect(recall()).toEqual({ Wing: 1, "Race car": 2 });
+    const [key] = held.keys();
+    for (const junk of ["-1", "null", "[2]", "{", '{"Wing":9,"Sphere":"1","Boat":1}']) {
+      held.set(key!, junk);
+      expect(recall()).toEqual({});
+    }
+  } finally {
+    if (was) Object.defineProperty(globalThis, "localStorage", was);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  }
 });
 
 test("frontal area counts both halves of a mirrored model", () => {
   expect(frontalArea(cube())).toBeCloseTo(0.04, 3);
   expect(frontalArea(sphereMesh())).toBeCloseTo(Math.PI * 0.05 ** 2, 4);
   expect(frontalArea(ahmedMesh(25))).toBeGreaterThan(0.112);
+  // Edge on, a plate a thousandth as thick as it is wide still has an area to divide by.
+  const box = cube();
+  const [w, t] = extents(box);
+  const plate = { ...box, xyz: box.xyz.map((v, i) => (i % 3 === 1 ? v / 1000 : v)) };
+  expect(frontalArea(plate) / ((w! * t!) / 1000)).toBeCloseTo(1, 2);
 });
 
 test("an STL in millimetres with z up is turned, scaled and halved", () => {

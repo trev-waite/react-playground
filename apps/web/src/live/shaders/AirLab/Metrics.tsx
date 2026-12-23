@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import styles from "./AirLab.module.css";
 import type { Case, published } from "./cases";
 import { fmt, miss, range } from "./format";
@@ -100,6 +101,8 @@ type PartsProps = { figures: Figures; wheeled: boolean; thin: number[]; note: st
 
 /** Which parts make the load. Pointing at one, or choosing it, picks it out on the model. */
 function Parts({ figures, wheeled, thin, note, chosen, onPoint, onChoose }: PartsProps) {
+  // Rows that go from under the pointer never hear it leave.
+  useEffect(() => () => onPoint(-1), [onPoint]);
   // The biggest few, kept in the model's own order so rows don't swap as the loads move.
   const sizes = figures.parts.map(p => Math.abs(p.share)).sort((a, b) => b - a);
   const least = sizes[7] ?? 0;

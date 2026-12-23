@@ -103,6 +103,9 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
     reynolds: (o.speed * L) / NU,
   };
 }
+/** A failure that less detail would mend. */
+export class TooFine extends Error {}
+
 /** How many times the work settling takes at one detail than at another, as counted on the built-in shapes. */
 export const effort = (from: number, to: number, wheels: boolean) => (detail[from]![wheels ? 1 : 0]! / detail[to]![wheels ? 1 : 0]!) ** 2.9;
 
@@ -712,7 +715,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
         const id = idAt(g, nx, ny, nz);
         near[b * 28 + k] = ((id < 0 ? b : id) | flag) >>> 0;
       }
-      if (x > 4095 || y > 1023 || z > 1023) throw RangeError("The grid is too tall or too wide.");
+      if (x > 4095 || y > 1023 || z > 1023) throw new TooFine("The grid is too tall or too wide.");
       near[b * 28 + 27] = (x | (y << 12) | (z << 22)) >>> 0;
     }
   }

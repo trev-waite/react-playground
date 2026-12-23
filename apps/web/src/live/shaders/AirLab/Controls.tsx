@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import styles from "./AirLab.module.css";
 
 export function icon(path: string) {
@@ -38,8 +38,29 @@ export function Segmented<T extends string>({ label, options, icons, value, onSe
     </div>
   );
 }
+/**
+ * Calls `done` once a slider is left at a value. The browser's own change event also covers screen readers,
+ * which press no key. A held key fires it over and over, so this waits for the last.
+ */
+function whenLeft(slider: HTMLInputElement, done: () => void) {
+  let wait: ReturnType<typeof setTimeout> | undefined;
+  const settle = () => {
+    clearTimeout(wait);
+    wait = setTimeout(done, 200);
+  };
+  slider.addEventListener("change", settle);
+  slider.addEventListener("pointercancel", settle);
+  return () => {
+    clearTimeout(wait);
+    slider.removeEventListener("change", settle);
+    slider.removeEventListener("pointercancel", settle);
+  };
+}
 export function Slider({ label, min, max, step, value, shown, unit, onChange, onCommit }: { label: string; min: number; max: number; step: number; value: number; shown?: string; unit: string; onChange: (v: number) => void; onCommit?: () => void }) {
   const text = shown ?? String(value);
+  const input = useRef<HTMLInputElement>(null);
+  const commit = useEffectEvent(() => onCommit?.());
+  useEffect(() => whenLeft(input.current!, () => commit()), []);
   return (
     <label>
       <span className={styles.setting}>
@@ -50,6 +71,7 @@ export function Slider({ label, min, max, step, value, shown, unit, onChange, on
         </output>
       </span>
       <input
+        ref={input}
         type="range"
         aria-label={label}
         min={min}
@@ -59,8 +81,6 @@ export function Slider({ label, min, max, step, value, shown, unit, onChange, on
         aria-valuetext={text + " " + unit}
         style={{ "--amount": (100 * (value - min)) / (max - min) + "%" } as CSSProperties}
         onChange={e => onChange(Number(e.currentTarget.value))}
-        onPointerUp={onCommit}
-        onKeyUp={onCommit}
       />
     </label>
   );

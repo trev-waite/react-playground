@@ -27,10 +27,10 @@ export function detailRange(model: Model, touch: boolean) {
   // A phone closes a page that takes too much memory, and gives no error to catch.
   return { usual, top: touch ? 1 : published[model] ? usual : 3 };
 }
-/** The speed each shape opens at, as its published tests ran, and its detail so many steps from the usual. */
-export function opening(model: Model, steps: number, touch: boolean) {
+/** The speed each shape opens at, as its published tests ran, and the detail found to suit it here. Untried touch devices start a step low. */
+export function opening(model: Model, found: number | undefined, touch: boolean) {
   const { usual, top } = detailRange(model, touch);
-  return { speed: isAhmed(model) || model === "Wing" ? 144 : model === "Sphere" ? 72 : 240, grid: Math.min(top, Math.max(0, usual + steps)) };
+  return { speed: isAhmed(model) || model === "Wing" ? 144 : model === "Sphere" ? 72 : 240, grid: Math.min(top, found ?? (touch ? usual - 1 : usual)) };
 }
 
 /** What published tunnel tests or theory give for the reference shapes. */

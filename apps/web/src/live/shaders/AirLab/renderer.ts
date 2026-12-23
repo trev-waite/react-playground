@@ -146,7 +146,10 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
     const [cx, cy, , w] = [0, 1, 2, 3].map(r => vp[r]! * x + vp[4 + r]! * y + vp[8 + r]! * z + vp[12 + r]!);
     return { x: 0.5 + cx! / w! / 2, y: 0.5 - cy! / w! / 2 };
   };
+  // When to stop looking for places to label. A ray through a large, jumbled file is slow, and this holds up the page.
+  let until = 0;
   const seen = (at: V3, slack: number) => {
+    if (performance.now() > until) return false;
     const away = sub(at, eye);
     const wall = hit(mesh, surface.runs, eye, norm(away));
     return !wall || wall.t > Math.hypot(...away) - slack * L;
@@ -334,6 +337,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       const d = new Float32Array(tapRead.getMappedRange().slice(0));
       tapRead.unmap();
       busy = false;
+      until = performance.now() + 12;
       // Show the strongest twentieth of the searched space by default.
       const swirls = searching ? d.slice(POINTS * 4, POINTS * 4 + N).sort() : null;
       const cp = (i: number) => (d[i * 4 + 3]! > 0.5 ? d[i * 4]! : null);

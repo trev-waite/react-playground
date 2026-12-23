@@ -1,11 +1,11 @@
-import { NU, type Plan, type Tree } from "./grid";
+import { NU, type Plan, TooFine, type Tree } from "./grid";
 import { averageShader, reduceShader, sideShader, SLICE, stepShader } from "./solverShaders";
 import type { V3 } from "./vectors";
 
 export type Loads = Map<number, { force: V3; moment: V3 }>;
 export type Solver = Awaited<ReturnType<typeof createSolver>>;
 
-export const OUT_OF_MEMORY = "This GPU ran out of memory. Lower the detail.";
+export const outOfMemory = () => new TooFine("This GPU ran out of memory. Lower the detail.");
 
 /** Compiles the solver's shaders without holding up the page. Every case on a device shares them. */
 export async function solverPipelines(device: GPUDevice, f16: boolean) {
@@ -49,7 +49,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: A
   const { f16, plain: plainPs, wall: wallPs, fill: fillP, fold: foldP, ends: endsP, start: startP, reduce: reduceP, mean: meanP } = pipes;
   const N = t.bricks * 64;
   const biggest = 19 * N * (f16 ? 2 : 4);
-  if (biggest > Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize)) throw Error("This GPU cannot hold a grid that fine. Lower the detail.");
+  if (biggest > Math.min(device.limits.maxStorageBufferBindingSize, device.limits.maxBufferSize)) throw new TooFine("This GPU cannot hold a grid that fine. Lower the detail.");
   // Everything below is made in one go, so the scope sees all of it and nothing else.
   device.pushErrorScope("out-of-memory");
   const owned: GPUBuffer[] = [];
@@ -194,7 +194,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: A
   }
   if (await device.popErrorScope()) {
     dispose();
-    throw Error(OUT_OF_MEMORY);
+    throw outOfMemory();
   }
   let job: Generator<number> | null = null;
 

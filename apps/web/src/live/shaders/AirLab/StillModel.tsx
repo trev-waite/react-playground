@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { visibleLoop } from "@/live/kit/visibleLoop";
 import { lookAt, mul, perspective } from "./camera";
 import { smoothNormals } from "./mesh";
 import { carMesh } from "./shapes";
@@ -38,21 +39,28 @@ function draw(canvas: HTMLCanvasElement) {
   }
 }
 
-/** Redraws `canvas` once it has settled at a size. CSS stretches the picture until then, as when the card opens. */
+/** Redraws `canvas` once it is on screen and has settled at a size. CSS stretches the picture until then, as when the card opens. */
 function keepDrawn(canvas: HTMLCanvasElement) {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let due = false;
+  const loop = visibleLoop(canvas, () => {
+    if (due) draw(canvas);
+    due = false;
+  });
   const watch = new ResizeObserver(() => {
     clearTimeout(timer);
     timer = setTimeout(() => {
       const scale = Math.min(2, devicePixelRatio);
       canvas.width = canvas.clientWidth * scale;
       canvas.height = canvas.clientHeight * scale;
-      draw(canvas);
+      due = true;
+      loop.wake();
     }, 120);
   });
   watch.observe(canvas);
   return () => {
     clearTimeout(timer);
+    loop.stop();
     watch.disconnect();
   };
 }
