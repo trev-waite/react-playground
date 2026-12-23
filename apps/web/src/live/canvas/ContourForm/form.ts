@@ -45,6 +45,8 @@ export function pulseAt(y: number, pulse: number, swell: number): number {
 const STRETCH = 1.08;
 const TURN = (Math.PI * 2) / POINTS;
 const radii = new Float32Array(SLICES * POINTS);
+const widest = new Float32Array(SLICES);
+const narrowest = new Float32Array(SLICES);
 const widestAbove = new Float32Array(SLICES);
 const widestBelow = new Float32Array(SLICES);
 
@@ -65,7 +67,7 @@ function hiddenAt(x: number, y: number, z: number, slice: number, stride: number
   const rise = eye[1] - y;
   if (rise === 0) return false;
   const step = rise > 0 ? stride : -stride;
-  const widest = rise > 0 ? widestAbove : widestBelow;
+  const widestAhead = rise > 0 ? widestAbove : widestBelow;
   const spacing = (sliceHeight(1) - sliceHeight(0)) * step;
   const driftX = ((eye[0] - x) * spacing) / rise / STRETCH;
   const driftZ = ((eye[2] - z) * spacing) / rise;
@@ -74,9 +76,11 @@ function hiddenAt(x: number, y: number, z: number, slice: number, stride: number
   for (let other = slice + step; other >= 0 && other < SLICES; other += step) {
     hitX += driftX;
     hitZ += driftZ;
-    const distance = Math.hypot(hitX, hitZ);
-    if (distance < radiusOn(other, Math.atan2(hitZ, hitX))) return true;
-    if (distance > widest[other]! && hitX * driftX + hitZ * driftZ > 0) return false;
+    const distance = Math.sqrt(hitX * hitX + hitZ * hitZ);
+    if (distance < narrowest[other]!) return true;
+    // Only a ray between a slice's narrowest and widest needs the slice's outline, which costs an angle.
+    if (distance < widest[other]! && distance < radiusOn(other, Math.atan2(hitZ, hitX))) return true;
+    if (distance > widestAhead[other]! && hitX * driftX + hitZ * driftZ > 0) return false;
   }
   return false;
 }
@@ -101,6 +105,7 @@ export function project(pose: Pose, screen: Float32Array, visible: Uint8Array, s
     const cos3 = 0.05 * Math.cos(third);
     const sin3 = 0.05 * Math.sin(third);
     let wide = 0;
+    let narrow = Infinity;
     for (let point = 0; point < POINTS; point++) {
       const lobes =
         SIN_3[point]! * cos1 + COS_3[point]! * sin1 +
@@ -109,7 +114,10 @@ export function project(pose: Pose, screen: Float32Array, visible: Uint8Array, s
       const radius = scale * (1 + lobes);
       radii[slice * POINTS + point] = radius;
       if (radius > wide) wide = radius;
+      if (radius < narrow) narrow = radius;
     }
+    widest[slice] = wide;
+    narrowest[slice] = narrow;
     widestAbove[slice] = wide;
     widestBelow[slice] = wide;
   }

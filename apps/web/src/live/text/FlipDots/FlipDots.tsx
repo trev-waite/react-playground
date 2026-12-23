@@ -105,6 +105,8 @@ function startBoard(canvas: HTMLCanvasElement, settings: RefObject<Settings>): B
   const flippedAt = new Float64Array(count).fill(-Infinity);
   const dueAt = new Float64Array(count);
   const heldUntil = new Float64Array(count);
+  const drawnAt = new Int8Array(count).fill(-1);
+  const turning = new Float32Array(count);
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let target: Uint8Array = blank;
   let messageIndex = -1;
@@ -147,20 +149,33 @@ function startBoard(canvas: HTMLCanvasElement, settings: RefObject<Settings>): B
     pitch = cssWidth / COLUMNS;
   }
 
-  function draw(now: number): boolean {
+  /** Draws the discs that have turned since the last frame, over their own cells, or every disc once the canvas is cleared. */
+  function draw(now: number, all = false): boolean {
     const duration = flipMs();
     const radius = pitch * 0.42;
     let busy = false;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cssWidth, cssHeight);
+    if (all) {
+      ctx.clearRect(0, 0, cssWidth, cssHeight);
+      drawnAt.fill(-1);
+    }
+    for (let i = 0; i < count; i++) {
+      const turn = duration > 0 ? Math.min(1, (now - flippedAt[i]!) / duration) : 1;
+      if (turn < 1) busy = true;
+      // A disc at rest reads as its face, 1 or 2, so a flip that settles between frames still draws.
+      const state = turn < 1 ? -1 : 1 + shown[i]!;
+      turning[i] = state === -1 || state !== drawnAt[i] ? turn : -1;
+      drawnAt[i] = state;
+      if (!all && turning[i]! >= 0) ctx.clearRect((i % COLUMNS) * pitch, Math.floor(i / COLUMNS) * pitch, pitch, pitch);
+    }
     for (const lit of [0, 1]) {
       ctx.beginPath();
       for (let i = 0; i < count; i++) {
-        const turn = duration > 0 ? Math.min(1, (now - flippedAt[i]!) / duration) : 1;
+        const turn = turning[i]!;
+        if (turn < 0) continue;
         const eased = turn * turn * (3 - 2 * turn);
         const face = eased < 0.5 ? 1 - shown[i]! : shown[i]!;
         if (face !== lit) continue;
-        if (turn < 1) busy = true;
         const x = ((i % COLUMNS) + 0.5) * pitch;
         const y = (Math.floor(i / COLUMNS) + 0.5) * pitch;
         const edgeOn = Math.max(0.08, Math.abs(Math.cos(eased * Math.PI)));
@@ -227,7 +242,7 @@ function startBoard(canvas: HTMLCanvasElement, settings: RefObject<Settings>): B
   const resizeObserver = new ResizeObserver(() => {
     resize();
     // Resizing clears the canvas, and this frame paints before the next animation frame: draw now, or the board blinks.
-    draw(performance.now());
+    draw(performance.now(), true);
     wake();
   });
   resizeObserver.observe(canvas);

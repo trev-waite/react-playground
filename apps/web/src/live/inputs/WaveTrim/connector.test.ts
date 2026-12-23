@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { played, STEPS, stream, TONES } from "./connector";
+import { GRID, played, STEPS, stream, TONES } from "./connector";
 import type { Selection } from "./clip";
 
 function parse(paths: string[]) {
   return paths.join("").split("M").slice(1).map(dot => {
-    const [x, y] = dot.replace("h.001", "").split(" ").map(Number);
-    return { x: x!, y: y! };
+    const [x, y] = dot.replace("h.1", "").split(" ").map(Number);
+    return { x: (x! / GRID[0]) * 100, y: (y! / GRID[1]) * 100 };
   });
 }
 
