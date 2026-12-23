@@ -74,6 +74,7 @@ try {
     await page.addStyleTag({ content: PAGE_ONLY });
     const article = deckCard(page, card.slug);
     await article.locator("[data-deck-members]").first().waitFor();
+    await article.locator('[aria-busy="true"]').first().waitFor({ state: "detached" });
     await page.waitForTimeout(SETTLE_MS);
     await entranceOver(article);
     const shot = await article.screenshot();

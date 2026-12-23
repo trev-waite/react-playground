@@ -50,18 +50,37 @@ function waitForLayout(canvas: HTMLCanvasElement, signal: AbortSignal) {
   });
 }
 
-async function initClient(label: string, features: readonly GPUFeatureName[]): Promise<GpuClient> {
-  const create = (requiredFeatures: readonly GPUFeatureName[]) =>
+type LimitName = "maxStorageBufferBindingSize" | "maxBufferSize" | "maxStorageBuffersPerShaderStage";
+
+async function adapterOffer(features: readonly GPUFeatureName[], names: readonly LimitName[]) {
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" });
+  if (!adapter) return { features, limits: undefined };
+  return {
+    features: features.filter(feature => adapter.features.has(feature)),
+    limits: Object.fromEntries(names.map(name => [name, adapter.limits[name]])) as Record<LimitName, number>,
+  };
+}
+
+async function initClient(
+  label: string,
+  wanted: readonly GPUFeatureName[],
+  maxLimits: readonly LimitName[] = [],
+): Promise<GpuClient> {
+  // Only an effect that raises limits pays for asking the adapter first.
+  const { features, limits } = maxLimits.length
+    ? await Promise.race([adapterOffer(wanted, maxLimits), initTimeout(label)])
+    : { features: wanted, limits: undefined };
+  const create = (requiredFeatures: readonly GPUFeatureName[], requiredLimits?: typeof limits) =>
     Promise.race([
-      init({ powerPreference: "high-performance", label, requiredFeatures }),
+      init({ powerPreference: "high-performance", label, requiredFeatures, requiredLimits }),
       initTimeout(label),
     ]);
-  if (features.length === 0) return create([]);
+  if (features.length === 0 && !limits) return create([]);
   try {
-    return await create(features);
+    return await create(features, limits);
   } catch (caught) {
-    // Optional features (timestamp-query for timers) are nice-to-have; run without them.
-    console.warn(`${label}: WebGPU features unavailable, retrying without ${features.join(", ")}`, caught);
+    // Optional features (timestamp-query for timers) and raised limits are nice-to-have; run without them.
+    console.warn(`${label}: WebGPU features unavailable, retrying without ${[...features, ...maxLimits].join(", ")}`, caught);
     return create([]);
   }
 }
@@ -70,10 +89,12 @@ type UseGpuOptions = {
   label: string;
   alphaMode?: GPUCanvasAlphaMode;
   clearColor?: readonly [number, number, number, number];
-  /** Device pixel ratio clamp. Defaults to `GPU_DPR_RANGE`; heavy effects can pass `[1, 1.5]`. */
+  /** Device pixel ratio clamp. Defaults to `GPU_DPR_RANGE`; heavy effects can pass `[1, 1.5]`. Read every frame, so the pair can be changed as it runs. */
   dpr?: readonly [number, number];
   /** Optional device features. Init falls back to none if the adapter lacks them. */
   features?: readonly GPUFeatureName[];
+  /** Limits to raise to the adapter's maximum, for large compute buffers. */
+  maxLimits?: readonly LimitName[];
   start: (session: GpuSession) => (() => void) | void;
 };
 
@@ -108,7 +129,7 @@ function runGpu(
       await waitForLayout(canvas, abort.signal);
       if (mine !== session.epoch || abort.signal.aborted) return;
 
-      const created = await initClient(readOptions().label, readOptions().features ?? []);
+      const created = await initClient(readOptions().label, readOptions().features ?? [], readOptions().maxLimits);
       if (mine !== session.epoch || abort.signal.aborted) {
         created.dispose();
         return;

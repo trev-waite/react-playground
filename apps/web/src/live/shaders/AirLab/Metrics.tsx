@@ -1,0 +1,132 @@
+import { useEffect } from "react";
+import styles from "./AirLab.module.css";
+import type { Case, published } from "./cases";
+import { fmt, miss, range } from "./format";
+import { gridNames } from "./grid";
+import type { Figures } from "./loads";
+
+/** An earlier, steadier run of the same model, to compare with. */
+export type Before = { case: Case; figures: Figures };
+type Known = (typeof published)[keyof typeof published];
+type Metric = { name: string; unit: string; digits: number; most: number; of: (f: Figures) => number | null; known?: [number, number] };
+
+const vehicle: Metric[] = [
+  { name: "Downforce", unit: "kN", digits: 2, most: 16, of: f => f.down / 1000 },
+  { name: "Drag", unit: "kN", digits: 2, most: 6, of: f => f.drag / 1000 },
+  { name: "Downforce per drag", unit: "", digits: 2, most: 0, of: f => f.down / f.drag },
+  { name: "On the front axle", unit: "%", digits: 0, most: 0, of: f => f.balance && 100 * f.balance },
+];
+const body = (known: Known): Metric[] => [
+  { name: "Drag", unit: "Cd", digits: 3, most: 0.5, of: f => f.cd, known: known?.cd },
+  { name: "Lift", unit: "Cl", digits: 3, most: 0.8, of: f => f.cl, known: known?.cl },
+  { name: "Drag force", unit: "N", digits: 1, most: 0, of: f => f.drag },
+  { name: "Lift force", unit: "N", digits: 1, most: 0, of: f => -f.down },
+];
+
+/** What the earlier run had set differently, or nothing if it was the same. */
+function differs(was: Case, now: Case) {
+  return [
+    was.speed !== now.speed && `${was.speed} km/h`,
+    was.ride !== now.ride && `${was.ride} mm ride`,
+    was.length !== now.length && `${fmt(was.length, 2)} m long`,
+    was.grid !== now.grid && gridNames[was.grid],
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+type Props = { figures: Figures | null; wheeled: boolean; known: Known; before: Before | null; now: Case; rough: boolean; ready: boolean; busy: boolean; settling: boolean } & Omit<PartsProps, "figures">;
+
+/** The model's loads and what makes them, and how they compare with the last run or with published ones. */
+export function Metrics({ figures, wheeled, known, before, now, rough, ready, busy, settling, ...parts }: Props) {
+  const against = before && differs(before.case, now);
+  const metrics = (wheeled ? vehicle : body(known)).map(m => {
+    const value = figures && m.of(figures);
+    const was = against ? m.of(before.figures) : null;
+    const change = value !== null && was !== null ? value - was : 0;
+    const moved = was === null ? "" : !ready ? `was ${fmt(was, m.digits)}` : Math.abs(change) < 0.5 * 10 ** -m.digits ? "No change" : `${change > 0 ? "▲" : "▼"} ${fmt(Math.abs(change), m.digits)}`;
+    return { ...m, value, was, moved, text: value === null ? "—" : fmt(value, m.digits) };
+  });
+  const pending = (value: number | null) => value === null || rough || undefined;
+  return (
+    <section className={styles.instruments} aria-label="Loads" aria-busy={busy || undefined} data-settling={settling || undefined}>
+      <div className={styles.main}>
+        {metrics.slice(0, 2).map(({ name, unit, most, known: band, value, was, moved, text }) => {
+          const share = (v: number) => 100 * Math.min(1, Math.max(0, v / most)) + "%";
+          return (
+            <div key={name} role="group" aria-label={name}>
+              <div className={styles.label}>{name}</div>
+              <strong data-pending={pending(value)}>
+                {text}
+                <small>{unit}</small>
+              </strong>
+              <div className={styles.meter}>
+                <span style={{ transform: `scaleX(${value === null ? 0 : Math.min(1, Math.max(0, value / most))})` }} />
+                {band && <i data-band style={{ left: share(band[0]), right: `calc(100% - ${share(band[1])})` }} />}
+                {was !== null && <i style={{ left: share(was) }} />}
+              </div>
+              {moved ? (
+                <p>{ready ? <b>{moved}</b> : moved}</p>
+              ) : (
+                band && (
+                  <p>
+                    {known!.theory ? "Theory" : "Tests"} {range(band, 3)}
+                    {value !== null && !rough && <b> {miss(band, value)}</b>}
+                  </p>
+                )
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {against && <div className={styles.against}>Compared with {against}</div>}
+      <div className={styles.rest}>
+        {metrics.slice(2).map(({ name, unit, value, moved, text }) => (
+          <div key={name} role="group" aria-label={name}>
+            <span>{name}</span>
+            {moved && <span>{moved}</span>}
+            <strong data-pending={pending(value)}>
+              {text}
+              {unit && <small>{unit}</small>}
+            </strong>
+          </div>
+        ))}
+      </div>
+      {figures && figures.parts.length > 1 && <Parts figures={figures} wheeled={wheeled} {...parts} />}
+    </section>
+  );
+}
+
+type PartsProps = { figures: Figures; wheeled: boolean; thin: number[]; note: string; chosen: number; onPoint: (id: number) => void; onChoose: (id: number) => void };
+
+/** Which parts make the load. Pointing at one, or choosing it, picks it out on the model. */
+function Parts({ figures, wheeled, thin, note, chosen, onPoint, onChoose }: PartsProps) {
+  // Rows that go from under the pointer never hear it leave.
+  useEffect(() => () => onPoint(-1), [onPoint]);
+  // The biggest few, kept in the model's own order so rows don't swap as the loads move.
+  const sizes = figures.parts.map(p => Math.abs(p.share)).sort((a, b) => b - a);
+  const least = sizes[7] ?? 0;
+  const shown = figures.parts.filter(p => Math.abs(p.share) >= least).slice(0, 8);
+  const most = Math.max(...shown.map(p => Math.abs(p.share)), 1e-9);
+  return (
+    <section className={styles.parts} aria-label={wheeled ? "Downforce by part" : "Drag by part"}>
+      <div className={styles.label}>
+        {wheeled ? "Downforce by part" : "Drag by part"}
+        <span>{wheeled ? "kN" : "Cd"}</span>
+      </div>
+      <ul onPointerLeave={() => onPoint(-1)}>
+        {shown.map(({ id, name, share }) => (
+          <li key={id} data-minor={Math.abs(share) < (sizes[3] ?? 0) || undefined}>
+            <button type="button" aria-pressed={chosen === id} title={thin.includes(id) ? note : undefined} onPointerEnter={e => e.pointerType === "mouse" && onPoint(id)} onClick={() => onChoose(id)}>
+              <span data-thin={thin.includes(id) || undefined}>{name}</span>
+              <span className={styles.bar}>
+                <span data-against={share < 0 || undefined} style={{ transform: `scaleX(${Math.abs(share) / most})` }} />
+              </span>
+              <span>{fmt(share, wheeled ? 2 : 3)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

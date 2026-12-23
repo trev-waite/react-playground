@@ -1,0 +1,180 @@
+import styles from "./AirLab.module.css";
+import type { Model } from "./cases";
+import { icon } from "./Controls";
+import { fmt, mm } from "./format";
+import { finest } from "./grid";
+import type { Figures } from "./loads";
+import type { Taps } from "./renderer";
+import type { Report } from "./session";
+
+/** Load history: the band marks the averaging window, the line its mean. */
+function Spark({ samples, value, label }: { samples: { t: number; v: number }[]; value: number; label: string }) {
+  if (samples.length < 2) return null;
+  const t1 = samples[samples.length - 1]!.t;
+  const vs = samples.filter(s => s.t > 0.3).map(s => s.v);
+  const lo = Math.min(...vs, value),
+    hi = Math.max(...vs, value);
+  const y = (v: number) => Math.min(48, Math.max(0, 44 - (40 * (v - lo)) / (hi - lo || 1)));
+  const x = (t: number) => (312 * t) / t1;
+  return (
+    <svg className={styles.spark} viewBox="0 0 312 48" role="img" aria-label={label}>
+      <rect x={x(Math.max(0, t1 - 1))} y="0" width={x(t1) - x(Math.max(0, t1 - 1))} height="48" />
+      <line x1="0" x2="312" y1={y(value)} y2={y(value)} />
+      <polyline points={samples.map(s => `${x(s.t).toFixed(1)},${y(s.v).toFixed(1)}`).join(" ")} />
+    </svg>
+  );
+}
+
+/** Pressure coefficient along the model, suction upward as tunnel reports draw it. */
+function TapChart({ taps }: { taps: Taps }) {
+  const shown = taps.flatMap(t => [t.top, t.under]).filter((v): v is number => v !== null);
+  if (shown.length < 8) return null;
+  const sorted = [...shown].sort((a, b) => a - b);
+  const top = Math.min(-1, sorted[Math.floor(sorted.length * 0.02)]!),
+    bottom = 1;
+  const x0 = taps[0]!.x,
+    x1 = taps[taps.length - 1]!.x;
+  const X = (x: number) => 24 + (288 * (x - x0)) / (x1 - x0),
+    Y = (v: number) => 4 + (112 * (Math.max(top, Math.min(bottom, v)) - top)) / (bottom - top);
+  const path = (side: "top" | "under") => {
+    return taps
+      .map((t, k) => {
+        const v = t[side];
+        if (v === null) return "";
+        const joined = k > 0 && taps[k - 1]![side] !== null;
+        return `${joined ? "L" : "M"}${X(t.x).toFixed(1)} ${Y(v).toFixed(1)}`;
+      })
+      .join("");
+  };
+  const ticks = [1, 0, ...(top < -3 ? [-2, -4, -6] : [-1, -2, -3])].filter(v => v >= top);
+  return (
+    <figure className={styles.taps}>
+      <svg viewBox="0 0 312 120" role="img" aria-label="Pressure coefficient along the model, over the top and under the floor">
+        {ticks.map(v => (
+          <g key={v}>
+            <line x1="24" x2="312" y1={Y(v)} y2={Y(v)} data-zero={v === 0 || undefined} />
+            <text x="16" y={Y(v) + 3}>
+              {String(v).replace("-", "−")}
+            </text>
+          </g>
+        ))}
+        <path d={path("top")} />
+        <path className={styles.under} d={path("under")} />
+      </svg>
+      <figcaption>
+        <span>
+          C<sub>p</sub> along the model
+        </span>
+        <span>Top</span> <span className={styles.under}>Underside</span>
+      </figcaption>
+    </figure>
+  );
+}
+
+const checks = [
+  ["Ahmed body 25°", "Cd", "0.283", "0.285–0.299"],
+  ["", "Cl", "0.306", "0.345"],
+  ["Ahmed body 35°", "Cd", "0.286 ✕", "0.257–0.260"],
+  ["", "Cl", "0.099", "no source found"],
+  ["Wing 0°", "Cd", "0.012 ± 0.001", "0.012"],
+  ["Wing 4°, theory", "Cl", "0.290 ± 0.008", "0.300–0.315"],
+  ["", "Cd", "0.017 ± 0.001", "0.017–0.018"],
+  ["Wing 8°, theory", "Cl", "0.577 ± 0.010", "0.600–0.630"],
+  ["", "Cd", "0.031 ± 0.003", "0.035–0.037"],
+  ["Cube", "Cd", "1.14", "1.05"],
+  ["Disc", "Cd", "1.13", "1.17"],
+  ["Sphere, tripped", "Cd", "0.11", "0.10–0.20"],
+] as const;
+
+/** Where the numbers come from: pressure along the model, loads by part, the grid, and how the solver does on published shapes. */
+export function EngineeringData({ title, model, report, figures, vehicle, caution, onClose }: { title: string; model: Model; report: Report; figures: Figures | null; vehicle: boolean; caution: string; onClose: () => void }) {
+  const { mesh, plan } = report.laid ?? {};
+  const over = figures && report.laid ? figures.q * (vehicle ? 1 : report.laid.area) : 1;
+  return (
+    <aside className={styles.notes} aria-label="Engineering data">
+      <div>
+        <b>{title}</b>
+        <button type="button" className={styles.tool} aria-label="Close" title="Close" onClick={onClose}>
+          {icon("M7 7l10 10M17 7 7 17")}
+        </button>
+      </div>
+      <div>
+        <TapChart taps={report.taps} />
+        {caution && <p>{caution}</p>}
+        {figures && report.laid && (
+          <>
+            <table>
+              <thead>
+                <tr>
+                  <th>Part</th>
+                  <th>{vehicle ? "ClA m²" : "Cl"}</th>
+                  <th>{vehicle ? "CdA m²" : "Cd"}</th>
+                  <th>{vehicle ? "Share" : "Drag N"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Whole model</td>
+                  <td>{fmt((vehicle ? figures.down : -figures.down) / over, vehicle ? 2 : 3)}</td>
+                  <td>{fmt(figures.drag / over, vehicle ? 2 : 3)}</td>
+                  <td>{vehicle ? "100%" : fmt(figures.drag, 1)}</td>
+                </tr>
+                {figures.parts.map(({ id, name, force }) => (
+                  <tr key={id}>
+                    <td>{name}</td>
+                    <td>{fmt((vehicle ? -force[1] : force[1]) / over, vehicle ? 2 : 3)}</td>
+                    <td>{fmt(force[0] / over, vehicle ? 2 : 3)}</td>
+                    <td>{vehicle ? fmt((100 * -force[1]) / figures.down, 0) + "%" : fmt(force[0], 1)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <Spark samples={figures.history} value={figures.watched} label={vehicle ? "Downforce history in kilonewtons" : "Drag coefficient history"} />
+            <p className={styles.caption}>{vehicle ? "Downforce" : "Drag coefficient"} as the flow develops. The band is the averaging window, the line its mean.</p>
+          </>
+        )}
+        {plan && report.cells > 0 && (
+          <p>
+            <b>Grid.</b> {(report.cells / 1e6).toFixed(1)}M cells in {plan.levels} levels, {mm(finest(plan))} at the finest, placed where the surface bends, near the road and in the wake.{" "}
+            {(report.memory / 1e9).toFixed(1)} GB, {Math.round(report.rate / 1e6)}M cell updates a second, Re {(plan.reynolds / 1e6).toFixed(1)}M, Mach{" "}
+            {(plan.speed / 343).toFixed(2)}.
+          </p>
+        )}
+        <p>
+          <b>Solver.</b> Lattice Boltzmann (D3Q19) with a Spalart–Allmaras detached-eddy model: averaged turbulence at the wall, resolved eddies in the wake. A wall function carries the first two cells, with the pressure-gradient term that lets air slow, stall and separate.
+          {vehicle ? " The road moves with the air and the wheels turn with it." : model.startsWith("Ahmed") ? " The floor is fixed, as in the tunnel." : ""}
+          {mesh?.half ? " The model is mirrored about its centreline." : ""}
+        </p>
+        <p>
+          <b>Vortices.</b> Liutex, the rotating part of the velocity gradient with shear removed. Boundary layers do not show; only turning air does.
+        </p>
+        <p>
+          <b>Checked against.</b>
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>Shape</th>
+              <th>Load</th>
+              <th>Air Lab</th>
+              <th>Published</th>
+            </tr>
+          </thead>
+          <tbody>
+            {checks.map(([name, what, ours, theirs], k) => (
+              <tr key={k}>
+                <td>{name}</td>
+                <td>{what}</td>
+                <td>{ours}</td>
+                <td>{theirs}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p>
+          Wing figures are from the Standard grid, averaged over two grid positions. ✕ marks a miss: the 35° body reads 10% high in drag, just past its limit. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
+        </p>
+      </div>
+    </aside>
+  );
+}
