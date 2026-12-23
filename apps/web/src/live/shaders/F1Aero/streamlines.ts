@@ -2,7 +2,7 @@ import { coverShape, engineCover, sectionAtX, tub } from "./bodywork";
 import { boundaryLayer } from "./boundaryLayer";
 import { frontAxle, type Setup } from "./car";
 import { deck, floorHalf, floorLanes, floorPlan, floorTop } from "./floor";
-import { endplateFlow } from "./frontEndplate";
+import { endplateCrown, endplateFlow, tipWidth } from "./frontEndplate";
 import { operatingLoads } from "./loads";
 import { bell, clamp, mix, pi, smooth, type V } from "./maths";
 import { podPaths, tracePod } from "./podPaths";
@@ -520,6 +520,50 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
     }
     flow.end(base, true);
   }
+  // The wing's outer end, inside the endplate. The upper lanes nearest the wall
+  // spill over its crown, towards the low pressure outside, and pass the tyre on
+  // that side. Below them the air by the wall stops against the tyre, and the
+  // air further in turns inboard of the brake scoop.
+  const tipLanes = Math.ceil(count * 0.9);
+  for (let i = 0; i < tipLanes; i++) {
+    yield;
+    const f = (i + 0.5) / tipLanes,
+      band = (i * 0.618034 + 0.21) % 1,
+      spills = f > 0.55 && band > 0.45,
+      inner = band < 0.45;
+    const share = mix(0.74, 0.975, band),
+      dy = frontRise(share, 2),
+      swept = sweep(share);
+    const blades = [0, 1, 2].map(index =>
+      Array.from({ length: 33 }, (_, k) => frontPoint(index, k / 32, share, 1, 1, setup.frontOpening ?? 0)),
+    );
+    const base = flow.begin();
+    const end = spills ? 100 : inner ? 84 : 66;
+    let prev: V | undefined,
+      travel = 0,
+      y = 0.1 + dy * 0.5 + 0.17 * f;
+    for (let j = 0; j <= end; j++) {
+      const x = -5.1 + j * 0.022,
+        { u, w } = foreWing.field(x - swept, y - dy);
+      y += 0.022 * clamp(w / Math.max(u, 0.48), -0.3, 0.7) * (1 - smooth((x + 3.75) / 0.2));
+      // Rise over each blade from just ahead of its leading edge.
+      for (const blade of blades)
+        for (const ahead of [0, 0.022, 0.044]) y = Math.max(y, heightAt(blade, x + ahead, -Infinity) + 0.008 + 0.05 * f);
+      if (spills) y = Math.max(y, endplateCrown(x) * smooth((x + 4.6) / 0.35) + 0.012 + 0.04 * (f - 0.55));
+      const wall = tipWidth(x, y),
+        out = spills ? smooth((x + 4.02) / 0.4) : 0,
+        turned = inner ? smooth((x + 3.78) / 0.3) : 0;
+      const inboard = 0.38 + 0.2 * band;
+      const z = mix(mix(share * wall, outboard(frontTyre) + 0.02 + 0.05 * band, out), inboard, turned);
+      const h = y + floor;
+      const shoulder = bell((x - frontAxle) / 0.34);
+      const cp = clamp(foreWing.field(x - swept, y - dy).cp * (1 - out) - 0.42 * out * shoulder - 0.16 * out * (1 - out) * 4, -1.8, 0.95);
+      if (prev) travel += Math.hypot(x - prev[0], h - prev[1], z - prev[2]) / Math.sqrt(Math.max(0.12, 1 - cp));
+      prev = [x, h, z];
+      flow.sample(x, h, z, cp, travel, smooth(j / 14) * smooth((end - j) / 12));
+    }
+    flow.end(base, true);
+  }
   // The stagnation line divides the nose flow. The rising branch clears
   // the halo rail and turns outboard around the roll hoop.
   const noseLanes = Math.ceil(count / 5);
@@ -636,7 +680,7 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
     return mix(a[1], b[1], (x - a[0]) / (b[0] - a[0]));
   }
   const rearRoutes = Math.ceil(count * (0.22 + setup.opening * 0.0025));
-  const frontRoutes = Math.ceil(count * 0.38);
+  const frontRoutes = Math.ceil(count * 0.46);
   const routes = rearRoutes + frontRoutes;
   for (let i = 0; i < routes; i++) {
     yield;
@@ -645,7 +689,7 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
     const band = (i * 0.618034 + 0.33) % 1;
     // Leave room for the inter-element links at 55% span and the rear slot stays.
     const z = front
-      ? 0.182 + 0.373 * band + (band > 0.53 ? 0.032 : 0)
+      ? 0.182 + 0.41 * band + (band > 0.48 ? 0.032 : 0)
       : 0.163 + 0.28 * band + (band > 0.27 ? 0.036 : 0);
     const spanwise = z / frontHalf;
     const rise = front ? frontRise(spanwise, 1) : spoon(z);
@@ -805,8 +849,8 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const next = points[k + 4] ?? x;
         drop += frontWake(x, z).rise * (1 - smooth((x + 2.75) / 0.6)) * (next - x);
         const thicker = (upper ? 1 : -1) * displacementChange * smooth((x + 2.1) / 1.2) * (1 - smooth((x + 0.4) / 0.4));
-        // The lowest ribbons ride over the rear wishbone, which the grid is too coarse to hold.
-        const over = upper ? Math.max(0, 0.455 - y) * bell((x - 0.05) / 0.16) : 0;
+        // The lowest ribbons ride over the rear wishbone's two legs, which the grid is too coarse to hold.
+        const over = upper ? Math.max(0, 0.455 - y) * smooth((x + 0.42) / 0.13) * (1 - smooth((x - 0.14) / 0.26)) : 0;
         heights[k / 4] = Math.max(0.02, y + floor - drop + thicker + over);
       }
       const base = flow.begin();

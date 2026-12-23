@@ -205,6 +205,33 @@ test("upstream flap changes the sidepod approach and preserves stream topology",
   expect(open.vertices[to + 3]).not.toBe(closed.vertices[from + 3]);
 });
 
+test("air fills the wing's outer end inside the endplate without crossing the plate, flaps or brake scoop", () => {
+  for (const setup of [
+    { speed: 340, ride: 18, opening: 0 },
+    { speed: 240, ride: 45, opening: 0, frontOpening: 50 },
+    { speed: 60, ride: 95, opening: 0, frontOpening: 100 },
+  ]) {
+    const moving = mesher();
+    flaps(moving, 0, setup.frontOpening ?? 0);
+    const walls = [obstacles(car), obstacles(moving)];
+    const { vertices: v, indices } = streamlines(setup, 36, air);
+    const at = (i: number): Point => {
+      const p = indices[i]! * 6;
+      return [v[p]!, v[p + 1]! - setup.ride / 1000, v[p + 2]!];
+    };
+    const filled = new Set<number>();
+    for (let i = 0; i < indices.length - 2; i++) {
+      if (indices[i]! % 2 || indices[i + 2] !== indices[i]! + 2) continue;
+      const a = at(i), b = at(i + 2);
+      if (a[0] < -4.5 || b[0] > -2.9 || a[1] > .5 || a[2] < .5 || a[2] > .7) continue;
+      if (walls.some(blocked => blocked(a, b))) throw new Error("Air crosses the wing at " + a.map(n => n.toFixed(2)));
+      if (Math.abs(a[0] + 4) < .02) filled.add(Math.floor(a[2] / .025));
+    }
+    // No bare strip wider than 5 cm between the flaps' outer third and the plate.
+    expect([...filled].sort()).toEqual([20, 21, 22, 23, 24, 25, 26, 27]);
+  }
+});
+
 test("front flap hinges stay seated and the two slots stay open through the full sweep", () => {
   for (const span of [0.16, 0.185, 0.46, 0.755, 0.905]) {
     const pivot = frontPoint(1, 0, span, 0, 1);

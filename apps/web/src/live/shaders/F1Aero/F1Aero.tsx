@@ -436,7 +436,7 @@ export function F1Aero() {
         </button>
       </div>
       <footer ref={tray} {...grip}>
-        <div className={styles.meta}>
+        <div className={styles.meta} data-overlay>
           {cockpit ? (
             <>
               <Segmented label="Viewpoint" options={perchNames} value={drive.perch} onSelect={sit} />

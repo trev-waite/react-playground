@@ -1,5 +1,5 @@
 import { coverWidth, intakePoint, podFoot, podSurface, station, type Surface, wallWidth } from "./bodywork";
-import { boardPanels } from "./floor";
+import { boardFootAt, boardPanels } from "./floor";
 import { boardCarbon, carbon, graphite, mirrorGlass, podPaint, weave } from "./materials";
 import { clamp, mix, pi, smooth, tau, type V } from "./maths";
 import type { Mesher } from "./mesher";
@@ -8,30 +8,39 @@ import type { Mesher } from "./mesher";
 export function bargeboard(car: Mesher, s: number) {
   const { laminate, upright, tube, fastener, ellipsoid } = car;
   const edge = (x: number) => 0.886 - 0.134 * clamp((x + 2.425) / 0.525);
+  // The foot reaches out ahead of the board to a chamfered corner, inside a rolled rim.
   laminate(
     weave,
     (u, v) => {
-      const x = mix(-2.595 + 0.075 * v ** 1.6, -1.93, u);
-      return [x, 0.056 + 0.008 * Math.sin(pi * u) * v, s * mix(mix(0.69, 0.6, u), edge(x), v)];
+      const nose = -2.606 + 0.062 * (1 - smooth(v / 0.66)) + 0.1 * clamp((v - 0.66) / 0.34) ** 1.35;
+      const x = mix(nose, -1.93, u ** 1.4);
+      const rim = Math.max(1 - (x - nose) / 0.035, 1 - (1 - v) * 9 * (1 - u));
+      return [
+        x,
+        0.056 + 0.008 * Math.sin(pi * u) * v + 0.011 * smooth(rim) * (1 - smooth((u - 0.4) / 0.4)),
+        s * mix(mix(0.66, 0.6, u), edge(x), v),
+      ];
     },
     1,
     0.003,
-    36,
-    14,
+    44,
+    28,
   );
-  // Each slat starts as a flat scoop, then rolls into a rising turning vane.
+  // Each slat starts as a broad, blunt scoop set in from the foot's edge,
+  // rolls into a rising turning vane and tapers to a point behind the board.
   const slats = [
-    [0.08, 0.106],
-    [0.111, 0.153],
+    [0.082, 0.108],
+    [0.114, 0.156],
   ].map(([front, back]): Surface => (u, v) => {
-    const x = mix(-2.592 + 0.03 * v ** 2, -2, u);
-    const turn = smooth((u - 0.14) / 0.3);
-    const roll = mix(0.08, 0.95, turn),
-      width = mix(0.08, 0.028, turn);
+    const x = mix(-2.545 + 0.045 * Math.abs(2 * v - 1) ** 3.2, -1.94, u);
+    const turn = smooth((u - 0.16) / 0.34);
+    const roll = mix(0.06, 0.95, turn),
+      width = mix(0.118, 0.03, turn) * (1 - 0.8 * smooth((u - 0.82) / 0.18));
+    const inset = 0.032 * (1 - smooth((x + 2.54) / 0.34));
     return [
       x,
-      mix(front!, back!, smooth(u)) + width * (1 - v) * Math.sin(roll) + 0.008 * (1 - turn) * (1 - 2 * v) ** 2,
-      s * (edge(x) - width * (1 - v) * Math.cos(roll)),
+      mix(front!, back!, smooth(u)) + width * (1 - v) * Math.sin(roll) + 0.012 * (1 - turn) * (1 - 2 * v) ** 2,
+      s * (edge(x) - 0.003 - inset - width * (1 - v) * Math.cos(roll)),
     ];
   });
   for (const slat of slats) laminate(weave, slat, 1, 0.0018, 48, 10);
@@ -51,16 +60,22 @@ export function bargeboard(car: Mesher, s: number) {
   for (const v of [0.3, 0.42]) fastener(blade(0.14, v), s, 0.007);
   // Posts tie the board to both slats and the foot.
   for (const x of [-2.45, -2.25, -2.07]) {
-    const u = (x + 2.592) / 0.592;
-    const base = slats[0]!(u, 0.5);
-    tube(carbon, [x, 0.056, base[2]], base, 0.006, 0.005, 12, 0.5);
-    tube(carbon, base, slats[1]!(u, 0.5), 0.005, 0.005, 12, 0.5);
-    tube(carbon, slats[1]!(u, 0.3), x < -2.4 ? blade((x + 2.556) / 0.148, 0.02) : fence((x + 2.4) / 0.398, 0.02), 0.005);
+    const u = (x + 2.545) / 0.605;
+    const foot = boardFootAt(x);
+    foot[2] *= s;
+    const [low, high] = slats.map(slat => {
+      const inner = slat(u, 0)[2],
+        outer = slat(u, 1)[2];
+      return slat(u, clamp((foot[2] - inner) / (outer - inner), 0.1, 0.9));
+    }) as [V, V];
+    tube(carbon, [x, 0.056, low[2]], low, 0.006, 0.005, 12, 0.5);
+    tube(carbon, low, high, 0.005, 0.005, 12, 0.5);
+    tube(carbon, high, foot, 0.005);
   }
   const brace = blade(0.5, 0.2);
-  tube(weave, [-2.59, 0.27, s * (wallWidth(-2.59, 0.27) - 0.01)], brace, 0.009, 0.007, 16, 0.6);
+  tube(weave, [-2.59, 0.36, s * (wallWidth(-2.59, 0.36) - 0.01)], brace, 0.009, 0.007, 16, 0.6);
   ellipsoid(carbon, brace, 0.016, 0.012, 0.008);
-  ellipsoid(carbon, [-2.59, 0.27, s * wallWidth(-2.59, 0.27)], 0.019, 0.014, 0.008);
+  ellipsoid(carbon, [-2.59, 0.36, s * wallWidth(-2.59, 0.36)], 0.019, 0.014, 0.008);
 }
 
 function mirror(car: Mesher, s: number, shell: Surface) {

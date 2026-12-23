@@ -93,7 +93,7 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  font-size: 11px;
+  font-size: 10px;
   white-space: nowrap;
   transform: var(--scene);
   transition: transform var(--pull);
@@ -115,10 +115,10 @@
 .root .tags>div:before {
   content: "";
   position: absolute;
-  left: -3px;
-  top: -3px;
-  width: 6px;
-  height: 6px;
+  left: -2px;
+  top: -2px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background: var(--swirl);
 }
@@ -133,15 +133,15 @@
 
 .root .tags p {
   position: absolute;
-  left: 12px;
-  top: -12px;
+  left: 8px;
+  top: -8px;
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 24px;
+  gap: 4px;
+  height: 16px;
   margin: 0;
   padding: 0 8px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--glass);
   box-shadow: inset 0 0 0 1px var(--hair);
   color: var(--muted);
@@ -150,7 +150,7 @@
 
 .root .tags i {
   font-style: normal;
-  font-size: 14px;
+  font-size: 10px;
   line-height: 1;
   color: var(--swirl);
 }
@@ -162,7 +162,7 @@
 
 .root .tags [data-flip] p {
   left: auto;
-  right: 12px;
+  right: 8px;
 }
 
 .root .probe[hidden] {

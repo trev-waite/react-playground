@@ -174,14 +174,14 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
           </p>
           <p>
             <b>Vortices.</b> Air spills round every free edge that carries load, from its high-pressure face to the low
-            one, and winds up into a vortex. They form along the front endplates, footplates and endplate winglets,
-            the flap roots when the flaps open, the bargeboards, floor edges, floor vanes and diffuser walls, and
+            one, and winds up into a vortex. They form along the top and outer edges of the front endplates, off the endplate winglets,
+            the flap roots when the flaps open, the bargeboards, floor edges, floor fences and diffuser walls, and
             the rear endplates. Each tyre adds a pair at the road and a pair off its shoulders. Strength is the
             change in load at the edge, in m²/s. The winglet load includes downwash from the front wing tip.
             Orange spins counterclockwise and blue clockwise, seen from behind. The arrow on each label shows the
             turn from where you are looking. Cores widen along the edge that feeds them, then spread slowly
             downstream, drifting with the solved flow, each other and their reflections in the road. Streaks wind
-            at the real swirl rate. Core sizes, tyre and floor-vane strength, the splits between endplate edges and
+            at the real swirl rate. Core sizes, tyre and floor-fence strength, the splits between endplate edges and
             the share of floor leakage that rolls up are estimates. Breakdown and merging are not modelled.
           </p>
           <p>
