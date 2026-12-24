@@ -34,12 +34,18 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
     dots.set(name, dot);
     return dot;
   }
+  /** Where the layer is on the page, and its scale there: a small screen shows the whole stage scaled down. */
+  function onPage() {
+    const { left, top, width } = tags.getBoundingClientRect();
+    return { left, top, scale: width / tags.offsetWidth || 1 };
+  }
   function near(clientX: number, clientY: number) {
-    const frame = tags.getBoundingClientRect();
+    if (!tags.offsetWidth) return;
+    const { left, top, scale } = onPage();
     let found: string | undefined;
     let closest = REACH;
     for (const { name, x, y } of shown) {
-      const away = Math.hypot(clientX - frame.left - x, clientY - frame.top - y);
+      const away = Math.hypot(clientX - left - x * scale, clientY - top - y * scale);
       if (away > closest) continue;
       closest = away;
       found = name;
@@ -54,12 +60,18 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
     const { clientWidth: w, clientHeight: h, offsetTop } = canvas;
     const named = new Set<string>();
     // Names keep clear of the readouts and controls over the model.
-    const frame = tags.getBoundingClientRect();
+    const frame = onPage();
     const boxes = Array.from(
       tags.parentElement!.querySelectorAll("[data-overlay]"),
       panel => {
         const { left, top, width, height } = panel.getBoundingClientRect();
-        return { x: left - frame.left, y: top - frame.top + height / 2 - offsetTop, width, reach: height / 2 + 12 };
+        const half = height / 2 / frame.scale;
+        return {
+          x: (left - frame.left) / frame.scale,
+          y: (top - frame.top) / frame.scale + half - offsetTop,
+          width: width / frame.scale,
+          reach: half + 12,
+        };
       },
     );
     const wanted = [];
