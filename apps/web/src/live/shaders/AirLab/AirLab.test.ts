@@ -180,7 +180,7 @@ test("the grid closes round a body, and both sides of every wall link agree", ()
   let solids = 0,
     walls = 0;
   for (const g of t.levels)
-    for (let i = g.first * 64; i < (g.first + g.plain + g.wall) * 64; i++) {
+    for (let i = g.first * 64; i < (g.first + g.own) * 64; i++) {
       if (t.cells[i] === SOLID) solids++;
       else if (t.cells[i]! > 0 && t.cells[i]! < 0x80000000) walls++;
     }

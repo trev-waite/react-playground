@@ -161,7 +161,7 @@ export function AirLab() {
   useLayoutEffect(() => watchShowcase(root.current!, showing => (live.current.showing = showing)), []);
   const { status, error: gpuError } = useGpu(canvas, {
     label: "Air Lab",
-    features: ["shader-f16", "timestamp-query"],
+    features: ["timestamp-query"],
     maxLimits: ["maxStorageBufferBindingSize", "maxBufferSize", "maxStorageBuffersPerShaderStage"],
     dpr: sharpness,
     start: session =>

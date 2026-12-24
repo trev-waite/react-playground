@@ -61,3 +61,7 @@ apps/web/src/experimental/ideas/.*.backup-*/
 
 # Claude Code per-machine settings
 .claude/settings.local.json
+
+# The old Air Lab solver, checked out of git by its benchmark, and what the benchmark measures.
+apps/web/scripts/aero/bench/.baseline/
+apps/web/scripts/aero/bench/results*.json

@@ -1,0 +1,84 @@
+import type { Mesh } from "../../../src/live/shaders/AirLab/mesh";
+import { Builder } from "../../../src/live/shaders/AirLab/mesh";
+import { ahmedMesh, sphereMesh, wingMesh } from "../../../src/live/shaders/AirLab/shapes";
+import { cube, disc } from "../airLabCases";
+
+/** A published value: a range where sources differ. */
+type Known = { of: string; range: [number, number] };
+export type Flow = {
+  name: string;
+  kind: "vortex" | "cavity" | "step" | "body" | "cylinder";
+  /** Never looked at while anything was being tuned. */
+  held?: true;
+  re: number;
+  known: Known[];
+  /** Cells across the reference length, coarse to fine. Turbulent bodies go by the finest spacing instead. */
+  sizes: number[];
+  /** Averages from one time to the other, in reference lengths of travel. */
+  from: number;
+  until: number;
+  mesh?: () => Mesh;
+  /** Set for flows with turbulent layers, solved as the card solves them. */
+  turbulent?: { speed: number; road: boolean; area?: number };
+};
+
+/** A cylinder with its axis along the stream, `long` diameters from end to end. */
+function rod(long: number) {
+  const b = new Builder();
+  const n = 128,
+    r = 0.05;
+  const ring = (x: number) => Array.from({ length: n }, (_, k): [number, number, number] => [x, r * Math.cos((2 * Math.PI * k) / n), r * Math.sin((2 * Math.PI * k) / n)]);
+  const [a, z] = [ring(0), ring(2 * r * long)];
+  b.loft([a, z], 0);
+  b.cap(a, 0, false);
+  b.cap(z, 0, true);
+  return b.mesh(["Rod"], false);
+}
+/** A square plate a twentieth as thick as it is wide, face on. */
+function plate() {
+  const mesh = cube();
+  return { ...mesh, xyz: mesh.xyz.map((v, i) => (i % 3 ? v : v / 20)) };
+}
+/** A cylinder across the stream, a metre thick, longer than any tunnel it is put in. */
+export function across() {
+  const b = new Builder();
+  const n = 256;
+  const ring = (z: number) => Array.from({ length: n }, (_, k): [number, number, number] => [0.5 * Math.cos((2 * Math.PI * k) / n), 0.5 * Math.sin((2 * Math.PI * k) / n), z]);
+  b.loft([ring(-1), ring(100)], 0);
+  return b.mesh(["Cylinder"], true);
+}
+
+const wing = (deg: number) => ({ kind: "body" as const, re: 5.3e5, mesh: () => wingMesh(deg), turbulent: { speed: 40, road: false, area: 0.24 }, from: 11, until: 14 });
+const bluff = { kind: "body" as const, re: 1.4e5, from: 20, until: 50 };
+
+// References are set out, with where each comes from, in BENCHMARK.md. Held-out cases were chosen with them,
+// before the new solver first ran.
+export const flows: Flow[] = [
+  { name: "Taylor-Green Re 100", kind: "vortex", re: 100, known: [], sizes: [16, 32, 64, 128], from: 0, until: 2 },
+  { name: "Cavity Re 100", kind: "cavity", re: 100, known: [], sizes: [16, 32, 64, 128], from: 30, until: 30 },
+  { name: "Cavity Re 400", kind: "cavity", re: 400, known: [], sizes: [32, 64, 128], from: 60, until: 60 },
+  { name: "Cavity Re 1000", kind: "cavity", held: true, re: 1000, known: [], sizes: [32, 64, 128], from: 100, until: 100 },
+  { name: "Step Re 100", kind: "step", re: 100, known: [{ of: "reattachment", range: [2.922, 2.922] }], sizes: [8, 12, 16, 24], from: 150, until: 150 },
+  { name: "Step Re 200", kind: "step", held: true, re: 200, known: [{ of: "reattachment", range: [4.982, 4.982] }], sizes: [8, 12, 16, 24], from: 200, until: 200 },
+  { name: "Cylinder Re 100", kind: "cylinder", re: 100, mesh: across, known: [{ of: "Cd", range: [1.316, 1.35] }, { of: "St", range: [0.164, 0.165] }], sizes: [8, 12, 16, 24, 32], from: 100, until: 160 },
+  { name: "Cylinder Re 40", kind: "cylinder", held: true, re: 40, mesh: across, known: [{ of: "Cd", range: [1.53, 1.57] }], sizes: [8, 12, 16, 24], from: 60, until: 70 },
+  { name: "Sphere Re 100", kind: "body", re: 100, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [1.079, 1.1] }], sizes: [6, 8, 12, 16, 24, 32], from: 20, until: 25 },
+  { name: "Sphere Re 200", kind: "body", held: true, re: 200, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [0.757, 0.81] }], sizes: [6, 8, 12, 16, 24, 32], from: 25, until: 30 },
+  { name: "Ahmed 25", kind: "body", re: 2.8e6, mesh: () => ahmedMesh(25), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, known: [{ of: "Cd", range: [0.285, 0.299] }, { of: "Cl", range: [0.345, 0.345] }], sizes: [100, 145, 200, 290], from: 5, until: 10 },
+  { name: "Wing 8", ...wing(8), known: [{ of: "Cd", range: [0.035, 0.037] }, { of: "Cl", range: [0.6, 0.63] }], sizes: [72, 100, 145, 200, 290] },
+  { name: "Wing 6", held: true, ...wing(6), known: [{ of: "Cd", range: [0.0247, 0.0267] }, { of: "Cl", range: [0.45, 0.4725] }], sizes: [72, 100, 145, 200, 290] },
+  { name: "Cube", ...bluff, mesh: cube, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.05, 1.05] }], sizes: [24, 36, 48, 72] },
+  { name: "Disc", ...bluff, mesh: disc, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.17, 1.17] }], sizes: [36, 48, 72] },
+  { name: "Square plate", held: true, ...bluff, mesh: plate, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.18, 1.28] }], sizes: [36, 48, 72] },
+  { name: "Rod end on", held: true, ...bluff, mesh: () => rod(2.5), turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [0.81, 0.85] }], sizes: [36, 48, 72] },
+];
+
+/** Ghia, Ghia and Shin (1982), Table I: speed along the lid at heights up the middle of the cavity. */
+export const ghia: { y: number[]; u: Record<number, number[]> } = {
+  y: [0.9766, 0.9688, 0.9609, 0.9531, 0.8516, 0.7344, 0.6172, 0.5, 0.4531, 0.2813, 0.1719, 0.1016, 0.0703, 0.0625, 0.0547],
+  u: {
+    100: [0.84123, 0.78871, 0.73722, 0.68717, 0.23151, 0.00332, -0.13641, -0.20581, -0.2109, -0.15662, -0.1015, -0.06434, -0.04775, -0.04192, -0.03717],
+    400: [0.75837, 0.68439, 0.61756, 0.55892, 0.29093, 0.16256, 0.02135, -0.11477, -0.17119, -0.32726, -0.24299, -0.14612, -0.10338, -0.09266, -0.08186],
+    1000: [0.65928, 0.57492, 0.51117, 0.46604, 0.33304, 0.18719, 0.05702, -0.0608, -0.10648, -0.27805, -0.38289, -0.2973, -0.2222, -0.20196, -0.18109],
+  },
+};

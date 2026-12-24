@@ -36,12 +36,20 @@ export type Plan = {
   dt: number;
   through: number;
   reynolds: number;
+  // Kinematic viscosity, and whether layers stay laminar: then nothing is modelled and walls simply grip.
+  nu: number;
+  laminar: boolean;
+  // Whether the edges ease the air back to the free stream.
+  sponge: boolean;
 };
 
 export const NU = 1.5e-5;
+// Most bricks a dispatch steps.
+const SLICE = 4096;
 
 /** Lays out the tunnel: 2.5 body sizes upstream, 5 downstream, 2 of headroom, with nested wake boxes. */
-export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean }): Plan {
+export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean; nu?: number; laminar?: boolean; cell?: number }): Plan {
+  const nu = o.nu ?? NU;
   const lo = [Infinity, Infinity, Infinity],
     hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < mesh.xyz.length; i++) {
@@ -57,7 +65,7 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
   const D = Math.sqrt(H * W),
     L = Math.max(X, D),
     S = Math.max(X, H, W / 2, 3 * D);
-  const dx = L * detail[o.grid]![wheels ? 1 : 0];
+  const dx = o.cell ?? L * detail[o.grid]![wheels ? 1 : 0];
   const levels = 1 + Math.max(3, Math.round(Math.log2(S / 16 / dx)));
   const dx0 = dx * 2 ** (levels - 1),
     brick = 4 * dx0;
@@ -100,7 +108,10 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
     lattice,
     dt: (lattice * dx0) / o.speed,
     through: L / dx0 / lattice,
-    reynolds: (o.speed * L) / NU,
+    reynolds: (o.speed * L) / nu,
+    nu,
+    laminar: o.laminar ?? false,
+    sponge: true,
   };
 }
 /** A failure that less detail would mend. */
@@ -113,6 +124,35 @@ export const effort = (from: number, to: number, wheels: boolean) => (detail[fro
 export const finest = (p: Plan) => p.dx0 / 2 ** (p.levels - 1);
 
 export type Tree = ReturnType<typeof grow>;
+
+/**
+ * How a step goes over a level's own bricks: in slices, in their order. It writes each brick `shift`
+ * places behind where it was read, past everything the slice or a later one still reads. Bricks
+ * beside a surface that hold no wall cell themselves step like open air, at half the cost. Appends
+ * the order to `order`, which follows the neighbour table on the GPU.
+ */
+export function schedule(r: { first: number; own: number }, near: Uint32Array, order: number[], isWall: (brick: number) => boolean) {
+  let gap = 0;
+  for (let b = r.first; b < r.first + r.own; b++)
+    for (let n = b * 28; n < b * 28 + 27; n++) {
+      const o = near[n]! & 0x3fffffff;
+      if (o >= r.first && o < r.first + r.own) gap = Math.max(gap, Math.abs(o - b));
+    }
+  const size = Math.min(SLICE, Math.max(256, Math.ceil(r.own / 12)));
+  const slices = [];
+  for (let from = 0; from < r.own; from += size) {
+    const lists: [number[], number[]] = [[], []];
+    const done = Math.min(r.own, from + size);
+    for (let b = r.first + from; b < r.first + done; b++) lists[isWall(b) ? 1 : 0].push(b);
+    const [plain, wall] = lists.map(list => {
+      const at = near.length + order.length;
+      for (const b of list) order.push(b);
+      return { at, count: list.length };
+    }) as [{ at: number; count: number }, { at: number; count: number }];
+    slices.push({ plain, wall, done });
+  }
+  return { slices, shift: gap + Math.min(size, r.own) };
+}
 
 /**
  * Builds the sparse grid: bricks of 4 x 4 x 4 cells in an octree that refines itself where the
@@ -617,10 +657,13 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     return s < 0 ? w.whole[b] === 1 : w.solid[s * 64 + (x & 3) + 4 * (y & 3) + 16 * (z & 3)] === 1;
   };
 
-  // Number the bricks: brick 0 is a shared solid one, then per level plain, wall and ghost bricks.
-  type Range = { first: number; plain: number; wall: number; ghost: number };
+  // Number the bricks: brick 0 is a shared solid one, then per level its own bricks and its ghosts.
+  // Its own run along whichever axis keeps neighbours' numbers closest, as the solver needs room for that gap.
+  type Range = { first: number; own: number; ghost: number };
   const ranges: Range[] = [];
   const posX: number[] = [0], posY: number[] = [0], posZ: number[] = [0];
+  // Bricks near a surface or the tunnel's sides, the only ones that may hold wall cells.
+  const walled: boolean[] = [false];
   let bricks = 1;
   for (const g of L) {
     const w = walls[g.l]!;
@@ -661,19 +704,37 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
             if (!kind[o]) kind[o] = 3;
           }
     }
-    const r: Range = { first: bricks, plain: 0, wall: 0, ghost: 0 };
-    for (const want of [1, 2, 3] as const)
-      for (let i = 0; i < kind.length; i++) {
-        if (kind[i] !== want) continue;
-        g.id[i] = bricks++;
-        const [x, y, z] = pos(i);
-        posX.push(x);
-        posY.push(y);
-        posZ.push(z);
-        if (want === 1) r.plain++;
-        else if (want === 2) r.wall++;
-        else r.ghost++;
-      }
+    const r: Range = { first: bricks, own: 0, ghost: 0 };
+    const span = [0, 1, 2].map(a => {
+      const slab = new Uint32Array(g.n[a]! + 1);
+      for (let i = 0; i < kind.length; i++) if (kind[i] === 1 || kind[i] === 2) slab[[i % X, Math.floor(i / X) % Y, Math.floor(i / (X * Y))][a]!]!++;
+      return slab.reduce((most, n, k) => Math.max(most, n + (slab[k + 1] ?? 0)), 0);
+    });
+    const slow = span.indexOf(Math.min(...span)),
+      order = [[1, 2, 0], [0, 2, 1], [0, 1, 2]][slow]!,
+      strides = [1, X, X * Y];
+    const number = (i: number, near: boolean) => {
+      g.id[i] = bricks++;
+      const [x, y, z] = pos(i);
+      posX.push(x);
+      posY.push(y);
+      posZ.push(z);
+      walled.push(near);
+    };
+    const [fast, mid] = order as V3;
+    for (let c = 0; c < g.n[slow]!; c++)
+      for (let b = 0; b < g.n[mid]!; b++)
+        for (let a = 0; a < g.n[fast]!; a++) {
+          const i = a * strides[fast]! + b * strides[mid]! + c * strides[slow]!;
+          if (kind[i] !== 1 && kind[i] !== 2) continue;
+          number(i, kind[i] === 2);
+          r.own++;
+        }
+    for (let i = 0; i < kind.length; i++) {
+      if (kind[i] !== 3) continue;
+      number(i, false);
+      r.ghost++;
+    }
     for (let i = 0; i < kind.length; i++) if (kind[i] === 4) g.id[i] = 0;
     ranges.push(r);
   }
@@ -697,7 +758,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   };
   for (const g of L) {
     const r = ranges[g.l]!;
-    for (let b = r.first; b < r.first + r.plain + r.wall + r.ghost; b++) {
+    for (let b = r.first; b < r.first + r.own + r.ghost; b++) {
       const x = posX[b]!, y = posY[b]!, z = posZ[b]!;
       for (let k = 0; k < 27; k++) {
         const nx = x + (k % 3) - 1;
@@ -721,25 +782,21 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   }
 
   // Flags first: inside, exchanged or solved.
-  const isLeaf = (r: Range, id: number) => id >= r.first && id < r.first + r.plain + r.wall;
-  const ends: number[] = [];
+  const isLeaf = (r: Range, id: number) => id >= r.first && id < r.first + r.own;
   for (const g of L) {
     const w = walls[g.l]!,
       r = ranges[g.l]!,
       last = g.full[0]! * 4 - 1;
-    for (let b = r.first + r.plain; b < r.first + r.plain + r.wall + r.ghost; b++) {
-      const ghost = b >= r.first + r.plain + r.wall;
+    for (let b = r.first; b < r.first + r.own + r.ghost; b++) {
+      const ghost = b >= r.first + r.own;
+      if (!ghost && !walled[b]) continue;
       const bx = posX[b]! * 4, by = posY[b]! * 4, bz = posZ[b]! * 4;
       const body = wallBrick(w, bx >> 2, by >> 2, bz >> 2) >= 0;
       for (let c = 0; c < 64; c++) {
         const x = bx + (c & 3), i = b * 64 + c;
         if (body && isSolid(w, x, by + ((c >> 2) & 3), bz + (c >> 4))) cells[i] = SOLID;
         else if (ghost) cells[i] = GHOST;
-        else if (g.l === 0 && (x === 0 || x === last)) {
-          cells[i] = GHOST;
-          // Inlet and outlet cells copy from the next cell in; the top bit marks the outlet.
-          ends.push(i, x === 0 ? i + 1 : ((i - 1) | 0x80000000) >>> 0);
-        }
+        else if (g.l === 0 && (x === 0 || x === last)) cells[i] = GHOST;
       }
     }
   }
@@ -776,7 +833,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     const fill: number[] = [],
       fold: number[] = [];
     const [X, Y] = g.n as V3;
-    for (let b = r.first + r.plain + r.wall; b < r.first + r.plain + r.wall + r.ghost; b++) {
+    for (let b = r.first + r.own; b < r.first + r.own + r.ghost; b++) {
       const x = posX[b]!, y = posY[b]!, z = posZ[b]!;
       edge.fill(0);
       for (let k = 0; k < 27; k++) {
@@ -832,7 +889,8 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     const w = walls[g.l]!,
       r = ranges[g.l]!,
       start = total;
-    for (let b = r.first + r.plain; b < r.first + r.plain + r.wall; b++) {
+    for (let b = r.first; b < r.first + r.own; b++) {
+      if (!walled[b]) continue;
       const wb = wallBrick(w, posX[b]!, posY[b]!, posZ[b]!);
       const ws = wb < 0 ? -1 : w.slot[wb]!;
       const road = p.road && posY[b] === 0;
@@ -1166,7 +1224,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
       }
       front[count++] = i;
     };
-    const end = r.first + r.plain + r.wall + r.ghost;
+    const end = r.first + r.own + r.ghost;
     for (let b = r.first; b < end; b++) {
       const wb = wallBrick(w, posX[b]!, posY[b]!, posZ[b]!);
       const s = wb < 0 ? -1 : w.slot[wb]!;
@@ -1224,7 +1282,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
       [front, nextFront] = [nextFront, front];
       count = found;
     }
-    for (let i = r.first * 64; i < (r.first + r.plain + r.wall) * 64; i++) {
+    for (let i = r.first * 64; i < (r.first + r.own) * 64; i++) {
       if (cells[i] !== 0 || Number.isNaN(closest[i * 3]!)) continue;
       const b = i >> 6,
         c = i & 63;
@@ -1236,23 +1294,14 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   }
   for (let l = top; l >= 0; l--) spread(L[l]!);
 
-  // Bricks beside a surface that hold no wall cell themselves step like open air, at half the cost.
   const order: number[] = [];
-  const batches = ranges.map(r => {
-    const plain: number[] = [],
-      wall: number[] = [];
-    for (let b = r.first; b < r.first + r.plain + r.wall; b++) {
-      let edge = false;
-      if (b >= r.first + r.plain) {
-        for (let c = b * 64; c < b * 64 + 64 && !edge; c++) edge = cells[c] !== 0 && (cells[c]! < DIST || cells[c]! >= GHOST);
-        for (let k = b * 28; k < b * 28 + 27 && !edge; k++) edge = near[k]! >= MIRROR_Y;
-      }
-      (edge ? wall : plain).push(b);
-    }
-    const at = near.length + order.length;
-    for (const list of [plain, wall]) for (const b of list) order.push(b);
-    return { plain: { at, count: plain.length }, wall: { at: at + plain.length, count: wall.length } };
-  });
+  const passes = ranges.map(r =>
+    schedule(r, near, order, b => {
+      if (!walled[b]) return false;
+      for (let c = b * 64; c < b * 64 + 64; c++) if (cells[c] !== 0 && (cells[c]! < DIST || cells[c]! >= GHOST)) return true;
+      return false;
+    }),
+  );
   const table = new Uint32Array(near.length + order.length);
   table.set(near);
   table.set(order, near.length);
@@ -1260,13 +1309,12 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   return {
     bricks,
     // Cells solved, not counting ghosts.
-    solved: ranges.reduce((a, r) => a + (r.plain + r.wall) * 64, 0),
+    solved: ranges.reduce((a, r) => a + r.own * 64, 0),
     cells,
     // Each brick's neighbours and place, then the order the levels step their bricks in.
     near: table,
-    batches,
+    passes,
     records: records.slice(0, total * WORDS),
-    ends: new Uint32Array(ends),
     // Parts that are mostly thinner than three cells.
     thin: Object.entries(depth).flatMap(([part, [deep, shallow]]) => (shallow > deep ? [Number(part)] : [])),
     sketchy: Object.values(depth).reduce((sum, [deep, shallow]) => sum + shallow - deep, 0) > 0,

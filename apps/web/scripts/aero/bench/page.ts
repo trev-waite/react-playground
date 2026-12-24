@@ -1,0 +1,312 @@
+import { finest, grow, type Plan, plan, type Tree } from "air-solver/grid";
+import { createSolver, solverPipelines } from "air-solver/solver";
+import { packCell } from "../../../src/live/shaders/AirLab/cellState";
+import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
+import { boxTree } from "./box";
+import { flows, ghia } from "./cases";
+
+type V3 = [number, number, number];
+/** Force coefficients at a time in lengths of travel, and how many seconds of solving it took. */
+export type Trace = { t: number; seconds: number; cd: number; cl: number }[];
+export type Result = {
+  found: Record<string, number>;
+  cells: number;
+  memory: number;
+  /** Seconds of solving, and cell updates a second with coarse levels counted by their own steps. */
+  seconds: number;
+  rate: number;
+  trace: Trace;
+};
+declare global {
+  interface Window {
+    bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
+  }
+}
+
+let gpu: Promise<GPUDevice> | undefined;
+const open = () =>
+  (gpu ??= (async () => {
+    const adapter = (await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }))!;
+    const { maxStorageBufferBindingSize, maxBufferSize, maxStorageBuffersPerShaderStage } = adapter.limits;
+    const device = await adapter.requestDevice({
+      requiredFeatures: (["shader-f16"] as const).filter(f => adapter.features.has(f)),
+      requiredLimits: { maxStorageBufferBindingSize, maxBufferSize, maxStorageBuffersPerShaderStage },
+    });
+    device.onuncapturederror = e => console.error(e.error.message);
+    return device;
+  })());
+const pipes = new Map<boolean, ReturnType<typeof solverPipelines>>();
+async function make(p: Plan, t: Tree) {
+  const device = await open();
+  if (!pipes.has(p.laminar)) pipes.set(p.laminar, solverPipelines(device, p.laminar));
+  return { device, solver: await createSolver(device, p, t, await pipes.get(p.laminar)!) };
+}
+type Made = Awaited<ReturnType<typeof make>>;
+
+/** Solves for some lengths of travel and returns the seconds it took. */
+async function run({ device, solver }: Made, steps: number, budget = 3e7) {
+  const t0 = performance.now();
+  while (solver.step < steps) {
+    const enc = device.createCommandEncoder();
+    solver.encode(enc, Math.min(budget, (steps - solver.step) * solver.work - 0.5));
+    device.queue.submit([enc.finish()]);
+    await device.queue.onSubmittedWorkDone();
+  }
+  return (performance.now() - t0) / 1000;
+}
+/** Velocity and density deviation of every cell of a one-level box, now. */
+async function read({ device, solver }: Made, p: Plan) {
+  const enc = device.createCommandEncoder();
+  // The old solver starts its mean at zero, so only a full blend shows the latest field.
+  solver.average(enc, 1);
+  const out = device.createBuffer({ size: solver.mean.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  enc.copyBufferToBuffer(solver.mean, 0, out, 0, out.size);
+  device.queue.submit([enc.finish()]);
+  await out.mapAsync(GPUMapMode.READ);
+  const raw = out.getMappedRange().slice(0);
+  out.destroy();
+  const g = solver.tree.levels[0]!;
+  const small = raw.byteLength === solver.tree.bricks * 64 * 8;
+  const data = small ? new Int16Array(raw) : new Float32Array(raw);
+  return (x: number, y: number, z = 0): [number, number, number, number] => {
+    const id = g.id[(x >> 2) + p.size[0] * ((y >> 2) + p.size[1] * (z >> 2))]!;
+    const n = 4 * (id * 64 + (x & 3) + 4 * (y & 3) + 16 * (z & 3));
+    return [0, 1, 2, 3].map(a => data[n + a]! / (small ? 65534 : 1)) as [number, number, number, number];
+  };
+}
+/** A plan for a box of plain cells, one length across `size` of them. */
+function boxPlan(size: number, bricks: V3, re: number, lattice: number): Plan {
+  const dx0 = 1 / size;
+  return {
+    levels: 1, dx0, origin: [0, 0, 0], size: bricks, boxes: [], flat: 0, length: 1, reach: 1,
+    bounds: { lo: [0, 0, 0], hi: [1, 1, 1] },
+    speed: 1, road: false, half: false, belt: 0, lattice, dt: lattice * dx0, through: size / lattice,
+    reynolds: re, nu: 1 / re, laminar: true, sponge: false,
+  };
+}
+
+/** The error in the middle of a decaying vortex sheet against its exact solution. */
+async function vortex(size: number, re: number, until: number): Promise<Result> {
+  // One vortex pair fills the box, which wraps round.
+  const lattice = Math.min(0.05, 1.6 / size);
+  const p = boxPlan(size, [size / 4, size / 4, 1], re, lattice);
+  const tree = boxTree({ bricks: p.size, dx: p.dx0 }) as unknown as Tree;
+  const made = await make(p, tree);
+  const k = (2 * Math.PI) / size;
+  const exact = (x: number, y: number, fade: number): [number, number, number, number] => {
+    const [a, b] = [k * (x + 0.5), k * (y + 0.5)];
+    const u = lattice * fade;
+    return [u * Math.sin(a) * Math.cos(b), -u * Math.cos(a) * Math.sin(b), 0, 0.75 * u * u * (Math.cos(2 * a) + Math.cos(2 * b))];
+  };
+  const nu = (lattice * size) / re;
+  write(made, p, (x, y) => {
+    const m = exact(x, y, 1);
+    const [a, b] = [k * (x + 0.5), k * (y + 0.5)];
+    // The strain that goes with it, as the stress left after a collision.
+    const s = -2 * nu * (1 + m[3]) * k * lattice * Math.cos(a) * Math.cos(b);
+    return { m, xx: s, yy: -s };
+  });
+  const before = await read(made, p);
+  const steps = Math.round(until * p.through);
+  const seconds = await run(made, steps);
+  const at = await read(made, p);
+  const done = made.solver.step;
+  const fade = Math.exp(-2 * nu * k * k * done);
+  let off = 0, all = 0, mass = 0, was = 0, energy = 0, first = 0;
+  const push = [0, 0];
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const m = at(x, y), e = exact(x, y, fade), b = before(x, y);
+      off += (m[0] - e[0]) ** 2 + (m[1] - e[1]) ** 2;
+      all += e[0] ** 2 + e[1] ** 2;
+      energy += m[0] ** 2 + m[1] ** 2;
+      first += b[0] ** 2 + b[1] ** 2;
+      mass += m[3];
+      was += b[3];
+      push[0]! += m[0];
+      push[1]! += m[1];
+    }
+  const n = size * size;
+  // Viscosity as the decay shows it, against the one asked for.
+  const seen = -Math.log(energy / first) / (4 * k * k * done);
+  return finish(made, seconds, [], {
+    error: Math.sqrt(off / all),
+    viscosity: Math.abs(seen / nu - 1),
+    "mass drift": Math.abs(mass - was) / n,
+    "momentum drift": Math.hypot(...push) / n / lattice,
+  });
+}
+/** Sets a one-level box's state. */
+function write({ device, solver }: Made, p: Plan, of: (x: number, y: number, z: number) => { m: [number, number, number, number]; xx: number; yy: number }) {
+  const s = solver as unknown as { cells?: GPUBuffer; place?: (l: number, id: number) => number; pops?: GPUBuffer; vels?: GPUBuffer[] };
+  const g = solver.tree.levels[0]!;
+  const N = solver.tree.bricks * 64;
+  const cells = s.cells && new Uint32Array(s.cells.size / 4),
+    half = !s.cells && s.pops!.size === 38 * N,
+    pops = half ? new Float16Array(19 * N) : new Float32Array(s.cells ? 0 : 19 * N),
+    flow = new Float16Array(s.cells ? 0 : 6 * N);
+  const C = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 0], [-1, -1, 0], [1, -1, 0], [-1, 1, 0], [1, 0, 1], [-1, 0, -1], [1, 0, -1], [-1, 0, 1], [0, 1, 1], [0, -1, -1], [0, 1, -1], [0, -1, 1]] as V3[];
+  for (let z = 0; z < 4 * p.size[2]; z++)
+    for (let y = 0; y < 4 * p.size[1]; y++)
+      for (let x = 0; x < 4 * p.size[0]; x++) {
+        const id = g.id[(x >> 2) + p.size[0] * ((y >> 2) + p.size[1] * (z >> 2))]!,
+          c = (x & 3) + 4 * (y & 3) + 16 * (z & 3);
+        const { m, xx, yy } = of(x, y, z);
+        // What is kept is the part of it that outlives the collision.
+        const nu = (p.nu * p.lattice) / p.dx0,
+          keep = 1 - 1 / (0.5 + 3 * nu);
+        if (cells) {
+          const at = s.place!(0, id) * 320 + c;
+          packCell(m, [xx * (0.5 + 3 * nu) / nu / 3 * keep, yy * (0.5 + 3 * nu) / nu / 3 * keep, 0, 0, 0], 0).forEach((w, i) => (cells[at + 64 * i] = w));
+          continue;
+        }
+        const n = id * 64 + c;
+        flow.set(m, 6 * n);
+        const scale = ((0.5 + 3 * nu) / nu / 3) * keep;
+        C.forEach(([a, b, d], q) => {
+          const w = q === 0 ? 1 / 3 : q < 7 ? 1 / 18 : 1 / 36;
+          const cu = 3 * (a * m[0] + b * m[1] + d * m[2]);
+          const f = w * (m[3] + (1 + m[3]) * (cu + cu * cu / 2 - 1.5 * (m[0] ** 2 + m[1] ** 2 + m[2] ** 2)) + 4.5 * scale * ((a * a - d * d) * xx + (b * b - d * d) * yy));
+          pops[(id * 19 + q) * 64 + c] = 4096 * f;
+        });
+      }
+  if (cells) return device.queue.writeBuffer(s.cells!, 0, cells);
+  device.queue.writeBuffer(s.pops!, 0, pops as Float32Array<ArrayBuffer>);
+  for (const v of s.vels!) device.queue.writeBuffer(v, 0, flow as unknown as Float32Array<ArrayBuffer>);
+}
+
+/** A lid drags the air of a square box round. */
+async function cavity(size: number, re: number, until: number): Promise<Result> {
+  // One layer of wall cells goes round the box, inside whole bricks.
+  const n = Math.ceil((size + 2) / 4);
+  const p = boxPlan(size, [n, n, 1], re, 0.1);
+  const lid = (y: number) => y >= size + 1;
+  const tree = boxTree({ bricks: p.size, dx: p.dx0, solid: (x, y) => x < 1 || y < 1 || x > size || lid(y), moving: (_, y) => (lid(y) ? [p.lattice, 0, 0] : [0, 0, 0]) }) as unknown as Tree;
+  const made = await make(p, tree);
+  write(made, p, () => ({ m: [0, 0, 0, 0], xx: 0, yy: 0 }));
+  const seconds = await run(made, until * p.through);
+  const at = await read(made, p);
+  // Up the middle, between the two columns either side of it.
+  const u = (y: number) => (at(size / 2, y)[0] + at(size / 2 + 1, y)[0]) / 2 / p.lattice;
+  let off = 0;
+  ghia.y.forEach((y, i) => {
+    const h = y * size + 0.5,
+      b = Math.max(1, Math.min(size - 1, Math.floor(h)));
+    off += (u(b) + (h - b) * (u(b + 1) - u(b)) - ghia.u[re]![i]!) ** 2;
+  });
+  return finish(made, seconds, [], { error: Math.sqrt(off / ghia.y.length) });
+}
+
+/** A channel doubles in height at a step, and the air meets the floor again further on. */
+async function step(size: number, re: number, until: number): Promise<Result> {
+  const before = 20 * size,
+    long = Math.ceil((before + 30 * size) / 4),
+    high = Math.ceil((2 * size + 2) / 4);
+  // The Reynolds number goes by the mean speed and twice the inlet's height, which is the step's too.
+  const p = boxPlan(size, [long, high, 1], re / 2, 0.05);
+  const solid = (x: number, y: number) => y < 1 || y > 2 * size || (y <= size && x < before);
+  const tree = boxTree({ bricks: p.size, dx: p.dx0, solid, ends: true }) as unknown as Tree;
+  const made = await make(p, tree);
+  const seconds = await run(made, until * p.through);
+  const at = await read(made, p);
+  // The mean speed across the inlet channel, which walls may have changed from the one asked for.
+  let mean = 0;
+  for (let y = size + 1; y <= 2 * size; y++) mean += at(before - 2 * size, y)[0] / size / p.lattice;
+  let meets = NaN;
+  for (let x = before + Math.ceil(size / 2); x < 4 * long - 2; x++) {
+    const [a, b] = [at(x, 1)[0], at(x + 1, 1)[0]];
+    if (a < 0 && b >= 0) meets = (x + 0.5 + a / (a - b) - before) / size;
+  }
+  return finish(made, seconds, [], { reattachment: meets, inflow: mean });
+}
+
+/** Loads on a body in the open grid the card uses. */
+async function body(f: (typeof flows)[number], size: number, shift: [number, number] = [0, 0]): Promise<Result> {
+  const mesh = f.mesh!();
+  const t = f.turbulent;
+  let p: Plan;
+  if (t) p = plan(mesh, { speed: t.speed, grid: 1, road: t.road, belt: false, cell: longest(mesh.xyz) / size });
+  else if (f.kind === "body") p = slowly(plan(mesh, { speed: 1, grid: 1, road: false, belt: false, cell: 1 / size, nu: 1 / f.re, laminar: true }));
+  else p = across(size, f.re);
+  shift.forEach((s, a) => (p.origin[a] = p.origin[a]! + s * finest(p)));
+  const tree = grow(mesh, p);
+  const made = await make(p, tree);
+  const area = f.kind === "cylinder" ? p.size[2] * 4 * p.dx0 : (t?.area ?? frontalArea(mesh)) / (mesh.half ? 2 : 1);
+  const unit = 1 / (0.5 * 1.225 * p.speed ** 2 * area);
+  const trace: Trace = [];
+  let seconds = 0;
+  const every = f.kind === "cylinder" ? 0.1 : 0.125;
+  for (let next = every; next <= f.until + 1e-9; next += every) {
+    seconds += await run(made, next * p.through);
+    const got = await made.solver.loads();
+    let cd = 0,
+      cl = 0;
+    for (const [part, l] of got!.parts) {
+      if (part === 255) continue;
+      cd += l.force[0] * unit;
+      cl += l.force[1] * unit;
+    }
+    trace.push({ t: made.solver.step / p.through, seconds, cd, cl });
+    if (!Number.isFinite(cd)) break;
+  }
+  const late = trace.filter(s => s.t >= f.from);
+  const mean = (k: "cd" | "cl") => late.reduce((sum, s) => sum + s[k], 0) / late.length;
+  const found: Record<string, number> = { Cd: mean("cd"), Cl: mean("cl") };
+  if (f.known.some(k => k.of === "St")) {
+    // Between the first and last times the lift turns upward through its mean.
+    const ups: number[] = [];
+    late.forEach((s, i) => {
+      const was = late[i - 1];
+      if (was && was.cl < found.Cl! && s.cl >= found.Cl!) ups.push(was.t + ((found.Cl! - was.cl) / (s.cl - was.cl)) * (s.t - was.t));
+    });
+    found.St = (ups.length - 1) / (ups[ups.length - 1]! - ups[0]!);
+  }
+  return finish(made, seconds, trace, found);
+}
+const longest = (xyz: Float32Array) => {
+  let [lo, hi] = [Infinity, -Infinity];
+  for (let i = 0; i < xyz.length; i += 3) [lo, hi] = [Math.min(lo, xyz[i]!), Math.max(hi, xyz[i]!)];
+  const across = [1, 2].map(a => {
+    let [l, h] = [Infinity, -Infinity];
+    for (let i = a; i < xyz.length; i += 3) [l, h] = [Math.min(l, xyz[i]!), Math.max(h, xyz[i]!)];
+    return h - l;
+  });
+  return Math.max(hi - lo, Math.sqrt(across[0]! * across[1]!));
+};
+/** Laminar flows run at half the speed of sound the card allows: they have no other way to be fast. */
+const slowly = (p: Plan): Plan => ({ ...p, lattice: 0.06, dt: (0.06 * p.dx0) / p.speed, through: p.length / p.dx0 / 0.06 });
+/** A wide tunnel, one coarse brick deep, round a cylinder a metre thick. */
+function across(size: number, re: number): Plan {
+  const levels = 6,
+    dx0 = 2 ** (levels - 1) / size,
+    brick = 4 * dx0;
+  const tall = Math.ceil(20 / brick);
+  const origin: V3 = [-Math.ceil(15 / brick) * brick, -tall * brick, 0];
+  const near = (a: number, b: number, c: number): [V3, V3] => [[-a, -c, 0], [b, c, brick]];
+  return slowly({
+    levels, dx0, origin,
+    size: [Math.ceil(15 / brick) + Math.ceil(35 / brick), 2 * tall, 1],
+    boxes: [
+      { level: 4, box: near(0.8, 1.5, 0.8) },
+      { level: 3, box: near(1.2, 5, 1.2) },
+      { level: 2, box: near(2, 12, 2) },
+      { level: 1, box: near(4, 20, 4) },
+    ],
+    flat: levels - 1, length: 1, reach: 6,
+    bounds: { lo: [-0.5, -0.5, 0], hi: [0.5, 0.5, brick] },
+    speed: 1, road: false, half: true, belt: 0, lattice: 0, dt: 0, through: 0, reynolds: re, nu: 1 / re, laminar: true, sponge: true,
+  });
+}
+function finish({ solver }: Made, seconds: number, trace: Trace, found: Record<string, number>): Result {
+  const out = { found, cells: solver.tree.solved, memory: solver.memory, seconds, rate: (solver.step * solver.work) / seconds, trace };
+  solver.dispose();
+  return out;
+}
+window.bench = (name, size, shift, until) => {
+  const given = flows.find(c => c.name === name)!;
+  const f = until ? { ...given, until, from: Math.min(given.from, until / 2) } : given;
+  if (f.kind === "vortex") return vortex(size, f.re, f.until);
+  if (f.kind === "cavity") return cavity(size, f.re, f.until);
+  if (f.kind === "step") return step(size, f.re, f.until);
+  return body(f, size, shift);
+};

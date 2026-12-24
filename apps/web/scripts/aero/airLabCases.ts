@@ -43,7 +43,7 @@ export function cube() {
   );
 }
 /** A 0.2 m disc, 10 mm thick, face on. */
-function disc() {
+export function disc() {
   const n = 128,
     t = 0.005;
   const rim = (x: number, k: number): P => [x, 0.1 * Math.cos((2 * Math.PI * k) / n), 0.1 * Math.sin((2 * Math.PI * k) / n)];

@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "aero:bake": "bun scripts/aero/bake.ts",
     "air:check": "bun scripts/aero/airLab.ts",
+    "air:bench": "bun scripts/aero/bench/bench.ts",
     "air:f1": "bun scripts/aero/f1Mesh.ts",
     "worlds:carve": "PATH=\"$PATH:/Applications/Blender.app/Contents/MacOS\" blender -b --factory-startup --python-exit-code 1 --python scripts/carvings.py --",
     "worlds:light": "bun scripts/bakeLight.ts",

@@ -79,7 +79,6 @@ const UNSTABLE = "The solve became unstable. Lower the air speed or change the d
 /** Solves and draws whatever `live` asks for, from when the canvas first comes on screen. */
 export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { current: Live }, sharpness: [number, number], { onReport, onProbe, onMarks, onPlace, onFit, onProven, onSweep }: Events) {
   const device = gpu.gpu;
-  const f16 = device.features.has("shader-f16");
   const timer = device.features.has("timestamp-query")
     ? {
         set: device.createQuerySet({ type: "timestamp", count: 3 }),
@@ -190,7 +189,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     onProbe(null);
     mark([]);
     let current = true;
-    solverPipes ??= solverPipelines(device, f16);
+    solverPipes ??= solverPipelines(device);
     renderPipes ??= renderPipelines(device, surface.format);
     const fail = (message: string, tooFine?: boolean) => {
       current = false;

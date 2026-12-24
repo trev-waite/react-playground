@@ -1,3 +1,5 @@
+import { NONE } from "./solverShaders";
+
 export const MAX_LEVELS = 10;
 // Each streak keeps this many points, a new one every few frames.
 export const TRAIL = 24;
@@ -30,7 +32,12 @@ const airShader = /* wgsl */ `
 struct Grid { origin: vec4f, info: vec4u, lo: array<vec4i, ${MAX_LEVELS}>, n: array<vec4i, ${MAX_LEVELS}> };
 @group(1) @binding(0) var<uniform> grid: Grid;
 @group(1) @binding(1) var<storage, read> ids: array<i32>;
-@group(1) @binding(2) var<storage, read> mean: array<vec4f>;
+@group(1) @binding(2) var<storage, read> mean: array<vec2u>;
+fn meanOf(n: u32) -> vec4f {
+  let m = mean[n];
+  if (m.y == ${NONE}) { return vec4f(0.0, 0.0, 0.0, -1.0); }
+  return vec4f(vec4i(vec4u(m.x << 16u, m.x, m.y << 16u, m.y)) >> vec4u(16u)) / 65534.0;
+}
 // Mean velocity and density deviation of one cell; w is -1 in solids and -2 where the level has none.
 fn cellAt(l: u32, at: vec3i) -> vec4f {
   let flip = at.z < 0 && cam.mode.w > 0.5;
@@ -39,7 +46,7 @@ fn cellAt(l: u32, at: vec3i) -> vec4f {
   if (any(b < vec3i(0)) || any(b >= grid.n[l].xyz)) { return vec4f(0.0, 0.0, 0.0, -2.0); }
   let id = ids[grid.lo[l].w + b.x + grid.n[l].x * (b.y + grid.n[l].y * b.z)];
   if (id < 0) { return vec4f(0.0, 0.0, 0.0, -2.0); }
-  var v = mean[id * 64 + (g.x & 3) + 4 * (g.y & 3) + 16 * (g.z & 3)];
+  var v = meanOf(u32(id * 64 + (g.x & 3) + 4 * (g.y & 3) + 16 * (g.z & 3)));
   if (flip) { v.z = -v.z; }
   return v;
 }
@@ -79,7 +86,7 @@ fn air(p: vec3f, n: vec3f, lift: f32) -> Air {
     if (shut) { return Air(vec4f(0.0, 0.0, 0.0, -99.0), dx); }
     let s = acc / wet;
     let u = bitcast<f32>(grid.info.z);
-    return Air(vec4f(s.xyz / u, (s.w - mean[grid.info.y].w) / (1.5 * u * u)), dx);
+    return Air(vec4f(s.xyz / u, (s.w - meanOf(grid.info.y).w) / (1.5 * u * u)), dx);
   }
   return Air(vec4f(1.0, 0.0, 0.0, 0.0), 1.0);
 }
