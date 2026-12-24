@@ -286,7 +286,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     links = walls[w];
     let turned = unpack2x16snorm(walls[w + 5u]);
     // Walls start out moving with the air and are brought to their own speed, so nothing jolts.
-    body = mix(vec3f(live.uin, 0.0, 0.0), vec3f(unpack2x16float(walls[w + 6u]), 0.0), live.rest);
+    body = mix(vec3f(live.uin, 0.0, 0.0), live.uin * vec3f(unpack2x16float(walls[w + 6u]), 0.0), live.rest);
     nrm = vec3f(unpack2x16snorm(walls[w + 4u]), turned.x);
     height = 2.0 * turned.y;
     plane = ((links >> 18u) & 3u) == 1u;
@@ -758,7 +758,9 @@ fn inherit(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li
     if (t.share > best.share + 0.25) { best = t; wide = scale; }
     if (best.share > 0.5) { break; }
   }
-  // Air that opens where the other had none starts at rest. Cells are \`size\` of the other's wide.
+  // Beyond the other's tunnel is the free stream. Air that opens where it had a wall starts at rest.
+  let beyond = any(x < vec3f(0.0)) || any(x > 4.0 * vec3f(O.was[0].n));
+  // Cells are \`size\` of the other's wide.
   let size = O.ratio * wide / L.scale;
   var m = best.m * vec4f(vec3f(O.pace), O.pace * O.pace);
   // A coarse grid can hold a wake dead even, and a finer one then waits tens of lengths for it to break.
@@ -766,6 +768,7 @@ fn inherit(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li
   // stream, so clean air stays clean.
   let turn = O.wave * x;
   m += vec4f(SHAKE * distance(m.xyz, vec3f(live.uin, 0.0, 0.0)) * (sin(turn.zxy) + cos(turn.yzx)), 0.0);
+  if (beyond) { m = vec4f(live.uin, 0.0, 0.0, 0.0); best.nut = 3.0 * live.nu * L.scale * size / O.pace; best.g = mat3x3f(); }
   put(spotOf(L, b, li, L.head), drawn(m, best.nut * O.pace / size, best.g * (size * O.pace)).x, 0.5);
 }
 `;

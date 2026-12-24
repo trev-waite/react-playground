@@ -2,6 +2,7 @@ import * as grid from "air-solver/grid";
 import { createSolver, solverPipelines } from "air-solver/solver";
 import { pack, type Packed } from "../../../src/live/shaders/AirLab/pack";
 import { packCell } from "../../../src/live/shaders/AirLab/cellState";
+import { ladder } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
 import { flows, ghia } from "./cases";
@@ -24,9 +25,11 @@ export type Result = {
   rate: number;
   trace: Trace;
 };
+/** One grid of a climb. `peak` is what it held while the grid before it was still there. */
+export type Step = Result & { size: number; peak: number; grown: number };
 declare global {
   interface Window {
-    climb(name: string, rungs: [size: number, from: number, until: number, shiftX?: number, shiftY?: number][]): Promise<Result[]>;
+    climb(name: string, detail: number, most: number, again?: number): Promise<Step[]>;
     bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
   }
 }
@@ -190,7 +193,7 @@ async function cavity(size: number, re: number, until: number): Promise<Result> 
   const n = Math.ceil((size + 2) / 4);
   const p = boxPlan(size, [n, n, 1], re, 0.1);
   const lid = (y: number) => y >= size + 1;
-  const tree = boxTree({ bricks: p.size, dx: p.dx0, solid: (x, y) => x < 1 || y < 1 || x > size || lid(y), moving: (_, y) => (lid(y) ? [p.lattice, 0, 0] : [0, 0, 0]) }) as unknown as Tree;
+  const tree = boxTree({ bricks: p.size, dx: p.dx0, solid: (x, y) => x < 1 || y < 1 || x > size || lid(y), moving: (_, y) => (lid(y) ? [isNew ? 1 : p.lattice, 0, 0] : [0, 0, 0]) }) as unknown as Tree;
   const made = await make(p, tree);
   write(made, p, () => ({ m: [0, 0, 0, 0], xx: 0, yy: 0 }));
   const seconds = await run(made, until * p.through);
@@ -230,7 +233,7 @@ async function step(size: number, re: number, until: number): Promise<Result> {
 }
 
 /** Loads on a body in the open grid the card uses. */
-async function body(f: (typeof flows)[number], size: number, shift: [number, number] = [0, 0], from?: Origin, keep?: (o: Origin) => void): Promise<Result> {
+async function body(f: (typeof flows)[number], size: number, shift: number[] = [], from?: Origin, keep?: (o: Origin) => void): Promise<Result> {
   const mesh = f.mesh!();
   const t = f.turbulent;
   let p: Plan;
@@ -314,12 +317,26 @@ function finish(made: Made, seconds: number, trace: Trace, found: Record<string,
   made.solver.dispose();
   return out;
 }
-/** Solves on one grid after another, each starting from the air the last one moved. A rung is a size, when it starts and stops averaging, and by what part of a cell its grid is shifted. */
-window.climb = async (name, rungs) => {
+/**
+ * Climbs the app's own ladder of grids for a turbulent flow, each starting from the air the last one moved, until
+ * `most` seconds of solving have gone. `again` starts from another place on the list of seats, for an independent go.
+ */
+window.climb = async (name, detail, most, again = 0) => {
   const f = flows.find(c => c.name === name)!;
+  const mesh = f.mesh!();
   let from: Origin | undefined;
-  const out: Result[] = [];
-  for (const [size, start, until, x = 0, y = 0] of rungs) out.push(await body({ ...f, from: start, until }, size, [x, y], from, o => (from = o)));
+  const out: Step[] = [];
+  let spent = 0;
+  for (const { cell, seat, from: start, until } of ladder(mesh, detail, f.turbulent!.road, again)) {
+    const held = from?.solver.memory ?? 0;
+    const size = longest(mesh.xyz) / cell;
+    const t0 = performance.now();
+    const got = await body({ ...f, from: start, until }, size, seat, from, o => (from = o));
+    out.push({ ...got, size, peak: held + got.memory, grown: (performance.now() - t0) / 1000 - got.seconds });
+    spent += got.seconds;
+    // The next takes at least as long again.
+    if (spent + got.seconds > most) break;
+  }
   from?.solver.dispose();
   return out;
 };

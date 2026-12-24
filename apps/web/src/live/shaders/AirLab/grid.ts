@@ -2,13 +2,11 @@ import type { Mesh } from "./mesh";
 import type { V3 } from "./vectors";
 
 export const gridNames = ["Draft", "Fast", "Standard", "Fine"] as const;
-// Finest spacing as a fraction of the model length, for bluff bodies and for low cars with wings.
-const detail = [
-  [1 / 72, 1 / 300],
-  [1 / 145, 1 / 600],
-  [1 / 290, 1 / 850],
-  [1 / 430, 1 / 1200],
-] as const;
+// Finest cells along the model at each detail, and across the front of one that is short for its width.
+const along = [72, 145, 290, 430] as const,
+  across = [30, 60, 100, 140] as const,
+  // Low cars with wings.
+  wheeled = [300, 600, 850, 1200] as const;
 
 type Box = [V3, V3];
 /** Wind tunnel around a model, before any grid exists. Boxes ask for a minimum refinement level. */
@@ -29,6 +27,7 @@ export type Plan = {
   speed: number;
   road: boolean;
   half: boolean;
+  // How fast the road moves, as a share of the stream.
   belt: number;
   // Inlet speed in cells per step.
   lattice: number;
@@ -48,25 +47,30 @@ export const NU = 1.5e-5;
 // free, so each coarser level, stepping half as often, takes half as many.
 const SLICE = 2048;
 
-/** Lays out the tunnel: 2.5 body sizes upstream, 5 downstream, 2 of headroom, with nested wake boxes. */
-export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean; nu?: number; laminar?: boolean; cell?: number }): Plan {
-  const nu = o.nu ?? NU;
+/** What the tunnel and its cells are sized by: the model's box, its length, the size of its front, and the finest cell at a detail. */
+export function measures(mesh: Mesh, grid: number, road: boolean) {
   const lo = [Infinity, Infinity, Infinity],
     hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < mesh.xyz.length; i++) {
     lo[i % 3] = Math.min(lo[i % 3]!, mesh.xyz[i]!);
     hi[i % 3] = Math.max(hi[i % 3]!, mesh.xyz[i]!);
   }
-  if (o.road) lo[1] = 0;
+  if (road) lo[1] = 0;
   const X = hi[0]! - lo[0]!,
     H = hi[1]! - lo[1]!,
     W = (hi[2]! - lo[2]!) * (mesh.half ? 2 : 1);
-  const wheels = !!mesh.axles;
   // Detail follows the chord or the frontal size; wakes and blockage the widest measure.
-  const D = Math.sqrt(H * W),
-    L = Math.max(X, D),
-    S = Math.max(X, H, W / 2, 3 * D);
-  const dx = o.cell ?? L * detail[o.grid]![wheels ? 1 : 0];
+  const front = Math.sqrt(H * W),
+    length = Math.max(X, front);
+  return { lo, hi, X, H, W, front, length, cell: mesh.axles ? length / wheeled[grid]! : Math.max(length / along[grid]!, front / across[grid]!) };
+}
+
+/** Lays out the tunnel: 2.5 body sizes upstream, 5 downstream, 2 of headroom, with nested wake boxes. `seat` moves its grid by parts of a finest cell. */
+export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean; nu?: number; laminar?: boolean; cell?: number; seat?: V3 }): Plan {
+  const nu = o.nu ?? NU;
+  const { lo, hi, X, H, W, front: D, length: L, cell } = measures(mesh, o.grid, o.road);
+  const S = Math.max(X, H, W / 2, 3 * D);
+  const dx = o.cell ?? cell;
   // The far air gets about eight cells to the size of the model, however fine its surface is.
   const levels = 1 + Math.max(3, Math.round(Math.log2(S / 8 / dx)));
   const dx0 = dx * 2 ** (levels - 1),
@@ -79,7 +83,8 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
   const lattice = Math.min(0.115, Math.max(0.08, o.speed / 343 / Math.sqrt(3)));
   const cy = (lo[1]! + hi[1]!) / 2,
     cz = (lo[2]! + hi[2]!) / 2;
-  const origin: V3 = [lo[0]! - up * brick, o.road ? 0 : cy - tall * brick, mesh.half ? 0 : cz - wide * brick];
+  const [sx, sy, sz] = (o.seat ?? [0, 0, 0]).map(v => v * dx) as V3;
+  const origin: V3 = [lo[0]! - up * brick + sx, o.road ? 0 : cy - tall * brick + sy, mesh.half ? 0 : cz - wide * brick + sz];
   const size: V3 = [up + down, o.road ? tall : 2 * tall, mesh.half ? wide : 2 * wide];
   const top = levels - 1;
   const around = (u: number, d: number, s: number): Box => [
@@ -108,7 +113,7 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
     speed: o.speed,
     road: o.road,
     half: mesh.half,
-    belt: o.road && o.belt ? lattice : 0,
+    belt: o.road && o.belt ? 1 : 0,
     lattice,
     dt: (lattice * dx0) / o.speed,
     through: L / dx0 / lattice,
@@ -122,7 +127,7 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
 export class TooFine extends Error {}
 
 /** How many times the work settling takes at one detail than at another, as counted on the built-in shapes. */
-export const effort = (from: number, to: number, wheels: boolean) => (detail[from]![wheels ? 1 : 0]! / detail[to]![wheels ? 1 : 0]!) ** 2.9;
+export const effort = (from: number, to: number, wheels: boolean) => ((wheels ? wheeled : along)[to]! / (wheels ? wheeled : along)[from]!) ** 2.9;
 
 /** Spacing at the finest level, in metres. */
 export const finest = (p: Plan) => p.dx0 / 2 ** (p.levels - 1);
@@ -1060,11 +1065,9 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     let volume = 0;
     for (let s = 0; s < ns; s += 6) for (let a = 0; a < 3; a++) volume += (samples[s + a]! - middle[a]!) * samples[s + 3 + a]!;
     const out = volume < 0 ? -1 : 1;
-    // The last piece's half cell, normal, record and cell area: slivers come in runs that share them.
-    const spot = [NaN, 0, 0],
-      way = [0, 0, 0];
-    let best = -1,
-      face = 1;
+    // Long thin triangles are cut into many slivers. Those in one half cell that face one way share an answer:
+    // the record, and which level it is on.
+    const known = new Map<number, number>();
     for (let s = 0; s < ns; s += 6) {
       const ax = out * samples[s + 3]!, ay = out * samples[s + 4]!, az = out * samples[s + 5]!;
       const size = Math.hypot(ax, ay, az);
@@ -1072,10 +1075,12 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
       const nx = ax / size, ny = ay / size, nz = az / size;
       const px = samples[s]! - p.origin[0], py = samples[s + 1]! - p.origin[1], pz = samples[s + 2]! - p.origin[2];
       const hx = Math.floor((2 * px) / cell), hy = Math.floor((2 * py) / cell), hz = Math.floor((2 * pz) / cell);
-      if (hx !== spot[0] || hy !== spot[1] || hz !== spot[2] || nx * way[0]! + ny * way[1]! + nz * way[2]! < 0.9999) {
-        [spot[0], spot[1], spot[2]] = [hx, hy, hz];
-        [way[0], way[1], way[2]] = [nx, ny, nz];
-        best = -1;
+      const way = [nx, ny, nz].reduce((n, v) => n * 17 + Math.round(8 * v) + 8, 0);
+      const key = (((hx + 8) * 8192 + hy + 8) * 8192 + hz + 8) * 4913 + way;
+      let found = known.get(key);
+      if (found === undefined) {
+        let best = -1,
+          on = 0;
         for (let l = top; l >= 0; l--) {
           const g = L[l]!;
           const x = px / g.dx, y = py / g.dx, z = pz / g.dx;
@@ -1085,7 +1090,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
           if (i < 0 || !g.exist[i] || g.split[i]) continue;
           // Buried in another part.
           if (cells[g.id[i]! * 64 + (cx & 3) + 4 * (cy & 3) + 16 * (cz & 3)] === SOLID) break;
-          face = g.dx ** 2;
+          on = l;
           let least = 4;
           for (let reach = 1; reach <= 2 && best < 0; reach++)
             for (let c = cz - reach; c <= cz + reach; c++)
@@ -1103,8 +1108,11 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
                 }
           break;
         }
+        known.set(key, (found = best * M + on));
       }
-      if (best < 0) continue;
+      if (found < 0) continue;
+      const best = Math.floor(found / M),
+        face = L[found % M]!.dx ** 2;
       area[best * 3] = area[best * 3]! + ax / face;
       area[best * 3 + 1] = area[best * 3 + 1]! + ay / face;
       area[best * 3 + 2] = area[best * 3 + 2]! + az / face;
