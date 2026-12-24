@@ -21,22 +21,22 @@ Published drag is 0.285 to 0.299 and lift 0.345.
 | SimScale, a commercial lattice Boltzmann solver on data-centre GPUs | 21.3M | 0.388 | 32% | [their validation case](https://www.simscale.com/docs/validation-cases/aerodynamics-ahmed-body-lbm/), against 0.2875 |
 | | 50.0M | 0.310 | 7.7% | same |
 | | 182.7M | 0.300 | 4.7% | same |
-| Tunnel-Taught, in a browser | not given | 1.19 | 300% | [arXiv 2612.35076](https://arxiv.org/abs/2612.35076) |
 | Air Lab before, one grid | @OLDAHMED@ | measured |
 | **Air Lab now, a climb** | @NEWAHMED@ | measured |
 
-SimScale's drag is of the body without its stilts, at a higher speed. The comparison is of what each needs to get near the measurement, not of like runs.
+SimScale leaves the stilts out of its drag and runs at 60 m/s, not 40. The comparison is of what each needs to get near the measurement, not of like runs.
 
 ## Best in a browser
 
 | Tool | What it does | What it lacks beside Air Lab |
 |---|---|---|
-| [Tunnel-Taught](https://arxiv.org/abs/2612.35076) | 3D lattice Boltzmann in WebGPU, dropped-in shapes | refinement, wall law, error bars; drag is off by a factor of four |
-| [WindSim](https://berrf35.github.io/Windsim/cfd.html) | 3D lattice Boltzmann in WebGPU on 64³ cells | the same |
-| [Aero 3D](https://github.com/Aether0704/aero3d), [Ventus](https://github.com/Mrfaheem4/Ventus) | wind tunnels to look at | published checks |
-| [AeroDyn 2D](https://thekayrasari.github.io/projects/cfd/) | a 2D aerofoil | the third dimension |
+| [Tunnel-Taught](https://github.com/zuhalsicim/tunnel-taught) (December 2026) | a careful 2D laminar tunnel in WebGPU, matched to published cylinders and to its own Python solver | 3D bodies, turbulence, refinement |
+| [Aero 3D](https://github.com/Aether0704/aero3d) | WebGPU lattice Boltzmann in 3D with curved walls, in an Electron app. Drag, lift, a sweep over grid sizes | refinement and a wall law. Its notes say to treat its numbers as trends, not final values |
+| [WindSim](https://berrf35.github.io/Windsim/cfd.html) | 3D lattice Boltzmann in WebGPU on 64³ cells, with a drag figure | refinement, published checks |
+| [Lattice](https://fluid-sim-frontend.vercel.app/docs) | 3D, with a grid study and drag it puts within 8% of the Ahmed body's | it solves on a server; the browser shows a video |
+| [Ventus](https://github.com/Mrfaheem4/Ventus) | a sphere in a tunnel | loads: it is at an early stage |
 
-None found shows an error bar, refines its grid as it runs, or publishes a load within 10% of a measurement.
+None found solves turbulent flow round a 3D body in the browser and shows an error with its loads, refines as it runs, or comes within 10% of a measured drag.
 
 ## Speed, and how far from the limit
 
@@ -68,14 +68,14 @@ FluidX3D gets 11 updates out of each GB/s and Air Lab 2.6. Three things make the
 
 ## Is any of it new?
 
-Each part has relatives. The combination does not, in what was searched: arXiv, the ACM and AIAA libraries through web search, GitHub, demos and patents.
+Each part has relatives. The combination was not found, in web searches over papers, GitHub, demos and patents.
 
 | Part | Nearest found | What differs |
 |---|---|---|
 | Moments in place of populations | Gounley and others (2021), Valero-Lara (2023), [LBFAST](https://arxiv.org/abs/2609.09160), [quantised moments](https://arxiv.org/abs/2602.05295) | those run on even grids; here every level moves in place along a ring, with ghosts found by bit counts |
-| Moments with refinement | Moradi (SSRN 7620119, 2026) | theirs couples levels through moments and holds two copies |
-| Refinement on GPUs | [Autodesk](https://arxiv.org/abs/2308.08085), [Coreixas and Latt](https://arxiv.org/abs/2504.04465), [Palabos](https://arxiv.org/abs/2506.09242) | populations, native, one fixed grid |
-| Grids that sit differently, averaged | a [sphere moved within its cell](https://arxiv.org/abs/1508.02960) to *find* the staircase's error | that shows the error; none found uses a sequence of positions to cancel it |
+| Moments with refinement | Moradi (SSRN 7620119, 2026) | the closest in kind: it couples levels through moments. Read in abstract only |
+| Refinement on GPUs | [Jaber and others](https://arxiv.org/abs/2308.08085), [Autodesk](https://escholarship.org/uc/item/0x86w4w1), [Coreixas and Latt](https://arxiv.org/abs/2504.04465), [Palabos](https://arxiv.org/abs/2506.09242) | populations, native, one fixed grid |
+| Grids that sit differently, averaged | Tunnel-Taught scores a shape at four fixed offsets within a cell and rejects one whose drag spreads by over 5%. Before it, a [sphere was moved within its cell](https://arxiv.org/abs/1508.02960) to find the staircase's error | **not new in itself.** Here the position moves along a sequence as the cell size changes too, each grid starts from the last one's air, and the spread sets the error shown |
 | An error from several grids | [probabilistic Richardson extrapolation](https://arxiv.org/abs/2401.07562) (Oates and others, 2025), [Bayesian grid convergence](https://arxiv.org/abs/2103.14559) | the closest to the estimator; neither treats where the grid sits, nor runs live |
 | Warm starts from a coarser grid | long known as grid sequencing | here between grids of any two sizes and positions, on the GPU, while the picture stays up |
 
