@@ -481,6 +481,21 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 `;
 }
 
+/** The state after collision that density, velocity and its gradient (columns d/dx_a) stand for. */
+const drawnState = (laminar: boolean) => /* wgsl */ `
+struct Drawn { x: State, tau: f32, shear: f32 };
+fn drawn(m: vec4f, nut: f32, g: mat3x3f) -> Drawn {
+  let nu = live.nu * L.scale;
+  let xy = 0.5 * (g[0].y + g[1].x);
+  let xz = 0.5 * (g[0].z + g[2].x);
+  let yz = 0.5 * (g[1].z + g[2].y);
+  let tr = (g[0].x + g[1].y + g[2].z) / 3.0;
+  let shear = sqrt(2.0 * (g[0].x * g[0].x + g[1].y * g[1].y + g[2].z * g[2].z + 2.0 * (xy * xy + xz * xz + yz * yz)));
+  let tau = 0.5 + 3.0 * ${laminar ? "nu" : "(nu + eddy(nut, nu) + live.floor * shear)"};
+  let k = -2.0 / 3.0 * (1.0 + m.w) * (tau - 1.0);
+  return Drawn(State(m, k * vec4f(g[0].x - tr, g[1].y - tr, xy, xz), k * yz, nut), tau, shear);
+}`;
+
 /** Everything around the step: start-up and the exchange between levels. */
 export function sideShader(laminar: boolean) {
   return /* wgsl */ `
@@ -494,24 +509,17 @@ override clear = false;
 @group(1) @binding(3) var<storage, read> list: array<vec2u>;
 fn placed(v: Level, n: u32) -> vec2u { return spotOf(v, n >> 6u, n & 63u, v.head); }
 fn nutAt(at: vec2u) -> f32 { return unpackNut(cells[at.x + 2u * at.y]); }
-// The state after collision that density, velocity and its gradient (columns d/dx_a) stand for. Its stress
-// is held to what the cells it comes from hold themselves, with cells \`wide\` times as wide and that
-// eddy viscosity, so a seam cannot push harder than the air either side of it.
+${drawnState(laminar)}
+// The same for a ghost. Its stress is held to what the cells it comes from hold themselves, with cells
+// \`wide\` times as wide, so a seam cannot push harder than the air either side of it.
 fn rebuild(m: vec4f, nut: f32, g: mat3x3f, held: vec4f, heldYz: f32, wide: f32) -> State {
-  let nu = live.nu * L.scale;
-  let xy = 0.5 * (g[0].y + g[1].x);
-  let xz = 0.5 * (g[0].z + g[2].x);
-  let yz = 0.5 * (g[1].z + g[2].y);
-  let tr = (g[0].x + g[1].y + g[2].z) / 3.0;
-  ${laminar ? "let tau = 0.5 + 3.0 * nu;" : `let S = sqrt(2.0 * (g[0].x * g[0].x + g[1].y * g[1].y + g[2].z * g[2].z + 2.0 * (xy * xy + xz * xz + yz * yz)));
-  let tau = 0.5 + 3.0 * (nu + eddy(nut, nu) + live.floor * S);`}
-  let k = -2.0 / 3.0 * (1.0 + m.w) * (tau - 1.0);
-  let s = k * vec4f(g[0].x - tr, g[1].y - tr, xy, xz);
-  ${laminar ? "let there = 3.0 * live.nu * F.scale - 0.5;" : "let there = 3.0 * (live.nu * F.scale + eddy(nut / wide, live.nu * F.scale) + live.floor * S * wide) - 0.5;"}
+  let d = drawn(m, nut, g);
+  let s = d.x.s;
+  ${laminar ? "let there = 3.0 * live.nu * F.scale - 0.5;" : "let there = 3.0 * (live.nu * F.scale + eddy(nut / wide, live.nu * F.scale) + live.floor * d.shear * wide) - 0.5;"}
   // With a relaxation time near one, those cells hold no stress to go by.
-  if (abs(there) < 0.05) { return State(m, s, k * yz, nut); }
-  let fit = (tau - 1.0) / (there * wide);
-  return State(m, vec4f(lesser(fit * held.x, s.x), lesser(fit * held.y, s.y), lesser(fit * held.z, s.z), lesser(fit * held.w, s.w)), lesser(fit * heldYz, k * yz), nut);
+  if (abs(there) < 0.05) { return d.x; }
+  let fit = (d.tau - 1.0) / (there * wide);
+  return State(m, vec4f(lesser(fit * held.x, s.x), lesser(fit * held.y, s.y), lesser(fit * held.z, s.z), lesser(fit * held.w, s.w)), lesser(fit * heldYz, d.x.yz), nut);
 }
 // A cell of the level being read, \`by\` cells off cell n: whether it is open, its flow and its eddy viscosity.
 struct Seen { open: bool, m: vec4f, nut: f32, s: vec4f, yz: f32 };
@@ -687,6 +695,75 @@ fn averageSeams(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
 }
 `;
 }
+
+/**
+ * Starts a grid from the flow another has solved. Each cell looks up its own place in the finest cells
+ * the other has there and takes the flow between them. `was` says how the other's cells lie, and `map`
+ * holds which brick solves each place, and the bits of every brick's open cells.
+ */
+export const inheritShader = (laminar: boolean) => /* wgsl */ `
+${common}
+struct Was { first: u32, own: u32, cap: u32, head: u32, lo: vec3i, base: u32, n: vec3i, at: u32 };
+struct Other { shift: vec3f, ratio: f32, levels: u32, masks: u32, pace: f32, spare: f32, was: array<Was, 12> };
+@group(1) @binding(1) var<uniform> O: Other;
+@group(1) @binding(2) var<storage, read> old: array<u32>;
+@group(1) @binding(3) var<storage, read> map: array<u32>;
+${drawnState(laminar)}
+struct Took { m: vec4f, nut: f32, share: f32, g: mat3x3f };
+// The flow at x, in cells of the other's level l, from the open cells it solves around there.
+fn take(l: u32, x: vec3f) -> Took {
+  let v = O.was[l];
+  let base = floor(x);
+  let t = x - base;
+  var out = Took();
+  var gap = vec3f(0.0);
+  for (var k = 0u; k < 8u; k++) {
+    let far = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u);
+    let c = vec3i(base) + vec3i(far);
+    let w3 = mix(1.0 - t, t, vec3f(far));
+    let s = (2.0 * vec3f(far) - 1.0) * vec3f(w3.y * w3.z, w3.x * w3.z, w3.x * w3.y);
+    let b = (c >> vec3u(2u)) - v.lo;
+    var id = -1;
+    if (all(b >= vec3i(0)) && all(b < v.n)) { id = bitcast<i32>(map[v.at + u32(b.x + v.n.x * (b.y + v.n.y * b.z))]); }
+    let i = u32(c.x & 3) + 4u * u32(c.y & 3) + 16u * u32(c.z & 3);
+    if (id < 0 || ((map[O.masks + 2u * u32(id) + (i >> 5u)] >> (i & 31u)) & 1u) == 0u) { gap += s; continue; }
+    let p = u32(id) - v.first + v.head;
+    let n = (v.base + select(p, p - v.cap, p >= v.cap)) * ${64 * WORDS}u + i;
+    let m = unpackFlow(old[n], old[n + 64u], old[n + 128u]);
+    let w = w3.x * w3.y * w3.z;
+    out.m += w * m;
+    out.nut += w * unpackNut(old[n + 128u]);
+    out.share += w;
+    out.g[0] += s.x * m.xyz; out.g[1] += s.y * m.xyz; out.g[2] += s.z * m.xyz;
+  }
+  if (out.share > 0.0) {
+    out.m /= out.share;
+    out.nut /= out.share;
+    for (var a = 0; a < 3; a++) { out.g[a] += gap[a] * out.m.xyz; }
+  }
+  return out;
+}
+@compute @workgroup_size(64)
+fn inherit(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
+  let b = L.first + wg.x + wg.y * 32768u;
+  if (b >= L.first + L.own) { return; }
+  let p = near[b * ${ROW}u + 27u];
+  // This cell's middle, in the other's cells at its level 0.
+  let x = (vec3f(vec3u(p & 4095u, (p >> 12u) & 1023u, p >> 22u) * 4u + vec3u(li & 3u, (li >> 2u) & 3u, li >> 4u)) + 0.5) * O.ratio / L.scale + O.shift;
+  var best = Took();
+  var wide = 1.0;
+  for (var l = i32(O.levels) - 1; l >= 0; l--) {
+    let scale = f32(1u << u32(l));
+    let t = take(u32(l), x * scale - 0.5);
+    if (t.share > best.share + 0.25) { best = t; wide = scale; }
+    if (best.share > 0.5) { break; }
+  }
+  // Air that opens where the other had none starts at rest. Cells are \`size\` of the other's wide.
+  let size = O.ratio * wide / L.scale;
+  let m = best.m * vec4f(vec3f(O.pace), O.pace * O.pace);
+  put(spotOf(L, b, li, L.head), drawn(m, best.nut * O.pace / size, best.g * (size * O.pace)).x, 0.5);
+}
+`;
 
 export const reduceShader = /* wgsl */ `
 @group(0) @binding(0) var<storage, read> near: array<u32>;

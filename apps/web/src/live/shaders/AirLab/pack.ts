@@ -16,6 +16,17 @@ const SOLID = 0xffffffff,
 
 export type Packed = ReturnType<typeof pack>;
 
+/** Two words for each brick that levels solve: the bits of its open cells. */
+export function openCells(t: Packed) {
+  const masks = new Uint32Array(2 * t.own).fill(0xffffffff);
+  for (let b = 0; b < t.own; b++) {
+    const at = t.near[b * ROW + 28]!;
+    if (at >= OPEN) continue;
+    for (let c = 0; c < 64; c++) if (t.tags[at * 64 + c] === SOLID) masks[2 * b + (c >> 5)] = masks[2 * b + (c >> 5)]! & ~(1 << (c & 31));
+  }
+  return masks;
+}
+
 const float = new Float32Array(1),
   word = new Uint32Array(float.buffer),
   half = (v: number) => {
@@ -177,12 +188,15 @@ export function pack(t: Tree, p: Plan) {
   const upstream = freeStream(t, p);
   const shown: number[] = [];
   const windows: number[] = [],
-    seams: number[] = [];
+    seams: number[] = [],
+    atlas: number[] = [];
   const total = t.levels.reduce((n, g) => n + g.id.length, 0);
   const starts = t.levels.map(g => {
     const start = windows.length;
     for (const b of g.id) {
-      if (b > 0 && b < g.first + g.own && (b === upstream >> 6 || inView(g, b))) windows.push(shown.push(ids[b]!) - 1);
+      const solved = b >= g.first && b < g.first + g.own;
+      atlas.push(solved ? ids[b]! : -1);
+      if (solved && (b === upstream >> 6 || inView(g, b))) windows.push(shown.push(ids[b]!) - 1);
       else windows.push(b === 0 ? -2 : -1);
     }
     return start;
@@ -226,6 +240,8 @@ export function pack(t: Tree, p: Plan) {
     upstream: Math.max(0, upAt),
     windows: t.levels.map((g, l) => ({ lo: g.lo, n: g.n as V3, at: starts[l]! })),
     places: new Int32Array([...windows, ...seams]),
+    /** Which brick solves each place of the windows, or -1. */
+    atlas: new Int32Array(atlas),
     seams: total,
   };
 }

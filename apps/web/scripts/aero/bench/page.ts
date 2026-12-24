@@ -7,6 +7,7 @@ import { boxTree } from "./box";
 import { flows, ghia } from "./cases";
 
 type V3 = [number, number, number];
+type Origin = { solver: Awaited<ReturnType<typeof createSolver>>; plan: Plan };
 type Plan = grid.Plan;
 type Tree = grid.Tree;
 const { finest, grow, plan } = grid;
@@ -25,6 +26,7 @@ export type Result = {
 };
 declare global {
   interface Window {
+    climb(name: string, rungs: [size: number, from: number, until: number][], shift?: [number, number]): Promise<Result[]>;
     bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
   }
 }
@@ -42,10 +44,10 @@ const open = () =>
     return device;
   })());
 const pipes = new Map<boolean, ReturnType<typeof solverPipelines>>();
-async function make(p: Plan, t: Tree) {
+async function make(p: Plan, t: Tree, from?: Origin) {
   const device = await open();
   if (!pipes.has(p.laminar)) pipes.set(p.laminar, solverPipelines(device, p.laminar));
-  return { device, solver: await createSolver(device, p, isNew ? pack(t, p) : (t as unknown as Packed), await pipes.get(p.laminar)!), solved: t.solved, tree: t };
+  return { device, solver: await createSolver(device, p, isNew ? pack(t, p) : (t as unknown as Packed), await pipes.get(p.laminar)!, from), solved: t.solved, tree: t };
 }
 type Made = Awaited<ReturnType<typeof make>>;
 
@@ -145,7 +147,7 @@ async function vortex(size: number, re: number, until: number): Promise<Result> 
 }
 /** Sets a one-level box's state. */
 function write({ device, solver, tree }: Made, p: Plan, of: (x: number, y: number, z: number) => { m: [number, number, number, number]; xx: number; yy: number }) {
-  const s = solver as unknown as { cells?: GPUBuffer; place?: (l: number, id: number) => number; pops?: GPUBuffer; vels?: GPUBuffer[] };
+  const s = solver as unknown as { cells?: GPUBuffer; spot?: (l: number) => { base: number; head: number }; pops?: GPUBuffer; vels?: GPUBuffer[] };
   const g = tree.levels[0]!;
   const N = tree.bricks * 64;
   const cells = s.cells && new Uint32Array(s.cells.size / 4),
@@ -163,7 +165,7 @@ function write({ device, solver, tree }: Made, p: Plan, of: (x: number, y: numbe
         const nu = (p.nu * p.lattice) / p.dx0,
           keep = 1 - 1 / (0.5 + 3 * nu);
         if (cells) {
-          const at = s.place!(0, id - 1) * 320 + c;
+          const at = (s.spot!(0).base + id - 1) * 320 + c;
           packCell(m, [xx * (0.5 + 3 * nu) / nu / 3 * keep, yy * (0.5 + 3 * nu) / nu / 3 * keep, 0, 0, 0], 0).forEach((w, i) => (cells[at + 64 * i] = w));
           continue;
         }
@@ -228,7 +230,7 @@ async function step(size: number, re: number, until: number): Promise<Result> {
 }
 
 /** Loads on a body in the open grid the card uses. */
-async function body(f: (typeof flows)[number], size: number, shift: [number, number] = [0, 0]): Promise<Result> {
+async function body(f: (typeof flows)[number], size: number, shift: [number, number] = [0, 0], from?: Origin, keep?: (o: Origin) => void): Promise<Result> {
   const mesh = f.mesh!();
   const t = f.turbulent;
   let p: Plan;
@@ -237,7 +239,8 @@ async function body(f: (typeof flows)[number], size: number, shift: [number, num
   else p = across(size, f.re);
   shift.forEach((s, a) => (p.origin[a] = p.origin[a]! + s * finest(p)));
   const tree = grow(mesh, p);
-  const made = await make(p, tree);
+  const made = await make(p, tree, from);
+  from?.solver.dispose();
   const area = f.kind === "cylinder" ? p.size[2] * 4 * p.dx0 : (t?.area ?? frontalArea(mesh)) / (mesh.half ? 2 : 1);
   const unit = 1 / (0.5 * 1.225 * p.speed ** 2 * area);
   const trace: Trace = [];
@@ -268,7 +271,9 @@ async function body(f: (typeof flows)[number], size: number, shift: [number, num
     });
     found.St = (ups.length - 1) / (ups[ups.length - 1]! - ups[0]!);
   }
-  return finish(made, seconds, trace, found);
+  if (!keep) return finish(made, seconds, trace, found);
+  keep({ solver: made.solver, plan: p });
+  return tell(made, seconds, trace, found);
 }
 const longest = (xyz: Float32Array) => {
   let [lo, hi] = [Infinity, -Infinity];
@@ -303,11 +308,21 @@ function across(size: number, re: number): Plan {
     speed: 1, road: false, half: true, belt: 0, lattice: 0, dt: 0, through: 0, reynolds: re, nu: 1 / re, laminar: true, sponge: true,
   });
 }
-function finish({ solver, solved }: Made, seconds: number, trace: Trace, found: Record<string, number>): Result {
-  const out = { found, cells: solved, memory: solver.memory, seconds, rate: (solver.step * solver.work) / seconds, trace };
-  solver.dispose();
+const tell = ({ solver, solved }: Made, seconds: number, trace: Trace, found: Record<string, number>): Result => ({ found, cells: solved, memory: solver.memory, seconds, rate: (solver.step * solver.work) / seconds, trace });
+function finish(made: Made, seconds: number, trace: Trace, found: Record<string, number>): Result {
+  const out = tell(made, seconds, trace, found);
+  made.solver.dispose();
   return out;
 }
+/** Solves on one grid after another, each starting from the air the last one moved. A rung is a size and when it stops and starts averaging. */
+window.climb = async (name, rungs, shift) => {
+  const f = flows.find(c => c.name === name)!;
+  let from: Origin | undefined;
+  const out: Result[] = [];
+  for (const [size, start, until] of rungs) out.push(await body({ ...f, from: start, until }, size, shift, from, o => (from = o)));
+  from?.solver.dispose();
+  return out;
+};
 window.bench = (name, size, shift, until) => {
   const given = flows.find(c => c.name === name)!;
   const f = until ? { ...given, until, from: Math.min(given.from, until / 2) } : given;
