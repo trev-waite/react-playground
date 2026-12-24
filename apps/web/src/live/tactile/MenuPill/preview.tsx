@@ -8,7 +8,7 @@ export const meta: FamilyMemberMeta = {
 };
 
 const SECTIONS = ["Work", "Notes", "Contact"];
-const LAYOUTS = ["Studio", "Grid", "List"];
+const LAYOUTS = ["Grid", "List"];
 
 function MoonIcon() {
   return (

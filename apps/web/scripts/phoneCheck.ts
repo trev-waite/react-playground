@@ -1133,11 +1133,11 @@ async function checkFoldedMenu(viewport: { width: number; height: number }) {
   const card = await openPage(page, "tactile");
   await card.getByRole("button", { name: "Open site menu" }).tap();
   const menu = card.getByRole("navigation", { name: "site menu" });
-  await menu.evaluate(nav => Promise.all(nav.closest("[data-open]")!.getAnimations({ subtree: true }).map(animation => animation.finished)));
+  await page.waitForFunction(nav => nav?.closest("[data-open]")?.getAnimations({ subtree: true }).length === 0, await menu.elementHandle(), { timeout: SETTLE_TIMEOUT_MS });
   const [opened, below] = [await menu.boundingBox(), await card.getByRole("button", { name: /^Clicked/ }).boundingBox()];
   if (!opened || !below || opened.y + opened.height > below.y) failures.push(`Tactile Controls' open menu at ${viewport.width}px should stop short of the button below it.`);
   const items = menu.getByRole("button");
-  if (await items.count() !== 8) failures.push(`Tactile Controls' open menu at ${viewport.width}px should show its 8 items, not ${await items.count()}.`);
+  if (await items.count() !== 7) failures.push(`Tactile Controls' open menu at ${viewport.width}px should show its 7 items, not ${await items.count()}.`);
   const covered = await items.evaluateAll(buttons => buttons.flatMap(item => {
     const box = item.getBoundingClientRect();
     const room = item.closest("nav")!.getBoundingClientRect();
