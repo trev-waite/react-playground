@@ -11,9 +11,9 @@ type Motion = (
   turbo: number,
 ) => [number, number, number, number, number?];
 
-type UnitPart = "exhaust" | "cooling" | "engine" | "battery" | "gearbox" | "cell" | "frame";
+type UnitPart = "exhaust" | "cooling" | "engine" | "battery" | "gearbox" | "cell" | "seat" | "frame";
 
-type UnitRange = { part: UnitPart; caseSide: number; start: number; end: number };
+export type UnitRange = { part: UnitPart; caseSide: number; start: number; end: number };
 
 export const X: V = [1, 0, 0],
   Y: V = [0, 1, 0],

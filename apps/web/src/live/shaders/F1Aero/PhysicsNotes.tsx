@@ -1,10 +1,10 @@
-import { type RefObject, useEffect, useEffectEvent, useRef } from "react";
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { tyreLoads } from "./aeroPlatform";
 import { measured } from "./bodyShapeData";
-import { type Setup, airDensity } from "./car";
+import { type Setup, airDensity, baseline, topSpeed } from "./car";
 import { icon, signed } from "./Controls";
 import styles from "./F1Aero.module.css";
-import { type Platform, heaveSensitivity } from "./loads";
+import { type Platform, heaveSensitivity, settled } from "./loads";
 import { pi } from "./maths";
 import type { Mode } from "./views";
 
@@ -19,6 +19,8 @@ type Props = {
   anchor: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 };
+
+const share = ({ solution }: Platform) => (100 * solution.axles.balance).toFixed(1);
 
 /** What each view models, what it leaves out, and the numbers behind the readings. */
 export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClose }: Props) {
@@ -49,6 +51,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
     );
     return () => events.abort();
   }, [anchor]);
+  const [[slow, fast]] = useState(() => [settled(baseline), settled({ ...baseline, speed: topSpeed })] as const);
   const result = platform.solution;
   const tyres = tyreLoads(result.axles, platform.plank);
   const sensitivity = mode === "Aero" ? heaveSensitivity(setup, platform) : null;
@@ -242,8 +245,9 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             remaining load and adds friction drag, which is not included in the aerodynamic drag above. Balance is the front axle&apos;s share of downforce,
             taken from load centres and the pitching moment of drag about the rear contact patch. Heave
             sensitivity raises every clearance by 1 mm about the loaded attitude. Floor load peaks near 30 mm
-            throat clearance and falls to about a third at skid-block contact. The default setup settles to about
-            40 mm at 240 km/h and 23 mm at 340 km/h, past the peak, and the balance moves forward by about two points.
+            throat clearance and falls to about a third at skid-block contact. The default setup settles to about{" "}
+            {slow.ride.toFixed(0)} mm at {baseline.speed} km/h and {fast.ride.toFixed(0)} mm at {topSpeed} km/h, past the peak, and the front
+            axle&apos;s share goes from {share(slow)}% to {share(fast)}%.
           </p>
           <p>
             <b>Pressure.</b> {real ? "Amber" : "Orange"} marks pressure above ambient and blue marks suction. Lines join equal pressure.

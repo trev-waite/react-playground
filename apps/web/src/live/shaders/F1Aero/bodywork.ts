@@ -37,15 +37,18 @@ export const tub = [
   [-1.484, 0.72, 0.019, 0.297, 0.129],
 ];
 
-export function sectionAtX(path: number[][], x: number, lo = 0) {
+function whereX(path: number[][], x: number, lo = 0) {
   let hi = path.length - 1;
   for (let i = 0; i < 13; i++) {
     const t = (lo + hi) / 2;
     if (station(path, t / (path.length - 1))[0]! < x) lo = t;
     else hi = t;
   }
-  return station(path, hi / (path.length - 1)) as [number, number, number, number, number];
+  return hi / (path.length - 1);
 }
+
+export const sectionAtX = (path: number[][], x: number, lo = 0) =>
+  station(path, whereX(path, x, lo)) as [number, number, number, number, number];
 
 // Invert the tub cross-section to seat the sidepod fillets against the actual wall.
 export function wallWidth(x: number, y: number, first = openingStart) {
@@ -164,6 +167,9 @@ export function podSurface(u: number, v: number, s: number): V {
   const beam = inner + z * w;
   return [x, height, s * (blend ? mix(beam, wallWidth(x, height) + 0.003, blend) : beam)];
 }
+
+/** Height of the bed of the channel along the pod's crown, its lowest skin over the radiator. */
+export const podBed = (x: number) => podSurface(whereX(podStations, x), 5 / 16, 1)[1];
 
 // A radiused carbon sill follows the underside and turns out onto the floor.
 export function podFoot(u: number, v: number, s: number): V {

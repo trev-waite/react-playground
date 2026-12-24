@@ -1,6 +1,6 @@
 import { watchTone } from "@/live/kit/Stage/tone";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { baseline } from "./car";
+import { baseline, topSpeed } from "./car";
 import { icon, Segmented, signed, Slider } from "./Controls";
 import { DriverInputs, DriverModes, DriverReadings } from "./DriverPanel";
 import { driveRatio, finalDrive } from "./drivetrain";
@@ -27,7 +27,7 @@ const controls = [
   ["ride", "Static ride", 18, 95, 1, "mm"],
   ["frontOpening", "Front flap", 0, 100, 1, "%"],
   ["opening", "Rear flap", 0, 100, 1, "%"],
-  ["speed", "Air speed", 60, 340, 5, "km/h"],
+  ["speed", "Air speed", 60, topSpeed, 5, "km/h"],
 ] as const;
 const viewNames = Object.keys(views) as (keyof typeof views)[];
 const studies = (Object.keys(driveViews) as Study[]).filter(name => name !== "Cockpit");

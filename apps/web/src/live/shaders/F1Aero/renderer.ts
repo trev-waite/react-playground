@@ -20,7 +20,7 @@ import { buildStreamlines, flowBuffer, phasePeriod, traceCount, wakeTraces } fro
 import { type AxleRange, identityFrame, runningFrames, steeredFrame, steeredParts } from "./suspension";
 import { channels, type Tone, toneColors, tones } from "./tones";
 import { rearTyre, rollingRatio } from "./tyres";
-import { axleName, perches, type Settings, type View } from "./views";
+import { axleName, perches, type Settings, showsShut, type View } from "./views";
 import { volumeRide } from "./volumeFlow";
 import { vortexFragment, vortexPass, vortexVertex } from "./vortexFilaments";
 import { vortexLabels } from "./vortexLabels";
@@ -738,10 +738,9 @@ void main(){
           gl.uniformMatrix4fv(u.joints, false, transforms);
         }
         if (pass !== "shell") {
-          // With the bodywork on, only what the cockpit's opening shows.
           const shut = assembling && spread <= 0.01;
           for (const piece of assembly.parts) {
-            if (shut && (piece.part !== "cell" || piece.caseSide)) continue;
+            if (shut && !showsShut(piece)) continue;
             if (drive.cutaway && (piece.caseSide === 2 || (piece.caseSide * across[0] >= 0 && piece.caseSide !== 0)))
               continue;
             const visible =

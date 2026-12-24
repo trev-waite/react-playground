@@ -1,7 +1,7 @@
 import { axleLoads, heaveStiffness, settle } from "./aeroPlatform";
 import { diffuserLayer } from "./boundaryLayer";
 import { measured } from "./bodyShapeData";
-import { airDensity, basePressure, baseline, frontWingX, type Setup, throatX } from "./car";
+import { airDensity, basePressure, baseline, type Setup, throatX } from "./car";
 import { channelRise, floorHalf, floorPlan, floorStrips, keelHalf, plankContact } from "./floor";
 import { diveSection, diveSpan, diveTip, tipWidth } from "./frontEndplate";
 import { clamp, mix, pi, smooth, type V } from "./maths";
@@ -64,8 +64,6 @@ function trailing([x, y, z]: V, circulation: number, gap: number) {
 
 /** Points along the rear wing's half span, where it reads the front wing's wake. */
 const rearStations = Array.from({ length: 6 }, (_, i): V => [sections[1]!.x, sections[1]!.y, (span / 2) * ((i + 0.5) / 6)]);
-
-export const platform = { contact: plankContact, stiffness: heaveStiffness(deflection), throat: throatX, wing: frontWingX };
 
 // At fixed geometry Re varies with U. The turbulent flat-plate estimates for
 // displacement thickness and skin friction both scale as Re^(-1/5).
@@ -205,6 +203,7 @@ export function loads(
   );
   return {
     axles,
+    frontX,
     displacementChange,
     diffuserFlow,
     profileDrag,
@@ -238,6 +237,14 @@ export const totals = ({ down, frontLoad, drag, frontDrag }: Solution) => ({
   down: down + frontLoad,
   drag: drag + frontDrag,
 });
+
+// The front wing reads its clearance at its load centre in the baseline setup.
+export const platform = {
+  contact: plankContact,
+  stiffness: heaveStiffness(deflection),
+  throat: throatX,
+  wing: operatingLoads(baseline).frontX,
+};
 
 export type Platform = ReturnType<typeof settled>;
 

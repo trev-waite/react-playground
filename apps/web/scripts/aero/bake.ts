@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bodyShape } from "./bodyShape";
-import { tunnelMask } from "./tunnelMask";
+import { rolling, tunnelMask } from "./tunnelMask";
 import { saveWakeShape, wakeShape } from "./wakeShape";
 
 const component = join(import.meta.dir, "../../src/live/shaders/F1Aero");
@@ -32,7 +32,7 @@ async function calculate(config: readonly [number, number, number]) {
   const output = join(dir, name + ".bin");
   const input = join(dir, name + ".mask");
   await Bun.write(input, tunnelMask(...config));
-  await run(program, input, output);
+  await run(program, input, output, ...rolling.map(String));
   const data = new Float32Array(await Bun.file(output).arrayBuffer());
   const half = 13 * 144 * 4;
   if (data.length !== 27 * half || !data.every(Number.isFinite)) throw new Error("Invalid field");

@@ -1,5 +1,5 @@
 import { baseline } from "./car";
-import { mix, pi, smooth, tau } from "./maths";
+import { mix, pi, smooth, solveLinear, tau } from "./maths";
 import { foil, sections } from "./wings";
 
 /** Share of the ideal span loading a plain wing reaches. The wings of NASA TN D-926 bear it out. */
@@ -77,11 +77,6 @@ function wingShape(
   return { panels, length, aspect, beta2, spanFactor, direct, upwash };
 }
 
-function eliminate(row: Float64Array, top: Float64Array, column: number) {
-  const f = row[column]! / top[column]!;
-  for (let k = column + 1; k < top.length; k++) row[k] = row[k]! - f * top[k]!;
-}
-
 // Keep the few most recent results of a pure function.
 function recent<A extends unknown[], T>(size: number, solve: (...args: A) => T) {
   const kept: { args: A; value: T }[] = [];
@@ -139,21 +134,7 @@ const wingAt = recent(
       row[n] = p.slope - onset * factor;
       return row;
     });
-    // Gaussian elimination with partial pivoting.
-    for (let j = 0; j < n; j++) {
-      let pivot = j;
-      for (let i = j + 1; i < n; i++) if (Math.abs(rows[i]![j]!) > Math.abs(rows[pivot]![j]!)) pivot = i;
-      const top = rows[pivot]!;
-      rows[pivot] = rows[j]!;
-      rows[j] = top;
-      for (let i = j + 1; i < n; i++) eliminate(rows[i]!, top, j);
-    }
-    for (let i = n - 1; i >= 0; i--) {
-      const row = rows[i]!;
-      let sum = row[n]!;
-      for (let k = i + 1; k < n; k++) sum -= row[k]! * panels[k]!.strength;
-      panels[i]!.strength = sum / row[i]!;
-    }
+    solveLinear(rows).forEach((strength, i) => (panels[i]!.strength = strength));
     let circulation = 0;
     for (const p of panels) circulation += p.strength;
     const cl = (2 * circulation) / length;

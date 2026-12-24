@@ -1,4 +1,4 @@
-import type { Surface } from "./bodywork";
+import { intakePoint, podBed, type Surface } from "./bodywork";
 import { bankPoint, camHeight, camOffset } from "./drivetrain";
 import { black, bright, carbon, cast, gold, rubber, steel, weave } from "./materials";
 import { mix, tau, type V } from "./maths";
@@ -48,14 +48,20 @@ export function* cooling(kit: UnitMesher) {
   yield;
   // Each pod's duct opens under a radiator that lies back towards the tail,
   // so air comes up through the core and leaves over the engine.
-  const lean = (0.3 - 0.41) / (-1.24 + 1.6);
-  const core = (x: number, out = 0) => 0.41 + lean * (x + 1.6) + out;
+  const front = podBed(-1.6) - 0.045,
+    rear = podBed(-1.24) - 0.063;
+  const core = (x: number, out = 0) => mix(front, rear, (x + 1.6) / 0.36) + out;
+  // It starts where the inlet's own duct ends.
+  const mouth = Array.from({ length: 64 }, (_, i) => intakePoint(1, i / 64, 1));
+  const [x, ...ends] = [0, 1, 2].map(k => mouth.map(p => p[k]!)) as [number[], number[], number[]];
   const duct = [
-    [-1.65, 0.327, 0.44, 0.34, 0.504],
-    [-1.6, 0.308, 0.392, 0.325, 0.55],
-    [-1.45, 0.272, 0.343, 0.305, 0.59],
-    [-1.31, 0.272, 0.3, 0.3, 0.56],
-    [-1.24, 0.277, 0.283, 0.3, 0.54],
+    [x[0]!, ...ends.flatMap(end => [Math.min(...end), Math.max(...end)])],
+    ...[
+      [-1.6, 0.308, 0.325, 0.55],
+      [-1.45, 0.272, 0.305, 0.59],
+      [-1.31, 0.272, 0.3, 0.56],
+      [-1.24, 0.277, 0.3, 0.54],
+    ].map(([x, floor, inner, outer]) => [x!, floor!, core(x!, -0.017), inner!, outer!]),
   ];
   const between = (x: number) => {
     const i = Math.max(1, duct.findIndex(row => row[0]! >= x));
@@ -101,18 +107,18 @@ export function* cooling(kit: UnitMesher) {
     hose(
       black,
       [
-        [-1.6, 0.41, s * 0.31],
-        [-1.5, 0.424, s * 0.306],
-        [-1.24, 0.392, s * 0.302],
+        [-1.6, core(-1.6), s * 0.31],
+        [-1.5, core(-1.5, 0.028), s * 0.306],
+        [-1.24, core(-1.24, 0.03), s * 0.302],
         [-1.12, 0.33, s * 0.27],
         [-1.05, 0.262, s * 0.18],
       ],
-      0.015,
+      0.011,
     );
     hose(
       black,
       [
-        [-1.24, 0.3, s * 0.3],
+        [-1.24, core(-1.24), s * 0.3],
         [-1.19, 0.27, s * 0.3],
         [-1.11, 0.2, s * 0.24],
         [-1.05, 0.17, s * 0.13],
@@ -127,7 +133,7 @@ export function* cooling(kit: UnitMesher) {
         [-1.356, 0.158, s * 0.292],
         [-1.42, 0.2, s * 0.31],
         [-1.5, 0.32, s * 0.308],
-        [-1.585, 0.38, s * 0.306],
+        [-1.585, core(-1.585, -0.025), s * 0.306],
       ],
       0.009,
     );

@@ -2,6 +2,7 @@ import { frontAxle, type Setup } from "./car";
 import { pi, type V } from "./maths";
 import type { RaceCar } from "./raceCar";
 import type { Tone } from "./tones";
+import type { UnitRange } from "./unitTools";
 
 export const driveViews = {
   Assembly: { target: -1.84, yaw: -0.42, pitch: 0.36, zoom: 0.62 },
@@ -36,6 +37,9 @@ export function inspectionView(study: Study, brakes = false) {
 export const driveDefaults = { spread: 100, rpm: 9600, gear: 5, play: 1, brakes: false, perch: "Driver" as Perch };
 
 export type Drive = typeof driveDefaults & { study: Study; cutaway: boolean };
+
+/** What the cockpit's opening shows of the car's inside with the bodywork on. */
+export const showsShut = ({ part, caseSide }: UnitRange) => part === "seat" || (part === "cell" && !caseSide);
 
 export const axleName = (view?: Study) => view === "Front axle" || view === "Rear axle";
 

@@ -1,5 +1,6 @@
 // Offline D3Q19 BGK tunnel. Coordinates in cells, velocity in cells/step.
-// Input is a half-car occupancy map, x fastest, then height, then half-span.
+// Input is a half-car occupancy map, x fastest, then height, then half-span,
+// followed by the rear axle, the wheelbase and the front and rear hub heights.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -29,8 +30,10 @@ float eq(int q, float rho, float a, float b, float c, float base) {
   return w(q) * rho * (base + d * (3 + 4.5f * d));
 }
 int main(int argc, char **argv) {
-  if (argc != 3)
+  if (argc != 7)
     return 1;
+  const float axle = atof(argv[3]), wheelbase = atof(argv[4]),
+              hubs[] = {float(atof(argv[5])), float(atof(argv[6]))};
   vector<unsigned char> solid(N);
   FILE *file = fopen(argv[1], "rb");
   if (!file || fread(solid.data(), 1, N, file) != N)
@@ -112,11 +115,11 @@ int main(int argc, char **argv) {
       else if (solid[p - offset[q]] == 2 && p + offset[q] >= 0 &&
                p + offset[q] < N && !solid[p + offset[q]]) {
         // Rolling tyre velocity at the halfway bounce-back link.
-        float h = y + .5f - .5f * dy[q], s = x + .5f - .5f * dx[q] - 88;
-        bool front = s < -26;
+        float h = y + .5f - .5f * dy[q], s = x + .5f - .5f * dx[q] - axle;
+        bool front = s < -wheelbase / 2;
         if (front)
-          s += 52;
-        float radius = front ? 5.53f : 5.57f;
+          s += wheelbase;
+        float radius = hubs[front ? 0 : 1];
         a = U * (1 - h / radius);
         b = U * s / radius;
       }

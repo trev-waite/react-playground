@@ -1,5 +1,5 @@
 import { endplateWall } from "./frontEndplate";
-import { mix, pi, table, tau } from "./maths";
+import { mix, pi, solveLinear, table, tau } from "./maths";
 import { endplateBeam, frontHalf, frontPoint, frontSections, pivotX, rearEndplate, rearPoint, sections, span } from "./wings";
 
 /** Height above the reference plane and distance from the centreline. */
@@ -36,7 +36,7 @@ export function relief(traces: Trace[], ground?: number) {
       dz = middle[1] - z;
     return (dz * run + dy * rise) / (tau * Math.hypot(rise, run) * (dy * dy + dz * dz));
   };
-  const rows = panels.map(p => [
+  const rows = panels.map(p => Float64Array.from([
     ...panels.map(({ a, b }) => {
       let flow = 0;
       for (const side of [1, -1])
@@ -50,18 +50,9 @@ export function relief(traces: Trace[], ground?: number) {
       return flow;
     }),
     -p.run / Math.hypot(p.rise, p.run),
-  ]);
-  const n = panels.length;
-  for (let j = 0; j < n; j++) {
-    const pivot = rows[j]!;
-    for (let i = 0; i < n; i++) {
-      if (i === j) continue;
-      const row = rows[i]!,
-        f = row[j]! / pivot[j]!;
-      for (let k = j; k <= n; k++) row[k] = row[k]! - f * pivot[k]!;
-    }
-  }
-  const lift = panels.reduce((sum, { run }, i) => sum + (2 * run * rows[i]![n]!) / rows[i]![i]!, 0);
+  ]));
+  const strengths = solveLinear(rows);
+  const lift = panels.reduce((sum, { run }, i) => sum + 2 * run * strengths[i]!, 0);
   const width = 2 * traces[0]!.at(1)[1];
   return Math.abs((4 * lift) / (pi * width * width));
 }

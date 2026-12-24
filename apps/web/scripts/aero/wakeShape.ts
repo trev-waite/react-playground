@@ -6,10 +6,12 @@ const record = join(import.meta.dir, "wakeShape.json");
 /** Both ends of the ride and flap ranges, and the middle: enough to see every part of the car move through the grid. */
 const setups = [[18, 0, 0], [56.5, 50, 50], [95, 100, 100]] as const;
 
-/** What the tunnel is given to solve: the car's cells in its grid, and the solver itself. */
+/** What the tunnel is given to solve: the car's cells in its grid, and the programs that solve it. */
 export async function wakeShape() {
+  const solver = new Bun.CryptoHasher("sha256");
+  for (const file of ["wake.cpp", "bake.ts"]) solver.update(await Bun.file(join(import.meta.dir, file)).text());
   return {
-    solver: new Bun.CryptoHasher("sha256").update(await Bun.file(join(import.meta.dir, "wake.cpp")).text()).digest("hex"),
+    solver: solver.digest("hex"),
     masks: setups.map(([ride, front, rear]) => tunnelMask(ride, front, rear)),
   };
 }

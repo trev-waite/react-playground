@@ -1,5 +1,6 @@
 import { station } from "./bodywork";
 import { cover } from "./coverMesh";
+import { tailpipeY } from "./drivetrain";
 import { floorBody } from "./floorMesh";
 import { nose } from "./frontMesh";
 import { alloy, carbon, graphite, ground, lamp, pearl, rearPaint, titanium, weave } from "./materials";
@@ -41,7 +42,7 @@ export function* chassisSteps(car: Mesher) {
     0.62,
   );
   panel([0, 0, 0], "housing");
-  const pipe: V = [0, 0.493, 0];
+  const pipe: V = [0, tailpipeY, 0];
   lathe(
     titanium,
     pipe,

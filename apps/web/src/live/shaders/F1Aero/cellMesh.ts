@@ -101,19 +101,6 @@ export function* cell(kit: UnitMesher) {
     drum(cast, [p[0] + 0.018, p[1] + 0.002, 0], [1, 0.08, 0], 0.02, 0.0165);
   }
   finish("cell");
-  yield;
-  frame(satin, -2.37, 0.05, 0.02);
-  frame(satin, -1.64, 0.036, 0.022);
-  // The last frame is open: the oil tank and the motor-generator sit in its recess.
-  frame(satin, stern - 0.012, 0.046, 0.024);
-  // Six studs carry the engine as a stressed member.
-  for (const s of [-1, 1])
-    for (const [y, z] of chassisMounts) {
-      const root = Math.min(z, 0.25);
-      tube(cast, [stern - 0.1, mix(y, 0.27, 0.18), s * root], [stern - 0.004, y, s * z], 0.026, 0.017, 18);
-      drum(cast, [stern - 0.006, y, s * z], X, 0.007, 0.021);
-      drum(steel, [stern - 0.02, y, s * z], X, 0.06, 0.0065);
-    }
   // Seat shell, moulded to the driver.
   const back = [
     [-2.22, 0.33, 0.19],
@@ -131,6 +118,20 @@ export function* cell(kit: UnitMesher) {
         rise = 0.13 * Math.abs(t) ** 3.4 * Math.sin(pi * mix(0.16, 0.8, u));
       return [x + thick * u - rise * 0.55 * u, y + rise - thick * (1 - u), t * half];
     });
+  finish("seat");
+  yield;
+  frame(satin, -2.37, 0.05, 0.02);
+  frame(satin, -1.64, 0.036, 0.022);
+  // The last frame is open: the oil tank and the motor-generator sit in its recess.
+  frame(satin, stern - 0.012, 0.046, 0.024);
+  // Six studs carry the engine as a stressed member.
+  for (const s of [-1, 1])
+    for (const [y, z] of chassisMounts) {
+      const root = Math.min(z, 0.25);
+      tube(cast, [stern - 0.1, mix(y, 0.27, 0.18), s * root], [stern - 0.004, y, s * z], 0.026, 0.017, 18);
+      drum(cast, [stern - 0.006, y, s * z], X, 0.007, 0.021);
+      drum(steel, [stern - 0.02, y, s * z], X, 0.06, 0.0065);
+    }
   yield;
   // Titanium halo and roll hoop. The painted fairings lift away from them.
   const bent = (m: number, path: number[][], r: number, s: number) =>
