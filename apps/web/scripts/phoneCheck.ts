@@ -745,9 +745,18 @@ async function checkGestures() {
   const pull = { x: grabbed.x + grabbed.width / 2, y: grabbed.y + grabbed.height / 2 };
   const pagedFrom = await page.evaluate(() => document.scrollingElement!.scrollTop);
   await send("touchStart", pull);
-  for (let step = 1; step <= 10; step++) await send("touchMove", { x: pull.x, y: pull.y - step * 16 });
-  const carried = pulledFrom - (await handleAt());
-  // The dock takes hold once the finger has shown its direction, so it trails by that first step.
+  const pullTo = (step: number) => send("touchMove", { x: pull.x, y: pull.y - step * 16 });
+  await pullTo(1);
+  // The dock takes hold once the finger has shown its direction, so it trails by that first step. A slow page merges
+  // steps sent together, so the rest wait until it has hold.
+  if (!(await comesTrue(page, () => document.querySelector("[data-pulling]") !== null, undefined))) failures.push("F1 Aero's dock should take hold of a finger pulling it up.");
+  for (let step = 2; step <= 10; step++) await pullTo(step);
+  const due = Date.now() + SETTLE_TIMEOUT_MS;
+  let carried = 0;
+  while (Math.abs((carried = pulledFrom - (await handleAt())) - 144) > 2 && Date.now() < due) {
+    // clock-allow: the pause between polls, under a deadline.
+    await page.waitForTimeout(50);
+  }
   if (Math.abs(carried - 144) > 2) failures.push(`F1 Aero's dock should follow the finger pulling it up; 160px carried it ${carried.toFixed(0)}px.`);
   await send("touchEnd");
   const opened = aero.getByRole("button", { name: "Controls", exact: true, expanded: true });
