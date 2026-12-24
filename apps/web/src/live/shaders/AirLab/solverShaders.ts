@@ -90,6 +90,9 @@ fn put(at: vec2u, x: State, dither: f32) {
   ${Array.from({ length: WORDS }, (_, i) => `cells[at.x + ${i}u * at.y] = w[${i}];`).join(" ")}
 }
 fn flowAt(at: vec2u) -> vec4f { return unpackFlow(cells[at.x], cells[at.x + at.y], cells[at.x + 2u * at.y]); }
+// The smaller of two readings of one thing, or nothing where they disagree on its sign. The second comes from
+// differences between cells, which read a wave eight cells long a tenth low, so it is given that much back.
+fn lesser(a: f32, b: f32) -> f32 { return select(0.0, sign(a) * min(abs(a), 1.1 * abs(b)), a * b > 0.0); }
 // Spalart-Allmaras closure: eddy viscosity from the transported nut, in lattice units.
 fn eddy(nut: f32, nu: f32) -> f32 {
   let x = nut / nu;
@@ -157,7 +160,6 @@ var<workgroup> even: array<vec4f, ${SIDE ** 3}>;
 var<workgroup> skew: array<vec4f, ${SIDE ** 3}>;
 fn speed(i: u32) -> vec3f { return push[i].xyz / (3.0 + 3.0 * skew[i].w); }
 const desk = 0.65;
-const hybrid = ${laminar ? "1.0" : "0.95"};
 // Transport along one axis: central where smooth, upwind at extrema. up and down are the
 // differences on the upwind and downwind sides.
 fn sweep(v: f32, up: f32, down: f32) -> f32 {
@@ -456,20 +458,17 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   // A small Smagorinsky floor on the population stress, which also sees grid-scale modes.
   let norm = sqrt(2.0 * (xx * xx + yy * yy + zz * zz + 2.0 * (xy * xy + xz * xz + yz * yz)));
   let tau = 0.5 * (tau0 + sqrt(tau0 * tau0 + 18.0 * live.floor * norm / rho));
-  // Hybrid regularisation: blend in the finite-difference strain so grid-scale shear dissipates.
-  let hs = ${wall ? "select(select(hybrid, 1.0, crevice), 0.0, slides)" : "hybrid"};
+  // Near its least viscosity a collision pushes back against the diffusion that streaming brings, and too
+  // hard a push makes waves grow. Shear reads twice here, from the populations and from the speeds around;
+  // as a flux limiter would, the push takes the lesser, and nothing where the two disagree on its sign.
+  let k = -2.0 / 3.0 * rho * tau;
   let t3 = (Sxx + Syy + Szz) / 3.0;
-  // Shear the grid resolves reads the same from the populations and from the speeds around. Where the two
-  // part, it is ringing from cell to cell, and is not let to overshoot.
-  let k0 = 2.0 / 3.0 * rho * tau;
-  let da = vec3f(xx + k0 * (Sxx - t3), yy + k0 * (Syy - t3), zz + k0 * (Szz - t3));
-  let db = vec3f(xy + k0 * Sxy, xz + k0 * Sxz, yz + k0 * Syz);
-  let apart = sqrt(2.0 * (dot(da, da) + 2.0 * dot(db, db))) / (norm + k0 * strain + 1e-12);
-  let calm = 1.0 - apart;
-  let k = -k0 * (1.0 - hs);
-  xx = hs * xx + k * (Sxx - t3); yy = hs * yy + k * (Syy - t3);
-  xy = hs * xy + k * Sxy; xz = hs * xz + k * Sxz; yz = hs * yz + k * Syz;`}
-  let keep = (1.0 - 1.0 / tau) * (1.0 - sig)${laminar ? "" : " * calm"};
+  let drawn = array<f32, 5>(k * (Sxx - t3), k * (Syy - t3), k * Sxy, k * Sxz, k * Syz);
+  ${wall ? `if (slides) { xx = drawn[0]; yy = drawn[1]; xy = drawn[2]; xz = drawn[3]; yz = drawn[4]; }
+  else if (!crevice) {` : "{"}
+    xx = lesser(xx, drawn[0]); yy = lesser(yy, drawn[1]); xy = lesser(xy, drawn[2]); xz = lesser(xz, drawn[3]); yz = lesser(yz, drawn[4]);
+  }`}
+  let keep = (1.0 - 1.0 / tau) * (1.0 - sig);
   ${wall ? `if (record) {
     ${laminar ? "" : "if (slides) { next = wallNut; }"}
     let k = 6u * tag - 6u;
@@ -495,8 +494,10 @@ override clear = false;
 @group(1) @binding(3) var<storage, read> list: array<vec2u>;
 fn placed(v: Level, n: u32) -> vec2u { return spotOf(v, n >> 6u, n & 63u, v.head); }
 fn nutAt(at: vec2u) -> f32 { return unpackNut(cells[at.x + 2u * at.y]); }
-// The state after collision that density, velocity and its gradient (columns d/dx_a) stand for.
-fn rebuild(m: vec4f, nut: f32, g: mat3x3f) -> State {
+// The state after collision that density, velocity and its gradient (columns d/dx_a) stand for. Its stress
+// is held to what the cells it comes from hold themselves, with cells \`wide\` times as wide and that
+// eddy viscosity, so a seam cannot push harder than the air either side of it.
+fn rebuild(m: vec4f, nut: f32, g: mat3x3f, held: vec4f, heldYz: f32, wide: f32) -> State {
   let nu = live.nu * L.scale;
   let xy = 0.5 * (g[0].y + g[1].x);
   let xz = 0.5 * (g[0].z + g[2].x);
@@ -505,10 +506,15 @@ fn rebuild(m: vec4f, nut: f32, g: mat3x3f) -> State {
   ${laminar ? "let tau = 0.5 + 3.0 * nu;" : `let S = sqrt(2.0 * (g[0].x * g[0].x + g[1].y * g[1].y + g[2].z * g[2].z + 2.0 * (xy * xy + xz * xz + yz * yz)));
   let tau = 0.5 + 3.0 * (nu + eddy(nut, nu) + live.floor * S);`}
   let k = -2.0 / 3.0 * (1.0 + m.w) * (tau - 1.0);
-  return State(m, k * vec4f(g[0].x - tr, g[1].y - tr, xy, xz), k * yz, nut);
+  let s = k * vec4f(g[0].x - tr, g[1].y - tr, xy, xz);
+  ${laminar ? "let there = 3.0 * live.nu * F.scale - 0.5;" : "let there = 3.0 * (live.nu * F.scale + eddy(nut / wide, live.nu * F.scale) + live.floor * S * wide) - 0.5;"}
+  // With a relaxation time near one, those cells hold no stress to go by.
+  if (abs(there) < 0.05) { return State(m, s, k * yz, nut); }
+  let fit = (tau - 1.0) / (there * wide);
+  return State(m, vec4f(lesser(fit * held.x, s.x), lesser(fit * held.y, s.y), lesser(fit * held.z, s.z), lesser(fit * held.w, s.w)), lesser(fit * heldYz, k * yz), nut);
 }
 // A cell of the level being read, \`by\` cells off cell n: whether it is open, its flow and its eddy viscosity.
-struct Seen { open: bool, m: vec4f, nut: f32 };
+struct Seen { open: bool, m: vec4f, nut: f32, s: vec4f, yz: f32 };
 fn beside(n: u32, by: vec3i) -> Seen {
   let q = vec3i(vec3u(n & 3u, (n >> 2u) & 3u, (n >> 4u) & 3u)) + by;
   let step = q >> vec3u(2u);
@@ -517,9 +523,10 @@ fn beside(n: u32, by: vec3i) -> Seen {
   var flip = vec4f(1.0);
   if ((e & ${MIRROR_Y}) != 0u) { c ^= 12u; flip.y = -1.0; }
   if ((e & ${MIRROR_Z}) != 0u) { c ^= 48u; flip.z = -1.0; }
-  if (!clear && tagOf(e & ${ID}, c) == ${SOLID}) { return Seen(false, vec4f(0.0), 0.0); }
+  if (!clear && tagOf(e & ${ID}, c) == ${SOLID}) { return Seen(); }
   let at = spotOf(F, e & ${ID}, c, F.head);
-  return Seen(true, flowAt(at) * flip, nutAt(at));
+  let w2 = cells[at.x + 2u * at.y]; let w4 = cells[at.x + 4u * at.y];
+  return Seen(true, flowAt(at) * flip, unpackNut(w2), unpackStress(cells[at.x + 3u * at.y], w4) * vec4f(1.0, 1.0, flip.yz), unpackYz(w2, w4) * flip.y * flip.z);
 }
 const AXIS = array<vec3i, 3>(vec3i(1, 0, 0), vec3i(0, 1, 0), vec3i(0, 0, 1));
 // Ghost cells of a finer level, interpolated from the parent in space, once for the two steps they serve.
@@ -534,6 +541,8 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   let half = vec3u(n & 1u, (n >> 2u) & 1u, (n >> 4u) & 1u);
   let way = 2 * vec3i(half) - 1;
   var acc = vec4f(0.0);
+  var held = vec4f(0.0);
+  var heldYz = 0.0;
   var ns = 0.0;
   var wr = 0.0;
   var g = mat3x3f(vec3f(0.0), vec3f(0.0), vec3f(0.0));
@@ -552,6 +561,8 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     let w = w3.x * w3.y * w3.z;
     acc += w * v.m;
     ns += w * v.nut;
+    held += w * v.s;
+    heldYz += w * v.yz;
     wr += w;
     g[0] += s.x * v.m.xyz;
     g[1] += s.y * v.m.xyz;
@@ -570,7 +581,7 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     g[a] -= 0.25 * f32(way[a]) * bend.xyz;
   }
   // One child cell is half a parent cell, so gradients halve and lattice viscosity doubles.
-  var x = rebuild(acc, 2.0 * ns / wr, g * 0.5);
+  var x = rebuild(acc, 2.0 * ns / wr, g * 0.5, held / wr, heldYz / wr, 2.0);
   let at = placed(L, n);
   if (I.blend != 1.0) {
     let last = cells[at.x + 4u * at.y];
@@ -587,6 +598,8 @@ fn fold(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   if (i >= I.first + I.count) { return; }
   let first = list[i].y;
   var us = vec4f(0.0);
+  var held = vec4f(0.0);
+  var heldYz = 0.0;
   var ns = 0.0;
   var cnt = 0.0;
   var gap = vec3f(0.0);
@@ -599,7 +612,10 @@ fn fold(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     let at = placed(F, m);
     let v = flowAt(at);
     us += v;
-    ns += nutAt(at);
+    let w2 = cells[at.x + 2u * at.y]; let w4 = cells[at.x + 4u * at.y];
+    ns += unpackNut(w2);
+    held += unpackStress(cells[at.x + 3u * at.y], w4);
+    heldYz += unpackYz(w2, w4);
     cnt += 1.0;
     g[0] += s.x * v.xyz;
     g[1] += s.y * v.xyz;
@@ -625,7 +641,7 @@ fn fold(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
       if (whole) { us += bend / 64.0; }
     }
   }
-  put(placed(L, list[i].x), rebuild(us, 0.5 * ns / cnt, g * 0.5), 0.5);
+  put(placed(L, list[i].x), rebuild(us, 0.5 * ns / cnt, g * 0.5, held / cnt, heldYz / cnt, 0.5), 0.5);
 }
 // Every cell of a level starts as free stream; then the ghosts, which say for themselves whose they are.
 @compute @workgroup_size(64)
