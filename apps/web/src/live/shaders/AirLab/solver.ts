@@ -6,9 +6,9 @@ import type { V3 } from "./vectors";
 
 export type Loads = Map<number, { force: V3; moment: V3 }>;
 /** A solver whose air another starts from, and the tunnel it runs. */
-export type Origin = { solver: { grid: Packed; cells: GPUBuffer; spot(l: number): { base: number; head: number }; finish(): void }; plan: Plan };
+type Origin = { solver: { grid: Packed; cells: GPUBuffer; spot(l: number): { base: number; head: number }; finish(): void }; plan: Plan };
 export type Solver = Awaited<ReturnType<typeof createSolver>>;
-export type SolverPipes = Awaited<ReturnType<typeof solverPipelines>>;
+type SolverPipes = Awaited<ReturnType<typeof solverPipelines>>;
 
 export const outOfMemory = () => new TooFine("This GPU ran out of memory. Lower the detail.");
 

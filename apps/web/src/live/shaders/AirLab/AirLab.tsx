@@ -395,7 +395,7 @@ export function AirLab() {
               </button>
               <button type="button" className={styles.tool} aria-label="Restart from still air" title="Restart"
                 onClick={() => {
-                                restart(runs + 1);
+                  restart(runs + 1);
                 }}
               >
                 {icon(glyph.restart)}

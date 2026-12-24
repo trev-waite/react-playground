@@ -8,7 +8,7 @@ export const ROW = 31;
 export const GHOST_ROW = 4;
 /** Words of a wall cell. */
 export const WALL = 8;
-export const OPEN = 0x80000000;
+const OPEN = 0x80000000;
 
 const SOLID = 0xffffffff,
   GHOST = 0xfffffffe,

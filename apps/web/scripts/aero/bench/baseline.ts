@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 
 /** Air Lab as it stood on main before this work: what every gain is measured against. */
-export const BASELINE = "e8e4abc";
+const BASELINE = "e8e4abc";
 const home = "apps/web/src/live/shaders/AirLab/";
 const files = ["grid.ts", "solver.ts", "solverShaders.ts", "mesh.ts", "vectors.ts"];
 

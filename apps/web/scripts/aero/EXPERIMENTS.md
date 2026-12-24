@@ -28,3 +28,8 @@ What was tried on the way from the old solver (main at `e8e4abc`) to the new one
 | 22 | A thicker layer of the finest cells over roof and sides | Ahmed lift settles sooner | no change at 144 or 168 cells | Dropped |
 | 23 | One more far level for the Ahmed body at smaller sizes | the same | no change | Dropped |
 | 24 | Stop climbing at a middling size and spend the time left on more positions there | less error for the memory | disc 1.17 ± 0.013 on 42 MB, where one 104 MB grid of the old solver read 1.35 | Kept |
+| 25 | Read a wing's drag from the momentum its links give the air | less scatter than the surface pressures | 0.93 where 0.036 was due | Dropped |
+| 26 | Take friction from the law of the wall at the edge of the boundary layer where the layer is thinner than the probe is high | the friction a turbulent plate has | a wing's friction had been steady but a quarter low, 0.0078 against about 0.0104. Its drag at no lift went from 0.0058 to 0.0082 at 98 cells and 0.0111 at 145, against 0.0118 | Kept |
+| 27 | No finest cells past the tail of a model without a blunt back | wings on less memory | the same loads, and a 200-cell wing fits where a 98-cell one had | Kept |
+| 28 | Slices half and a quarter the size, to shrink the room each step moves into | a tenth less memory | a tenth less memory for 15% more time, then 16% for 49% | Dropped |
+| 29 | Averaging windows as long as the model's thickness calls for, not its length | more grids in the time | a wing's grid takes 3.4 s, not 5.6 s, at the same loads | Kept |

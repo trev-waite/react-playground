@@ -5,7 +5,7 @@ import { ahmedMesh, sphereMesh, wingMesh } from "../../../src/live/shaders/AirLa
 type P = [number, number, number];
 /** A published value: a range where sources differ, and how far past it `air:check` lets a climb end. */
 type Known = { of: string; range: [number, number]; within?: number };
-export type Flow = {
+type Flow = {
   name: string;
   kind: "vortex" | "cavity" | "step" | "body" | "cylinder";
   /** Never looked at while anything was being tuned. */
@@ -71,7 +71,7 @@ function plate() {
   return { ...mesh, xyz: mesh.xyz.map((v, i) => (i % 3 ? v : v / 20)) };
 }
 /** A cylinder across the stream, a metre thick, longer than any tunnel it is put in. */
-export function across() {
+function across() {
   const b = new Builder();
   const n = 256;
   const ring = (z: number) => Array.from({ length: n }, (_, k): P => [0.5 * Math.cos((2 * Math.PI * k) / n), 0.5 * Math.sin((2 * Math.PI * k) / n), z]);

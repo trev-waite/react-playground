@@ -139,7 +139,6 @@ export function atSpeed(p: Omit<Plan, "speed" | "lattice" | "dt" | "through" | "
 /** A failure that less detail would mend. */
 export class TooFine extends Error {}
 
-
 /** Spacing at the finest level, in metres. */
 export const finest = (p: Plan) => p.dx0 / 2 ** (p.levels - 1);
 

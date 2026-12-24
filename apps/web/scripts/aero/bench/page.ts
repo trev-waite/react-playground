@@ -15,7 +15,7 @@ const { finest, grow, plan } = grid;
 // The old solver takes the grid as it was grown.
 const isNew = "schedule" in grid;
 /** Force coefficients at a time in lengths of travel, and how many seconds of solving it took. */
-export type Trace = { t: number; seconds: number; cd: number; cl: number }[];
+type Trace = { t: number; seconds: number; cd: number; cl: number }[];
 export type Result = {
   found: Record<string, number>;
   cells: number;
@@ -26,7 +26,7 @@ export type Result = {
   trace: Trace;
 };
 /** One grid of a climb. `peak` is what it held while the grid before it was still there. */
-export type Step = Result & { size: number; peak: number; grown: number };
+type Step = Result & { size: number; peak: number; grown: number };
 declare global {
   interface Window {
     even(name: string, bytes: number, until?: number): Promise<Result & { size: number }>;

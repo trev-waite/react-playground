@@ -1,0 +1,82 @@
+# Air Lab against the rest
+
+Measured on the machine in `BENCHMARK.md` unless a source is linked. "Estimated" means worked out, not measured.
+
+## What a cell costs
+
+| Solver | Bytes a cell, everything counted | Where from |
+|---|---:|---|
+| Lattice Boltzmann, D3Q19, double precision, two copies | about 344 | [FluidX3D's notes](https://github.com/ProjectPhysX/FluidX3D#how-to-get-started) |
+| FluidX3D, one copy, 16 bits a population. No refinement, wall law or turbulence model | 55 | same |
+| Moment-stored lattice Boltzmann (LBFAST, 2026): 1.14 GB down to 0.68 GB | about 40 at single precision | [arXiv 2609.09160](https://arxiv.org/abs/2609.09160) |
+| Air Lab before (`e8e4abc`) | 140 | measured |
+| **Air Lab now** | **33 to 38** | measured: 20 for the air, the rest for its running mean, the ring's slack, seams, neighbours and walls |
+
+## Accuracy on the 25° Ahmed body
+
+Published drag is 0.285 to 0.299 and lift 0.345.
+
+| Solver | Cells | Drag | Off | Where from |
+|---|---:|---:|---:|---|
+| SimScale, a commercial lattice Boltzmann solver on data-centre GPUs | 21.3M | 0.388 | 32% | [their validation case](https://www.simscale.com/docs/validation-cases/aerodynamics-ahmed-body-lbm/), against 0.2875 |
+| | 50.0M | 0.310 | 7.7% | same |
+| | 182.7M | 0.300 | 4.7% | same |
+| Tunnel-Taught, in a browser | not given | 1.19 | 300% | [arXiv 2612.35076](https://arxiv.org/abs/2612.35076) |
+| Air Lab before, one grid | @OLDAHMED@ | measured |
+| **Air Lab now, a climb** | @NEWAHMED@ | measured |
+
+SimScale's drag is of the body without its stilts, at a higher speed. The comparison is of what each needs to get near the measurement, not of like runs.
+
+## Best in a browser
+
+| Tool | What it does | What it lacks beside Air Lab |
+|---|---|---|
+| [Tunnel-Taught](https://arxiv.org/abs/2612.35076) | 3D lattice Boltzmann in WebGPU, dropped-in shapes | refinement, wall law, error bars; drag is off by a factor of four |
+| [WindSim](https://berrf35.github.io/Windsim/cfd.html) | 3D lattice Boltzmann in WebGPU on 64³ cells | the same |
+| [Aero 3D](https://github.com/Aether0704/aero3d), [Ventus](https://github.com/Mrfaheem4/Ventus) | wind tunnels to look at | published checks |
+| [AeroDyn 2D](https://thekayrasari.github.io/projects/cfd/) | a 2D aerofoil | the third dimension |
+
+None found shows an error bar, refines its grid as it runs, or publishes a load within 10% of a measurement.
+
+## Speed, and how far from the limit
+
+| | Cell updates a second | |
+|---|---:|---|
+| Memory limit of this GPU | 4,800M | calculated: 192 GB/s over 40 bytes, one read and one write of a cell |
+| Air Lab before | about 600M | measured |
+| Air Lab now | 470 to 530M | measured |
+| FluidX3D on an RTX 4090, 1,008 GB/s | 11,091M | [its table](https://github.com/ProjectPhysX/FluidX3D#single-gpucpu-benchmarks) |
+
+FluidX3D gets 11 updates out of each GB/s and Air Lab 2.6. Three things make the gap, in an order that is estimated:
+
+1. **Arithmetic.** A step rebuilds 19 populations from the moments of 19 cells, and then runs a turbulence model and a wall law. The GPU is short of arithmetic before it is short of bandwidth, which is also why storing moments costs less speed than it saves memory.
+2. **Small levels.** Each level steps in slices with a wait between them, so that it can move in place. A slice too small to fill the GPU leaves part of it idle. Halving them cost 15%.
+3. **Seams.** Exchange between levels takes about 15% of the time.
+
+## Kept, improved, replaced, removed
+
+| Part | Verdict | Why |
+|---|---|---|
+| Lattice Boltzmann, D3Q19 | keep | no solver cited does better at equal error on one GPU |
+| Regularised collision | improve | a flux limiter replaced the blend that let bluff wakes blow up |
+| Populations in 16 bits | replace | by moments in 20 bytes |
+| Two copies of the speeds | remove | a step moves along a ring |
+| Whole bricks of ghost cells | replace | by the cells that are read |
+| One grid, solved from still air | replace | by a climb of grids, each starting from the last |
+| One reading, no error | replace | by a weighted estimate from grids that sit differently |
+| Wall law, delayed detached eddies | keep, improve | friction now knows a layer thinner than the probe |
+
+## Is any of it new?
+
+Each part has relatives. The combination does not, in what was searched: arXiv, the ACM and AIAA libraries through web search, GitHub, demos and patents.
+
+| Part | Nearest found | What differs |
+|---|---|---|
+| Moments in place of populations | Gounley and others (2021), Valero-Lara (2023), [LBFAST](https://arxiv.org/abs/2609.09160), [quantised moments](https://arxiv.org/abs/2602.05295) | those run on even grids; here every level moves in place along a ring, with ghosts found by bit counts |
+| Moments with refinement | Moradi (SSRN 7620119, 2026) | theirs couples levels through moments and holds two copies |
+| Refinement on GPUs | [Autodesk](https://arxiv.org/abs/2308.08085), [Coreixas and Latt](https://arxiv.org/abs/2504.04465), [Palabos](https://arxiv.org/abs/2506.09242) | populations, native, one fixed grid |
+| Grids that sit differently, averaged | a [sphere moved within its cell](https://arxiv.org/abs/1508.02960) to *find* the staircase's error | that shows the error; none found uses a sequence of positions to cancel it |
+| An error from several grids | [probabilistic Richardson extrapolation](https://arxiv.org/abs/2401.07562) (Oates and others, 2025), [Bayesian grid convergence](https://arxiv.org/abs/2103.14559) | the closest to the estimator; neither treats where the grid sits, nor runs live |
+| Warm starts from a coarser grid | long known as grid sequencing | here between grids of any two sizes and positions, on the GPU, while the picture stays up |
+
+Patents: CN102681972A (lattice Boltzmann on GPUs) and US 12079552 (GPU flow solver) came nearest, and neither covers this. Patent search was by web, not by a professional search, so take "no equivalent found" as that and no more.
