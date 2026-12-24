@@ -1,15 +1,9 @@
 import { useState } from "react";
 import { PrimaryButton } from "./PrimaryButton";
-import type { CardMeta } from "@/lib/types";
+import type { FamilyMemberMeta } from "@/lib/types";
 
-export const meta: CardMeta = {
+export const meta: FamilyMemberMeta = {
   title: "Primary Button",
-  description: "Digits roll to the new count on every press.",
-  surface: {
-    light: { swatch: "paper", content: ["#171c25"] },
-    dark: { swatch: "orange", content: ["#171c25"] },
-  },
-  reset: "reset",
 };
 
 export default function PrimaryButtonPreview() {

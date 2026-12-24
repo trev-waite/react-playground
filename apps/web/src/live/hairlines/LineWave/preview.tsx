@@ -6,5 +6,5 @@ export const meta: FamilyMemberMeta = {
 };
 
 export default function LineWavePreview() {
-  return <LineWave />;
+  return <LineWave size={80} />;
 }

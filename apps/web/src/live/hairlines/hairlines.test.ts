@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { createRelay, DOTS, dotAt, restingHop } from "./RelayDots/RelayDots";
 import { lineAt, lineLift, ruleStrength } from "./LineWave/LineWave";
 import { tickHeat } from "./TickRing/TickRing";
 import { createSpin, depthLevel, restingSpin, ringFade, ringSettle } from "./WireSphere/WireSphere";
@@ -90,6 +91,61 @@ describe("Hairline Loaders", () => {
   });
 });
 
+describe("Relay Dots", () => {
+  const FRAME = 1 / 60;
+  const dots = (hops: number, done = 0) => Array.from({ length: DOTS }, (_, index) => dotAt(index, hops, done));
+
+  test("after every hop the dots fill the line's four slots, on the line", () => {
+    for (let hop = 0; hop < DOTS * 2; hop++) {
+      expect(dots(hop).map(dot => dot.slot).toSorted()).toEqual([0, 1, 2, 3]);
+      for (const dot of dots(hop)) expect(dot.lift).toBe(0);
+    }
+  });
+
+  test("the lead dot hops over to the back while the rest move up one slot and stay down", () => {
+    for (let index = 0; index < DOTS; index++) {
+      const { slot } = dotAt(index, 0, 0);
+      expect(dotAt(index, 1, 0).slot).toBe(slot === 0 ? DOTS - 1 : slot - 1);
+      const highest = Math.max(...Array.from({ length: 100 }, (_, step) => dotAt(index, step / 100, 0).lift));
+      if (slot === 0) expect(highest).toBeGreaterThan(1);
+      else expect(highest).toBe(0);
+    }
+  });
+
+  test("finishing at any moment, the dots carry on to a hop's end, never back, and settle round and solid", () => {
+    const ease = (t: number) => t * t * (3 - 2 * t);
+    for (let start = 0; start < 2; start += 0.05) {
+      const relay = createRelay();
+      let time = start;
+      let last = relay(time, 0).at;
+      const step = (done: number) => {
+        time += FRAME * (1 - done);
+        const { at } = relay(time, done);
+        expect(at).toBeGreaterThanOrEqual(last - 1e-9);
+        for (const [index, dot] of dots(at, done).entries()) {
+          const before = dotAt(index, last, done);
+          expect(Math.abs(dot.slot - before.slot)).toBeLessThan(0.8);
+          expect(Math.abs(dot.lift - before.lift)).toBeLessThan(0.6);
+        }
+        last = at;
+      };
+      for (let ms = 0; ms < 820; ms += FRAME * 1000) step(ease(ms / 820));
+      step(1);
+      expect(last).toBeCloseTo(Math.round(last));
+      for (const dot of dots(last, 1)) expect(dot).toMatchObject({ lift: 0, width: 1, height: 1, ink: 1 });
+      for (let ms = 0; ms < 640; ms += FRAME * 1000) step(1 - ease(ms / 640));
+    }
+  });
+
+  test("the hop it rests on is always a whole one ahead", () => {
+    for (let hops = 0; hops < 6; hops += 0.07) {
+      expect(Number.isInteger(restingHop(hops))).toBe(true);
+      expect(restingHop(hops) - hops).toBeGreaterThanOrEqual(1);
+      expect(restingHop(hops) - hops).toBeLessThan(2);
+    }
+  });
+});
+
 describe("Wire Sphere's turn", () => {
   const ease = (t: number) => t * t * (3 - 2 * t);
 
@@ -97,10 +153,10 @@ describe("Wire Sphere's turn", () => {
     for (let start = 0; start < 6; start += 0.125) {
       const turn = createSpin();
       let time = start;
-      let last = turn(time, 0).spin;
+      let last = turn(time, 0).at;
       const step = (done: number) => {
         time += 0.016 * (1 - done);
-        const { spin } = turn(time, done);
+        const { at: spin } = turn(time, done);
         expect(spin).toBeGreaterThanOrEqual(last - 1e-9);
         last = spin;
       };
@@ -115,9 +171,9 @@ describe("Wire Sphere's turn", () => {
     for (let start = 0; start < 6; start += 0.25) {
       const turn = createSpin();
       let time = start;
-      let last = turn(time, 0).spin;
+      let last = turn(time, 0).at;
       const visible = (done: number) => {
-        const { spin } = turn(time, done);
+        const { at: spin } = turn(time, done);
         expect(spin).toBeGreaterThanOrEqual(last - 1e-9);
         last = spin;
       };
@@ -136,8 +192,8 @@ describe("Wire Sphere's turn", () => {
 
   test("under reduced motion it rests, then carries on from the resting angle instead of jumping back", () => {
     const turn = createSpin();
-    const rest = turn(2, 1).spin;
-    expect(turn(2, 0).spin).toBeCloseTo(rest);
+    const rest = turn(2, 1).at;
+    expect(turn(2, 0).at).toBeCloseTo(rest);
   });
 });
 
@@ -161,8 +217,14 @@ describe("Hairline Loaders keep their size", () => {
     arc(cx: number, cy: number, r: number) {
       this.own.push([cx + r, cy], [cx - r, cy], [cx, cy + r], [cx, cy - r]);
     }
+    ellipse(cx: number, cy: number, rx: number, ry: number) {
+      this.own.push([cx + rx, cy], [cx - rx, cy], [cx, cy + ry], [cx, cy - ry]);
+    }
     beginPath() {
       this.own = [];
+    }
+    fill() {
+      this.stroke();
     }
     stroke(path?: Recorder) {
       const from = path ?? this;
@@ -182,7 +244,8 @@ describe("Hairline Loaders keep their size", () => {
     const { createSphereDraw } = await import("./WireSphere/WireSphere");
     const { drawTickRing } = await import("./TickRing/TickRing");
     const { drawLineWave } = await import("./LineWave/LineWave");
-    return { createSphereDraw, drawTickRing, drawLineWave };
+    const { createRelayDraw } = await import("./RelayDots/RelayDots");
+    return { createSphereDraw, drawTickRing, drawLineWave, createRelayDraw };
   }
 
   function frame(draw: (frame: never) => void, time: number, done: number): Point[] {
@@ -192,13 +255,14 @@ describe("Hairline Loaders keep their size", () => {
   }
 
   test("no loader grows past the box it rests in at any moment of loading, finishing, or restarting", async () => {
-    const { createSphereDraw, drawTickRing, drawLineWave } = await loaders();
+    const { createSphereDraw, drawTickRing, drawLineWave, createRelayDraw } = await loaders();
     for (let start = 0; start < 6; start += 0.31) {
       const sphere = createSphereDraw();
       const bounds: [(frame: never) => void, number, number][] = [
         [sphere, 30, 30],
         [drawTickRing, 30, 30],
         [drawLineWave, 30 * 0.85, 30 * 0.92],
+        [createRelayDraw(), 30, 30],
       ];
       for (const [draw, wide, tall] of bounds) {
         for (let done = 0; done <= 1; done += 0.04) {

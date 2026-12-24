@@ -1,4 +1,5 @@
 import { FinishingLoader } from "@/live/kit/FinishingLoader/FinishingLoader";
+import { createComingToRest } from "@/live/kit/FinishingLoader/comingToRest";
 import type { LoaderFrame } from "@/live/kit/FinishingLoader/loaderLoop";
 
 const SEGMENTS = 64;
@@ -47,28 +48,7 @@ export function restingSpin(spin: number): number {
   return Math.ceil((spin + LOOKAHEAD) / STEP) * STEP;
 }
 
-export function createSpin() {
-  let offset = 0;
-  let rest: number | undefined;
-  let rebased = false;
-  let last = 0;
-  return (time: number, done: number): { spin: number; rest: number | undefined } => {
-    let turning = time * SPIN + offset;
-    if (done <= 0) {
-      rest = undefined;
-      rebased = false;
-    } else {
-      rest ??= restingSpin(turning);
-    }
-    if (rest !== undefined && !rebased && (done >= 1 || done < last)) {
-      offset += rest - turning;
-      turning = rest;
-      rebased = true;
-    }
-    last = done;
-    return { spin: rest === undefined ? turning : turning + (rest - turning) * done, rest };
-  };
-}
+export const createSpin = () => createComingToRest(SPIN, restingSpin);
 
 export function createSphereDraw() {
   const xs = new Float32Array(SEGMENTS + 1);
@@ -78,7 +58,7 @@ export function createSphereDraw() {
   const turn = createSpin();
 
   return ({ ctx, cx, cy, radius, time, done }: LoaderFrame) => {
-    const { spin, rest } = turn(time, done);
+    const { at: spin, rest } = turn(time, done);
     const tilt = TILT * (1 - done);
     const facing = Math.round((rest ?? 0) / STEP) % MERIDIANS.length;
     const spinCos = Math.cos(spin);

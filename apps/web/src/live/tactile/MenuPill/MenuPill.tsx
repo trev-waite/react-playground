@@ -99,52 +99,54 @@ export function MenuPill({ label, groups }: MenuPillProps) {
   }
 
   return (
-    <div
-      ref={rootRef}
-      className={styles.root}
-      style={timingVars}
-      data-open={open || undefined}
-      onPointerEnter={event => {
-        if (event.pointerType === "mouse" && hovers()) setOpen(true);
-      }}
-      onPointerLeave={event => {
-        if (event.pointerType !== "mouse" || !hovers()) return;
-        if (event.relatedTarget instanceof Node && rootRef.current?.contains(event.relatedTarget)) return;
-        setOpen(false);
-      }}
-    >
-      <span className={styles.pill} aria-hidden="true" />
-      <nav ref={navRef} id={linksId} className={styles.links} aria-label={label} inert={!open}>
-        {groups.map((group, index) => (
-          <Fragment key={index}>
-            {index > 0 ? <span className={styles.divider} aria-hidden="true" /> : null}
-            {group.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                className={styles.item}
-                data-active={item.active || undefined}
-                aria-pressed={item.active ?? undefined}
-                aria-label={item.ariaLabel}
-                onClick={() => select(item)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </Fragment>
-        ))}
-      </nav>
-      <button
-        ref={triggerRef}
-        type="button"
-        className={styles.trigger}
-        aria-label={open ? `Close ${label}` : `Open ${label}`}
-        aria-controls={linksId}
-        aria-expanded={open}
-        onClick={() => setOpen(current => !current)}
+    <div className={styles.room}>
+      <div
+        ref={rootRef}
+        className={styles.root}
+        style={timingVars}
+        data-open={open || undefined}
+        onPointerEnter={event => {
+          if (event.pointerType === "mouse" && hovers()) setOpen(true);
+        }}
+        onPointerLeave={event => {
+          if (event.pointerType !== "mouse" || !hovers()) return;
+          if (event.relatedTarget instanceof Node && rootRef.current?.contains(event.relatedTarget)) return;
+          setOpen(false);
+        }}
       >
-        <span aria-hidden="true" />
-      </button>
+        <span className={styles.pill} aria-hidden="true" />
+        <nav ref={navRef} id={linksId} className={styles.links} aria-label={label} inert={!open}>
+          {groups.map((group, index) => (
+            <Fragment key={index}>
+              {index > 0 ? <span className={styles.divider} aria-hidden="true" /> : null}
+              {group.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={styles.item}
+                  data-active={item.active || undefined}
+                  aria-pressed={item.active ?? undefined}
+                  aria-label={item.ariaLabel}
+                  onClick={() => select(item)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </Fragment>
+          ))}
+        </nav>
+        <button
+          ref={triggerRef}
+          type="button"
+          className={styles.trigger}
+          aria-label={open ? `Close ${label}` : `Open ${label}`}
+          aria-controls={linksId}
+          aria-expanded={open}
+          onClick={() => setOpen(current => !current)}
+        >
+          <span aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }

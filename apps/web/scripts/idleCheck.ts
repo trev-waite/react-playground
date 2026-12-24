@@ -14,7 +14,7 @@ import { judgeIdle, previewChunks, sourceOf, type IdleRecord } from "./idle/judg
  * browser trace shows. Run it after `bun run build`.
  */
 
-const STILL_CARD = "/buttons/PrimaryButton";
+const STILL_CARD = "/controls";
 const WATCH_MS = 4000;
 const SETTLE_MS = 2500;
 const WARM_TIMEOUT_MS = 60_000;

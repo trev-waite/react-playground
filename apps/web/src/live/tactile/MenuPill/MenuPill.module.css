@@ -1,3 +1,12 @@
+/* The menu folds into two rows by the room it has, not by the screen's. */
+.room {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  container-type: inline-size;
+  pointer-events: none;
+}
+
 .root {
   --pill-height: 48px;
   --fade-duration: 200ms;
@@ -8,7 +17,6 @@
   width: max-content;
   max-width: 100%;
   height: var(--pill-height);
-  pointer-events: none;
   font: 550 0.75rem/1 system-ui, -apple-system, "Segoe UI", sans-serif;
   letter-spacing: 0.025em;
 }
@@ -226,7 +234,7 @@
   transform: none;
 }
 
-@media (max-width: 48rem) {
+@container (max-width: 40rem) {
   .root {
     --pill-open-height: calc(var(--pill-height) * 2 - 4px);
   }
