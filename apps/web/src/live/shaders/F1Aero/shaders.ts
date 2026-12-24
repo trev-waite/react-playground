@@ -316,7 +316,7 @@ void main(){
           if(p.x< -3.86)ink=vec3(.065,.069,.078);
           if(p.x> -1.65 && p.x<-.27 && p.x+.93*h>-.954 && p.x+.93*h<-.336)ink=vec3(.06,.067,.086);
           // Bare carbon below the sidepod overhang, and under the cover behind it.
-          if(p.x> -1.65 && p.x<.4 && h<mix(.31,.41,smoothstep(-.7,-.45,p.x)))ink=vec3(.057,.058,.062);
+          if(p.x> -1.8 && p.x<.4 && h<mix(.31,.41,smoothstep(-.7,-.45,p.x)))ink=vec3(.057,.058,.062);
         }
         if(k==13){
           float edge=p.y-rideAt(p)-.196-.11*(p.x+.84);

@@ -8,21 +8,24 @@ import { measured } from "./bodyShapeData";
 import { carBox, isAir, solveCarField, velocityRange } from "./carField";
 import { crankPose, crankY, crownRadius, diffCentre, driveRatio, engineFront, gearFace, gearWidth, outputY, selector, valveLift } from "./drivetrain";
 import { flaps, wingBuffer } from "./flapMesh";
-import { channelRise, deck, floorPlan, floorTop, keelHalf, ramp } from "./floor";
+import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ramp } from "./floor";
 import { loads, operatingLoads, platform } from "./loads";
+import { floorCorner } from "./cornerMesh";
 import { floorBody } from "./floorMesh";
 import { lamp } from "./materials";
+import { table } from "./maths";
 import { mesher } from "./mesher";
 import { powerUnitSteps } from "./powerUnitMesh";
 import { finishFragment, fragment } from "./shaders";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
 import { brakeOpening, suspensionPose } from "./suspension";
-import { loadedTread, slickProfile, tyreWake } from "./tyres";
+import { hubHeight, loadedTread, rearTyre, slickProfile, tyreWake, wheelCenter } from "./tyres";
 import { slices } from "./slices";
 import { bulkheads } from "./bulkheads";
 import { volumeFlow } from "./volumeFlow";
-import { showsShut } from "./views";
+import { headrest } from "./seatMesh";
+import { perches, showsShut } from "./views";
 import { motionField, solvedWake, wakeAmplitude, wakeRise } from "./wake";
 import { wakeMotion } from "./wakeMotion";
 import { washBoxes, washSize } from "./surfacePressure";
@@ -242,7 +245,9 @@ test("air over the front wing, through the suspension, past the bargeboard and o
   const spaces = [
     [-4.5, -2.7, 0, .8, .1, .7],
     [-2.8, -1.55, .03, .25, .6, .9],
+    [-2.6, -1.55, .03, .3, .3, .6],
     [-.55, .62, .03, .38, .1, .44],
+    [-.8, -.3, .03, .25, .44, .72],
   ] as const;
   for (const setup of [
     { speed: 340, ride: 18, opening: 0 },
@@ -274,7 +279,7 @@ test("air over the front wing, through the suspension, past the bargeboard and o
 
 test("nothing above the diffuser hangs through its roof, and every vertex rides with the body, the wheels or between", () => {
   const floor = mesher();
-  floorBody(floor);
+  complete(floorBody(floor));
   const { start, end } = car.panels.find(p => p.end - p.start === floor.indices.length)!;
   const { vertices: v, indices } = car;
   // A negative share would name a moving joint, which the closed car has none of.
@@ -296,6 +301,61 @@ test("nothing above the diffuser hangs through its roof, and every vertex rides 
     }
   }
   expect(checked).toBeGreaterThan(1000);
+});
+
+test("each slat ahead of the rear tyre falls from its lip to pass under the next, and all three slots stay open", () => {
+  for (const side of [-1, 1]) {
+    const corner = mesher();
+    floorCorner(corner, side);
+    const { vertices: v, indices } = corner;
+    // The highest surface over a point of the plan, or nothing where the slot is open.
+    const above = (x: number, z: number) => {
+      let top = -Infinity;
+      for (let i = 0; i < indices.length; i += 3) {
+        const [a, b, c] = [0, 1, 2].map(k => v.slice(indices[i + k]! * 10, indices[i + k]! * 10 + 3)) as [Point, Point, Point];
+        const area = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+        const p = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / area;
+        const q = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / area;
+        if (p >= 0 && q >= 0 && p + q <= 1) top = Math.max(top, p * a[1] + q * b[1] + (1 - p - q) * c[1]);
+      }
+      return top;
+    };
+    const z = side * .55;
+    for (const slot of [-.631, -.4955, -.377]) expect(above(slot, z)).toBe(-Infinity);
+    for (const [lip, tail] of [[-.612, -.51], [-.478, -.39]] as const) {
+      expect(above(lip, z) - above(tail, z)).toBeGreaterThan(.02);
+      expect(above(lip, z)).toBeGreaterThan(floorTop(lip, .55) + .025);
+    }
+    // The last one climbs to the floor's rear edge instead.
+    expect(above(-.342, z)).toBeGreaterThan(above(-.36, z) + .004);
+  }
+});
+
+test("the floor's rear corner clears the rear tyre at the highest ride", () => {
+  const corner = mesher();
+  floorCorner(corner, 1);
+  const { vertices: v } = corner;
+  const highest = .095;
+  // The tread and shoulder, from the crown out to the widest point.
+  const section = table(slickProfile(false).slice(4).toReversed());
+  let clearance = Infinity;
+  for (let i = 0; i < v.length; i += 10) {
+    const [x, y, z] = v.slice(i, i + 3) as Point;
+    const across = Math.abs(z - wheelCenter(rearTyre));
+    if (across > rearTyre.width / 2) continue;
+    clearance = Math.min(clearance, Math.hypot(x, y + highest - hubHeight(rearTyre)) - section(across));
+  }
+  expect(clearance).toBeGreaterThan(.002);
+});
+
+test("the shoulder's crown runs into the diffuser's slope without a crease", () => {
+  const step = .01, slope = (x: number) => (podCrest(x + step) - podCrest(x)) / step;
+  for (let x = podSpan.scoop; x < podSpan.end - 2 * step; x += step) {
+    expect(podCrest(x)).toBeGreaterThan(floorTop(x, 0));
+    // The slope itself is about 0.2, so a crease would show as a jump near that.
+    expect(Math.abs(slope(x + step) - slope(x))).toBeLessThan(.03);
+  }
+  expect(podCrest(podSpan.end) - floorTop(podSpan.end, 0)).toBeLessThan(.001);
 });
 
 test("only the top front flap turns, on a seated hinge, and both slots stay open", () => {
@@ -871,6 +931,41 @@ test("the cockpit shows the seat with the bodywork on", () => {
     if (mesh.vertices[k + 1]! > .2) covered.add(Math.floor(mesh.vertices[k]! / .05) + "/" + Math.floor(mesh.vertices[k + 2]! / .05));
   }
   for (let x = -43; x < -34; x++) for (let z = -3; z < 3; z++) if (!covered.has(x + "/" + z)) throw new Error(`No seat at ${x * .05}, ${z * .05}`);
+});
+
+test("the floor's inlet opens forwards under a closed roof, with vanes only below its partition", () => {
+  const blocked = obstacles(car);
+  for (let z = .36; z < .62; z += .02) {
+    // Straight down onto the roof, then up at it from the road.
+    for (let x = -2.12; x < -1.6; x += .04) {
+      const top = floorTop(x, z), under = deck(x, z);
+      expect(blocked([x, .3, z], [x, (top + under) / 2, z])).toBe(true);
+      if (z > keelHalf(x) + .07) expect(blocked([x, (top + under) / 2, z], [x, 0, z])).toBe(true);
+    }
+    // Nothing stands in the mouth above the partition.
+    if (z < .55) expect(blocked([-2.25, .174, z], [-2.1, .174, z])).toBe(false);
+  }
+  // The vanes block a line across the mouth, and hang clear of the road.
+  expect(blocked([-2.1, .1, .41], [-2.1, .1, .56])).toBe(true);
+  expect(blocked([-2.1, .05, .41], [-2.1, .05, .56])).toBe(false);
+});
+
+test("the headrest wraps the driver's helmet from the rim, under the halo", () => {
+  const body = mesher();
+  headrest(body);
+  const { vertices: v } = body;
+  let behind = 0, left = 0, right = 0;
+  for (let k = 0; k < v.length; k += 10) {
+    const [x, y, z] = v.slice(k, k + 3) as Point;
+    // At its widest the helmet reaches 12 cm round from the driver's eyes.
+    if (y > .69 && Math.hypot(x - perches.Driver.eye[0], z) < .12) throw new Error(`Headrest inside the helmet at ${x}, ${y}, ${z}`);
+    expect(y).toBeLessThan(.778);
+    if (y < .72) continue;
+    if (Math.abs(z) < .1 && x > -1.6) behind++;
+    if (Math.abs(x + 1.75) < .05 && z > .14) right++;
+    if (Math.abs(x + 1.75) < .05 && z < -.14) left++;
+  }
+  for (const count of [behind, left, right]) expect(count).toBeGreaterThan(0);
 });
 
 test("the coolers, exhaust and crash structures stay under the bodywork", () => {

@@ -3,6 +3,7 @@ import { chassisMounts, engineFront } from "./drivetrain";
 import { black, bright, cast, satin, steel, titanium, weave } from "./materials";
 import { cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import { rackHeight, rackX } from "./suspension";
+import { seat } from "./seatMesh";
 import { type UnitMesher, X, Y } from "./unitTools";
 
 /** The survival cell, and all that bolts to it: pedals, steering, seat, halo, roll hoop and crash structures. */
@@ -101,23 +102,7 @@ export function* cell(kit: UnitMesher) {
     drum(cast, [p[0] + 0.018, p[1] + 0.002, 0], [1, 0.08, 0], 0.02, 0.0165);
   }
   finish("cell");
-  // Seat shell, moulded to the driver.
-  const back = [
-    [-2.22, 0.33, 0.19],
-    [-2.09, 0.262, 0.2],
-    [-1.955, 0.212, 0.205],
-    [-1.86, 0.224, 0.205],
-    [-1.79, 0.32, 0.205],
-    [-1.72, 0.45, 0.21],
-    [-1.665, 0.575, 0.2],
-  ];
-  for (const thick of [0, 0.006])
-    grid(weave, 40, 28, (u, v) => {
-      const [x, y, half] = station(back, u) as V;
-      const t = 2 * v - 1,
-        rise = 0.13 * Math.abs(t) ** 3.4 * Math.sin(pi * mix(0.16, 0.8, u));
-      return [x + thick * u - rise * 0.55 * u, y + rise - thick * (1 - u), t * half];
-    });
+  seat(kit);
   finish("seat");
   yield;
   frame(satin, -2.37, 0.05, 0.02);

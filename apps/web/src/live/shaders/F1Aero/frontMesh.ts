@@ -4,6 +4,7 @@ import { diveSection, diveSpan, endplateWall, footplate, footSkin, tipWidth } fr
 import { alloy, carbon, graphite, orange, pearl, rubber, titanium, weave, wingPaint } from "./materials";
 import { clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import type { Mesher } from "./mesher";
+import { headrest, seat } from "./seatMesh";
 import { wheel } from "./wheelMesh";
 import { flapRoot, flapTip, foil, frontHalf, frontPoint, frontSections, sweep } from "./wings";
 
@@ -142,11 +143,10 @@ export function* nose(car: Mesher) {
   });
   // Lift the painted skin clear. The seat and steering stay with the survival cell.
   panel([0, 0.82, 0]);
-  ellipsoid(carbon, [-1.69, 0.627, 0], 0.092, 0.065, 0.144);
+  headrest(car);
   panel([0, 0.82, 0], "headrest");
-  ellipsoid(graphite, [-1.735, 0.49, 0], 0.115, 0.156, 0.191);
-  grid(carbon, 1, 1, (u, v) => [mix(-2.234, -1.484, u), 0.365, (v - 0.5) * 0.414]);
-  for (const s of [-1, 1]) tube(graphite, [-1.76, 0.61, 0.105 * s], [-1.87, 0.416, 0.067 * s], 0.027, 0.027, 12, 0.32);
+  seat(car);
+  grid(carbon, 1, 1, (u, v) => [mix(-2.45, -2.2, u), 0.325, (v - 0.5) * 0.414]);
   tube(graphite, [-2.36, 0.46, 0], [-2.188, 0.516, 0], 0.023);
   fairing(
     weave,
@@ -173,7 +173,7 @@ export function* nose(car: Mesher) {
     tube(orange, [-2.17, 0.5, s * 0.065], [-2.159, 0.5, s * 0.065], 0.012);
     for (const h of [0.5, 0.565]) ellipsoid(alloy, [-2.168, h, s * 0.084], 0.006, 0.009, 0.009);
   }
-  // Stand-ins seen from outside. The detailed seat and wheel replace them up close.
+  // Stand-ins seen from outside. The detailed cockpit replaces them up close, with the same seat.
   panel([0, 0, 0], "standIn");
   for (const s of [-1, 1]) {
     // One continuous halo arc: out of the engine cover's shoulder, along the
