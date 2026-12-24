@@ -108,20 +108,23 @@ test("the panel solution has no normal velocity at the wing control points", () 
 test("the front wing's wake tilts the rear wing's force back, and the drawn air counts the body's push once", () => {
   for (const opening of [0, 60]) {
     const solution = operatingLoads({ ...baseline, opening });
-    const { wingDrag, wingLoad, induced, wake, q, profileDrag, field } = solution;
+    const { wingDrag, wingLoad, induced, wake, q, profileDrag, foreWing } = solution;
     expect(wake).toBeGreaterThan(.005);
     expect(wingDrag - wingLoad * induced - q * span * chord * profileDrag).toBeCloseTo(wingLoad * wake, 6);
     // The body's solve already holds the air it sends at the wing, so the wash leaves that out.
     const wash = wingWash(solution);
-    const [nx, ny] = washSize, box = washBoxes[1]!;
-    let most = 0;
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const { w } = field(box.x + (box.width * (i + .5)) / nx, box.y + (box.height * (j + .5)) / ny);
-      const left = (w - wash[2 * (i + nx * (j + ny)) + 1]!) / measured.upwash.rear;
-      expect(left).toBeGreaterThan(-1e-5);
-      most = Math.max(most, left);
+    const [nx, ny] = washSize;
+    for (const [layer, wing, onset] of [[0, foreWing, measured.upwash.front], [1, solution, measured.upwash.rear]] as const) {
+      const box = washBoxes[layer]!;
+      let most = 0;
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const { w } = wing.field(box.x + (box.width * (i + .5)) / nx, box.y + (box.height * (j + .5)) / ny);
+        const left = (w - wash[2 * (i + nx * (j + layer * ny)) + 1]!) / onset;
+        expect(left).toBeGreaterThan(-1e-5);
+        most = Math.max(most, left);
+      }
+      expect(most).toBeCloseTo(1, 4);
     }
-    expect(most).toBeCloseTo(1, 4);
   }
 });
 
@@ -874,7 +877,7 @@ test("the coolers, exhaust and crash structures stay under the bodywork", () => 
   const car = mesher();
   chassis(car);
   // The highest and lowest skin in each square centimetre, seen from above.
-  const cell = .01, high = new Map<string, number>(), low = new Map<string, number>();
+  const cell = .01, high = new Map<string, number>(), low = new Map<string, number>(), podLow = new Map<string, number>();
   const at = (x: number, z: number) => Math.round(x / cell) + "/" + Math.round(z / cell);
   const ground = car.panels.at(-1);
   for (const panel of car.panels) {
@@ -888,6 +891,7 @@ test("the coolers, exhaust and crash structures stay under the bodywork", () => 
         const key = at(x, z);
         high.set(key, Math.max(high.get(key) ?? -9, y));
         low.set(key, Math.min(low.get(key) ?? 9, y));
+        if (panel.delta[2]) podLow.set(key, Math.min(podLow.get(key) ?? 9, y));
       }
     }
   }
@@ -900,7 +904,9 @@ test("the coolers, exhaust and crash structures stay under the bodywork", () => 
       // The turbo's shaft is drawn about its own axis. The halo and the fuel cell's nose stand in the open cockpit.
       if (mesh.vertices[k + 9] !== 0 || (part === "frame" ? x > -3.6 && x < .1 : x < -1.5 && Math.abs(z) < .3)) continue;
       const key = at(x, z);
-      if (!(y < high.get(key)! + .002 && y > low.get(key)! - .002)) throw new Error(`The ${part} breaks the skin at ${x}, ${y}, ${z}`);
+      // Under the pods the car's floor would hide what hangs out of them.
+      const under = part === "cooling" && Math.abs(z) > .3 ? podLow : low;
+      if (!(y < high.get(key)! + .002 && y > under.get(key)! - .002)) throw new Error(`The ${part} breaks the skin at ${x}, ${y}, ${z}`);
     }
   }
 });

@@ -170,6 +170,8 @@ export function podSurface(u: number, v: number, s: number): V {
 
 /** Height of the bed of the channel along the pod's crown, its lowest skin over the radiator. */
 export const podBed = (x: number) => podSurface(whereX(podStations, x), 5 / 16, 1)[1];
+/** Height of the pod's underside, midway across the radiator. */
+export const podKeel = (x: number) => podSurface(whereX(podStations, x), 12.4 / 16, 1)[1];
 
 // A radiused carbon sill follows the underside and turns out onto the floor.
 export function podFoot(u: number, v: number, s: number): V {

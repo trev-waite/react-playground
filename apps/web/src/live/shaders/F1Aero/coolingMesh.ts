@@ -1,4 +1,4 @@
-import { intakePoint, podBed, type Surface } from "./bodywork";
+import { intakePoint, podBed, podKeel, type Surface } from "./bodywork";
 import { bankPoint, camHeight, camOffset } from "./drivetrain";
 import { black, bright, carbon, cast, gold, rubber, steel, weave } from "./materials";
 import { mix, tau, type V } from "./maths";
@@ -51,17 +51,21 @@ export function* cooling(kit: UnitMesher) {
   const front = podBed(-1.6) - 0.045,
     rear = podBed(-1.24) - 0.063;
   const core = (x: number, out = 0) => mix(front, rear, (x + 1.6) / 0.36) + out;
-  // It starts where the inlet's own duct ends.
+  // It starts where the inlet's own duct ends. Rows give x, the share of the room between the radiator and the pod's
+  // underside that it takes, and its inner and outer edges.
   const mouth = Array.from({ length: 64 }, (_, i) => intakePoint(1, i / 64, 1));
   const [x, ...ends] = [0, 1, 2].map(k => mouth.map(p => p[k]!)) as [number[], number[], number[]];
   const duct = [
     [x[0]!, ...ends.flatMap(end => [Math.min(...end), Math.max(...end)])],
     ...[
-      [-1.6, 0.308, 0.325, 0.55],
-      [-1.45, 0.272, 0.305, 0.59],
-      [-1.31, 0.272, 0.3, 0.56],
-      [-1.24, 0.277, 0.3, 0.54],
-    ].map(([x, floor, inner, outer]) => [x!, floor!, core(x!, -0.017), inner!, outer!]),
+      [-1.6, 0.87, 0.325, 0.55],
+      [-1.45, 0.87, 0.305, 0.57],
+      [-1.31, 0.48, 0.3, 0.56],
+      [-1.24, 0.12, 0.3, 0.54],
+    ].map(([x, share, inner, outer]) => {
+      const roof = core(x!, -0.017);
+      return [x!, mix(roof, podKeel(x!), share!), roof, inner!, outer!];
+    }),
   ];
   const between = (x: number) => {
     const i = Math.max(1, duct.findIndex(row => row[0]! >= x));
@@ -130,8 +134,8 @@ export function* cooling(kit: UnitMesher) {
       black,
       [
         [-1.356, 0.156, s * 0.2],
-        [-1.356, 0.158, s * 0.292],
-        [-1.42, 0.2, s * 0.31],
+        [-1.36, 0.2, s * 0.26],
+        [-1.42, 0.275, s * 0.3],
         [-1.5, 0.32, s * 0.308],
         [-1.585, core(-1.585, -0.025), s * 0.306],
       ],
