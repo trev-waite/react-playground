@@ -2,7 +2,10 @@ import { baseline } from "./car";
 import { mix, pi, smooth, tau } from "./maths";
 import { foil, sections } from "./wings";
 
+/** Share of the ideal span loading a plain wing reaches. The wings of NASA TN D-926 bear it out. */
 const efficiency = 0.83;
+/** Share of its ideal turning a slotted flap keeps up to 30°, from the measurements in figure 3 of NTRS 20150006019. */
+const flapTurning = 0.8;
 export const kinematicViscosity = 1.5e-5;
 
 export const referenceDisplacement = (length: number) =>
@@ -22,7 +25,8 @@ function wingShape(
   // Estimate the change in slot mass flow from boundary-layer displacement
   // on the upstream lip. Scale only the turning of the slot-fed elements.
   const turning = profiles.map((_, k) => {
-    if (!k || layerScale <= 1) return 1;
+    if (!k) return 1;
+    if (layerScale <= 1) return flapTurning;
     const [x, y] = foil(k - 1, 1, opening, 1, profiles);
     let gap = Infinity;
     for (let j = 0; j <= 20; j++) {
@@ -30,7 +34,7 @@ function wingShape(
       gap = Math.min(gap, Math.hypot(a - x, b - y));
     }
     const displacement = referenceDisplacement(profiles[k - 1]!.c);
-    return 1 - ((layerScale - 1) * displacement) / Math.max(gap - displacement, displacement * 2);
+    return flapTurning * (1 - ((layerScale - 1) * displacement) / Math.max(gap - displacement, displacement * 2));
   });
   // Scale the transverse coordinate by Prandtl–Glauert beta in both
   // the collocation and sampling kernels for linear subsonic flow.
@@ -109,6 +113,7 @@ const wingAt = recent(
     beta: number,
     groundGap: number | undefined,
     onset: number,
+    relief: number,
   ) => {
     const shape = shapeOf(opening, profiles, width, layerScale, beta);
     const { length, aspect, beta2, direct } = shape;
@@ -119,7 +124,7 @@ const wingAt = recent(
     const rows = panels.map((p, i) => {
       const row = new Float64Array(n + 1);
       const factor = shape.upwash[i]! * near(p.cy),
-        upwash = (2 * factor) / (pi * efficiency * width);
+        upwash = (2 * factor) / (pi * efficiency * relief * width);
       for (let j = 0; j < n; j++) {
         let normal = direct[i * n + j]! + upwash;
         if (groundGap !== undefined) {
@@ -152,10 +157,10 @@ const wingAt = recent(
     let circulation = 0;
     for (const p of panels) circulation += p.strength;
     const cl = (2 * circulation) / length;
-    const induced = cl / (pi * efficiency * aspect);
+    const induced = cl / (pi * efficiency * relief * aspect);
     // Use a finite core only for display. The collocation equations above
     // use the singular kernel at distinct control points.
-    function field(x: number, y: number) {
+    function field(x: number, y: number, sent = onset) {
       let u = 1,
         w = 0;
       // Accumulate directly in the hot loop, including the road image.
@@ -176,18 +181,26 @@ const wingAt = recent(
           w -= dx * image;
         }
       }
-      w += (induced + onset) * spanFactor(x, y);
+      w += (induced + sent) * spanFactor(x, y);
       return { u, w, cp: 1 - u * u - w * w };
     }
     return { cl, induced, panels, field };
   },
 );
 
+type Surroundings = {
+  /** Height of the reference plane above the road, where the road is near enough to matter. */
+  groundGap?: number;
+  /** Upward speed of the air the rest of the car sends at the wing, over the car's speed. */
+  onset?: number;
+  /** How far its endplates and the road cut the wing's induced drag. */
+  relief?: number;
+};
+
 export const wing = (
   opening: number,
   profiles: typeof sections,
   width: number,
   { layerScale, beta }: FlowRegime,
-  groundGap?: number,
-  onset = 0,
-) => wingAt(opening, profiles, width, layerScale, beta, groundGap, onset);
+  { groundGap, onset = 0, relief = 1 }: Surroundings = {},
+) => wingAt(opening, profiles, width, layerScale, beta, groundGap, onset, relief);

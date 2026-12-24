@@ -5,6 +5,7 @@ import { airDensity, basePressure, baseline, frontWingX, type Setup, throatX } f
 import { channelRise, floorHalf, floorPlan, floorStrips, keelHalf, plankContact } from "./floor";
 import { diveSection, diveSpan, diveTip, tipWidth } from "./frontEndplate";
 import { clamp, mix, pi, smooth, type V } from "./maths";
+import { frontRelief, rearRelief } from "./spanLoading";
 import { deflection, frontTyre, hubHeight, rearTyre, tyreArea } from "./tyres";
 import { type FlowRegime, referenceDisplacement, wing } from "./wingPanels";
 import { chord, flapRoot, flapTip, foreArea, frontChord, frontHalf, frontSections, meanSpoon, meanSweep, sections, span, tipLines } from "./wings";
@@ -44,9 +45,9 @@ function lift(p: V, a: V, b: V, strength: number) {
   return (strength * reach * ty) / (4 * pi * (tx * tx + ty * ty + tz * tz + core));
 }
 
-// Downwash that the front wing's horseshoe of vortices puts on the diveplane,
-// with its mirror image under the road.
-function diveOnset([x, y, z]: V, circulation: number, gap: number) {
+// Vertical velocity the front wing's horseshoe of vortices puts at a point
+// behind it, with its mirror image under the road.
+function trailing([x, y, z]: V, circulation: number, gap: number) {
   let w = 0;
   for (const [level, sign] of [
     [y, 1],
@@ -60,6 +61,9 @@ function diveOnset([x, y, z]: V, circulation: number, gap: number) {
   }
   return w;
 }
+
+/** Points along the rear wing's half span, where it reads the front wing's wake. */
+const rearStations = Array.from({ length: 6 }, (_, i): V => [sections[1]!.x, sections[1]!.y, (span / 2) * ((i + 0.5) / 6)]);
 
 export const platform = { contact: plankContact, stiffness: heaveStiffness(deflection), throat: throatX, wing: frontWingX };
 
@@ -87,12 +91,15 @@ export function loads(
     q = 0.5 * density * v * v,
     gap = ride / 1000,
     wingGap = frontRide / 1000;
-  const { cl, induced, panels, field } = wing(opening, sections, span, regime);
-  const foreWing = wing(frontOpening, frontSections, 2 * frontHalf, regime, wingGap);
-  const locked = frontOpening === 0 ? foreWing : wing(0, frontSections, 2 * frontHalf, regime, wingGap);
+  const fore = { groundGap: wingGap, onset: measured.upwash.front, relief: frontRelief(wingGap) };
+  const foreWing = wing(frontOpening, frontSections, 2 * frontHalf, regime, fore);
+  const locked = frontOpening === 0 ? foreWing : wing(0, frontSections, 2 * frontHalf, regime, fore);
   const lift = mix(locked.cl, foreWing.cl, flapTip - flapRoot);
   const inducedDrag = mix(locked.cl * locked.induced, foreWing.cl * foreWing.induced, flapTip - flapRoot);
   const foreCirculation = (foreWing.cl * frontChord) / 2;
+  // The body turns the air down onto the rear wing and the front wing's wake turns it back up.
+  const wake = rearStations.reduce((sum, at) => sum + trailing(at, (lift * frontChord) / 2, wingGap), 0) / rearStations.length;
+  const { cl, induced, panels, field } = wing(opening, sections, span, regime, { onset: measured.upwash.rear + wake, relief: rearRelief });
   // Integrate the fixed diveplanes separately. Mirror each blade across its
   // endplate for the finite-span correction, then sum both physical sides.
   const dive = [0.16, 0.5, 0.84].map(v => {
@@ -100,8 +107,8 @@ export function loads(
     const width = 2 * (diveTip - tipWidth(profile.x + profile.c * 0.5, profile.y));
     const area = (width * profile.c) / 3;
     const x = profile.x + profile.c / 2;
-    const onset = diveOnset([x, profile.y, diveSpan(x, profile.y, v)], foreCirculation, wingGap);
-    return { v, profile, area, onset, ...wing(0, [profile], width, regime, wingGap, onset) };
+    const onset = trailing([x, profile.y, diveSpan(x, profile.y, v)], foreCirculation, wingGap);
+    return { v, profile, area, onset, ...wing(0, [profile], width, regime, { groundGap: wingGap, onset }) };
   });
   const bladeLoad = dive.reduce((sum, s) => sum + s.area * s.cl, 0);
   const bladeDrag = dive.reduce((sum, s) => sum + s.area * (s.cl * s.induced + 0.008 * layerScale), 0);
@@ -152,7 +159,9 @@ export function loads(
   }
   // Only the skin-friction portion of profile drag follows the wall law.
   const profileDrag = 0.031 + 2 * 0.004 * (layerScale - 1);
-  const wingDrag = wingLoad * induced + q * span * chord * profileDrag;
+  // The front wing's wake tilts the rear wing's force back. The body's air does not count: what it gives the wing, the
+  // wing takes from the body.
+  const wingDrag = wingLoad * (induced + wake) + q * span * chord * profileDrag;
   // Projected tyre drag is an estimate, not team data.
   const rearTyreDrag = q * 2 * tyreArea(rearTyre) * 0.56,
     frontTyreDrag = q * 2 * tyreArea(frontTyre) * 0.56;
@@ -202,6 +211,7 @@ export function loads(
     foreWing,
     locked,
     foreCirculation,
+    wake,
     dive,
     mainFrontLoad,
     frontLoad: q * (foreArea * lift + bladeLoad),

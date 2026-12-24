@@ -161,7 +161,7 @@ test("vortices keep their shed strength, spread, and stay clear of the car, road
   }
 });
 
-test("wing-tip circulation follows wing load, and opening one flap spares the other wing", () => {
+test("wing-tip circulation follows wing load, and only the front flap reaches the other wing", () => {
   const strength = (name: string, opening: number, frontOpening: number) => {
     const source = vortexSources({ ...setup, opening, frontOpening }).find(s => s.name === name)!;
     expect(source.spin).toBe(1);
@@ -171,7 +171,9 @@ test("wing-tip circulation follows wing load, and opening one flap spares the ot
   expect(strength(rear, 100, 0)).toBeLessThan(strength(rear, 0, 0));
   expect(strength(front, 0, 100)).toBeLessThan(strength(front, 0, 0));
   expect(strength(front, 100, 0)).toBe(strength(front, 0, 0));
-  expect(strength(rear, 0, 100)).toBe(strength(rear, 0, 0));
+  // Opening the front flap weakens the upwash it trails over the rear wing.
+  expect(strength(rear, 0, 100)).toBeGreaterThan(strength(rear, 0, 0));
+  expect(strength(rear, 0, 100)).toBeLessThan(1.08 * strength(rear, 0, 0));
 });
 
 test("every loaded free edge sheds a vortex that spins from its high-pressure face to the low", () => {

@@ -1,10 +1,11 @@
 import { chassis } from "../../src/live/shaders/F1Aero/bodyMesh";
 import { bulkheads } from "../../src/live/shaders/F1Aero/bulkheads";
-import { carBox, fieldRide, isAir, solveCarField, velocityRange } from "../../src/live/shaders/F1Aero/carField";
+import { carBox, fieldRide, isAir, sampleCarField, solveCarField, velocityRange } from "../../src/live/shaders/F1Aero/carField";
 import { fixedFrontPlanes } from "../../src/live/shaders/F1Aero/flapMesh";
 import { floorHalf, floorPlan, floorTop } from "../../src/live/shaders/F1Aero/floor";
 import { mesher, stride } from "../../src/live/shaders/F1Aero/mesher";
 import { slices } from "../../src/live/shaders/F1Aero/slices";
+import { frontPoint, frontSections, rearPoint, sections, span } from "../../src/live/shaders/F1Aero/wings";
 
 type V = [number, number, number];
 /** How far off a face the outside air must start. Closer than this, two panels count as touching. */
@@ -16,15 +17,13 @@ const cell = 0.02;
 /**
  * The outside of the drawn car, in square metres and the height of its centre: skin the air rubs along, skin facing
  * backwards into separated air, and the frontal area of the suspension. The wings, tyres and underfloor have their own drag models.
+ * Also the upward speed of the air it sends at each wing, over its own speed.
  */
 export function bodyShape() {
   const car = mesher();
   chassis(car);
   const sealed = slices(bulkheads());
   sealed.run();
-  const solve = slices(solveCarField([car, sealed.result!], fieldRide, carBox, velocityRange));
-  solve.run();
-  const air = solve.result!.texels;
   const wings = mesher();
   for (const s of [-1, 1]) fixedFrontPlanes(wings, s);
   const key = (vertices: number[], at: number) => vertices.slice(at, at + 3).join();
@@ -32,6 +31,28 @@ export function bodyShape() {
   for (let at = 0; at < wings.vertices.length; at += stride) wing.add(key(wings.vertices, at));
 
   const { vertices, indices, axleParts } = car;
+  const onWing = (i: number) => [0, 1, 2].every(k => wing.has(key(vertices, indices[i + k]! * stride)));
+  // The wings' own air is theirs to work out, so the body is solved without them.
+  const bare: number[] = [];
+  for (let i = 0; i < indices.length; i += 3) if (!onWing(i)) bare.push(indices[i]!, indices[i + 1]!, indices[i + 2]!);
+  const solve = slices(solveCarField([{ vertices, indices: bare }, sealed.result!], fieldRide, carBox, velocityRange));
+  solve.run();
+  const air = solve.result!.texels;
+  /** Mean upward speed over a wing's plan, leaving out what lies inside the nose. */
+  function upwash(profiles: { c: number }[], at: (i: number, t: number, v: number) => V) {
+    const flow: V = [0, 0, 0];
+    let sum = 0, weight = 0;
+    for (const [i, { c }] of profiles.entries())
+      for (let t = 0.125; t < 1; t += 0.25)
+        for (let v = 1 / 48; v < 1; v += 1 / 24) {
+          const [x, y, z] = at(i, t, v);
+          if (!isAir(air, x, y + fieldRide / 1000, z)) continue;
+          sum += c * sampleCarField(air, x, y + fieldRide / 1000, z, flow)[1];
+          weight += c;
+        }
+    return +(sum / weight).toFixed(3);
+  }
+
   const corner = (i: number): V => {
     const at = indices[i]! * stride;
     return [vertices[at]!, vertices[at + 1]! + (fieldRide / 1000) * vertices[at + 9]!, vertices[at + 2]!];
@@ -53,7 +74,7 @@ export function bodyShape() {
     if (points.every(p => p[2] < 0)) continue;
     const kind = axleParts.find(part => i >= part.start && i < part.end)?.kind;
     const strut = kind === "arms" || kind === "pushrod" || kind === "halfshaft";
-    const other = (!!kind && !strut) || [0, 1, 2].every(k => wing.has(key(vertices, indices[i + k]! * stride)));
+    const other = (!!kind && !strut) || onWing(i);
     for (const list of spanned(points)) list.push(faces.length);
     faces.push({ points, strut, other });
   }
@@ -111,5 +132,11 @@ export function bodyShape() {
     }
   }
   const settle = ([area, moment]: number[]) => ({ area: +area!.toFixed(3), height: +(moment! / area!).toFixed(3) });
-  return { skin: settle(sums.skin), base: settle(sums.base), struts: settle(sums.struts) };
+  return {
+    parts: { skin: settle(sums.skin), base: settle(sums.base), struts: settle(sums.struts) },
+    upwash: {
+      front: upwash(frontSections, (i, t, v) => frontPoint(i, t, v, 0, 1)),
+      rear: upwash(sections, (i, t, v) => rearPoint(i, t, (span / 2) * v, 0, 0)),
+    },
+  };
 }

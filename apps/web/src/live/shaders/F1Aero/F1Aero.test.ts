@@ -3,6 +3,7 @@ import { settle, wheelbase } from "./aeroPlatform";
 import { chassis } from "./bodyMesh";
 import { intakePoint, podFoot, wallWidth } from "./bodywork";
 import { boundaryLayer, diffuserLayer } from "./boundaryLayer";
+import { measured } from "./bodyShapeData";
 import { carBox, isAir, solveCarField, velocityRange } from "./carField";
 import { crankPose, crankY, crownRadius, diffCentre, driveRatio, engineFront, gearFace, gearWidth, outputY, selector, valveLift } from "./drivetrain";
 import { flaps, wingBuffer } from "./flapMesh";
@@ -85,9 +86,9 @@ test("doubling speed quadruples both loads while pressure coefficient is unchang
 
 test("the panel solution has no normal velocity at the wing control points", () => {
   for (const opening of [0, 20, 50, 80, 100]) {
-    const { panels, induced } = loads({ ...reference, opening });
+    const { panels, induced, wake } = loads({ ...reference, opening });
     for (const panel of panels) {
-      let u = 1, w = induced;
+      let u = 1, w = induced + measured.upwash.rear + wake;
       for (const vortex of panels) {
         const dx = panel.cx - vortex.x;
         const dy = panel.cy - vortex.y;
@@ -185,7 +186,9 @@ test("front flap sweep unloads the movable elements and preserves the road bound
       expect(current.frontLoad).toBeLessThan(previous.frontLoad);
       expect(current.frontDrag).toBeLessThan(previous.frontDrag);
       expect(current.frontLoad).toBeGreaterThan(0);
-      expect(current.wingLoad).toBe(previous.wingLoad);
+      // Less upwash trails back from the front wing, so the rear one gains a little.
+      expect(current.wingLoad).toBeGreaterThan(previous.wingLoad);
+      expect(current.wingLoad / previous.wingLoad).toBeLessThan(1.02);
       expect(current.locked.cl).toBe(previous.locked.cl);
       for (const x of [-4.35, -4.23, -4.03, -3.84, -3.45]) {
         expect(current.foreWing.field(x, -ride / 1000).w).toBeCloseTo(0, 10);
@@ -1005,7 +1008,8 @@ test("the slotted wing leaves a forward-flowing wake and modest speed sensitivit
   };
   const [slow, fast] = [parts(60), parts(340)];
   expect(fast.wings / slow.wings - 1).toBeGreaterThan(0);
-  expect(fast.wings / slow.wings - 1).toBeLessThan(.04);
+  // Compressibility alone allows 4% at 340 km/h, and the thinner layers open the slots a little.
+  expect(fast.wings / slow.wings - 1).toBeLessThan(.05);
   expect(fast.floor / slow.floor - 1).toBeGreaterThan(.1);
   expect(fast.floor / slow.floor - 1).toBeLessThan(.25);
   for (const speed of [60, 240, 340]) {

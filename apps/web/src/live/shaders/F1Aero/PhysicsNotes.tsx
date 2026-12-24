@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useEffectEvent, useRef } from "react";
 import { tyreLoads } from "./aeroPlatform";
+import { measured } from "./bodyShapeData";
 import { type Setup, airDensity } from "./car";
 import { icon, signed } from "./Controls";
 import styles from "./F1Aero.module.css";
@@ -215,7 +216,10 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
           </p>
           <p>
             <b>Wing.</b> Only the top front flap moves. Opening it alone matches the partial mode used on wet tracks. It rotates up to 18° about its leading hinge, and the rear pair up to 28° about
-            its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. Three
+            its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. The endplates and the
+            road hold the tip vortices off, which the model works out from the drawn outline. Its lift slope
+            is within 12% of NASA’s tests on short wings near the ground (TN D-926). Slotted flaps keep 80% of their ideal turning, as measured.
+            The bodywork sends air down onto the rear wing at about {Math.round((Math.atan(-measured.upwash.rear) * 180) / pi)}°, and the front wing’s wake turns part of that back up. Three
             sections per fixed diveplane contribute to the loads and guide flow on both faces. Footplate flow uses a
             variable-area channel and an estimated turn around the tyre. Intermediate positions let you inspect the transition. {!real && "The flap you last moved glows orange at its trailing edge, and so does its slider. "}Near-surface traces on both wings and the diffuser use Head’s
             turbulent boundary-layer model. They leave the surface at predicted separation. Wing separation affects
@@ -239,7 +243,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             taken from load centres and the pitching moment of drag about the rear contact patch. Heave
             sensitivity raises every clearance by 1 mm about the loaded attitude. Floor load peaks near 30 mm
             throat clearance and falls to about a third at skid-block contact. The default setup settles to about
-            41 mm at 240 km/h and 25 mm at 340 km/h, past the peak, and the balance moves forward by about half a point.
+            40 mm at 240 km/h and 23 mm at 340 km/h, past the peak, and the balance moves forward by about two points.
           </p>
           <p>
             <b>Pressure.</b> {real ? "Amber" : "Orange"} marks pressure above ambient and blue marks suction. Lines join equal pressure.
