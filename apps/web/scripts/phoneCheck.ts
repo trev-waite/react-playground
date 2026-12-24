@@ -1127,8 +1127,27 @@ async function checkCollapsedToolbars() {
   await page.close();
 }
 
+/** On a narrow phone, Tactile Controls' menu opens to two rows, clear of the button below it, with every item free to tap. */
+async function checkNarrowMenu() {
+  const page = await browser.newPage({ ...PHONE, viewport: { width: 360, height: 740 } });
+  const card = await openPage(page, "tactile");
+  await card.getByRole("button", { name: "Open site menu" }).tap();
+  const menu = card.getByRole("navigation", { name: "site menu" });
+  await menu.evaluate(nav => Promise.all(nav.closest("[data-open]")!.getAnimations({ subtree: true }).map(animation => animation.finished)));
+  const [opened, below] = [await menu.boundingBox(), await card.getByRole("button", { name: /^Clicked/ }).boundingBox()];
+  if (!opened || !below || opened.y + opened.height > below.y) failures.push("Tactile Controls' open menu should stop short of the button below it.");
+  const covered = await menu.getByRole("button").evaluateAll(items => items.flatMap(item => {
+    const box = item.getBoundingClientRect();
+    const reach = [box.left + box.width * 0.1, box.left + box.width / 2, box.left + box.width * 0.9];
+    const free = reach.every(x => item.contains(document.elementFromPoint(x, box.top + box.height / 2)));
+    return free ? [] : [item.getAttribute("aria-label") ?? item.textContent];
+  }));
+  if (covered.length > 0) failures.push(`Tactile Controls' open menu should leave each item free to tap; something covers ${covered.join(", ")}.`);
+  await page.close();
+}
+
 try {
-  await Promise.all([checkGallery(), checkGestures(), checkCollapsedToolbars()]);
+  await Promise.all([checkGallery(), checkGestures(), checkCollapsedToolbars(), checkNarrowMenu()]);
 } finally {
   await browser.close();
   await server.close();
@@ -1138,4 +1157,4 @@ if (failures.length > 0) {
   console.error(`Phone or standalone checks failed.\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Letterpress, Tiny Worlds, and F1 Aero, and the hologram fits compact screens, large text, and a standalone host.`);
+console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Letterpress, Tiny Worlds, and F1 Aero, Tactile Controls' menu opens clear of its neighbors, and the hologram fits compact screens, large text, and a standalone host.`);

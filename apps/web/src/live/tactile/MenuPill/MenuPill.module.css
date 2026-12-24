@@ -1,9 +1,11 @@
-/* The menu folds into two rows by the room it has, not by the screen's. */
+/* The menu folds into two rows by the room it has, not by the screen's. A parent that shrinks
+   to fit asks how wide it is, so it answers with enough to stay in one. */
 .room {
   display: flex;
   justify-content: center;
   width: 100%;
   container-type: inline-size;
+  contain-intrinsic-inline-size: 41rem;
   pointer-events: none;
 }
 

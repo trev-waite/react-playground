@@ -16,11 +16,10 @@ type Stop = readonly [at: number, value: number, ease?: Ease];
 
 const easeOut = cubicBezier(0, 0, 0.58, 1);
 const easeInOut = cubicBezier(0.42, 0, 0.58, 1);
-const slide = cubicBezier(0.65, 0, 0.35, 1);
 const rise = cubicBezier(0.2, 0.7, 0.4, 1);
 const fall = cubicBezier(0.6, 0, 0.8, 0.4);
 
-const SLOT: readonly Stop[] = [[0, 0, slide], [0.2, 3], [0.25, 3, slide], [0.45, 2], [0.5, 2, slide], [0.7, 1], [0.75, 1, slide], [0.95, 0], [1, 0]];
+const SLOT: readonly Stop[] = [[0, 0], [0.2, 3], [0.25, 3], [0.45, 2], [0.5, 2], [0.7, 1], [0.75, 1], [0.95, 0], [1, 0]];
 const LIFT: readonly Stop[] = [[0, 0], [0.03, 0, rise], [0.11, HOP_HEIGHT, fall], [0.19, 0], [1, 0]];
 const WIDTH: readonly Stop[] = [[0, 1, easeOut], [0.03, 1.22, rise], [0.11, 0.86, fall], [0.19, 1.28, easeOut], [0.23, 0.94, easeInOut], [0.27, 1], [1, 1]];
 const HEIGHT: readonly Stop[] = [[0, 1, easeOut], [0.03, 0.78, rise], [0.11, 1.14, fall], [0.19, 0.74, easeOut], [0.23, 1.06, easeInOut], [0.27, 1], [1, 1]];

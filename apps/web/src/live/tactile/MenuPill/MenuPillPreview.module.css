@@ -1,7 +1,7 @@
 /* Room for the second row it opens to, and never so narrow that it needs a third. */
 .stage {
   width: 20rem;
-  min-width: 16rem;
+  min-width: 17rem;
   max-width: 100%;
   padding-bottom: 24px;
 }

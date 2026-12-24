@@ -112,6 +112,15 @@ describe("Relay Dots", () => {
     }
   });
 
+  test("mid-hop, the lead dot is stretched at the top of its arc while the others, faint, are partway up", () => {
+    const [lead, ...rest] = dots(0.44);
+    expect(lead).toMatchObject({ width: 0.86, height: 1.14, ink: 1 });
+    expect(lead!.slot).toBeCloseTo(1.65);
+    expect(lead!.lift).toBeCloseTo(1.1);
+    expect(rest.map(dot => dot.slot)).toEqual([2.45, 1.45, 0.45].map(slot => expect.closeTo(slot)));
+    expect(rest[1]!.ink).toBeCloseTo(0.3);
+  });
+
   test("finishing at any moment, the dots carry on to a hop's end, never back, and settle round and solid", () => {
     const ease = (t: number) => t * t * (3 - 2 * t);
     for (let start = 0; start < 2; start += 0.05) {
