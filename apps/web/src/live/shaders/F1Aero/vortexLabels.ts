@@ -117,7 +117,7 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
     const next: typeof shown = [];
     for (const { name, spin, turn, spots, peak } of wanted) {
       if (next.length >= limit) break;
-      const width = 4.8 * name.length + 36;
+      const width = 6.4 * name.length + 48;
       const fits = (x: number, y: number, left: number) =>
         x > 16 && x < w - 16 && y > 0.2 * h && y < 0.86 * h && left >= 8 && left + width <= w - 8 &&
         !boxes.some(b => Math.abs(b.y - y) < b.reach && left < b.x + b.width + 8 && b.x < left + width + 8);

@@ -713,7 +713,8 @@ void main(){
         if (assembling && pass !== "mechanism") {
           for (const part of panels) {
             if (cockpit && part === panels.at(-1)) continue;
-            if (part.wheels || part.steering || (part.housing && spread > 0.015)) continue;
+            const { role } = part;
+            if (role === "wheels" || role === "standIn" || (role === "headrest" && cockpit) || (role === "housing" && spread > 0.015)) continue;
             const [x, y, z] = part.delta;
             gl.uniform3f(
               u.shift,
@@ -736,8 +737,11 @@ void main(){
           inside.wheel.draw();
           gl.uniformMatrix4fv(u.joints, false, transforms);
         }
-        if (pass !== "shell" && (!assembling || spread > 0.01)) {
+        if (pass !== "shell") {
+          // With the bodywork on, only what the cockpit's opening shows.
+          const shut = assembling && spread <= 0.01;
           for (const piece of assembly.parts) {
+            if (shut && (piece.part !== "cell" || piece.caseSide)) continue;
             if (drive.cutaway && (piece.caseSide === 2 || (piece.caseSide * across[0] >= 0 && piece.caseSide !== 0)))
               continue;
             const visible =

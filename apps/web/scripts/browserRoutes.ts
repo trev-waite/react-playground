@@ -543,6 +543,10 @@ async function checkF1Aero(page: Page) {
   expect(await within(pick), "tapping a vortex's dot in F1 Aero should open its name on the narrowest phones");
   await page.setViewportSize(VIEWPORT);
   await settle(page, current => current.path === route && isPageOf(current, slug));
+  await button("Airflow").click();
+  await button("Wake").click();
+  expect((await button("Airflow").getAttribute("aria-pressed")) === "true", "F1 Aero's Wake view should show the wake, even with the airflow off before");
+  await button("Full").click();
   await button("Pressure").click();
   expect((await solving).url().startsWith(`${origin}/`), "F1 Aero should solve its airflow in a worker the site serves");
   expect((await button("Vortices").getAttribute("aria-pressed")) === "false", "F1 Aero shows pressure or vortices, not both");

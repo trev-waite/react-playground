@@ -167,6 +167,8 @@ export function F1Aero() {
   }
   function look(label: keyof typeof views) {
     focusOn(label);
+    // These two are views of the air itself.
+    if (label === "Volume" || label === "Wake") showAir(true);
     if (focus === label || views[focus] !== views[label]) aim(views[label]);
   }
   function reset() {
@@ -274,8 +276,8 @@ export function F1Aero() {
             ) : (
               (
                 [
-                  ["Downforce", down, 15000, reference.down],
-                  ["Drag", drag, 4400, reference.drag],
+                  ["Downforce", down, 22000, reference.down],
+                  ["Drag", drag, 6400, reference.drag],
                 ] as const
               ).map(([name, value, max, from]) => (
                 <div key={name} role="group" aria-label={name + " estimate"}>
@@ -507,7 +509,14 @@ export function F1Aero() {
               </button>
             </>
           )}
-          <span className={hint ? styles.hint : `${styles.hint} ${styles.orbit}`}>{hint ?? (cockpit ? "Drag to look around · pinch to zoom" : "Drag to orbit · pinch to zoom")}</span>
+          <span className={hint ? styles.hint : `${styles.hint} ${styles.orbit}`}>
+            {hint ?? (
+              <>
+                <span>Drag to {cockpit ? "look around" : "orbit"} · pinch to zoom</span>
+                <span>, or Ctrl + scroll</span>
+              </>
+            )}
+          </span>
           {drive ? null : vortices ? (
             <div className={`${styles.scale} ${styles.rotation}`} data-overlay title="Streamwise rotation seen from behind the car">
               <span>Clockwise</span> seen from behind · m²/s <span>Counterclockwise</span>

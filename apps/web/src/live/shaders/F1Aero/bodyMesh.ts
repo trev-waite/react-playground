@@ -40,7 +40,7 @@ export function* chassisSteps(car: Mesher) {
     1,
     0.62,
   );
-  panel([0, 0, 0], true);
+  panel([0, 0, 0], "housing");
   const pipe: V = [0, 0.493, 0];
   lathe(
     titanium,
@@ -190,7 +190,7 @@ export function* chassisSteps(car: Mesher) {
     yield;
     wheel(car, s);
   }
-  panel([0, 0, 0], false, true);
+  panel([0, 0, 0], "wheels");
   car.removable = false;
   car.ride = 0;
   grid(ground, 1, 1, (u, v) => [(u - 0.5) * 14, -0.001, (v - 0.5) * 14]);

@@ -6,7 +6,7 @@ import type { Tone } from "./tones";
 export const driveViews = {
   Assembly: { target: -1.84, yaw: -0.42, pitch: 0.36, zoom: 0.62 },
   V6: { target: -0.9, yaw: -0.29, pitch: 0.24, zoom: 2.8 },
-  Battery: { target: -1.537, yaw: -0.29, pitch: 0.88, zoom: 2.94 },
+  Battery: { target: -1.537, yaw: -0.29, pitch: 0.88, zoom: 2.55 },
   Gearbox: { target: -0.29, yaw: 0.31, pitch: 0.41, zoom: 2.75 },
   "Front axle": { target: -3.21, yaw: -1.16, pitch: 0.38, zoom: 1.68 },
   "Rear axle": { target: -0.12, yaw: 1.16, pitch: 0.38, zoom: 1.68 },
@@ -60,7 +60,7 @@ export const views = {
   Full: home,
   Volume: home,
   Front: { target: -3.88, yaw: -1.18, pitch: 0.376, zoom: 1.31 },
-  Bargeboard: { target: -2.21, yaw: -0.29, pitch: 0.196, zoom: 1.4 },
+  Bargeboard: { target: -2.3, yaw: 0.02, pitch: 0.2, zoom: 1.75 },
   Sidepod: { target: -1.39, yaw: -0.38, pitch: 0.145, zoom: 1.24 },
   Rear: { target: -0.36, yaw: 0.684, pitch: 0.219, zoom: 1 },
   Floor: { target: -1.79, yaw: 0.36, pitch: -0.98, zoom: 0.62 },

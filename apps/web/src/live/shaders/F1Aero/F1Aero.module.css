@@ -97,7 +97,7 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  font-size: 9px;
+  font-size: 12px;
   white-space: nowrap;
   transform: var(--scene);
   transition: transform var(--pull);
@@ -147,13 +147,13 @@
 .root .tags button>span {
   position: absolute;
   left: 16px;
-  top: 2px;
+  top: -4px;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 12px;
-  padding: 0 4px;
-  border-radius: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
   background: var(--glass);
   box-shadow: inset 0 0 0 1px var(--hair);
   color: var(--muted);
@@ -566,6 +566,12 @@
 
 .root .hint:last-child {
   justify-content: flex-end;
+}
+
+@media (hover: none) {
+  .root .hint span + span {
+    display: none;
+  }
 }
 
 .root[data-moved] .hint.orbit {
@@ -1133,8 +1139,8 @@
   .root :is(footer, .estimate:not([data-hint])) {
     opacity: clamp(0, var(--open), 1);
   }
-  /* The modes are gone before the tools show in their place. */
-  .root .dock .seg {
+  /* The modes are gone before the tools show in their place, and the open controls leave the hint no clear ground. */
+  .root :is(.dock .seg, .estimate[data-hint]) {
     opacity: clamp(0, 1 - 2 * var(--open), 1);
   }
   .root .tools {
@@ -1160,7 +1166,7 @@
     right: var(--pad);
     left: var(--pad);
     width: auto;
-    max-height: calc(100% - 2 * var(--pad) - var(--bar) - var(--travel) - 8px);
+    max-height: calc(100% - 2 * var(--pad));
   }
 }
 
@@ -1188,9 +1194,6 @@
   .root strong {
     font-size: 24px;
   }
-  .root .notes {
-    max-height: calc(100% - 2 * var(--pad));
-  }
 }
 
 @container rig (max-width: 560px) and (max-height: 400px) {
@@ -1206,6 +1209,10 @@
   .root>* {
     --hood: 0px;
     --tray: 112px;
+  }
+  /* The page's own arrows stand over this end of a phone held sideways. */
+  .root :is(footer, .notes) {
+    right: calc(var(--pad) + 64px);
   }
   .root .dock {
     right: auto;
