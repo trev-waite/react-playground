@@ -166,8 +166,9 @@ export function startRibbon({ stage, canvas, surface }: RibbonParts) {
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, VERTICES, FILAMENTS);
   }
 
-  /** Where the ribbon comes to rest, for those who would rather not watch it move. */
+  /** Where the ribbon comes to rest, for those who would rather not watch it move: always at the same moment of the air's waves. */
   function settle() {
+    clock = 0;
     for (let count = 0; count < 6 / STEP; count++) advance(STEP);
     twirls.length = 0;
     draw();
@@ -191,8 +192,12 @@ export function startRibbon({ stage, canvas, surface }: RibbonParts) {
       draw();
       return;
     }
-    headX.at *= next.width / (width || next.width);
-    headY.at *= next.height / (height || next.height);
+    const wider = next.width / (width || next.width);
+    const taller = next.height / (height || next.height);
+    headX.at *= wider;
+    headY.at *= taller;
+    goal.x *= wider;
+    goal.y *= taller;
     width = next.width;
     height = next.height;
     upright = height > width * 1.15;

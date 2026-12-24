@@ -79,6 +79,8 @@ export function ReorderList({ label, defaultItems, onReorder }: ReorderListProps
 
   function onPointerDown(event: PointerEvent<HTMLUListElement>) {
     if (event.button !== 0 || !event.isPrimary) return;
+    // A mouse and a finger are each primary; the first one down keeps the list.
+    if (gesture.current && gesture.current.id !== event.pointerId) return;
     const target = event.target as HTMLElement;
     const row = target.closest<HTMLElement>("[data-row]")?.dataset.row;
     if (!row) return;

@@ -63,7 +63,7 @@ type Dates = { start: Date; end: Date };
 type DayRangeProps = {
   /** The first and last day chosen to begin with. Without it, a stretch of this month. */
   defaultRange?: Dates;
-  /** Runs with the first and last day each time a range is finished, not while one is being drawn. */
+  /** Runs with the first and last day each time a new range is finished, not while one is being drawn. */
   onChange?: (range: Dates) => void;
 };
 
@@ -81,6 +81,8 @@ export function DayRange({ defaultRange, onChange }: DayRangeProps) {
   const [held, setHeld] = useState(false);
   const [focused, setFocused] = useState(pick.range.start);
   const latest = useRef(pick);
+  /** The range a parent last knew of. */
+  const known = useRef(pick.range);
   const calendarRef = useRef<HTMLDivElement>(null);
   const inkRef = useRef<HTMLDivElement>(null);
   const pour = useRef<ReturnType<typeof startPour>>(null);
@@ -119,7 +121,10 @@ export function DayRange({ defaultRange, onChange }: DayRangeProps) {
 
   function finish(next: Pick) {
     update(next);
-    if (!next.open) onChange?.({ start: localDate(next.range.start), end: localDate(next.range.end) });
+    const { start, end } = next.range;
+    if (next.open || (start === known.current.start && end === known.current.end)) return;
+    known.current = next.range;
+    onChange?.({ start: localDate(start), end: localDate(end) });
   }
 
   function turnTo(next: number) {
@@ -256,7 +261,7 @@ export function DayRange({ defaultRange, onChange }: DayRangeProps) {
     if (event.shiftKey) finish({ ...drag(latest.current, day), open: false });
     setFocused(day);
     turnTo(monthStart(day));
-    requestFocus.current = true;
+    requestFocus.current = day !== focused;
   }
 
   useEffect(() => {

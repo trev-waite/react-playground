@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEven
 import { Stage } from "@/live/kit/Stage/Stage";
 import { useShowcaseSteps } from "@/live/kit/useShowcaseSteps";
 import { visibleLoop } from "@/live/kit/visibleLoop";
+import { codeIn, digitsIn } from "./paste";
 import { BOX, DIGITS, FALL_MS, floors, lineStart, tick } from "./strokes";
 import styles from "./CodeField.module.css";
 
@@ -39,8 +40,6 @@ function Slot({ index, digit }: { index: number; digit: string }) {
   );
 }
 
-const digitsIn = (text: string) => text.replace(/\D/g, "");
-
 function placeOf(index: number): CSSProperties {
   return { "--place": index, left: `${(lineStart(index) / BOX.width) * 100}%` } as CSSProperties;
 }
@@ -54,6 +53,8 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   const judging = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** The latest code to be typed, so an answer about an earlier one is ignored. */
   const attempt = useRef(0);
+  /** The last code checked, until its answer is shown. Some codes work only once, so typing it again waits for that answer. */
+  const asked = useRef<{ code: string; answer: boolean | Promise<boolean> }>(null);
   const hintId = useId();
 
   const right = state === "right";
@@ -66,17 +67,24 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
 
   useLines(rootRef, pathRef, right, fallen.count);
 
+  function ask(typed: string) {
+    if (asked.current?.code !== typed) asked.current = { code: typed, answer: check(typed) };
+    return asked.current.answer;
+  }
+
   async function judge(typed: string, own: number) {
     let passed: boolean;
     try {
-      const answer = check(typed);
+      const answer = ask(typed);
       if (answer instanceof Promise) setState("checking");
       passed = await answer;
     } catch {
+      if (asked.current?.code === typed) asked.current = null;
       if (own === attempt.current) setState("failed");
       return;
     }
     if (own !== attempt.current) return;
+    asked.current = null;
     setState(passed ? "right" : "wrong");
     if (passed) return;
     setFallen(({ count }) => ({ code: typed, count: count + 1 }));
@@ -108,15 +116,15 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   function onType(text: string) {
     const digits = digitsIn(text);
     const next = right ? digits.slice(DIGITS, DIGITS * 2) : digits.slice(0, DIGITS);
-    // A key that adds nothing must not have the same code checked again: some codes work only once.
     if (right || next !== code) type(next);
   }
 
   function onPaste(event: ClipboardEvent<HTMLInputElement>) {
-    const pasted = digitsIn(event.clipboardData.getData("text")).slice(0, DIGITS);
-    if (pasted.length < DIGITS) return;
+    const text = event.clipboardData.getData("text");
+    const pasted = codeIn(text);
+    if (!pasted && digitsIn(text).length < DIGITS) return;
     event.preventDefault();
-    if (right || state === "failed" || pasted !== code) type(pasted);
+    if (pasted && (pasted !== code || state === "failed")) type(pasted);
   }
 
   function again() {
