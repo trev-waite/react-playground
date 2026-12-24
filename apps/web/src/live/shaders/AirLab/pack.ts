@@ -97,8 +97,32 @@ export function pack(t: Tree, p: Plan) {
     neighbours(b, row);
     row += 28;
   }
-  // Lists name cells by their brick's new number.
-  const renamed = (list: Uint32Array) => list.map(c => (ids[c >>> 6]! << 6) | (c & 63));
+  // Lists name cells by their brick's new number. Those with open air all round the cells they read come first.
+  const open = (n: number, x: number, y: number, z: number) => {
+    const at = [(n & 3) + x, ((n >> 2) & 3) + y, ((n >> 4) & 3) + z] as V3;
+    const e = t.near[(n >>> 6) * 28 + 13 + (at[0] >> 2) + 3 * (at[1] >> 2) + 9 * (at[2] >> 2)]!;
+    const flip = (e & 0x40000000 ? 12 : 0) ^ (e >= 0x80000000 ? 48 : 0);
+    return t.cells[(e & ID) * 64 + (((at[0] & 3) + 4 * (at[1] & 3) + 16 * (at[2] & 3)) ^ flip)] !== SOLID;
+  };
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(k => [k & 1, (k >> 1) & 1, k >> 2] as V3);
+  const wide = [-1, 0, 1, 2];
+  const clearFill = (ghost: number, from: number) => {
+    const way = [ghost & 1, (ghost >> 2) & 1, (ghost >> 4) & 1].map(v => 2 * v - 1) as V3;
+    return corners.every(([x, y, z]) => open(from, x * way[0], y * way[1], z * way[2])) && open(from, -way[0], 0, 0) && open(from, 0, -way[1], 0) && open(from, 0, 0, -way[2]);
+  };
+  const clearFold = (_: number, first: number) => corners.every(([x, y, z]) => open(first, x, y, z)) && corners.every(([x, y, z]) => open(first, wide[3 * x]!, y, z) && open(first, x, wide[3 * y]!, z) && open(first, x, y, wide[3 * z]!));
+  const sorted = (list: Uint32Array, clear: (a: number, b: number) => boolean) => {
+    const sets: [number[], number[]] = [[], []];
+    for (let i = 0; i < list.length; ) {
+      // A brick's cells stay together.
+      const from = i,
+        b = list[i]! >>> 6;
+      let all = true;
+      for (; i < list.length && list[i]! >>> 6 === b; i += 2) all &&= clear(list[i]!, list[i + 1]!);
+      for (let k = from; k < i; k++) sets[all ? 0 : 1].push((ids[list[k]! >>> 6]! << 6) | (list[k]! & 63));
+    }
+    return { cells: new Uint32Array(sets.flat()), clear: sets[0].length / 2 };
+  };
   let next = orders;
   const lists = (at: number, count: number) => {
     const to = next;
@@ -112,8 +136,8 @@ export function pack(t: Tree, p: Plan) {
     shift: t.passes[l]!.shift,
     slices: t.passes[l]!.slices.map(s => ({ plain: lists(s.plain.at, s.plain.count), wall: lists(s.wall.at, s.wall.count), done: s.done })),
     parts: g.parts,
-    fill: renamed(g.fill),
-    fold: renamed(g.fold),
+    fill: sorted(g.fill, clearFill),
+    fold: sorted(g.fold, clearFold),
   }));
 
   // Wall cells, in half the words.
@@ -168,12 +192,13 @@ export function pack(t: Tree, p: Plan) {
   let folded = shown.length * 64;
   t.levels.forEach((g, l) => {
     const at = new Map<number, number>();
-    g.id.forEach((b, i) => b >= g.first + g.own && at.set(b, i));
-    for (let i = 0; i < g.fold.length; ) {
-      const b = g.fold[i]! >> 6;
+    g.id.forEach((b, i) => b >= g.first + g.own && at.set(ids[b]!, i));
+    const fold = levels[l]!.fold.cells;
+    for (let i = 0; i < fold.length; ) {
+      const b = fold[i]! >>> 6;
       masks.fill(0);
       const first = folded;
-      for (; i < g.fold.length && g.fold[i]! >> 6 === b; i += 2, folded++) masks[(g.fold[i]! >> 5) & 1] = masks[(g.fold[i]! >> 5) & 1]! | (1 << (g.fold[i]! & 31));
+      for (; i < fold.length && fold[i]! >>> 6 === b; i += 2, folded++) masks[(fold[i]! >> 5) & 1] = masks[(fold[i]! >> 5) & 1]! | (1 << (fold[i]! & 31));
       windows[starts[l]! + at.get(b)!] = -2 - seams.length / 3;
       seams.push(masks[0]!, masks[1]!, first);
     }

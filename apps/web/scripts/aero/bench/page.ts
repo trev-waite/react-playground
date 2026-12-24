@@ -284,7 +284,7 @@ const longest = (xyz: Float32Array) => {
 const slowly = (p: Plan): Plan => ({ ...p, lattice: 0.06, dt: (0.06 * p.dx0) / p.speed, through: p.length / p.dx0 / 0.06 });
 /** A wide tunnel, one coarse brick deep, round a cylinder a metre thick. */
 function across(size: number, re: number): Plan {
-  const levels = 6,
+  const levels = 4,
     dx0 = 2 ** (levels - 1) / size,
     brick = 4 * dx0;
   const tall = Math.ceil(20 / brick);
@@ -294,10 +294,9 @@ function across(size: number, re: number): Plan {
     levels, dx0, origin,
     size: [Math.ceil(15 / brick) + Math.ceil(35 / brick), 2 * tall, 1],
     boxes: [
-      { level: 4, box: near(0.8, 1.5, 0.8) },
-      { level: 3, box: near(1.2, 5, 1.2) },
-      { level: 2, box: near(2, 12, 2) },
-      { level: 1, box: near(4, 20, 4) },
+      { level: 3, box: near(0.8, 1.5, 0.8) },
+      { level: 2, box: near(1.5, 6, 1.5) },
+      { level: 1, box: near(3, 20, 3) },
     ],
     flat: levels - 1, length: 1, reach: 6,
     bounds: { lo: [-0.5, -0.5, 0], hi: [0.5, 0.5, brick] },

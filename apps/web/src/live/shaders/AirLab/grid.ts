@@ -44,8 +44,9 @@ export type Plan = {
 };
 
 export const NU = 1.5e-5;
-// Most bricks a dispatch steps.
-const SLICE = 4096;
+// Bricks a dispatch steps at the finest level. The GPU idles between dispatches, but memory for one is kept
+// free, so each coarser level, stepping half as often, takes half as many.
+const SLICE = 2048;
 
 /** Lays out the tunnel: 2.5 body sizes upstream, 5 downstream, 2 of headroom, with nested wake boxes. */
 export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean; nu?: number; laminar?: boolean; cell?: number }): Plan {
@@ -129,16 +130,17 @@ export type Tree = ReturnType<typeof grow>;
  * How a step goes over a level's own bricks: in slices, in their order. It writes each brick `shift`
  * places behind where it was read, past everything the slice or a later one still reads. Bricks
  * beside a surface that hold no wall cell themselves step like open air, at half the cost. Appends
- * the order to `order`, which follows the neighbour table on the GPU.
+ * the order to `order`, which follows the neighbour table on the GPU. The level is `coarser` than the finest
+ * by so many.
  */
-export function schedule(r: { first: number; own: number }, near: Uint32Array, order: number[], isWall: (brick: number) => boolean) {
+export function schedule(r: { first: number; own: number }, near: Uint32Array, order: number[], isWall: (brick: number) => boolean, coarser = 0) {
   let gap = 0;
   for (let b = r.first; b < r.first + r.own; b++)
     for (let n = b * 28; n < b * 28 + 27; n++) {
       const o = near[n]! & 0x3fffffff;
       if (o >= r.first && o < r.first + r.own) gap = Math.max(gap, Math.abs(o - b));
     }
-  const size = Math.min(SLICE, Math.max(256, Math.ceil(r.own / 12)));
+  const size = Math.max(256, SLICE >> coarser);
   const slices = [];
   for (let from = 0; from < r.own; from += size) {
     const lists: [number[], number[]] = [[], []];
@@ -1295,12 +1297,18 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   for (let l = top; l >= 0; l--) spread(L[l]!);
 
   const order: number[] = [];
-  const passes = ranges.map(r =>
-    schedule(r, near, order, b => {
-      if (!walled[b]) return false;
-      for (let c = b * 64; c < b * 64 + 64; c++) if (cells[c] !== 0 && (cells[c]! < DIST || cells[c]! >= GHOST)) return true;
-      return false;
-    }),
+  const passes = ranges.map((r, l) =>
+    schedule(
+      r,
+      near,
+      order,
+      b => {
+        if (!walled[b]) return false;
+        for (let c = b * 64; c < b * 64 + 64; c++) if (cells[c] !== 0 && (cells[c]! < DIST || cells[c]! >= GHOST)) return true;
+        return false;
+      },
+      top - l,
+    ),
   );
   const table = new Uint32Array(near.length + order.length);
   table.set(near);

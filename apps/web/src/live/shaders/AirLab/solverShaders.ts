@@ -17,18 +17,19 @@ const SOLID = "0xffffffffu",
 /** What the running mean holds for a solid cell, in its second word. */
 export const NONE = "0x80000000u";
 
-// Traceless second-order Hermite contribution of direction q to a stress (xx, yy, xy, xz, yz).
-const hermite = (q: number, s: string, yz: string) => {
+/**
+ * What the cell at `i` sends along q. Density, momentum and the whole second moment are kept scaled so
+ * that a straight link takes three of them and a diagonal one six: (cc - 1/3) : (rho uu + s), written out.
+ */
+const sent = (q: number, i: string) => {
   const c = [CX[q]!, CY[q]!, CZ[q]!];
-  // zz is -(xx + yy).
-  const terms = [`${c[0]! ** 2 - c[2]! ** 2}.0 * ${s}.x`, `${c[1]! ** 2 - c[2]! ** 2}.0 * ${s}.y`];
-  for (const [n, a, b] of [[`${s}.z`, 0, 1], [`${s}.w`, 0, 2], [yz, 1, 2]] as const) if (c[a]! * c[b]!) terms.push(`${2 * c[a]! * c[b]!}.0 * ${n}`);
-  return terms.filter(t => !t.startsWith("0.0")).join(" + ") || "0.0";
+  const axes = [0, 1, 2].filter(a => c[a]);
+  const sign = (v: number) => (v > 0 ? "+" : "-");
+  const terms = axes.map(a => `${sign(c[a]!)} push[${i}].${"xyz"[a]} + even[${i}].${"xyz"[a]}`);
+  if (axes.length === 2) terms.push(`${sign(c[axes[0]!]! * c[axes[1]!]!)} skew[${i}].${"xyz"[axes[0]! + axes[1]! - 1]}`);
+  return `(${W[q]} * (push[${i}].w ${terms.join(" ")}))`;
 };
 const along = (q: number, v: string) => [CX[q] ? `${CX[q]}.0 * ${v}.x` : "", CY[q] ? `${CY[q]}.0 * ${v}.y` : "", CZ[q] ? `${CZ[q]}.0 * ${v}.z` : ""].filter(Boolean).join(" + ") || "0.0";
-/** What a cell in state (m, s, yz) sends along q. */
-const sent = (q: number, m: string, s: string, yz: string) =>
-  `(${W[q]} * (${m}.w + (1.0 + ${m}.w) * (${q ? `(${along(q, m)}) * (3.0 + 4.5 * (${along(q, m)}))` : "0.0"} - 1.5 * dot(${m}.xyz, ${m}.xyz))) + ${4.5 * W[q]!} * (${hermite(q, s, yz)}))`;
 
 /**
  * One copy of the state serves a whole level. Its bricks are numbered along one axis, and a step
@@ -100,6 +101,11 @@ fn eddy(nut: f32, nu: f32) -> f32 {
 const SIDE = 6;
 const spot = (x: number, y: number, z: number) => x + SIDE * (y + SIDE * z);
 const MIDDLE = spot(1, 1, 1);
+// The layer around a brick, but for its corners.
+const RIM = Array.from({ length: SIDE ** 3 }, (_, i) => i).filter(i => {
+  const ends = [i % SIDE, Math.floor(i / SIDE) % SIDE, Math.floor(i / SIDE ** 2)].filter(v => v === 0 || v === SIDE - 1).length;
+  return ends === 1 || ends === 2;
+});
 
 /**
  * One collide-and-stream over some of a level's bricks. A workgroup is a brick: it loads the brick
@@ -112,7 +118,7 @@ export function stepShader(wall: boolean, laminar: boolean) {
     const d = s * spot(CX[q]!, CY[q]!, CZ[q]!);
     return d < 0 ? `at - ${-d}u` : `at + ${d}u`;
   };
-  const from = (q: number, where: string) => sent(q, `flow[${where}]`, `stress[${where}]`, `rest[${where}].x`);
+  const from = sent;
   const pull = Q.map(q => {
     if (!q) return `f[0] = ${from(0, "at")};`;
     if (!wall) return `f[${q}] = ${from(q, off(q, -1))};`;
@@ -124,9 +130,9 @@ export function stepShader(wall: boolean, laminar: boolean) {
     let cut = clamp(height / max(lean, 1e-3), 0.02, 1.0);
     // Where the wall cuts the link, by what the next cell out sends or this one sent (Bouzidi et al. 2001).
     if (plane && lean > 0.05) {
-      let push = ${6 * W[q]!} * (${along(q, "body")});
-      if (cut >= 0.5) { v = (out + push) / (2.0 * cut) + (1.0 - 0.5 / cut) * ${from(q, "at")}; }
-      else if (tags[${off(q, 1)}] < ${GHOST}) { v = 2.0 * cut * out + (1.0 - 2.0 * cut) * ${from(o, off(q, 1))} + push; }
+      let shove = ${6 * W[q]!} * (${along(q, "body")});
+      if (cut >= 0.5) { v = (out + shove) / (2.0 * cut) + (1.0 - 0.5 / cut) * ${from(q, "at")}; }
+      else if (even[${off(q, 1)}].w >= 0.0) { v = 2.0 * cut * out + (1.0 - 2.0 * cut) * ${from(o, off(q, 1))} + shove; }
     }` : ""}
     force -= (out + v) * vec3f(${CX[q]}.0, ${CY[q]}.0, ${CZ[q]}.0) + (out - v) * body;
     f[${q}] = v;
@@ -137,17 +143,19 @@ export function stepShader(wall: boolean, laminar: boolean) {
       i = d < 0 ? `at - ${-d}u` : `at + ${d}u`,
       side = sign > 0 ? "hi" : "lo",
       q = 1 + 2 * a + (sign > 0 ? 0 : 1);
-    const get = `${side}[${a}] = vec4f(flow[${i}].xyz, rest[${i}].y);`;
-    return wall ? `if ((links & ${1 << (opp(q) - 1)}u) == 0u && tags[${i}] != ${SOLID}) { ${get} ${side}R[${a}] = flow[${i}].w; ${side}Solid[${a}] = false; }` : get;
+    const get = `${side}[${a}] = vec4f(speed(${i}), even[${i}].w);`;
+    return wall ? `if ((links & ${1 << (opp(q) - 1)}u) == 0u && even[${i}].w >= 0.0) { ${get} ${side}R[${a}] = skew[${i}].w; ${side}Solid[${a}] = false; }` : get;
   };
   return /* wgsl */ `
 ${common}
 struct Slice { first: u32, count: u32 };
 @group(1) @binding(1) var<uniform> S: Slice;
-var<workgroup> flow: array<vec4f, ${SIDE ** 3}>;
-var<workgroup> stress: array<vec4f, ${SIDE ** 3}>;
-var<workgroup> rest: array<vec2f, ${SIDE ** 3}>;
-${wall ? `var<workgroup> tags: array<u32, ${SIDE ** 3}>;` : ""}
+// Per cell around: three times the momentum, then density less half the trace; the second moment's
+// diagonal by 4.5, then eddy viscosity, or -1 for ${laminar ? "a cell that is not solved" : "a solid cell"}; and its xy, xz and yz by 9, then density alone.
+var<workgroup> push: array<vec4f, ${SIDE ** 3}>;
+var<workgroup> even: array<vec4f, ${SIDE ** 3}>;
+var<workgroup> skew: array<vec4f, ${SIDE ** 3}>;
+fn speed(i: u32) -> vec3f { return push[i].xyz / (3.0 + 3.0 * skew[i].w); }
 const desk = 0.65;
 const hybrid = ${laminar ? "1.0" : "0.95"};
 // Transport along one axis: central where smooth, upwind at extrema. up and down are the
@@ -204,47 +212,58 @@ fn probe(b: u32, l: vec3u, off: vec3f) -> Probe {
   out.p /= max(out.clear, 1e-6);
   return out;
 }` : ""}
+fn hold(i: u32, n: vec2u, turn: vec2f) {
+  let w2 = cells[n.x + 2u * n.y]; let w4 = cells[n.x + 4u * n.y];
+  let m = unpackFlow(cells[n.x], cells[n.x + n.y], w2) * vec4f(1.0, turn, 1.0);
+  let s = unpackStress(cells[n.x + 3u * n.y], w4);
+  let j = (1.0 + m.w) * m.xyz;
+  let d = 4.5 * (j * m.xyz + vec3f(s.xy, -s.x - s.y));
+  push[i] = vec4f(3.0 * j, m.w - (d.x + d.y + d.z) / 3.0);
+  even[i] = vec4f(d, unpackNut(w2));
+  skew[i] = vec4f(9.0 * (j.xxy * m.yzz + vec3f(s.zw, unpackYz(w2, w4)) * vec3f(turn, turn.x * turn.y)), m.w);
+}
+// A cell of the layer around brick b. The eight corners send nothing here.
 fn load(b: u32, i: u32) {
   let g = vec3u(i % ${SIDE}u, (i / ${SIDE}u) % ${SIDE}u, i / ${SIDE ** 2}u) + 3u;
   let s = g >> vec3u(2u);
   let c = g & vec3u(3u);
   let e = near[b * ${ROW}u + s.x + 3u * s.y + 9u * s.z];
   var k = c.x + 4u * c.y + 16u * c.z;
-  var ty = 1.0;
-  var tz = 1.0;
-  if ((e & ${MIRROR_Y}) != 0u) { k ^= 12u; ty = -1.0; }
-  if ((e & ${MIRROR_Z}) != 0u) { k ^= 48u; tz = -1.0; }
-  let id = e & ${ID};
-  let n = spotOf(L, id, k, L.head);
-  let w0 = cells[n.x]; let w1 = cells[n.x + n.y]; let w2 = cells[n.x + 2u * n.y]; let w3 = cells[n.x + 3u * n.y]; let w4 = cells[n.x + 4u * n.y];
-  flow[i] = unpackFlow(w0, w1, w2) * vec4f(1.0, ty, tz, 1.0);
-  stress[i] = unpackStress(w3, w4) * vec4f(1.0, 1.0, ty, tz);
-  rest[i] = vec2f(unpackYz(w2, w4) * ty * tz, unpackNut(w2));
-  ${wall ? "tags[i] = tagOf(id, k);" : ""}
+  var turn = vec2f(1.0);
+  if ((e & ${MIRROR_Y}) != 0u) { k ^= 12u; turn.x = -1.0; }
+  if ((e & ${MIRROR_Z}) != 0u) { k ^= 48u; turn.y = -1.0; }
+  hold(i, spotOf(L, e & ${ID}, k, L.head), turn);
+  ${wall ? `if (tagOf(e & ${ID}, k) ${laminar ? ">= " + GHOST : "== " + SOLID}) { even[i].w = -1.0; }` : ""}
 }
+const RIM = array<u32, ${RIM.length}>(${RIM.map(i => i + "u").join(", ")});
 @compute @workgroup_size(64)
 fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
   // The bricks to step are listed after the neighbour table.
   let b = near[S.first + wg.x];
-  for (var i = li; i < ${SIDE ** 3}u; i += 64u) { load(b, i); }
-  workgroupBarrier();
   let lx = li & 3u; let ly = (li >> 2u) & 3u; let lz = li >> 4u;
   let at = ${MIDDLE}u + lx + ${SIDE}u * ly + ${SIDE ** 2}u * lz;
+  hold(at, spotOf(L, b, li, L.head), vec2f(1.0));
+  ${wall ? `let tag = tagOf(b, li);
+  if (tag ${laminar ? ">= " + GHOST : "== " + SOLID}) { even[at].w = -1.0; }` : ""}
+  for (var i = li; i < ${RIM.length}u; i += 64u) { load(b, RIM[i]); }
+  workgroupBarrier();
   let home = spotOf(L, b, li, L.next);
   let nu = live.nu * L.scale;
-  ${wall ? "let tag = tags[at];" : ""}
   ${wall ? `if (tag == ${SOLID}) { return; }
   if (tag == ${GHOST}) {
     // End faces: the inlet holds its speed and the outlet its pressure. The rest comes from the cell inside.
     let inlet = lx == 0u;
     let i = select(at - 1u, at + 1u, inlet);
-    var m = flow[i];
+    let rho = 1.0 + skew[i].w;
+    var m = vec4f(speed(i), skew[i].w);
+    let d = even[i].xy / 4.5 - rho * m.xy * m.xy;
+    let o = skew[i].xyz / 9.0 - rho * m.xxy * m.yzz;
     if (inlet) { m = vec4f(live.uin, 0.0, 0.0, m.w); } else { m.w = 0.0; }
-    put(home, State(m, stress[i], rest[i].x, select(rest[i].y, 3.0 * nu, inlet)), 0.5);
+    put(home, State(m, vec4f(d, o.xy), o.z, select(even[i].w, 3.0 * nu, inlet)), 0.5);
     return;
   }` : ""}
   var f: array<f32, 19>;
-  let me = vec4f(flow[at].xyz, rest[at].y);
+  let me = vec4f(speed(at), even[at].w);
   ${wall ? `
   var links = 0u;
   var body = vec3f(0.0);
@@ -281,7 +300,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   ${laminar ? "" : `// Velocity and eddy-viscosity gradients from the last step.
   var lo = array<vec4f, 3>(me, me, me);
   var hi = lo;
-  ${wall ? "var loSolid = array<bool, 3>(true, true, true); var hiSolid = loSolid; let meR = flow[at].w; var loR = vec3f(0.0); var hiR = vec3f(0.0);" : ""}
+  ${wall ? "var loSolid = array<bool, 3>(true, true, true); var hiSolid = loSolid; let meR = skew[at].w; var loR = vec3f(0.0); var hiR = vec3f(0.0);" : ""}
   ${[0, 1, 2].flatMap(a => [axis(a, -1), axis(a, 1)]).join("\n  ")}
   ${wall ? `var rise3 = vec3f(0.0);
   // Beyond a wall the profile carries on in a straight line, or through the wall if it grips.
@@ -337,7 +356,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     force = drag * along;
     // Populations the wall hides come from their opposites and the velocity the wall law asks for.
     ${Q.slice(1).map(q => `if ((links & ${1 << (q - 1)}u) != 0u) {
-      if ((links & ${1 << (opp(q) - 1)}u) != 0u) { f[${q}] = ${W[q]!} * (flow[at].w + 3.0 * (${along(q, "goal")})); }
+      if ((links & ${1 << (opp(q) - 1)}u) != 0u) { f[${q}] = ${W[q]!} * (skew[at].w + 3.0 * (${along(q, "goal")})); }
       else { f[${q}] = f[${opp(q)}] + ${6 * W[q]!} * (${along(q, "goal")}); }
     }`).join("\n    ")}
   }` : ""}
@@ -439,11 +458,18 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   let tau = 0.5 * (tau0 + sqrt(tau0 * tau0 + 18.0 * live.floor * norm / rho));
   // Hybrid regularisation: blend in the finite-difference strain so grid-scale shear dissipates.
   let hs = ${wall ? "select(select(hybrid, 1.0, crevice), 0.0, slides)" : "hybrid"};
-  let k = -2.0 / 3.0 * rho * tau * (1.0 - hs);
   let t3 = (Sxx + Syy + Szz) / 3.0;
+  // Shear the grid resolves reads the same from the populations and from the speeds around. Where the two
+  // part, it is ringing from cell to cell, and is not let to overshoot.
+  let k0 = 2.0 / 3.0 * rho * tau;
+  let da = vec3f(xx + k0 * (Sxx - t3), yy + k0 * (Syy - t3), zz + k0 * (Szz - t3));
+  let db = vec3f(xy + k0 * Sxy, xz + k0 * Sxz, yz + k0 * Syz);
+  let apart = sqrt(2.0 * (dot(da, da) + 2.0 * dot(db, db))) / (norm + k0 * strain + 1e-12);
+  let calm = 1.0 - apart;
+  let k = -k0 * (1.0 - hs);
   xx = hs * xx + k * (Sxx - t3); yy = hs * yy + k * (Syy - t3);
   xy = hs * xy + k * Sxy; xz = hs * xz + k * Sxz; yz = hs * yz + k * Syz;`}
-  let keep = (1.0 - 1.0 / tau) * (1.0 - sig);
+  let keep = (1.0 - 1.0 / tau) * (1.0 - sig)${laminar ? "" : " * calm"};
   ${wall ? `if (record) {
     ${laminar ? "" : "if (slides) { next = wallNut; }"}
     let k = 6u * tag - 6u;
@@ -463,6 +489,8 @@ ${common}
 // The level the exchange reads from.
 @group(1) @binding(1) var<uniform> F: Level;
 struct Side { count: u32, blend: f32, done: u32, seed: u32, first: u32 };
+// Set for the seams that have open air all round, which need not look for walls.
+override clear = false;
 @group(1) @binding(2) var<uniform> I: Side;
 @group(1) @binding(3) var<storage, read> list: array<vec2u>;
 fn placed(v: Level, n: u32) -> vec2u { return spotOf(v, n >> 6u, n & 63u, v.head); }
@@ -489,17 +517,18 @@ fn beside(n: u32, by: vec3i) -> Seen {
   var flip = vec4f(1.0);
   if ((e & ${MIRROR_Y}) != 0u) { c ^= 12u; flip.y = -1.0; }
   if ((e & ${MIRROR_Z}) != 0u) { c ^= 48u; flip.z = -1.0; }
-  if (tagOf(e & ${ID}, c) == ${SOLID}) { return Seen(false, vec4f(0.0), 0.0); }
+  if (!clear && tagOf(e & ${ID}, c) == ${SOLID}) { return Seen(false, vec4f(0.0), 0.0); }
   let at = spotOf(F, e & ${ID}, c, F.head);
   return Seen(true, flowAt(at) * flip, nutAt(at));
 }
 const AXIS = array<vec3i, 3>(vec3i(1, 0, 0), vec3i(0, 1, 0), vec3i(0, 0, 1));
-// Ghost cells of a finer level, interpolated from the parent in space. A blend of a half meets the
-// parent's new state half-way from its old one, which the ghost still holds.
+// Ghost cells of a finer level, interpolated from the parent in space, once for the two steps they serve.
+// A blend b past 1 leans away from what the ghost held before, which puts it (b - 1) / b of a parent's step
+// ahead: 4/3 meets the middle of the two, a quarter ahead, without holding a second state.
 @compute @workgroup_size(64)
 fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
-  let i = (wg.x + wg.y * 32768u) * 64u + li;
-  if (i >= I.count) { return; }
+  let i = I.first + (wg.x + wg.y * 32768u) * 64u + li;
+  if (i >= I.first + I.count) { return; }
   let n = list[i].x;
   let p = list[i].y;
   let half = vec3u(n & 1u, (n >> 2u) & 1u, (n >> 4u) & 1u);
@@ -543,7 +572,7 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   // One child cell is half a parent cell, so gradients halve and lattice viscosity doubles.
   var x = rebuild(acc, 2.0 * ns / wr, g * 0.5);
   let at = placed(L, n);
-  if (I.blend < 1.0) {
+  if (I.blend != 1.0) {
     let last = cells[at.x + 4u * at.y];
     let was = unpackStress(cells[at.x + 3u * at.y], last);
     let wasYz = unpackYz(cells[at.x + 2u * at.y], last);
@@ -554,8 +583,8 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
 // Ghost cells under a finer level, averaged from their eight children.
 @compute @workgroup_size(64)
 fn fold(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
-  let i = (wg.x + wg.y * 32768u) * 64u + li;
-  if (i >= I.count) { return; }
+  let i = I.first + (wg.x + wg.y * 32768u) * 64u + li;
+  if (i >= I.first + I.count) { return; }
   let first = list[i].y;
   var us = vec4f(0.0);
   var ns = 0.0;
@@ -566,7 +595,7 @@ fn fold(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     let o = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u);
     let m = first + o.x + 4u * o.y + 16u * o.z;
     let s = 2.0 * vec3f(o) - 1.0;
-    if (tagOf(m >> 6u, m & 63u) == ${SOLID}) { gap += s; continue; }
+    if (!clear && tagOf(m >> 6u, m & 63u) == ${SOLID}) { gap += s; continue; }
     let at = placed(F, m);
     let v = flowAt(at);
     us += v;
@@ -580,16 +609,18 @@ fn fold(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   us /= cnt;
   for (var a = 0; a < 3; a++) { g[a] += gap[a] * us.xyz; }
   // The mean of eight cells is not the value in their middle where the flow bends: the cells either side tell by how much.
+  // Two of the four in a side's opposite corners have the same mean as all of them.
   if (cnt == 8.0) {
+    let inside = us;
     for (var a = 0; a < 3; a++) {
-      var bend = vec4f(0.0);
+      var bend = 8.0 * inside;
       var whole = true;
-      for (var k = 0u; k < 8u; k++) {
-        let o = vec3i(vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u));
-        let in = beside(first, o);
-        let out = beside(first, o + (2 * o[a] - 1) * AXIS[a]);
-        if (!out.open) { whole = false; break; }
-        bend += in.m - out.m;
+      for (var k = 0; k < 4; k++) {
+        let side = k & 1;
+        let o = select(vec3i(k >> 1u), vec3i(side), AXIS[a] == vec3i(1));
+        let out = beside(first, o + (2 * side - 1) * AXIS[a]);
+        whole = whole && out.open;
+        bend -= 2.0 * out.m;
       }
       if (whole) { us += bend / 64.0; }
     }

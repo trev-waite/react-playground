@@ -30,25 +30,27 @@ export async function solverPipelines(device: GPUDevice, laminar = false) {
     sideL = layout(["moving", "moving", "moving", "read-only-storage"]),
     meanL = layout(["storage", "read-only-storage"]);
   const [plainM, wallM, sideM, reduceM] = await Promise.all([compile(stepShader(false, laminar), "plain step"), compile(stepShader(true, laminar), "wall step"), compile(sideShader(laminar), "exchange"), compile(reduceShader, "loads")]);
-  const pipe = (module: GPUShaderModule, entryPoint: string, groups?: GPUBindGroupLayout[]) =>
-    device.createComputePipelineAsync({ layout: groups ? device.createPipelineLayout({ bindGroupLayouts: groups }) : "auto", compute: { module, entryPoint } });
-  const [plain, wall, fill, fold, start, settle, average, averageSeams, reduce] = await Promise.all([
+  const pipe = (module: GPUShaderModule, entryPoint: string, groups?: GPUBindGroupLayout[], constants?: Record<string, number>) =>
+    device.createComputePipelineAsync({ layout: groups ? device.createPipelineLayout({ bindGroupLayouts: groups }) : "auto", compute: { module, entryPoint, constants } });
+  const [plain, wall, fill, fillClear, fold, foldClear, start, settle, average, averageSeams, reduce] = await Promise.all([
     pipe(plainM, "step", [field, stepL]),
     pipe(wallM, "step", [field, stepL]),
     pipe(sideM, "fill", [field, sideL]),
+    pipe(sideM, "fill", [field, sideL], { clear: 1 }),
     pipe(sideM, "fold", [field, sideL]),
+    pipe(sideM, "fold", [field, sideL], { clear: 1 }),
     pipe(sideM, "start", [field, sideL]),
     pipe(sideM, "settle", [field, sideL]),
     pipe(sideM, "average", [field, sideL, meanL]),
     pipe(sideM, "averageSeams", [field, sideL, meanL]),
     pipe(reduceM, "reduce"),
   ]);
-  return { laminar, field, stepL, sideL, meanL, plain, wall, fill, fold, start, settle, average, averageSeams, reduce };
+  return { laminar, field, stepL, sideL, meanL, plain, wall, fill, fillClear, fold, foldClear, start, settle, average, averageSeams, reduce };
 }
 
 /**
  * Sparse multi-level D3Q19 solver. Level l runs 2^l steps per level-0 step. Its ghost cells read
- * the parent before each step, and the parent's read back from it after every second one.
+ * the parent before every second step, and the parent's read back from it after.
  */
 export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes: SolverPipes) {
   const { limits } = device;
@@ -128,7 +130,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
         { pipe: pipes.wall, count: wall.count, at: APART * (cuts.push([[wall.at, wall.count], []]) - 1), cost: 128 },
       ].filter(c => c.count),
     }));
-    const counts = { fill: g.fill.length / 2, fold: g.fold.length / 2 };
+    const counts = { fill: g.fill.cells.length / 2, fold: g.fold.cells.length / 2 };
     // The level's bricks in the mean, and its cells at the seams.
     const from = seen,
       seams = seamed;
@@ -142,7 +144,17 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
       /** Offset of the block that says where this level's bricks are now. */
       at: () => APART * (first + (level(l).step % heads.length)),
       shown: seen - from,
-      sides: { fill: side(counts.fill, 1), half: side(counts.fill, 0.5), fold: side(counts.fold, 1), start: side(g.own, 1), mean: side(seen - from, 1, from), seams: side(counts.fold, 1, seams) },
+      sides: { fill: side(counts.fill, 1), fold: side(counts.fold, 1), start: side(g.own, 1), mean: side(seen - from, 1, from), seams: side(counts.fold, 1, seams) },
+      exchanges: {
+        fill: [
+          { pipe: pipes.fillClear, count: g.fill.clear, at: side(g.fill.clear, 4 / 3) },
+          { pipe: pipes.fill, count: counts.fill - g.fill.clear, at: side(counts.fill - g.fill.clear, 4 / 3, g.fill.clear) },
+        ],
+        fold: [
+          { pipe: pipes.foldClear, count: g.fold.clear, at: side(g.fold.clear, 1) },
+          { pipe: pipes.fold, count: counts.fold - g.fold.clear, at: side(counts.fold - g.fold.clear, 1, g.fold.clear) },
+        ],
+      },
       step: 0,
       counted: 0,
       // Bricks the step under way has moved so far.
@@ -156,7 +168,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
   sides.forEach((s, i) => device.queue.writeBuffer(sideB, APART * i + 16, new Uint32Array([s.first])));
   const stepG = bind(pipes.stepL, [[levelB, 64], [cutB, 16]]);
   const sideG = (list: GPUBuffer) => bind(pipes.sideL, [[levelB, 64], [levelB, 64], [sideB, 32], list]);
-  const exchange = levels.map(g => ({ fill: sideG(upload(g.fill)), fold: sideG(upload(g.fold)) }));
+  const exchange = levels.map(g => ({ fill: sideG(upload(g.fill.cells)), fold: sideG(upload(g.fold.cells)) }));
   const bare = sideG(nothing),
     meanG = bind(pipes.meanL, [mean, upload(t.shown)]);
 
@@ -195,13 +207,14 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
 
   // Yields the cells each dispatch updates so a frame can stop part-way through a level-0 step.
   let pass: GPUComputePassEncoder | undefined;
-  function trade(what: "fill" | "half" | "fold", to: number, from: number) {
-    const g = level(to),
-      kind = what === "fold" ? "fold" : "fill";
-    if (!g.counts[kind]) return;
-    pass!.setPipeline(pipes[kind]);
-    pass!.setBindGroup(1, exchange[to]![kind], [g.at(), level(from).at(), g.sides[what]]);
-    dispatch(pass!, Math.ceil(g.counts[kind] / 64));
+  function trade(kind: "fill" | "fold", to: number, from: number) {
+    const g = level(to);
+    for (const { pipe, count, at } of g.exchanges[kind]) {
+      if (!count) continue;
+      pass!.setPipeline(pipe);
+      pass!.setBindGroup(1, exchange[to]![kind], [g.at(), level(from).at(), at]);
+      dispatch(pass!, Math.ceil(count / 64));
+    }
   }
   function* cycle(l: number): Generator<number> {
     const g = level(l),
@@ -221,7 +234,6 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
     yield g.slices[g.slices.length - 1]!.parts.reduce((sum, c) => sum + c.count * c.cost, 0);
     if (!finer) return;
     yield* cycle(l + 1);
-    trade("half", l + 1, l);
     yield* cycle(l + 1);
     trade("fold", l, l + 1);
   }
