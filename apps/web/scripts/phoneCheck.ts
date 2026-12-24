@@ -1127,17 +1127,17 @@ async function checkCollapsedToolbars() {
   await page.close();
 }
 
-/** On a narrow phone, Tactile Controls' menu opens to two rows, clear of the button below it, with every item free to tap. */
-async function checkNarrowMenu() {
-  const page = await browser.newPage({ ...PHONE, viewport: { width: 360, height: 740 } });
+/** Tactile Controls' menu folds to its card, whatever the screen's width: clear of the button below it, with every item free to tap. */
+async function checkFoldedMenu(viewport: { width: number; height: number }) {
+  const page = await browser.newPage({ ...PHONE, viewport });
   const card = await openPage(page, "tactile");
   await card.getByRole("button", { name: "Open site menu" }).tap();
   const menu = card.getByRole("navigation", { name: "site menu" });
   await menu.evaluate(nav => Promise.all(nav.closest("[data-open]")!.getAnimations({ subtree: true }).map(animation => animation.finished)));
   const [opened, below] = [await menu.boundingBox(), await card.getByRole("button", { name: /^Clicked/ }).boundingBox()];
-  if (!opened || !below || opened.y + opened.height > below.y) failures.push("Tactile Controls' open menu should stop short of the button below it.");
+  if (!opened || !below || opened.y + opened.height > below.y) failures.push(`Tactile Controls' open menu at ${viewport.width}px should stop short of the button below it.`);
   const items = menu.getByRole("button");
-  if (await items.count() !== 8) failures.push(`Tactile Controls' open menu should show its 8 items, not ${await items.count()}.`);
+  if (await items.count() !== 8) failures.push(`Tactile Controls' open menu at ${viewport.width}px should show its 8 items, not ${await items.count()}.`);
   const covered = await items.evaluateAll(buttons => buttons.flatMap(item => {
     const box = item.getBoundingClientRect();
     const room = item.closest("nav")!.getBoundingClientRect();
@@ -1145,12 +1145,12 @@ async function checkNarrowMenu() {
     const free = box.top >= room.top - 1 && box.bottom <= room.bottom + 1 && reach.every(x => item.contains(document.elementFromPoint(x, box.top + box.height / 2)));
     return free ? [] : [item.getAttribute("aria-label") ?? item.textContent];
   }));
-  if (covered.length > 0) failures.push(`Tactile Controls' open menu should show each item whole and free to tap, but not ${covered.join(", ")}.`);
+  if (covered.length > 0) failures.push(`Tactile Controls' open menu at ${viewport.width}px should show each item whole and free to tap, but not ${covered.join(", ")}.`);
   await page.close();
 }
 
 try {
-  await Promise.all([checkGallery(), checkGestures(), checkCollapsedToolbars(), checkNarrowMenu()]);
+  await Promise.all([checkGallery(), checkGestures(), checkCollapsedToolbars(), checkFoldedMenu({ width: 360, height: 740 }), checkFoldedMenu({ width: 1280, height: 800 })]);
 } finally {
   await browser.close();
   await server.close();

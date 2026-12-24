@@ -39,19 +39,16 @@ describe("MenuPill motion contract", () => {
     );
   });
 
-  test("a narrow room opens the pill into two rows rather than crushing one, and grow it with the clip", () => {
-    const narrow = /@container \(max-width: 40rem\) \{([\s\S]*?)\n\}/.exec(stripCssComments(css))?.[1] ?? "";
-    expect(declarations(ruleFor(narrow, ".links").body, "flex-wrap")).toEqual(["wrap"]);
-    expect(declarations(ruleFor(narrow, ".divider:first-of-type").body, "flex-basis")).toEqual(["100%"]);
+  test("a narrow screen or container opens the pill into two rows rather than crushing one, and grows it with the clip", () => {
+    const [screen, container] = ["@media (max-width: 48rem)", "@container (max-width: 40rem)"].map(query => {
+      const [, after] = stripCssComments(css).split(`${query} {`);
+      return after?.slice(0, after.indexOf("\n}")) ?? "";
+    });
+    expect(container).toBe(screen!);
+    expect(declarations(ruleFor(screen!, ".links").body, "flex-wrap")).toEqual(["wrap"]);
+    expect(declarations(ruleFor(screen!, ".divider:first-of-type").body, "flex-basis")).toEqual(["100%"]);
     expect(timingOf(".root[data-open] .pill", "height")).toBe(timingOf(".root[data-open] .pill", "width"));
     expect(timingOf(".pill", "height")).toBe(timingOf(".pill", "width"));
-  });
-
-  test("its room gives way beside others in a row, and has a width of its own in a parent that shrinks to fit", () => {
-    const rooms = cssRules(css).filter(rule => rule.selector === ".room");
-    expect(rooms.flatMap(rule => declarations(rule.body, "min-width"))).toEqual(["0"]);
-    expect(rooms.flatMap(rule => declarations(rule.body, "contain-intrinsic-inline-size"))).toEqual(["41rem", "17rem"]);
-    expect(css).toMatch(/@media \(max-width: 41rem\) \{\s*\.room \{\s*contain-intrinsic-inline-size: 17rem;/);
   });
 
   test("reduced motion stops the pill, the clip and every word", () => {

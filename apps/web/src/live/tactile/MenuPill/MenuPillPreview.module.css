@@ -1,5 +1,9 @@
-/* Room for the second row it opens to, and never so narrow that it needs a third. */
+/* A container, so the menu folds to the card. Room for the second row it opens to, and never so
+   narrow that it needs a third. */
 .stage {
+  container-type: inline-size;
+  display: flex;
+  justify-content: center;
   width: 20rem;
   min-width: 17rem;
   max-width: 100%;
