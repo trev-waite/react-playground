@@ -1,5 +1,5 @@
 import type { Batch } from "./batch";
-import { coverWidth, openingStart, podFoot, podStations, podSurface, sectionAtX, station, tub, wallWidth } from "./bodywork";
+import { coverTail, coverWidth, openingStart, podFoot, podStations, podSurface, sectionAtX, station, tub, wallWidth } from "./bodywork";
 import { floorTop } from "./floor";
 import { mix, smooth, type V } from "./maths";
 import { stride } from "./mesher";
@@ -23,7 +23,7 @@ export function* bulkheads(): Generator<void, Batch> {
   }
   for (let i = 0; i <= 120; i++) {
     if (i % 8 === 0) yield;
-    const u = mix(0.09, 0.985, i / 120);
+    const u = mix(0.02, 0.985, i / 120);
     // Join the crown to the underside, so the scoop along the deck stays open.
     close(
       v => podSurface(u, v / 2, 1),
@@ -35,7 +35,7 @@ export function* bulkheads(): Generator<void, Batch> {
     const [along, , under, outer] = station(podStations, u) as [number, number, number, number];
     const reach = mix(Math.abs(podFoot(u, 0.5, 1)[2]), 0.94 * outer, smooth((0.175 - under) / 0.09));
     close(v => [along, mix(floorTop(along, reach), under + 0.03, v), reach]);
-    const x = mix(-1.3, -0.12, i / 120);
+    const x = mix(-1.3, coverTail, i / 120);
     close(v => {
       const y = mix(floorTop(x, 0), 0.92, v);
       return [x, y, coverWidth(x, y)];

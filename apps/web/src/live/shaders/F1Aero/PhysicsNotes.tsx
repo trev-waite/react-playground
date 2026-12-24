@@ -92,7 +92,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
       ) : mode === "Power unit" ? (
         <div>
           <p>
-            Bodywork lifts the painted panels off the survival cell, halo, roll hoop and crash structures. Select a subsystem to inspect it in place. Cutaway reveals the near
+            Bodywork lifts the painted panels off the survival cell, halo, roll hoop, radiators and crash structures. Select a subsystem to inspect it in place. Cutaway reveals the near
             bank, motor windings and gear train. The engaged gear {real ? "is copper" : "glows orange"}. Pause to study a stroke.
           </p>
           <p>
@@ -105,11 +105,17 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             crank speed. Playback at 1% slows 9,600 rpm to 1.6 revolutions per second.
           </p>
           <p>
-            {real ? "Orange" : "Warm-tinted"} high-voltage cables connect the pack and inverter to the crank-driven MGU-K. The turbo is
-            exhaust-driven. Its displayed speed is illustrative.
+            {real ? "Orange" : "Warm-tinted"} high-voltage cables connect the pack and inverter to the MGU-K, which drives the
+            crank’s nose from a recess ahead of the engine. The turbo is exhaust-driven. Its displayed speed is illustrative.
           </p>
           <p>
-            Packaging, battery modules, valve timing and ratios are engineering estimates. Axle speed assumes a
+            The airbox splits in three. Its middle duct feeds the compressor and the outer two cool the finned core over the gearbox, which
+            breathes out beside the tailpipe. Each sidepod holds a radiator leaning back over its duct.
+          </p>
+          <p>
+            The rules fix the engine’s mounts, the gearbox’s shafts and final drive, the MGU-K’s place and the crash structures, and the model
+            keeps to them. McLaren and Mercedes publish little else, so the packaging between them, battery modules, valve timing and ratios
+            are engineering estimates. Axle speed assumes a
             locked clutch, straight-line motion and a 4.5:1 final drive. The airflow model uses closed bodywork.
           </p>
         </div>
@@ -121,7 +127,8 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
           </p>
           <p>
             C<sub>L</sub>A {((result.down + result.frontLoad) / result.q).toFixed(2)} m² · C<sub>D</sub>A{" "}
-            {((result.drag + result.frontDrag) / result.q).toFixed(2)} m² · Dynamic pressure{" "}
+            {((result.drag + result.frontDrag) / result.q).toFixed(2)} m², bodywork and suspension{" "}
+            {(result.bodyDrag / result.q).toFixed(2)} m² of it · Dynamic pressure{" "}
             {(result.q / 1000).toFixed(2)} kPa
           </p>
           <p>
@@ -248,8 +255,14 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             estimated deflection and losses. The base flow is steady. Full follows each tyre’s paired vortices into
             the same mean wake, carrying particle travel time across the transition. Outside Wake, colour represents
             pressure. Wake strength and unsteady motion are estimates. Combined loads include both wings, the
-            floor, tyres and estimated body drag. Flaps are independently adjustable. The front solution includes a
+            floor and tyres, and drag from the bodywork and suspension. Flaps are independently adjustable. The front solution includes a
             mirrored vortex system below the road and a spreading wake estimate at the sidepods.
+          </p>
+          <p>
+            <b>Body drag.</b> The bodywork and suspension are measured from the drawn car: the skin the air rubs along,
+            the steep faces it separates behind and the suspension’s frontal area. Typical coefficients turn those
+            into drag, so a change of shape changes it. Lift from the bodywork and the drag of cooling air
+            are not included. The 3D solve is too coarse to give either.
           </p>
           <p>
             Estimates for this geometry assume air density of {airDensity.toFixed(3)} kg/m³ and empirical floor losses

@@ -551,6 +551,27 @@ async function checkF1Aero(page: Page) {
   const before = await downforce.textContent();
   await speed.press("End");
   expect((await downforce.textContent()) !== before, "F1 Aero's downforce should follow the air speed");
+  // Zooming holds on to the part under the pointer, far from the middle of the car.
+  const box = (await card.locator("canvas").first().boundingBox())!;
+  const reading = async (x: number, y: number) => {
+    await page.mouse.move(x - 1, y);
+    await page.mouse.move(x, y);
+    return card.getByText(/^Rear tyreCₚ/).isVisible();
+  };
+  let tyre: [number, number] | undefined;
+  const findTyre = async () => {
+    for (let x = 0.62; x < 0.76 && !tyre; x += 0.02) {
+      const at: [number, number] = [box.x + box.width * x, box.y + box.height * 0.5];
+      if (await reading(...at)) tyre = at;
+    }
+    return !!tyre;
+  };
+  expect(await within(findTyre), "F1 Aero's pressure reading should name the rear tyre under the pointer");
+  await page.keyboard.down("Control");
+  for (let turn = 0; turn < 10; turn++) await page.mouse.wheel(0, -20);
+  await page.keyboard.up("Control");
+  expect(await within(() => reading(...tyre!)), "zooming in on F1 Aero's rear tyre should keep the tyre under the pointer");
+  await page.mouse.dblclick(...tyre!);
   await button("Cockpit").click();
   await card.getByRole("group", { name: "Viewpoint" }).waitFor();
   await page.waitForFunction(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));

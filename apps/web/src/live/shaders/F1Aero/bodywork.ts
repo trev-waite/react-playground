@@ -69,17 +69,20 @@ export const coverShape = 0.81;
 
 export const engineCover = [
   [-1.692, 0.412, 0, 0.101, 0.133],
-  [-1.644, 0.417, 0, 0.176, 0.196],
-  [-1.565, 0.426, 0, 0.281, 0.263],
-  [-1.49, 0.42, 0, 0.397, 0.299],
-  [-1.29, 0.434, 0, 0.405, 0.305],
-  [-1.038, 0.409, 0, 0.372, 0.303],
-  [-0.695, 0.367, 0, 0.307, 0.301],
-  [-0.383, 0.337, 0, 0.249, 0.3],
-  [-0.137, 0.324, 0, 0.21, 0.302],
-  [-0.036, 0.32, 0, 0.197, 0.302],
-  [0.008, 0.32, 0, 0.19, 0.289],
+  [-1.644, 0.417, 0, 0.17, 0.196],
+  [-1.565, 0.41, 0, 0.263, 0.263],
+  [-1.49, 0.37, 0, 0.35, 0.299],
+  [-1.39, 0.4, 0, 0.381, 0.306],
+  [-1.25, 0.427, 0, 0.407, 0.306],
+  [-1.038, 0.409, 0, 0.382, 0.304],
+  [-0.695, 0.374, 0, 0.322, 0.301],
+  [-0.43, 0.362, 0, 0.278, 0.293],
+  [-0.27, 0.36, 0, 0.252, 0.28],
+  [-0.17, 0.36, 0, 0.238, 0.268],
 ];
+
+/** Where the cover ends, open round the tailpipe. */
+export const coverTail = engineCover.at(-1)![0]!;
 
 export function coverWidth(x: number, y: number) {
   const [, mid, , ry, rz] = sectionAtX(engineCover, x);
@@ -110,16 +113,17 @@ export const haloTop = haloRail.at(-1) as V;
 
 // x, shoulder height, undercut height, outer beam, inner edge, downwash channel depth.
 export const podStations = [
-  [-2.08, 0.578, 0.352, 0.662, 0.325, 0.006],
-  [-1.97, 0.571, 0.336, 0.684, 0.323, 0.014],
-  [-1.71, 0.502, 0.3, 0.69, 0.324, 0.036],
-  [-1.29, 0.408, 0.246, 0.682, 0.178, 0.05],
-  [-1.05, 0.368, 0.215, 0.658, 0.167, 0.054],
-  [-0.83, 0.348, 0.197, 0.604, 0.151, 0.05],
-  [-0.63, 0.334, 0.204, 0.508, 0.152, 0.036],
-  [-0.48, 0.32, 0.23, 0.4, 0.127, 0.018],
-  [-0.32, 0.302, 0.23, 0.29, 0.088, 0.006],
-  [0.064, 0.27, 0.17, 0.22, 0.069, 0.002],
+  [-2.13, 0.64, 0.436, 0.632, 0.324, 0.006],
+  [-1.99, 0.632, 0.366, 0.678, 0.323, 0.014],
+  [-1.71, 0.53, 0.284, 0.694, 0.324, 0.036],
+  [-1.33, 0.438, 0.224, 0.69, 0.178, 0.05],
+  [-1.05, 0.416, 0.208, 0.676, 0.167, 0.05],
+  [-0.83, 0.408, 0.206, 0.652, 0.151, 0.042],
+  [-0.68, 0.398, 0.212, 0.602, 0.15, 0.03],
+  [-0.59, 0.38, 0.224, 0.505, 0.135, 0.018],
+  [-0.53, 0.352, 0.236, 0.37, 0.11, 0.01],
+  [-0.4, 0.315, 0.226, 0.268, 0.088, 0.004],
+  [-0.01, 0.275, 0.18, 0.225, 0.071, 0.002],
 ];
 
 export function podSurface(u: number, v: number, s: number): V {
@@ -183,25 +187,26 @@ export function podFoot(u: number, v: number, s: number): V {
   return [x, Math.max(h, floor), s * w];
 }
 
-// The upright opening Baku brought. Points match the shoulder, crown and
-// undercut landmarks on the outer shell.
+// The opening Baku brought: its outer lip stands upright well behind a shelf
+// level with the cockpit rim and a ledge off the tub below. Points match the
+// shoulder, crown and undercut landmarks on the outer shell.
 const mouth = [
-  [-2.121, 0.484, 0.497],
-  [-2.137, 0.5277, 0.508],
-  [-2.158, 0.549, 0.506],
-  [-2.18, 0.557, 0.488],
-  [-2.2, 0.558, 0.458],
-  [-2.215, 0.556, 0.425],
-  [-2.227, 0.551, 0.383],
-  [-2.235, 0.54, 0.344],
-  [-2.227, 0.4932, 0.327],
-  [-2.21, 0.3805, 0.325],
-  [-2.197, 0.299, 0.331],
-  [-2.183, 0.279, 0.355],
-  [-2.163, 0.276, 0.386],
-  [-2.141, 0.287, 0.417],
-  [-2.123, 0.3265, 0.442],
-  [-2.115, 0.4058, 0.471],
+  [-2.262, 0.585, 0.468],
+  [-2.262, 0.615, 0.479],
+  [-2.27, 0.633, 0.482],
+  [-2.295, 0.64, 0.464],
+  [-2.335, 0.642, 0.432],
+  [-2.38, 0.642, 0.39],
+  [-2.42, 0.641, 0.32],
+  [-2.45, 0.632, 0.18],
+  [-2.44, 0.585, 0.2],
+  [-2.41, 0.505, 0.25],
+  [-2.415, 0.457, 0.27],
+  [-2.41, 0.438, 0.342],
+  [-2.385, 0.433, 0.375],
+  [-2.335, 0.438, 0.405],
+  [-2.28, 0.465, 0.424],
+  [-2.26, 0.525, 0.445],
 ];
 
 function inlet(v: number, s: number): V {
@@ -209,7 +214,12 @@ function inlet(v: number, s: number): V {
   return [x, y, s * z];
 }
 
-// Roll the external shoulder around the leading edge and into the throat.
+/** Where along `intakePoint` the lip's bare carbon starts, and where the duct behind it does. */
+export const lipStart = 0.5,
+  ductStart = 0.8;
+
+// Roll the shoulder around the leading edge, across the hollow face outboard
+// of the opening, then over the lip and into the duct.
 export function intakePoint(u: number, v: number, s: number): V {
   const a = podSurface(0, v, s),
     b = inlet(v, s);
@@ -217,10 +227,18 @@ export function intakePoint(u: number, v: number, s: number): V {
     after = inlet((v + 0.001) % 1, s);
   const normal = Math.atan2(s * (before[2] - after[2]), after[1] - before[1]);
   const rim = (r: number, dx: number): V => [b[0] + dx, b[1] + r * Math.sin(normal), b[2] + s * r * Math.cos(normal)];
-  const back: V = [-1.65, 0.385 + 0.56 * (b[1] - 0.425), s * 0.494 + 0.85 * (b[2] - s * 0.47)];
+  const back: V = [-1.65, 0.385 + 0.56 * (b[1] - 0.54), s * (0.494 + 0.85 * (Math.max(Math.abs(b[2]), 0.32) - 0.47))];
+  const outboard = smooth((Math.abs(a[2]) - 0.5) / 0.11);
+  const face = (t: number, rise: number, dx: number, dz: number): V => [
+    mix(a[0], b[0], t) + dx * outboard,
+    mix(a[1], b[1], rise),
+    mix(a[2], b[2], t) + s * dz * outboard,
+  ];
   const rings = [
     a,
-    [mix(a[0], b[0], 0.41), mix(a[1], b[1], 0.13), mix(a[2], b[2], 0.2)],
+    face(0.12, 0.05, -0.024, 0.012),
+    face(0.34, 0.16, -0.018, 0.016),
+    face(0.66, 0.42, 0.048, 0.014),
     rim(0.019, 0.015),
     rim(0.012, 0.003),
     rim(0.006, 0),
@@ -230,8 +248,9 @@ export function intakePoint(u: number, v: number, s: number): V {
     back,
   ];
   const p = station(rings, u) as V;
-  if (v > 0.375 && v < 0.75 && u < 0.75) {
-    const wall = wallWidth(p[0], p[1]) + 0.002;
+  if (v > 0.3 && v < 0.75) {
+    // The duct covers the return behind the lip where both follow the tub.
+    const wall = wallWidth(p[0], p[1]) + mix(0.002, 0.0045 + 0.012 * smooth((p[1] - 0.54) / 0.06), smooth((u - 0.45) / 0.15));
     p[2] = s * Math.max(wall, Math.abs(p[2]));
   }
   return p;

@@ -1,4 +1,4 @@
-import { bell, cross, dot, minus, mix, smooth, type V } from "./maths";
+import { bell, clamp, cross, dot, minus, mix, smooth, type V } from "./maths";
 import { home, type View, views } from "./views";
 
 /** Where the camera stands and what it covers, for the shaders and for anything placed over the canvas. */
@@ -7,7 +7,8 @@ export type Shot = { eye: V; across: V; up: V; forward: V; scale: number; aspect
 /** The camera's eased state: its view, the height and side it looks at, how far it has moved to the exhaust or the seat, and the share of the canvas's height it frames. */
 type Camera = { view: View; centre: number; lateral: number; exhaust: number; seated: number; perch: V; closer: number; room: number };
 
-const BACK = 4.53;
+/** How far the camera stands from the point it turns about. */
+export const BACK = 4.53;
 
 export function frameShot({ view, centre, lateral, exhaust, seated, perch, closer, room }: Camera, canvasAspect: number): Shot {
   const aspect = canvasAspect / room;
@@ -35,9 +36,37 @@ export function frameShot({ view, centre, lateral, exhaust, seated, perch, close
     centre - 0.193 * bell((view.target + 4.03) / 0.39) - 0.12 * bell((view.target + 2.34) / 0.26) - forward[1] * BACK,
     lateral - forward[2] * BACK,
   ];
-  const eye = orbit.map((from, k) => mix(from, perch[k]!, seated)) as V;
+  const pan = [view.panX, view.panY, view.panZ];
+  const eye = orbit.map((from, k) => mix(from + pan[k]!, perch[k]!, seated)) as V;
   return { eye, across, up, forward, scale, aspect: canvasAspect, yaw, pitch };
 }
+
+/** The box the point the camera turns about keeps to: the car. */
+const bounds = [[-4.5, 1], [0, 1.1], [-1, 1]] as const;
+
+/**
+ * The pan that keeps `held`, a point on the car, at a place on the canvas, given in clip units, once `shot` has zoomed by
+ * `closer` since the hold began. The closer it gets, the nearer the camera turns about that point's own depth.
+ * `shot` is unpanned, and `depth` is how far along its view the pan had moved by then.
+ */
+export function panTo(shot: Shot, held: V, [x, y]: [number, number], depth: number, closer: number): V {
+  const offset = minus(held, shot.eye);
+  const along = mix(depth, dot(offset, shot.forward) - BACK, clamp(1 - 1 / closer));
+  const away = dot(offset, shot.forward) - along;
+  const right = dot(offset, shot.across) - (x * shot.aspect * away) / shot.scale;
+  const rise = dot(offset, shot.up) - (y * away) / shot.scale;
+  return [0, 1, 2].map(k => shot.across[k]! * right + shot.up[k]! * rise + shot.forward[k]! * along) as V;
+}
+
+/** `pan` with the point at `pivot` plus it held inside the car. */
+export const keepOnCar = (pivot: V, pan: V) => pan.map((by, k) => clamp(pivot[k]! + by, ...bounds[k]!) - pivot[k]!) as V;
+
+/** Where the camera turns about. */
+export const pivotOf = (shot: Shot) => shot.eye.map((e, k) => e + shot.forward[k]! * BACK) as V;
+
+/** The direction from the eye through a place on the canvas, one metre deep. */
+export const rayThrough = ({ across, up, forward, scale, aspect }: Shot, [x, y]: [number, number]) =>
+  forward.map((f, k) => f + (across[k]! * x * aspect) / scale + (up[k]! * y) / scale) as V;
 
 /** The pixels a moving front or rear flap can change: a box around its blades and everything they shade, down to the road. */
 export function flapBox({ eye, across, up, forward, scale, aspect }: Shot, front: boolean, width: number, height: number) {

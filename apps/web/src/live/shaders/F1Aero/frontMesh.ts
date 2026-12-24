@@ -1,5 +1,5 @@
 import { coverCrown, haloRail, haloTop, openingStart, station, type Surface, tub } from "./bodywork";
-import { frontPlanes } from "./flapMesh";
+import { fixedFrontPlanes } from "./flapMesh";
 import { diveSection, diveSpan, endplateWall, footplate, footSkin, tipWidth } from "./frontEndplate";
 import { alloy, carbon, graphite, orange, pearl, rubber, titanium, weave, wingPaint } from "./materials";
 import { clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
@@ -205,11 +205,7 @@ export function* nose(car: Mesher) {
   ellipsoid(weave, haloTop, 0.029, 0.024, 0.027);
   panel([0, 0.82, 0]);
   for (const s of [-1, 1]) {
-    // Fixed centre and tips carry the flap pivots.
-    frontPlanes(car, s, 0, 1, 0);
-    frontPlanes(car, s, 0, 1, 1);
-    frontPlanes(car, s, 0, flapRoot, 2);
-    frontPlanes(car, s, flapTip, 1, 2);
+    fixedFrontPlanes(car, s);
     endplate(car, s);
     for (const v of [flapRoot, flapTip]) {
       const a = frontPoint(2, 0, v, 0, s);

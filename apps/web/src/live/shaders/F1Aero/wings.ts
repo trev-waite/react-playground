@@ -1,5 +1,5 @@
 import { endplateWall, footplate, tipWidth } from "./frontEndplate";
-import { bell, mix, pi, smooth, type V } from "./maths";
+import { bell, mix, pi, smooth, table, type V } from "./maths";
 import { wingPair } from "./vortexFilaments";
 
 export const span = 1.13;
@@ -25,6 +25,18 @@ export const rearEndplate = [
 ];
 
 // Below the wing each endplate sweeps inboard to the diffuser.
+// Carbon stays turn inboard below the endplates and seat in the crash
+// structure. Rows hold x, height, offset, half-chord and half-thickness.
+export const rearStay = [
+  [0.4, 0.274, 0.06, 0.055, 0.008],
+  [0.44, 0.268, 0.14, 0.06, 0.009],
+  [0.48, 0.265, 0.24, 0.066, 0.008],
+  [0.51, 0.268, 0.345, 0.07, 0.006],
+  [0.514, 0.278, 0.368, 0.07, 0.005],
+  [0.514, 0.296, 0.37, 0.07, 0.004],
+];
+export const rearStayHeight = table(rearStay.map(([, y, z]) => [z!, y!]));
+
 export const endplateBeam = (y: number) => span / 2 + 0.005 - 0.2 * smooth((0.675 - y) / 0.3);
 export const spoon = (z: number) => 0.012 * smooth((Math.abs(z) / (span / 2)) ** 1.6);
 

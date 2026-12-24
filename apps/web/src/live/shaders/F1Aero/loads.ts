@@ -1,6 +1,7 @@
 import { axleLoads, heaveStiffness, settle } from "./aeroPlatform";
 import { diffuserLayer } from "./boundaryLayer";
-import { airDensity, baseline, frontWingX, type Setup, throatX } from "./car";
+import { measured } from "./bodyShapeData";
+import { airDensity, basePressure, baseline, frontWingX, type Setup, throatX } from "./car";
 import { channelRise, floorHalf, floorPlan, floorStrips, keelHalf, plankContact } from "./floor";
 import { diveSection, diveSpan, diveTip, tipWidth } from "./frontEndplate";
 import { clamp, mix, pi, smooth, type V } from "./maths";
@@ -152,11 +153,21 @@ export function loads(
   // Only the skin-friction portion of profile drag follows the wall law.
   const profileDrag = 0.031 + 2 * 0.004 * (layerScale - 1);
   const wingDrag = wingLoad * induced + q * span * chord * profileDrag;
-  // Projected tyre drag and residual body drag area are estimates, not team data.
+  // Projected tyre drag is an estimate, not team data.
   const rearTyreDrag = q * 2 * tyreArea(rearTyre) * 0.56,
     frontTyreDrag = q * 2 * tyreArea(frontTyre) * 0.56;
-  const floorFriction = q * 0.004 * layerScale * floorArea * throat ** 2;
-  const drag = wingDrag + pressureDrag + rearTyreDrag + q * 0.077 + floorFriction;
+  const skinFriction = 0.004 * layerScale;
+  const floorFriction = q * skinFriction * floorArea * throat ** 2;
+  // The rest of the car, by its measured size: friction along its skin, the
+  // low pressure behind its steep backs and the suspension's bare frontal
+  // area. The strut coefficient lies between a faired leg's and a round one's.
+  const body = [
+    { ...measured.skin, coefficient: skinFriction },
+    { ...measured.base, coefficient: -basePressure },
+    { ...measured.struts, coefficient: 0.15 },
+  ].map(({ area, height, coefficient }) => ({ force: q * area * coefficient, height: gap + height }));
+  const bodyDrag = body.reduce((sum, { force }) => sum + force, 0);
+  const drag = wingDrag + pressureDrag + rearTyreDrag + floorFriction + bodyDrag;
   const frontWingDrag = q * (foreArea * (inducedDrag + profileDrag) + bladeDrag);
   const mainFrontLoad = q * foreArea * lift;
   // Load centres: the flap-weighted front sheet plus its mean sweep, each
@@ -166,8 +177,7 @@ export function loads(
     (mix(locked.cl * centroid(locked.panels).x, foreWing.cl * centroid(foreWing.panels).x, w) / lift || 0) + meanSweep;
   const rearCentre = centroid(panels);
   // Drag heights: tyres at the hub, the rear wing at its load centre, the
-  // diffuser at half its exit height and residual body drag at an estimated
-  // frontal-area centroid.
+  // diffuser at half its exit height and the body at its measured centres.
   const axles = axleLoads(
     [
       { force: mainFrontLoad, x: frontX },
@@ -181,7 +191,7 @@ export function loads(
       { force: pressureDrag + floorFriction, height: gap + channelRise(exit) / 2 },
       { force: rearTyreDrag, height: hubHeight(rearTyre) },
       { force: frontTyreDrag, height: hubHeight(frontTyre) },
-      { force: q * (0.077 + 0.047), height: 0.45 },
+      ...body,
     ],
   );
   return {
@@ -195,9 +205,10 @@ export function loads(
     dive,
     mainFrontLoad,
     frontLoad: q * (foreArea * lift + bladeLoad),
-    frontDrag: frontWingDrag + frontTyreDrag + q * 0.047,
+    frontDrag: frontWingDrag + frontTyreDrag,
     down: wingLoad + floorLoad,
     drag,
+    bodyDrag,
     wingLoad,
     floorLoad,
     wingDrag,

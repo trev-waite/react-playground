@@ -3,10 +3,11 @@ import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { airDensity } from "./car";
 import { signed } from "./Controls";
-import { clamp } from "./maths";
+import { keepOnCar, panTo, pivotOf } from "./framing";
+import { clamp, dot, type V } from "./maths";
 import { renderer } from "./renderer";
 import { slices } from "./slices";
-import { home, tile, inspectionView, perches, views, type Settings, type View } from "./views";
+import { centred, home, tile, inspectionView, perches, views, type Settings, type View } from "./views";
 
 export type Tunnel = ReturnType<typeof tunnel>;
 
@@ -105,7 +106,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     showing = value;
     if (value && !state.drive && views[state.focus] === home) {
       left = { ...state.view };
-      Object.assign(state.view, tile);
+      Object.assign(state.view, centred(tile));
     } else if (left) {
       Object.assign(state.view, left);
       left = undefined;
@@ -117,17 +118,55 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   let hold: number | undefined,
     prevX = 0,
     prevY = 0,
-    spread = 0,
-    spreadZoom = 1;
+    sliding = false,
+    spread = 0;
+  /** The part a zoom keeps under the pointer: where it is on the car, and the view as the zoom began. */
+  let held: { point: V; view: View; x: number; y: number; since: number } | undefined;
   const touches = new Map<number, { x: number; y: number }>();
   const seated = () => state.drive?.study === "Cockpit";
   // The road clears once the camera passes below it, so the floor can be
   // inspected from underneath.
   const lowest = () => (seated() ? -0.35 : state.drive ? 0.018 : -1.38);
-  const maxZoom = () => (seated() ? 3 : state.drive ? 6 : 1.95);
-  function zoomTo(value: number) {
-    state.view.zoom = clamp(value, MIN_ZOOM, maxZoom());
+  const maxZoom = () => (seated() ? 3 : 6);
+  function resting() {
+    const { drive } = state;
+    return !drive ? views[state.focus] : seated() ? perches[drive.perch] : inspectionView(drive.study, drive.brakes);
+  }
+  /** A place on the page in the canvas's clip units. */
+  function clip(x: number, y: number): [number, number] {
+    const { left, top, width, height } = canvas.getBoundingClientRect();
+    return [(2 * (x - left)) / width - 1, 1 - (2 * (y - top)) / height];
+  }
+  function grab(x: number, y: number) {
+    if (pipeline) held = { point: pipeline.pick(clip(x, y), !!state.drive), view: { ...state.view }, x, y, since: performance.now() };
+  }
+  /** Zooms with the held part kept at a place on the canvas. Zooming back out brings the whole car to the middle again. */
+  function carry(value: number, at: [number, number]) {
+    const { view } = state;
+    view.zoom = clamp(value, MIN_ZOOM, maxZoom());
+    if (held && pipeline && !seated()) {
+      const from = held.view;
+      const shot = pipeline.shotOf({ ...view, panX: 0, panY: 0, panZ: 0 });
+      const depth = dot([from.panX, from.panY, from.panZ], shot.forward);
+      const pan = keepOnCar(pivotOf(shot), panTo(shot, held.point, at, depth, view.zoom / from.zoom));
+      const whole = Math.min(resting().zoom, 0.85 * from.zoom);
+      const share = clamp((view.zoom - whole) / (from.zoom - whole));
+      [view.panX, view.panY, view.panZ] = pan.map(by => by * share) as V;
+    }
     moved();
+  }
+  /** Zooms by a factor on the part at a place on the page. Turns of one wheel hold on to the same part. */
+  function zoomAt(by: number, x: number, y: number) {
+    const now = performance.now();
+    if (!held || now - held.since > 400 || Math.hypot(x - held.x, y - held.y) > 2) grab(x, y);
+    if (held) held.since = now;
+    carry(state.view.zoom * by, clip(x, y));
+  }
+  /** Zooms on, or slides across, whatever is in the middle. */
+  function fromMiddle(zoom: number, across = 0, up = 0) {
+    if (!pipeline) return;
+    held = { point: pivotOf(pipeline.shotOf(state.view)), view: { ...state.view }, x: 0, y: 0, since: 0 };
+    carry(zoom, [across, up]);
   }
   // Dragging turns the car around, or the driver's head inside it.
   function turn(yaw: number, pitch: number) {
@@ -145,6 +184,11 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     const [a, b] = [...touches.values()];
     return Math.hypot(a!.x - b!.x, a!.y - b!.y);
   };
+  /** Midway between two fingers. */
+  const between = () => {
+    const [a, b] = [...touches.values()];
+    return [(a!.x + b!.x) / 2, (a!.y + b!.y) / 2] as const;
+  };
   const hideReading = () => (probe.hidden = true);
   function moved() {
     root.dataset.moved = "";
@@ -160,12 +204,14 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     if (touches.size === 2) {
       hold = undefined;
       spread = gap();
-      spreadZoom = state.view.zoom;
+      grab(...between());
       return;
     }
     hold = e.pointerId;
     prevX = e.clientX;
     prevY = e.clientY;
+    sliding = e.shiftKey && !seated();
+    if (sliding) grab(prevX, prevY);
   }
   function inspect(e: PointerEvent) {
     if (!state.pressure) return;
@@ -196,8 +242,9 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     }
     if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP) tap = undefined;
     if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (touches.size === 2 && spread) return zoomTo((spreadZoom * gap()) / spread);
+    if (touches.size === 2 && spread) return carry(((held?.view ?? state.view).zoom * gap()) / spread, clip(...between()));
     if (hold !== e.pointerId || (e.clientX === prevX && e.clientY === prevY)) return;
+    if (sliding) return carry(state.view.zoom, clip(e.clientX, e.clientY));
     turn((prevX - e.clientX) * 0.008, (e.clientY - prevY) * 0.007);
     prevX = e.clientX;
     prevY = e.clientY;
@@ -209,6 +256,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     const [rest] = touches.entries();
     if (touches.size === 1 && rest) {
       spread = 0;
+      sliding = false;
       hold = rest[0];
       prevX = rest[1].x;
       prevY = rest[1].y;
@@ -219,24 +267,23 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     if (!e.ctrlKey && !e.metaKey) return;
     e.preventDefault();
     const turned = e.deltaY * (e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
-    zoomTo(state.view.zoom * Math.exp(-clamp(turned, -25, 25) * 0.01));
+    zoomAt(Math.exp(-clamp(turned, -25, 25) * 0.01), e.clientX, e.clientY);
   }
   // Safari on a Mac sends its own events for a trackpad pinch. On an iPhone
   // they arrive alongside the touches, which already zoom.
   function pinch(e: Event) {
     e.preventDefault();
     if (touches.size) return;
-    if (e.type === "gesturestart") spreadZoom = state.view.zoom;
-    else zoomTo(spreadZoom * (e as Event & { scale: number }).scale);
+    const { scale, clientX, clientY } = e as MouseEvent & { scale: number };
+    if (e.type === "gesturestart") grab(clientX, clientY);
+    else if (held) carry(held.view.zoom * scale, clip(clientX, clientY));
   }
-  // Over the whole car a finger may still scroll the page up and down. Close up, and inside the car, it only looks around.
+  // Over the whole car a finger may still scroll the page up and down. Close up, zoomed in, and inside the car, it only looks around.
   function keep(e: TouchEvent) {
-    if (e.cancelable && (e.touches.length > 1 || state.drive || views[state.focus] !== home)) e.preventDefault();
+    if (e.cancelable && (e.touches.length > 1 || state.drive || views[state.focus] !== home || state.view.zoom > 1.1 * home.zoom)) e.preventDefault();
   }
   function recentre() {
-    const { drive } = state;
-    const { yaw, pitch, zoom } = !drive ? views[state.focus] : seated() ? perches[drive.perch] : inspectionView(drive.study, drive.brakes);
-    Object.assign(state.view, { yaw, pitch, zoom }, !drive && { target: views[state.focus].target });
+    Object.assign(state.view, centred({ ...state.view, ...resting() }));
     hideReading();
     loop.wake();
   }
@@ -248,12 +295,14 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
       return;
     }
     const step = seated() ? -0.6 : 0.18;
-    if (e.key === "ArrowLeft") turn(step, 0);
+    const slide = e.shiftKey && !seated() && { ArrowLeft: [0.25, 0], ArrowRight: [-0.25, 0], ArrowUp: [0, -0.25], ArrowDown: [0, 0.25] }[e.key];
+    if (slide) fromMiddle(state.view.zoom, ...(slide as [number, number]));
+    else if (e.key === "ArrowLeft") turn(step, 0);
     else if (e.key === "ArrowRight") turn(-step, 0);
     else if (e.key === "ArrowUp") turn(0, seated() ? 0.5 : 0.12);
     else if (e.key === "ArrowDown") turn(0, seated() ? -0.5 : -0.12);
-    else if (e.key === "+" || e.key === "=") zoomTo(state.view.zoom + 0.12);
-    else if (e.key === "-") zoomTo(state.view.zoom - 0.12);
+    else if (e.key === "+" || e.key === "=") fromMiddle(state.view.zoom * 1.2);
+    else if (e.key === "-") fromMiddle(state.view.zoom / 1.2);
     else if (e.key !== "Home") return;
     e.preventDefault();
     if (e.key === "Home") recentre();

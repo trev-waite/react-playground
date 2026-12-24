@@ -1,8 +1,20 @@
-// bun apps/web/scripts/aero/bake.ts — requires a C++17 compiler.
+// Run after changing the car's shape: "bun run aero:bake" measures its body and solves its wake, which needs a C++17
+// compiler and about 15 minutes. "bun run aero:bake body" only measures.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bodyShape } from "./bodyShape";
 import { tunnelMask } from "./tunnelMask";
+import { saveWakeShape, wakeShape } from "./wakeShape";
+
+const component = join(import.meta.dir, "../../src/live/shaders/F1Aero");
+const measured = bodyShape();
+console.log("body", measured);
+await Bun.write(join(component, "bodyShapeData.ts"), `// Written by scripts/aero/bake.ts: the outside of the drawn car, in square metres and the height of its centre.
+export const measured = {
+${Object.entries(measured).map(([part, { area, height }]) => `  ${part}: { area: ${area}, height: ${height} },\n`).join("")}};
+`);
+if (Bun.argv[2] === "body") process.exit();
 
 const corners = [18, 95].flatMap(ride => [0, 100].flatMap(front => [0, 100].map(rear => [ride, front, rear] as const)));
 const holdout = [56.5, 50, 50] as const;
@@ -74,6 +86,8 @@ async function calculate(config: readonly [number, number, number]) {
   return { mean, history, rms };
 }
 
+// Taken first, so that a shape edited while the tunnel runs still counts as changed.
+const shape = await wakeShape();
 try {
   await run("c++", "-std=c++17", "-O3", "-march=native", join(import.meta.dir, "wake.cpp"), "-o", program);
   const cases = [...corners, holdout];
@@ -96,7 +110,6 @@ try {
     for (let i = c; i < length; i += 4) error += (bytes[i]! * scales[c]! - check[i]!) ** 2;
     console.log(["axial", "vertical", "lateral", "pressure"][c], "holdout RMSE", Math.sqrt(error / (length / 4)));
   }
-  const component = join(import.meta.dir, "../../src/live/shaders/F1Aero");
   await Bun.write(join(component, "wakeData.ts"), `// Written by scripts/aero/bake.ts: the wake's mean and its first-order response to each setup control.
 // Each station stores signed axial, vertical and lateral velocities and relative pressure.
 export const wakeScales = [${scales.join(", ")}];
@@ -107,4 +120,5 @@ export const wakeBytes = "${Buffer.from(bytes.buffer).toString("base64")}";
   await Bun.write(join(component, "wakeMotion.ts"), `// Written by scripts/aero/bake.ts: 20 frames of the wake's unsteady velocity and pressure.
 export const wakeMotion = "${Buffer.from(motion).toString("base64")}";
 `);
+  await saveWakeShape(shape);
 } finally { await rm(dir, { recursive: true, force: true }); }

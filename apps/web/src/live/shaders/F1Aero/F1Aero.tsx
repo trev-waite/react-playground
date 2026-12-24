@@ -14,7 +14,7 @@ import { type Tone, toneOrder, toneStyles } from "./tones";
 import { useTray } from "./tray";
 import { tunnel, type Interior, type Tunnel } from "./tunnel";
 import { rearTyre, rollingRatio } from "./tyres";
-import { axleName, type Drive, driveDefaults, driveViews, home, inspectionView, type Mode, modes, type Perch, perches, type Settings, type Study, views } from "./views";
+import { axleName, centred, type Drive, driveDefaults, driveViews, home, inspectionView, type Mode, modes, type Perch, perches, type Settings, type Study, views } from "./views";
 import { wakeRise } from "./wake";
 
 const driveControls = [
@@ -68,7 +68,7 @@ export function F1Aero() {
   const info = useRef<HTMLButtonElement>(null);
   const play = useRef<HTMLButtonElement>(null);
   const sim = useRef<Tunnel>(null);
-  const savedCamera = useRef({ view: home, pressure: false });
+  const savedCamera = useRef({ view: centred(home), pressure: false });
 
   // On track the springs carry the downforce. In power-unit mode the car is parked.
   const platformState = drive ? parkedAt(setup) : settled(setup);
@@ -100,7 +100,7 @@ export function F1Aero() {
     accent,
     tone,
   };
-  const state = useRef<Settings>({ ...settings, room: 1, view: { ...home } });
+  const state = useRef<Settings>({ ...settings, room: 1, view: centred(home) });
   const { root, tray, handle, open, toggle, grip } = useTray(makeRoom);
   useLayoutEffect(() => {
     probe.current!.hidden = true;
@@ -139,7 +139,7 @@ export function F1Aero() {
     sim.current?.wake();
   }
   function aim(view: Partial<Settings["view"]>) {
-    Object.assign(state.current.view, view);
+    Object.assign(state.current.view, { panX: 0, panY: 0, panZ: 0 }, view);
     probe.current!.hidden = true;
     sim.current?.wake();
   }
@@ -234,7 +234,7 @@ export function F1Aero() {
       <canvas
         ref={canvas}
         tabIndex={0}
-        aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Pinch or use plus and minus to zoom. Double-click or Home restores the camera. Space plays or pauses."
+        aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Pinch a part to zoom in on it, or use plus and minus. Hold Shift to slide. Double-click or Home restores the camera. Space plays or pauses."
       />
       <RaceControls car={car} spots={spots} active={cockpit} />
       <div ref={tags} className={styles.tags} role="group" aria-label="Vortex names" hidden={!vortices || !!drive} />
@@ -346,7 +346,7 @@ export function F1Aero() {
               title="Cutaway"
               aria-pressed={drive.cutaway}
               onClick={() => {
-                if (drive.brakes) Object.assign(state.current.view, driveViews[drive.study]);
+                if (drive.brakes) aim(driveViews[drive.study]);
                 setDrive({ ...drive, brakes: false, cutaway: !drive.cutaway });
               }}
             >
@@ -454,7 +454,7 @@ export function F1Aero() {
                   aria-pressed={drive.brakes}
                   onClick={() => {
                     const brakes = !drive.brakes;
-                    Object.assign(state.current.view, inspectionView(drive.study, brakes));
+                    aim(inspectionView(drive.study, brakes));
                     setDrive({ ...drive, brakes, cutaway: brakes || drive.cutaway });
                   }}
                 >

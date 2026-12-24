@@ -1,7 +1,7 @@
 import { coverShape, engineCover, sectionAtX, tub } from "./bodywork";
 import { boundaryLayer } from "./boundaryLayer";
 import { frontAxle, type Setup } from "./car";
-import { deck, floorHalf, floorLanes, floorPlan, floorTop } from "./floor";
+import { boardBrace, deck, floorHalf, floorLanes, floorPlan, floorTop, shoulderTop } from "./floor";
 import { endplateCrown, endplateFlow, tipWidth } from "./frontEndplate";
 import { operatingLoads } from "./loads";
 import { bell, clamp, mix, pi, smooth, type V } from "./maths";
@@ -9,7 +9,7 @@ import { podPaths, tracePod } from "./podPaths";
 import { frontTyre, hubHeight, outboard, rearTyre, tyreWake, wheelCenter } from "./tyres";
 import type { Settings } from "./views";
 import { solvedWake } from "./wake";
-import { foil, frontHalf, frontPoint, frontRise, frontSections, rearPoint, sections, spoon, sweep } from "./wings";
+import { foil, frontHalf, frontPoint, frontRise, frontSections, rearPoint, rearStayHeight, sections, spoon, sweep } from "./wings";
 
 export function* wakeTraces(setup: Settings, count: number, flow: ReturnType<typeof flowBuffer>) {
   const sample = solvedWake(setup);
@@ -242,6 +242,8 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         // Feed the moving-ground channel from beneath the front mainplane.
         h = fraction * mix(Math.min(floor * throat, floor + 0.019), gap, Math.max(entering, smooth((x + 3.35) / 0.4)));
         h += fraction * (0.25 + 0.24 * induced) * (1 - Math.exp(-exit * 2.35));
+        // The top lanes pass under the rear wing's stay before they climb on.
+        h -= Math.max(0, h - floor - 0.245) * smooth((x - 0.3) / 0.06) * (1 - smooth((x - 0.6) / 0.14));
         side += z * 0.45 * smooth(exit / 0.88);
         cp =
           (entering === 1
@@ -845,15 +847,28 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
       yield;
       // The front wing's upwash bends the approach, and its wake arrives slower.
       const heights: number[] = [];
-      let drop = 0;
+      let drop = 0,
+        side = 0;
       for (let k = points.length - 4; k >= 0; k -= 4) {
         const [x, y, z] = points.slice(k, k + 3) as V;
         const next = points[k + 4] ?? x;
         drop += frontWake(x, z).rise * (1 - smooth((x + 2.75) / 0.6)) * (next - x);
         const thicker = (upper ? 1 : -1) * displacementChange * smooth((x + 2.1) / 1.2) * (1 - smooth((x + 0.4) / 0.4));
-        // The lowest ribbons ride over the rear wishbone's two legs, which the grid is too coarse to hold.
-        const over = upper ? Math.max(0, 0.455 - y) * smooth((x + 0.42) / 0.13) * (1 - smooth((x - 0.14) / 0.26)) : 0;
-        heights[k / 4] = Math.max(0.02, y + floor - drop + thicker + over);
+        // The grid is too coarse to hold the rear wishbone's two legs. Ribbons off the crown ride over them, and the others
+        // pass between them and the diffuser's shoulder.
+        const over =
+          (upper ? Math.max(0, 0.455 - y) : Math.min(0, Math.max(0.19, shoulderTop(x, Math.abs(z)) + 0.006) - y)) *
+          smooth((x + 0.42) / 0.13) *
+          (1 - smooth((x - 0.14) / 0.26));
+        // Nor does it hold the bargeboard's brace, which falls outboard from the tub.
+        const height = y - drop + thicker + over;
+        const above = height - boardBrace(z);
+        const lift = Math.abs(above) < 0.03 ? (0.03 - above) * bell((x + 2.57) / 0.1) : 0;
+        // Nor the rear wing's thin stays, so each path keeps to the side it leaves them on.
+        const gap = height - rearStayHeight(Math.abs(z));
+        if (!side && x < 0.62) side = Math.sign(gap) || 1;
+        const clear = side * Math.max(0, 0.022 - side * gap) * smooth((x - 0.28) / 0.1) * (1 - smooth((x - 0.6) / 0.1));
+        heights[k / 4] = Math.max(0.02, height + lift + clear + floor);
       }
       const base = flow.begin();
       let travel = 0;

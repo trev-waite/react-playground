@@ -1,7 +1,7 @@
 import { station, type Surface, wallWidth } from "./bodywork";
 import { frontAxle } from "./car";
 import { alloy, boardCarbon, carbon, graphite, orange, rubber, satin, sidewall, steel, titanium, weave, wheelRing } from "./materials";
-import { along, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
+import { along, clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import { type Mesher, stride } from "./mesher";
 import { brakeOpening, rackHeight, rackX, type RunningPart, suspensionPose } from "./suspension";
 import { frontTyre, hubHeight, rearTyre, slickProfile, wheelCenter } from "./tyres";
@@ -242,21 +242,15 @@ export function wheel(car: Mesher, s: number, front = false) {
     [0.183, 0.226],
     [0.182, 0.23],
   ]);
-  barrel(carbon, [
-    [0.139, 0.043],
-    [0.136, 0.129],
-    [0.138, 0.16],
-    [0.154, 0.205],
-    [0.164, 0.211],
-  ]);
-  // The backing drum is dished away from the vent ring.
-  barrel(titanium, [
-    [0.146, 0.111],
-    [0.149, 0.114],
-  ]);
-  barrel(titanium, [
-    [0.149, 0.155],
-    [0.148, 0.158],
+  // The rules close the outboard face with a flat disc from the hub to the rim.
+  barrel(graphite, [
+    [0.146, 0.06],
+    [0.152, 0.066],
+    [0.156, 0.074],
+    [0.159, 0.09],
+    [0.167, 0.152],
+    [0.166, 0.162],
+    [0.16, 0.166],
   ]);
   barrel(wheelRing, [
     [0.164, 0.211],
@@ -271,74 +265,56 @@ export function wheel(car: Mesher, s: number, front = false) {
     [0.187, 0.175],
     [0.186, 0.177],
   ]);
-  barrel(graphite, [
-    [0.143, 0.051],
-    [0.174, 0.069],
-    [0.185, 0.067],
-    [0.1905, 0.053],
-  ]);
   for (let i = 0; i < 6; i++) {
-    const angle = (tau * i) / 6;
-    const spoke = (t: number, a: number, r: number, z: number): V => [
-      r * Math.cos(angle + a + t * 0.124),
-      0.355 + r * Math.sin(angle + a + t * 0.124),
-      s * (0.757 + z),
-    ];
-    grid(
-      graphite,
-      7,
-      8,
-      (u, v) =>
-        spoke(
-          u,
-          0.34 * Math.cos(tau * v) * (1 - 0.59 * u),
-          0.052 + 0.124 * u,
-          0.163 + 0.012 * Math.sin(tau * v) + 0.009 * Math.sin(pi * u),
-        ),
-      true,
+    const a = (tau * (i + 0.5)) / 6;
+    const eye: V = [0.108 * Math.cos(a), 0.355 + 0.108 * Math.sin(a), s * (0.757 + 0.1622)];
+    lathe(
+      carbon,
+      eye,
+      2,
+      [
+        [s * 0.0006, 0.0085],
+        [s * 0.0006, 0],
+      ],
+      16,
     );
-    const a = spoke(0, 0, 0.156, 0.174);
-    tube(alloy, a, [a[0], a[1], a[2] + s * 0.005], 0.003, 0.003, 6);
+    lathe(
+      alloy,
+      eye,
+      2,
+      [
+        [0, 0.0105],
+        [s * 0.0012, 0.0095],
+        [s * 0.0006, 0.0085],
+      ],
+      16,
+    );
   }
   barrel(alloy, [
-    [0.146, 0.057],
-    [0.18, 0.057],
-    [0.185, 0.053],
-    [0.185, 0.043],
-    [0.174, 0.039],
+    [0.14, 0.062],
+    [0.16, 0.062],
+    [0.163, 0.058],
+    [0.163, 0.05],
+    [0.156, 0.045],
   ]);
   barrel(
     s > 0 ? orange : titanium,
     [
-      [0.174, 0.042],
-      [0.19, 0.04],
-      [0.19, 0.029],
-      [0.175, 0.028],
+      [0.154, 0.046],
+      [0.169, 0.044],
+      [0.173, 0.04],
+      [0.173, 0.028],
+      [0.16, 0.026],
     ],
     12,
   );
-  barrel(graphite, [
-    [0.176, 0.03],
-    [0.179, 0.019],
-    [0.179, 0.0001],
+  barrel(titanium, [
+    [0.158, 0.027],
+    [0.177, 0.024],
+    [0.187, 0.015],
+    [0.1885, 0.008],
+    [0.185, 0.0001],
   ]);
-  // Pierced annulus. Each sector runs from its shared radial edges to
-  // a chamfered bore with a recessed carbon backing.
-  for (let i = 0; i < 24; i++) {
-    function vent(v: number, scale: number, depth: number, outer = false): V {
-      const a = tau * v,
-        c = Math.cos(a),
-        d = Math.sin(a);
-      const f = 1 / Math.max(Math.abs(c), Math.abs(d));
-      const theta = (tau * i) / 24 + c * (outer ? (pi / 24) * f : scale * 0.048);
-      const r = 0.1345 + d * (outer ? 0.0205 * f : 0.008 * scale);
-      return [r * Math.cos(theta), 0.355 + r * Math.sin(theta), s * (0.757 + depth)];
-    }
-    grid(titanium, 1, 16, (u, v) => vent(v, 1, 0.149, u === 0), true);
-    grid(alloy, 1, 16, (u, v) => vent(v, 1 - 0.18 * u, 0.149 - 0.0015 * u), true);
-    grid(graphite, 1, 16, (u, v) => vent(v, 0.82, 0.1475 - 0.006 * u), true);
-    grid(carbon, 1, 16, (u, v) => vent(v, 0.82 * (1 - u), 0.1415), true);
-  }
   mark("rim");
   car.wheelHardware = undefined;
   const { hub, foot, head, diff, apex, base, heel, toe } = suspensionPose(front, s, 0);
@@ -597,7 +573,8 @@ export function wheel(car: Mesher, s: number, front = false) {
           return a.map((p, i) => p + mix(r, r2, u) * (x[i]! * Math.cos(tau * v) + y[i]! * Math.sin(tau * v))) as V;
         },
         true,
-        u => 1 - mix(from, to, u) / length,
+        // The caps reach past both joints, and a negative share would name a moving joint.
+        u => clamp(1 - mix(from, to, u) / length),
       );
     };
     wrap(steel, 0, length, 0.014);
@@ -646,10 +623,10 @@ export function wheel(car: Mesher, s: number, front = false) {
       ] as const)
     : ([
         [-0.432, 0.335, 0.151, apex, 0.038],
-        [0.169, 0.365, 0.112, apex, 0.035],
-        [-0.47, 0.19, 0.165, base, 0.041],
-        [0.267, 0.228, 0.087, base, 0.038],
-        [0.264, 0.31, 0.088, toe, 0.023],
+        [0.169, 0.365, 0.092, apex, 0.035],
+        [-0.47, 0.208, 0.165, base, 0.041],
+        [0.267, 0.238, 0.068, base, 0.038],
+        [0.264, 0.31, 0.076, toe, 0.023],
       ] as const)) {
     const a: V = [x, y, s * z];
     car.ride = 1;

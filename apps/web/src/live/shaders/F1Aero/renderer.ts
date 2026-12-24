@@ -2,10 +2,11 @@ import { beginLink, uniformsOf } from "@/live/kit/glCanvas";
 import type { Batch } from "./batch";
 import { chassisSteps } from "./bodyMesh";
 import { throatX } from "./car";
+import { fieldRide, isAir } from "./carField";
 import { graphics } from "./decals";
 import { driveRatio, finalDrive } from "./drivetrain";
 import { wingBuffer } from "./flapMesh";
-import { flapBox, frameShot } from "./framing";
+import { BACK, flapBox, frameShot, rayThrough } from "./framing";
 import { frozenScene, type ShadowAtlas } from "./frozenScene";
 import type { interior } from "./interior";
 import { mix, smooth, tau, type V } from "./maths";
@@ -306,6 +307,7 @@ void main(){
     lastFront = -1,
     flowKey = "";
   const camera = { ...view };
+  let closer = 1;
   const perch: V = [...perches.Driver.eye];
   const staging = flowBuffer(traceCount);
   const wakeStage = flowBuffer(traceCount);
@@ -390,6 +392,35 @@ void main(){
     return true;
   }
   const labels = vortexLabels(canvas, tags);
+  const shotOf = (view: View) =>
+    frameShot(
+      {
+        view,
+        centre,
+        lateral: lateralFocus,
+        exhaust: exhaustView,
+        seated,
+        perch: [perch[0], perch[1] + shownRide * 0.001, perch[2]],
+        closer,
+        room,
+      },
+      gl.drawingBufferWidth / gl.drawingBufferHeight,
+    );
+  /** The bodywork under a place on the canvas, given in clip units. Off the car, or before its field is solved, the point level with what the camera turns about. */
+  function pick(at: [number, number], open: boolean): V {
+    const shot = shotOf(camera);
+    const ray = rayThrough(shot, at);
+    const field = open ? undefined : pressure.air();
+    const ground = (shownRide - fieldRide) / 1000;
+    const point = (d: number) => shot.eye.map((e, k) => e + ray[k]! * d) as V;
+    if (field)
+      for (let d = 0.6 * BACK; d < 1.6 * BACK; d += 0.01) {
+        const [x, y, z] = point(d);
+        if (y < 0) break;
+        if (!isAir(field, x, y - ground, z)) return [x, y, z];
+      }
+    return point(BACK);
+  }
   /** Draws a frame, and says whether another should follow. A page with other work to do gives the airflow less time. */
   function paint(state: Settings, elapsed: number, reduced: boolean, busy = false) {
     if (elapsed && drewCar) slowFrames = elapsed > SLOW_MS ? slowFrames + 1 : 0;
@@ -411,7 +442,7 @@ void main(){
       frontOpening = cockpit ? car.state.flap : (state.frontOpening ?? 0);
     const factor = reduced ? 1 : 1 - Math.exp(-dt * 0.019);
     let moving = false;
-    for (const key of ["yaw", "pitch", "zoom", "target"] as const) {
+    for (const key of ["yaw", "pitch", "zoom", "target", "panX", "panY", "panZ"] as const) {
       const delta = view[key] - camera[key];
       if (Math.abs(delta) < 0.00045 || reduced) camera[key] = view[key];
       else {
@@ -478,19 +509,8 @@ void main(){
       phase = (phase + distance) % phasePeriod;
       cycle = (cycle + distance) % 4;
     }
-    const shot = frameShot(
-      {
-        view: camera,
-        centre,
-        lateral: lateralFocus,
-        exhaust: exhaustView,
-        seated,
-        perch: [perch[0], perch[1] + shownRide * 0.001, perch[2]],
-        closer: axle && !drive?.cutaway ? 0.77 : 1,
-        room,
-      },
-      gl.drawingBufferWidth / gl.drawingBufferHeight,
-    );
+    closer = axle && !drive?.cutaway ? 0.77 : 1;
+    const shot = shotOf(camera);
     const { eye, across, up, forward, scale, aspect: aspectRatio, yaw, pitch } = shot;
     function project(u: typeof air) {
       gl.uniform3fv(u.across, across);
@@ -590,6 +610,9 @@ void main(){
       shownPitch,
       painted && pressure.state,
       camera.target,
+      camera.panX,
+      camera.panY,
+      camera.panZ,
       yaw,
       pitch,
       scale,
@@ -915,6 +938,9 @@ void main(){
     /** Turns the camera to a view at once, without gliding there. */
     face: (view: View) => Object.assign(camera, view),
     probe: (u: number, v: number) => (pressureShown ? pressure.probe(u, v) : null),
+    /** What the camera would see from a view it is on its way to. */
+    shotOf,
+    pick,
     nearDot: labels.near,
     tapDot: labels.tap,
     /** Starts the bodywork solve early, when a view that needs it is likely next. */

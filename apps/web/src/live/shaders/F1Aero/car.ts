@@ -14,5 +14,8 @@ export const frontAxle = -wheelbase;
 export const throatX = -0.6,
   frontWingX = -4.05;
 
+/** Pressure coefficient in the separated air behind steep bodywork, an estimate. */
+export const basePressure = -0.14;
+
 /** kg/m³, at sea level and 15 °C. */
 export const airDensity = 1.225;
