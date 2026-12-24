@@ -1,0 +1,214 @@
+.layout {
+  --blue: light-dark(#2448d8, #4f6bc8);
+  --day: round(down, min(56px, (100cqw - var(--space-4, 32px)) / 7, (100cqh - 168px) / 6), 4px);
+
+  /* Everything outside the calendar lines up with the digits of its first and last days. */
+  --digits: calc((var(--day) - 2ch) / 2);
+
+  display: grid;
+  grid-template-columns: calc(var(--day) * 7);
+  align-content: center;
+  justify-content: center;
+  height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  height: 48px;
+}
+
+.month {
+  flex: 1;
+  margin: 0;
+  padding-inline-start: var(--digits);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.turn {
+  display: inline-block;
+  animation: turn 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes turn {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--turned) * 12px));
+  }
+}
+
+.arrow {
+  display: grid;
+  place-items: center;
+  width: var(--day);
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: var(--stage-ink);
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.arrow svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.arrow:active svg {
+  transform: scale(0.84);
+}
+
+.weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, var(--day));
+  height: 32px;
+  align-items: center;
+  justify-items: center;
+  color: var(--stage-muted);
+  font-size: 0.75rem;
+}
+
+.calendar {
+  position: relative;
+  height: calc(var(--day) * 6);
+  overflow: clip;
+  cursor: pointer;
+}
+
+.calendar[data-held] {
+  touch-action: none;
+}
+
+.tape {
+  position: absolute;
+  inset: 0;
+}
+
+.week {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(var(--week) * var(--day));
+  display: grid;
+  grid-template-columns: repeat(7, var(--day));
+}
+
+.day {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--day);
+  height: var(--day);
+  padding: 0;
+  border: 0;
+  border-radius: 38%;
+  color: var(--stage-ink);
+  background: none;
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1;
+  cursor: inherit;
+  transition: color 240ms linear;
+}
+
+.day[data-outside] {
+  color: light-dark(#767676, #7f7f7f);
+}
+
+.day[data-today]::after {
+  content: "";
+  position: absolute;
+  bottom: 16%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+.layout .day:focus-visible {
+  z-index: 1;
+  outline-color: var(--stage-ink);
+  outline-offset: -2px;
+}
+
+.ink {
+  position: absolute;
+  inset: 0;
+  background: var(--blue);
+  pointer-events: none;
+}
+
+.ink .day {
+  color: #ffffff;
+  font-weight: 500;
+}
+
+/* The focused day's own ring is under the blue, so the blue carries one too. */
+.calendar:has(button:focus-visible) .ink .day[data-focused] {
+  outline: 2px solid #ffffff;
+  outline-offset: -5px;
+}
+
+.ink .day[data-today]::after {
+  background: #ffffff;
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 64px;
+  padding-inline: var(--digits);
+  font-size: 0.9375rem;
+}
+
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.nights {
+  display: inline-flex;
+  gap: 0.3em;
+  color: var(--stage-muted);
+}
+
+.nights [data-single] {
+  visibility: hidden;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .arrow:hover,
+  .calendar:not([data-held]) button.day:hover {
+    background: var(--stage-hover);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn {
+    animation: none;
+  }
+
+  .day,
+  .arrow svg {
+    transition: none;
+  }
+}
