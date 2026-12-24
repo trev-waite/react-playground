@@ -108,7 +108,7 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
       let uy = unitY[index]!;
       const torque = STIFFNESS * felt * twist(ux, uy, probe.x, probe.y);
       let speed = spin[index]!;
-      speed += (torque - DAMPING * speed + (random() - 0.5) * jitter) * seconds;
+      speed += (torque - DAMPING * speed + (jitter > 0 ? (random() - 0.5) * jitter : 0)) * seconds;
       spin[index] = speed;
       const turn = speed * seconds;
       const nextX = ux - uy * turn;

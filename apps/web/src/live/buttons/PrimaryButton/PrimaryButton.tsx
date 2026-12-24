@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { numberColumns } from "./numberColumns";
+import type { ReactNode } from "react";
+import { RollingNumber } from "@/live/kit/RollingNumber/RollingNumber";
 import styles from "./PrimaryButton.module.css";
 
 type PrimaryButtonProps = {
@@ -9,57 +9,6 @@ type PrimaryButtonProps = {
   onClick?: () => void;
   disabled?: boolean;
 };
-
-function RollingNumber({ value }: { value: number }) {
-  const [roll, setRoll] = useState({ from: value, to: value });
-  if (roll.to !== value) setRoll({ from: roll.to, to: value });
-  const previousValue = roll.from;
-  const transitioning = previousValue !== value;
-  const valueText = String(value);
-
-  return (
-    <>
-      <span
-        className={styles.numberViewport}
-        style={{ width: `${Math.max(1, valueText.length)}ch` }}
-        aria-hidden="true"
-      >
-        {transitioning ? (
-          <span
-            className={styles.numberTransition}
-            key={`${previousValue}-${value}`}
-          >
-            {numberColumns(previousValue, value).map(
-              (column, index) => (
-                <span className={styles.digitColumn} key={index}>
-                  {column.changed ? (
-                    <>
-                      {column.from == null ? null : (
-                        <span className={styles.numberOutgoing}>
-                          {column.from}
-                        </span>
-                      )}
-                      {column.to == null ? null : (
-                        <span className={styles.numberIncoming}>{column.to}</span>
-                      )}
-                    </>
-                  ) : (
-                    <span className={styles.numberUnchanged}>{column.to}</span>
-                  )}
-                </span>
-              ),
-            )}
-          </span>
-        ) : (
-          <span className={styles.numberStatic}>{value}</span>
-        )}
-      </span>
-      <span className={styles.srOnly} aria-live="polite">
-        {value}
-      </span>
-    </>
-  );
-}
 
 export function PrimaryButton({
   children,
@@ -76,7 +25,7 @@ export function PrimaryButton({
       disabled={disabled}
     >
       <span className={styles.label}>{children}</span>
-      {count == null ? null : <RollingNumber value={count} />}
+      {count == null ? null : <span className={styles.count}><RollingNumber value={count} /></span>}
       {suffix == null ? null : <span className={styles.suffix}>{suffix}</span>}
     </button>
   );

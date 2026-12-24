@@ -654,11 +654,12 @@ function stepSpring(spring: Spring, target: number, stiffness: number, damping: 
   spring.value += spring.velocity * dt;
 }
 
+/** Paths are written in tenths, since whole numbers are far quicker to write out than decimals, 900 points a frame. */
+const PATH_SCALE = 10;
+
 function pathOf(points: Point[]): string {
-  let d = "";
-  points.forEach((p, i) => {
-    d += `${i === 0 ? "M" : "L"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-  });
+  let d = "M";
+  for (const { x, y } of points) d += `${Math.round(x * PATH_SCALE)} ${Math.round(y * PATH_SCALE)} `;
   return `${d}Z`;
 }
 
@@ -670,14 +671,17 @@ function soften(points: Point[], sigma: number): Point[] {
     Math.exp(-(((k - reach) / spread) ** 2) / 2),
   );
   const total = kernel.reduce((sum, weight) => sum + weight, 0);
+  const count = points.length;
   return points.map((_, i) => {
     let x = 0;
     let y = 0;
-    kernel.forEach((weight, k) => {
-      const q = pointAt(points, i + k - reach);
+    let from = (((i - reach) % count) + count) % count;
+    for (const weight of kernel) {
+      const q = points[from]!;
       x += q.x * weight;
       y += q.y * weight;
-    });
+      if (++from === count) from = 0;
+    }
     return { x: x / total, y: y / total };
   });
 }
@@ -972,17 +976,19 @@ export function BlobPet({
         fill={SHADOW_COLOR}
         opacity={0.13}
       />
-      <path ref={bodyRef} d={pathOf(REST_FORM.body)} fill={REST.color} fillRule="nonzero" />
-      {REST_FORM.features.map((contour, i) => (
-        <path
-          key={i}
-          ref={element => {
-            featureRefs.current[i] = element;
-          }}
-          d={pathOf(contour)}
-          fill={FACE_COLOR}
-        />
-      ))}
+      <g transform={`scale(${1 / PATH_SCALE})`}>
+        <path ref={bodyRef} d={pathOf(REST_FORM.body)} fill={REST.color} fillRule="nonzero" />
+        {REST_FORM.features.map((contour, i) => (
+          <path
+            key={i}
+            ref={element => {
+              featureRefs.current[i] = element;
+            }}
+            d={pathOf(contour)}
+            fill={FACE_COLOR}
+          />
+        ))}
+      </g>
       {restEyes.map((center, i) => (
         <ellipse
           key={i}
