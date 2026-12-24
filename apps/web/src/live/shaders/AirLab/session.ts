@@ -2,8 +2,9 @@ import { pausableLoop, type GpuSession } from "@/gpu";
 import { build } from "./build";
 import type { Case, Laid } from "./cases";
 import type { View } from "./camera";
-import { type Plan, TooFine, type Tree } from "./grid";
+import { type Plan, TooFine } from "./grid";
 import { type Sample, settling } from "./loads";
+import type { Packed } from "./pack";
 import { fit } from "./pace";
 import { renderPipelines } from "./renderPipelines";
 import { createRenderer, type Look, type Mark, type Reading, type Taps } from "./renderer";
@@ -145,7 +146,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       message,
       final: lost,
       laid: laid ?? undefined,
-      cells: solver?.tree.solved ?? 0,
+      cells: solver?.grid.solved ?? 0,
       samples,
       steps: solver?.step ?? 0,
       rate,
@@ -153,8 +154,8 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       memory: solver?.memory ?? 0,
       taps,
       swirl,
-      thin: solver?.tree.thin ?? [],
-      sketchy: solver?.tree.sketchy ?? false,
+      thin: solver?.grid.thin ?? [],
+      sketchy: solver?.grid.sketchy ?? false,
     });
   /** Runs `make`, and refuses what the GPU had no memory for. */
   async function fits(make: () => void) {
@@ -200,10 +201,10 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     const give = (e: unknown) => {
       if (current) fail(e instanceof Error ? e.message : String(e), e instanceof TooFine);
     };
-    async function fill(tree: Tree, on: Laid) {
+    async function fill(grid: Packed, on: Laid) {
       const pipes = await solverPipes!;
       if (!current) return;
-      const s = await createSolver(device, on.plan, tree, pipes);
+      const s = await createSolver(device, on.plan, grid, pipes);
       if (!current) return s.dispose();
       solver = s;
       fresh = true;
@@ -226,7 +227,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       if (!current) return;
       if ("error" in built) return fail(built.error, built.tooFine);
       if ("laid" in built) shown = show(built.laid).catch(give);
-      else if ("tree" in built) void shown!.then(() => laid && fill(built.tree, laid)).catch(give);
+      else if ("grid" in built) void shown!.then(() => laid && fill(built.grid, laid)).catch(give);
     });
     abandon = () => {
       current = false;
@@ -306,7 +307,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
         const a = fresh ? 1 : Math.max(1 - Math.exp(-moved / (0.25 * through)), moved / Math.max(1, solver.step));
         solver.average(enc, a);
         averaged = solver.step;
-        debt += 0.5 * solver.tree.solved;
+        debt += 0.5 * solver.grid.solved;
         fresh = false;
       }
     }

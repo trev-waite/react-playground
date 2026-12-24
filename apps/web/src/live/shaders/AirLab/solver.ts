@@ -1,5 +1,6 @@
 import { WORDS } from "./cellState";
-import { type Plan, TooFine, type Tree } from "./grid";
+import { type Plan, TooFine } from "./grid";
+import { type Packed, WALL } from "./pack";
 import { reduceShader, sideShader, stepShader } from "./solverShaders";
 import type { V3 } from "./vectors";
 
@@ -24,42 +25,38 @@ export async function solverPipelines(device: GPUDevice, laminar = false) {
     device.createBindGroupLayout({
       entries: kinds.map((kind, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: kind === "moving" ? { type: "uniform", hasDynamicOffset: true } : { type: kind } })),
     });
-  const field = layout(["storage", "read-only-storage", "read-only-storage", "read-only-storage", "storage", "uniform"]),
+  const field = layout(["storage", "read-only-storage", "read-only-storage", "read-only-storage", "storage", "uniform", "uniform"]),
     stepL = layout(["moving", "moving"]),
     sideL = layout(["moving", "moving", "moving", "read-only-storage"]),
-    meanL = layout(["storage"]);
+    meanL = layout(["storage", "read-only-storage"]);
   const [plainM, wallM, sideM, reduceM] = await Promise.all([compile(stepShader(false, laminar), "plain step"), compile(stepShader(true, laminar), "wall step"), compile(sideShader(laminar), "exchange"), compile(reduceShader, "loads")]);
   const pipe = (module: GPUShaderModule, entryPoint: string, groups?: GPUBindGroupLayout[]) =>
     device.createComputePipelineAsync({ layout: groups ? device.createPipelineLayout({ bindGroupLayouts: groups }) : "auto", compute: { module, entryPoint } });
-  const [plain, wall, fill, fold, start, average, reduce] = await Promise.all([
+  const [plain, wall, fill, fold, start, settle, average, averageSeams, reduce] = await Promise.all([
     pipe(plainM, "step", [field, stepL]),
     pipe(wallM, "step", [field, stepL]),
     pipe(sideM, "fill", [field, sideL]),
     pipe(sideM, "fold", [field, sideL]),
     pipe(sideM, "start", [field, sideL]),
+    pipe(sideM, "settle", [field, sideL]),
     pipe(sideM, "average", [field, sideL, meanL]),
+    pipe(sideM, "averageSeams", [field, sideL, meanL]),
     pipe(reduceM, "reduce"),
   ]);
-  return { laminar, field, stepL, sideL, meanL, plain, wall, fill, fold, start, average, reduce };
+  return { laminar, field, stepL, sideL, meanL, plain, wall, fill, fold, start, settle, average, averageSeams, reduce };
 }
 
 /**
  * Sparse multi-level D3Q19 solver. Level l runs 2^l steps per level-0 step. Its ghost cells read
  * the parent before each step, and the parent's read back from it after every second one.
  */
-export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: SolverPipes) {
+export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes: SolverPipes) {
   const { limits } = device;
-  const rows = t.levels.map((g, l) => {
-    const { shift } = t.passes[l]!;
-    return { cap: g.own + shift, shift, ghost: g.ghost };
-  });
-  // Every level's own bricks with the room its step moves into, then every level's ghosts.
+  // Every level's own bricks with the room its step moves into, then the ghost cells.
   let bricks = 0;
-  const bases = rows.map(r => (bricks += r.cap) - r.cap),
-    ghosts = rows.map(r => (bricks += r.ghost) - r.ghost);
-  const held = 4 * WORDS * 64 * bricks,
-    shown = 8 * 64 * t.bricks;
-  if (Math.max(held, shown) > Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize)) throw new TooFine("This GPU cannot hold a grid that fine. Lower the detail.");
+  const bases = t.levels.map(g => (bricks += g.own + g.shift) - g.own - g.shift);
+  const held = 4 * WORDS * (64 * bricks + t.held);
+  if (held > Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize)) throw new TooFine("This GPU cannot hold a grid that fine. Lower the detail.");
   // Everything below is made in one go, so the scope sees all of it and nothing else.
   device.pushErrorScope("out-of-memory");
   const owned: GPUBuffer[] = [];
@@ -88,36 +85,42 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: S
     return b;
   };
   const cells = buffer(held),
-    cell = upload(t.cells),
+    tags = upload(t.tags),
     near = upload(t.near),
-    walls = upload(t.records);
-  const state = buffer(2 * t.records.length);
-  const mean = buffer(shown);
+    walls = upload(t.walls);
+  const records = t.walls.length / WALL;
+  const state = buffer(24 * records);
+  const mean = buffer(8 * t.means);
   const live = buffer(16, GPUBufferUsage.UNIFORM);
   const nu0 = (p.nu * p.lattice) / (p.speed * p.dx0);
   const bind = (layout: GPUBindGroupLayout, list: (GPUBuffer | [GPUBuffer, number])[]) =>
     device.createBindGroup({ layout, entries: list.map((b, binding) => ({ binding, resource: Array.isArray(b) ? { buffer: b[0], size: b[1] } : { buffer: b } })) });
-  const field = bind(pipes.field, [cells, cell, near, walls, state, live]);
+  const world = buffer(16, GPUBufferUsage.UNIFORM);
+  device.queue.writeBuffer(world, 0, new Uint32Array([t.own, t.rows, 64 * WORDS * bricks]));
+  const field = bind(pipes.field, [cells, tags, near, walls, state, live, world]);
   const nothing = buffer(64);
 
   // Where each level's bricks are goes round a few places, one a step; every place has its block.
   const blocksOf: [number[], number[]][] = [],
-    sides: [number[], number[]][] = [],
+    sides: { count: number; blend: number; first: number }[] = [],
     cuts: [number[], number[]][] = [];
-  const side = (count: number, blend: number) => sides.push([[count], [blend]]) - 1;
+  const side = (count: number, blend: number, first = 0) => APART * (sides.push({ count, blend, first }) - 1);
+  let seen = 0,
+    seamed = 64 * t.shown.length;
   const levels = t.levels.map((g, l) => {
-    const { cap, shift } = rows[l]!;
+    const { shift } = g,
+      cap = g.own + shift;
     const reach = p.reach / g.dx;
     const heads = [0];
     for (let h = cap - shift; h !== 0; h = (h + cap - shift) % cap) heads.push(h);
     const first = blocksOf.length;
     for (const h of heads)
       blocksOf.push([
-        [g.first, g.own, cap, h, (h + cap - shift) % cap, bases[l]!, ghosts[l]!, p.road ? 1 : 0, ...p.size.map(s => 4 * s * 2 ** l)],
+        [g.first, g.own, cap, h, (h + cap - shift) % cap, bases[l]!, p.road ? 1 : 0, ...p.size.map(s => 4 * s * 2 ** l)],
         // Sponge depths in cells; they sit well clear of the model and only touch the coarse levels.
         [2 ** l, p.sponge && l < 3 ? 0.1 / 2 ** l : 0, 0.6 * reach, reach, 0.6 * reach],
       ]);
-    const slices = t.passes[l]!.slices.map(({ plain, wall, done }) => ({
+    const slices = g.slices.map(({ plain, wall, done }) => ({
       done,
       parts: [
         { pipe: pipes.plain, count: plain.count, at: APART * (cuts.push([[plain.at, plain.count], []]) - 1), cost: 64 },
@@ -125,7 +128,12 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: S
         { pipe: pipes.wall, count: wall.count, at: APART * (cuts.push([[wall.at, wall.count], []]) - 1), cost: 128 },
       ].filter(c => c.count),
     }));
-    const counts = { fill: g.fill.length / 2, fold: g.fold.length / 2, all: g.own + g.ghost };
+    const counts = { fill: g.fill.length / 2, fold: g.fold.length / 2 };
+    // The level's bricks in the mean, and its cells at the seams.
+    const from = seen,
+      seams = seamed;
+    while (seen < t.shown.length && t.shown[seen]! < g.first + g.own) seen++;
+    seamed += counts.fold;
     return {
       ...g,
       l,
@@ -133,7 +141,8 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: S
       counts,
       /** Offset of the block that says where this level's bricks are now. */
       at: () => APART * (first + (level(l).step % heads.length)),
-      sides: { fill: APART * side(counts.fill, 1), half: APART * side(counts.fill, 0.5), fold: APART * side(counts.fold, 1), start: APART * side(counts.all, 1), mean: APART * side(counts.all, 1) },
+      shown: seen - from,
+      sides: { fill: side(counts.fill, 1), half: side(counts.fill, 0.5), fold: side(counts.fold, 1), start: side(g.own, 1), mean: side(seen - from, 1, from), seams: side(counts.fold, 1, seams) },
       step: 0,
       counted: 0,
       // Bricks the step under way has moved so far.
@@ -142,22 +151,15 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: S
   });
   const level = (l: number) => levels[l]!;
   const levelB = blocks(blocksOf),
-    sideB = blocks(sides),
+    sideB = blocks(sides.map(s => [[s.count], [s.blend]])),
     cutB = blocks(cuts);
+  sides.forEach((s, i) => device.queue.writeBuffer(sideB, APART * i + 16, new Uint32Array([s.first])));
   const stepG = bind(pipes.stepL, [[levelB, 64], [cutB, 16]]);
-  const sideG = (list: GPUBuffer) => bind(pipes.sideL, [[levelB, 64], [levelB, 64], [sideB, 16], list]);
+  const sideG = (list: GPUBuffer) => bind(pipes.sideL, [[levelB, 64], [levelB, 64], [sideB, 32], list]);
   const exchange = levels.map(g => ({ fill: sideG(upload(g.fill)), fold: sideG(upload(g.fold)) }));
   const bare = sideG(nothing),
-    meanG = bind(pipes.meanL, [mean]);
+    meanG = bind(pipes.meanL, [mean, upload(t.shown)]);
 
-  // The free stream is read well upstream, above and beside the model but clear of the sponges.
-  const upstream = (() => {
-    const g = t.levels[0]!;
-    const [x, y, z] = [(1.2 * p.reach) / (4 * g.dx), 0.55 * p.size[1], 0.55 * p.size[2]].map(Math.floor) as V3;
-    // Further upstream if finer cells have taken that place.
-    for (let u = x; u > 0; u--) if (g.id[u + g.n[0] * (y + g.n[1] * z)]! > 0) return g.id[u + g.n[0] * (y + g.n[1] * z)]! * 64;
-    return 0;
-  })();
   const chunks = 64;
   const sums = levels.flatMap(g => g.parts.map(q => ({ l: g.l, ...q })));
   const partial = buffer(sums.length * chunks * 32);
@@ -176,11 +178,16 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: S
   {
     const enc = device.createCommandEncoder();
     const pass = enc.beginComputePass();
-    pass.setPipeline(pipes.start);
     pass.setBindGroup(0, field);
     for (const g of levels) {
+      pass.setPipeline(pipes.start);
       pass.setBindGroup(1, bare, [g.at(), g.at(), g.sides.start]);
-      dispatch(pass, g.counts.all);
+      dispatch(pass, g.own);
+      pass.setPipeline(pipes.settle);
+      for (const kind of ["fill", "fold"] as const) {
+        pass.setBindGroup(1, exchange[g.l]![kind], [g.at(), g.at(), g.sides[kind]]);
+        dispatch(pass, Math.ceil(g.counts[kind] / 64));
+      }
     }
     pass.end();
     device.queue.submit([enc.finish()]);
@@ -238,7 +245,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: S
     pass.dispatchWorkgroups(chunks, sums.length);
     pass.end();
     enc.copyBufferToBuffer(partial, 0, partialRead, 0, partial.size);
-    enc.copyBufferToBuffer(mean, 8 * upstream, partialRead, partial.size, 8);
+    enc.copyBufferToBuffer(mean, 8 * t.upstream, partialRead, partial.size, 8);
     device.queue.submit([enc.finish()]);
     try {
       await partialRead.mapAsync(GPUMapMode.READ);
@@ -280,8 +287,8 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: S
   }
   const sweep = (g: (typeof levels)[number]) => g.slices.reduce((sum, s) => sum + s.parts.reduce((n, c) => n + c.count * c.cost, 0), 0);
   return {
-    upstream,
-    tree: t,
+    /** The grid as held, for whoever draws it. */
+    grid: t,
     /** Encodes about `budget` cell updates, resuming a level-0 step left part-way. */
     encode(enc: GPUCommandEncoder, budget: number, timestampWrites?: GPUComputePassTimestampWrites) {
       ease();
@@ -306,24 +313,25 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Tree, pipes: S
     /** Blends the latest fields into the running mean with weight `a`. */
     average(enc: GPUCommandEncoder, a: number) {
       const pass = enc.beginComputePass();
-      pass.setPipeline(pipes.average);
       pass.setBindGroup(0, field);
       pass.setBindGroup(2, meanG);
       for (const g of levels) {
-        device.queue.writeBuffer(sideB, g.sides.mean + 4, new Float32Array([a]));
-        device.queue.writeBuffer(sideB, g.sides.mean + 8, new Uint32Array([g.done, Math.random() * 2 ** 32]));
+        for (const at of [g.sides.mean, g.sides.seams]) {
+          device.queue.writeBuffer(sideB, at + 4, new Float32Array([a]));
+          device.queue.writeBuffer(sideB, at + 8, new Uint32Array([g.done, Math.random() * 2 ** 32]));
+        }
+        pass.setPipeline(pipes.average);
         pass.setBindGroup(1, bare, [g.at(), g.at(), g.sides.mean]);
-        dispatch(pass, g.counts.all);
+        dispatch(pass, g.shown);
+        pass.setPipeline(pipes.averageSeams);
+        pass.setBindGroup(1, exchange[g.l]!.fold, [g.at(), g.at(), g.sides.seams]);
+        dispatch(pass, Math.ceil(g.counts.fold / 64));
       }
       pass.end();
     },
-    /** The cells as stored, and where each brick of a level is among them. */
+    /** The cells as stored, and where a level's kth brick is among them. */
     cells,
-    place: (l: number, id: number) => {
-      const g = level(l),
-        { cap, shift } = rows[l]!;
-      return id >= g.first + g.own ? ghosts[l]! + id - g.first - g.own : bases[l]! + ((id - g.first + ((cap - shift) * g.step)) % cap);
-    },
+    place: (l: number, k: number) => bases[l]! + ((k + t.levels[l]!.own * level(l).step) % (t.levels[l]!.own + t.levels[l]!.shift)),
     /** Running mean per cell: velocity and density deviation as 16-bit whole numbers of 1/65534. */
     mean,
     memory: owned.reduce((a, b) => a + b.size, 0),

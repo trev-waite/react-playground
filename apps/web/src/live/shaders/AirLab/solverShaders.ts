@@ -1,4 +1,5 @@
 import { cellState, WORDS } from "./cellState";
+import { GHOST_ROW, ROW, WALL } from "./pack";
 
 // D3Q19: rest, then opposite pairs (q, q + 1).
 const CX = [0, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0];
@@ -38,33 +39,56 @@ const sent = (q: number, m: string, s: string, yz: string) =>
 const common = /* wgsl */ `
 struct Level {
   first: u32, own: u32, cap: u32, head: u32,
-  next: u32, base: u32, ghosts: u32, ground: u32,
-  X: u32, Y: u32, Z: u32, scale: f32,
-  sigma: f32, inlet: f32, outlet: f32, band: f32,
+  next: u32, base: u32, ground: u32, X: u32,
+  Y: u32, Z: u32, scale: f32, sigma: f32,
+  inlet: f32, outlet: f32, band: f32,
 };
 // Kinematic viscosity at level 0, inlet speed and how far the walls have come to their own speed.
 struct Live { nu: f32, uin: f32, rest: f32, floor: f32 };
+// How many bricks levels solve, where the ghosts' rows start and where their cells do.
+struct World { own: u32, rows: u32, held: u32 };
 @group(0) @binding(0) var<storage, read_write> cells: array<u32>;
-@group(0) @binding(1) var<storage, read> cell: array<u32>;
+@group(0) @binding(1) var<storage, read> tagged: array<u32>;
 @group(0) @binding(2) var<storage, read> near: array<u32>;
 @group(0) @binding(3) var<storage, read> walls: array<u32>;
-@group(0) @binding(4) var<storage, read_write> loads: array<vec4f>;
+@group(0) @binding(4) var<storage, read_write> loads: array<f32>;
 @group(0) @binding(5) var<uniform> live: Live;
+@group(0) @binding(6) var<uniform> world: World;
 @group(1) @binding(0) var<uniform> L: Level;
 ${cellState}
-// Where brick id of level v is held when its first brick is at head.
-fn placeIn(v: Level, id: u32, head: u32) -> u32 {
-  let k = id - v.first;
-  if (k >= v.own) { return v.ghosts + k - v.own; }
-  let p = k + head;
-  return v.base + select(p, p - v.cap, p >= v.cap);
+// A ghost cell's place among all that are held: those before its brick, then the bits set before it.
+fn rankOf(row: u32, c: u32) -> u32 {
+  let below = (1u << (c & 31u)) - 1u;
+  let before = select(countOneBits(near[row]) + countOneBits(near[row + 1u] & below), countOneBits(near[row] & below), c < 32u);
+  return near[row + 2u] + before;
 }
-fn put(at: u32, x: State, dither: f32) {
+fn ghostRow(id: u32) -> u32 { return world.rows + (id - world.own) * ${GHOST_ROW}u; }
+// Where cell c of brick id is held when its level's first brick is at head, and how far apart its words are.
+fn spotOf(v: Level, id: u32, c: u32, head: u32) -> vec2u {
+  if (id < world.own) {
+    let p = id - v.first + head;
+    return vec2u((v.base + select(p, p - v.cap, p >= v.cap)) * ${64 * WORDS}u + c, 64u);
+  }
+  return vec2u(world.held + rankOf(ghostRow(id), c) * ${WORDS}u, 1u);
+}
+fn tagOf(id: u32, c: u32) -> u32 {
+  if (id < world.own) {
+    let at = near[id * ${ROW}u + 28u];
+    return select(tagged[(at & 0x7fffffffu) * 64u * (1u - (at >> 31u)) + c], 0u, (at >> 31u) != 0u);
+  }
+  let row = ghostRow(id);
+  return select(${SOLID}, ${GHOST}, ((near[row + (c >> 5u)] >> (c & 31u)) & 1u) != 0u);
+}
+// Where the neighbours of brick id are listed.
+fn around(id: u32) -> u32 {
+  if (id < world.own) { return id * ${ROW}u; }
+  return near[ghostRow(id) + 3u];
+}
+fn put(at: vec2u, x: State, dither: f32) {
   let w = packState(x, dither);
-  ${Array.from({ length: WORDS }, (_, i) => `cells[at + ${64 * i}u] = w[${i}];`).join(" ")}
+  ${Array.from({ length: WORDS }, (_, i) => `cells[at.x + ${i}u * at.y] = w[${i}];`).join(" ")}
 }
-fn flowAt(at: u32) -> vec4f { return unpackFlow(cells[at], cells[at + 64u], cells[at + 128u]); }
-fn slotOf(brick: u32, c: u32) -> u32 { return brick * ${64 * WORDS}u + c; }
+fn flowAt(at: vec2u) -> vec4f { return unpackFlow(cells[at.x], cells[at.x + at.y], cells[at.x + 2u * at.y]); }
 // Spalart-Allmaras closure: eddy viscosity from the transported nut, in lattice units.
 fn eddy(nut: f32, nu: f32) -> f32 {
   let x = nut / nu;
@@ -162,16 +186,16 @@ fn probe(b: u32, l: vec3u, off: vec3f) -> Probe {
     let far = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u);
     let q = vec3i(base) + vec3i(far);
     let s = q >> vec3u(2u);
-    let e = near[b * 28u + u32(13 + s.x + 3 * s.y + 9 * s.z)];
+    let e = near[b * ${ROW}u + u32(13 + s.x + 3 * s.y + 9 * s.z)];
     var c = u32(q.x & 3) + 4u * u32(q.y & 3) + 16u * u32(q.z & 3);
     var turn = vec3f(1.0);
     if ((e & ${MIRROR_Y}) != 0u) { c ^= 12u; turn.y = -1.0; }
     if ((e & ${MIRROR_Z}) != 0u) { c ^= 48u; turn.z = -1.0; }
-    let tag = cell[(e & ${ID}) * 64u + c];
+    let tag = tagOf(e & ${ID}, c);
     if (tag == ${SOLID}) { continue; }
     let w3 = mix(1.0 - t, t, vec3f(far));
     let w = w3.x * w3.y * w3.z;
-    let m = flowAt(slotOf(placeIn(L, e & ${ID}, L.head), c));
+    let m = flowAt(spotOf(L, e & ${ID}, c, L.head));
     out.v += w * m.xyz * turn;
     out.share += w;
     if (tag == 0u || tag >= ${DIST}) { out.p += w * m.w; out.clear += w; }
@@ -184,19 +208,19 @@ fn load(b: u32, i: u32) {
   let g = vec3u(i % ${SIDE}u, (i / ${SIDE}u) % ${SIDE}u, i / ${SIDE ** 2}u) + 3u;
   let s = g >> vec3u(2u);
   let c = g & vec3u(3u);
-  let e = near[b * 28u + s.x + 3u * s.y + 9u * s.z];
+  let e = near[b * ${ROW}u + s.x + 3u * s.y + 9u * s.z];
   var k = c.x + 4u * c.y + 16u * c.z;
   var ty = 1.0;
   var tz = 1.0;
   if ((e & ${MIRROR_Y}) != 0u) { k ^= 12u; ty = -1.0; }
   if ((e & ${MIRROR_Z}) != 0u) { k ^= 48u; tz = -1.0; }
   let id = e & ${ID};
-  let n = slotOf(placeIn(L, id, L.head), k);
-  let w0 = cells[n]; let w1 = cells[n + 64u]; let w2 = cells[n + 128u]; let w3 = cells[n + 192u]; let w4 = cells[n + 256u];
+  let n = spotOf(L, id, k, L.head);
+  let w0 = cells[n.x]; let w1 = cells[n.x + n.y]; let w2 = cells[n.x + 2u * n.y]; let w3 = cells[n.x + 3u * n.y]; let w4 = cells[n.x + 4u * n.y];
   flow[i] = unpackFlow(w0, w1, w2) * vec4f(1.0, ty, tz, 1.0);
   stress[i] = unpackStress(w3, w4) * vec4f(1.0, 1.0, ty, tz);
   rest[i] = vec2f(unpackYz(w2, w4) * ty * tz, unpackNut(w2));
-  ${wall ? "tags[i] = cell[id * 64u + k];" : ""}
+  ${wall ? "tags[i] = tagOf(id, k);" : ""}
 }
 @compute @workgroup_size(64)
 fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
@@ -206,9 +230,9 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   workgroupBarrier();
   let lx = li & 3u; let ly = (li >> 2u) & 3u; let lz = li >> 4u;
   let at = ${MIDDLE}u + lx + ${SIDE}u * ly + ${SIDE ** 2}u * lz;
-  let home = slotOf(placeIn(L, b, L.next), li);
+  let home = spotOf(L, b, li, L.next);
   let nu = live.nu * L.scale;
-  let tag = ${wall ? "tags[at]" : "cell[b * 64u + li]"};
+  ${wall ? "let tag = tags[at];" : ""}
   ${wall ? `if (tag == ${SOLID}) { return; }
   if (tag == ${GHOST}) {
     // End faces: the inlet holds its speed and the outlet its pressure. The rest comes from the cell inside.
@@ -226,7 +250,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   var body = vec3f(0.0);
   var force = vec3f(0.0);
   let record = tag > 0u && tag < ${DIST};
-  let w = (tag - 1u) * 16u;
+  let w = (tag - 1u) * ${WALL}u;
   var nrm = vec3f(0.0);
   var height = 0.5;
   var plane = false;
@@ -240,11 +264,12 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   var crevice = false;
   if (record) {
     links = walls[w];
+    let turned = unpack2x16snorm(walls[w + 5u]);
     // Walls start out moving with the air and are brought to their own speed, so nothing jolts.
-    body = mix(vec3f(live.uin, 0.0, 0.0), vec3f(bitcast<f32>(walls[w + 10u]), bitcast<f32>(walls[w + 11u]), bitcast<f32>(walls[w + 12u])), live.rest);
-    nrm = vec3f(bitcast<f32>(walls[w + 6u]), bitcast<f32>(walls[w + 7u]), bitcast<f32>(walls[w + 8u]));
-    height = bitcast<f32>(walls[w + 9u]);
-    plane = walls[w + 15u] == 1u;
+    body = mix(vec3f(live.uin, 0.0, 0.0), vec3f(unpack2x16float(walls[w + 6u]), 0.0), live.rest);
+    nrm = vec3f(unpack2x16snorm(walls[w + 4u]), turned.x);
+    height = 2.0 * turned.y;
+    plane = ((links >> 18u) & 3u) == 1u;
   }` : ""}
   ${wall && !laminar ? `var far = Probe();
   if (record) {
@@ -285,9 +310,9 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     let top = tall + 2.0;
     var ut = wallLaw(up, top, nu);
     // The layer answers over its own turnover time, so passing sound leaves it alone.
-    let k = 2u * tag - 1u;
-    let slope = mix(loads[k].xyz, rise3 / 3.0, 0.41 * ut / top);
-    loads[k] = vec4f(slope, 0.0);
+    let k = 6u * tag - 3u;
+    let slope = mix(vec3f(loads[k], loads[k + 1u], loads[k + 2u]), rise3 / 3.0, 0.41 * ut / top);
+    loads[k] = slope.x; loads[k + 1u] = slope.y; loads[k + 2u] = slope.z;
     // Inertia carries the share (u / U)^2 of it: all of it while the air keeps to the law.
     let pace = dot(me.xyz - body, along) * profile(ut * top / nu) / (up * profile(ut * tall / nu));
     let rate = dot(slope, along) * (1.0 - clamp(pace * abs(pace), 0.0, 1.0));
@@ -305,7 +330,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     goal = body + rise * height / (height + 2.0) * nrm + pick * along;
     // In the log layer the Spalart-Allmaras variable is kappa * u_tau * y.
     wallNut = 0.41 * ut * tall;
-    drag = sign(law) * ut * ut * bitcast<f32>(walls[w + 14u]);
+    drag = sign(law) * ut * ut * unpack2x16float(walls[w + 3u]).y;
   }` : ""}
   ${pull}
   ${wall && !laminar ? `if (slides) {
@@ -346,15 +371,20 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     ${Q.slice(1).map(q => `if ((links & ${1 << (q - 1)}u) != 0u) { force -= ${2 * W[q]!} * felt * vec3f(${CX[q]}.0, ${CY[q]}.0, ${CZ[q]}.0); }`).join("\n    ")}
   }
   // What the model's own area adds to the area these links stand for.
-  if (record) { force -= felt / 3.0 * vec3f(bitcast<f32>(walls[w + 2u]), bitcast<f32>(walls[w + 3u]), bitcast<f32>(walls[w + 4u])); }` : ""}
+  if (record) { force -= felt / 3.0 * vec3f(unpack2x16float(walls[w + 2u]), unpack2x16float(walls[w + 3u]).x); }` : ""}
   ${laminar ? `let next = 0.0;
   let tau = 0.5 + 3.0 * nu;` : `
   let Sxx = gx.x; let Syy = gy.y; let Szz = gz.z;
   let Sxy = 0.5 * (gx.y + gy.x); let Sxz = 0.5 * (gx.z + gz.x); let Syz = 0.5 * (gy.z + gz.y);
   // Wall distance in cells, the road included.
   var dist = 1e4;
-  ${wall ? "if (record) { dist = max(height, 0.5); } else " : ""}if (tag >= ${DIST}) { dist = f32(tag & 0x7fffffffu) / 4096.0; }
-  if (L.ground != 0u) { dist = min(dist, f32(((near[b * 28u + 27u] >> 12u) & 1023u) * 4u + ly) + 0.5); }
+  ${wall ? `if (record) { dist = max(height, 0.5); } else if (tag >= ${DIST}) { dist = f32(tag & 0x7fffffffu) / 4096.0; }` : `// Over open air the distance runs straight.
+  let mid = near[b * ${ROW}u + 28u] & 0xffffu;
+  if (mid != 0xffffu) {
+    let slope = 4.0 * vec3f(unpack2x16snorm(near[b * ${ROW}u + 29u]), unpack2x16snorm(near[b * ${ROW}u + 30u]).x);
+    dist = max(f32(mid) / 1024.0 + dot(slope, vec3f(vec3u(lx, ly, lz)) - 1.5), 0.5);
+  }`}
+  if (L.ground != 0u) { dist = min(dist, f32(((near[b * ${ROW}u + 27u] >> 12u) & 1023u) * 4u + ly) + 0.5); }
 
   // Spalart-Allmaras, delayed detached-eddy form, with production damped where rotation
   // outweighs strain so vortex cores survive.
@@ -391,7 +421,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   // Sponges at the inlet, outlet and far sides ease the flow back to the free stream.
   var sig = 0.0;
   if (L.sigma > 0.0) {
-    let p = near[b * 28u + 27u];
+    let p = near[b * ${ROW}u + 27u];
     let g = vec3f(vec3u(p & 4095u, (p >> 12u) & 1023u, p >> 22u) * 4u + vec3u(lx, ly, lz)) + 0.5;
     var s = max((L.inlet - g.x) / L.inlet, (g.x - (f32(L.X) - L.outlet)) / L.outlet);
     s = max(s, (g.y - (f32(L.Y) - L.band)) / L.band);
@@ -416,7 +446,8 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   let keep = (1.0 - 1.0 / tau) * (1.0 - sig);
   ${wall ? `if (record) {
     ${laminar ? "" : "if (slides) { next = wallNut; }"}
-    loads[2u * tag - 2u] += vec4f(force, 1.0);
+    let k = 6u * tag - 6u;
+    loads[k] += force.x; loads[k + 1u] += force.y; loads[k + 2u] += force.z;
   }` : ""}
   // Rounding eddy viscosity up or down by chance keeps small steady changes to it alive.
   let chance = f32((bitcast<u32>(r) * 747796405u + (li ^ bitcast<u32>(u.x)) * 2891336453u) >> 8u) / 16777216.0;
@@ -431,11 +462,11 @@ export function sideShader(laminar: boolean) {
 ${common}
 // The level the exchange reads from.
 @group(1) @binding(1) var<uniform> F: Level;
-struct Side { count: u32, blend: f32, done: u32, seed: u32 };
+struct Side { count: u32, blend: f32, done: u32, seed: u32, first: u32 };
 @group(1) @binding(2) var<uniform> I: Side;
 @group(1) @binding(3) var<storage, read> list: array<vec2u>;
-fn placed(v: Level, n: u32) -> u32 { return slotOf(placeIn(v, n >> 6u, v.head), n & 63u); }
-fn nutAt(at: u32) -> f32 { return unpackNut(cells[at + 128u]); }
+fn placed(v: Level, n: u32) -> vec2u { return spotOf(v, n >> 6u, n & 63u, v.head); }
+fn nutAt(at: vec2u) -> f32 { return unpackNut(cells[at.x + 2u * at.y]); }
 // The state after collision that density, velocity and its gradient (columns d/dx_a) stand for.
 fn rebuild(m: vec4f, nut: f32, g: mat3x3f) -> State {
   let nu = live.nu * L.scale;
@@ -453,14 +484,13 @@ struct Seen { open: bool, m: vec4f, nut: f32 };
 fn beside(n: u32, by: vec3i) -> Seen {
   let q = vec3i(vec3u(n & 3u, (n >> 2u) & 3u, (n >> 4u) & 3u)) + by;
   let step = q >> vec3u(2u);
-  let e = near[(n >> 6u) * 28u + u32(13 + step.x + 3 * step.y + 9 * step.z)];
+  let e = near[around(n >> 6u) + u32(13 + step.x + 3 * step.y + 9 * step.z)];
   var c = u32(q.x & 3) + 4u * u32(q.y & 3) + 16u * u32(q.z & 3);
   var flip = vec4f(1.0);
   if ((e & ${MIRROR_Y}) != 0u) { c ^= 12u; flip.y = -1.0; }
   if ((e & ${MIRROR_Z}) != 0u) { c ^= 48u; flip.z = -1.0; }
-  let m = (e & ${ID}) * 64u + c;
-  if (cell[m] == ${SOLID}) { return Seen(false, vec4f(0.0), 0.0); }
-  let at = placed(F, m);
+  if (tagOf(e & ${ID}, c) == ${SOLID}) { return Seen(false, vec4f(0.0), 0.0); }
+  let at = spotOf(F, e & ${ID}, c, F.head);
   return Seen(true, flowAt(at) * flip, nutAt(at));
 }
 const AXIS = array<vec3i, 3>(vec3i(1, 0, 0), vec3i(0, 1, 0), vec3i(0, 0, 1));
@@ -514,8 +544,9 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   var x = rebuild(acc, 2.0 * ns / wr, g * 0.5);
   let at = placed(L, n);
   if (I.blend < 1.0) {
-    let was = unpackStress(cells[at + 192u], cells[at + 256u]);
-    let wasYz = unpackYz(cells[at + 128u], cells[at + 256u]);
+    let last = cells[at.x + 4u * at.y];
+    let was = unpackStress(cells[at.x + 3u * at.y], last);
+    let wasYz = unpackYz(cells[at.x + 2u * at.y], last);
     x = State(mix(flowAt(at), x.m, I.blend), mix(was, x.s, I.blend), mix(wasYz, x.yz, I.blend), mix(nutAt(at), x.nut, I.blend));
   }
   put(at, x, 0.5);
@@ -535,7 +566,7 @@ fn fold(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     let o = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u);
     let m = first + o.x + 4u * o.y + 16u * o.z;
     let s = 2.0 * vec3f(o) - 1.0;
-    if (cell[m] == ${SOLID}) { gap += s; continue; }
+    if (tagOf(m >> 6u, m & 63u) == ${SOLID}) { gap += s; continue; }
     let at = placed(F, m);
     let v = flowAt(at);
     us += v;
@@ -565,23 +596,25 @@ fn fold(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   }
   put(placed(L, list[i].x), rebuild(us, 0.5 * ns / cnt, g * 0.5), 0.5);
 }
+// Every cell of a level starts as free stream; then the ghosts, which say for themselves whose they are.
 @compute @workgroup_size(64)
 fn start(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
   let b = L.first + wg.x + wg.y * 32768u;
   if (b >= L.first + I.count) { return; }
-  put(slotOf(placeIn(L, b, L.head), li), State(vec4f(live.uin, 0.0, 0.0, 0.0), vec4f(0.0), 0.0, 3.0 * live.nu * L.scale), 0.5);
+  put(spotOf(L, b, li, L.head), State(vec4f(live.uin, 0.0, 0.0, 0.0), vec4f(0.0), 0.0, 3.0 * live.nu * L.scale), 0.5);
+}
+@compute @workgroup_size(64)
+fn settle(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
+  let i = (wg.x + wg.y * 32768u) * 64u + li;
+  if (i >= I.count) { return; }
+  put(placed(L, list[i].x), State(vec4f(live.uin, 0.0, 0.0, 0.0), vec4f(0.0), 0.0, 3.0 * live.nu * L.scale), 0.5);
 }
 // Running mean of velocity and density in 16-bit fixed point, rounded up or down by chance so that small
-// changes add up. Solid cells hold ${NONE}. A step may be part-way through the level: \`done\` bricks have moved.
+// changes add up. Solid cells hold ${NONE}. Bricks come from a list, and the seams' ghosts follow them.
+// A step may be part-way through the level: \`done\` bricks have moved.
 @group(2) @binding(0) var<storage, read_write> mean: array<vec2u>;
-@compute @workgroup_size(64)
-fn average(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
-  let k = wg.x + wg.y * 32768u;
-  if (k >= I.count) { return; }
-  let b = L.first + k;
-  let n = b * 64u + li;
-  if (cell[n] == ${SOLID}) { mean[n] = vec2u(0u, ${NONE}); return; }
-  let x = flowAt(slotOf(placeIn(L, b, select(L.head, L.next, k < I.done)), li));
+@group(2) @binding(1) var<storage, read> shown: array<u32>;
+fn blendIn(n: u32, x: vec4f) {
   let old = mean[n];
   let was = vec4f(vec4i(vec4u(old.x << 16u, old.x, old.y << 16u, old.y)) >> vec4u(16u));
   var h = (n ^ I.seed) * 747796405u + 2891336453u;
@@ -590,12 +623,28 @@ fn average(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li
   let now = vec4u(vec4i(clamp(floor(mix(was, x * 65534.0, I.blend) + chance), vec4f(-32767.0), vec4f(32767.0)))) & vec4u(0xffffu);
   mean[n] = vec2u(now.x | (now.y << 16u), now.z | (now.w << 16u));
 }
+@compute @workgroup_size(64)
+fn average(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
+  let k = I.first + wg.x + wg.y * 32768u;
+  if (k >= I.first + I.count) { return; }
+  let b = shown[k];
+  let n = k * 64u + li;
+  if (tagOf(b, li) == ${SOLID}) { mean[n] = vec2u(0u, ${NONE}); return; }
+  blendIn(n, flowAt(spotOf(L, b, li, select(L.head, L.next, b - L.first < I.done))));
+}
+@compute @workgroup_size(64)
+fn averageSeams(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u32) {
+  let i = (wg.x + wg.y * 32768u) * 64u + li;
+  if (i >= I.count) { return; }
+  blendIn(I.first + i, flowAt(placed(L, list[i].x)));
+}
 `;
 }
+
 export const reduceShader = /* wgsl */ `
 @group(0) @binding(0) var<storage, read> near: array<u32>;
 @group(0) @binding(1) var<storage, read> walls: array<u32>;
-@group(0) @binding(2) var<storage, read_write> state: array<vec4f>;
+@group(0) @binding(2) var<storage, read_write> loads: array<f32>;
 @group(0) @binding(3) var<storage, read_write> partial: array<vec4f>;
 @group(0) @binding(4) var<storage, read> ranges: array<vec4u>;
 var<workgroup> sf: array<vec4f, 128>;
@@ -609,15 +658,16 @@ fn reduce(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li:
   var i = range.x + wg.x * 128u + li;
   loop {
     if (i >= range.y) { break; }
-    let s = state[2u * i];
-    state[2u * i] = vec4f(0.0);
-    let w = i * 16u;
-    let n = walls[w + 13u];
-    let p = near[(n >> 6u) * 28u + 27u];
-    let nrm = vec3f(bitcast<f32>(walls[w + 6u]), bitcast<f32>(walls[w + 7u]), bitcast<f32>(walls[w + 8u]));
-    let at = vec3f(vec3u(p & 4095u, (p >> 12u) & 1023u, p >> 22u) * 4u + vec3u(n & 3u, (n >> 2u) & 3u, (n >> 4u) & 3u)) + 0.5 - bitcast<f32>(walls[w + 9u]) * nrm;
-    F += s;
-    M += vec4f(cross(at, s.xyz), 0.0);
+    let s = vec3f(loads[6u * i], loads[6u * i + 1u], loads[6u * i + 2u]);
+    loads[6u * i] = 0.0; loads[6u * i + 1u] = 0.0; loads[6u * i + 2u] = 0.0;
+    let w = i * ${WALL}u;
+    let n = walls[w + 7u];
+    let p = near[(n >> 6u) * ${ROW}u + 27u];
+    let turned = unpack2x16snorm(walls[w + 5u]);
+    let nrm = vec3f(unpack2x16snorm(walls[w + 4u]), turned.x);
+    let at = vec3f(vec3u(p & 4095u, (p >> 12u) & 1023u, p >> 22u) * 4u + vec3u(n & 3u, (n >> 2u) & 3u, (n >> 4u) & 3u)) + 0.5 - 2.0 * turned.y * nrm;
+    F += vec4f(s, 0.0);
+    M += vec4f(cross(at, s), 0.0);
     i += 128u * range.z;
   }
   sf[li] = F;

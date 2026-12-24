@@ -1,11 +1,17 @@
-import { finest, grow, type Plan, plan, type Tree } from "air-solver/grid";
+import * as grid from "air-solver/grid";
 import { createSolver, solverPipelines } from "air-solver/solver";
+import { pack, type Packed } from "../../../src/live/shaders/AirLab/pack";
 import { packCell } from "../../../src/live/shaders/AirLab/cellState";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
 import { flows, ghia } from "./cases";
 
 type V3 = [number, number, number];
+type Plan = grid.Plan;
+type Tree = grid.Tree;
+const { finest, grow, plan } = grid;
+// The old solver takes the grid as it was grown.
+const isNew = "schedule" in grid;
 /** Force coefficients at a time in lengths of travel, and how many seconds of solving it took. */
 export type Trace = { t: number; seconds: number; cd: number; cl: number }[];
 export type Result = {
@@ -39,7 +45,7 @@ const pipes = new Map<boolean, ReturnType<typeof solverPipelines>>();
 async function make(p: Plan, t: Tree) {
   const device = await open();
   if (!pipes.has(p.laminar)) pipes.set(p.laminar, solverPipelines(device, p.laminar));
-  return { device, solver: await createSolver(device, p, t, await pipes.get(p.laminar)!) };
+  return { device, solver: await createSolver(device, p, isNew ? pack(t, p) : (t as unknown as Packed), await pipes.get(p.laminar)!), solved: t.solved, tree: t };
 }
 type Made = Awaited<ReturnType<typeof make>>;
 
@@ -56,7 +62,7 @@ async function run({ device, solver }: Made, until: number, budget = 3e7) {
   return (performance.now() - t0) / 1000;
 }
 /** Velocity and density deviation of every cell of a one-level box, now. */
-async function read({ device, solver }: Made, p: Plan) {
+async function read({ device, solver, tree }: Made, p: Plan) {
   const enc = device.createCommandEncoder();
   // The old solver starts its mean at zero, so only a full blend shows the latest field.
   solver.average(enc, 1);
@@ -66,13 +72,13 @@ async function read({ device, solver }: Made, p: Plan) {
   await out.mapAsync(GPUMapMode.READ);
   const raw = out.getMappedRange().slice(0);
   out.destroy();
-  const g = solver.tree.levels[0]!;
-  const small = raw.byteLength === solver.tree.bricks * 64 * 8;
-  const data = small ? new Int16Array(raw) : new Float32Array(raw);
+  const g = tree.levels[0]!;
+  const data = isNew ? new Int16Array(raw) : new Float32Array(raw);
+  const { places } = solver.grid ?? {};
   return (x: number, y: number, z = 0): [number, number, number, number] => {
-    const id = g.id[(x >> 2) + p.size[0] * ((y >> 2) + p.size[1] * (z >> 2))]!;
-    const n = 4 * (id * 64 + (x & 3) + 4 * (y & 3) + 16 * (z & 3));
-    return [0, 1, 2, 3].map(a => data[n + a]! / (small ? 65534 : 1)) as [number, number, number, number];
+    const b = (x >> 2) + p.size[0] * ((y >> 2) + p.size[1] * (z >> 2));
+    const n = 4 * ((isNew ? places[b]! : g.id[b]!) * 64 + (x & 3) + 4 * (y & 3) + 16 * (z & 3));
+    return [0, 1, 2, 3].map(a => data[n + a]! / (isNew ? 65534 : 1)) as [number, number, number, number];
   };
 }
 /** A plan for a box of plain cells, one length across `size` of them. */
@@ -138,10 +144,10 @@ async function vortex(size: number, re: number, until: number): Promise<Result> 
   });
 }
 /** Sets a one-level box's state. */
-function write({ device, solver }: Made, p: Plan, of: (x: number, y: number, z: number) => { m: [number, number, number, number]; xx: number; yy: number }) {
+function write({ device, solver, tree }: Made, p: Plan, of: (x: number, y: number, z: number) => { m: [number, number, number, number]; xx: number; yy: number }) {
   const s = solver as unknown as { cells?: GPUBuffer; place?: (l: number, id: number) => number; pops?: GPUBuffer; vels?: GPUBuffer[] };
-  const g = solver.tree.levels[0]!;
-  const N = solver.tree.bricks * 64;
+  const g = tree.levels[0]!;
+  const N = tree.bricks * 64;
   const cells = s.cells && new Uint32Array(s.cells.size / 4),
     half = !s.cells && s.pops!.size === 38 * N,
     pops = half ? new Float16Array(19 * N) : new Float32Array(s.cells ? 0 : 19 * N),
@@ -157,7 +163,7 @@ function write({ device, solver }: Made, p: Plan, of: (x: number, y: number, z: 
         const nu = (p.nu * p.lattice) / p.dx0,
           keep = 1 - 1 / (0.5 + 3 * nu);
         if (cells) {
-          const at = s.place!(0, id) * 320 + c;
+          const at = s.place!(0, id - 1) * 320 + c;
           packCell(m, [xx * (0.5 + 3 * nu) / nu / 3 * keep, yy * (0.5 + 3 * nu) / nu / 3 * keep, 0, 0, 0], 0).forEach((w, i) => (cells[at + 64 * i] = w));
           continue;
         }
@@ -298,8 +304,8 @@ function across(size: number, re: number): Plan {
     speed: 1, road: false, half: true, belt: 0, lattice: 0, dt: 0, through: 0, reynolds: re, nu: 1 / re, laminar: true, sponge: true,
   });
 }
-function finish({ solver }: Made, seconds: number, trace: Trace, found: Record<string, number>): Result {
-  const out = { found, cells: solver.tree.solved, memory: solver.memory, seconds, rate: (solver.step * solver.work) / seconds, trace };
+function finish({ solver, solved }: Made, seconds: number, trace: Trace, found: Record<string, number>): Result {
+  const out = { found, cells: solved, memory: solver.memory, seconds, rate: (solver.step * solver.work) / seconds, trace };
   solver.dispose();
   return out;
 }

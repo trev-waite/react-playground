@@ -45,8 +45,18 @@ fn cellAt(l: u32, at: vec3i) -> vec4f {
   let b = (g >> vec3u(2u)) - grid.lo[l].xyz;
   if (any(b < vec3i(0)) || any(b >= grid.n[l].xyz)) { return vec4f(0.0, 0.0, 0.0, -2.0); }
   let id = ids[grid.lo[l].w + b.x + grid.n[l].x * (b.y + grid.n[l].y * b.z)];
-  if (id < 0) { return vec4f(0.0, 0.0, 0.0, -2.0); }
-  var v = meanOf(u32(id * 64 + (g.x & 3) + 4 * (g.y & 3) + 16 * (g.z & 3)));
+  if (id == -1) { return vec4f(0.0, 0.0, 0.0, -2.0); }
+  let c = u32((g.x & 3) + 4 * (g.y & 3) + 16 * (g.z & 3));
+  var n = u32(id) * 64u + c;
+  if (id < 0) {
+    // At a seam only cells that stand for finer ones are held, in the order of the bits of a mask.
+    let row = grid.info.w + 3u * u32(-2 - id);
+    let bits = vec2u(vec2i(ids[row], ids[row + 1u]));
+    if (((bits[c >> 5u] >> (c & 31u)) & 1u) == 0u) { return vec4f(0.0, 0.0, 0.0, -1.0); }
+    let below = (1u << (c & 31u)) - 1u;
+    n = u32(ids[row + 2u]) + select(countOneBits(bits.x) + countOneBits(bits.y & below), countOneBits(bits.x & below), c < 32u);
+  }
+  var v = meanOf(n);
   if (flip) { v.z = -v.z; }
   return v;
 }

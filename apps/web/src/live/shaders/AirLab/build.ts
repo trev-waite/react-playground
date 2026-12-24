@@ -1,8 +1,8 @@
 import type { Case, Laid } from "./cases";
-import type { Tree } from "./grid";
+import type { Packed } from "./pack";
 import type { Opened } from "./stl";
 
-export type Built = { laid: Laid } | { tree: Tree } | { opened: Opened } | { error: string; tooFine?: boolean };
+export type Built = { laid: Laid } | { grid: Packed } | { opened: Opened } | { error: string; tooFine?: boolean };
 
 function work(job: Case | File, done: (built: Built) => void) {
   const worker = new Worker(new URL("./buildWorker.ts", import.meta.url), { type: "module" });

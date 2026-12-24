@@ -211,28 +211,21 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
 
   // Everything bound to one solver.
   function attach(solver: Solver) {
-    const { levels } = solver.tree;
+    const { windows, places, seams, upstream } = solver.grid;
     const g = new ArrayBuffer(32 + MAX_LEVELS * 32),
       f = new Float32Array(g),
       u = new Uint32Array(g),
       s = new Int32Array(g);
     f.set([...p.origin, p.dx0], 0);
-    u.set([levels.length, solver.upstream], 4);
+    u.set([windows.length, upstream], 4);
     f[6] = p.lattice;
-    let total = 0;
-    levels.forEach((v, l) => {
-      s.set([...v.lo, total], 8 + l * 4);
-      s.set([...v.n, 0], 8 + MAX_LEVELS * 4 + l * 4);
-      total += v.id.length;
+    u[7] = seams;
+    windows.forEach(({ lo, n, at }, l) => {
+      s.set([...lo, at], 8 + l * 4);
+      s.set([...n, 0], 8 + MAX_LEVELS * 4 + l * 4);
     });
     device.queue.writeBuffer(gridU, 0, g);
-    const ids = new Int32Array(total);
-    let o = 0;
-    for (const v of levels) {
-      ids.set(v.id, o);
-      o += v.id.length;
-    }
-    const idsBuf = store(ids);
+    const idsBuf = store(places);
     const fieldTex = volume("Air Lab field"),
       vortTex = volume("Air Lab vortices");
     const peak = buffer(8 * N, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
