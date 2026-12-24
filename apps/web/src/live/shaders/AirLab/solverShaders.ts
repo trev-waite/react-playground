@@ -448,6 +448,22 @@ fn rebuild(m: vec4f, nut: f32, g: mat3x3f) -> State {
   let k = -2.0 / 3.0 * (1.0 + m.w) * (tau - 1.0);
   return State(m, k * vec4f(g[0].x - tr, g[1].y - tr, xy, xz), k * yz, nut);
 }
+// A cell of the level being read, \`by\` cells off cell n: whether it is open, its flow and its eddy viscosity.
+struct Seen { open: bool, m: vec4f, nut: f32 };
+fn beside(n: u32, by: vec3i) -> Seen {
+  let q = vec3i(vec3u(n & 3u, (n >> 2u) & 3u, (n >> 4u) & 3u)) + by;
+  let step = q >> vec3u(2u);
+  let e = near[(n >> 6u) * 28u + u32(13 + step.x + 3 * step.y + 9 * step.z)];
+  var c = u32(q.x & 3) + 4u * u32(q.y & 3) + 16u * u32(q.z & 3);
+  var flip = vec4f(1.0);
+  if ((e & ${MIRROR_Y}) != 0u) { c ^= 12u; flip.y = -1.0; }
+  if ((e & ${MIRROR_Z}) != 0u) { c ^= 48u; flip.z = -1.0; }
+  let m = (e & ${ID}) * 64u + c;
+  if (cell[m] == ${SOLID}) { return Seen(false, vec4f(0.0), 0.0); }
+  let at = placed(F, m);
+  return Seen(true, flowAt(at) * flip, nutAt(at));
+}
+const AXIS = array<vec3i, 3>(vec3i(1, 0, 0), vec3i(0, 1, 0), vec3i(0, 0, 1));
 // Ghost cells of a finer level, interpolated from the parent in space. A blend of a half meets the
 // parent's new state half-way from its old one, which the ghost still holds.
 @compute @workgroup_size(64)
@@ -457,7 +473,7 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   let n = list[i].x;
   let p = list[i].y;
   let half = vec3u(n & 1u, (n >> 2u) & 1u, (n >> 4u) & 1u);
-  let c = vec3i(vec3u(p & 3u, (p >> 2u) & 3u, (p >> 4u) & 3u));
+  let way = 2 * vec3i(half) - 1;
   var acc = vec4f(0.0);
   var ns = 0.0;
   var wr = 0.0;
@@ -465,32 +481,35 @@ fn fill(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   // The ghost sits a quarter cell off its parent's centre. Walls slide, so a solid corner takes the
   // open ones' mean.
   var gap = vec3f(0.0);
+  var here = Seen();
+  var ahead: array<Seen, 3>;
   for (var k = 0u; k < 8u; k++) {
     let far = vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u);
-    let q = c + vec3i(far) * (2 * vec3i(half) - 1);
-    let step = vec3i(q >> vec3u(2u));
-    let e = near[(p >> 6u) * 28u + u32(13 + step.x + 3 * step.y + 9 * step.z)];
-    var loc = u32(q.x & 3) + 4u * u32(q.y & 3) + 16u * u32(q.z & 3);
-    var flip = vec4f(1.0);
-    if ((e & ${MIRROR_Y}) != 0u) { loc ^= 12u; flip.y = -1.0; }
-    if ((e & ${MIRROR_Z}) != 0u) { loc ^= 48u; flip.z = -1.0; }
-    let m = (e & ${ID}) * 64u + loc;
+    let v = beside(p, vec3i(far) * way);
+    if (k == 0u) { here = v; } else if (k == 1u) { ahead[0] = v; } else if (k == 2u) { ahead[1] = v; } else if (k == 4u) { ahead[2] = v; }
     let w3 = mix(vec3f(0.75), vec3f(0.25), vec3f(far));
-    let s = (2.0 * vec3f(far) - 1.0) * (2.0 * vec3f(half) - 1.0) * vec3f(w3.y * w3.z, w3.x * w3.z, w3.x * w3.y);
-    if (cell[m] == ${SOLID}) { gap += s; continue; }
-    let at = placed(F, m);
-    let v = flowAt(at) * flip;
+    let s = (2.0 * vec3f(far) - 1.0) * vec3f(way) * vec3f(w3.y * w3.z, w3.x * w3.z, w3.x * w3.y);
+    if (!v.open) { gap += s; continue; }
     let w = w3.x * w3.y * w3.z;
-    acc += w * v;
-    ns += w * nutAt(at);
+    acc += w * v.m;
+    ns += w * v.nut;
     wr += w;
-    g[0] += s.x * v.xyz;
-    g[1] += s.y * v.xyz;
-    g[2] += s.z * v.xyz;
+    g[0] += s.x * v.m.xyz;
+    g[1] += s.y * v.m.xyz;
+    g[2] += s.z * v.m.xyz;
   }
   if (wr <= 0.0) { return; }
   acc /= wr;
   for (var a = 0; a < 3; a++) { g[a] += gap[a] * acc.xyz; }
+  // A straight line between cells overshoots a curve, which would act as extra viscosity at every seam.
+  // The bend along each axis, from the cell on the far side, takes that back out.
+  for (var a = 0; a < 3; a++) {
+    let behind = beside(p, -way * AXIS[a]);
+    if (!behind.open || !here.open || !ahead[a].open) { continue; }
+    let bend = ahead[a].m - 2.0 * here.m + behind.m;
+    acc -= 3.0 / 32.0 * bend;
+    g[a] -= 0.25 * f32(way[a]) * bend.xyz;
+  }
   // One child cell is half a parent cell, so gradients halve and lattice viscosity doubles.
   var x = rebuild(acc, 2.0 * ns / wr, g * 0.5);
   let at = placed(L, n);
@@ -529,6 +548,21 @@ fn fold(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   if (cnt == 0.0) { return; }
   us /= cnt;
   for (var a = 0; a < 3; a++) { g[a] += gap[a] * us.xyz; }
+  // The mean of eight cells is not the value in their middle where the flow bends: the cells either side tell by how much.
+  if (cnt == 8.0) {
+    for (var a = 0; a < 3; a++) {
+      var bend = vec4f(0.0);
+      var whole = true;
+      for (var k = 0u; k < 8u; k++) {
+        let o = vec3i(vec3u(k & 1u, (k >> 1u) & 1u, k >> 2u));
+        let in = beside(first, o);
+        let out = beside(first, o + (2 * o[a] - 1) * AXIS[a]);
+        if (!out.open) { whole = false; break; }
+        bend += in.m - out.m;
+      }
+      if (whole) { us += bend / 64.0; }
+    }
+  }
   put(placed(L, list[i].x), rebuild(us, 0.5 * ns / cnt, g * 0.5), 0.5);
 }
 @compute @workgroup_size(64)

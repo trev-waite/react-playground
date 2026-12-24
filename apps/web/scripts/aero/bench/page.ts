@@ -44,7 +44,8 @@ async function make(p: Plan, t: Tree) {
 type Made = Awaited<ReturnType<typeof make>>;
 
 /** Solves for some lengths of travel and returns the seconds it took. */
-async function run({ device, solver }: Made, steps: number, budget = 3e7) {
+async function run({ device, solver }: Made, until: number, budget = 3e7) {
+  const steps = Math.ceil(until - 1e-6);
   const t0 = performance.now();
   while (solver.step < steps) {
     const enc = device.createCommandEncoder();

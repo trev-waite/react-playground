@@ -34,7 +34,7 @@ async function bundle(dir: string) {
   return built.outputs[0]!.text();
 }
 /** How far the first published value is missed, as a share of the nearest end of its range. */
-export function missed(name: string, found: Record<string, number>) {
+function missed(name: string, found: Record<string, number>) {
   const [known] = flows.find(f => f.name === name)!.known;
   if (!known) return found.error!;
   const v = found[known.of]!,
@@ -72,5 +72,7 @@ try {
     await page.close();
   }
 } finally {
-  await browser.close();
+  // Chrome can hang on its way out with a GPU device open; leaving kills it.
+  await Promise.race([browser.close(), Bun.sleep(3000)]);
 }
+process.exit(0);
