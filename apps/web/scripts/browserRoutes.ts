@@ -514,6 +514,13 @@ async function checkF1Aero(page: Page) {
   const interiorLoaded = () => page.evaluate(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
   expect(!(await interiorLoaded()), "F1 Aero should load its engine and cockpit only once someone asks for them");
   await button("Vortices").click();
+  const dots = card.getByRole("group", { name: "Vortex names" }).getByRole("button");
+  await dots.first().waitFor();
+  const named = dots.and(card.locator("[aria-expanded=true]"));
+  expect((await named.count()) === 0, "F1 Aero should keep its vortices' names closed until one is picked");
+  const dot = (await dots.first().boundingBox())!;
+  await page.mouse.click(dot.x + dot.width / 2, dot.y + dot.height / 2);
+  expect((await named.count()) === 1, "tapping a vortex's dot in F1 Aero should open its name");
   await button("Pressure").click();
   expect((await solving).url().startsWith(`${origin}/`), "F1 Aero should solve its airflow in a worker the site serves");
   expect((await button("Vortices").getAttribute("aria-pressed")) === "false", "F1 Aero shows pressure or vortices, not both");

@@ -79,6 +79,10 @@
   cursor: crosshair;
 }
 
+.root canvas[data-near]:not(:active) {
+  cursor: pointer;
+}
+
 .root:has(canvas:focus-visible):after {
   content: "";
   position: absolute;
@@ -99,12 +103,14 @@
   transition: transform var(--pull);
 }
 
-.root .tags>div {
+.root .tags button {
   position: absolute;
-  left: 0;
-  top: 0;
-  width: 0;
-  height: 0;
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  pointer-events: none;
 }
 
 .root .tags [hidden],
@@ -112,15 +118,22 @@
   display: none;
 }
 
-.root .tags>div:before {
+.root .tags button:before {
   content: "";
   position: absolute;
-  left: -2px;
-  top: -2px;
-  width: 4px;
-  height: 4px;
+  inset: 5px;
   border-radius: 50%;
   background: var(--swirl);
+  box-shadow: 0 0 0 1px var(--glass);
+  transition: scale 0.16s;
+}
+
+.root .tags [aria-expanded=true] {
+  z-index: 1;
+}
+
+.root .tags [aria-expanded=true]:before {
+  scale: 1.4;
 }
 
 .root .tags [data-spin=cw] {
@@ -131,21 +144,27 @@
   --swirl: var(--reverse, #ff9145);
 }
 
-.root .tags p {
+.root .tags button>span {
   position: absolute;
-  left: 8px;
-  top: -6px;
+  left: 16px;
+  top: 2px;
   display: flex;
   align-items: center;
   gap: 4px;
   height: 12px;
-  margin: 0;
   padding: 0 4px;
   border-radius: 6px;
   background: var(--glass);
   box-shadow: inset 0 0 0 1px var(--hair);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  transform-origin: left;
+  transition: opacity 0.16s, scale 0.16s;
+}
+
+.root .tags [aria-expanded=false]>span {
+  opacity: 0;
+  scale: 0.9;
 }
 
 .root .tags i {
@@ -159,9 +178,10 @@
   color: var(--fg);
 }
 
-.root .tags [data-flip] p {
+.root .tags [data-flip]>span {
   left: auto;
-  right: 8px;
+  right: 16px;
+  transform-origin: right;
 }
 
 .root .probe[hidden] {

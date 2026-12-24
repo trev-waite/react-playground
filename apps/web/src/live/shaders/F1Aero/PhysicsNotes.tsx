@@ -177,8 +177,8 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             one, and winds up into a vortex. They form along the top edges and outer feet of the front endplates, off the endplate winglets,
             the flap roots when the flaps open, the bargeboards, floor edges, floor fences and diffuser walls, and
             the rear endplates. Each tyre adds a pair at the road and a pair off its shoulders. Strength is the
-            change in load at the edge. The number on each label gives it in m²/s. The winglet load includes downwash from the front wing tip.
-            Orange spins counterclockwise and blue clockwise, seen from behind. The arrow on each label shows the
+            change in load at the edge. Pick a dot to name its vortex. The number beside the name gives its strength in m²/s. The winglet load includes downwash from the front wing tip.
+            Orange spins counterclockwise and blue clockwise, seen from behind. The arrow beside the name shows the
             turn from where you are looking. Cores widen along the edge that feeds them, then spread slowly
             downstream, drifting with the solved flow, each other and their reflections in the road. Streaks wind
             at the real swirl rate. Core sizes, tyre and floor-fence strength, the splits between endplate edges and

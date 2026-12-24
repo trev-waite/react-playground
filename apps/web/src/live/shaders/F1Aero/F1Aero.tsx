@@ -215,9 +215,11 @@ export function F1Aero() {
               : null
     : pressure
       ? "Point at the car to read its pressure"
-      : focus === "Sidepod"
-        ? "Shoulder and undercut flow"
-        : null;
+      : vortices
+        ? "Pick a dot to name its vortex"
+        : focus === "Sidepod"
+          ? "Shoulder and undercut flow"
+          : null;
   return (
     <div
       ref={root}
@@ -235,7 +237,7 @@ export function F1Aero() {
         aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Pinch or use plus and minus to zoom. Double-click or Home restores the camera. Space plays or pauses."
       />
       <RaceControls car={car} spots={spots} active={cockpit} />
-      <div ref={tags} className={styles.tags} aria-hidden="true" hidden={!vortices || !!drive} />
+      <div ref={tags} className={styles.tags} role="group" aria-label="Vortex names" hidden={!vortices || !!drive} />
       <div ref={probe} className={styles.probe} hidden>
         <b />
         <span />

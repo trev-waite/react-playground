@@ -17,6 +17,8 @@ export type Interior = "loading" | "ready" | "failed";
 type Events = { onReduce: () => void; onPlay: () => void; onFail: () => void; onInterior: (state: Interior) => void };
 
 const MIN_ZOOM = 0.37;
+/** Pixels a press may wander and still count as a tap. */
+const TAP_SLOP = 8;
 /** Milliseconds between frames in the grid, where the air is scenery. */
 const SHOWCASE_WAIT = 28;
 
@@ -111,6 +113,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     loop.wake();
   });
 
+  let tap: { x: number; y: number } | undefined;
   let hold: number | undefined,
     prevX = 0,
     prevY = 0,
@@ -150,6 +153,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   }
   function down(e: PointerEvent) {
     if (e.pointerType !== "mouse") inspect(e);
+    tap = e.button === 0 && !touches.size ? { x: e.clientX, y: e.clientY } : undefined;
     if (e.button !== 0 || touches.size > 1) return;
     canvas.setPointerCapture(e.pointerId);
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -181,8 +185,16 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   function hide(e: PointerEvent) {
     if (e.pointerType === "mouse") hideReading();
   }
+  function up(e: PointerEvent) {
+    if (tap) pipeline?.tapDot(e.clientX, e.clientY);
+    tap = undefined;
+  }
   function move(e: PointerEvent) {
-    if (hold === undefined && e.pointerType === "mouse") inspect(e);
+    if (hold === undefined && e.pointerType === "mouse") {
+      inspect(e);
+      canvas.toggleAttribute("data-near", !!pipeline?.nearDot(e.clientX, e.clientY));
+    }
+    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > TAP_SLOP) tap = undefined;
     if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (touches.size === 2 && spread) return zoomTo((spreadZoom * gap()) / spread);
     if (hold !== e.pointerId || (e.clientX === prevX && e.clientY === prevY)) return;
@@ -256,6 +268,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   canvas.addEventListener("pointerleave", hide, { signal });
   canvas.addEventListener("pointerdown", down, { signal });
   canvas.addEventListener("pointermove", move, { signal });
+  canvas.addEventListener("pointerup", up, { signal });
   canvas.addEventListener("lostpointercapture", release, { signal });
   canvas.addEventListener("touchmove", keep, { signal, passive: false });
   // The wheel's own controls lie over the canvas, and a pinch may start on one.

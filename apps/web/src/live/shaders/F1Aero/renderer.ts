@@ -389,7 +389,7 @@ void main(){
     }
     return true;
   }
-  const label = vortexLabels(canvas, tags);
+  const labels = vortexLabels(canvas, tags);
   /** Draws a frame, and says whether another should follow. A page with other work to do gives the airflow less time. */
   function paint(state: Settings, elapsed: number, reduced: boolean, busy = false) {
     if (elapsed && drewCar) slowFrames = elapsed > SLOW_MS ? slowFrames + 1 : 0;
@@ -810,7 +810,7 @@ void main(){
       lastFrame = frame;
     }
     if (drive) {
-      label(state, shot, []);
+      labels.place(state, shot, []);
       if (volumeKey) stopVolume();
       show(reuseShell);
       // Restore the complete shadow atlas after leaving component inspection.
@@ -868,7 +868,7 @@ void main(){
         pending = key !== flowKey;
       }
       if (!volumetric && !flowKey) {
-        label(state, shot, []);
+        labels.place(state, shot, []);
         if (direct) show();
         return true;
       }
@@ -906,7 +906,7 @@ void main(){
       if (!vortexRenderer.prepare(vortexKey, current, field, ride / 1000)) pending = true;
       vortexRenderer.draw(() => project(swirl), direct, state.tone === "paper");
     }
-    label(state, shot, vortices ? vortexRenderer.filaments : [], field);
+    labels.place(state, shot, vortices ? vortexRenderer.filaments : [], field);
     if (direct) show();
     return orbit || animate || pending || solving || (!!inside && !opened) || (warming && !pressure.warm()) || (sweeping && !field) || (painted && !pressure.settled) || rough;
   }
@@ -915,6 +915,8 @@ void main(){
     /** Turns the camera to a view at once, without gliding there. */
     face: (view: View) => Object.assign(camera, view),
     probe: (u: number, v: number) => (pressureShown ? pressure.probe(u, v) : null),
+    nearDot: labels.near,
+    tapDot: labels.tap,
     /** Starts the bodywork solve early, when a view that needs it is likely next. */
     prepare() {
       warming = true;
