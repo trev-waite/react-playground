@@ -47,6 +47,12 @@ describe("MenuPill motion contract", () => {
     expect(timingOf(".pill", "height")).toBe(timingOf(".pill", "width"));
   });
 
+  test("its room gives way beside others in a row, and has a width of its own in a parent that shrinks to fit", () => {
+    const room = ruleFor(css, ".room").body;
+    expect(declarations(room, "min-width")).toEqual(["0"]);
+    expect(declarations(room, "contain-intrinsic-inline-size")).toEqual(["min(41rem, 100vw)"]);
+  });
+
   test("reduced motion stops the pill, the clip and every word", () => {
     const reduced = cssRules(css).filter(rule => declarations(rule.body, "transition").includes("none"));
     const selectors = reduced.flatMap(rule => rule.selector.split(",").map(part => part.trim()));
