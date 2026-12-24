@@ -174,14 +174,14 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
           </p>
           <p>
             <b>Vortices.</b> Air spills round every free edge that carries load, from its high-pressure face to the low
-            one, and winds up into a vortex. They form along the front endplates, footplates and endplate winglets,
-            the flap roots when the flaps open, the bargeboards, floor edges, floor vanes and diffuser walls, and
+            one, and winds up into a vortex. They form along the top edges and outer feet of the front endplates, off the endplate winglets,
+            the flap roots when the flaps open, the bargeboards, floor edges, floor fences and diffuser walls, and
             the rear endplates. Each tyre adds a pair at the road and a pair off its shoulders. Strength is the
-            change in load at the edge, in m²/s. The winglet load includes downwash from the front wing tip.
+            change in load at the edge. The number on each label gives it in m²/s. The winglet load includes downwash from the front wing tip.
             Orange spins counterclockwise and blue clockwise, seen from behind. The arrow on each label shows the
             turn from where you are looking. Cores widen along the edge that feeds them, then spread slowly
             downstream, drifting with the solved flow, each other and their reflections in the road. Streaks wind
-            at the real swirl rate. Core sizes, tyre and floor-vane strength, the splits between endplate edges and
+            at the real swirl rate. Core sizes, tyre and floor-fence strength, the splits between endplate edges and
             the share of floor leakage that rolls up are estimates. Breakdown and merging are not modelled.
           </p>
           <p>
@@ -207,7 +207,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             field stays fixed for a given shape. Playback only changes animation time.
           </p>
           <p>
-            <b>Wing.</b> The front pair rotates up to 18° about its leading hinge and the rear pair up to 28° about
+            <b>Wing.</b> Only the top front flap moves. Opening it alone matches the partial mode used on wet tracks. It rotates up to 18° about its leading hinge, and the rear pair up to 28° about
             its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. Three
             sections per fixed diveplane contribute to the loads and guide flow on both faces. Footplate flow uses a
             variable-area channel and an estimated turn around the tyre. Intermediate positions let you inspect the transition. {!real && "The flap you last moved glows orange at its trailing edge, and so does its slider. "}Near-surface traces on both wings and the diffuser use Head’s
@@ -216,7 +216,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
           </p>
           <p>
             <b>Floor.</b> The plan, the 50 mm step beside the plank and the diffuser follow the reference volumes
-            in the FIA’s 2026 technical regulations. The wheelbase, sidepod position, nose and halo were scaled from photos and drawings of the McLaren MCL40, to within a few percent. The bargeboards, sidepods and visible edges were matched by eye to the car as upgraded for the 2026 British and Azerbaijan Grands Prix. Teams do not publish their undersides, so the fences and the edge detail
+            in the FIA’s 2026 technical regulations. The wheelbase, sidepod position, nose and halo were scaled from photos and drawings of the McLaren MCL40, to within a few percent. The bargeboards, sidepods and visible edges were matched by eye to the car as upgraded for the 2026 British and Azerbaijan Grands Prix, and the front wing to the one introduced at the São Paulo Grand Prix. Its section angles, cambers and slots are estimates. Teams do not publish their undersides, so the fences and the edge detail
             are estimates. Suction builds behind the leading edge, runs along the flat floor and recovers through
             the diffuser, which kicks up 0.53 m ahead of the rear axle. The channel model balances that recovery
             against friction and leakage at the open edges.
@@ -238,7 +238,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             <b>Pressure.</b> {real ? "Amber" : "Orange"} marks pressure above ambient and blue marks suction. Lines join equal pressure.
             Point at any part to read it. The bodywork comes from a 3D potential solve around the whole car on a 36
             × 22 × 28 mm grid, run once in your browser. The wings use their panel loads on every element, scaled
-            to match the lift shown above. The floor uses its channel model. Tyres and steep rear faces take an
+            to match the lift shown above. Suction past Cₚ −3 is compressed. The floor uses its channel model. Tyres and steep rear faces take an
             estimated base pressure, since ideal flow cannot separate. Parts in another part’s wake, such as the
             rear tyres, see less pressure on a real car.
           </p>

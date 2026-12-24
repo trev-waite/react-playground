@@ -5,7 +5,7 @@ import { alloy, carbon, graphite, orange, pearl, rubber, titanium, weave, wingPa
 import { clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import type { Mesher } from "./mesher";
 import { wheel } from "./wheelMesh";
-import { flapRoot, flapTip, foil, frontPoint } from "./wings";
+import { flapRoot, flapTip, foil, frontHalf, frontPoint, frontSections, sweep } from "./wings";
 
 function endplate(car: Mesher, s: number) {
   const { laminate, grid, fastener } = car;
@@ -33,6 +33,56 @@ function endplate(car: Mesher, s: number) {
     return [a[0], mix(mix(a[1], c[1], v), b[1], v), mix(mix(a[2], c[2], v), b[2], v)];
   });
   for (const u of [0.15, 0.67, 0.91]) fastener(wall(u, 0.085), s, 0.004);
+}
+
+// A hook that carries one element from the one ahead, arched over the slot.
+function bracket({ grid, ellipsoid }: Mesher, from: V, to: V, r: number) {
+  grid(
+    graphite,
+    12,
+    10,
+    (u, v) => {
+      const a = pi * u,
+        reach = 0.5 - 0.5 * Math.cos(a),
+        w = r * Math.cos(tau * v);
+      return [
+        mix(from[0], to[0], reach) - w * Math.cos(a),
+        mix(from[1], to[1], u) + (4 * r + w) * Math.sin(a),
+        from[2] + 0.7 * r * Math.sin(tau * v),
+      ];
+    },
+    true,
+  );
+  for (const p of [from, to]) ellipsoid(alloy, p, 2 * r, r, 1.6 * r);
+}
+
+// The nose hangs the wing from its second element on two broad, swept pillars.
+function pylon({ grid, ellipsoid }: Mesher, s: number) {
+  const z = 0.15,
+    v = z / frontHalf,
+    { x, c } = frontSections[1]!;
+  const seat = (at: number) => frontPoint(1, (at - sweep(v) - x) / c, v, 1, s);
+  grid(
+    weave,
+    28,
+    28,
+    (u, a) => {
+      const flare = (1 - smooth(u / 0.2)) ** 2,
+        bend = (pi / 2) * u ** 1.4;
+      const at = -4.105 + 0.07 * u + (0.056 + 0.016 * flare + 0.012 * u) * Math.cos(tau * a);
+      const off = (0.009 + 0.012 * flare) * Math.sin(tau * a);
+      return [
+        at,
+        mix(seat(at)[1] - 0.002, 0.225, Math.sin(bend)) + off * Math.sin(bend),
+        s * (z - 0.085 * (1 - Math.cos(bend)) + off * Math.cos(bend)),
+      ];
+    },
+    true,
+  );
+  for (const at of [-4.155, -4.055]) {
+    const [px, py] = seat(at);
+    ellipsoid(titanium, [px, py + 0.008, s * (z + 0.014)], 0.006, 0.004, 0.006);
+  }
 }
 
 export function* nose(car: Mesher) {
@@ -156,31 +206,20 @@ export function* nose(car: Mesher) {
   panel([0, 0.82, 0]);
   for (const s of [-1, 1]) {
     // Fixed centre and tips carry the flap pivots.
-    frontPlanes(car, s, 0, 1, 0, 0);
-    frontPlanes(car, s, 0, flapRoot, 1, 0);
-    frontPlanes(car, s, flapTip, 1, 1, 0);
+    frontPlanes(car, s, 0, 1, 0);
+    frontPlanes(car, s, 0, 1, 1);
+    frontPlanes(car, s, 0, flapRoot, 2);
+    frontPlanes(car, s, flapTip, 1, 2);
     endplate(car, s);
     for (const v of [flapRoot, flapTip]) {
-      const a = frontPoint(1, 0, v, 0, s);
-      tube(graphite, frontPoint(0, 0.87, v, 0, s), a, 0.009);
+      const a = frontPoint(2, 0, v, 0, s);
+      tube(graphite, frontPoint(1, 0.87, v, 0, s), a, 0.006);
       tube(alloy, [a[0], a[1], a[2] - 0.014], [a[0], a[1], a[2] + 0.014], 0.006);
     }
-    // Arched nose pylons with a broad bonded shoe at each root.
-    grid(
-      weave,
-      24,
-      24,
-      (u, v) => {
-        const r = 0.037 + 0.015 * (1 - Math.sin(pi * u));
-        return [
-          -4.227 + 0.085 * u + r * Math.cos(tau * v),
-          0.064 + 0.12 * u,
-          s * (0.113 - 0.052 * u + 0.014 * Math.sin(pi * u) + 0.009 * Math.sin(tau * v)),
-        ];
-      },
-      true,
-    );
-    ellipsoid(carbon, [-4.228, 0.063, s * 0.113], 0.047, 0.011, 0.018);
+    // The centre bracket sits on the symmetry plane, so one side draws it.
+    for (const v of s > 0 ? [0, 0.35, 0.8] : [0.35, 0.8]) bracket(car, frontPoint(0, 0.88, v, 1, s), frontPoint(1, 0.05, v, 1, s), 0.003);
+    for (const v of [0.25, 0.4]) bracket(car, frontPoint(1, 0.9, v, 1, s), frontPoint(2, 0, v, 0, s), 0.005);
+    pylon(car, s);
     panel();
     car.removable = true;
     yield;

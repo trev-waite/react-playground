@@ -1,7 +1,7 @@
-import { alloy, carbon, graphite, lettering, titanium, weave, wingPaint } from "./materials";
+import { alloy, carbon, graphite, lettering, titanium, weave } from "./materials";
 import { mix, pi, type V } from "./maths";
 import { type Mesher, mesher, stride } from "./mesher";
-import { flapRoot, flapTip, frontHalf, frontPoint, rearPoint, rearRotation, span } from "./wings";
+import { flapRoot, flapTip, frontHalf, frontPoint, frontRotation, rearPoint, rearRotation, span } from "./wings";
 
 // A fixed-axis rotation is affine in sin(theta) and cos(theta). Three
 // poses span that basis for the blades. The stays change length and
@@ -35,7 +35,7 @@ export function wingBuffer() {
     rest: low.vertices,
     indices: low.indices,
     update(front: number, rear: number) {
-      if (previousFront !== front) rotate(0, low.rearStart, front, pi / 20);
+      if (previousFront !== front) rotate(0, low.rearStart, front, frontRotation(50));
       if (previousRear !== rear) rotate(low.rearStart, low.links, rear, rearRotation(50));
       stays.vertices.length = stays.indices.length = 0;
       linkages(stays, rear, front);
@@ -46,30 +46,17 @@ export function wingBuffer() {
   };
 }
 
-export function frontPlanes(car: Mesher, s: number, start: number, end: number, first: number, angle: number) {
-  const { grid } = car;
-  for (let i = first; i <= (first === 0 ? 0 : 2); i++) {
-    const section = (u: number, v: number, face: number) =>
-      frontPoint(i, (1 - Math.cos(pi * u)) / 2, mix(start, end, v), face, s, angle);
-    for (const face of [-1, 1])
-      grid(i === 0 && face === 1 ? wingPaint : weave, 32, Math.ceil((end - start) * 64), (u, v) =>
-        section(u, v, face),
-      );
-    for (const v of [0, 1]) grid(carbon, 32, 1, (u, t) => section(u, v, 2 * t - 1));
-  }
+export function frontPlanes({ grid }: Mesher, s: number, start: number, end: number, element: number, angle = 0) {
+  const section = (u: number, v: number, face: number) =>
+    frontPoint(element, (1 - Math.cos(pi * u)) / 2, mix(start, end, v), face, s, angle);
+  for (const face of [-1, 1])
+    grid(weave, 32, Math.ceil((end - start) * 64), (u, v) => section(u, v, face));
+  for (const v of [0, 1]) grid(carbon, 32, 1, (u, t) => section(u, v, 2 * t - 1));
 }
 
 function linkages(car: Mesher, opening: number, frontOpening: number) {
   const { tube } = car;
   for (const s of [-1, 1]) {
-    for (const v of [0.19, 0.55, 0.886]) {
-      const a = frontPoint(1, 0.88, v, 0, s, frontOpening),
-        b = frontPoint(2, 0.17, v, 0, s, frontOpening);
-      tube(graphite, a, b, 0.006, 0.005, 12, 0.46);
-      const shoe = frontPoint(0, 0.938, v, 1, s);
-      const pin = frontPoint(1, 0.082, v, 0, s, frontOpening);
-      tube(graphite, shoe, pin, 0.004, 0.003, 10, 0.65);
-    }
     const joint = frontPoint(2, 0.42, 0.178, 1, s, frontOpening);
     tube(graphite, [-3.89, 0.24, 0.088 * s], joint, 0.006);
   }
@@ -91,14 +78,7 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
   const { ellipsoid, vertices, grid } = car;
   for (const s of [-1, 1]) {
     const clearance = 0.0015 / frontHalf;
-    frontPlanes(car, s, flapRoot + clearance, flapTip - clearance, 1, frontOpening);
-    for (const v of [0.19, 0.55, 0.886]) {
-      const a = frontPoint(1, 0.88, v, 0, s, frontOpening),
-        b = frontPoint(2, 0.17, v, 0, s, frontOpening);
-      const shoe = frontPoint(0, 0.938, v, 1, s);
-      ellipsoid(graphite, shoe, 0.01, 0.004, 0.006);
-      for (const p of [a, b]) ellipsoid(graphite, p, 0.012, 0.006, 0.006);
-    }
+    frontPlanes(car, s, flapRoot + clearance, flapTip - clearance, 2, frontOpening);
     const joint = frontPoint(2, 0.42, 0.178, 1, s, frontOpening);
     ellipsoid(graphite, joint, 0.012, 0.01, 0.011);
   }
