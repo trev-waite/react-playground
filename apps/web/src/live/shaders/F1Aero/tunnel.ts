@@ -28,12 +28,20 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   let surface: GlCanvas | null = null;
   let showing = false;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  /** Milliseconds the picture is behind, until the next paint. */
+  let owed = 0;
+  function paint() {
+    if (!pipeline) return;
+    if (!pipeline.paint(state, owed, reduced.matches, showing)) loop.sleep();
+    owed = 0;
+  }
   const loop = visibleLoop(
     canvas,
     (_, delta) => {
       if (!pipeline && !assemble()) return !!building;
-      const moving = pipeline?.paint(state, Math.min(60, delta), reduced.matches, showing);
-      return moving && showing ? SHOWCASE_WAIT : moving;
+      owed = delta;
+      surface?.afterLayout(paint);
+      return showing ? SHOWCASE_WAIT : true;
     },
     {
       initiallyVisible: false,
@@ -51,7 +59,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
           },
           resize() {
             if (!loop.visible) pipeline?.face(state.view);
-            pipeline?.paint(state, 0, reduced.matches);
+            paint();
             loop.wake();
           },
           lost() {

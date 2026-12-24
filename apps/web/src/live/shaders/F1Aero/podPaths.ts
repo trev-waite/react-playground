@@ -1,6 +1,10 @@
 import { podSurface } from "./bodywork";
 import { fieldRide, isAir, sampleCarField } from "./carField";
-import { mix, type V } from "./maths";
+import { mix, table, type V } from "./maths";
+import { endplateBeam, rearEndplate } from "./wings";
+
+const plateFront = rearEndplate[0]![0]!;
+const plateFoot = table(rearEndplate.map(([x, foot]) => [x!, foot!]));
 
 // Particle paths over and under the sidepod, traced through the solved 3D
 // flow. Each passes through a seed spread across the crown, around the
@@ -23,9 +27,12 @@ export function* tracePod(air: Uint32Array, count: number): Generator<void, PodP
       const half = step / speed / 2;
       sampleCarField(air, x + half * v[0], y + lift + half * v[1], z + half * v[2], v);
       const k = step / Math.hypot(...v);
+      const side = Math.sign(z - endplateBeam(y));
       x += k * v[0];
       y += k * v[1];
       z += k * v[2];
+      // The rear endplate is thinner than the solver's cells, so hold each path to its own face.
+      if (x > plateFront && y > plateFoot(x)) z = endplateBeam(y) + side * Math.max(0.008, side * (z - endplateBeam(y)));
     }
     return points;
   }

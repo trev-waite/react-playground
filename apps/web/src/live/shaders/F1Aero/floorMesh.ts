@@ -1,29 +1,33 @@
-import type { Surface } from "./bodywork";
-import { fence, floorHalf, floorPlan, floorTop, keelHalf, ramp } from "./floor";
+import { entry, fence, fencePoint, floorFences, floorHalf, floorPlan, floorTop, keelHalf, ramp, slotRoot } from "./floor";
 import { carbon, graphite, satin, titanium, weave } from "./materials";
-import { clamp, mix, pi, smooth, table, type V } from "./maths";
+import { clamp, mix, pi, smooth, table, tau, type V } from "./maths";
 import type { Mesher } from "./mesher";
 
 // Skins share the solver's step, keel and expansion curve.
 export function floorBody(car: Mesher) {
   const { grid, laminate, tube } = car;
-  const { lead, kick, exit, step, wall, corner, skin } = floorPlan;
-  const flat = (x: number, v: number): V => [x, step, mix(-1, 1, v) * floorHalf(x)];
-  grid(weave, 56, 48, (u, v) => flat(mix(lead, kick, u), v));
+  const { lead, kick, exit, step, wall, corner, skin, cut } = floorPlan;
+  const flat = (x: number, v: number): V => [x, step + entry(x), mix(-1, 1, v) * (x > cut ? slotRoot(x) : floorHalf(x))];
+  const top = ([x, , z]: V): V => [x, floorTop(x, z), z];
+  // Just past the cut, so the slots' forward edge belongs to the narrow part.
+  const behind = cut + 1e-6;
+  for (const [from, to, rows] of [
+    [lead, cut, 72],
+    [behind, kick, 10],
+  ] as const) {
+    grid(weave, rows, 48, (u, v) => flat(mix(from, to, u), v));
+    grid(weave, rows, 48, (u, v) => top(flat(mix(from, to, u), v)));
+  }
   // Between kick and corner the tunnel rises inside the flat outer floor.
   const roof = (x: number, v: number): V => [x, step + ramp(x), mix(-wall, wall, v)];
   grid(weave, 40, 24, (u, v) => roof(mix(kick, exit, u), v));
   for (const s of [-1, 1]) {
     const outer = (u: number, v: number): V => {
       const x = mix(kick, corner, u);
-      // The rear corner tucks in ahead of the tyre.
-      return [x, step, s * mix(wall, floorHalf(x) - 0.17 * smooth((x + 0.44) / 0.105) ** 2, v)];
+      return [x, step, s * mix(wall, slotRoot(x), v)];
     };
     grid(weave, 16, 14, outer);
-    grid(weave, 16, 14, (u, v) => {
-      const [x, , z] = outer(u, v);
-      return [x, floorTop(x, z), z];
-    });
+    grid(weave, 16, 14, (u, v) => top(outer(u, v)));
     grid(carbon, 1, 14, (u, v) => {
       const [x, y, z] = outer(1, v);
       return [x, mix(y, floorTop(x, z), u), z];
@@ -55,53 +59,109 @@ export function floorBody(car: Mesher) {
       24,
       8,
     );
-    // Upturned outer edge, with a slot ahead of the rear corner.
+    // Rounded outer edge, rolling up towards the fences.
     grid(weave, 72, 8, (u, v) => {
-      const x = mix(lead + 0.02, -0.46, u);
+      const x = mix(lead + 0.02, cut, u);
       const roll = pi * v;
       const rise = 0.016 * smooth((x + 1.9) / 0.3);
       return [
         x,
-        step + skin / 2 - (skin / 2) * Math.cos(roll) + rise * v,
+        step + entry(x) + skin / 2 - (skin / 2) * Math.cos(roll) + rise * v,
         s * (floorHalf(x) + 0.009 * Math.sin(roll) - 0.012 * v),
       ];
     });
-    // Four L-shaped vanes and their slots turn tyre squirt away from the diffuser.
-    for (let i = 0; i < 4; i++) {
-      const x0 = -0.805 + 0.092 * i;
-      const path = (u: number) => [x0 + 0.1 * u, floorHalf(x0 + 0.1 * u) - 0.128 * (1 - u) ** 2.4] as const;
+    // The floor's trailing lip lifts into the first slot.
+    laminate(
+      weave,
+      (u, v) => {
+        const z = mix(slotRoot(cut), floorHalf(cut) - 0.012, v);
+        return [cut - 0.05 + 0.062 * u, step + skin - 0.004 + 0.02 * u * u * (1 + 0.6 * v), s * z];
+      },
+      1,
+      0.003,
+      8,
+      14,
+    );
+    // A strip along the floor's edge line carries both fences to the corner.
+    laminate(
+      carbon,
+      (u, v) => {
+        const x = mix(cut - 0.01, corner - 0.002, u);
+        return [x, step + 0.003, s * (floorHalf(x) - 0.005 - 0.024 * v)];
+      },
+      1,
+      0.0028,
+      24,
+      2,
+    );
+    for (const panel of floorFences)
       laminate(
         weave,
         (u, v) => {
-          const [x, z] = path(u);
-          return [x - 0.012 * v, floorTop(x, z) + (0.01 + 0.052 * smooth(u / 0.75)) * v, s * (z + 0.01 * v * (1 - u))];
+          const [x, y, z] = fencePoint(panel, u, v);
+          return [x, y, s * z];
         },
         2,
-        0.0016,
-        24,
-        6,
+        0.0025,
+        36,
+        12,
       );
-      grid(graphite, 24, 1, (u, v) => {
-        const [x, z] = path(0.92 * u);
-        return [x + 0.004 + 0.02 * v * Math.sin(pi * mix(0.12, 0.9, u)), floorTop(x, z) + 0.0008, s * z];
-      });
+    // The slots' inner wall climbs towards the tyre.
+    const root = (x: number) => floorTop(x, slotRoot(x)) + 0.052 * smooth((x - cut + 0.03) / 0.27);
+    laminate(
+      weave,
+      (u, v) => {
+        const x = mix(cut - 0.03, corner, u);
+        return [x, mix(step - 0.004, root(x), v), s * (slotRoot(x) + 0.004 + 0.006 * v * v)];
+      },
+      2,
+      0.003,
+      28,
+      6,
+    );
+    // Turning blades bridge the slots. Each sweeps back towards the fences and
+    // lifts the air it lets through away from the diffuser.
+    for (const [x0, lift, beside] of [
+      [-0.662, 0.03, 0],
+      [-0.592, 0.038, 1],
+      [-0.508, 0.046, 1],
+      [-0.424, 0.05, 1],
+    ] as const) {
+      const panel = floorFences[beside]!;
+      laminate(
+        weave,
+        (u, v) => {
+          const x = x0 + 0.05 * u ** 2.2 + 0.052 * v;
+          const [, , edge] = fencePoint(panel, clamp((x - panel.x0) / (panel.x1 - panel.x0)), 0.4);
+          return [x, step + 0.006 + lift * v ** 1.7 + 0.012 * u * v, s * mix(slotRoot(x), edge - 0.011, u)];
+        },
+        1,
+        0.0028,
+        20,
+        8,
+      );
     }
+    // A raised shelf off the diffuser wall feeds the gap beside the tyre.
+    laminate(
+      weave,
+      (u, v) => {
+        const x = mix(-0.43, -0.19, u) + 0.03 * v;
+        return [x, floorTop(x, 0) + 0.002 + 0.04 * smooth(u) + 0.012 * u * v * v, s * mix(wall + 0.004, 0.482 - 0.045 * u * u, v)];
+      },
+      1,
+      0.003,
+      20,
+      10,
+    );
   }
-  grid(weave, 72, 48, (u, v) => {
-    const [x, , z] = flat(mix(lead, kick, u), v);
-    return [x, floorTop(x, z), z];
-  });
-  grid(weave, 40, 24, (u, v) => {
-    const [x, , z] = roof(mix(kick, exit, u), v);
-    return [x, floorTop(x, z), z];
-  });
+  grid(weave, 40, 24, (u, v) => top(roof(mix(kick, exit, u), v)));
   grid(graphite, 1, 24, (u, v) => {
     const [x, y, z] = roof(exit, v);
     return [x, y + skin * u, z];
   });
-  grid(carbon, 6, 48, (u, v) => {
-    const [x, , z] = flat(lead, v);
-    return [x - 0.006 * Math.sin(pi * u), step + (skin * (1 - Math.cos(pi * u))) / 2, z];
+  grid(carbon, 8, 48, (u, v) => {
+    const [x, y, z] = flat(lead, v);
+    return [x - 0.012 * Math.sin(pi * u), y + (skin * (1 - Math.cos(pi * u))) / 2, z];
   });
   const bib = -2.825;
   // Reference plane: the bib, the body under the chassis and its boat tail.
@@ -110,8 +170,8 @@ export function floorBody(car: Mesher) {
       half = keelHalf(x);
     const z = half * Math.min(1, Math.abs(t) / 0.8);
     const flank = smooth((Math.abs(t) - 0.8) / 0.2);
-    const top = x < lead ? 0.028 : step + ramp(x);
-    return [x, mix(0.08 * Math.max(0, z - 0.25), top, flank), Math.sign(t) * (z + 0.006 * flank)];
+    const crown = x < lead ? 0.028 : step + entry(x) + ramp(x);
+    return [x, mix(0.08 * Math.max(0, z - 0.25), crown, flank), Math.sign(t) * (z + 0.006 * flank)];
   };
   grid(carbon, 96, 60, (u, v) => keel(mix(bib, exit, u), v));
   grid(weave, 24, 24, (u, v) => {
@@ -148,26 +208,37 @@ export function floorBody(car: Mesher) {
   ] as const)
     for (const s of [-1, 1])
       grid(titanium, 1, 1, (u, v) => [x + (u - 0.5) * 0.13, -0.0104, s * (0.028 + half * v)]);
-  // Floor inlet: four strakes under one thick partition.
+  // Floor inlet: four strakes under one thick, round-nosed partition.
   for (const s of [-1, 1]) {
-    const partition: Surface = (u, v) => [
-      mix(-2.17 + 0.05 * (2 * v - 1) ** 2, -2.03, u),
-      0.132 + 0.01 * Math.sin(pi * u) - 0.062 * smooth((v - 0.8) / 0.2),
-      s * mix(0.318, 0.594, v),
-    ];
-    laminate(weave, partition, 1, 0.0055, 14, 28);
+    const span = (v: number) => mix(0.318, 0.6, v);
+    const camber = (x: number, v: number) =>
+      0.134 + 0.012 * Math.sin(pi * clamp((x + 2.2) / 0.19)) - 0.062 * smooth((v - 0.8) / 0.2);
+    const nose = (v: number) => -2.2 + 0.05 * (2 * v - 1) ** 2;
+    grid(
+      weave,
+      40,
+      28,
+      (u, v) => {
+        const t = (1 + Math.cos(tau * u)) / 2,
+          half = 0.0175 * 2.6 * (Math.sqrt(t) * (1 - t) + 0.12 * t * (1 - t)) * (1 - 0.45 * smooth((v - 0.7) / 0.3));
+        const x = mix(nose(v), -2.01, t);
+        return [x, camber(x, v) + (u < 0.5 ? 1 : -0.5) * half, s * span(v)];
+      },
+      false,
+    );
     for (let i = 0; i < 4; i++) {
       const v0 = 0.12 + 0.2 * i;
       laminate(
         weave,
         (u, v) => {
-          const [x, y, z] = partition(mix(0.06, 0.96, u), v0 + 0.08 * u * u);
-          return [x, mix(floorPlan.step + floorPlan.skin, y, v), z];
+          const across = v0 + 0.08 * u * u - 0.05 * (1 - u) * Math.sin(pi * v);
+          const x = mix(nose(v0) + 0.012, -2.035, u);
+          return [x, mix(floorTop(x, 0.5) - 0.004, camber(x, across), v), s * span(across)];
         },
         2,
         0.002,
         12,
-        6,
+        8,
       );
     }
   }

@@ -1,5 +1,5 @@
 import { frontAxle, type Setup } from "./car";
-import { boardCirculation, boardLine, floorHalf, floorPlan, floorTop } from "./floor";
+import { boardCirculation, boardLine, fencePoint, floorFences, floorHalf, floorPlan } from "./floor";
 import { diveSection, diveTip } from "./frontEndplate";
 import { operatingLoads } from "./loads";
 import { clamp, mix, table, type V } from "./maths";
@@ -45,8 +45,8 @@ export function vortexSources(setup: Setup, solution = operatingLoads(setup)): V
   }
   const trace = (at: (u: number) => V) => Array.from({ length: 25 }, (_, i) => at(i / 24));
   const [over, round] = tipEdges.map(({ share, at }) => ({ circulation: share * foreCirculation, path: trace(at) }));
-  along("Front wing tip", over!.circulation, over!.path, -0.3);
-  along("Footplate", round!.circulation, round!.path, -0.3);
+  along("Endplate top", over!.circulation, over!.path, -0.3);
+  along("Endplate foot", round!.circulation, round!.path, -0.3);
   // Open flaps leave the fixed centre section carrying more than its neighbours.
   const [rootX, rootY, rootZ] = frontPoint(2, 1, flapRoot, 0, 1);
   shed("Flap root", ((locked.cl - foreWing.cl) * frontChord) / 2, [rootX, rootY, rootZ], 0.02, -0.9);
@@ -88,7 +88,7 @@ export function vortexSources(setup: Setup, solution = operatingLoads(setup)): V
       }
   // Air drawn in under the floor edge rolls up along it. The share of the
   // leakage that gathers into one core is an estimate.
-  const { lead, kick, exit, corner, step, wall } = floorPlan;
+  const { lead, kick, exit, cut, step, wall } = floorPlan;
   function leakage(from: number, to: number) {
     const totals: [number, number][] = [[from, 0]];
     for (let i = 0; i < 64; i++) {
@@ -97,27 +97,22 @@ export function vortexSources(setup: Setup, solution = operatingLoads(setup)): V
     }
     return { total: totals[64]![1], at: table(totals) };
   }
-  const outer = leakage(lead, corner);
+  const outer = leakage(lead, cut);
   shed("Floor edge", outer.total, [lead, step / 2, floorHalf(lead) - 0.05], 0.035, 1.9, {
     strength: outer.at,
-    edge: { length: corner - 0.05 - lead, at: x => [ground + step / 2, floorHalf(x) - 0.05] },
+    edge: { length: cut - lead, at: x => [ground + step / 2, floorHalf(x) - 0.05] },
   });
   const inner = leakage(kick, exit);
   shed("Diffuser", inner.total, [kick, step / 2, wall + 0.02], 0.03, 2.2, {
     strength: inner.at,
     edge: { length: exit - kick, at: () => [ground + 0.037, wall + 0.02] },
   });
-  // The four floor vanes turn air outboard, so their tips spin the other way.
-  // Their combined circulation is an estimate.
-  along(
-    "Floor vanes",
-    -0.04,
-    trace(u => {
-      const x = mix(-0.76, -0.44, u);
-      return [x, floorTop(x, floorHalf(x)) + 0.062, floorHalf(x)];
-    }),
-    1.2,
-  );
+  // The fences ahead of the rear tyre hold its spill off the floor, so their
+  // crowns spin the other way. Their combined circulation is an estimate,
+  // shared out by length.
+  const fenced = floorFences.reduce((sum, { x0, x1 }) => sum + x1 - x0, 0);
+  for (const fence of floorFences)
+    along("Floor fences", (-0.04 * (fence.x1 - fence.x0)) / fenced, trace(u => fencePoint(fence, u, 1)), 1.2);
   // The endplate spreads the rear tip load between its two free edges. The
   // wing sits close to the upper one. The split is an estimate.
   const rear = (cl * chord) / 2;

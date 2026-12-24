@@ -10,6 +10,7 @@ import { channelRise, deck, floorPlan, floorTop, keelHalf, ramp } from "./floor"
 import { loads, operatingLoads, platform } from "./loads";
 import { mesher } from "./mesher";
 import { powerUnitSteps } from "./powerUnitMesh";
+import { finishFragment, fragment } from "./shaders";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
 import { brakeOpening, suspensionPose } from "./suspension";
@@ -204,11 +205,46 @@ test("upstream flap changes the sidepod approach and preserves stream topology",
   expect(open.vertices[to + 3]).not.toBe(closed.vertices[from + 3]);
 });
 
-test("front flap hinges stay seated and the two slots stay open through the full sweep", () => {
+test("air over the front wing, through the suspension and past the bargeboard crosses no bodywork, and fills the wing's outer end", () => {
+  // Front, rear, foot and top above the road, then the span between them.
+  const spaces = [
+    [-4.5, -2.7, 0, .8, .1, .7],
+    [-2.8, -1.55, .03, .25, .6, .9],
+  ] as const;
+  for (const setup of [
+    { speed: 340, ride: 18, opening: 0 },
+    { speed: 240, ride: 45, opening: 0, frontOpening: 50 },
+    { speed: 60, ride: 95, opening: 100, frontOpening: 100 },
+  ]) {
+    const moving = mesher();
+    flaps(moving, setup.opening, setup.frontOpening ?? 0);
+    // Each vertex rides with the body by its own share.
+    const walls = [car, moving].map(({ vertices, indices }) =>
+      obstacles({ indices, vertices: vertices.map((n, i) => (i % 10 === 1 ? n + (setup.ride / 1000) * vertices[i + 8]! : n)) }));
+    const { vertices: v, indices } = streamlines(setup, 36, air);
+    const at = (i: number): Point => {
+      const p = indices[i]! * 6;
+      return [v[p]!, v[p + 1]!, v[p + 2]!];
+    };
+    const filled = new Set<number>();
+    for (let i = 0; i < indices.length - 2; i++) {
+      if (indices[i]! % 2 || indices[i + 2] !== indices[i]! + 2) continue;
+      const a = at(i), b = at(i + 2);
+      if (!spaces.some(([front, rear, foot, top, inner, outer]) => a[0] >= front && b[0] <= rear && a[1] >= foot && a[1] <= top && a[2] >= inner && a[2] <= outer)) continue;
+      if (walls.some(blocked => blocked(a, b))) throw new Error("Air crosses the car at " + a.map(n => n.toFixed(2)));
+      if (Math.abs(a[0] + 4) < .02 && a[2] > .5) filled.add(Math.floor(a[2] / .025));
+    }
+    // No bare strip wider than 5 cm between the flaps' outer third and the plate.
+    expect([...filled].sort()).toEqual([20, 21, 22, 23, 24, 25, 26, 27]);
+  }
+});
+
+test("only the top front flap turns, on a seated hinge, and both slots stay open", () => {
   for (const span of [0.16, 0.185, 0.46, 0.755, 0.905]) {
-    const pivot = frontPoint(1, 0, span, 0, 1);
+    const pivot = frontPoint(2, 0, span, 0, 1), fixed = frontPoint(1, 1, span, 0, 1);
     for (let angle = 0; angle <= 100; angle += 5) {
-      expect(frontPoint(1, 0, span, 0, 1, angle)).toEqual(pivot);
+      expect(frontPoint(2, 0, span, 0, 1, angle)).toEqual(pivot);
+      expect(frontPoint(1, 1, span, 0, 1, angle)).toEqual(fixed);
       for (const element of [1, 2]) {
         let gap = Infinity;
         for (let i = 0; i <= 30; i++) {
@@ -992,4 +1028,14 @@ test("the wheelbase, rear wing and airbox fit the FIA's 2026 reference volumes",
   }
   expect(top).toBeGreaterThan(.94);
   expect(top).toBeLessThan(.971);
+});
+
+test("a finish compiled on its own settles both choices the shared shader leaves open", () => {
+  const open = ["uniform bool painted;", "uniform int paintMode;"];
+  for (const choice of open) expect(fragment).toContain(choice);
+  for (const painted of [true, false]) {
+    const source = finishFragment(painted);
+    for (const choice of open) expect(source).not.toContain(choice);
+    expect(source).toContain(`const bool painted=${painted};`);
+  }
 });

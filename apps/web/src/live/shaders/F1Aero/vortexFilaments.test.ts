@@ -2,8 +2,10 @@ import { beforeAll, expect, test } from "bun:test";
 import { wheelbase } from "./aeroPlatform";
 import { chassis } from "./bodyMesh";
 import { carBox, isAir, sampleCarField, solveCarField, velocityRange } from "./carField";
+import { flaps } from "./flapMesh";
 import { floorPlan, ramp } from "./floor";
 import { operatingLoads } from "./loads";
+import { weave } from "./materials";
 import { mesher } from "./mesher";
 import { bargeboard } from "./sidepodMesh";
 import { chordSamples } from "./surfacePressure";
@@ -11,7 +13,7 @@ import { slices } from "./slices";
 import { bulkheads } from "./bulkheads";
 import { traceVortices, wingPair, type VortexSource } from "./vortexFilaments";
 import { vortexSources } from "./vortexSources";
-import { wingPressures } from "./wingPressure";
+import { wingCoordinates, wingPressures } from "./wingPressure";
 import { frontSections, sections } from "./wings";
 
 const setup = { ride: 38.6, frontRide: 42.3, opening: 0, frontOpening: 0, speed: 240 };
@@ -102,6 +104,27 @@ test("painted wing pressure integrates to the load the readout reports", () => {
   }
 });
 
+test("no triangle of the front wing's skins paints two elements", () => {
+  const fixed = mesher(), moving = mesher();
+  chassis(fixed);
+  flaps(moving, 0, 0);
+  const seen = new Set<number>();
+  for (const { vertices, indices } of [fixed, moving]) {
+    const at = complete(wingCoordinates(new Float32Array(vertices)));
+    for (let t = 0; t < indices.length; t += 3) {
+      const corners = indices.slice(t, t + 3);
+      if (vertices[corners[0]! * 10]! > -3.6 || vertices[corners[0]! * 10 + 6] !== weave) continue;
+      // Each element has a row for its upper face and the next for its lower.
+      const [a, b, c] = corners.map(i => (at[4 * i + 1]! + 1) >> 1);
+      if (!a || !b || !c) continue;
+      expect([b, c]).toEqual([a, a]);
+      seen.add(a);
+    }
+  }
+  // The three elements, the top flap's fixed ends and the diveplane.
+  expect([...seen].sort((a, b) => a - b)).toEqual([1, 2, 3, 6, 10]);
+});
+
 test("a counter-rotating pair sinks or climbs at the speed its circulation sets", () => {
   // Far from the road, each vortex moves at circulation over 2π times spacing.
   const strength = .4, z = .5;
@@ -144,7 +167,7 @@ test("wing-tip circulation follows wing load, and opening one flap spares the ot
     expect(source.spin).toBe(1);
     return source.strength(source.start[0] + .1);
   };
-  const [front, rear] = ["Front wing tip", "Rear wing tip"] as const;
+  const [front, rear] = ["Endplate top", "Rear wing tip"] as const;
   expect(strength(rear, 100, 0)).toBeLessThan(strength(rear, 0, 0));
   expect(strength(front, 0, 100)).toBeLessThan(strength(front, 0, 0));
   expect(strength(front, 100, 0)).toBe(strength(front, 0, 0));
@@ -159,11 +182,11 @@ test("every loaded free edge sheds a vortex that spins from its high-pressure fa
   for (const { name, spin } of sources) spins.set(name, [...(spins.get(name) ?? []), spin]);
   expect(Object.fromEntries(spins)).toEqual({
     // Downforce: air rounds the outboard tip from above to below.
-    "Front wing tip": [1], "Footplate": [1], "Flap root": [1], "Endplate winglet": [1], "Rear wing tip": [1], "Rear endplate": [1],
+    "Endplate top": [1], "Endplate foot": [1], "Flap root": [1], "Endplate winglet": [1], "Rear wing tip": [1], "Rear endplate": [1],
     // Suction under the floor draws air in below its edges.
     "Floor edge": [1], "Diffuser": [1],
-    // A board that turns air inboard sheds opposite vortices from crown and foot. The vanes turn it outboard.
-    "Bargeboard": [1], "Bargeboard foot": [-1], "Floor vanes": [-1],
+    // A board that turns air inboard sheds opposite vortices from crown and foot. The fences turn it outboard.
+    "Bargeboard": [1], "Bargeboard foot": [-1], "Floor fences": [-1, -1],
     "Front tyre": [1, -1], "Front tyre shoulder": [1, -1], "Rear tyre": [1, -1], "Rear tyre shoulder": [1, -1],
   });
   // The two endplate edges together shed the whole tip load of each wing.
@@ -171,7 +194,7 @@ test("every loaded free edge sheds a vortex that spins from its high-pressure fa
     const { strength, start, edge } = sources.find(s => s.name === name)!;
     return strength(start[0] + edge!.length);
   };
-  expect(shed("Front wing tip") + shed("Footplate")).toBeCloseTo(loads.foreCirculation, 9);
+  expect(shed("Endplate top") + shed("Endplate foot")).toBeCloseTo(loads.foreCirculation, 9);
   expect(shed("Rear wing tip") + shed("Rear endplate")).toBeCloseTo(
     loads.cl * sections.reduce((sum, { c }) => sum + c, 0) / 2, 9);
 });
