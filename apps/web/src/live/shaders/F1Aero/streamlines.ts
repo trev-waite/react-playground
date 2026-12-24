@@ -1,7 +1,7 @@
 import { coverShape, engineCover, sectionAtX, tub } from "./bodywork";
 import { boundaryLayer } from "./boundaryLayer";
 import { frontAxle, type Setup } from "./car";
-import { boardBrace, deck, floorHalf, floorLanes, floorPlan, floorTop, shoulderTop } from "./floor";
+import { boardBrace, deck, floorHalf, floorLanes, floorPlan, floorTop, podBase, shoulderTop } from "./floor";
 import { endplateCrown, endplateFlow, tipWidth } from "./frontEndplate";
 import { operatingLoads } from "./loads";
 import { bell, clamp, mix, pi, smooth, type V } from "./maths";
@@ -436,7 +436,13 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
           const aim = inner ? 0.49 + 0.123 * band : 0.906 + 0.098 * band;
           const deflection = smooth((x + 2.88) / 0.29);
           lateral = mix(lateral, aim - wheelCenter(tyre), deflection);
-          if (inner) height = Math.max(height, floor + 0.076 * deflection);
+          // The inner branch rides up over the lip of the floor's inlet.
+          if (inner)
+            height = Math.max(
+              height,
+              floor + 0.076 * deflection,
+              floor + (floorTop(x, lateral + wheelCenter(tyre)) + 0.014) * smooth((x + 2.44) / 0.22),
+            );
         }
         travel += dt;
       }
@@ -856,9 +862,11 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const thicker = (upper ? 1 : -1) * displacementChange * smooth((x + 2.1) / 1.2) * (1 - smooth((x + 0.4) / 0.4));
         // The grid is too coarse to hold the rear wishbone's two legs. Ribbons off the crown ride over them, and the others
         // pass between them and the diffuser's shoulder.
+        const beside = Math.abs(z);
+        const under = Math.max(shoulderTop(x, beside), shoulderTop(x, beside - clamp(beside - podBase, 0, 0.04))) + 0.008;
         const over =
-          (upper ? Math.max(0, 0.455 - y) : Math.min(0, Math.max(0.19, shoulderTop(x, Math.abs(z)) + 0.006) - y)) *
-          smooth((x + 0.42) / 0.13) *
+          (upper ? Math.max(0, 0.455 - y) : clamp(y, under, Math.max(0.19, under)) - y) *
+          smooth((x + (upper ? 0.42 : 0.56)) / 0.13) *
           (1 - smooth((x - 0.14) / 0.26));
         // Nor does it hold the bargeboard's brace, which falls outboard from the tub.
         const height = y - drop + thicker + over;

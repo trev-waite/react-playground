@@ -110,9 +110,10 @@ export function vortexSources(setup: Setup, solution = operatingLoads(setup)): V
   // The fences ahead of the rear tyre hold its spill off the floor, so their
   // crowns spin the other way. Their combined circulation is an estimate,
   // shared out by length.
-  const fenced = floorFences.reduce((sum, { x0, x1 }) => sum + x1 - x0, 0);
+  const length = ({ front, back }: (typeof floorFences)[number]) => back[1] - front[1];
+  const fenced = floorFences.reduce((sum, fence) => sum + length(fence), 0);
   for (const fence of floorFences)
-    along("Floor fences", (-0.04 * (fence.x1 - fence.x0)) / fenced, trace(u => fencePoint(fence, u, 1)), 1.2);
+    along("Floor fences", (-0.04 * length(fence)) / fenced, trace(u => fencePoint(fence, u, 1)), 1.2);
   // The endplate spreads the rear tip load between its two free edges. The
   // wing sits close to the upper one. The split is an estimate.
   const rear = (cl * chord) / 2;

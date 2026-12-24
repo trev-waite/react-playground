@@ -1,4 +1,4 @@
-import { channelRise, deck, floorPlan } from "./floor";
+import { channelRise, channelRoof, floorPlan } from "./floor";
 import { clamp, mix, smooth } from "./maths";
 import { kinematicViscosity } from "./wingPanels";
 
@@ -82,6 +82,6 @@ export function diffuserLayer(speed: number, floorSpeed: (x: number, rise: numbe
     layer,
     release,
     mean: (x: number, rise?: number) => (rise !== undefined && x <= release ? rise : shed(x, channelRise)),
-    ceiling: (x: number, z: number) => shed(x, at => deck(at, z)),
+    ceiling: (x: number, z: number) => shed(x, at => channelRoof(at, z)),
   };
 }
