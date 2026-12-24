@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { cube } from "../../../../scripts/aero/airLabCases";
-import { effort, grow, plan } from "./grid";
-import { layOut, models, opening, published } from "./cases";
-import { readLoads, summarise } from "./loads";
+import { atSpeed, finest, grow, plan } from "./grid";
+import { layOut, planRung } from "./cases";
+import { estimate } from "./estimate";
+import { AGAIN } from "./ladder";
+import { average, balance, readLoads } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
-import { fit, keep, recall } from "./pace";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import type { Loads } from "./solver";
 import { guess, orient, prepareSTL, readSTL } from "./stl";
@@ -41,53 +42,42 @@ test("reference shapes are closed surfaces of the published size", () => {
   expect(extents(ahmedMesh(25))[0]).toBeCloseTo(1.044, 3);
 });
 
-test("automatic detail follows how fast a device is", () => {
-  // Going from Fast to Standard takes the car about 2.7 times as long.
-  expect(fit(1, 30, true, 3)).toBe(2);
-  expect(fit(1, 5, true, 3)).toBe(3);
-  expect(fit(1, 60, true, 3)).toBe(1);
-  expect(fit(1, 60, true, 1)).toBe(1);
-  expect(fit(1, 600, true, 3)).toBe(0);
-  expect(fit(0, 6000, true, 3)).toBe(0);
-  // It never raises itself to a detail it would then lower.
-  for (const wheels of [true, false])
-    for (let seconds = 1; seconds < 2000; seconds *= 1.3)
-      for (const grid of [0, 1, 2, 3]) {
-        const next = fit(grid, seconds, wheels, 3);
-        expect(fit(next, seconds * effort(grid, next, wheels), wheels, 3)).toBe(next);
-      }
-});
-
-test("no device is given a detail outside a shape's range", () => {
-  for (const model of models)
-    for (const found of [undefined, 0, 1, 2, 3]) {
-      expect(opening(model, found, true).grid).toBeOneOf([0, 1]);
-      expect(opening(model, found, false).grid).toBeOneOf([0, 1, 2, 3]);
-      // Reference shapes are never taken past the grid they were checked on.
-      if (published[model]) expect(opening(model, 3, false).grid).toBe(opening(model, undefined, false).grid);
-    }
-});
-
-test("detail found for one model leaves the others alone, and junk in storage is ignored", () => {
-  const held = new Map<string, string>();
-  const was = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => held.set(k, v) } });
-  try {
-    expect(recall()).toEqual({});
-    keep("Wing", 1);
-    keep("Your model", 3);
-    expect(recall()).toEqual({ Wing: 1 });
-    keep("Race car", 2);
-    expect(recall()).toEqual({ Wing: 1, "Race car": 2 });
-    const [key] = held.keys();
-    for (const junk of ["-1", "null", "[2]", "{", '{"Wing":9,"Sphere":"1","Boat":1}']) {
-      held.set(key!, junk);
-      expect(recall()).toEqual({});
-    }
-  } finally {
-    if (was) Object.defineProperty(globalThis, "localStorage", was);
-    else Reflect.deleteProperty(globalThis, "localStorage");
+test("a climb starts coarse, ends at the detail asked for, and no two of its grids sit alike", () => {
+  for (const model of ["Race car", "Ahmed 25°", "Wing", "Sphere"] as const) {
+    const c = { model, speed: 144, ride: 40, grid: 2, up: 1, turns: 0, length: 1 };
+    const laid = layOut(c);
+    const cells = laid.rungs.map((_, k) => finest(planRung(c, laid, k)));
+    expect(cells.length).toBeGreaterThan(AGAIN + 2);
+    cells.slice(1).forEach((dx, k) => expect(dx).toBeLessThanOrEqual(cells[k]! * (1 + 1e-9)));
+    expect(cells.at(-1)).toBeCloseTo(finest(laid.plan), 9);
+    expect(new Set(laid.rungs.slice(-1 - AGAIN).map(r => r.seat.join())).size).toBe(AGAIN + 1);
+    // The road and a mirror plane hold a grid where it is.
+    if (laid.plan.road) expect(laid.rungs.every(r => r.seat[1] === 0)).toBe(true);
+    if (laid.mesh.half) expect(laid.rungs.every(r => r.seat[2] === 0)).toBe(true);
   }
+});
+
+test("a new speed keeps the grid", () => {
+  const at = (speed: number) => plan(carMesh(0.04), { speed, grid: 0, road: true, belt: true });
+  expect(atSpeed(at(30), 70)).toEqual(at(70));
+  expect(at(30).origin).toEqual(at(70).origin);
+});
+
+test("an estimate sees through drift and sway, and says how far off it may be", () => {
+  const cells = [20, 25, 31, 39, 49, 61, 61, 61];
+  // Readings that agree are taken at their word, near enough.
+  const flat = estimate(cells, cells.map(() => 2), 2);
+  expect(flat.value).toBeCloseTo(2, 9);
+  expect(flat.error / 2).toBeLessThan(0.12);
+  // Readings that drift are followed to where they are going.
+  const drifting = estimate(cells, cells.map(n => 1 + 0.5 * (20 / n) ** 1.5), 1);
+  expect(Math.abs(drifting.value - 1)).toBeLessThan(0.05);
+  // One reading alone is worth little, and readings at odds with each other not much more.
+  expect(estimate([20], [1], 1).error).toBeGreaterThan(0.2);
+  expect(estimate(cells, cells.map((_, k) => (k % 2 ? 1.3 : 0.7)), 1).error).toBeGreaterThan(2 * flat.error * 0.5);
+  // Parts add up to the whole.
+  const [a, b] = [cells.map((_, k) => Math.sin(k)), cells.map((_, k) => Math.cos(3 * k))];
+  expect(estimate(cells, a, 1).value + estimate(cells, b, 1).value).toBeCloseTo(estimate(cells, a.map((v, k) => v + b[k]!), 1).value, 9);
 });
 
 test("frontal area counts both halves of a mirrored model", () => {
@@ -163,13 +153,6 @@ test("a ray meets the same face whether or not runs of triangles are ruled out f
   expect(met).toBeGreaterThan(50);
 });
 
-test("loads that are not numbers never read as steady", () => {
-  const laid = layOut({ model: "Sphere", speed: 72, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
-  const samples = (drag: number) => Array.from({ length: 120 }, (_, i) => ({ t: i / 8, loads: new Map([[0, { force: [drag, 0, 0], moment: [0, 0, 0] }]]) as Loads }));
-  expect(readLoads({ laid, samples: samples(1) })!.developing).toBe(false);
-  expect(readLoads({ laid, samples: samples(NaN) })!.developing).toBe(true);
-});
-
 test("the grid closes round a body, and both sides of every wall link agree", () => {
   const mesh = cube();
   const p = plan(mesh, { speed: 20, grid: 1, road: false, belt: false });
@@ -196,19 +179,24 @@ test("finer detail settings and shorter models give smaller cells", () => {
   const size = (grid: number) => at(grid).dx0 / 2 ** (at(grid).levels - 1);
   expect(size(1)).toBeGreaterThan(size(2));
   expect(size(2)).toBeGreaterThan(size(3));
-  expect(at(1).belt).toBe(at(1).lattice);
+  expect(at(1).belt).toBe(1);
 });
 
-test("mean loads mirror a half model, balance the axles and report how far they moved", () => {
-  const mesh = { ...carMesh(0.04), axles: { front: 1, rear: 4 } };
-  // Pure downforce halfway between the axles.
-  const loads: Loads = new Map([[0, { force: [10, -100, 0], moment: [0, 0, -250] }]]);
-  const samples = Array.from({ length: 40 }, (_, i) => ({ t: (i + 1) / 8, loads }));
-  const s = summarise(samples, mesh, 50);
-  expect(s.total.force[1]).toBeCloseTo(-200, 6);
-  expect(s.balance).toBeCloseTo(0.5, 6);
-  expect(s.drift).toBeCloseTo(0, 6);
-  expect(summarise(samples.slice(0, 10), mesh, 50).settled).toBe(false);
+test("loads mirror a half model and balance the axles", () => {
+  const laid = layOut({ model: "Race car", speed: 180, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
+  laid.mesh.axles = { front: 1, rear: 4 };
+  // Pure downforce halfway between the axles, coming and going, with the road's own share left out.
+  const at = (down: number): Loads => new Map([[0, { force: [10, -down, 0], moment: [0, 0, -2.5 * down] }], [255, { force: [1e6, 1e6, 0], moment: [0, 0, 0] }]]);
+  const samples = [80, 120, 100].map((down, t) => ({ t, loads: at(down) }));
+  const loads = average(samples);
+  expect(balance(loads, laid.mesh)).toBeCloseTo(0.5, 6);
+  const read = readLoads({ laid, readings: [{ cells: 300, loads }], samples })!;
+  expect(read.down.value).toBeCloseTo(200, 6);
+  expect(read.drag.value).toBeCloseTo(20, 6);
+  expect(read.balance!.value).toBeCloseTo(0.5, 6);
+  expect(read.efficiency.value).toBeCloseTo(10, 6);
+  expect(read.parts.map(p => p.id)).toEqual([0]);
+  expect(readLoads({ laid, readings: [], samples })).toBeNull();
 });
 
 test("a car in one piece has its wheels found and set rolling", () => {
@@ -248,7 +236,7 @@ const CX = [1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0],
 function shortWing() {
   const wing = wingMesh(8);
   wing.xyz = wing.xyz.map((v, i) => (i % 3 === 2 ? v / 5 : v));
-  const p = plan(wing, { speed: 40, grid: 2, road: false, belt: false });
+  const p = plan(wing, { speed: 40, grid: 2, road: false, belt: false, cell: 0.2 / 290 });
   // Moved up one finest cell, some open cells beside a seam have a solid parent.
   p.origin[1] += p.dx0 / 2 ** (p.levels - 1);
   return { wing, p, t: grow(wing, p) };

@@ -53,18 +53,17 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
   // What tracers and sections cover.
   const rlo: V3 = [lo[0] - 0.3 * L, p.road ? 0 : lo[1] - 0.6 * (hi[1] - lo[1]), mesh.half ? 0 : lo[2] - 0.6 * (hi[2] - lo[2])];
   const rhi: V3 = [hi[0] + 1.1 * L, hi[1] + 0.6 * (hi[1] - (p.road ? 0 : lo[1])), hi[2] + 0.6 * (hi[2] - (mesh.half ? 0 : lo[2]))];
-  // The vortex search stays closer in, at no more than 6 million texels and 2,000 a side.
+  // The vortex search stays closer in, at no more than 3 million texels and 2,000 a side.
   const vlo: V3 = [lo[0] - 0.03 * L, p.road ? 0 : lo[1] - 0.15 * (hi[1] - lo[1]), mesh.half ? 0 : lo[2] - 0.15 * (hi[2] - lo[2])];
   const vhi: V3 = [hi[0] + 0.8 * L, hi[1] + 0.12 * (hi[1] - lo[1]), hi[2] + 0.15 * (hi[2] - lo[2])];
   const ext = sub(vhi, vlo);
-  const h = Math.max(finest(p), Math.cbrt((ext[0] * ext[1] * ext[2]) / 6e6), Math.max(...ext) / 2000);
+  const h = Math.max(finest(p), Math.cbrt((ext[0] * ext[1] * ext[2]) / 3e6), Math.max(...ext) / 2000);
   const dims = ext.map(e => Math.max(8, Math.ceil(e / h) + 1)) as V3;
   const blocks = dims.map(d => Math.ceil(d / 8)) as V3;
   const N = blocks[0] * blocks[1] * blocks[2];
   const owned: { destroy(): void }[] = [];
   const keep = <T extends { destroy(): void }>(r: T) => (owned.push(r), r);
-  const volume = (label: string) =>
-    keep(device.createTexture({ label, size: dims, dimension: "3d", format: "rgba16float", usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING }));
+  const volume = (label: string) => device.createTexture({ label, size: dims, dimension: "3d", format: "rgba16float", usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING });
   const smp = device.createSampler({ magFilter: "linear", minFilter: "linear" });
   const buffer = (size: number, usage: number) => keep(device.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST }));
   const uniforms = (size: number) => buffer(size, GPUBufferUsage.UNIFORM);
@@ -209,39 +208,49 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
   let aimed: { part: string } | null = null,
     busy = false;
 
-  // Everything bound to one solver.
-  function attach(solver: Solver) {
+  // Everything bound to one solver, and the tunnel it runs.
+  function attach(solver: Solver, tunnel: Plan) {
     const { windows, places, seams, upstream } = solver.grid;
     const g = new ArrayBuffer(32 + MAX_LEVELS * 32),
       f = new Float32Array(g),
       u = new Uint32Array(g),
       s = new Int32Array(g);
-    f.set([...p.origin, p.dx0], 0);
+    f.set([...tunnel.origin, tunnel.dx0], 0);
     u.set([windows.length, upstream], 4);
-    f[6] = p.lattice;
+    f[6] = tunnel.lattice;
     u[7] = seams;
     windows.forEach(({ lo, n, at }, l) => {
       s.set([...lo, at], 8 + l * 4);
       s.set([...n, 0], 8 + MAX_LEVELS * 4 + l * 4);
     });
     device.queue.writeBuffer(gridU, 0, g);
-    const idsBuf = store(places);
-    const fieldTex = volume("Air Lab field"),
-      vortTex = volume("Air Lab vortices");
-    const peak = buffer(8 * N, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
+    const idsBuf = device.createBuffer({ size: places.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(idsBuf, 0, places as Int32Array<ArrayBuffer>);
     const reader = (pipe: GPURenderPipeline | GPUComputePipeline) => bind(pipe, 1, { 0: gridU, 1: idsBuf, 2: solver.mean });
     return {
-      vortTex,
-      peak,
+      idsBuf,
       mesh: reader(meshPipe),
       slice: reader(slicePipe),
       advect: reader(advectPipe),
       tap: reader(tapPipe),
-      composite: [bind(compositePipe, 0, { 0: camU, 1: regionU, 2: fieldTex.createView() }), reader(compositePipe)] as const,
-      search: [bind(searchPipe, 0, { 0: camU, 1: regionU, 3: fieldTex.createView(), 4: smp, 5: vortTex.createView(), 6: peak }), reader(searchPipe)] as const,
+      composite: reader(compositePipe),
+      search: reader(searchPipe),
     };
   }
   let air: ReturnType<typeof attach> | null = null;
+  // The vortex search's own room, which the other views do without.
+  function open() {
+    const [field, vortices] = [volume("Air Lab field"), volume("Air Lab vortices")];
+    const peak = device.createBuffer({ size: 8 * N, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+    return {
+      vortices: vortices.createView(),
+      peak,
+      composite: bind(compositePipe, 0, { 0: camU, 1: regionU, 2: field.createView() }),
+      search: bind(searchPipe, 0, { 0: camU, 1: regionU, 3: field.createView(), 4: smp, 5: vortices.createView(), 6: peak }),
+      close: () => [field, vortices, peak].forEach(r => r.destroy()),
+    };
+  }
+  let hunt: ReturnType<typeof open> | null = null;
   // Empty stand-ins let the model draw before the solver exists.
   const idle = bind(meshPipe, 1, { 0: gridU, 1: buffer(64, GPUBufferUsage.STORAGE), 2: buffer(64, GPUBufferUsage.STORAGE) });
   const groups = {
@@ -270,24 +279,27 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       from = half ? layer - dims[2] : layer;
     const n = Math.min(layers, dims[2] - from);
     device.queue.writeBuffer(regionU, 16, new Uint32Array([...dims, 0, from, 0, 0, 0]));
-    const [pipe, g] = half ? [searchPipe, air!.search] : [compositePipe, air!.composite];
+    const pipe = half ? searchPipe : compositePipe,
+      kind = half ? "search" : "composite";
     const row = 4 * blocks[0] * blocks[1];
-    if (half) for (const start of [0, 4 * N]) enc.clearBuffer(air!.peak, start + (from / 8) * row, Math.ceil(n / 8) * row);
+    if (half) for (const start of [0, 4 * N]) enc.clearBuffer(hunt!.peak, start + (from / 8) * row, Math.ceil(n / 8) * row);
     const pass = enc.beginComputePass();
     pass.setPipeline(pipe);
-    pass.setBindGroup(0, g[0]);
-    pass.setBindGroup(1, g[1]);
+    pass.setBindGroup(0, hunt![kind]);
+    pass.setBindGroup(1, air![kind]);
     pass.dispatchWorkgroups(X, Y, Math.ceil(n / 4));
     pass.end();
     layer = (layer + n) % (2 * dims[2]);
     if (half) searching = true;
   }
   return {
-    attach(solver: Solver) {
-      air = attach(solver);
-      vortexGroup = null;
+    attach(solver: Solver, tunnel: Plan) {
+      air?.idsBuf.destroy();
+      air = attach(solver, tunnel);
       layer = 0;
     },
+    /** Bytes held on the GPU, with the screen's own buffers. */
+    memory: () => owned.reduce((n, r) => n + (r instanceof GPUBuffer ? r.size : 0), 0) + (air?.idsBuf.size ?? 0) + (hunt ? 16 * dims[0] * dims[1] * dims[2] + 8 * N : 0) + (depth ? 40 * depth.width * depth.height : 0),
     /** Where a point in the tunnel shows, as 0..1 across and down the canvas. */
     project,
     /** Points the probe through a pixel, given as 0..1 across and down the canvas. */
@@ -323,7 +335,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       pass.dispatchWorkgroups(Math.ceil(POINTS / 64));
       pass.end();
       enc.copyBufferToBuffer(tapOut, 0, tapRead, 0, tapOut.size);
-      if (searching) enc.copyBufferToBuffer(air.peak, 0, tapRead, tapOut.size, tapRead.size - tapOut.size);
+      if (searching) enc.copyBufferToBuffer(hunt!.peak, 0, tapRead, tapOut.size, tapRead.size - tapOut.size);
       device.queue.submit([enc.finish()]);
       try {
         await tapRead.mapAsync(GPUMapMode.READ);
@@ -387,6 +399,13 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       cam.set([wash.front, wash.glow, wash.beat, 0], 60);
       device.queue.writeBuffer(camU, 0, cam);
 
+      if (hunt && !vortices) {
+        hunt.close();
+        hunt = vortexGroup = null;
+        searching = false;
+        layer = 0;
+      }
+      if (air && vortices) hunt ??= open();
       if (air && vortices) search(enc, 8 * Math.ceil(dims[2] / 96));
       if (air && streaks) {
         const pass = enc.beginComputePass();
@@ -434,7 +453,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       a.end();
       if (!air) return;
       if (veiled) {
-        vortexGroup ??= bind(vortexPipe, 0, { 0: camU, 1: regionU, 2: air.vortTex.createView(), 3: smp, 4: air.peak, 5: depth.createView() });
+        vortexGroup ??= bind(vortexPipe, 0, { 0: camU, 1: regionU, 2: hunt!.vortices, 3: smp, 4: hunt!.peak, 5: depth.createView() });
         const v = enc.beginRenderPass({ timestampWrites: timed(!lined), colorAttachments: [{ view: target, loadOp: "load", ...resolve(!lined) }] });
         v.setPipeline(vortexPipe);
         v.setBindGroup(0, vortexGroup);
@@ -463,6 +482,8 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
     dispose() {
       depth?.destroy();
       paper?.destroy();
+      hunt?.close();
+      air?.idsBuf.destroy();
       for (const o of owned) o.destroy();
     },
   };

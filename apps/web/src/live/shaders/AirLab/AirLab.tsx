@@ -3,17 +3,16 @@ import { useGpu } from "@/gpu";
 import { watchShowcase } from "@/live/kit/showcase";
 import styles from "./AirLab.module.css";
 import { readFile } from "./build";
-import { type Case, detailRange, type Model, models, opening, published } from "./cases";
+import { type Case, type Model, models, openingSpeed, published, topDetail } from "./cases";
 import { icon, Segmented, Slider } from "./Controls";
 import { EngineeringData } from "./EngineeringData";
 import { fmt, mm } from "./format";
-import { finest, gridNames, plan, type Plan } from "./grid";
+import { finest, gridNames, measures, type Plan } from "./grid";
 import { Legend, scaleOf } from "./Legend";
-import { readLoads, settling } from "./loads";
+import { readLoads } from "./loads";
 import { Menu } from "./Menu";
 import { type Before, Metrics } from "./Metrics";
 import { aim, orbit, views } from "./orbit";
-import { keep, recall } from "./pace";
 import { Progress } from "./Progress";
 import { type Field, fields, inFrame, type Lens, lenses, type Look, type Mark, type Plane, planeAt, planes, type Reading, type Region, regions } from "./renderer";
 import { type Live, type Report, startAirLab } from "./session";
@@ -47,9 +46,10 @@ const cuts: Record<Plane, number> = { Side: 0.02, Top: 0.06, Cross: 0.62 };
 
 const thinNote = "Some parts are thinner than three cells, so their loads are rough. Raise Detail.";
 const sketchNote = "Most of this model is thinner than three cells. Read its loads as a sketch only, and raise Detail.";
-const draftNote = "Draft is for seeing the air move. Raise Detail before reading the loads.";
+const carNote = "No tunnel has tested this model. Trust how loads change more than how big they are.";
+const fastNote = "This is outside the speeds and sizes checked against tunnels, so the ± may be too narrow.";
 const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches;
-const idle: Report = { key: "", phase: "meshing", cells: 0, samples: [], steps: 0, rate: 0, left: null, memory: 0, taps: [], swirl: 0, thin: [], sketchy: false };
+const idle: Report = { key: "", phase: "meshing", cells: 0, samples: [], readings: [], done: false, rate: 0, share: 0, left: null, memory: 0, all: 0, taps: [], swirl: 0, thin: [], sketchy: false };
 
 /** Writes the section's place onto its slider, which moves every frame while it sweeps. */
 function placeCut(slider: HTMLInputElement | null, tunnel: Plan | undefined, look: Look) {
@@ -88,12 +88,10 @@ export function AirLab() {
   const tip = useRef<HTMLDivElement>(null);
   const cut = useRef<HTMLInputElement>(null);
   const [coarse] = useState(() => matches("(pointer: coarse)"));
-  // Until the user sets the detail, it follows what this device proves able to run.
+  // Until the user sets the detail, the climb goes as far as it can in about a minute.
   const [auto, setAuto] = useState(true);
-  const [found, setFound] = useState(recall);
-  const [fitted, setFitted] = useState<"up" | "down" | null>(null);
   const [sharpness] = useState((): [number, number] => [1, 2]);
-  const [c, setCase] = useState<Case>(() => ({ model: "Race car", ...opening("Race car", found["Race car"], coarse), ride: 40, up: 1, turns: 0, length: 1 }));
+  const [c, setCase] = useState<Case>(() => ({ model: "Race car", speed: openingSpeed("Race car"), grid: topDetail("Race car", coarse), ride: 40, up: 1, turns: 0, length: 1 }));
   // The committed case drives the solver; the draft follows sliders while they move.
   const [draft, setDraft] = useState(c);
   const [runs, restart] = useState(0);
@@ -121,7 +119,8 @@ export function AirLab() {
   const [rolls, setRolls] = useState(false);
   const asked = useRef(0);
 
-  const key = JSON.stringify([c.model, c.ride, c.speed, c.grid, c.name, c.up, c.turns, c.length, runs]);
+  const shape = JSON.stringify([c.model, c.ride, c.grid, c.name, c.up, c.turns, c.length, runs]);
+  const key = shape + c.speed;
   // Numbers solved for another setup are never shown for this one.
   const report = latest.key === key || latest.final ? latest : idle;
   const { laid } = report;
@@ -129,13 +128,9 @@ export function AirLab() {
   const title = imported ? (c.name ?? c.model) : c.model;
   const vehicle = c.model === "Race car" || (imported && rolls);
   const figures = readLoads(report);
-  const developing = figures?.developing ?? true;
-  // How far through its start-up the air is, and whether the loads are past the worst of it.
-  const travelled = laid && report.phase === "running" ? report.steps / laid.plan.through : 0;
-  const progress = laid ? Math.min(1, travelled / settling(laid.mesh)) : 0;
-  const steady = !developing && progress === 1;
-  const top = auto ? detailRange(c.model, coarse).top : null;
-  const ready = travelled > (vehicle ? 1.5 : 5);
+  const { done } = report;
+  // One grid's loads can be far out, so they are only compared once a second agrees.
+  const ready = report.readings.length > 1;
   // A part the model no longer has, as after it is turned, picks out nothing.
   const wanted = pointed < 0 ? part : pointed;
   const lit = laid && !laid.mesh.names[wanted] ? -1 : wanted;
@@ -144,17 +139,17 @@ export function AirLab() {
   const [first] = useState((): Live => ({
     case: c,
     key,
+    shape,
     view: { ...views.Whole },
     look: { ...look, position: cuts.Cross },
     pointer: null,
     showing: false,
     sweeping: false,
-    top,
-    steady: false,
+    brief: auto,
   }));
   const live = useRef(first);
   useLayoutEffect(() => {
-    Object.assign(live.current, { case: c, key, sweeping: sweeping && cutting, top, steady });
+    Object.assign(live.current, { case: c, key, shape, sweeping: sweeping && cutting, brief: auto });
     Object.assign(live.current.look, look);
     placeCut(cut.current, laid?.plan, live.current.look);
   });
@@ -171,8 +166,6 @@ export function AirLab() {
           if (next.laid) setRolls(!!next.laid.mesh.axles);
         },
         onProbe: setReading,
-        onFit,
-        onProven: () => keep(live.current.case.model, live.current.case.grid),
         onMarks: setMarks,
         onPlace: places => placeLabels(labels.current, canvas.current, places),
         onSweep: tunnel => placeCut(cut.current, tunnel, live.current.look),
@@ -204,16 +197,9 @@ export function AirLab() {
     setRegion(next);
     aim(live.current.view, next);
   }
-  /** Moves to the detail the device turned out to suit, and opens this model that way from now on. */
-  function onFit(grid: number) {
-    const { model, grid: was } = live.current.case;
-    setFitted(grid > was ? "up" : "down");
-    setFound(all => ({ ...all, [model]: grid }));
-    commit(now => ({ ...now, grid }));
-  }
   function setDetail(grid: number) {
     setAuto(grid < 0);
-    setDraft({ ...draft, grid: grid < 0 ? opening(c.model, found[c.model], coarse).grid : grid });
+    setDraft({ ...draft, grid: grid < 0 ? topDetail(c.model, coarse) : grid });
   }
   function cutAt(position: number) {
     live.current.look.position = position;
@@ -225,34 +211,27 @@ export function AirLab() {
   }
   /** Runs what the sliders were left at, keeping the last run's loads to compare with. */
   function adjust() {
-    setFitted(null);
     if (figures && ready && JSON.stringify([draft.speed, draft.ride, draft.length, draft.grid]) !== JSON.stringify([c.speed, c.ride, c.length, c.grid])) setBefore({ case: c, figures });
     setCase(draft);
   }
   function forget() {
-    setFitted(null);
     setStrength(null);
     setBefore(null);
     pick(-1);
     pointAt(-1);
   }
   function turn(to: Partial<Case>) {
-    setFitted(null);
     setBefore(null);
     pick(-1);
     commit(now => ({ ...now, ...to }));
   }
   /** Where a model opens. Detail set by hand carries over to it. */
-  function opened(model: Model, known: number | undefined, now: Case) {
-    const { speed, grid } = opening(model, known, coarse);
-    // Asked of `live`, since a file can take long enough to read for the detail to be set meanwhile.
-    return { speed, grid: live.current.top === null ? now.grid : grid };
-  }
+  const opened = (model: Model, now: Case) => ({ speed: openingSpeed(model), grid: live.current.brief ? topDetail(model, coarse) : now.grid });
   function choose(model: Model) {
     asked.current++;
     setError("");
     forget();
-    commit(now => ({ ...now, model, ...opened(model, found[model], now) }));
+    commit(now => ({ ...now, model, ...opened(model, now) }));
     focus("Whole");
   }
   async function load(f: File) {
@@ -263,12 +242,10 @@ export function AirLab() {
     if (mine !== asked.current) return;
     if (!("opened" in read)) return setError("error" in read ? read.error : "");
     forget();
-    // What suited the last file says nothing about this one.
-    setFound(all => ({ ...all, "Your model": undefined }));
     setRolls(false);
     // Two files may share a name, so a load always counts as a new run.
     restart(n => n + 1);
-    commit(now => ({ ...now, model: "Your model", name: f.name, ...read.opened, ...opened("Your model", undefined, now) }));
+    commit(now => ({ ...now, model: "Your model", name: f.name, ...read.opened, ...opened("Your model", now) }));
     focus("Whole");
   }
 
@@ -292,22 +269,23 @@ export function AirLab() {
   }, []);
 
   const known = published[c.model];
-  const spacing = laid ? finest(c.grid === draft.grid ? laid.plan : plan(laid.mesh, { speed: 1, grid: draft.grid, road: true, belt: true })) : 0;
-  const caution = c.grid === 0 ? draftNote : report.sketchy ? sketchNote : report.thin.length ? thinNote : "";
+  const spacing = report.plan && c.grid === draft.grid ? finest(report.plan) : laid ? measures(laid.mesh, draft.grid, laid.plan.road).cell : 0;
+  // What the checks cover: half a Reynolds number of the smallest to twice the largest, and air that hardly compresses.
+  const checked = !laid || (laid.plan.reynolds > 7e4 && laid.plan.reynolds < 6e6 && laid.plan.speed < 100);
+  const caution = report.sketchy ? sketchNote : report.thin.length ? thinNote : vehicle || (imported && checked) ? carNote : checked ? "" : fastNote;
   // Liutex and vorticity are both twice the core's angular speed.
   const turns = laid ? laid.plan.speed / laid.plan.length / (4 * Math.PI) : 0;
   const spin = strength * turns;
-  const building = fitted ? `${fitted === "up" ? "This GPU can do more. Building" : "Keeping up with this GPU. Building"} ${gridNames[c.grid]} detail` : laid ? "Building the grid" : "Loading the model";
   const [stage, words] =
     report.phase === "error"
       ? (["still", report.message ?? ""] as const)
       : report.phase === "meshing"
-        ? (["building", building] as const)
+        ? (["building", laid ? "Building the grid" : "Loading the model"] as const)
         : paused
           ? (["still", "Paused"] as const)
-          : steady
-            ? (["steady", "Steady"] as const)
-            : (["settling", progress < 1 ? "Air is settling" : "Settled enough to read, still moving"] as const);
+          : done
+            ? (["steady", "Converged"] as const)
+            : (["settling", report.readings.length > 1 ? "Refining" : "Live"] as const);
   const sayMark = ({ kind, value }: Mark) => (kind === "vortex" ? `${fmt(value * turns, 0)} rev/s` : lens === "Pressure" ? `Cₚ ${value > 0 ? "+" : ""}${fmt(value, 1)}` : `${fmt(Math.max(0, value) * c.speed, 0)} km/h`);
 
   return (
@@ -373,7 +351,7 @@ export function AirLab() {
               known={known}
               before={before}
               now={c}
-              rough={!steady || report.sketchy || c.grid === 0}
+              rough={!done || report.sketchy}
               ready={ready}
               busy={!figures && !paused && report.phase !== "error"}
               settling={stage === "building" || stage === "settling"}
@@ -404,7 +382,7 @@ export function AirLab() {
                   </div>
                 )}
               </div>
-              <Progress stage={stage} words={words} share={progress} left={report.left} />
+              <Progress stage={stage} words={words} share={report.share} left={report.left} />
               {error && (
                 <div className={styles.error} role="alert">
                   {error}
@@ -417,8 +395,7 @@ export function AirLab() {
               </button>
               <button type="button" className={styles.tool} aria-label="Restart from still air" title="Restart"
                 onClick={() => {
-                  setFitted(null);
-                  restart(runs + 1);
+                                restart(runs + 1);
                 }}
               >
                 {icon(glyph.restart)}
@@ -531,7 +508,7 @@ export function AirLab() {
                 max={3}
                 step={1}
                 unit={spacing ? mm(spacing) : ""}
-                shown={(auto ? "Auto, " : "") + gridNames[draft.grid]}
+                shown={auto ? "Auto" : gridNames[draft.grid]!}
                 value={auto ? -1 : draft.grid}
                 onChange={setDetail}
                 onCommit={adjust}

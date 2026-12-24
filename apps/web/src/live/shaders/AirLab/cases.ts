@@ -1,4 +1,5 @@
 import { plan, type Plan } from "./grid";
+import { ladder, type Rung } from "./ladder";
 import { frontalArea, type Mesh } from "./mesh";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import { orient, prepareSTL } from "./stl";
@@ -21,17 +22,14 @@ export type Case = {
 
 const isAhmed = (model: Model) => model.startsWith("Ahmed");
 
-/** The detail a shape is best run at, and the most to give it unasked. Reference shapes stay on the grid they are checked on. */
-export function detailRange(model: Model, touch: boolean) {
-  const usual = isAhmed(model) || model === "Wing" ? 2 : 1;
+/** The most detail to give a shape unasked, if there is time for it. */
+export function topDetail(model: Model, touch: boolean) {
   // A phone closes a page that takes too much memory, and gives no error to catch.
-  return { usual, top: touch ? 1 : published[model] ? usual : 3 };
+  if (touch) return 1;
+  return published[model] ? 2 : 3;
 }
-/** The speed each shape opens at, as its published tests ran, and the detail found to suit it here. Untried touch devices start a step low. */
-export function opening(model: Model, found: number | undefined, touch: boolean) {
-  const { usual, top } = detailRange(model, touch);
-  return { speed: isAhmed(model) || model === "Wing" ? 144 : model === "Sphere" ? 72 : 240, grid: Math.min(top, found ?? (touch ? usual - 1 : usual)) };
-}
+/** The speed each shape opens at, in km/h, as its published tests ran. */
+export const openingSpeed = (model: Model) => (isAhmed(model) || model === "Wing" ? 144 : model === "Sphere" ? 72 : 240);
 
 /** What published tunnel tests or theory give for the reference shapes. */
 export const published: Partial<Record<Model, { cd: [number, number]; cl?: [number, number]; from: string; theory?: true }>> = {
@@ -49,16 +47,20 @@ function shape(c: Case) {
   return ahmedMesh(c.model === "Ahmed 35°" ? 35 : 25);
 }
 
-/** A case ready to draw: its model and the tunnel around it, before any grid. */
-export type Laid = { mesh: Mesh; surface: Surface; plan: Plan; area: number };
+/** A case ready to draw: its model, the tunnel around it at full detail, and the grids it climbs through to get there. */
+export type Laid = { mesh: Mesh; surface: Surface; plan: Plan; area: number; rungs: Rung[] };
+const tunnelOf = (c: Case, mesh: Mesh, at?: Rung) => plan(mesh, { speed: c.speed / 3.6, grid: c.grid, road: hasRoad(c), belt: !!mesh.axles, ...at });
+const hasRoad = (c: Case) => c.model !== "Wing" && c.model !== "Sphere";
 export function layOut(c: Case): Laid {
   const mesh = shape(c);
-  const vehicle = !!mesh.axles;
-  const tunnel = plan(mesh, { speed: c.speed / 3.6, grid: c.grid, road: c.model !== "Wing" && c.model !== "Sphere", belt: vehicle });
+  const tunnel = tunnelOf(c, mesh);
   return {
     mesh,
     surface: dress(mesh, tunnel),
     plan: tunnel,
     area: isAhmed(c.model) ? 0.288 * 0.389 : c.model === "Wing" ? 0.24 : frontalArea(mesh),
+    rungs: ladder(mesh, c.grid, hasRoad(c)),
   };
 }
+/** The tunnel of one grid on the way. */
+export const planRung = (c: Case, { mesh, rungs }: Laid, k: number) => tunnelOf(c, mesh, rungs[k]);

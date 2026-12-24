@@ -1,3 +1,4 @@
+import { WORDS } from "./cellState";
 import type { Plan, Tree } from "./grid";
 import { type V3 } from "./vectors";
 
@@ -245,6 +246,10 @@ export function pack(t: Tree, p: Plan) {
     seams: total,
   };
 }
+
+/** Bytes a solver holds for a grid, near enough to tell whether there is room for it. */
+export const bytes = (t: Packed) =>
+  4 * WORDS * (64 * t.levels.reduce((n, g) => n + g.own + g.shift, 0) + t.held) + 8 * t.means + 1.75 * t.walls.byteLength + t.near.byteLength + t.tags.byteLength + t.levels.reduce((n, g) => n + g.fill.cells.byteLength + g.fold.cells.byteLength, 0);
 
 /** A cell well upstream, above and beside the model but clear of the sponges, where the air is as it arrives. */
 function freeStream(t: Tree, p: Plan) {

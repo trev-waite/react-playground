@@ -79,8 +79,6 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
     down = Math.ceil((hi[0]! - lo[0]! + 5 * S) / brick);
   const tall = Math.ceil((2 * S + H) / brick),
     wide = Math.ceil((2 * S + W / 2) / brick);
-  // The method runs at a finite Mach number, so run at the real one where it is stable and quick.
-  const lattice = Math.min(0.115, Math.max(0.08, o.speed / 343 / Math.sqrt(3)));
   const cy = (lo[1]! + hi[1]!) / 2,
     cz = (lo[2]! + hi[2]!) / 2;
   const [sx, sy, sz] = (o.seat ?? [0, 0, 0]).map(v => v * dx) as V3;
@@ -100,7 +98,7 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
   ];
   // A fixed floor grows its own boundary layer ahead of the model; resolve it.
   if (o.road && !o.belt) boxes.push({ level: top - 1, box: [[lo[0]! - 1.6 * L, 0, 0], [hi[0]! + 0.5 * D, 0.045 * L, hi[2]! + 0.2 * W]] });
-  return {
+  const still = {
     levels,
     dx0,
     origin,
@@ -110,24 +108,24 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
     length: L,
     reach: S,
     bounds: { lo: lo as V3, hi: hi as V3 },
-    speed: o.speed,
     road: o.road,
     half: mesh.half,
     belt: o.road && o.belt ? 1 : 0,
-    lattice,
-    dt: (lattice * dx0) / o.speed,
-    through: L / dx0 / lattice,
-    reynolds: (o.speed * L) / nu,
     nu,
     laminar: o.laminar ?? false,
     sponge: true,
   };
+  return atSpeed(still, o.speed);
+}
+/** A tunnel with its air at some speed. The grid is the same at all of them. */
+export function atSpeed(p: Omit<Plan, "speed" | "lattice" | "dt" | "through" | "reynolds">, speed: number): Plan {
+  // The method runs at a finite Mach number, so run at the real one where it is stable and quick.
+  const lattice = Math.min(0.115, Math.max(0.08, speed / 343 / Math.sqrt(3)));
+  return { ...p, speed, lattice, dt: (lattice * p.dx0) / speed, through: p.length / p.dx0 / lattice, reynolds: (speed * p.length) / p.nu };
 }
 /** A failure that less detail would mend. */
 export class TooFine extends Error {}
 
-/** How many times the work settling takes at one detail than at another, as counted on the built-in shapes. */
-export const effort = (from: number, to: number, wheels: boolean) => ((wheels ? wheeled : along)[to]! / (wheels ? wheeled : along)[from]!) ** 2.9;
 
 /** Spacing at the finest level, in metres. */
 export const finest = (p: Plan) => p.dx0 / 2 ** (p.levels - 1);
@@ -1065,54 +1063,58 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     let volume = 0;
     for (let s = 0; s < ns; s += 6) for (let a = 0; a < 3; a++) volume += (samples[s + a]! - middle[a]!) * samples[s + 3 + a]!;
     const out = volume < 0 ? -1 : 1;
-    // Long thin triangles are cut into many slivers. Those in one half cell that face one way share an answer:
-    // the record, and which level it is on.
-    const known = new Map<number, number>();
+    // Long thin triangles are cut into many slivers, so each cell keeps the records found around it.
+    const known = [new Map<number, number[]>(), new Map<number, number[]>()];
+    const around = (g: Level, home: number, cx: number, cy: number, cz: number, reach: number) => {
+      const kept = known[reach - 1]!.get(home);
+      if (kept) return kept;
+      const list: number[] = [];
+      for (let c = cz - reach; c <= cz + reach; c++)
+        for (let b = cy - reach; b <= cy + reach; b++)
+          for (let a = cx - reach; a <= cx + reach; a++) {
+            const id = idAt(g, a >> 2, b >> 2, c >> 2);
+            if (id <= 0) continue;
+            const tag = cells[id * 64 + (a & 3) + 4 * (b & 3) + 16 * (c & 3)]!;
+            if (tag === 0 || tag >= DIST || records[(tag - 1) * WORDS + 5] === GROUND) continue;
+            const w = (tag - 1) * WORDS,
+              h = rf[w + 9]!;
+            list.push(tag - 1, a + 0.5 - h * rf[w + 6]!, b + 0.5 - h * rf[w + 7]!, c + 0.5 - h * rf[w + 8]!);
+          }
+      known[reach - 1]!.set(home, list);
+      return list;
+    };
     for (let s = 0; s < ns; s += 6) {
       const ax = out * samples[s + 3]!, ay = out * samples[s + 4]!, az = out * samples[s + 5]!;
       const size = Math.hypot(ax, ay, az);
       if (!size) continue;
       const nx = ax / size, ny = ay / size, nz = az / size;
       const px = samples[s]! - p.origin[0], py = samples[s + 1]! - p.origin[1], pz = samples[s + 2]! - p.origin[2];
-      const hx = Math.floor((2 * px) / cell), hy = Math.floor((2 * py) / cell), hz = Math.floor((2 * pz) / cell);
-      const way = [nx, ny, nz].reduce((n, v) => n * 17 + Math.round(8 * v) + 8, 0);
-      const key = (((hx + 8) * 8192 + hy + 8) * 8192 + hz + 8) * 4913 + way;
-      let found = known.get(key);
-      if (found === undefined) {
-        let best = -1,
-          on = 0;
-        for (let l = top; l >= 0; l--) {
-          const g = L[l]!;
-          const x = px / g.dx, y = py / g.dx, z = pz / g.dx;
-          // The cell one step out from the surface: the level that solves it answers for this piece.
-          const cx = Math.floor(x + nx), cy = Math.floor(y + ny), cz = Math.floor(z + nz);
-          const i = at(g, cx >> 2, cy >> 2, cz >> 2);
-          if (i < 0 || !g.exist[i] || g.split[i]) continue;
-          // Buried in another part.
-          if (cells[g.id[i]! * 64 + (cx & 3) + 4 * (cy & 3) + 16 * (cz & 3)] === SOLID) break;
-          on = l;
-          let least = 4;
-          for (let reach = 1; reach <= 2 && best < 0; reach++)
-            for (let c = cz - reach; c <= cz + reach; c++)
-              for (let b = cy - reach; b <= cy + reach; b++)
-                for (let a = cx - reach; a <= cx + reach; a++) {
-                  const id = idAt(g, a >> 2, b >> 2, c >> 2);
-                  if (id <= 0) continue;
-                  const tag = cells[id * 64 + (a & 3) + 4 * (b & 3) + 16 * (c & 3)]!;
-                  if (tag === 0 || tag >= DIST) continue;
-                  const w = (tag - 1) * WORDS;
-                  const u = rf[w + 6]!, v = rf[w + 7]!, t = rf[w + 8]!, h = rf[w + 9]!;
-                  if (records[w + 5] === GROUND || u * nx + v * ny + t * nz < 0.3) continue;
-                  const far = (a + 0.5 - h * u - x) ** 2 + (b + 0.5 - h * v - y) ** 2 + (c + 0.5 - h * t - z) ** 2;
-                  if (far < least) [best, least] = [tag - 1, far];
-                }
-          break;
+      let best = -1,
+        face = 1;
+      for (let l = top; l >= 0; l--) {
+        const g = L[l]!;
+        const x = px / g.dx, y = py / g.dx, z = pz / g.dx;
+        // The cell one step out from the surface: the level that solves it answers for this piece.
+        const cx = Math.floor(x + nx), cy = Math.floor(y + ny), cz = Math.floor(z + nz);
+        const i = at(g, cx >> 2, cy >> 2, cz >> 2);
+        if (i < 0 || !g.exist[i] || g.split[i]) continue;
+        const home = g.id[i]! * 64 + (cx & 3) + 4 * (cy & 3) + 16 * (cz & 3);
+        // Buried in another part.
+        if (cells[home] === SOLID) break;
+        face = g.dx ** 2;
+        let least = 4;
+        for (let reach = 1; reach <= 2 && best < 0; reach++) {
+          const near = around(g, home, cx, cy, cz, reach);
+          for (let k = 0; k < near.length; k += 4) {
+            const w = near[k]! * WORDS;
+            if (rf[w + 6]! * nx + rf[w + 7]! * ny + rf[w + 8]! * nz < 0.3) continue;
+            const far = (near[k + 1]! - x) ** 2 + (near[k + 2]! - y) ** 2 + (near[k + 3]! - z) ** 2;
+            if (far < least) [best, least] = [near[k]!, far];
+          }
         }
-        known.set(key, (found = best * M + on));
+        break;
       }
-      if (found < 0) continue;
-      const best = Math.floor(found / M),
-        face = L[found % M]!.dx ** 2;
+      if (best < 0) continue;
       area[best * 3] = area[best * 3]! + ax / face;
       area[best * 3 + 1] = area[best * 3 + 1]! + ay / face;
       area[best * 3 + 2] = area[best * 3 + 2]! + az / face;

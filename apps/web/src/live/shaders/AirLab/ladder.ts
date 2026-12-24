@@ -9,9 +9,9 @@ export type Rung = { cell: number; seat: V3; from: number; until: number };
 const FIRST = 20,
   WHEELED = 45,
   // How much finer each grid is than the last.
-  FINER = 1.25,
-  // Grids at full detail after the first there, each sitting differently.
-  AGAIN = 2;
+  FINER = 1.25;
+/** Grids at full detail after the first there, each sitting differently. */
+export const AGAIN = 2;
 
 /**
  * The grids a solve climbs through, from one coarse enough to answer at once to the detail asked for.
