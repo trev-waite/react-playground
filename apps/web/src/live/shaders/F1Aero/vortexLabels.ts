@@ -17,7 +17,7 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
       tags.parentElement!.querySelectorAll("[data-overlay]"),
       panel => {
         const { left, top, width, height } = panel.getBoundingClientRect();
-        return { x: left - frame.left, y: top - frame.top + height / 2 - offsetTop, width, reach: height / 2 + 16 };
+        return { x: left - frame.left, y: top - frame.top + height / 2 - offsetTop, width, reach: height / 2 + 12 };
       },
     );
     const wanted = [];
@@ -36,12 +36,14 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
       if (names.has(name)) continue;
       // Open spots along the vortex, nearest its source first.
       const spots: { x: number; y: number }[] = [];
-      for (let p = 24; p < points.length && spots.length < 6; p += 12) {
+      let near = Infinity;
+      for (let p = 36; p < points.length && spots.length < 12; p += 12) {
         const at: V = [points[p]!, points[p + 1]!, points[p + 2]! * side];
         if (points[p + 5]! < 0.7 || !seen(at)) continue;
         const offset = minus(at, shot.eye);
         const depth = dot(offset, shot.forward);
         if (depth < 0.2) continue;
+        near = Math.min(near, depth);
         spots.push({
           x: ((shot.scale * dot(offset, shot.across)) / (depth * shot.aspect) / 2 + 0.5) * w,
           y: (0.5 - (shot.scale * dot(offset, shot.up)) / depth / 2) * h,
@@ -53,19 +55,22 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
       for (let i = 4; i < points.length; i += 6) peak = Math.max(peak, points[i]!);
       // The turn as this camera sees it. Colours keep the sense from behind.
       const turn = spin * side * (shot.forward[0] < 0 ? 1 : -1);
-      wanted.push({ name, spin: spin * side, turn, spots, peak: (peak * state.speed) / 3.6 });
+      wanted.push({ name, spin: spin * side, turn, spots, peak: (peak * state.speed) / 3.6, near });
     }
-    wanted.sort((a, b) => b.peak - a.peak);
-    const limit = w < 700 ? 4 : 12;
+    // The strongest first, and of two alike the one closer to the camera.
+    wanted.sort((a, b) => b.peak / b.near ** 2 - a.peak / a.near ** 2);
+    const limit = w < 700 ? 6 : 12;
     const shown = [];
     for (const { name, spin, turn, spots, peak } of wanted) {
       if (shown.length >= limit) break;
-      const width = 6.4 * name.length + 92;
+      const width = 4.8 * name.length + 36;
+      const open = (x: number, y: number, left: number) =>
+        x > 16 && x < w - 16 && y > 0.2 * h && y < 0.86 * h && left >= 8 && left + width <= w - 8 &&
+        !boxes.some(b => Math.abs(b.y - y) < b.reach && left < b.x + b.width + 8 && b.x < left + width + 8);
       for (const { x, y } of spots) {
-        const left = x + 14 + width > w - 8 ? x - 14 - width : x + 14;
-        if (x < 16 || x > w - 16 || y < 0.2 * h || y > 0.8 * h || left < 8) continue;
-        if (boxes.some(b => Math.abs(b.y - y) < b.reach && left < b.x + b.width + 8 && b.x < left + width + 8)) continue;
-        boxes.push({ x: left, y, width, reach: 28 });
+        const left = [x + 8, x - 8 - width].find(edge => open(x, y, edge));
+        if (left === undefined) continue;
+        boxes.push({ x: left, y, width, reach: 14 });
         shown.push({
           name,
           spin,
@@ -98,7 +103,7 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
       const [turn, name, value] = Array.from(tag.firstElementChild!.children);
       turn!.textContent = at.turn > 0 ? "↺" : "↻";
       name!.textContent = at.name;
-      value!.textContent = at.peak + " m²/s";
+      value!.textContent = at.peak;
     }
   };
 }

@@ -10,12 +10,15 @@ const base = (u: number) => .04 - .008 * u + .004 * (1 - smooth(u * 9));
 const crown = (u: number) => .157 + .160 * smooth((u + .095) / .79) + .008 * Math.sin(Math.PI * u)
   - .031 * smooth((u - .93) / .07);
 
+/** The endplate's top edge above the reference plane. */
+export const endplateCrown = (x: number) => crown(clamp((x - start) / chord));
+
 // The upper wall rolls inboard, then opens out again at the trailing edge.
 // Use the same transverse section for the flap ends and the diveplane root.
 function width(u: number, v: number) {
   const twist = smooth(u / .68);
   const neck = .008 + .038 * twist - .023 * smooth((u - .72) / .28);
-  return root(u) - neck * smooth((v - .19) / .74) + .008 * smooth((v - .87) / .13);
+  return root(u) - neck * smooth((v - .27) / .66) + .008 * smooth((v - .87) / .13);
 }
 export function tipWidth(x: number, y: number) {
   const u = clamp((x - start) / chord);

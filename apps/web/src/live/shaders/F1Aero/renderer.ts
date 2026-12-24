@@ -12,7 +12,7 @@ import { mix, smooth, tau, type V } from "./maths";
 import { meshBuffer, type MeshBuffer } from "./meshBuffer";
 import { bodyLayout, mesher } from "./mesher";
 import { pressurePaint } from "./pressurePaint";
-import { contourFragment, dyeFragment, dyeVertex, fragment, projection, shadowFragment, shadowVertex, vertex } from "./shaders";
+import { contourFragment, dyeFragment, dyeVertex, finishFragment, fragment, projection, shadowFragment, shadowVertex, vertex } from "./shaders";
 import { frontCutoff, rearCutoff, shadowRanges } from "./shadowRanges";
 import { solve } from "./solve";
 import { buildStreamlines, flowBuffer, phasePeriod, traceCount, wakeTraces } from "./streamlines";
@@ -30,6 +30,11 @@ type Interior = ReturnType<typeof interior>;
 
 // Particles drift at 2.4% of the car's speed, so the eye can follow them.
 const SLOW_MOTION = 0.024;
+/** A machine is slow once this many frames in a row that drew the car each took longer than `SLOW_MS`. */
+const SLOW_FRAMES = 3;
+const SLOW_MS = 100;
+/** How many paints after a resize the car waits to be antialiased, since a flying card may resize it again. */
+const STEADY = 4;
 
 /** The box of the car the shadow map covers: its centre and its size, tight around the part on show. */
 function lightFrameFor(drive: Settings["drive"]): [number, number, number, number] {
@@ -156,10 +161,19 @@ void main(){
   gl.uniform1i(gl.getUniformLocation(contour, "image"), 5);
   gl.uniform1i(gl.getUniformLocation(contour, "sceneDepth"), 6);
   const contourUniforms = uniformsOf(gl, contour, [...names, "reach", "stride"]);
-  const shadowRide = gl.getUniformLocation(shadowProgram, "ride");
-  const shadowPitch = gl.getUniformLocation(shadowProgram, "pitch");
-  const model = uniformsOf(gl, solid, names),
-    air = uniformsOf(gl, flow, names);
+  const placed = ["mount", "ride", "pitch", "lightFrame", "joints", "shift"] as const;
+  const shadowUniforms = uniformsOf(gl, shadowProgram, placed);
+  function carSkin(program: WebGLProgram) {
+    gl.useProgram(program);
+    const skin = {
+      program,
+      ...uniformsOf(gl, program, [...names, ...placed, "art", "dash", "tireSpin", "shadowLag", "sky", "flaps", "accent", "road", "lane", "selectedGear"]),
+    };
+    gl.uniformMatrix4fv(skin.mount, false, identityFrame);
+    return skin;
+  }
+  const fullSkin = carSkin(solid);
+  const air = uniformsOf(gl, flow, names);
   const vortexRenderer = vortexPass(gl, vortexProgram, meshBuffer(gl, [3, 3, 4], gl.TRIANGLE_STRIP));
   const swirl = uniformsOf(gl, vortexProgram, names);
   const wakeMesh = meshBuffer(gl, [3, 3], gl.TRIANGLE_STRIP);
@@ -168,50 +182,54 @@ void main(){
     wingMesh = meshBuffer(gl, bodyLayout),
     traces = meshBuffer(gl, [3, 3], gl.TRIANGLE_STRIP);
   const corners = [true, false].flatMap(front => [-1, 1].map(side => runningFrames(front, side)));
-  const tireSpin = gl.getUniformLocation(solid, "tireSpin");
-  const shadowLag = gl.getUniformLocation(solid, "shadowLag");
-  const sky = gl.getUniformLocation(solid, "sky"),
-    flapsDrawn = gl.getUniformLocation(solid, "flaps"),
-    accentWeights = gl.getUniformLocation(solid, "accent");
-  const roadAt = gl.getUniformLocation(solid, "road"),
-    laneAt = gl.getUniformLocation(solid, "lane");
   const accent = { rear: 1, front: 0 };
   let tone: Tone | null = null;
   const toned = [solid, flow, contour];
+  function tint(program: WebGLProgram, name: Tone) {
+    const values = tones[name];
+    gl.useProgram(program);
+    for (const color of toneColors)
+      gl.uniform3fv(gl.getUniformLocation(program, color + "Tone"), channels(values[color]));
+    gl.uniform1i(gl.getUniformLocation(program, "painted"), name === "real" ? 1 : 0);
+    gl.uniform3fv(gl.getUniformLocation(program, "glowTone"), values.glow);
+    gl.uniform1f(gl.getUniformLocation(program, "followTone"), values.follow);
+    gl.uniform1f(gl.getUniformLocation(program, "baseTone"), values.base);
+    gl.uniform1f(gl.getUniformLocation(program, "depthTone"), values.depth);
+  }
   function setTone(next: Tone) {
     if (next === tone) return;
     tone = next;
-    const values = tones[next];
-    for (const program of toned) {
-      gl.useProgram(program);
-      for (const name of toneColors)
-        gl.uniform3fv(gl.getUniformLocation(program, name + "Tone"), channels(values[name]));
-      gl.uniform1i(gl.getUniformLocation(program, "painted"), next === "real" ? 1 : 0);
-      gl.uniform3fv(gl.getUniformLocation(program, "glowTone"), values.glow);
-      gl.uniform1f(gl.getUniformLocation(program, "followTone"), values.follow);
-      gl.uniform1f(gl.getUniformLocation(program, "baseTone"), values.base);
-      gl.uniform1f(gl.getUniformLocation(program, "depthTone"), values.depth);
-    }
+    for (const program of toned) tint(program, next);
+  }
+  let slowFrames = 0,
+    drewCar = false;
+  const finishes: Partial<Record<"real" | "line", { link: ReturnType<typeof beginLink>; skin?: typeof fullSkin }>> = {};
+  /**
+   * The current finish compiled on its own, once a machine has proved slow. Software WebGL works out every branch of a
+   * shader for every pixel, so there the shared one costs two to three times as much. A GPU would gain nothing.
+   */
+  function finishSkin() {
+    const kind = tone === "real" ? "real" : "line";
+    if (!finishes[kind] && slowFrames >= SLOW_FRAMES) finishes[kind] = { link: beginLink(gl, vertex, finishFragment(kind === "real")) };
+    const finish = finishes[kind];
+    if (!finish?.link) return finish?.skin;
+    if (parallel && !gl.getProgramParameter(finish.link.program, parallel.COMPLETION_STATUS_KHR)) return;
+    const program = finish.link.finish();
+    finish.link = null;
+    if (!program) return;
+    tint(program, tone!);
+    toned.push(program);
+    return (finish.skin = carSkin(program));
   }
   const contoured = gl.createFramebuffer(),
     contourImage = gl.createTexture();
   let stale = true,
     rough = false,
+    sizing = 0,
     dirty: [number, number, number, number] | null = null;
   const contourReach = () => Math.max(2, Math.round(1.3 * Math.min(devicePixelRatio, 1.65)));
-  const selectedGear = gl.getUniformLocation(solid, "selectedGear");
-  const motionUniforms = [solid, shadowProgram].map(program => ({
-    mount: gl.getUniformLocation(program, "mount"),
-    ride: gl.getUniformLocation(program, "ride"),
-    pitch: gl.getUniformLocation(program, "pitch"),
-    lightFrame: gl.getUniformLocation(program, "lightFrame"),
-    joints: gl.getUniformLocation(program, "joints[0]"),
-    shift: gl.getUniformLocation(program, "shift"),
-  }));
-  for (const [i, program] of [solid, shadowProgram].entries()) {
-    gl.useProgram(program!);
-    gl.uniformMatrix4fv(motionUniforms[i]!.mount, false, identityFrame);
-  }
+  gl.useProgram(shadowProgram);
+  gl.uniformMatrix4fv(shadowUniforms.mount, false, identityFrame);
   let crank = 0,
     shaft = 0,
     turboAngle = 0,
@@ -373,7 +391,9 @@ void main(){
   }
   const label = vortexLabels(canvas, tags);
   /** Draws a frame, and says whether another should follow. A page with other work to do gives the airflow less time. */
-  function paint(state: Settings, dt: number, reduced: boolean, busy = false) {
+  function paint(state: Settings, elapsed: number, reduced: boolean, busy = false) {
+    if (elapsed && drewCar) slowFrames = elapsed > SLOW_MS ? slowFrames + 1 : 0;
+    const dt = Math.min(60, elapsed);
     const { ride, view } = state;
     // The bodywork stays closed until what it covers has loaded.
     const opened = !!inside && (!state.drive || inside.build());
@@ -538,8 +558,10 @@ void main(){
       gl.activeTexture(gl.TEXTURE1);
     }
     // During motion, draw the car and particles into one native-resolution
-    // target with hardware depth testing. Restore MSAA when the camera settles.
-    const orbit = moving;
+    // target with hardware depth testing. Restore MSAA when the camera and the canvas's size settle.
+    if (resized) sizing = lastFrame ? STEADY : 0;
+    else if (sizing) sizing--;
+    const orbit = moving || sizing > 0;
     const painted = !drive && state.pressure;
     if (painted) pressure.update(state, dt, reduced);
     pressureShown = painted;
@@ -584,19 +606,21 @@ void main(){
       (lastOpening !== opening) !== (lastFront !== frontOpening);
     const front = lastFront !== frontOpening;
     if (redraw || resized || rough) stale = true;
+    drewCar = redraw;
     if (redraw) {
+      const skin = (!painted && !muted && finishSkin()) || fullSkin;
       gl.enable(gl.DEPTH_TEST);
-      gl.useProgram(solid);
-      project(model);
+      gl.useProgram(skin.program);
+      project(skin);
       const height = canvas.parentElement!.clientHeight || 1;
-      gl.uniform3f(sky, canvas.offsetTop / height, canvas.clientHeight / height, gl.drawingBufferHeight);
-      gl.uniform2f(accentWeights, accent.rear, accent.front);
-      gl.uniform1i(model.marks, 0);
-      pressure.apply(painted ? "pressure" : muted ? "muted" : "finish");
-      gl.uniform1i(model.depthMap, 1);
+      gl.uniform3f(skin.sky, canvas.offsetTop / height, canvas.clientHeight / height, gl.drawingBufferHeight);
+      gl.uniform2f(skin.accent, accent.rear, accent.front);
+      gl.uniform1i(skin.marks, 0);
+      if (skin === fullSkin) pressure.apply(painted ? "pressure" : muted ? "muted" : "finish");
+      gl.uniform1i(skin.depthMap, 1);
 
       const lightFrame = lightFrameFor(drive);
-      gl.uniform4fv(motionUniforms[0]!.lightFrame, lightFrame);
+      gl.uniform4fv(skin.lightFrame, lightFrame);
       // The shadow atlas follows the body in 1.5 mm steps, with pitch
       // measured over the 4.6 m from the throat to the nose. In between,
       // receivers offset their lookup by their own share of the travel.
@@ -608,22 +632,26 @@ void main(){
       lastCast = cast;
       const scissored = settled && (lastOpening !== opening) !== (lastFront !== frontOpening);
       const assembly = drive && inside ? inside.unit : null;
-      if (drive) gl.uniform1i(selectedGear, drive.gear);
+      if (drive && inside) {
+        gl.uniform1i(skin.selectedGear, drive.gear);
+        gl.uniform1i(skin.art, inside.artUnit);
+        gl.uniform1i(skin.dash, inside.dashUnit);
+      }
       const wheelAngle = drive ? shaft / finalDrive : 0;
       if (axle || assembling) for (const corner of corners) corner.update(shownRide, wheelAngle);
-      gl.uniform2f(tireSpin, (wheelAngle * rollingRatio) % tau, wheelAngle % tau);
+      gl.uniform2f(skin.tireSpin, (wheelAngle * rollingRatio) % tau, wheelAngle % tau);
       const transforms = assembly?.pose(crank, shaft, drive?.gear ?? 1, turboAngle);
       const lift = 1.48 * smooth((pitch - 0.5) / 0.65);
       const wheel = assembling && inside ? inside.pose(cockpit ? car : null, smooth(turned)) : null;
       if (wheel && cockpit)
         inside!.placeSpots(shot, wheel.base, shownRide * 0.001, { width: canvas.clientWidth, height: canvas.clientHeight, top: canvas.offsetTop });
       if (wheel) inside!.drawDash(car);
-      gl.uniform3f(roadAt, car.state.distance % 240, (car.state.speed * rolled) / 1000, cockpit ? 1 : 0);
-      if (cockpit) gl.uniform2fv(laneAt, car.road());
+      gl.uniform3f(skin.road, car.state.distance % 240, (car.state.speed * rolled) / 1000, cockpit ? 1 : 0);
+      if (cockpit) gl.uniform2fv(skin.lane, car.road());
       const steer = cockpit ? -0.24 * car.state.steer : 0;
       function drawAssembly(depth: boolean, pass: "all" | "shell" | "mechanism" = "all") {
         if (!drive || !inside || !assembly || !transforms) return;
-        const u = motionUniforms[depth ? 1 : 0]!;
+        const u = depth ? shadowUniforms : skin;
         gl.uniformMatrix4fv(u.joints, false, transforms);
         function drawRunning(part: AxleRange, mesh: MeshBuffer) {
           const { front, side, kind } = part;
@@ -715,9 +743,9 @@ void main(){
           gl.scissor(front ? 0 : cut, 0, front ? cut : resolution - cut, resolution);
         }
         gl.useProgram(shadowProgram);
-        gl.uniform4fv(motionUniforms[1]!.lightFrame, lightFrame);
-        gl.uniform1f(shadowRide, (settled ? lastRide : shownRide) * 0.001);
-        gl.uniform1f(shadowPitch, settled ? lastPitch : shownPitch);
+        gl.uniform4fv(shadowUniforms.lightFrame, lightFrame);
+        gl.uniform1f(shadowUniforms.ride, (settled ? lastRide : shownRide) * 0.001);
+        gl.uniform1f(shadowUniforms.pitch, settled ? lastPitch : shownPitch);
         if (assembling) {
           const shade = [cockpit, spread, lift, drive?.cutaway, shownRide, shownPitch, opening, frontOpening].join("/");
           if (shade !== shellShade) {
@@ -738,7 +766,7 @@ void main(){
         else if (front) body.draw(shadowStart, shadowSplit);
         else body.draw(shadowSplit);
         if (!drive) wingMesh.draw();
-        gl.useProgram(solid);
+        gl.useProgram(skin.program);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindTexture(gl.TEXTURE_2D, shadows.depth);
         if (!settled) {
@@ -749,7 +777,7 @@ void main(){
         lastOpening = opening;
         lastFront = frontOpening;
       }
-      gl.uniform2f(shadowLag, drive ? 0 : (shownRide - lastRide) * 0.001, drive ? 0 : shownPitch - lastPitch);
+      gl.uniform2f(skin.shadowLag, drive ? 0 : (shownRide - lastRide) * 0.001, drive ? 0 : shownPitch - lastPitch);
       if (partial) {
         gl.enable(gl.SCISSOR_TEST);
         const box = flapBox(shot, front, gl.drawingBufferWidth, gl.drawingBufferHeight);
@@ -768,14 +796,14 @@ void main(){
         }
         gl.useProgram(backdrop);
         cache.restore();
-        gl.useProgram(solid);
+        gl.useProgram(skin.program);
         drawAssembly(false, "mechanism");
       } else if (drive) drawAssembly(false);
       else {
         body.draw(0, shadowStart);
-        gl.uniform1i(flapsDrawn, 1);
+        gl.uniform1i(skin.flaps, 1);
         wingMesh.draw();
-        gl.uniform1i(flapsDrawn, 0);
+        gl.uniform1i(skin.flaps, 0);
       }
       if (!orbit && !reuseShell) cache.resolve();
       if (partial) gl.disable(gl.SCISSOR_TEST);
@@ -787,7 +815,7 @@ void main(){
       show(reuseShell);
       // Restore the complete shadow atlas after leaving component inspection.
       lastRide = -1;
-      return moving || running;
+      return orbit || running;
     }
     const volumetric = state.focus === "Volume";
     if (!volumetric && volumeKey) stopVolume();
@@ -796,7 +824,7 @@ void main(){
     if (volumetric || !state.show || key === flowKey) refining = undefined;
     if (!volumetric && state.focus !== "Wake") preparing = undefined;
     const { vortices } = state;
-    const direct = moving && orbit && (state.show || vortices);
+    const direct = moving && (state.show || vortices);
     if (direct) {
       stale = true;
       dirty = null;
@@ -880,7 +908,7 @@ void main(){
     }
     label(state, shot, vortices ? vortexRenderer.filaments : [], field);
     if (direct) show();
-    return moving || animate || pending || solving || (!!inside && !opened) || (warming && !pressure.warm()) || (sweeping && !field) || (painted && !pressure.settled) || rough;
+    return orbit || animate || pending || solving || (!!inside && !opened) || (warming && !pressure.warm()) || (sweeping && !field) || (painted && !pressure.settled) || rough;
   }
   return {
     paint,
@@ -895,7 +923,7 @@ void main(){
     /** Loads what the bodywork covers, so the car can open. */
     async openUp() {
       const module = await import("./interior");
-      if (!disposed) inside ??= module.interior(gl, solid, spots);
+      if (!disposed) inside ??= module.interior(gl, spots);
     },
     dispose() {
       disposed = true;
@@ -918,6 +946,10 @@ void main(){
       for (const atlas of [shadows, shellShadows]) {
         gl.deleteTexture(atlas.depth);
         gl.deleteFramebuffer(atlas.target);
+      }
+      for (const finish of Object.values(finishes)) {
+        finish.link?.dispose();
+        if (finish.skin) gl.deleteProgram(finish.skin.program);
       }
       gl.deleteProgram(solid);
       gl.deleteProgram(flow);

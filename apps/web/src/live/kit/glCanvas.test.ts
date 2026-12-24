@@ -23,12 +23,15 @@ describe("GL canvas on and off screen", () => {
   const saved = { window: globalThis.window, ResizeObserver: globalThis.ResizeObserver, IntersectionObserver: globalThis.IntersectionObserver };
   let top = 0;
   let measured: (entries: { contentRect: typeof TILE }[]) => void = () => {};
+  /** Every observer in the order it was made, which is the order they report in. */
+  let reports: (typeof measured)[] = [];
   /** The watch a canvas keeps on nearing the screen, while it owes a resize. */
   let approach: Report | null = null;
   let drawn: CanvasSize[] = [];
   let canvas: HTMLCanvasElement;
 
   const take = (size: typeof TILE) => measured([{ contentRect: size }]);
+  const layOut = ({ width, height }: typeof TILE) => Object.assign(canvas, { clientWidth: width, clientHeight: height });
   const start = () =>
     startGlCanvas(canvas, { maxDpr: 1, build: () => true, resize: size => drawn.push(size), lost: () => {} })!;
 
@@ -36,6 +39,7 @@ describe("GL canvas on and off screen", () => {
     top = 0;
     approach = null;
     drawn = [];
+    reports = [];
     canvas = Object.assign(new EventTarget(), {
       width: 0,
       height: 0,
@@ -46,9 +50,11 @@ describe("GL canvas on and off screen", () => {
       window: Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1 }),
       ResizeObserver: class {
         constructor(callback: typeof measured) {
-          measured = callback;
+          reports.push(callback);
+          measured = reports[0]!;
         }
         observe() {}
+        unobserve() {}
         disconnect() {}
       },
       IntersectionObserver: class {
@@ -106,6 +112,43 @@ describe("GL canvas on and off screen", () => {
     expect(drawn).toHaveLength(2);
     expect(drawn[1]).toBe(drawn[0]!);
     expect(canvas.width).toBe(300);
+  });
+
+  test("a frame is drawn once: after its layout, or by the resize that would have cleared it", () => {
+    const surface = start();
+    layOut(TILE);
+    take(TILE);
+    let frames = 0;
+    const frame = () => {
+      surface.afterLayout(() => frames++);
+      expect(frames + drawn.length).toBe(before);
+    };
+    let before = 1;
+    frame();
+    reports[1]!([]);
+    expect(frames).toBe(1);
+
+    // The deck lays the canvas out anew before it hears of its size.
+    before = 2;
+    frame();
+    layOut(PAGE);
+    reports[1]!([]);
+    take(PAGE);
+    expect([frames, drawn.length]).toEqual([1, 2]);
+
+    // Its own style changed, so it hears first.
+    before = 3;
+    frame();
+    layOut(TILE);
+    take(TILE);
+    reports[1]!([]);
+    expect([frames, drawn.length]).toEqual([1, 3]);
+
+    before = 4;
+    frame();
+    top = 3000;
+    reports[1]!([]);
+    expect(frames).toBe(1);
   });
 
   test("a resize seen on screen settles what it owed, and disposing stops the watch", () => {
