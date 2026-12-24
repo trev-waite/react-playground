@@ -9,7 +9,8 @@ const CODE = /^(?:\d{6}|\d{3}\D\d{3}|\d(?:\D\d){5})$/;
 export function codeIn(text: string): string | undefined {
   const bare = text.replace(/[\s\u2010-\u2015-]/g, "");
   if (bare.length === DIGITS && digitsIn(bare) === bare) return bare;
-  const words = text.replace(/[\p{L}\d]+/gu, word => (digitsIn(word) === word ? word : "x"));
+  // Only Latin letters make a word of the digits they touch: Chinese, Japanese, Korean and Thai set a code against the text.
+  const words = text.replace(/[a-z\d]+/gi, word => (digitsIn(word) === word ? word : "x"));
   const codes = new Set((words.match(NUMBER) ?? []).filter(number => CODE.test(number)).map(digitsIn));
   return codes.size === 1 ? [...codes][0] : undefined;
 }
