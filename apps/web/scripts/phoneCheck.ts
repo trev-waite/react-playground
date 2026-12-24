@@ -745,9 +745,13 @@ async function checkGestures() {
   const pull = { x: grabbed.x + grabbed.width / 2, y: grabbed.y + grabbed.height / 2 };
   const pagedFrom = await page.evaluate(() => document.scrollingElement!.scrollTop);
   await send("touchStart", pull);
-  for (let step = 1; step <= 10; step++) await send("touchMove", { x: pull.x, y: pull.y - step * 16 });
+  // The dock takes hold once the finger has shown its direction, so it trails by that first step. A slow page draws
+  // several steps as one, so let it draw the first alone, and the last before measuring.
+  await send("touchMove", { x: pull.x, y: pull.y - 16 });
+  await aero.locator("[data-pulling]").waitFor({ state: "attached", timeout: SETTLE_TIMEOUT_MS });
+  for (let step = 2; step <= 10; step++) await send("touchMove", { x: pull.x, y: pull.y - step * 16 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const carried = pulledFrom - (await handleAt());
-  // The dock takes hold once the finger has shown its direction, so it trails by that first step.
   if (Math.abs(carried - 144) > 2) failures.push(`F1 Aero's dock should follow the finger pulling it up; 160px carried it ${carried.toFixed(0)}px.`);
   await send("touchEnd");
   const opened = aero.getByRole("button", { name: "Controls", exact: true, expanded: true });
