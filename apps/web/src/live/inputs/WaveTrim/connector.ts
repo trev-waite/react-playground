@@ -21,6 +21,8 @@ const SETTLE_MS = 120;
 const DITHER = 0.16;
 // How much of the clip one step takes to darken.
 const FADE = 0.125;
+/** The stream's drawing box, across and down: fine enough that a dot never visibly steps. */
+export const GRID = [10_000, 1000] as const;
 
 // Each new dot takes the emptiest of a few seeded spots. Any leading run of the list is then evenly
 // spread but never in rows, so a region can thin out by dropping its highest ranks. Distances wrap,
@@ -64,7 +66,8 @@ function smooth(from: number, to: number, value: number) {
 }
 
 /**
- * One path per tone, faintest first, for each step of playback, in a 0–100 box. `trail` is where the
+ * One path per tone, faintest first, for each step of playback, in a `GRID` box whose whole numbers are far
+ * quicker to write out than decimals, hundreds of times a frame. `trail` is where the
  * selection was a moment ago: the stream's foot stays on the handles while its middle catches up.
  */
 export function stream(range: Selection, trail = range, steps = STEPS): string[] {
@@ -92,7 +95,7 @@ export function stream(range: Selection, trail = range, steps = STEPS): string[]
     // The share of the clip above and below this dot, without the overhang past the grips.
     const heard = Math.max(0, Math.min(1, (across * width - GRIP * bend) / (width - 2 * GRIP * bend)));
     const step = Math.max(0, Math.min(steps - 1, Math.floor((heard + stray * DITHER) * steps)));
-    paths[step * TONES + tone] += `M${(x * 100).toFixed(2)} ${(y * 100).toFixed(1)}h.001`;
+    paths[step * TONES + tone] += `M${Math.round(x * GRID[0])} ${Math.round(y * GRID[1])}h.1`;
   }
   return paths;
 }

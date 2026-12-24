@@ -105,7 +105,8 @@ export function flowField(solid: Uint8Array, width: number, height: number, cent
   return { u, v, width, height };
 }
 
-export function sampleFlow(flow: Flow, x: number, y: number): [number, number] {
+/** The air at (x, y), written into `out` when given one: a frame samples thousands of points. */
+export function sampleFlow(flow: Flow, x: number, y: number, out: [number, number] = [0, 0]): [number, number] {
   const cx = Math.min(flow.width - 1.001, Math.max(0, x));
   const cy = Math.min(flow.height - 1.001, Math.max(0, y));
   const ix = Math.floor(cx);
@@ -113,10 +114,15 @@ export function sampleFlow(flow: Flow, x: number, y: number): [number, number] {
   const fx = cx - ix;
   const fy = cy - iy;
   const i = iy * flow.width + ix;
-  const blend = (field: Float32Array) =>
-    (field[i]! * (1 - fx) + field[i + 1]! * fx) * (1 - fy) +
-    (field[i + flow.width]! * (1 - fx) + field[i + flow.width + 1]! * fx) * fy;
-  return [blend(flow.u), blend(flow.v)];
+  const below = i + flow.width;
+  const near = (1 - fx) * (1 - fy);
+  const right = fx * (1 - fy);
+  const under = (1 - fx) * fy;
+  const across = fx * fy;
+  const { u, v } = flow;
+  out[0] = u[i]! * near + u[i + 1]! * right + u[below]! * under + u[below + 1]! * across;
+  out[1] = v[i]! * near + v[i + 1]! * right + v[below]! * under + v[below + 1]! * across;
+  return out;
 }
 
 type Settings = { sliders: Record<string, number>; progress: number };
@@ -139,6 +145,7 @@ function startTunnel(root: HTMLElement, canvas: HTMLCanvasElement, settings: Ref
   let builtFor = "";
   let ink = "#000";
   let inkCheckedAt = -Infinity;
+  const air: [number, number] = [0, 0];
   let travelled = 0;
   let clock = 0;
   let pointer = { x: 0, y: 0, strength: 0, inside: false };
@@ -238,16 +245,19 @@ function startTunnel(root: HTMLElement, canvas: HTMLCanvasElement, settings: Ref
     clock += seconds;
     pointer.strength += ((pointer.inside ? 1 : 0) - pointer.strength) * (1 - Math.exp(-seconds * 9));
 
+    const wakeFrom = word.right - fontSize * 1.5;
+    const wakeTo = word.right + fontSize * 0.5;
     for (const filament of filaments) {
       const { x: xs, y: ys } = filament;
       for (let i = 0; i < xs.length; i++) {
         const x = xs[i]!;
         const y = ys[i]!;
         if (x > width + 40) continue;
-        let [u, v] = sampleFlow(flow, x / GRID, y / GRID);
-        const open = Math.min(1, Math.hypot(u, v));
+        sampleFlow(flow, x / GRID, y / GRID, air);
+        let [u, v] = air;
+        const open = Math.min(1, Math.sqrt(u * u + v * v));
         if (open < STILL_AIR) filament.lit[i] = 0;
-        const wake = smoothstep(word.right - fontSize * 1.5, word.right + fontSize * 0.5, x) * Math.exp(-(((y - height / 2) / span) ** 2));
+        const wake = x > wakeFrom ? smoothstep(wakeFrom, wakeTo, x) * Math.exp(-(((y - height / 2) / span) ** 2)) : 0;
         if (wake > 0.01 && gust > 0) {
           const b = 0.017 * scale * y + 0.9 * clock;
           const a = 0.021 * scale * x - 2.3 * clock + 1.6 * Math.sin(b);

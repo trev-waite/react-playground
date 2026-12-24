@@ -32,7 +32,9 @@ export function filament(u: number, s: number, phase: number): Point {
   return [radius * Math.cos(angle), radius * Math.sin(angle)];
 }
 
-const write = ([x, y]: Point) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+/** Paths are written in hundredths, since whole numbers are far quicker to write out than decimals. */
+export const UNIT = 100;
+const write = ([x, y]: Point) => `${Math.round(x * UNIT)} ${Math.round(y * UNIT)}`;
 
 function curve(points: Point[]): string {
   const last = points.length - 1;

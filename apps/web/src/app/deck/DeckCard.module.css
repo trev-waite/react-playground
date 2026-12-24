@@ -84,9 +84,12 @@
   padding: var(--space-3);
 }
 
+/* Never wider than its family, so a member that asks for more room narrows on a phone. */
 .member {
   display: grid;
+  grid-template-columns: minmax(0, auto);
   place-items: center;
+  max-width: 100%;
 }
 
 /* Holds a card's place while its component loads: a grey block with a highlight sweeping left to right. */

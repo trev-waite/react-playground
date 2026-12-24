@@ -6,5 +6,5 @@ export const meta: FamilyMemberMeta = {
 };
 
 export default function TickRingPreview() {
-  return <TickRing />;
+  return <TickRing size={80} />;
 }

@@ -4,7 +4,7 @@ import { useShowcase } from "@/live/kit/useShowcase";
 import { BAR_COUNT, bars, initialSelection, overviewPeaks, timestamp, trim, type Clip, type Selection } from "./clip";
 import { usePlayback } from "./usePlayback";
 import { useRecording } from "./example";
-import { pour, STEPS, TONES } from "./connector";
+import { GRID, pour, STEPS, TONES } from "./connector";
 import styles from "./WaveTrim.module.css";
 
 type WaveTrimProps = {
@@ -156,7 +156,7 @@ function Editor({ audio, duration, onChange }: { audio: Clip; duration: number; 
         <Wave />
         {active && <Wave path={bars(waveform, selection.start, selection.end, audio.samples)} className={styles.played} />}
       </div>
-      <svg ref={bridge} className={styles.bridge} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <svg ref={bridge} className={styles.bridge} viewBox={`0 0 ${GRID.join(" ")}`} preserveAspectRatio="none" aria-hidden="true">
         {dots}
       </svg>
       <div ref={source} className={styles.source}>

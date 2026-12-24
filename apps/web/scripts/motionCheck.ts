@@ -215,6 +215,72 @@ try {
       { check: "settle", track: "mark.x", to, within: 0.5 },
     ]]];
   });
+
+  // The weeks scroll to the next month and stop there.
+  await scenario("Day Range", async () => {
+    const { page, card } = await open("inputs/DayRange");
+    const weeks = `${card} [role="group"] > :first-child`;
+    const placeOf = () => page.locator(weeks).evaluate(element => element.getBoundingClientRect().y);
+    const from = await placeOf();
+    const turned = await record(page, async time => {
+      await page.locator(`${card} button[aria-label="Next month"]`).click();
+      await time.advance(1200);
+    }, { tracks: [{ name: "weeks.y", selector: weeks, property: "y" }], tailMs: 300 });
+    const to = await placeOf();
+    await page.close();
+    return [["the weeks scrolling to the next month", turned, [
+      { check: "stall", track: "weeks.y" },
+      { check: "overshoot", track: "weeks.y", to, max: 0.1 },
+      { check: "snap", track: "weeks.y", to, within: Math.abs(to - from) * 0.002 },
+      { check: "settle", track: "weeks.y", to, within: 0.1 },
+    ]]];
+  });
+
+  // A row flicked down the list carries on from the hand's speed, then lands on its place without passing it.
+  await scenario("Reorder List", async () => {
+    const { page, card } = await open("inputs/ReorderList");
+    const row = `${card} [data-row="Pick up a row"]`;
+    const box = (await page.locator(row).boundingBox())!;
+    const x = box.x + box.width / 3;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    const flicked = await record(page, async time => {
+      await page.mouse.down();
+      await time.advance(300);
+      for (let move = 1; move <= 8; move++) {
+        await page.mouse.move(x, y + move * 9);
+        await time.advance(16);
+      }
+      await page.mouse.up();
+      await time.advance(1000);
+    }, { tracks: [{ name: "row.y", selector: row, property: "y" }], tailMs: 300 });
+    const to = (await page.locator(row).boundingBox())!.y;
+    await page.close();
+    return [["a flicked row landing", flicked, [
+      { check: "stall", track: "row.y" },
+      { check: "overshoot", track: "row.y", to, max: 0.1 },
+      { check: "snap", track: "row.y", to, within: 0.2 },
+      { check: "settle", track: "row.y", to, within: 0.1 },
+    ]]];
+  });
+
+  // The lines under a right code draw together and fold up into a tick.
+  await scenario("Code Field", async () => {
+    const { page, card } = await open("inputs/CodeField");
+    const lines = `${card} [data-state] path`;
+    await page.locator(`${card} input`).focus();
+    const folded = await record(page, async time => {
+      await page.keyboard.type("248061");
+      await time.advance(1600);
+    }, { tracks: [{ name: "lines.width", selector: lines, property: "width" }], tailMs: 300 });
+    const to = await page.locator(lines).evaluate(element => element.getBoundingClientRect().width);
+    await page.close();
+    return [["the lines folding into a tick", folded, [
+      { check: "stall", track: "lines.width" },
+      { check: "snap", track: "lines.width", to, within: 0.5 },
+      { check: "settle", track: "lines.width", to, within: 0.1 },
+    ]]];
+  });
 } finally {
   await browser.close();
   await server.close();
