@@ -1,13 +1,19 @@
 /* The menu folds into two rows by the room it has, not by the screen's. A parent that shrinks
-   to fit asks how wide it is, so it answers with enough to stay in one, or the whole screen. */
+   to fit asks how wide it is, so it answers with enough to stay in one, where a screen has that. */
 .room {
   display: flex;
   justify-content: center;
   width: 100%;
   min-width: 0;
   container-type: inline-size;
-  contain-intrinsic-inline-size: min(41rem, 100vw);
+  contain-intrinsic-inline-size: 41rem;
   pointer-events: none;
+}
+
+@media (max-width: 41rem) {
+  .room {
+    contain-intrinsic-inline-size: 17rem;
+  }
 }
 
 .root {

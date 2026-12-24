@@ -48,9 +48,10 @@ describe("MenuPill motion contract", () => {
   });
 
   test("its room gives way beside others in a row, and has a width of its own in a parent that shrinks to fit", () => {
-    const room = ruleFor(css, ".room").body;
-    expect(declarations(room, "min-width")).toEqual(["0"]);
-    expect(declarations(room, "contain-intrinsic-inline-size")).toEqual(["min(41rem, 100vw)"]);
+    const rooms = cssRules(css).filter(rule => rule.selector === ".room");
+    expect(rooms.flatMap(rule => declarations(rule.body, "min-width"))).toEqual(["0"]);
+    expect(rooms.flatMap(rule => declarations(rule.body, "contain-intrinsic-inline-size"))).toEqual(["41rem", "17rem"]);
+    expect(css).toMatch(/@media \(max-width: 41rem\) \{\s*\.room \{\s*contain-intrinsic-inline-size: 17rem;/);
   });
 
   test("reduced motion stops the pill, the clip and every word", () => {
