@@ -1,6 +1,6 @@
 import type { Mesh } from "../../../src/live/shaders/AirLab/mesh";
 import { Builder } from "../../../src/live/shaders/AirLab/mesh";
-import { ahmedMesh, sphereMesh, wingMesh } from "../../../src/live/shaders/AirLab/shapes";
+import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "../../../src/live/shaders/AirLab/shapes";
 
 type P = [number, number, number];
 /** A published value: a range where sources differ, and how far past it `air:check` lets a climb end. */
@@ -104,6 +104,7 @@ export const flows: Flow[] = [
   { name: "Cube", ...bluff, mesh: cube, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.05, 1.05], within: 0.1 }], sizes: [24, 36, 48, 72] },
   { name: "Disc", ...bluff, mesh: disc, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.17, 1.17], within: 0.1 }], sizes: [36, 48, 72] },
   { name: "Sphere, tripped", ...bluff, mesh: () => sphereMesh(), turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [0.1, 0.2], within: 0 }], sizes: [36, 60, 100] },
+  { name: "Race car", kind: "body", re: 2.5e7, mesh: () => carMesh(0.04), turbulent: { speed: 240 / 3.6, road: true }, known: [], sizes: [150, 210, 300], from: 1.5, until: 3 },
   { name: "Square plate", held: true, ...bluff, mesh: plate, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.18, 1.28] }], sizes: [36, 48, 72] },
   { name: "Rod end on", held: true, ...bluff, mesh: () => rod(2.5), turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [0.81, 0.85] }], sizes: [36, 48, 72] },
 ];

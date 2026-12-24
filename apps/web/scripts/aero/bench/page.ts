@@ -245,7 +245,7 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
   const mesh = f.mesh!();
   const t = f.turbulent;
   let p: Plan;
-  if (t) p = plan(mesh, { speed: t.speed, grid: 1, road: t.road, belt: false, cell: longest(mesh.xyz) / size });
+  if (t) p = plan(mesh, { speed: t.speed, grid: 1, road: t.road, belt: !!mesh.axles, cell: longest(mesh.xyz) / size });
   else if (f.kind === "body") p = slowly(plan(mesh, { speed: 1, grid: 1, road: false, belt: false, cell: 1 / size, nu: 1 / f.re, laminar: true }));
   else p = across(size, f.re);
   if (even) p = level(p);

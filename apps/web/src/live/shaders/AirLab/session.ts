@@ -179,7 +179,9 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     return Math.max(0, left);
   }
   function reading(): Loaded | null {
-    const kept = run?.samples.filter(s => s.t - run!.before > run!.from) ?? [];
+    let kept = run?.samples.filter(s => s.t - run!.before > run!.from) ?? [];
+    // Until the first grid's air has settled, the later half of what there is gives an early word.
+    if (!kept.length && !readings.length) kept = run?.samples.slice(run.samples.length >> 1) ?? [];
     return kept.length ? { cells: run!.plan.length / finest(run!.plan), loads: average(kept) } : null;
   }
   const send = (phase: Report["phase"], message?: string) => {

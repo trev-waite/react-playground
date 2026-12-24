@@ -292,8 +292,14 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     plane = ((links >> 18u) & 3u) == 1u;
   }` : ""}
   ${wall && !laminar ? `var far = Probe();
+  // Cells up from this one that the air is read at: two, or one where another wall is that near.
+  var reach = 2.0;
   if (record) {
-    far = probe(b, vec3u(lx, ly, lz), 2.0 * nrm);
+    far = probe(b, vec3u(lx, ly, lz), reach * nrm);
+    if (far.clear <= 0.05) {
+      let nearer = probe(b, vec3u(lx, ly, lz), nrm);
+      if (nearer.clear > 0.5) { reach = 1.0; far = nearer; }
+    }
     // Slots with no open cell in reach just grip.
     crevice = !plane || far.clear <= 0.05;
     slides = !crevice && far.share > 0.5;
@@ -326,7 +332,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     clear = far.clear;
     // Thin boundary-layer equation: the pressure gradient along the wall adds to the shear with
     // height, on top of the law of the wall. Rising pressure slows the lowest air until it stalls.
-    let top = tall + 2.0;
+    let top = tall + reach;
     var ut = wallLaw(up, top, nu);
     // The layer answers over its own turnover time, so passing sound leaves it alone.
     let k = 6u * tag - 3u;
@@ -346,7 +352,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     let run = max(bitcast<f32>(walls[w + 1u]), 1.0);
     let edge = 0.37 * run * pow(up * run / nu, -0.2);
     let pick = mix(clamp(dot(me.xyz - body, along), slow, max(up, slow)), slow, min(edge / top, 1.0));
-    goal = body + rise * height / (height + 2.0) * nrm + pick * along;
+    goal = body + rise * height / (height + reach) * nrm + pick * along;
     // In the log layer the Spalart-Allmaras variable is kappa * u_tau * y.
     wallNut = 0.41 * ut * tall;
     // Air above a thin layer pulls on it no harder than at its edge.
@@ -390,7 +396,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     // A wall square to the grid is flat, and air that leaves past its edge says nothing about its bend.
     let flat = max(abs(nrm.x), max(abs(nrm.y), abs(nrm.z))) > 0.9999;
     let turn = select(-3.0 * dot(me.x * gx + me.y * gy + me.z * gz, nrm), 0.0, flat);
-    felt = mix(r, open - 2.0 * turn, clear) - height * turn;
+    felt = mix(r, open - reach * turn, clear) - height * turn;
     ${Q.slice(1).map(q => `if ((links & ${1 << (q - 1)}u) != 0u) { force -= ${2 * W[q]!} * felt * vec3f(${CX[q]}.0, ${CY[q]}.0, ${CZ[q]}.0); }`).join("\n    ")}
   }
   // What the model's own area adds to the area these links stand for.

@@ -7,9 +7,9 @@ export type Climb = { cells: number[]; pass: number; first: number; fixed: [bool
 /** One grid of a climb: its finest cell, where it sits by parts of that cell, and the stretch its loads are averaged over, in model lengths. */
 export type Rung = { cell: number; seat: V3; from: number; until: number };
 
-// Cells across the front of a model on the first grid. A car's wings need more.
+// Cells across the front of a model on the first grid. A car's needs two or three of them under its floor.
 const FIRST = 20,
-  WHEELED = 45,
+  WHEELED = 93,
   // How much finer each size is than the last: twice the work.
   FINER = 2 ** 0.25,
   // Seconds of solving a brief climb may take.
@@ -25,7 +25,7 @@ export function ladder(mesh: Mesh, grid: number, road: boolean, first = 0): Clim
   return {
     cells: Array.from({ length: steps + 1 }, (_, k) => coarse * (cell / coarse) ** (steps && k / steps)),
     // A wake turns over in the time its thickness takes, not the model's length.
-    pass: mesh.axles ? 0.4 : (1 + Math.min(H, W) / length) / 2,
+    pass: mesh.axles ? 0.25 : (1 + Math.min(H, W) / length) / 2,
     first,
     fixed: [road, mesh.half],
   };

@@ -5,6 +5,8 @@ export type Estimate = { value: number; error: number };
 // Loads drift with cell size to this power, by one of so many times what the grid's position sways them.
 const TREND = 1,
   DRIFTS = [0.25, 0.5, 1, 2, 4, 8, 16],
+  // The finest grid is seldom further off than this much of the load by its drift alone.
+  FAR = 0.4,
   // The sway falls with cell size to this power, and is about so much of the load on the finest grid before any are seen.
   SWAY = 1,
   USUAL = 0.08,
@@ -17,7 +19,7 @@ const TREND = 1,
  * Combines one load as read on grids of different sizes, coarse to fine, that each sit differently in their cells.
  * A reading is the true value, plus a drift that shrinks with the cells, plus a sway that depends on where
  * surfaces happen to cut them. Each strength of drift gives its own best guess, and they count by how well they
- * explain the readings. What scatter that leaves sets the error. `size` is how large a load counts as big. The value
+ * explain the readings and how likely so large a drift is. What scatter that leaves sets the error. `size` is how large a load counts as big. The value
  * is the readings weighed by `weights`, which also split it into the parts that make it up.
  */
 export function estimate(cells: number[], values: number[], size: number): Estimate & { weights: number[] } {
@@ -37,7 +39,7 @@ export function estimate(cells: number[], values: number[], size: number): Estim
     const off = values.map(v => v - value);
     const scatter = sum(i => off[i]! ** 2) - k * sum(i => drift[i]! * off[i]!) ** 2;
     const spread = (WORTH * (USUAL * size) ** 2 + scatter) / free;
-    return { weights, value, doubt: spread / total, fit: -0.5 * (free * Math.log(spread) + Math.log(odds) + Math.log(total)) };
+    return { weights, value, doubt: spread / total, fit: -0.5 * ((strength ** 2 * spread) / (FAR * size) ** 2 + free * Math.log(spread) + Math.log(odds) + Math.log(total)) };
   });
   const best = Math.max(...guesses.map(g => g.fit));
   const shares = guesses.map(g => Math.exp(g.fit - best)),

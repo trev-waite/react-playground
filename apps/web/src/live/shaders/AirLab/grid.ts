@@ -103,7 +103,7 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
   // Behind a blunt back the pull is set where the air leaves the edges, so the finest cells run on past them. A
   // wing's is set at its nose and tail, and it needs none beyond. How far goes by the thinner way across.
   const thin = Math.min(H, W);
-  const near = top - Math.min(2, Math.max(blunt(mesh, H * W) ? 0 : 1, Math.floor(Math.log2(thin / 80 / dx))));
+  const near = top - (mesh.axles ? 2 : Math.min(2, Math.max(blunt(mesh, H * W) ? 0 : 1, Math.floor(Math.log2(thin / 80 / dx)))));
   const boxes = [
     { level: near, box: around(0.06 * thin, 0.6 * thin, 0.12 * thin) },
     { level: near - 1, box: around(0.25 * thin, 2 * thin, 0.3 * thin) },
@@ -193,7 +193,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   const WORDS = 16,
     GROUND = 255,
     REACH = 16,
-    NARROW = 4;
+    NARROW = 2;
   const M = p.levels,
     top = M - 1;
   const xyz = mesh.xyz;
