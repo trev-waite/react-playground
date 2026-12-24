@@ -173,7 +173,7 @@ export function* nose(car: Mesher) {
     tube(orange, [-2.17, 0.5, s * 0.065], [-2.159, 0.5, s * 0.065], 0.012);
     for (const h of [0.5, 0.565]) ellipsoid(alloy, [-2.168, h, s * 0.084], 0.006, 0.009, 0.009);
   }
-  // Stand-ins seen from outside. The detailed seat and wheel replace them up close.
+  // Stand-ins seen from outside. The detailed cockpit replaces them up close, with the same seat.
   panel([0, 0, 0], "standIn");
   for (const s of [-1, 1]) {
     // One continuous halo arc: out of the engine cover's shoulder, along the

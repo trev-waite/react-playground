@@ -16,7 +16,7 @@ export function* chassisSteps(car: Mesher) {
   const { panel, fairing, grid, tube, lathe, laminate, fastener } = car;
   yield* nose(car);
   panel();
-  floorBody(car);
+  yield* floorBody(car);
   yield;
   for (const s of [-1, 1]) {
     panel();

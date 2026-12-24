@@ -13,13 +13,14 @@ import { loads, operatingLoads, platform } from "./loads";
 import { floorCorner } from "./cornerMesh";
 import { floorBody } from "./floorMesh";
 import { lamp } from "./materials";
+import { table } from "./maths";
 import { mesher } from "./mesher";
 import { powerUnitSteps } from "./powerUnitMesh";
 import { finishFragment, fragment } from "./shaders";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
 import { brakeOpening, suspensionPose } from "./suspension";
-import { loadedTread, slickProfile, tyreWake } from "./tyres";
+import { hubHeight, loadedTread, rearTyre, slickProfile, tyreWake, wheelCenter } from "./tyres";
 import { slices } from "./slices";
 import { bulkheads } from "./bulkheads";
 import { volumeFlow } from "./volumeFlow";
@@ -278,7 +279,7 @@ test("air over the front wing, through the suspension, past the bargeboard and o
 
 test("nothing above the diffuser hangs through its roof, and every vertex rides with the body, the wheels or between", () => {
   const floor = mesher();
-  floorBody(floor);
+  complete(floorBody(floor));
   const { start, end } = car.panels.find(p => p.end - p.start === floor.indices.length)!;
   const { vertices: v, indices } = car;
   // A negative share would name a moving joint, which the closed car has none of.
@@ -326,8 +327,25 @@ test("each slat ahead of the rear tyre falls from its lip to pass under the next
       expect(above(lip, z)).toBeGreaterThan(floorTop(lip, .55) + .025);
     }
     // The last one climbs to the floor's rear edge instead.
-    expect(above(-.33, z)).toBeGreaterThan(above(-.36, z) + .01);
+    expect(above(-.342, z)).toBeGreaterThan(above(-.36, z) + .004);
   }
+});
+
+test("the floor's rear corner clears the rear tyre at the highest ride", () => {
+  const corner = mesher();
+  floorCorner(corner, 1);
+  const { vertices: v } = corner;
+  const highest = .095;
+  // The tread and shoulder, from the crown out to the widest point.
+  const section = table(slickProfile(false).slice(4).toReversed());
+  let clearance = Infinity;
+  for (let i = 0; i < v.length; i += 10) {
+    const [x, y, z] = v.slice(i, i + 3) as Point;
+    const across = Math.abs(z - wheelCenter(rearTyre));
+    if (across > rearTyre.width / 2) continue;
+    clearance = Math.min(clearance, Math.hypot(x, y + highest - hubHeight(rearTyre)) - section(across));
+  }
+  expect(clearance).toBeGreaterThan(.002);
 });
 
 test("the shoulder's crown runs into the diffuser's slope without a crease", () => {

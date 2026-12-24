@@ -5,7 +5,7 @@ import { clamp, mix, pi, smooth, table, tau, type V } from "./maths";
 import type { Mesher } from "./mesher";
 
 // Skins share the solver's step, keel and expansion curve.
-export function floorBody(car: Mesher) {
+export function* floorBody(car: Mesher) {
   const { grid, laminate, tube } = car;
   const { lead, exit, step, wall, corner, skin } = floorPlan;
   const flat = (x: number, v: number): V => {
@@ -87,7 +87,9 @@ export function floorBody(car: Mesher) {
         s * (floorHalf(x) + 0.009 * Math.sin(roll) - 0.012 * v),
       ];
     });
+    yield;
     floorCorner(car, s);
+    yield;
     // The roof turns down into the sidewall round a wide corner.
     grid(weave, 32, 8, (u, v) => {
       const x = mix(rampStart, exit, u);

@@ -23,7 +23,8 @@ const wallTop = table([
 // next one. Outboard its front edge hooks forward and turns down into a flank
 // on the floor's edge, and a notch parts the two behind. Stations run from the
 // wall to the edge: the front edge's x, height and share of the slots' width,
-// then the rear edge's. The last slat climbs to the floor's rear edge instead.
+// then the rear edge's. The last slat climbs to the floor's rear edge instead,
+// cut back outboard to clear the tyre when the body rides high.
 const sheets = [
   [
     [lipStart, 0.0592, 0, -0.637, 0.064, 0],
@@ -54,10 +55,10 @@ const sheets = [
   ],
   [
     [-0.368, 0.117, 0, peak, 0.15, 0],
-    [-0.364, 0.115, 0.3, -0.322, 0.142, 0.3],
-    [-0.359, 0.112, 0.6, -0.332, 0.13, 0.6],
-    [-0.355, 0.107, 0.84, -0.337, 0.12, 0.84],
-    [-0.352, 0.102, 0.95, -0.338, 0.112, 0.96],
+    [-0.367, 0.114, 0.3, -0.339, 0.123, 0.3],
+    [-0.364, 0.111, 0.6, -0.34, 0.119, 0.6],
+    [-0.359, 0.106, 0.84, -0.34, 0.115, 0.84],
+    [-0.355, 0.101, 0.95, -0.34, 0.109, 0.96],
   ],
 ];
 
