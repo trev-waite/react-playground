@@ -6,5 +6,5 @@ export const meta: FamilyMemberMeta = {
 };
 
 export default function WireSpherePreview() {
-  return <WireSphere />;
+  return <WireSphere size={80} />;
 }

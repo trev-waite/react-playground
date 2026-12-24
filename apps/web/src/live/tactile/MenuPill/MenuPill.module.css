@@ -255,6 +255,36 @@
   }
 }
 
+/* The same fold in a narrow container, such as a card, however wide the screen. */
+@container (max-width: 40rem) {
+  .root {
+    --pill-open-height: calc(var(--pill-height) * 2 - 4px);
+  }
+
+  .root[data-open] .pill {
+    height: var(--pill-open-height);
+  }
+
+  .links {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 0;
+    height: var(--pill-open-height);
+    padding: 0 1.15rem;
+    clip-path: inset(0 calc(50% - var(--pill-closed-width) / 2) calc(100% - var(--pill-height)) round 40px);
+  }
+
+  .divider:first-of-type {
+    flex-basis: 100%;
+    height: 1px;
+    margin: 1.5px 0;
+  }
+
+  .root[data-open] .trigger {
+    top: calc(var(--pill-open-height) - var(--pill-height) / 2);
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .item:hover {
     color: #fff;

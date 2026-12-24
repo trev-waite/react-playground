@@ -1,0 +1,6 @@
+/* The gap the opening menu needs above the button, kept below it too. */
+.stage {
+  width: 22.5rem;
+  max-width: 100%;
+  padding-top: 24px;
+}

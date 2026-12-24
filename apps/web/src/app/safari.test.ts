@@ -127,6 +127,6 @@ describe("Safari frame rate", () => {
   });
 
   test("the Stretch Slider's handle halves move on their own layers, so a slow drag leaves no trails", async () => {
-    expect(await rule("src/live/inputs/StretchSlider/StretchSlider.module.css", ".half")).toContain("will-change: transform");
+    expect(await rule("src/live/tactile/StretchSlider/StretchSlider.module.css", ".half")).toContain("will-change: transform");
   });
 });
