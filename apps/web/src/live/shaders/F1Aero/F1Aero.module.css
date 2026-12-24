@@ -5,7 +5,7 @@
   width: 100%;
   height: 100%;
   color: var(--fg);
-  background: var(--paper-bottom);
+  background: var(--stage, none), var(--paper-bottom);
   font: 400 13px/1.3 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   font-variant-numeric: tabular-nums;
   --pad: 16px;
@@ -79,6 +79,10 @@
   cursor: crosshair;
 }
 
+.root canvas[data-near]:not(:active) {
+  cursor: pointer;
+}
+
 .root:has(canvas:focus-visible):after {
   content: "";
   position: absolute;
@@ -93,18 +97,20 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  font-size: 9px;
+  font-size: 12px;
   white-space: nowrap;
   transform: var(--scene);
   transition: transform var(--pull);
 }
 
-.root .tags>div {
+.root .tags button {
   position: absolute;
-  left: 0;
-  top: 0;
-  width: 0;
-  height: 0;
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  pointer-events: none;
 }
 
 .root .tags [hidden],
@@ -112,15 +118,22 @@
   display: none;
 }
 
-.root .tags>div:before {
+.root .tags button:before {
   content: "";
   position: absolute;
-  left: -2px;
-  top: -2px;
-  width: 4px;
-  height: 4px;
+  inset: 5px;
   border-radius: 50%;
   background: var(--swirl);
+  box-shadow: 0 0 0 1px var(--glass);
+  transition: scale 0.16s;
+}
+
+.root .tags [aria-expanded=true] {
+  z-index: 1;
+}
+
+.root .tags [aria-expanded=true]:before {
+  scale: 1.4;
 }
 
 .root .tags [data-spin=cw] {
@@ -131,21 +144,27 @@
   --swirl: var(--reverse, #ff9145);
 }
 
-.root .tags p {
+.root .tags button>span {
   position: absolute;
-  left: 8px;
-  top: -6px;
+  left: 16px;
+  top: -4px;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 12px;
-  margin: 0;
-  padding: 0 4px;
-  border-radius: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
   background: var(--glass);
   box-shadow: inset 0 0 0 1px var(--hair);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  transform-origin: left;
+  transition: opacity 0.16s, scale 0.16s;
+}
+
+.root .tags [aria-expanded=false]>span {
+  opacity: 0;
+  scale: 0.9;
 }
 
 .root .tags i {
@@ -159,9 +178,10 @@
   color: var(--fg);
 }
 
-.root .tags [data-flip] p {
+.root .tags [data-flip]>span {
   left: auto;
-  right: 8px;
+  right: 16px;
+  transform-origin: right;
 }
 
 .root .probe[hidden] {
@@ -264,8 +284,10 @@
   gap: 16px;
 }
 
+/* Close up, the car reaches behind the figures. */
 .root header>div:first-child {
   min-width: 0;
+  text-shadow: 0 0 2px var(--paper-bottom), 0 0 8px var(--paper-bottom), 0 0 16px var(--paper-bottom);
 }
 
 .root .instruments {
@@ -544,6 +566,12 @@
 
 .root .hint:last-child {
   justify-content: flex-end;
+}
+
+@media (hover: none) {
+  .root .hint span + span {
+    display: none;
+  }
 }
 
 .root[data-moved] .hint.orbit {
@@ -1111,8 +1139,8 @@
   .root :is(footer, .estimate:not([data-hint])) {
     opacity: clamp(0, var(--open), 1);
   }
-  /* The modes are gone before the tools show in their place. */
-  .root .dock .seg {
+  /* The modes are gone before the tools show in their place, and the open controls leave the hint no clear ground. */
+  .root :is(.dock .seg, .estimate[data-hint]) {
     opacity: clamp(0, 1 - 2 * var(--open), 1);
   }
   .root .tools {
@@ -1138,7 +1166,7 @@
     right: var(--pad);
     left: var(--pad);
     width: auto;
-    max-height: calc(100% - 2 * var(--pad) - var(--bar) - var(--travel) - 8px);
+    max-height: calc(100% - 2 * var(--pad));
   }
 }
 
@@ -1166,9 +1194,6 @@
   .root strong {
     font-size: 24px;
   }
-  .root .notes {
-    max-height: calc(100% - 2 * var(--pad));
-  }
 }
 
 @container rig (max-width: 560px) and (max-height: 400px) {
@@ -1184,6 +1209,10 @@
   .root>* {
     --hood: 0px;
     --tray: 112px;
+  }
+  /* The page's own arrows stand over this end of a phone held sideways. */
+  .root :is(footer, .notes) {
+    right: calc(var(--pad) + 64px);
   }
   .root .dock {
     right: auto;

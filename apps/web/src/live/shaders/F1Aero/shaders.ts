@@ -204,7 +204,7 @@ void main(){
     if(eye.y<0.||paintMode==2)discard;
     vec2 g=abs(fract(p.xz*2.+.5)-.5);
     vec2 line=1.-smoothstep(vec2(0.),fwidth(p.xz)*2.1,g);
-    float fade=1.-smoothstep(.89,2.84,length(vec2(max(0.,abs(p.x+1.72)-1.54),p.z)));
+    float fade=1.-smoothstep(painted?.4:.89,painted?2.5:2.84,length(vec2(max(0.,abs(p.x+1.72)-1.54),p.z)));
     float halfWidth=frontAxle?${frontTyre.width / 2}:${rearTyre.width / 2};
     float wheelZ=frontAxle?${wheelCenter(frontTyre)}:${wheelCenter(rearTyre)};
     float contact=exp(-sq(min(abs(p.x),abs(p.x+${-frontAxle}))/.244)-sq((abs(p.z)-wheelZ)/halfWidth));
@@ -241,7 +241,7 @@ void main(){
       color=vec4(mix(ground,mark*shade,haze),1.);return;
     }
     if(painted){
-      float value=(.104+.032*max(line.x,line.y)+.027*pool)*shade;
+      float value=(.16+.035*max(line.x,line.y)+.07*pool)*shade;
       color=vec4(vec3(.92,1.,1.08)*value*fade,fade);return;
     }
     vec3 tone=ground*shade+(inkTone-ground)*.035*max(line.x,line.y);
@@ -288,9 +288,9 @@ void main(){
     }
     ao*=1.-.39*soft(p.x+2.23,.43)*soft(z-.818,.068)*soft(p.y-rideAt(p)-.11,.09);
     ao*=1.-.34*soft(p.x+2.23,.38)*soft(z-.814,.125)*soft(p.y-rideAt(p)-.06,.055);
-    ao*=1.-.58*soft(p.x+1.97,.215)*soft(z-.465,.151)*soft(p.y-rideAt(p)-.43,.105);
-    ao*=1.-.35*soft(p.x+2.055,.046)*soft(z-.621,.029)*soft(p.y-rideAt(p)-.585,.025);
-    ao*=1.-.32*soft(p.x+2.03,.059)*soft(z-.368,.04)*soft(p.y-rideAt(p)-.565,.035);
+    ao*=1.-.58*soft(p.x+2.2,.2)*soft(z-.4,.1)*soft(p.y-rideAt(p)-.54,.105);
+    ao*=1.-.35*soft(p.x+2.115,.046)*soft(z-.61,.029)*soft(p.y-rideAt(p)-.645,.025);
+    ao*=1.-.32*soft(p.x+2.09,.059)*soft(z-.385,.04)*soft(p.y-rideAt(p)-.645,.035);
     ao*=1.-.43*soft(p.x+1.34,.61)*soft(z-.46,.22)*soft(p.y-rideAt(p)-.185,.21);
     ao*=1.-.41*soft(length(vec2(p.x+${-frontAxle},p.y-${hubHeight(frontTyre)})),.334)*soft(z-.61,.192);
     if(lightFrame.z>1.6&&lightFrame.w<1.)ao=mix(ao,1.,.54);
@@ -310,13 +310,13 @@ void main(){
           float h=p.y-rideAt(p);
           float belt=.213+.147*(p.x+3.9)-.058*smoothstep(-2.59,-1.99,p.x);
           belt=mix(belt,.502,smoothstep(-2.29,-2.05,p.x));
-          belt*=1.-smoothstep(-1.605,-1.28,p.x);
+          belt*=1.-smoothstep(-1.8,-1.5,p.x);
           float aa=max(.0005,.55*fwidth(h-belt));
           if(p.x< -1.28)ink=mix(vec3(.065,.069,.078),ink,smoothstep(-aa,aa,h-belt));
           if(p.x< -3.86)ink=vec3(.065,.069,.078);
           if(p.x> -1.65 && p.x<-.27 && p.x+.93*h>-.954 && p.x+.93*h<-.336)ink=vec3(.06,.067,.086);
-          // Bare carbon below the sidepod overhang.
-          if(p.x> -1.65 && p.x<-.42 && h<.31)ink=vec3(.057,.058,.062);
+          // Bare carbon below the sidepod overhang, and under the cover behind it.
+          if(p.x> -1.65 && p.x<.4 && h<mix(.31,.41,smoothstep(-.7,-.45,p.x)))ink=vec3(.057,.058,.062);
         }
         if(k==13){
           float edge=p.y-rideAt(p)-.196-.11*(p.x+.84);
@@ -332,8 +332,10 @@ void main(){
         float bodyU=max(0.,(uv.x-.2)/.8);
         float split=sin(bodyU*10.+.35)*.023+.068;
         float paintMask=smoothstep(split,split+.002,angle)*(1.-smoothstep(.38,.382,angle));
-        paintMask*=smoothstep(.166,.168,uv.x);
-        paintMask*=1.-smoothstep(.32,.322,bodyU+.49*(angle-.18)) + smoothstep(.57,.572,bodyU+.49*(angle-.18));
+        // Bare carbon wraps the leading shoulder, and the last of the tail behind its orange tip.
+        paintMask*=smoothstep(.04,.042,bodyU+.24*(angle-.38))*(1.-smoothstep(.735,.737,bodyU));
+        float slant=bodyU-.3*(angle-.18);
+        paintMask*=1.-smoothstep(.195,.197,slant)+smoothstep(.41,.412,slant);
         ink=mix(vec3(.063,.072,.09),vec3(1.,.475,.047),paintMask);
         float panel=min(abs(bodyU-.12),abs(bodyU-.57));
         float footprint=max(fwidth(bodyU),.0001);
@@ -412,6 +414,7 @@ void main(){
         float loom=twill(vec3(uv,0.),r);
         ink=vec3(.086,.09,.096)+.05*loom;rough=.2;shine=.25+.09*loom;tool*=.3;
       }
+      if(part==50){ink=vec3(.012,.185,.225);rough=.18;shine=.3;tool=0.;}
       if(part==42){ink=vec3(.07,.078,.083);rough=.35;shine=.21;}
       if(part==49){
         float phase=uv.y*150.79645;
@@ -419,6 +422,7 @@ void main(){
         ink=vec3(.079,.082,.087)+.005*twillAmt;rough=.31;shine=.205+.009*twillAmt;
         tool*=.18;
       }
+      if(part==51){ink=vec3(.92,.63,.2);rough=.2;shine=.8;}
       if(part==44||part==46){ink=vec3(.77,.322,.118);rough=.23;}
       if(part==45){ink=vec3(1.,.405,.043);rough=.22;shine=.29;}
       if(part==47){
@@ -432,7 +436,7 @@ void main(){
     }
     float fresnel=pow(1.-clamp(facing,0.,1.),4.);
     vec3 env=studio(r,rough);
-    if(k==3||k==7||k==41||k==43||k==44||k==46||k==47||k==48){
+    if(k==3||k==7||k==41||k==43||k==44||k==46||k==47||k==48||k==51){
       // Brushed metals broaden the strip light along the grinding direction.
       float brush=soft(r.y-.45*r.z-.31,.045+rough*.32)*(.27+.73*abs(r.x));
       env=(env+vec3(.42,.435,.45)*brush)*mix(vec3(1.),ink/max(.001,max(ink.r,ink.b)),k==47?.35:.78);

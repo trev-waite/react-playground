@@ -22,8 +22,8 @@ type Fence = { x0: number; x1: number; low: number; high: number; curl: number; 
 // Baku's two fences ahead of the rear tyre. Each starts curled in behind the
 // one before, which leaves a slot, and bows away from the tyre it shields.
 export const floorFences: Fence[] = [
-  { x0: -0.715, x1: -0.55, low: 0.082, high: 0.128, curl: 0.034, bow: 0.012 },
-  { x0: -0.556, x1: -0.336, low: 0.112, high: 0.142, curl: 0.046, bow: 0.02 },
+  { x0: -0.715, x1: -0.55, low: 0.07, high: 0.102, curl: 0.034, bow: 0.005 },
+  { x0: -0.556, x1: -0.336, low: 0.084, high: 0.116, curl: 0.046, bow: 0.019 },
 ];
 
 export function fencePoint({ x0, x1, low, high, curl, bow }: Fence, u: number, v: number): [number, number, number] {
@@ -50,13 +50,26 @@ export const keelHalf = table([
 // The leading edge rolls up, so air meets a rounded lip on its way under.
 export const entry = (x: number) => 0.02 * (1 - smooth((x - floorPlan.lead) / 0.15)) ** 1.5;
 
-export const ramp = (x: number) => 0.155 * clamp((x - floorPlan.kick) / (floorPlan.exit - floorPlan.kick)) ** 1.1;
+// The kick is rounded over this length either side of it.
+const throat = 0.05;
+export const rampStart = floorPlan.kick - throat;
 
-// Mean height gained by the channel between the sidewalls, net of the keel.
-export const channelRise = (x: number) => (floorPlan.step + entry(x) + ramp(x)) * (1 - Math.min(1, keelHalf(x) / floorPlan.wall));
+export const ramp = (x: number) => {
+  const past = clamp(x, rampStart, floorPlan.exit) - floorPlan.kick;
+  const rounded = past < throat ? (past + throat) ** 2 / (4 * throat) : past;
+  return 0.155 * (rounded / (floorPlan.exit - floorPlan.kick)) ** 1.1;
+};
+
+/** Radius of the corner where the diffuser's roof turns down into its sidewalls. */
+export const roofCorner = (x: number) => Math.min(0.045, 0.6 * ramp(x));
+
+// Mean height gained by the channel between the sidewalls, net of the keel and the rounded corners.
+export const channelRise = (x: number) =>
+  (floorPlan.step + entry(x) + ramp(x)) * (1 - Math.min(1, keelHalf(x) / floorPlan.wall)) -
+  ((1 - pi / 4) * roofCorner(x) ** 2) / floorPlan.wall;
 
 // Each station of the bargeboard's two panels: x, foot, crown, z and cant.
-// The second panel's crown falls to its tail in one straight line.
+// The second panel's crown drops off a shoulder, then sweeps out to a blunt tail.
 export const boardPanels = [
   [
     [-2.515, 0.17, 0.366, 0.838, -0.018],
@@ -66,14 +79,16 @@ export const boardPanels = [
     [-2.398, 0.149, 0.42, 0.843, -0.028],
   ],
   [
-    [-2.39, 0.15, 0.421, 0.84, -0.03],
-    [-2.34, 0.152, 0.423, 0.834, -0.032],
-    [-2.302, 0.155, 0.419, 0.828, -0.033],
-    [-2.27, 0.16, 0.404, 0.821, -0.032],
-    [-2.195, 0.172, 0.362, 0.807, -0.027],
-    [-2.13, 0.182, 0.325, 0.794, -0.021],
-    [-2.06, 0.192, 0.286, 0.78, -0.015],
-    [-2.002, 0.2, 0.253, 0.766, -0.012],
+    [-2.39, 0.15, 0.422, 0.84, -0.03],
+    [-2.33, 0.156, 0.425, 0.832, -0.032],
+    [-2.28, 0.163, 0.415, 0.823, -0.033],
+    [-2.25, 0.168, 0.4, 0.818, -0.032],
+    [-2.215, 0.174, 0.371, 0.811, -0.029],
+    [-2.18, 0.18, 0.337, 0.804, -0.026],
+    [-2.145, 0.186, 0.311, 0.797, -0.022],
+    [-2.1, 0.194, 0.287, 0.788, -0.018],
+    [-2.05, 0.203, 0.27, 0.777, -0.015],
+    [-2.002, 0.211, 0.259, 0.766, -0.012],
   ],
 ] satisfies [number[][], number[][]];
 
@@ -84,6 +99,9 @@ const boardFoot = table(boardLine.map(([x, foot]) => [x, foot]));
 
 /** The bargeboard's lower edge at a station: x, height and half-width. */
 export const boardFootAt = (x: number): [number, number, number] => [x, boardFoot(x), boardSide(x)];
+
+/** Height of the stay from the tub to the board, by its distance from the centreline. */
+export const boardBrace = (z: number) => 0.36 - 0.286 * (Math.abs(z) - 0.28);
 
 // Circulation of the board over inlet speed, positive when it turns air
 // inboard. Thin-aerofoil theory on its plan shape, with Helmbold's low-aspect
@@ -120,7 +138,9 @@ export const floorLanes = [
 export function deck(x: number, z: number) {
   const side = Math.abs(z);
   const flank = smooth((side - keelHalf(x) - 0.006) / 0.06);
-  return flank * (floorPlan.step + entry(x) + ramp(x) * (1 - smooth((side - floorPlan.wall) / 0.02)));
+  const radius = roofCorner(x);
+  const corner = radius - Math.sqrt(Math.max(0, radius ** 2 - clamp(side - floorPlan.wall + radius, 0, radius) ** 2));
+  return flank * (floorPlan.step + entry(x) + Math.max(0, ramp(x) - corner) * (1 - smooth((side - floorPlan.wall) / 0.02)));
 }
 
 export const floorTop = (x: number, z: number) =>
@@ -139,3 +159,20 @@ export const floorStrips = Array.from({ length: 160 }, (_, i) => {
   const width = 2 * wall + Math.max(0, floorSolid(x) - wall) * (1 - smooth((x - corner + 0.12) / 0.12));
   return { x, dx, width, rise: channelRise(x), climb: channelRise(x + dx / 2) - channelRise(x - dx / 2) };
 });
+
+// The diffuser's shoulder swells ahead of the rear tyre, over a half-round section.
+export const shoulderStart = -0.5,
+  shoulderEnd = -0.175,
+  shoulderZ = 0.34;
+
+export function shoulderAt(x: number) {
+  const swell = Math.sqrt(1 - (1 - clamp((x - shoulderStart) / (0.75 * (shoulderEnd - shoulderStart)))) ** 2);
+  return { half: 0.02 + 0.09 * swell, rise: 0.082 * swell };
+}
+
+/** The top of the floor beside the rear tyre, over the shoulder where it covers the point or ends just ahead of it. */
+export function shoulderTop(x: number, z: number) {
+  const { half, rise } = shoulderAt(x);
+  const across = (z - shoulderZ) / half;
+  return floorTop(x, z) + (x < shoulderEnd + 0.04 && Math.abs(across) < 1 ? rise * Math.sqrt(1 - across * across) : 0);
+}

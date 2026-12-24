@@ -1,4 +1,5 @@
 import type { Batch } from "./batch";
+import { basePressure } from "./car";
 import { carBox, fieldRide, velocityRange } from "./carField";
 import { slices } from "./slices";
 import { solve } from "./solve";
@@ -135,7 +136,7 @@ float surfaceCp(vec3 p,vec3 n,int k,float lift,out int region){
   }else{
     // Steep aft-facing skin sits in separated flow, without the recovery
     // an ideal fluid would show.
-    cp=mix(cp,min(cp,-.14),smoothstep(.45,.8,n.x));
+    cp=mix(cp,min(cp,${f(basePressure)}),smoothstep(.45,.8,n.x));
     region=ahead?(p.x< -3.63?(z>.6?15:16):p.x> -2.48&&z>.55&&body.y<.36?20:17):
       k==14?18:p.x>.02&&z>.5&&body.y>.3?21:19;
   }

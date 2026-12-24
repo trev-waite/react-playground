@@ -1,6 +1,6 @@
 import { watchTone } from "@/live/kit/Stage/tone";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { baseline } from "./car";
+import { baseline, topSpeed } from "./car";
 import { icon, Segmented, signed, Slider } from "./Controls";
 import { DriverInputs, DriverModes, DriverReadings } from "./DriverPanel";
 import { driveRatio, finalDrive } from "./drivetrain";
@@ -14,7 +14,7 @@ import { type Tone, toneOrder, toneStyles } from "./tones";
 import { useTray } from "./tray";
 import { tunnel, type Interior, type Tunnel } from "./tunnel";
 import { rearTyre, rollingRatio } from "./tyres";
-import { axleName, type Drive, driveDefaults, driveViews, home, inspectionView, type Mode, modes, type Perch, perches, type Settings, type Study, views } from "./views";
+import { axleName, centred, type Drive, driveDefaults, driveViews, home, inspectionView, type Mode, modes, type Perch, perches, type Settings, type Study, views } from "./views";
 import { wakeRise } from "./wake";
 
 const driveControls = [
@@ -27,7 +27,7 @@ const controls = [
   ["ride", "Static ride", 18, 95, 1, "mm"],
   ["frontOpening", "Front flap", 0, 100, 1, "%"],
   ["opening", "Rear flap", 0, 100, 1, "%"],
-  ["speed", "Air speed", 60, 340, 5, "km/h"],
+  ["speed", "Air speed", 60, topSpeed, 5, "km/h"],
 ] as const;
 const viewNames = Object.keys(views) as (keyof typeof views)[];
 const studies = (Object.keys(driveViews) as Study[]).filter(name => name !== "Cockpit");
@@ -68,7 +68,7 @@ export function F1Aero() {
   const info = useRef<HTMLButtonElement>(null);
   const play = useRef<HTMLButtonElement>(null);
   const sim = useRef<Tunnel>(null);
-  const savedCamera = useRef({ view: home, pressure: false });
+  const savedCamera = useRef({ view: centred(home), pressure: false });
 
   // On track the springs carry the downforce. In power-unit mode the car is parked.
   const platformState = drive ? parkedAt(setup) : settled(setup);
@@ -100,7 +100,7 @@ export function F1Aero() {
     accent,
     tone,
   };
-  const state = useRef<Settings>({ ...settings, room: 1, view: { ...home } });
+  const state = useRef<Settings>({ ...settings, room: 1, view: centred(home) });
   const { root, tray, handle, open, toggle, grip } = useTray(makeRoom);
   useLayoutEffect(() => {
     probe.current!.hidden = true;
@@ -139,7 +139,7 @@ export function F1Aero() {
     sim.current?.wake();
   }
   function aim(view: Partial<Settings["view"]>) {
-    Object.assign(state.current.view, view);
+    Object.assign(state.current.view, { panX: 0, panY: 0, panZ: 0 }, view);
     probe.current!.hidden = true;
     sim.current?.wake();
   }
@@ -167,6 +167,8 @@ export function F1Aero() {
   }
   function look(label: keyof typeof views) {
     focusOn(label);
+    // These two are views of the air itself.
+    if (label === "Volume" || label === "Wake") showAir(true);
     if (focus === label || views[focus] !== views[label]) aim(views[label]);
   }
   function reset() {
@@ -215,9 +217,11 @@ export function F1Aero() {
               : null
     : pressure
       ? "Point at the car to read its pressure"
-      : focus === "Sidepod"
-        ? "Shoulder and undercut flow"
-        : null;
+      : vortices
+        ? "Pick a dot to name its vortex"
+        : focus === "Sidepod"
+          ? "Shoulder and undercut flow"
+          : null;
   return (
     <div
       ref={root}
@@ -232,10 +236,10 @@ export function F1Aero() {
       <canvas
         ref={canvas}
         tabIndex={0}
-        aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Pinch or use plus and minus to zoom. Double-click or Home restores the camera. Space plays or pauses."
+        aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Pinch a part to zoom in on it, or use plus and minus. Hold Shift to slide. Double-click or Home restores the camera. Space plays or pauses."
       />
       <RaceControls car={car} spots={spots} active={cockpit} />
-      <div ref={tags} className={styles.tags} aria-hidden="true" hidden={!vortices || !!drive} />
+      <div ref={tags} className={styles.tags} role="group" aria-label="Vortex names" hidden={!vortices || !!drive} />
       <div ref={probe} className={styles.probe} hidden>
         <b />
         <span />
@@ -272,8 +276,8 @@ export function F1Aero() {
             ) : (
               (
                 [
-                  ["Downforce", down, 15000, reference.down],
-                  ["Drag", drag, 4400, reference.drag],
+                  ["Downforce", down, 22000, reference.down],
+                  ["Drag", drag, 6400, reference.drag],
                 ] as const
               ).map(([name, value, max, from]) => (
                 <div key={name} role="group" aria-label={name + " estimate"}>
@@ -344,7 +348,7 @@ export function F1Aero() {
               title="Cutaway"
               aria-pressed={drive.cutaway}
               onClick={() => {
-                if (drive.brakes) Object.assign(state.current.view, driveViews[drive.study]);
+                if (drive.brakes) aim(driveViews[drive.study]);
                 setDrive({ ...drive, brakes: false, cutaway: !drive.cutaway });
               }}
             >
@@ -452,7 +456,7 @@ export function F1Aero() {
                   aria-pressed={drive.brakes}
                   onClick={() => {
                     const brakes = !drive.brakes;
-                    Object.assign(state.current.view, inspectionView(drive.study, brakes));
+                    aim(inspectionView(drive.study, brakes));
                     setDrive({ ...drive, brakes, cutaway: brakes || drive.cutaway });
                   }}
                 >
@@ -505,7 +509,14 @@ export function F1Aero() {
               </button>
             </>
           )}
-          <span className={hint ? styles.hint : `${styles.hint} ${styles.orbit}`}>{hint ?? (cockpit ? "Drag to look around · pinch to zoom" : "Drag to orbit · pinch to zoom")}</span>
+          <span className={hint ? styles.hint : `${styles.hint} ${styles.orbit}`}>
+            {hint ?? (
+              <>
+                <span>Drag to {cockpit ? "look around" : "orbit"} · pinch to zoom</span>
+                <span>, or Ctrl + scroll</span>
+              </>
+            )}
+          </span>
           {drive ? null : vortices ? (
             <div className={`${styles.scale} ${styles.rotation}`} data-overlay title="Streamwise rotation seen from behind the car">
               <span>Clockwise</span> seen from behind · m²/s <span>Counterclockwise</span>

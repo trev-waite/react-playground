@@ -134,17 +134,16 @@ export function wingPressures(
   return out;
 }
 
-// Velocity each wing adds to the free stream, in its own section plane.
-export function wingWash({ foreWing, field }: ReturnType<typeof loads>) {
+// Velocity each wing adds to the air round the body, in its own section plane.
+export function wingWash({ foreWing, field, wake }: ReturnType<typeof loads>) {
   const [nx, ny] = washSize;
   const out = new Float32Array(2 * nx * ny * 2);
   for (const [layer, box] of washBoxes.entries())
     for (let j = 0; j < ny; j++)
       for (let i = 0; i < nx; i++) {
-        const { u, w } = (layer ? field : foreWing.field)(
-          box.x + (box.width * (i + 0.5)) / nx,
-          box.y + (box.height * (j + 0.5)) / ny,
-        );
+        const x = box.x + (box.width * (i + 0.5)) / nx,
+          y = box.y + (box.height * (j + 0.5)) / ny;
+        const { u, w } = layer ? field(x, y, wake) : foreWing.field(x, y, 0);
         const p = 2 * (i + nx * (j + layer * ny));
         out[p] = u - 1;
         out[p + 1] = w;

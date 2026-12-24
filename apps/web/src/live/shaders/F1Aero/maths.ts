@@ -5,6 +5,32 @@ export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 export const bell = (x: number) => Math.exp(-x * x);
 export const smooth = (x: number) => clamp(x) ** 2 * (3 - 2 * clamp(x));
 
+/** Solves a linear system by Gaussian elimination with partial pivoting. Each row ends with its right-hand side. Overwrites the rows. */
+export function solveLinear(rows: Float64Array[]) {
+  const n = rows.length;
+  for (let j = 0; j < n; j++) {
+    let pivot = j;
+    for (let i = j + 1; i < n; i++) if (Math.abs(rows[i]![j]!) > Math.abs(rows[pivot]![j]!)) pivot = i;
+    const top = rows[pivot]!;
+    rows[pivot] = rows[j]!;
+    rows[j] = top;
+    for (let i = j + 1; i < n; i++) eliminate(rows[i]!, top, j);
+  }
+  const out = new Float64Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    const row = rows[i]!;
+    let sum = row[n]!;
+    for (let k = i + 1; k < n; k++) sum -= row[k]! * out[k]!;
+    out[i] = sum / row[i]!;
+  }
+  return out;
+}
+
+function eliminate(row: Float64Array, top: Float64Array, column: number) {
+  const f = row[column]! / top[column]!;
+  for (let k = column + 1; k < top.length; k++) row[k] = row[k]! - f * top[k]!;
+}
+
 export type V = [number, number, number];
 
 export const minus = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];

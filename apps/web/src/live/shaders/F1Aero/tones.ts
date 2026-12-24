@@ -50,6 +50,8 @@ export const tones = {
       glass: "#15181df2",
       mark: "linear-gradient(#ffffff2e,#ffffff14 70%)",
       markEdge: "#ffffff70",
+      // A lit studio wall, so that the car's black parts stand out as shapes.
+      stage: "radial-gradient(50% 34% at 50% 48%,#4a5661,#3d4751 24%,#262e36 52%,#14191e 78%,#0d101300)",
       cpScale: "linear-gradient(90deg,#288fff,#3cdb9f 64%,#ffe441 78%,#ff462f)",
       skinScale: `linear-gradient(90deg,${pressureStops.map(([at, hex]) => `${hex} ${50 + 50 * at}%`).join(",")})`,
       speedScale: "linear-gradient(90deg,#ff462f,#ffe441 45%,#3cdb9f 71%,#288fff)",
