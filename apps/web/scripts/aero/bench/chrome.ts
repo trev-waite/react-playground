@@ -6,7 +6,7 @@ const here = import.meta.dir;
 export const old = resolve(here, ".baseline");
 export const solvers = { old, new: resolve(here, "../../../src/live/shaders/AirLab") };
 
-async function bundle(dir: string) {
+export async function bundle(dir: string) {
   const solver: BunPlugin = {
     name: "air-solver",
     setup(build) {

@@ -74,7 +74,8 @@ export function readLoads({ laid, readings, samples }: { laid?: Laid; readings: 
     watched: vehicle ? -lift.value / 1000 : drag.value / (q * area),
     history: samples.map(s => ({ t: s.t, v: measure(total(s.loads, mesh).force) })),
     parts: ids.map(id => {
-      const force = [0, 1, 2].map(a => read(k => (readings[k]!.loads.get(id)?.force[a] ?? 0) * (mesh.half ? 2 : 1), most).value) as V3;
+      // Weighed as the whole is, so that they add up to it.
+      const force = [drag, lift, lift].map(({ weights }, a) => weights.reduce((sum, w, k) => sum + w * (readings[k]!.loads.get(id)?.force[a] ?? 0) * (mesh.half ? 2 : 1), 0)) as V3;
       return { id, name: mesh.names[id] ?? `Part ${id}`, force, share: measure(force) };
     }),
   };

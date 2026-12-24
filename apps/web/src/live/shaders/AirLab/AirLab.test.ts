@@ -73,14 +73,21 @@ test("an estimate sees through drift and sway, and says how far off it may be", 
   expect(flat.value).toBeCloseTo(2, 9);
   expect(flat.error / 2).toBeLessThan(0.12);
   // Readings that drift are followed to where they are going.
-  const drifting = estimate(cells, cells.map(n => 1 + 0.5 * (20 / n) ** 1.5), 1);
+  const drifting = estimate(cells, cells.map(n => 1 + (0.5 * 20) / n), 1);
   expect(Math.abs(drifting.value - 1)).toBeLessThan(0.05);
+  // Those that drift by another law than it takes them to still end inside the error.
+  for (const power of [0.7, 1.5, 2]) {
+    const { value, error } = estimate(cells, cells.map(n => 1 + 0.5 * (20 / n) ** power), 1);
+    expect(Math.abs(value - 1)).toBeLessThan(error);
+  }
   // One reading alone is worth little, and readings at odds with each other not much more.
   expect(estimate([20], [1], 1).error).toBeGreaterThan(0.2);
   expect(estimate(cells, cells.map((_, k) => (k % 2 ? 1.3 : 0.7)), 1).error).toBeGreaterThan(2 * flat.error * 0.5);
   // Parts add up to the whole.
   const [a, b] = [cells.map((_, k) => Math.sin(k)), cells.map((_, k) => Math.cos(3 * k))];
-  expect(estimate(cells, a, 1).value + estimate(cells, b, 1).value).toBeCloseTo(estimate(cells, a.map((v, k) => v + b[k]!), 1).value, 9);
+  const whole = estimate(cells, a.map((v, k) => v + b[k]!), 1);
+  const part = (values: number[]) => whole.weights.reduce((sum, w, k) => sum + w * values[k]!, 0);
+  expect(part(a) + part(b)).toBeCloseTo(whole.value, 9);
 });
 
 test("frontal area counts both halves of a mirrored model", () => {

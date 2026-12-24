@@ -2,6 +2,7 @@ import * as grid from "air-solver/grid";
 import { createSolver, solverPipelines } from "air-solver/solver";
 import { pack, type Packed } from "../../../src/live/shaders/AirLab/pack";
 import { packCell } from "../../../src/live/shaders/AirLab/cellState";
+import { estimate } from "../../../src/live/shaders/AirLab/estimate";
 import { brief, climbs, ladder, rung, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
@@ -27,10 +28,16 @@ export type Result = {
 };
 /** One grid of a climb. `peak` is what it held while the grid before it was still there. */
 type Step = Result & { size: number; peak: number; grown: number };
+/** Each load's best estimate and error from every grid so far, the most memory held and the seconds taken. */
+export type Sum = { value: Record<string, number>; error: Record<string, number>; peak: number; seconds: number };
 declare global {
   interface Window {
+    /** Hears of every load read, with the bytes held. */
+    watch?: (now: Trace[number] & { memory: number }) => void;
     even(name: string, bytes: number, until?: number): Promise<Result & { size: number }>;
-    climb(name: string, detail: number, first?: number): Promise<Step[]>;
+    climb(name: string, detail: number, first?: number, onStep?: (s: Sum) => void): Promise<Step[]>;
+    /** What the app would show after these grids. */
+    sum(steps: Step[]): Sum;
     bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
   }
 }
@@ -262,6 +269,7 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
       cl += l.force[1] * unit;
     }
     trace.push({ t: made.solver.step / p.through, seconds, cd, cl });
+    window.watch?.({ ...trace[trace.length - 1]!, memory: made.solver.memory });
     if (!Number.isFinite(cd)) break;
   }
   const late = trace.filter(s => s.t >= f.from);
@@ -331,7 +339,7 @@ function finish(made: Made, seconds: number, trace: Trace, found: Record<string,
  * Climbs as the app does when its detail is left to it, each grid starting from the air the last one moved.
  * `first` starts from another place on the list of seats, for an independent go.
  */
-window.climb = async (name, detail, first = 0) => {
+window.climb = async (name, detail, first = 0, onStep) => {
   const f = flows.find(c => c.name === name)!;
   const mesh = f.mesh!();
   const path = ladder(mesh, detail, f.turbulent!.road, first);
@@ -348,11 +356,19 @@ window.climb = async (name, detail, first = 0) => {
     const t0 = performance.now();
     const got = await body({ ...f, from: start, until }, size, seat, from, o => (from = o));
     out.push({ ...got, size, peak: held + got.memory, grown: (performance.now() - t0) / 1000 - got.seconds });
+    onStep?.(window.sum(out));
     spent += got.seconds;
     pace = got.seconds / work(path, k, top);
   }
   from?.solver.dispose();
   return out;
+};
+window.sum = steps => {
+  const { Cd, Cl } = steps[steps.length - 1]!.found;
+  const read = (of: string, size: number) => estimate(steps.map(s => s.size), steps.map(s => s.found[of]!), size);
+  const drag = read("Cd", Math.abs(Cd!)),
+    lift = read("Cl", Math.hypot(Cd!, Cl!));
+  return { value: { Cd: drag.value, Cl: lift.value }, error: { Cd: drag.error, Cl: lift.error }, peak: Math.max(...steps.map(s => s.peak)), seconds: steps.reduce((all, s) => all + s.seconds, 0) };
 };
 /** One grid of the same cells throughout, as fine as `bytes` allow. */
 window.even = async (name, bytes, until) => {
