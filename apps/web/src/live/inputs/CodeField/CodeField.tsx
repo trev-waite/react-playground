@@ -53,8 +53,8 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   const judging = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** The latest code to be typed, so an answer about an earlier one is ignored. */
   const attempt = useRef(0);
-  /** The last code checked, until its answer is shown. Some codes work only once, so typing it again waits for that answer. */
-  const asked = useRef<{ code: string; answer: boolean | Promise<boolean> }>(null);
+  /** Answers not shown yet, by code. Some codes work only once, so typing one again waits for the answer already asked for. */
+  const asked = useRef(new Map<string, boolean | Promise<boolean>>());
   const hintId = useId();
 
   const right = state === "right";
@@ -68,8 +68,9 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   useLines(rootRef, pathRef, right, fallen.count);
 
   function ask(typed: string) {
-    if (asked.current?.code !== typed) asked.current = { code: typed, answer: check(typed) };
-    return asked.current.answer;
+    const answer = asked.current.get(typed) ?? check(typed);
+    asked.current.set(typed, answer);
+    return answer;
   }
 
   async function judge(typed: string, own: number) {
@@ -79,12 +80,12 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
       if (answer instanceof Promise) setState("checking");
       passed = await answer;
     } catch {
-      if (asked.current?.code === typed) asked.current = null;
+      asked.current.delete(typed);
       if (own === attempt.current) setState("failed");
       return;
     }
     if (own !== attempt.current) return;
-    asked.current = null;
+    asked.current.delete(typed);
     setState(passed ? "right" : "wrong");
     if (passed) return;
     setFallen(({ count }) => ({ code: typed, count: count + 1 }));
@@ -113,18 +114,23 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
     },
   });
 
+  /** Takes the code out of text put in all at once. False when the text is too short to hold one, and goes in as typing does. */
+  function take(text: string): boolean {
+    if (digitsIn(text).length < DIGITS) return false;
+    const found = codeIn(text);
+    if (found && (found !== code || state === "failed")) type(found);
+    return true;
+  }
+
   function onType(text: string) {
+    if (take(text.startsWith(code) ? text.slice(code.length) : text)) return;
     const digits = digitsIn(text);
     const next = right ? digits.slice(DIGITS, DIGITS * 2) : digits.slice(0, DIGITS);
     if (right || next !== code) type(next);
   }
 
   function onPaste(event: ClipboardEvent<HTMLInputElement>) {
-    const text = event.clipboardData.getData("text");
-    const pasted = codeIn(text);
-    if (!pasted && digitsIn(text).length < DIGITS) return;
-    event.preventDefault();
-    if (pasted && (pasted !== code || state === "failed")) type(pasted);
+    if (take(event.clipboardData.getData("text"))) event.preventDefault();
   }
 
   function again() {

@@ -81,8 +81,8 @@ export function DayRange({ defaultRange, onChange }: DayRangeProps) {
   const [held, setHeld] = useState(false);
   const [focused, setFocused] = useState(pick.range.start);
   const latest = useRef(pick);
-  /** The range a parent last knew of. */
-  const known = useRef(pick.range);
+  /** The range a parent last knew of: the one it gave, or the last one reported to it. */
+  const known = useRef(defaultRange && pick.range);
   const calendarRef = useRef<HTMLDivElement>(null);
   const inkRef = useRef<HTMLDivElement>(null);
   const pour = useRef<ReturnType<typeof startPour>>(null);
@@ -122,7 +122,7 @@ export function DayRange({ defaultRange, onChange }: DayRangeProps) {
   function finish(next: Pick) {
     update(next);
     const { start, end } = next.range;
-    if (next.open || (start === known.current.start && end === known.current.end)) return;
+    if (next.open || (start === known.current?.start && end === known.current.end)) return;
     known.current = next.range;
     onChange?.({ start: localDate(start), end: localDate(end) });
   }
