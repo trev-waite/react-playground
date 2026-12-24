@@ -1,22 +1,29 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { codeIn } from "./paste";
 
-test("a code is found however it is written", () => {
-  for (const text of [
-    "248061", " 248061\n", "248 061", "248-061", "248\u00a0061", "248\u2013061", "248  061", "2 4 8 0 6 1", "2\t4\t8\t0\t6\t1", "2\n4\n8\n0\n6\n1",
-    "Your 2FA code is 248061.", "G-248061 is your code", "248 061 is your code", "248061\n10 minutes left",
-    "Your Example code is 248061.\n\n@example.com #248061",
-    "您的验证码是248061，5分钟内有效。", "認証コードは248061です。", "인증번호는 248061입니다.", "รหัสคือ248061",
-  ]) {
-    expect(codeIn(text), JSON.stringify(text)).toBe("248061");
-  }
+describe("a code is found", () => {
+  test.each([
+    ["alone", ["248061", " 248061\n", "248 061", "248-061", "248\u00a0061", "248\u2013061", "248  061", "24 80 61"]],
+    ["digit by digit", ["2 4 8 0 6 1", "2\t4\t8\t0\t6\t1", "2\n4\n8\n0\n6\n1", "Your code is 2 4 8 0 6 1."]],
+    ["in a sentence", ["Your 2FA code is 248061.", "G-248061 is your code", "248 061 is your code"]],
+    ["given twice", ["Your Example code is 248061.\n\n@example.com #248061", "248 061 (248061)"]],
+    ["before a count", ["248061\n10 minutes left", "248061 10 minutes left", "248 061 5 min", "248061 5min"]],
+    ["against text without spaces", ["您的验证码是248061，5分钟内有效。", "認証コードは248061です。", "인증번호는 248061입니다.", "รหัสคือ248061"]],
+    ["between text without spaces and a count", ["인증번호 248061 3분 이내 입력", "인증번호 248 061 10분 이내", "認証コード 248061 5分以内", "验证码 248061 5分钟内有效"]],
+  ])("%s", (_, texts) => {
+    for (const text of texts) expect(codeIn(text), JSON.stringify(text)).toBe("248061");
+  });
 });
 
-test("other numbers are not taken for a code", () => {
-  for (const text of [
-    "", "2480", "4111 1111 1111 1234", "3782 822463 10005", "555-123-4567", "248061 or 590173",
-    "PIN 1234 sent 10 2026", "Sent 2026-12", "a3f248061bc",
-  ]) {
-    expect(codeIn(text), JSON.stringify(text)).toBeUndefined();
-  }
+describe("nothing is taken for a code", () => {
+  test.each([
+    ["in text without one", ["", "2480", "PIN 1234 sent 10 2026", "Sent 2026-12", "20261223"]],
+    ["in a card's number", ["4111 1111 1111 1234", "4111111111111234", "3782 822463 10005"]],
+    ["in a phone's number", ["555-123-4567", "+1 415 555 0132", "+44 7700 900123", "030 123 456", "044 668 18 00", "06 12 34 56 78"]],
+    ["in a large number", ["12 345 678", "248 061 500", "1 2 3 4 5 6 7"]],
+    ["in a reference", ["a3f248061bc", "K248061", "注文番号A248061", "123456-78"]],
+    ["between two codes", ["248061 or 590173", "248061 590173", "주문 590173번, 인증번호 248061 3분 이내 입력"]],
+  ])("%s", (_, texts) => {
+    for (const text of texts) expect(codeIn(text), JSON.stringify(text)).toBeUndefined();
+  });
 });
