@@ -745,18 +745,13 @@ async function checkGestures() {
   const pull = { x: grabbed.x + grabbed.width / 2, y: grabbed.y + grabbed.height / 2 };
   const pagedFrom = await page.evaluate(() => document.scrollingElement!.scrollTop);
   await send("touchStart", pull);
-  const pullTo = (step: number) => send("touchMove", { x: pull.x, y: pull.y - step * 16 });
-  await pullTo(1);
-  // The dock takes hold once the finger has shown its direction, so it trails by that first step. A slow page merges
-  // steps sent together, so the rest wait until it has hold.
-  if (!(await comesTrue(page, () => document.querySelector("[data-pulling]") !== null, undefined))) failures.push("F1 Aero's dock should take hold of a finger pulling it up.");
-  for (let step = 2; step <= 10; step++) await pullTo(step);
-  const due = Date.now() + SETTLE_TIMEOUT_MS;
-  let carried = 0;
-  while (Math.abs((carried = pulledFrom - (await handleAt())) - 144) > 2 && Date.now() < due) {
-    // clock-allow: the pause between polls, under a deadline.
-    await page.waitForTimeout(50);
-  }
+  // The dock takes hold once the finger has shown its direction, so it trails by that first step. A slow page draws
+  // several steps as one, so let it draw the first alone, and the last before measuring.
+  await send("touchMove", { x: pull.x, y: pull.y - 16 });
+  await aero.locator("[data-pulling]").waitFor({ state: "attached", timeout: SETTLE_TIMEOUT_MS });
+  for (let step = 2; step <= 10; step++) await send("touchMove", { x: pull.x, y: pull.y - step * 16 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const carried = pulledFrom - (await handleAt());
   if (Math.abs(carried - 144) > 2) failures.push(`F1 Aero's dock should follow the finger pulling it up; 160px carried it ${carried.toFixed(0)}px.`);
   await send("touchEnd");
   const opened = aero.getByRole("button", { name: "Controls", exact: true, expanded: true });
@@ -1132,8 +1127,30 @@ async function checkCollapsedToolbars() {
   await page.close();
 }
 
+/** Tactile Controls' menu folds to its card, whatever the screen's width: clear of the button below it, with every item free to tap. */
+async function checkFoldedMenu(viewport: { width: number; height: number }) {
+  const page = await browser.newPage({ ...PHONE, viewport });
+  const card = await openPage(page, "tactile");
+  await card.getByRole("button", { name: "Open site menu" }).tap();
+  const menu = card.getByRole("navigation", { name: "site menu" });
+  await page.waitForFunction(nav => nav?.closest("[data-open]")?.getAnimations({ subtree: true }).length === 0, await menu.elementHandle(), { timeout: SETTLE_TIMEOUT_MS });
+  const [opened, below] = [await menu.boundingBox(), await card.getByRole("button", { name: /^Clicked/ }).boundingBox()];
+  if (!opened || !below || opened.y + opened.height > below.y) failures.push(`Tactile Controls' open menu at ${viewport.width}px should stop short of the button below it.`);
+  const items = menu.getByRole("button");
+  if (await items.count() !== 7) failures.push(`Tactile Controls' open menu at ${viewport.width}px should show its 7 items, not ${await items.count()}.`);
+  const covered = await items.evaluateAll(buttons => buttons.flatMap(item => {
+    const box = item.getBoundingClientRect();
+    const room = item.closest("nav")!.getBoundingClientRect();
+    const reach = [box.left + box.width * 0.1, box.left + box.width / 2, box.left + box.width * 0.9];
+    const free = box.top >= room.top - 1 && box.bottom <= room.bottom + 1 && reach.every(x => item.contains(document.elementFromPoint(x, box.top + box.height / 2)));
+    return free ? [] : [item.getAttribute("aria-label") ?? item.textContent];
+  }));
+  if (covered.length > 0) failures.push(`Tactile Controls' open menu at ${viewport.width}px should show each item whole and free to tap, but not ${covered.join(", ")}.`);
+  await page.close();
+}
+
 try {
-  await Promise.all([checkGallery(), checkGestures(), checkCollapsedToolbars()]);
+  await Promise.all([checkGallery(), checkGestures(), checkCollapsedToolbars(), checkFoldedMenu({ width: 360, height: 740 }), checkFoldedMenu({ width: 1280, height: 800 })]);
 } finally {
   await browser.close();
   await server.close();
@@ -1143,4 +1160,4 @@ if (failures.length > 0) {
   console.error(`Phone or standalone checks failed.\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Letterpress, Tiny Worlds, and F1 Aero, and the hologram fits compact screens, large text, and a standalone host.`);
+console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Letterpress, Tiny Worlds, and F1 Aero, Tactile Controls' menu opens clear of its neighbors, and the hologram fits compact screens, large text, and a standalone host.`);

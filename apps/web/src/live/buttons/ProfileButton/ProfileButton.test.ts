@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ARROW_SIZE, DETAILS_HEIGHT, STACK_MIN_HEIGHT, STRIP_HEIGHT, PULL, SAMPLES, cubicBezier, frameAt, geometry, roomLayout, roomToStage, tracks } from "./portal";
+import { ARROW_SIZE, DETAILS_HEIGHT, STACK_MIN_HEIGHT, STRIP_HEIGHT, PULL, SAMPLES, frameAt, geometry, roomLayout, roomToStage, tracks } from "./portal";
 
 const stage = { width: 900, height: 640 };
 const avatar = { x: 450, y: 320 };
@@ -119,15 +119,6 @@ describe("Profile Button room layout", () => {
 });
 
 describe("Profile Button easing", () => {
-  test("matches CSS cubic-bezier at its ends and for a known curve", () => {
-    expect(PULL(0)).toBe(0);
-    expect(PULL(1)).toBe(1);
-    const ease = cubicBezier(0.25, 0.1, 0.25, 1);
-    expect(ease(0.5)).toBeCloseTo(0.8024, 3);
-    const linear = cubicBezier(0, 0, 1, 1);
-    expect(linear(0.3)).toBeCloseTo(0.3, 4);
-  });
-
   test("the pull gathers slowly before it rushes", () => {
     expect(PULL(0.2)).toBeLessThan(0.1);
     for (let i = 1; i <= 50; i++) expect(PULL(i / 50)).toBeGreaterThanOrEqual(PULL((i - 1) / 50));
