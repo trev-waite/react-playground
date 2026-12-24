@@ -196,6 +196,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
     f.set([...p.origin.map((o, a) => (o - plan.origin[a]!) / plan.dx0), p.dx0 / plan.dx0]);
     u.set([grid.levels.length, at], 4);
     f[6] = p.lattice / plan.lattice;
+    f[7] = (2 * Math.PI * plan.dx0) / p.reach;
     grid.windows.forEach((w, l) => {
       const { first, own, shift } = grid.levels[l]!,
         spot = solver.spot(l);

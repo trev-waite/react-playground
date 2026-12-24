@@ -26,7 +26,7 @@ export type Result = {
 };
 declare global {
   interface Window {
-    climb(name: string, rungs: [size: number, from: number, until: number][], shift?: [number, number]): Promise<Result[]>;
+    climb(name: string, rungs: [size: number, from: number, until: number, shiftX?: number, shiftY?: number][]): Promise<Result[]>;
     bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
   }
 }
@@ -314,12 +314,12 @@ function finish(made: Made, seconds: number, trace: Trace, found: Record<string,
   made.solver.dispose();
   return out;
 }
-/** Solves on one grid after another, each starting from the air the last one moved. A rung is a size and when it stops and starts averaging. */
-window.climb = async (name, rungs, shift) => {
+/** Solves on one grid after another, each starting from the air the last one moved. A rung is a size, when it starts and stops averaging, and by what part of a cell its grid is shifted. */
+window.climb = async (name, rungs) => {
   const f = flows.find(c => c.name === name)!;
   let from: Origin | undefined;
   const out: Result[] = [];
-  for (const [size, start, until] of rungs) out.push(await body({ ...f, from: start, until }, size, shift, from, o => (from = o)));
+  for (const [size, start, until, x = 0, y = 0] of rungs) out.push(await body({ ...f, from: start, until }, size, [x, y], from, o => (from = o)));
   from?.solver.dispose();
   return out;
 };

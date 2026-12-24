@@ -90,9 +90,8 @@ fn put(at: vec2u, x: State, dither: f32) {
   ${Array.from({ length: WORDS }, (_, i) => `cells[at.x + ${i}u * at.y] = w[${i}];`).join(" ")}
 }
 fn flowAt(at: vec2u) -> vec4f { return unpackFlow(cells[at.x], cells[at.x + at.y], cells[at.x + 2u * at.y]); }
-// The smaller of two readings of one thing, or nothing where they disagree on its sign. The second comes from
-// differences between cells, which read a wave eight cells long a tenth low, so it is given that much back.
-fn lesser(a: f32, b: f32) -> f32 { return select(0.0, sign(a) * min(abs(a), 1.1 * abs(b)), a * b > 0.0); }
+// The smaller of two readings of one thing, or nothing where they disagree on its sign.
+fn lesser(a: f32, b: f32) -> f32 { return select(0.0, sign(a) * min(abs(a), abs(b)), a * b > 0.0); }
 // Spalart-Allmaras closure: eddy viscosity from the transported nut, in lattice units.
 fn eddy(nut: f32, nu: f32) -> f32 {
   let x = nut / nu;
@@ -704,11 +703,12 @@ fn averageSeams(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_inde
 export const inheritShader = (laminar: boolean) => /* wgsl */ `
 ${common}
 struct Was { first: u32, own: u32, cap: u32, head: u32, lo: vec3i, base: u32, n: vec3i, at: u32 };
-struct Other { shift: vec3f, ratio: f32, levels: u32, masks: u32, pace: f32, spare: f32, was: array<Was, 12> };
+struct Other { shift: vec3f, ratio: f32, levels: u32, masks: u32, pace: f32, wave: f32, was: array<Was, 12> };
 @group(1) @binding(1) var<uniform> O: Other;
 @group(1) @binding(2) var<storage, read> old: array<u32>;
 @group(1) @binding(3) var<storage, read> map: array<u32>;
 ${drawnState(laminar)}
+const SHAKE = 0.05;
 struct Took { m: vec4f, nut: f32, share: f32, g: mat3x3f };
 // The flow at x, in cells of the other's level l, from the open cells it solves around there.
 fn take(l: u32, x: vec3f) -> Took {
@@ -760,7 +760,12 @@ fn inherit(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li
   }
   // Air that opens where the other had none starts at rest. Cells are \`size\` of the other's wide.
   let size = O.ratio * wide / L.scale;
-  let m = best.m * vec4f(vec3f(O.pace), O.pace * O.pace);
+  var m = best.m * vec4f(vec3f(O.pace), O.pace * O.pace);
+  // A coarse grid can hold a wake dead even, and a finer one then waits tens of lengths for it to break.
+  // Eddies about as wide as the body break it at once. They grow with what the body has taken from the
+  // stream, so clean air stays clean.
+  let turn = O.wave * x;
+  m += vec4f(SHAKE * distance(m.xyz, vec3f(live.uin, 0.0, 0.0)) * (sin(turn.zxy) + cos(turn.yzx)), 0.0);
   put(spotOf(L, b, li, L.head), drawn(m, best.nut * O.pace / size, best.g * (size * O.pace)).x, 0.5);
 }
 `;
