@@ -19,13 +19,13 @@ export const AGAIN = 3;
 
 /** `first` says where on the list of seats to start. */
 export function ladder(mesh: Mesh, grid: number, road: boolean, first = 0): Climb {
-  const { cell, front, length } = measures(mesh, grid, road);
+  const { cell, front, length, H, W } = measures(mesh, grid, road);
   const coarse = Math.max(cell, front / (mesh.axles ? WHEELED : FIRST));
   const steps = Math.round(Math.log(coarse / cell) / Math.log(FINER));
   return {
     cells: Array.from({ length: steps + 1 }, (_, k) => coarse * (cell / coarse) ** (steps && k / steps)),
-    // A wake turns over in the time its width takes, not the model's length.
-    pass: mesh.axles ? 0.4 : (1 + front / length) / 2,
+    // A wake turns over in the time its thickness takes, not the model's length.
+    pass: mesh.axles ? 0.4 : (1 + Math.min(H, W) / length) / 2,
     first,
     fixed: [road, mesh.half],
   };

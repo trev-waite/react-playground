@@ -349,7 +349,9 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     goal = body + rise * height / (height + 2.0) * nrm + pick * along;
     // In the log layer the Spalart-Allmaras variable is kappa * u_tau * y.
     wallNut = 0.41 * ut * tall;
-    drag = sign(law) * ut * ut * unpack2x16float(walls[w + 3u]).y;
+    // Air above a thin layer pulls on it no harder than at its edge.
+    let grip = wallLaw(max(abs(law), 1e-7), min(top, edge), nu);
+    drag = sign(law) * grip * grip * unpack2x16float(walls[w + 3u]).y;
   }` : ""}
   ${pull}
   ${wall && !laminar ? `if (slides) {

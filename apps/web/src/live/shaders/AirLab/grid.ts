@@ -1,5 +1,5 @@
 import type { Mesh } from "./mesh";
-import type { V3 } from "./vectors";
+import { cross, type V3 } from "./vectors";
 
 export const gridNames = ["Draft", "Fast", "Standard", "Fine"] as const;
 // Finest cells along the model at each detail, and across the front of one that is short for its width.
@@ -65,6 +65,17 @@ export function measures(mesh: Mesh, grid: number, road: boolean) {
   return { lo, hi, X, H, W, front, length, cell: mesh.axles ? length / wheeled[grid]! : Math.max(length / along[grid]!, front / across[grid]!) };
 }
 
+/** Whether a fair part of a model's front is matched by faces that look straight back. */
+function blunt({ xyz, half }: Mesh, front: number) {
+  let back = 0;
+  for (let t = 0; t < xyz.length; t += 9) {
+    const [a, b] = [3, 6].map(k => [0, 1, 2].map(i => xyz[t + k + i]! - xyz[t + i]!)) as [V3, V3];
+    const n = cross(a, b);
+    if (n[0] > 0.8 * Math.hypot(...n)) back += (n[0] / 2) * (half ? 2 : 1);
+  }
+  return back > 0.2 * front;
+}
+
 /** Lays out the tunnel: 2.5 body sizes upstream, 5 downstream, 2 of headroom, with nested wake boxes. `seat` moves its grid by parts of a finest cell. */
 export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean; nu?: number; laminar?: boolean; cell?: number; seat?: V3 }): Plan {
   const nu = o.nu ?? NU;
@@ -89,10 +100,10 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
     [lo[0]! - u, lo[1]! - (o.road ? 0 : s), mesh.half ? 0 : lo[2]! - s],
     [hi[0]! + d, hi[1]! + s, hi[2]! + s],
   ];
-  // The pull behind a model is set where its air leaves the edges, so the finest cells run on past them. How far
-  // goes by the thinner way across: a wide wing leaves a thin wake.
+  // Behind a blunt back the pull is set where the air leaves the edges, so the finest cells run on past them. A
+  // wing's is set at its nose and tail, and it needs none beyond. How far goes by the thinner way across.
   const thin = Math.min(H, W);
-  const near = top - Math.min(2, Math.max(0, Math.floor(Math.log2(thin / 80 / dx))));
+  const near = top - Math.min(2, Math.max(blunt(mesh, H * W) ? 0 : 1, Math.floor(Math.log2(thin / 80 / dx))));
   const boxes = [
     { level: near, box: around(0.06 * thin, 0.6 * thin, 0.12 * thin) },
     { level: near - 1, box: around(0.25 * thin, 2 * thin, 0.3 * thin) },
