@@ -9,8 +9,8 @@ const rounding = 25;
 test("the wake was solved around the car as it is now", async () => {
   const [now, baked] = [await wakeShape(), await bakedWakeShape()];
   const moved = Math.max(...now.masks.map((mask, i) => mask.reduce((sum, cell, k) => sum + (cell === baked.masks[i]![k] ? 0 : 1), 0)));
-  if (moved > rounding) throw new Error(`The car has changed shape since its wake was solved (${moved} cells). Run "bun run --cwd apps/web aero:bake", about 15 minutes.`);
-  if (now.solver !== baked.solver) throw new Error('wake.cpp has changed since the wake was solved. Run "bun run --cwd apps/web aero:bake", about 15 minutes.');
+  if (moved > rounding) throw new Error(`The car has changed shape since its wake was solved (${moved} cells). Run "bun run --cwd apps/web aero:bake", about 4 minutes.`);
+  if (now.solver !== baked.solver) throw new Error('wake.cpp has changed since the wake was solved. Run "bun run --cwd apps/web aero:bake", about 4 minutes.');
 });
 
 test("body drag is reckoned from the car as it is now", () => {
