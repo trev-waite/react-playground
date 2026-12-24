@@ -500,9 +500,9 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
       y = Math.max(y, envelope);
       // Inwash passes between the wishbones. The separate tyre
       // stream tubes carry the shoulder and outboard branches.
-      const split = smooth((x + 3.87) / 0.6);
-      const side = mix(v * frontHalf, 0.274 + 0.163 * f, split);
-      const h = mix(y + floor + dy, 0.284 + 0.018 * f + floor * (0.59 - 0.3 * f) + 0.07 * foreWing.induced, split);
+      const split = smooth((x + 3.87) / 0.36);
+      const side = mix(v * frontHalf, 0.31 + 0.07 * f, split);
+      const h = mix(y + floor + dy, 0.345 + 0.016 * f + 0.4 * floor, split);
       const radius = frontTyre.radius;
       const front = x - frontAxle;
       const clearance = wheelCenter(frontTyre) - frontTyre.width / 2 - side;

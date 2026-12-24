@@ -105,7 +105,8 @@ float surfaceCp(vec3 p,vec3 n,int k,float lift,out int region){
   if(wingAt.y>.5){
     int row=int(wingAt.y+.5);
     region=(row+1)/2;
-    return texture(wingField,vec2(wingAt.x*${f((chordSamples - 1) / chordSamples)}+${f(0.5 / chordSamples)},(wingAt.y-.5)/${f(elementRows)})).r*wingAt.z;
+    // Span loading scales suction, and never pushes pressure past stagnation.
+    return min(texture(wingField,vec2(wingAt.x*${f((chordSamples - 1) / chordSamples)}+${f(0.5 / chordSamples)},(wingAt.y-.5)/${f(elementRows)})).r*wingAt.z,1.01);
   }
   vec3 q=body+n*.024;
   // Five taps across the skin blend out the steps of the solver's grid.

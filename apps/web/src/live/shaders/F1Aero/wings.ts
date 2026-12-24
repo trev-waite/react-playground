@@ -36,9 +36,9 @@ const pivotY = topFlap.y + topFlap.c * Math.sin((topFlap.angle * pi) / 180) + sp
 export const rearRotation = (opening: number) => (((28 * pi) / 180) * opening) / 100;
 
 export const frontSections = [
-  { x: -4.38, y: 0.06, c: 0.165, angle: 2.6, camber: 0.024, thickness: 0.1 },
-  { x: -4.228, y: 0.083, c: 0.236, angle: 6, camber: 0.026, thickness: 0.08 },
-  { x: -4.01, y: 0.118, c: 0.18, angle: 22, camber: 0.016, thickness: 0.07 },
+  { x: -4.38, y: 0.06, c: 0.165, angle: 3.5, camber: 0.05, thickness: 0.1 },
+  { x: -4.228, y: 0.088, c: 0.236, angle: 5.3, camber: 0.022, thickness: 0.08 },
+  { x: -4.01, y: 0.124, c: 0.18, angle: 18.5, camber: 0.052, thickness: 0.07 },
 ];
 
 export const frontHalf = 0.715;

@@ -12,7 +12,7 @@ export const frontAxle = -wheelbase;
 // The floor reads its clearance at the diffuser throat and the front wing
 // at its load centre in the baseline setup.
 export const throatX = -0.6,
-  frontWingX = -4.22;
+  frontWingX = -4.05;
 
 /** kg/m³, at sea level and 15 °C. */
 export const airDensity = 1.225;

@@ -284,7 +284,7 @@ void main(){
     ao*=1.-.39*soft(length(vec2(p.x,p.y-${hubHeight(rearTyre)})),.394)*soft(abs(p.z)-.54,.21);
     if(p.x< -3.64){
       ao*=1.-.39*soft(z-.715,.031)*soft(p.y-rideAt(p)-.136,.116);
-      ao*=1.-.45*soft(z-.103,.038)*soft(p.x+4.206,.091)*soft(p.y-rideAt(p)-.097,.075);
+      ao*=1.-.45*soft(z-.15,.038)*soft(p.x+4.105,.1)*soft(p.y-rideAt(p)-.11,.075);
     }
     ao*=1.-.39*soft(p.x+2.23,.43)*soft(z-.818,.068)*soft(p.y-rideAt(p)-.11,.09);
     ao*=1.-.34*soft(p.x+2.23,.38)*soft(z-.814,.125)*soft(p.y-rideAt(p)-.06,.055);

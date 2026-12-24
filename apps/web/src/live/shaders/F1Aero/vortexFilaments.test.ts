@@ -2,8 +2,10 @@ import { beforeAll, expect, test } from "bun:test";
 import { wheelbase } from "./aeroPlatform";
 import { chassis } from "./bodyMesh";
 import { carBox, isAir, sampleCarField, solveCarField, velocityRange } from "./carField";
+import { flaps } from "./flapMesh";
 import { floorPlan, ramp } from "./floor";
 import { operatingLoads } from "./loads";
+import { weave } from "./materials";
 import { mesher } from "./mesher";
 import { bargeboard } from "./sidepodMesh";
 import { chordSamples } from "./surfacePressure";
@@ -11,7 +13,7 @@ import { slices } from "./slices";
 import { bulkheads } from "./bulkheads";
 import { traceVortices, wingPair, type VortexSource } from "./vortexFilaments";
 import { vortexSources } from "./vortexSources";
-import { wingPressures } from "./wingPressure";
+import { wingCoordinates, wingPressures } from "./wingPressure";
 import { frontSections, sections } from "./wings";
 
 const setup = { ride: 38.6, frontRide: 42.3, opening: 0, frontOpening: 0, speed: 240 };
@@ -100,6 +102,27 @@ test("painted wing pressure integrates to the load the readout reports", () => {
       expect(Math.abs(force / chord / cl - 1)).toBeLessThan(.03);
     }
   }
+});
+
+test("no triangle of the front wing's skins paints two elements", () => {
+  const fixed = mesher(), moving = mesher();
+  chassis(fixed);
+  flaps(moving, 0, 0);
+  const seen = new Set<number>();
+  for (const { vertices, indices } of [fixed, moving]) {
+    const at = complete(wingCoordinates(new Float32Array(vertices)));
+    for (let t = 0; t < indices.length; t += 3) {
+      const corners = indices.slice(t, t + 3);
+      if (vertices[corners[0]! * 10]! > -3.6 || vertices[corners[0]! * 10 + 6] !== weave) continue;
+      // Each element has a row for its upper face and the next for its lower.
+      const [a, b, c] = corners.map(i => (at[4 * i + 1]! + 1) >> 1);
+      if (!a || !b || !c) continue;
+      expect([b, c]).toEqual([a, a]);
+      seen.add(a);
+    }
+  }
+  // The three elements, the top flap's fixed ends and the diveplane.
+  expect([...seen].sort((a, b) => a - b)).toEqual([1, 2, 3, 6, 10]);
 });
 
 test("a counter-rotating pair sinks or climbs at the speed its circulation sets", () => {

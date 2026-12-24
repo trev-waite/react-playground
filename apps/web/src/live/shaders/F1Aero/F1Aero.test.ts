@@ -205,11 +205,11 @@ test("upstream flap changes the sidepod approach and preserves stream topology",
   expect(open.vertices[to + 3]).not.toBe(closed.vertices[from + 3]);
 });
 
-test("air over the front wing, inside its endplate and past the bargeboard crosses no bodywork, and fills the wing's outer end", () => {
-  // Front, rear, foot and top, then the span between them.
+test("air over the front wing, through the suspension and past the bargeboard crosses no bodywork, and fills the wing's outer end", () => {
+  // Front, rear, foot and top above the road, then the span between them.
   const spaces = [
-    [-4.5, -3.5, -1, .5, .17, .7],
-    [-2.8, -1.55, .03, .15, .6, .9],
+    [-4.5, -2.7, 0, .8, .1, .7],
+    [-2.8, -1.55, .03, .25, .6, .9],
   ] as const;
   for (const setup of [
     { speed: 340, ride: 18, opening: 0 },
@@ -218,11 +218,13 @@ test("air over the front wing, inside its endplate and past the bargeboard cross
   ]) {
     const moving = mesher();
     flaps(moving, setup.opening, setup.frontOpening ?? 0);
-    const walls = [obstacles(car), obstacles(moving)];
+    // Each vertex rides with the body by its own share.
+    const walls = [car, moving].map(({ vertices, indices }) =>
+      obstacles({ indices, vertices: vertices.map((n, i) => (i % 10 === 1 ? n + (setup.ride / 1000) * vertices[i + 8]! : n)) }));
     const { vertices: v, indices } = streamlines(setup, 36, air);
     const at = (i: number): Point => {
       const p = indices[i]! * 6;
-      return [v[p]!, v[p + 1]! - setup.ride / 1000, v[p + 2]!];
+      return [v[p]!, v[p + 1]!, v[p + 2]!];
     };
     const filled = new Set<number>();
     for (let i = 0; i < indices.length - 2; i++) {
