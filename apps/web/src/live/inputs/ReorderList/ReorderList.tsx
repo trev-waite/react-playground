@@ -46,7 +46,8 @@ export function ReorderList({ label, defaultItems, onReorder }: ReorderListProps
 
   useEffect(() => {
     if (!refocus.current) return;
-    listRef.current?.querySelector<HTMLElement>(`[data-row="${refocus.current}"] button`)?.focus({ preventScroll: true });
+    const place = order.indexOf(refocus.current);
+    listRef.current?.children[place]?.querySelector("button")?.focus({ preventScroll: true });
     refocus.current = null;
   }, [order]);
 
@@ -70,10 +71,10 @@ export function ReorderList({ label, defaultItems, onReorder }: ReorderListProps
     flick.reset({ x: 0, y: current.from, at: performance.now() });
   }
 
-  function letGo(speed: number) {
-    delete listRef.current!.dataset.carrying;
-    settle(carry.current!.drop(speed), gesture.current!.row);
-    gesture.current = null;
+  function putBack(row: string) {
+    const place = order.indexOf(row);
+    carry.current!.drop(0, place);
+    setSpoken(`${row} back at ${place + 1}.`);
   }
 
   function onPointerDown(event: PointerEvent<HTMLUListElement>) {
@@ -107,8 +108,11 @@ export function ReorderList({ label, defaultItems, onReorder }: ReorderListProps
     const current = gesture.current;
     if (current?.id !== event.pointerId) return;
     clearTimeout(hold.current);
-    if (current.carrying) letGo(event.type === "pointerup" ? flick.velocity(performance.now()).y : 0);
-    else gesture.current = null;
+    gesture.current = null;
+    if (!current.carrying) return;
+    delete event.currentTarget.dataset.carrying;
+    if (event.type === "pointerup") settle(carry.current!.drop(flick.velocity(performance.now()).y), current.row);
+    else putBack(current.row);
   }
 
   useEffect(() => {
@@ -126,17 +130,15 @@ export function ReorderList({ label, defaultItems, onReorder }: ReorderListProps
 
   function cancel() {
     if (!lifted) return;
-    const place = order.indexOf(lifted.row);
-    carry.current!.drop(0, place);
+    putBack(lifted.row);
     setLifted(undefined);
-    setSpoken(`${lifted.row} back at ${place + 1}.`);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, row: string) {
     const place = order.indexOf(row);
     if (event.key === " " || event.key === "Enter") {
       event.preventDefault();
-      if (event.repeat) return;
+      if (event.repeat || gesture.current?.carrying) return;
       if (lifted) {
         refocus.current = row;
         setLifted(undefined);

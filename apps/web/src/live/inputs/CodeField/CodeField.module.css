@@ -187,7 +187,7 @@
   cursor: text;
 }
 
-.field[data-state="right"] .input {
+.field:is([data-state="right"], [data-state="failed"]) .input {
   cursor: pointer;
 }
 
@@ -196,6 +196,9 @@
   color: var(--stage-muted);
   font-size: 0.875rem;
   text-align: center;
+}
+
+.hint span {
   animation: hint 260ms linear;
 }
 
@@ -209,7 +212,7 @@
   .in,
   .out,
   .fallen .slot,
-  .hint,
+  .hint span,
   .field[data-state="checking"] .lines {
     animation: none;
   }

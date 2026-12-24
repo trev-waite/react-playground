@@ -37,6 +37,25 @@ export function layOut(x: number, y: number, dirX: number, dirY: number, length:
   };
 }
 
+/** Moves the held end to (x, y) and makes the ribbon `length` long, keeping the shape it hangs in. */
+export function refit(cloth: Cloth, headX: number, headY: number, length: number): void {
+  const { x, y } = cloth;
+  cloth.gap = length / (NODES - 1);
+  let beforeX = x[0]!;
+  let beforeY = y[0]!;
+  x[0] = headX;
+  y[0] = headY;
+  for (let index = 1; index < NODES; index++) {
+    const oldX = x[index]!;
+    const oldY = y[index]!;
+    const stretch = cloth.gap / (Math.hypot(oldX - beforeX, oldY - beforeY) || 1);
+    x[index] = x[index - 1]! + (oldX - beforeX) * stretch;
+    y[index] = y[index - 1]! + (oldY - beforeY) * stretch;
+    beforeX = oldX;
+    beforeY = oldY;
+  }
+}
+
 const air = { x: 0, y: 0 };
 
 /** Moves the held end to (headX, headY) and lets the rest follow it through the air. */

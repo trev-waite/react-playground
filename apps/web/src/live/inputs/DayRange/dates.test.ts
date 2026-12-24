@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { dateOf, dayOf, drag, firstDayOf, monthStart, press, release, sameDate, weekOf, type Pick } from "./dates";
+import { dateOf, dayOf, drag, firstDayOf, monthStart, press, release, sameDate, sameDateIn, weekOf, type Pick } from "./dates";
 
 const iso = (day: number) => dateOf(day).toISOString().slice(0, 10);
 
@@ -23,6 +23,11 @@ describe("days", () => {
     expect(iso(sameDate(dayOf(2028, 0, 31), 1))).toBe("2028-02-29");
     expect(iso(sameDate(dayOf(2027, 2, 31), -1))).toBe("2027-02-28");
     expect(iso(sameDate(dayOf(2027, 0, 15), 1))).toBe("2027-02-15");
+  });
+
+  test("a day of a neighbouring month finds its date in the month on show", () => {
+    expect(iso(sameDateIn(dayOf(2026, 10, 1), dayOf(2026, 9, 31)))).toBe("2026-11-30");
+    expect(iso(sameDateIn(dayOf(2026, 10, 1), dayOf(2027, 0, 2)))).toBe("2026-11-02");
   });
 });
 

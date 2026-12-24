@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type RefObject } from "react";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { useShowcaseSteps } from "@/live/kit/useShowcaseSteps";
 import { visibleLoop } from "@/live/kit/visibleLoop";
@@ -10,16 +10,17 @@ const JUDGE_MS = 340;
 const TICK_MS = 760;
 const SHOW_DIGIT_MS = 170;
 const SHOW_REST_MS = 2100;
+const COULD_NOT_CHECK = "Couldn’t check that. Press to try again.";
 
 const SLOTS = Array.from({ length: DIGITS }, (_, index) => index);
 
-type State = "asking" | "checking" | "wrong" | "right";
+type State = "asking" | "checking" | "wrong" | "right" | "failed";
 
 type CodeFieldProps = {
   label: string;
-  /** Whether a whole code is the right one. A promise should settle on an answer; the lines breathe until it does. */
+  /** Whether a whole code is the right one. The lines breathe while a promise is pending; one that rejects can be tried again. */
   check: (code: string) => boolean | Promise<boolean>;
-  messages: Record<Exclude<State, "checking">, string>;
+  messages: Record<"asking" | "wrong" | "right", string> & { failed?: string };
   /** Codes the field types for itself in a grid, one after another. */
   demo?: readonly string[];
 };
@@ -38,6 +39,8 @@ function Slot({ index, digit }: { index: number; digit: string }) {
   );
 }
 
+const digitsIn = (text: string) => text.replace(/\D/g, "");
+
 function placeOf(index: number): CSSProperties {
   return { "--place": index, left: `${(lineStart(index) / BOX.width) * 100}%` } as CSSProperties;
 }
@@ -54,7 +57,7 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   const hintId = useId();
 
   const right = state === "right";
-  const hint = messages[state === "checking" ? "asking" : state];
+  const hint = state === "failed" ? messages.failed ?? COULD_NOT_CHECK : messages[state === "checking" ? "asking" : state];
 
   useEffect(() => () => {
     attempt.current++;
@@ -64,9 +67,15 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   useLines(rootRef, pathRef, right, fallen.count);
 
   async function judge(typed: string, own: number) {
-    const answer = check(typed);
-    if (answer instanceof Promise) setState("checking");
-    const passed = await answer;
+    let passed: boolean;
+    try {
+      const answer = check(typed);
+      if (answer instanceof Promise) setState("checking");
+      passed = await answer;
+    } catch {
+      if (own === attempt.current) setState("failed");
+      return;
+    }
     if (own !== attempt.current) return;
     setState(passed ? "right" : "wrong");
     if (passed) return;
@@ -97,8 +106,22 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   });
 
   function onType(text: string) {
-    const digits = text.replace(/\D/g, "");
-    type(right ? digits.slice(DIGITS, DIGITS * 2) : digits.slice(0, DIGITS));
+    const digits = digitsIn(text);
+    const next = right ? digits.slice(DIGITS, DIGITS * 2) : digits.slice(0, DIGITS);
+    // A key that adds nothing must not have the same code checked again: some codes work only once.
+    if (right || next !== code) type(next);
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLInputElement>) {
+    const pasted = digitsIn(event.clipboardData.getData("text")).slice(0, DIGITS);
+    if (pasted.length < DIGITS) return;
+    event.preventDefault();
+    if (right || pasted !== code) type(pasted);
+  }
+
+  function again() {
+    if (right) type("");
+    else if (state === "failed") type(code);
   }
 
   return (
@@ -124,6 +147,7 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
             autoComplete="one-time-code"
             aria-label={label}
             aria-busy={state === "checking"}
+            aria-invalid={state === "wrong"}
             aria-describedby={hintId}
             value={code}
             onChange={event => onType(event.target.value)}
@@ -131,12 +155,16 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
               const { value, selectionStart } = event.currentTarget;
               if (selectionStart !== value.length) event.currentTarget.setSelectionRange(value.length, value.length);
             }}
-            onClick={() => {
-              if (right) type("");
+            onPaste={onPaste}
+            onClick={again}
+            onKeyDown={event => {
+              if (event.key === "Enter" && !event.repeat) again();
             }}
           />
         </div>
-        <p key={hint} id={hintId} className={styles.hint} role="status">{hint}</p>
+        <p id={hintId} className={styles.hint} role="status">
+          <span key={`${fallen.count}-${hint}`}>{hint}</span>
+        </p>
       </div>
     </Stage>
   );

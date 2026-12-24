@@ -5,6 +5,7 @@ import { useShowcaseSteps } from "@/live/kit/useShowcaseSteps";
 import {
   WEEK,
   WEEKS_SHOWN,
+  between,
   dateOf,
   drag,
   firstDayOf,
@@ -14,6 +15,7 @@ import {
   press,
   release,
   sameDate,
+  sameDateIn,
   weekOf,
   type Pick,
   type Range,
@@ -43,7 +45,7 @@ const format = (options: Intl.DateTimeFormatOptions) => {
 };
 const monthName = format({ month: "long", year: "numeric" });
 const shortDate = format({ month: "short", day: "numeric" });
-const fullDate = format({ weekday: "long", month: "long", day: "numeric" });
+const fullDate = format({ weekday: "long", month: "long", day: "numeric", year: "numeric" });
 
 function shown(thisMonth: number, index: number): { month: number; range: Range } {
   const { months, week, weekday, days } = SHOWS[index % SHOWS.length]!;
@@ -65,14 +67,14 @@ type DayRangeProps = {
   onChange?: (range: Dates) => void;
 };
 
-type Gesture = { id: number; x: number; y: number; day: number; touch: boolean; picking: boolean };
+type Gesture = { id: number; x: number; y: number; day: number; touch: boolean; picking: boolean; before: Pick };
 
 export function DayRange({ defaultRange, onChange }: DayRangeProps) {
   const [now] = useState(() => localDay(new Date()));
   const thisMonth = monthStart(now);
   const [turned, setTurned] = useState(1);
   const [pick, setPick] = useState<Pick>(() => {
-    const range = defaultRange ? { start: localDay(defaultRange.start), end: localDay(defaultRange.end) } : shown(thisMonth, 0).range;
+    const range = defaultRange ? between(localDay(defaultRange.start), localDay(defaultRange.end)) : shown(thisMonth, 0).range;
     return { range, anchor: range.start, open: false };
   });
   const [month, setMonth] = useState(() => monthStart(pick.range.start));
@@ -127,8 +129,9 @@ export function DayRange({ defaultRange, onChange }: DayRangeProps) {
   }
 
   function turn(months: number) {
-    turnTo(monthStart(month, months));
-    setFocused(sameDate(focused, months));
+    const next = monthStart(month, months);
+    turnTo(next);
+    setFocused(sameDateIn(next, focused));
   }
 
   useShowcaseSteps(calendarRef, {
@@ -173,7 +176,7 @@ export function DayRange({ defaultRange, onChange }: DayRangeProps) {
     if (event.button !== 0 || !event.isPrimary) return;
     const day = dayAt(event.clientX, event.clientY);
     const touch = event.pointerType === "touch";
-    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, day, touch, picking: false };
+    gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, day, touch, picking: false, before: latest.current };
     const onEnd = !pick.open && (day === range.start || day === range.end);
     if (!touch || onEnd) {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -230,8 +233,9 @@ export function DayRange({ defaultRange, onChange }: DayRangeProps) {
     clearTimeout(hold.current);
     gesture.current = null;
     setHeld(false);
-    if (current.picking) finish(release(latest.current));
-    else if (event.type === "pointerup") choose(current.day);
+    if (event.type === "pointercancel") update(current.before);
+    else if (current.picking) finish(release(latest.current));
+    else choose(current.day);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
@@ -295,7 +299,12 @@ export function DayRange({ defaultRange, onChange }: DayRangeProps) {
         >
           <div className={styles.tape}>
             {weeks.map(week => (
-              <div key={week} className={styles.week} style={{ "--week": week - origin } as CSSProperties}>
+              <div
+                key={week}
+                className={styles.week}
+                style={{ "--week": week - origin } as CSSProperties}
+                inert={week < firstWeek || week >= firstWeek + WEEKS_SHOWN}
+              >
                 {daysOf(week).map(day => (
                   <button
                     key={day}

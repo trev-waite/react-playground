@@ -153,6 +153,8 @@ function startBoard(canvas: HTMLCanvasElement, settings: RefObject<Settings>): B
   function draw(now: number, all = false): boolean {
     const duration = flipMs();
     const radius = pitch * 0.42;
+    /** Where a column or row begins, on a whole pixel, so clearing one cell never wears away the edge of the next. */
+    const edge = (cell: number) => Math.round(cell * pitch * dpr) / dpr;
     let busy = false;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (all) {
@@ -166,7 +168,10 @@ function startBoard(canvas: HTMLCanvasElement, settings: RefObject<Settings>): B
       const state = turn < 1 ? -1 : 1 + shown[i]!;
       turning[i] = state === -1 || state !== drawnAt[i] ? turn : -1;
       drawnAt[i] = state;
-      if (!all && turning[i]! >= 0) ctx.clearRect((i % COLUMNS) * pitch, Math.floor(i / COLUMNS) * pitch, pitch, pitch);
+      if (all || turning[i]! < 0) continue;
+      const left = edge(i % COLUMNS);
+      const top = edge(Math.floor(i / COLUMNS));
+      ctx.clearRect(left, top, edge((i % COLUMNS) + 1) - left, edge(Math.floor(i / COLUMNS) + 1) - top);
     }
     for (const lit of [0, 1]) {
       ctx.beginPath();
@@ -239,15 +244,20 @@ function startBoard(canvas: HTMLCanvasElement, settings: RefObject<Settings>): B
     wake();
   }
 
+  function redraw() {
+    draw(performance.now(), true);
+    wake();
+  }
+
   const resizeObserver = new ResizeObserver(() => {
     resize();
     // Resizing clears the canvas, and this frame paints before the next animation frame: draw now, or the board blinks.
-    draw(performance.now(), true);
-    wake();
+    redraw();
   });
   resizeObserver.observe(canvas);
   canvas.addEventListener("pointermove", onPointerMove);
   canvas.addEventListener("pointerdown", onPointerMove);
+  canvas.addEventListener("contextrestored", redraw);
   reducedMotion.addEventListener("change", wake);
   resize();
   wake();
@@ -259,6 +269,7 @@ function startBoard(canvas: HTMLCanvasElement, settings: RefObject<Settings>): B
       resizeObserver.disconnect();
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerdown", onPointerMove);
+      canvas.removeEventListener("contextrestored", redraw);
       reducedMotion.removeEventListener("change", wake);
     },
   };

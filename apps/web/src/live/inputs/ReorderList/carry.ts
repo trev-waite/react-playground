@@ -114,6 +114,7 @@ export function startCarry(list: HTMLElement, elements: Map<string, HTMLElement>
   }
 
   function drop(speed: number, to = landing(at, speed, order.length)) {
+    if (!held) return;
     const row = rows.get(carried!)!;
     order = move(order, order.indexOf(carried!), to);
     held = false;
@@ -141,7 +142,7 @@ export function startCarry(list: HTMLElement, elements: Map<string, HTMLElement>
       aside = sideways;
       loop.wake();
     },
-    /** Lets the row go, moving at `speed` rows a second, or sets it down at `to`. Returns the new order. */
+    /** Lets the row go, moving at `speed` rows a second, or sets it down at `to`, unless it is down already. Returns the new order. */
     drop(speed: number, to?: number): string[] {
       drop(speed, to);
       loop.wake();

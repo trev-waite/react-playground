@@ -43,13 +43,18 @@ export function monthStart(day: number, months = 0): number {
   return dayOf(date.getUTCFullYear(), date.getUTCMonth() + months, 1);
 }
 
-/** The same date `months` on, or that month's last when it is shorter. */
-export function sameDate(day: number, months: number): number {
-  const start = monthStart(day, months);
-  return Math.min(start + day - monthStart(day), monthStart(day, months + 1) - 1);
+/** The same date as `day` in the month that starts on `month`, or that month's last when it is shorter. */
+export function sameDateIn(month: number, day: number): number {
+  return Math.min(month + day - monthStart(day), monthStart(month, 1) - 1);
 }
 
-const between = (a: number, b: number): Range => ({ start: Math.min(a, b), end: Math.max(a, b) });
+/** The same date `months` on, or that month's last when it is shorter. */
+export function sameDate(day: number, months: number): number {
+  return sameDateIn(monthStart(day, months), day);
+}
+
+/** The range from one day to another, whichever comes first. */
+export const between = (a: number, b: number): Range => ({ start: Math.min(a, b), end: Math.max(a, b) });
 
 /**
  * A selection being made. `anchor` is the day that stays put while the other end follows. `open` is a first day chosen on

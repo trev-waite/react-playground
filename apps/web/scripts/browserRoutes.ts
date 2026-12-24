@@ -123,6 +123,47 @@ async function openedTab(open: () => Promise<void>): Promise<string | null> {
   }
 }
 
+/**
+ * A letter let go over another flies home in front of it, and a press on it there picks it back up. Its ink
+ * is under the pointer for only the first frame of its flight, so the clock is stopped and passes only between the steps.
+ */
+async function checkLetterRegrab() {
+  const context = await browser.newContext({ viewport: VIEWPORT });
+  const start = Date.now();
+  await context.clock.install({ time: start });
+  await context.clock.pauseAt(start + 1000);
+  const page = await context.newPage();
+  stopped.add(page);
+  page.on("pageerror", error => failures.push(`page error: ${error.message}`));
+  await page.goto(`${origin}${livePath(LETTERPRESS)}`);
+  await settle(page, current => isPageOf(current, LETTERPRESS));
+  const card = page.locator(`article[data-deck-card="${LETTERPRESS}"]`);
+  const letters = card.locator("[data-letter]");
+  await card.getByRole("slider").press("End");
+  await page.clock.runFor(1500);
+  const slot = await letters.first().boundingBox();
+  if (!slot) throw new Error("Letterpress should show the first letter in its slot.");
+
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  expect(await letters.first().evaluate(node => node.matches(":focus-visible")), "the first Letterpress letter should retain its keyboard focus ring");
+  const depths = () => letters.evaluateAll(nodes => nodes.slice(0, 2).map(node => Number(getComputedStyle(node).zIndex)));
+  await letters.nth(1).hover();
+  await page.mouse.down();
+  await page.mouse.move(slot.x + slot.width / 2, slot.y + slot.height / 2, { steps: 4 });
+  await page.clock.runFor(200);
+  const lifted = await depths();
+  expect(lifted[1]! > lifted[0]!, "a held Letterpress letter should stay in front of the focused letter");
+  await page.mouse.up();
+  await page.clock.runFor(16);
+  const dropped = await depths();
+  expect(dropped[1]! > dropped[0]!, "the latest overlapping drop should stay in front of the focused letter");
+  await page.mouse.down();
+  expect(await card.locator("[data-letter][data-lifted]").getAttribute("data-letter") === "1", "re-grabbing a visible returning letter should keep that letter");
+  await page.mouse.up();
+  await context.close();
+}
+
 /** Opens a tile from the grid on a stopped clock and runs the clock into the flight, so the next step interrupts it mid-air. */
 async function startFlight(page: Page, slug: string) {
   await page.goto(`${origin}/`);
@@ -383,25 +424,7 @@ async function checkLetterpressRouting(page: Page) {
   await page.mouse.up();
 
   await waitForRest();
-  const slot = await firstLetter.boundingBox();
-  if (!slot) throw new Error("Letterpress should show the first letter in its slot.");
-  await slider.focus();
-  await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Shift+Tab");
-  expect(await firstLetter.evaluate(node => node.matches(":focus-visible")), "the first Letterpress letter should retain its keyboard focus ring");
-  const visibleDepth = () => letters.evaluateAll(nodes => nodes.slice(0, 2).map(node => Number(getComputedStyle(node).zIndex)));
-  await letters.nth(1).hover();
-  await page.mouse.down();
-  await page.mouse.move(slot.x + slot.width / 2, slot.y + slot.height / 2, { steps: 4 });
-  const liftedDepths = await visibleDepth();
-  expect(liftedDepths[1]! > liftedDepths[0]!, "a held Letterpress letter should stay in front of the focused letter");
-  await page.mouse.up();
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const depths = await visibleDepth();
-  expect(depths[1]! > depths[0]!, "the latest overlapping drop should stay in front of the focused letter");
-  await page.mouse.down();
-  expect(await held.getAttribute("data-letter") === "1", "re-grabbing a visible returning letter should keep that letter");
-  await page.mouse.up();
+  await checkLetterRegrab();
 
   const scene = page.locator("article[data-deck-card='text/Letterpress'] [data-letterpress]");
   const handOff = async (delta: number, neighbor: string, edge: string) => {
@@ -734,6 +757,8 @@ try {
   });
   for (const width of [1200, 390]) {
     await catalog.setViewportSize({ width, height: 844 });
+    // The search moves between the header and the phone's dock a render after the width changes.
+    await catalog.locator(width === 390 ? '[role="search"][data-docked]' : '[role="search"]:not([data-docked])').waitFor();
     await catalog.evaluate(() => document.fonts.ready);
     const idle = await searchLayout();
     if (width === 1200) {

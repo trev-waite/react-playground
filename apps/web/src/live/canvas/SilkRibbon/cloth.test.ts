@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { layOut, NODES, STEP, step } from "./cloth";
+import { layOut, NODES, refit, STEP, step } from "./cloth";
 
 const LENGTH = 700;
 
@@ -17,4 +17,20 @@ test("it never stretches, and comes to rest downwind of the hand", () => {
     }
   }
   expect(cloth.x[NODES - 1]!).toBeLessThan(-LENGTH * 0.98);
+});
+
+test("a new length keeps its shape", () => {
+  const cloth = layOut(0, 0, 1, 0, LENGTH);
+  for (let index = 1; index < NODES; index++) {
+    const turn = index / 20;
+    cloth.x[index] = cloth.x[index - 1]! + Math.cos(turn) * cloth.gap;
+    cloth.y[index] = cloth.y[index - 1]! + Math.sin(turn) * cloth.gap;
+  }
+  const x = cloth.x.slice();
+  const y = cloth.y.slice();
+  refit(cloth, 30, 40, LENGTH / 2);
+  for (let index = 0; index < NODES; index++) {
+    expect(cloth.x[index]!).toBeCloseTo(30 + x[index]! / 2, 6);
+    expect(cloth.y[index]!).toBeCloseTo(40 + y[index]! / 2, 6);
+  }
 });

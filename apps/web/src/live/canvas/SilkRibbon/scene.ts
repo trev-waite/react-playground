@@ -3,7 +3,7 @@ import { linkProgram, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/
 import { watchShowcase } from "@/live/kit/showcase";
 import { follow, type Spring } from "@/live/kit/spring";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { layOut, NODES, STEP, step, type Cloth } from "./cloth";
+import { layOut, NODES, refit, STEP, step, type Cloth } from "./cloth";
 import { FILAMENT_FRAGMENT, FILAMENT_VERTEX, FILAMENTS, UNIFORMS, VERTICES } from "./shader";
 
 /** #fff4e4 */
@@ -128,7 +128,10 @@ export function startRibbon({ stage, canvas, surface }: RibbonParts) {
       if (index) bend += (Math.abs(nextX * lastY - nextY * lastX) / gap - bend) * 0.4;
       lastX = nextX;
       lastY = nextY;
-      place.set([x[index]!, y[index]!, nextX, nextY], index * 4);
+      place[index * 4] = x[index]!;
+      place[index * 4 + 1] = y[index]!;
+      place[index * 4 + 2] = nextX;
+      place[index * 4 + 3] = nextY;
 
       const along = index / (NODES - 1);
       let turn = along * HALF_TURNS * Math.PI - clock * 0.42 + 0.7 * Math.sin(along * 5 - clock * 0.9);
@@ -140,7 +143,9 @@ export function startRibbon({ stage, canvas, surface }: RibbonParts) {
       const wide = flat / Math.sqrt(1 + (flat * bend * 1.3) ** 2);
       const fade = 1 - smooth(clamp((along - 0.4) / 0.6, 0, 1)) * 0.9;
       const light = fade * (0.5 + 0.2 * facing + 0.36 * (1 - Math.abs(facing)));
-      form.set([wide * facing, wide * 0.24 * Math.sin(turn), light], index * 3);
+      form[index * 3] = wide * facing;
+      form[index * 3 + 1] = wide * 0.24 * Math.sin(turn);
+      form[index * 3 + 2] = light;
     }
   }
 
@@ -169,7 +174,7 @@ export function startRibbon({ stage, canvas, surface }: RibbonParts) {
   }
 
   const loop = visibleLoop(canvas, (_, delta) => {
-    if (!opened || reduced.matches) return;
+    if (!opened || !glCanvas || reduced.matches) return;
     owed += Math.min(delta, 50) / 1000;
     while (owed >= STEP) {
       owed -= STEP;
@@ -186,21 +191,22 @@ export function startRibbon({ stage, canvas, surface }: RibbonParts) {
       draw();
       return;
     }
-    const first = !cloth;
     headX.at *= next.width / (width || next.width);
     headY.at *= next.height / (height || next.height);
     width = next.width;
     height = next.height;
     upright = height > width * 1.15;
     half = clamp(Math.min(width, height) * 0.13, 20, 64);
-    if (first) {
+    const length = Math.min(1100, (upright ? height : width) * 0.98);
+    if (cloth) {
+      refit(cloth, headX.at, headY.at, length);
+    } else {
       headX.at = upright ? width * 0.3 : -half;
       headY.at = upright ? height + half : height * 0.72;
+      cloth = layOut(headX.at, headY.at, upright ? 0 : -1, upright ? 1 : 0, length);
     }
-    const length = Math.min(1100, (upright ? height : width) * 0.98);
-    cloth = layOut(headX.at, headY.at, upright ? 0 : -1, upright ? 1 : 0, length);
-    if (first && !reduced.matches) draw();
-    else settle();
+    if (reduced.matches) settle();
+    else draw();
   }
 
   const glCanvas = startGlCanvas(canvas, {
