@@ -37,7 +37,7 @@ export function layOut(x: number, y: number, dirX: number, dirY: number, length:
   };
 }
 
-/** Moves the held end to (x, y) and makes the ribbon `length` long, keeping the shape it hangs in. */
+/** Moves the held end to (headX, headY) and makes the ribbon `length` long, keeping the shape it hangs in. */
 export function refit(cloth: Cloth, headX: number, headY: number, length: number): void {
   const { x, y } = cloth;
   cloth.gap = length / (NODES - 1);

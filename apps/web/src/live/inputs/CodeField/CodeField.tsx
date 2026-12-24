@@ -116,7 +116,7 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
     const pasted = digitsIn(event.clipboardData.getData("text")).slice(0, DIGITS);
     if (pasted.length < DIGITS) return;
     event.preventDefault();
-    if (right || pasted !== code) type(pasted);
+    if (right || state === "failed" || pasted !== code) type(pasted);
   }
 
   function again() {
