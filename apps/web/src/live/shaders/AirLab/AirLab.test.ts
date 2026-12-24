@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { cube } from "../../../../scripts/aero/airLabCases";
+import { cube } from "../../../../scripts/aero/bench/cases";
 import { atSpeed, finest, grow, plan } from "./grid";
 import { layOut, planRung } from "./cases";
 import { estimate } from "./estimate";
-import { AGAIN } from "./ladder";
+import { rung } from "./ladder";
 import { average, balance, readLoads } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
@@ -46,14 +46,17 @@ test("a climb starts coarse, ends at the detail asked for, and no two of its gri
   for (const model of ["Race car", "Ahmed 25°", "Wing", "Sphere"] as const) {
     const c = { model, speed: 144, ride: 40, grid: 2, up: 1, turns: 0, length: 1 };
     const laid = layOut(c);
-    const cells = laid.rungs.map((_, k) => finest(planRung(c, laid, k)));
-    expect(cells.length).toBeGreaterThan(AGAIN + 2);
+    const top = laid.climb.cells.length - 1;
+    const rungs = Array.from({ length: top + 4 }, (_, k) => rung(laid.climb, k, top));
+    const cells = rungs.map((_, k) => finest(planRung(c, laid, k, top)));
     cells.slice(1).forEach((dx, k) => expect(dx).toBeLessThanOrEqual(cells[k]! * (1 + 1e-9)));
-    expect(cells.at(-1)).toBeCloseTo(finest(laid.plan), 9);
-    expect(new Set(laid.rungs.slice(-1 - AGAIN).map(r => r.seat.join())).size).toBe(AGAIN + 1);
+    expect(cells[0]).toBeGreaterThan(1.5 * cells[top]!);
+    expect(cells[top]).toBeCloseTo(finest(laid.plan), 9);
+    expect(cells.at(-1)).toBe(cells[top]!);
+    expect(new Set(rungs.slice(top).map(r => r.seat.join())).size).toBe(4);
     // The road and a mirror plane hold a grid where it is.
-    if (laid.plan.road) expect(laid.rungs.every(r => r.seat[1] === 0)).toBe(true);
-    if (laid.mesh.half) expect(laid.rungs.every(r => r.seat[2] === 0)).toBe(true);
+    if (laid.plan.road) expect(rungs.every(r => r.seat[1] === 0)).toBe(true);
+    if (laid.mesh.half) expect(rungs.every(r => r.seat[2] === 0)).toBe(true);
   }
 });
 

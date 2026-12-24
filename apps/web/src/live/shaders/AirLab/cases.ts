@@ -1,5 +1,5 @@
 import { plan, type Plan } from "./grid";
-import { ladder, type Rung } from "./ladder";
+import { type Climb, ladder, type Rung, rung } from "./ladder";
 import { frontalArea, type Mesh } from "./mesh";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import { orient, prepareSTL } from "./stl";
@@ -47,8 +47,8 @@ function shape(c: Case) {
   return ahmedMesh(c.model === "Ahmed 35°" ? 35 : 25);
 }
 
-/** A case ready to draw: its model, the tunnel around it at full detail, and the grids it climbs through to get there. */
-export type Laid = { mesh: Mesh; surface: Surface; plan: Plan; area: number; rungs: Rung[] };
+/** A case ready to draw: its model, the tunnel around it at full detail, and the sizes of grid it climbs through to get there. */
+export type Laid = { mesh: Mesh; surface: Surface; plan: Plan; area: number; climb: Climb };
 const tunnelOf = (c: Case, mesh: Mesh, at?: Rung) => plan(mesh, { speed: c.speed / 3.6, grid: c.grid, road: hasRoad(c), belt: !!mesh.axles, ...at });
 const hasRoad = (c: Case) => c.model !== "Wing" && c.model !== "Sphere";
 export function layOut(c: Case): Laid {
@@ -59,8 +59,8 @@ export function layOut(c: Case): Laid {
     surface: dress(mesh, tunnel),
     plan: tunnel,
     area: isAhmed(c.model) ? 0.288 * 0.389 : c.model === "Wing" ? 0.24 : frontalArea(mesh),
-    rungs: ladder(mesh, c.grid, hasRoad(c)),
+    climb: ladder(mesh, c.grid, hasRoad(c)),
   };
 }
 /** The tunnel of one grid on the way. */
-export const planRung = (c: Case, { mesh, rungs }: Laid, k: number) => tunnelOf(c, mesh, rungs[k]);
+export const planRung = (c: Case, { mesh, climb }: Laid, k: number, top: number) => tunnelOf(c, mesh, rung(climb, k, top));

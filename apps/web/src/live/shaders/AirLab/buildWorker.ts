@@ -19,7 +19,7 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
       const { normals, vertices, taps } = laid.surface;
       return post({ laid }, [normals.buffer, vertices.buffer, taps.buffer]);
     }
-    const plan = planRung(open!.case, open!.laid, data.rung);
+    const plan = planRung(open!.case, open!.laid, data.rung, data.top);
     const grid = pack(grow(open!.laid.mesh, plan), plan);
     post({ grid, plan, rung: data.rung }, [grid.near.buffer, grid.tags.buffer, grid.walls.buffer, grid.places.buffer, grid.atlas.buffer]);
   } catch (e) {

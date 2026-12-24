@@ -2,34 +2,48 @@ import { measures } from "./grid";
 import type { Mesh } from "./mesh";
 import type { V3 } from "./vectors";
 
+/** The cell sizes a solve climbs through, from one coarse enough to answer at once to the detail asked for, and how long a model takes to be passed. */
+export type Climb = { cells: number[]; pass: number; first: number; fixed: [boolean, boolean] };
 /** One grid of a climb: its finest cell, where it sits by parts of that cell, and the stretch its loads are averaged over, in model lengths. */
 export type Rung = { cell: number; seat: V3; from: number; until: number };
 
-// Cells across the front of a model on the first grid, which has to answer at once. A car's wings need more.
+// Cells across the front of a model on the first grid. A car's wings need more.
 const FIRST = 20,
   WHEELED = 45,
-  // How much finer each grid is than the last.
-  FINER = 1.25;
-/** Grids at full detail after the first there, each sitting differently. */
-export const AGAIN = 2;
+  // How much finer each size is than the last: twice the work.
+  FINER = 2 ** 0.25,
+  // Seconds of solving a brief climb may take.
+  BRIEF = 55;
+/** Grids at the finest size after the first there, at least. */
+export const AGAIN = 3;
 
-/**
- * The grids a solve climbs through, from one coarse enough to answer at once to the detail asked for.
- * Each starts from the air the last one moved. No two sit alike in their cells: where a surface cuts them
- * sways the loads as much as their size does, so readings that differ in both average that away. `first` says
- * where on the list of seats to start.
- */
-export function ladder(mesh: Mesh, grid: number, road: boolean, first = 0): Rung[] {
-  const { cell, front } = measures(mesh, grid, road);
+/** `first` says where on the list of seats to start. */
+export function ladder(mesh: Mesh, grid: number, road: boolean, first = 0): Climb {
+  const { cell, front, length } = measures(mesh, grid, road);
   const coarse = Math.max(cell, front / (mesh.axles ? WHEELED : FIRST));
-  const climbs = Math.round(Math.log(coarse / cell) / Math.log(FINER));
-  const lengths = mesh.axles ? [2, 3, 1, 2] : [4, 8, 2, 5];
-  return Array.from({ length: climbs + 1 + AGAIN }, (_, k) => ({
-    cell: climbs ? coarse * (cell / coarse) ** Math.min(1, k / climbs) : cell,
-    seat: seat(first + k, road, mesh.half),
-    from: lengths[k ? 2 : 0]!,
-    until: lengths[k ? 3 : 1]!,
-  }));
+  const steps = Math.round(Math.log(coarse / cell) / Math.log(FINER));
+  return {
+    cells: Array.from({ length: steps + 1 }, (_, k) => coarse * (cell / coarse) ** (steps && k / steps)),
+    // A wake turns over in the time its width takes, not the model's length.
+    pass: mesh.axles ? 0.4 : (1 + front / length) / 2,
+    first,
+    fixed: [road, mesh.half],
+  };
+}
+/**
+ * Grid k of a climb that goes no finer than cell size `top`, and stays there. Each starts from the air the last one
+ * moved. No two sit alike in their cells: where a surface cuts them sways the loads as much as their size does, so
+ * readings that differ in both average that away.
+ */
+export function rung({ cells, pass, first, fixed: [road, half] }: Climb, k: number, top: number): Rung {
+  return { cell: cells[Math.min(k, top)]!, seat: seat(first + k, road, half), from: (k ? 2 : 4) * pass, until: (k ? 5 : 8) * pass };
 }
 /** Places that fill a cell evenly however many are taken (Roberts, 2018). The road and the mirror plane hold a grid where it is. */
-export const seat = (k: number, road: boolean, half: boolean): V3 => [(0.8191725 * k) % 1, road ? 0 : (0.6710436 * k) % 1, half ? 0 : (0.5497005 * k) % 1];
+const seat = (k: number, road: boolean, half: boolean): V3 => [(0.8191725 * k) % 1, road ? 0 : (0.6710436 * k) % 1, half ? 0 : (0.5497005 * k) % 1];
+
+/** What grid k takes to solve against the others: its cells, how often they step and for how long. */
+export const work = (c: Climb, k: number, top: number) => rung(c, k, top).until / rung(c, k, top).cell ** 3.3;
+/** Seconds left of a brief climb. */
+export const brief = (spent: number) => Math.max(0, BRIEF - spent);
+/** Whether, with grid k about to start, a brief climb has time for the next finer size and enough grids of it. `pace` is seconds to a unit of work. */
+export const climbs = (c: Climb, k: number, spent: number, pace: number) => pace * (work(c, k, k) + (1 + AGAIN) * work(c, k + 1, k + 1)) < brief(spent);

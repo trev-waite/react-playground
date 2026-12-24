@@ -2,7 +2,7 @@ import * as grid from "air-solver/grid";
 import { createSolver, solverPipelines } from "air-solver/solver";
 import { pack, type Packed } from "../../../src/live/shaders/AirLab/pack";
 import { packCell } from "../../../src/live/shaders/AirLab/cellState";
-import { ladder } from "../../../src/live/shaders/AirLab/ladder";
+import { brief, climbs, ladder, rung, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
 import { flows, ghia } from "./cases";
@@ -29,7 +29,8 @@ export type Result = {
 export type Step = Result & { size: number; peak: number; grown: number };
 declare global {
   interface Window {
-    climb(name: string, detail: number, most: number, again?: number): Promise<Step[]>;
+    even(name: string, bytes: number, until?: number): Promise<Result & { size: number }>;
+    climb(name: string, detail: number, first?: number): Promise<Step[]>;
     bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
   }
 }
@@ -233,13 +234,14 @@ async function step(size: number, re: number, until: number): Promise<Result> {
 }
 
 /** Loads on a body in the open grid the card uses. */
-async function body(f: (typeof flows)[number], size: number, shift: number[] = [], from?: Origin, keep?: (o: Origin) => void): Promise<Result> {
+async function body(f: (typeof flows)[number], size: number, shift: number[] = [], from?: Origin, keep?: (o: Origin) => void, even = false): Promise<Result> {
   const mesh = f.mesh!();
   const t = f.turbulent;
   let p: Plan;
   if (t) p = plan(mesh, { speed: t.speed, grid: 1, road: t.road, belt: false, cell: longest(mesh.xyz) / size });
   else if (f.kind === "body") p = slowly(plan(mesh, { speed: 1, grid: 1, road: false, belt: false, cell: 1 / size, nu: 1 / f.re, laminar: true }));
   else p = across(size, f.re);
+  if (even) p = level(p);
   shift.forEach((s, a) => (p.origin[a] = p.origin[a]! + s * finest(p)));
   const tree = grow(mesh, p);
   const made = await make(p, tree, from);
@@ -288,6 +290,14 @@ const longest = (xyz: Float32Array) => {
   });
   return Math.max(hi - lo, Math.sqrt(across[0]! * across[1]!));
 };
+/** The same tunnel with its finest cells everywhere but in the outer brick, which eases the air back to the free stream. */
+function level(p: Plan): Plan {
+  const dx0 = 2 * finest(p),
+    brick = 4 * dx0;
+  const size = p.size.map(n => Math.ceil((n * p.dx0) / dx0)) as V3;
+  const inner = (far: boolean) => p.origin.map((o, a) => (far ? o + (size[a]! - 1) * brick : o + (a === 0 || (a === 1 && !p.road) || (a === 2 && !p.half) ? brick : 0))) as V3;
+  return { ...p, levels: 2, flat: 1, dx0, size, boxes: [{ level: 1, box: [inner(false), inner(true)] }], dt: (p.lattice * dx0) / p.speed, through: p.length / dx0 / p.lattice };
+}
 /** Laminar flows run at half the speed of sound the card allows: they have no other way to be fast. */
 const slowly = (p: Plan): Plan => ({ ...p, lattice: 0.06, dt: (0.06 * p.dx0) / p.speed, through: p.length / p.dx0 / 0.06 });
 /** A wide tunnel, one coarse brick deep, round a cylinder a metre thick. */
@@ -318,27 +328,41 @@ function finish(made: Made, seconds: number, trace: Trace, found: Record<string,
   return out;
 }
 /**
- * Climbs the app's own ladder of grids for a turbulent flow, each starting from the air the last one moved, until
- * `most` seconds of solving have gone. `again` starts from another place on the list of seats, for an independent go.
+ * Climbs as the app does when its detail is left to it, each grid starting from the air the last one moved.
+ * `first` starts from another place on the list of seats, for an independent go.
  */
-window.climb = async (name, detail, most, again = 0) => {
+window.climb = async (name, detail, first = 0) => {
   const f = flows.find(c => c.name === name)!;
   const mesh = f.mesh!();
-  let from: Origin | undefined;
+  const path = ladder(mesh, detail, f.turbulent!.road, first);
+  let top = path.cells.length - 1,
+    from: Origin | undefined,
+    spent = 0,
+    pace = 0;
   const out: Step[] = [];
-  let spent = 0;
-  for (const { cell, seat, from: start, until } of ladder(mesh, detail, f.turbulent!.road, again)) {
+  for (let k = 0; k <= top || pace * work(path, k, top) < brief(spent); k++) {
+    if (k && k < top && !climbs(path, k, spent, pace)) top = k;
+    const { cell, seat, from: start, until } = rung(path, k, top);
     const held = from?.solver.memory ?? 0;
     const size = longest(mesh.xyz) / cell;
     const t0 = performance.now();
     const got = await body({ ...f, from: start, until }, size, seat, from, o => (from = o));
     out.push({ ...got, size, peak: held + got.memory, grown: (performance.now() - t0) / 1000 - got.seconds });
     spent += got.seconds;
-    // The next takes at least as long again.
-    if (spent + got.seconds > most) break;
+    pace = got.seconds / work(path, k, top);
   }
   from?.solver.dispose();
   return out;
+};
+/** One grid of the same cells throughout, as fine as `bytes` allow. */
+window.even = async (name, bytes, until) => {
+  const f = flows.find(c => c.name === name)!;
+  const mesh = f.mesh!();
+  const p = plan(mesh, { speed: 1, grid: 1, road: f.turbulent!.road, belt: false });
+  // A cell takes 20 bytes of air, and about 14 for its mean, its neighbours and the slack of the ring.
+  const cell = Math.cbrt((p.size[0] * p.size[1] * p.size[2] * (4 * p.dx0) ** 3 * 34) / bytes);
+  const size = longest(mesh.xyz) / cell;
+  return { ...(await body(until ? { ...f, from: until / 2, until } : f, size, [], undefined, undefined, true)), size };
 };
 window.bench = (name, size, shift, until) => {
   const given = flows.find(c => c.name === name)!;

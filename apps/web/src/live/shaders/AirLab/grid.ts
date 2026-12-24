@@ -89,12 +89,14 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
     [lo[0]! - u, lo[1]! - (o.road ? 0 : s), mesh.half ? 0 : lo[2]! - s],
     [hi[0]! + d, hi[1]! + s, hi[2]! + s],
   ];
-  // A wake sheds eddies only where some twenty cells cross it.
-  const near = top - Math.min(2, Math.max(1, Math.floor(Math.log2(D / 20 / dx))));
+  // The pull behind a model is set where its air leaves the edges, so the finest cells run on past them. How far
+  // goes by the thinner way across: a wide wing leaves a thin wake.
+  const thin = Math.min(H, W);
+  const near = top - Math.min(2, Math.max(0, Math.floor(Math.log2(thin / 80 / dx))));
   const boxes = [
-    { level: near, box: around(0.15 * D, 1.6 * D, 0.12 * D) },
-    { level: near - 1, box: around(0.4 * D, 4 * D, 0.35 * D) },
-    { level: near - 2, box: around(0.8 * D, 8 * D, 0.8 * D) },
+    { level: near, box: around(0.06 * thin, 0.6 * thin, 0.12 * thin) },
+    { level: near - 1, box: around(0.25 * thin, 2 * thin, 0.3 * thin) },
+    { level: near - 2, box: around(0.4 * D, 3 * D, 0.5 * D) },
   ];
   // A fixed floor grows its own boundary layer ahead of the model; resolve it.
   if (o.road && !o.belt) boxes.push({ level: top - 1, box: [[lo[0]! - 1.6 * L, 0, 0], [hi[0]! + 0.5 * D, 0.045 * L, hi[2]! + 0.2 * W]] });

@@ -19,3 +19,12 @@ What was tried on the way from the old solver (main at `e8e4abc`) to the new one
 | 13 | Vreman's measure in place of spin in open air, to free the layers leaving an edge | an earlier break | no change in any load | Dropped |
 | 14 | A smaller Smagorinsky floor (0.05, 0) | an earlier break | no change | Dropped |
 | 15 | Two more halvings before the far field, and the near wake one level finer | half the memory at the same loads | the empty tunnel had held 87% of the 48-cell disc's cells. 34.6 MB fell to 18.7 MB, and drag went from 1.12 to 1.17 against 1.17 published | Kept |
+| 16 | Air new to a grown tunnel starts at the speed of the stream, not at rest | drag stops dipping two lengths in | the pulse of sound that crossed the model after each handover is gone | Kept |
+| 17 | The offset of 10 again, in its exact form, over many grid positions | less scatter | wing drag 0.028 to 0.013, Ahmed drag down 0.05, scatter unchanged | Dropped |
+| 18 | Each grid of a climb sits in its cells at another place on a low-discrepancy sequence, and the figures weigh them all | the staircase cancels | single readings of wing drag scatter by 25%, disc drag by 3%; their mean repeats to a third of that | Kept |
+| 19 | Read the pressure on walls square to the grid from the open air above, as on sloping ones, with no bend term | less scatter beside edges | cube drag over four positions: spread 0.17 fell to 0.08 | Kept |
+| 20 | Finest cells carried past the edges the air leaves, where the wake was half as fine | stronger suction behind bluff shapes | cube drag, 0.83 at every size before, now climbs with detail to the published value: 0.85, 0.91, 1.01, 1.08 at 40, 50, 63, 79 cells | Kept |
+| 21 | Those boxes a third as long, and sized by the model's thinner way across | less memory at the same loads | cube loads unchanged with the box anywhere from 0.25 to 1.6 widths long; a wing's grid fell from 91 to 50 MB | Kept |
+| 22 | A thicker layer of the finest cells over roof and sides | Ahmed lift settles sooner | no change at 144 or 168 cells | Dropped |
+| 23 | One more far level for the Ahmed body at smaller sizes | the same | no change | Dropped |
+| 24 | Stop climbing at a middling size and spend the time left on more positions there | less error for the memory | disc 1.17 ± 0.013 on 42 MB, where one 104 MB grid of the old solver read 1.35 | Kept |

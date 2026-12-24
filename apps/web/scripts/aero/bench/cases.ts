@@ -1,10 +1,10 @@
 import type { Mesh } from "../../../src/live/shaders/AirLab/mesh";
 import { Builder } from "../../../src/live/shaders/AirLab/mesh";
 import { ahmedMesh, sphereMesh, wingMesh } from "../../../src/live/shaders/AirLab/shapes";
-import { cube, disc } from "../airLabCases";
 
-/** A published value: a range where sources differ. */
-type Known = { of: string; range: [number, number] };
+type P = [number, number, number];
+/** A published value: a range where sources differ, and how far past it `air:check` lets a climb end. */
+type Known = { of: string; range: [number, number]; within?: number };
 export type Flow = {
   name: string;
   kind: "vortex" | "cavity" | "step" | "body" | "cylinder";
@@ -22,12 +22,43 @@ export type Flow = {
   turbulent?: { speed: number; road: boolean; area?: number };
 };
 
+const solid = (faces: P[][], name: string): Mesh => ({ xyz: new Float32Array(faces.flat(2)), part: new Uint8Array(faces.length), names: [name], half: false, rotors: [] });
+const quad = (a: P, b: P, c: P, d: P): P[][] => [
+  [a, b, c],
+  [a, c, d],
+];
+
+/** A 0.2 m cube, one face square to the flow. */
+export function cube() {
+  const p = (x: number, y: number, z: number): P => [x * 0.1, y * 0.1, z * 0.1];
+  return solid(
+    [
+      ...quad(p(-1, -1, -1), p(-1, -1, 1), p(-1, 1, 1), p(-1, 1, -1)),
+      ...quad(p(1, -1, -1), p(1, 1, -1), p(1, 1, 1), p(1, -1, 1)),
+      ...quad(p(-1, -1, -1), p(1, -1, -1), p(1, -1, 1), p(-1, -1, 1)),
+      ...quad(p(-1, 1, -1), p(-1, 1, 1), p(1, 1, 1), p(1, 1, -1)),
+      ...quad(p(-1, -1, -1), p(-1, 1, -1), p(1, 1, -1), p(1, -1, -1)),
+      ...quad(p(-1, -1, 1), p(1, -1, 1), p(1, 1, 1), p(-1, 1, 1)),
+    ],
+    "Cube",
+  );
+}
+/** A 0.2 m disc, 10 mm thick, face on. */
+function disc() {
+  const n = 128,
+    t = 0.005;
+  const rim = (x: number, k: number): P => [x, 0.1 * Math.cos((2 * Math.PI * k) / n), 0.1 * Math.sin((2 * Math.PI * k) / n)];
+  const faces: P[][] = [];
+  for (let k = 0; k < n; k++) faces.push([[-t, 0, 0], rim(-t, k + 1), rim(-t, k)], [[t, 0, 0], rim(t, k), rim(t, k + 1)], ...quad(rim(-t, k), rim(-t, k + 1), rim(t, k + 1), rim(t, k)));
+  return solid(faces, "Disc");
+}
+
 /** A cylinder with its axis along the stream, `long` diameters from end to end. */
 function rod(long: number) {
   const b = new Builder();
   const n = 128,
     r = 0.05;
-  const ring = (x: number) => Array.from({ length: n }, (_, k): [number, number, number] => [x, r * Math.cos((2 * Math.PI * k) / n), r * Math.sin((2 * Math.PI * k) / n)]);
+  const ring = (x: number) => Array.from({ length: n }, (_, k): P => [x, r * Math.cos((2 * Math.PI * k) / n), r * Math.sin((2 * Math.PI * k) / n)]);
   const [a, z] = [ring(0), ring(2 * r * long)];
   b.loft([a, z], 0);
   b.cap(a, 0, false);
@@ -43,7 +74,7 @@ function plate() {
 export function across() {
   const b = new Builder();
   const n = 256;
-  const ring = (z: number) => Array.from({ length: n }, (_, k): [number, number, number] => [0.5 * Math.cos((2 * Math.PI * k) / n), 0.5 * Math.sin((2 * Math.PI * k) / n), z]);
+  const ring = (z: number) => Array.from({ length: n }, (_, k): P => [0.5 * Math.cos((2 * Math.PI * k) / n), 0.5 * Math.sin((2 * Math.PI * k) / n), z]);
   b.loft([ring(-1), ring(100)], 0);
   return b.mesh(["Cylinder"], true);
 }
@@ -64,14 +95,15 @@ export const flows: Flow[] = [
   { name: "Cylinder Re 40", kind: "cylinder", held: true, re: 40, mesh: across, known: [{ of: "Cd", range: [1.53, 1.57] }], sizes: [8, 12, 16, 24], from: 60, until: 70 },
   { name: "Sphere Re 100", kind: "body", re: 100, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [1.079, 1.1] }], sizes: [6, 8, 12, 16, 24, 32], from: 20, until: 25 },
   { name: "Sphere Re 200", kind: "body", held: true, re: 200, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [0.757, 0.81] }], sizes: [6, 8, 12, 16, 24, 32], from: 25, until: 30 },
-  { name: "Ahmed 25", kind: "body", re: 2.8e6, mesh: () => ahmedMesh(25), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, known: [{ of: "Cd", range: [0.285, 0.299] }, { of: "Cl", range: [0.345, 0.345] }], sizes: [100, 145, 200, 290], from: 5, until: 10 },
-  { name: "Ahmed 35", kind: "body", re: 2.8e6, mesh: () => ahmedMesh(35), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, known: [{ of: "Cd", range: [0.257, 0.26] }], sizes: [100, 145, 200, 290], from: 5, until: 10 },
-  { name: "Wing 8", ...wing(8), known: [{ of: "Cd", range: [0.035, 0.037] }, { of: "Cl", range: [0.6, 0.63] }], sizes: [72, 100, 145, 200, 290] },
-  { name: "Wing 4", ...wing(4), known: [{ of: "Cd", range: [0.017, 0.018] }, { of: "Cl", range: [0.3, 0.315] }], sizes: [72, 100, 145, 200, 290] },
-  { name: "Wing 0", ...wing(0), known: [{ of: "Cd", range: [0.0118, 0.0118] }, { of: "Cl", range: [0, 0] }], sizes: [72, 100, 145, 200, 290] },
+  { name: "Ahmed 25", kind: "body", re: 2.8e6, mesh: () => ahmedMesh(25), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, known: [{ of: "Cd", range: [0.285, 0.299], within: 0.1 }, { of: "Cl", range: [0.345, 0.345], within: 0.15 }], sizes: [100, 145, 200, 290], from: 5, until: 10 },
+  { name: "Ahmed 35", kind: "body", re: 2.8e6, mesh: () => ahmedMesh(35), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, known: [{ of: "Cd", range: [0.257, 0.26], within: 0.1 }], sizes: [100, 145, 200, 290], from: 5, until: 10 },
+  { name: "Wing 8", ...wing(8), known: [{ of: "Cd", range: [0.035, 0.037], within: 0.15 }, { of: "Cl", range: [0.6, 0.63], within: 0.15 }], sizes: [72, 100, 145, 200, 290] },
+  { name: "Wing 4", ...wing(4), known: [{ of: "Cd", range: [0.017, 0.018], within: 0.15 }, { of: "Cl", range: [0.3, 0.315], within: 0.15 }], sizes: [72, 100, 145, 200, 290] },
+  { name: "Wing 0", ...wing(0), known: [{ of: "Cd", range: [0.0118, 0.0118], within: 0.15 }, { of: "Cl", range: [0, 0] }], sizes: [72, 100, 145, 200, 290] },
   { name: "Wing 6", held: true, ...wing(6), known: [{ of: "Cd", range: [0.0247, 0.0267] }, { of: "Cl", range: [0.45, 0.4725] }], sizes: [72, 100, 145, 200, 290] },
-  { name: "Cube", ...bluff, mesh: cube, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.05, 1.05] }], sizes: [24, 36, 48, 72] },
-  { name: "Disc", ...bluff, mesh: disc, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.17, 1.17] }], sizes: [36, 48, 72] },
+  { name: "Cube", ...bluff, mesh: cube, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.05, 1.05], within: 0.1 }], sizes: [24, 36, 48, 72] },
+  { name: "Disc", ...bluff, mesh: disc, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.17, 1.17], within: 0.1 }], sizes: [36, 48, 72] },
+  { name: "Sphere, tripped", ...bluff, mesh: () => sphereMesh(), turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [0.1, 0.2], within: 0 }], sizes: [36, 60, 100] },
   { name: "Square plate", held: true, ...bluff, mesh: plate, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.18, 1.28] }], sizes: [36, 48, 72] },
   { name: "Rod end on", held: true, ...bluff, mesh: () => rod(2.5), turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [0.81, 0.85] }], sizes: [36, 48, 72] },
 ];

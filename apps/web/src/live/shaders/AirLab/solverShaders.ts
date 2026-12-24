@@ -323,8 +323,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     let up = max(length(t), 1e-7);
     along = t / up;
     open = far.p;
-    // Walls square to the grid have no steps to disturb the pressure.
-    clear = select(far.clear, 0.0, max(abs(nrm.x), max(abs(nrm.y), abs(nrm.z))) > 0.9999);
+    clear = far.clear;
     // Thin boundary-layer equation: the pressure gradient along the wall adds to the shear with
     // height, on top of the law of the wall. Rising pressure slows the lowest air until it stalls.
     let top = tall + 2.0;
@@ -386,7 +385,9 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   if (slides) {
     // Pressure at the wall comes from the open cells above it, less what turns the flow along it.
     // Slots too narrow to hold open cells keep the pressure their own air makes.
-    let turn = -3.0 * dot(me.x * gx + me.y * gy + me.z * gz, nrm);
+    // A wall square to the grid is flat, and air that leaves past its edge says nothing about its bend.
+    let flat = max(abs(nrm.x), max(abs(nrm.y), abs(nrm.z))) > 0.9999;
+    let turn = select(-3.0 * dot(me.x * gx + me.y * gy + me.z * gz, nrm), 0.0, flat);
     felt = mix(r, open - 2.0 * turn, clear) - height * turn;
     ${Q.slice(1).map(q => `if ((links & ${1 << (q - 1)}u) != 0u) { force -= ${2 * W[q]!} * felt * vec3f(${CX[q]}.0, ${CY[q]}.0, ${CZ[q]}.0); }`).join("\n    ")}
   }

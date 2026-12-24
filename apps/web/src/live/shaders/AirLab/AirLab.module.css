@@ -576,6 +576,19 @@
   transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+/* How far off the figure may be. */
+.root .meter u {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  border-radius: inherit;
+  background: #8d949c;
+  mix-blend-mode: hard-light;
+  transition:
+    left 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+    right 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 /* Where the last run stood, or the range published tests give. */
 .root .meter i {
   position: absolute;
