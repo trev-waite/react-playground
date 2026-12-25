@@ -22,7 +22,7 @@ const picked = flows.filter(f => (!words.length || words.some(w => f.name.toLowe
 /** How far the first published value is missed, as a share of the nearest end of its range. */
 function missed(name: string, found: Record<string, number>) {
   const [known] = flows.find(f => f.name === name)!.known;
-  if (!known) return found.error!;
+  if (!known) return found.error;
   const v = found[known.of]!,
     [lo, hi] = known.range;
   return v < lo ? 1 - v / lo : v > hi ? v / hi - 1 : 0;
@@ -34,28 +34,26 @@ await mkdir(dirname(out), { recursive: true });
 type Row = { solver: string; flow: string; size: number; shift?: string } & Omit<Result, "trace"> & { trace: Result["trace"] };
 const kept: Row[] = (await Bun.file(out).exists()) ? await Bun.file(out).json() : [];
 const browser = await chrome();
-try {
-  for (const [name, dir] of Object.entries(solvers)) {
-    if ((flags.only ?? (flags.even && "new") ?? name) !== name) continue;
-    const page = await browser.open(dir);
-    for (const f of picked)
-      for (const asked of flags.even ? [NaN] : flags.sizes ? flags.sizes.split(",").map(Number) : f.sizes) {
-        const shift = flags.shift?.split(",").map(Number) as [number, number] | undefined;
-        const until = flags.until ? Number(flags.until) : undefined;
-        const got = await page
-          .evaluate(([n, s, h, u, mb]) => (mb ? window.even(n, mb * 2 ** 20, u) : window.bench(n, s, h, u).then(r => ({ ...r, size: s }))), [f.name, asked, shift, until, Number(flags.even ?? 0)] as const)
-          .catch((e: Error) => (console.error(`${name} ${f.name} ${asked}: ${e.message}`), null));
-        if (!got) continue;
-        const size = Math.round(got.size);
-        const label = flags.as ?? (flags.even ? "even" : name);
-        kept.splice(0, kept.length, ...kept.filter(k => !(k.solver === label && k.flow === f.name && k.size === size && k.shift === flags.shift)), { solver: label, flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
-        const values = Object.entries(got.found).map(([k, v]) => `${k} ${v.toPrecision(4)}`);
-        console.log(`${label.padEnd(5)} ${f.name.padEnd(20)} ${String(size).padStart(4)}  ${values.join("  ")}  off ${(100 * missed(f.name, got.found)).toFixed(1)}%  ${(got.cells / 1e6).toFixed(2)}M cells  ${(got.memory / 2 ** 20).toFixed(1)} MB  ${got.seconds.toFixed(1)} s  ${(got.rate / 1e6).toFixed(0)}M/s`);
-        await Bun.write(out, JSON.stringify(kept));
-      }
-    await page.close();
-  }
-} finally {
-  await browser.close();
+for (const [name, dir] of Object.entries(solvers)) {
+  if ((flags.only ?? (flags.even && "new") ?? name) !== name) continue;
+  const page = await browser.open(dir);
+  for (const f of picked)
+    for (const asked of flags.even ? [NaN] : flags.sizes ? flags.sizes.split(",").map(Number) : f.sizes) {
+      const shift = flags.shift?.split(",").map(Number) as [number, number] | undefined;
+      const until = flags.until ? Number(flags.until) : undefined;
+      const got = await page
+        .evaluate(([n, s, h, u, mb]) => (mb ? window.even(n, mb * 2 ** 20, u) : window.bench(n, s, h, u).then(r => ({ ...r, size: s }))), [f.name, asked, shift, until, Number(flags.even ?? 0)] as const)
+        .catch((e: Error) => (console.error(`${name} ${f.name} ${asked}: ${e.message}`), null));
+      if (!got) continue;
+      const size = Math.round(got.size);
+      const label = flags.as ?? (flags.even ? "even" : name);
+      kept.splice(0, kept.length, ...kept.filter(k => !(k.solver === label && k.flow === f.name && k.size === size && k.shift === flags.shift)), { solver: label, flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
+      const values = Object.entries(got.found).map(([k, v]) => `${k} ${v.toPrecision(4)}`);
+      const off = missed(f.name, got.found);
+      console.log(`${label.padEnd(5)} ${f.name.padEnd(20)} ${String(size).padStart(4)}  ${values.join("  ")}  ${off === undefined ? "" : `off ${(100 * off).toFixed(1)}%  `}${(got.cells / 1e6).toFixed(2)}M cells  ${(got.memory / 2 ** 20).toFixed(1)} MB  ${got.seconds.toFixed(1)} s  ${(got.rate / 1e6).toFixed(0)}M/s`);
+      await Bun.write(out, JSON.stringify(kept));
+    }
+  await page.close();
 }
+// Chrome can hang on its way out with a GPU device open. Leaving kills it.
 process.exit(0);

@@ -61,8 +61,8 @@ function rod(long: number) {
   const ring = (x: number) => Array.from({ length: n }, (_, k): P => [x, r * Math.cos((2 * Math.PI * k) / n), r * Math.sin((2 * Math.PI * k) / n)]);
   const [a, z] = [ring(0), ring(2 * r * long)];
   b.loft([a, z], 0);
-  b.cap(a, 0, false);
-  b.cap(z, 0, true);
+  b.cap(a, 0, true);
+  b.cap(z, 0, false);
   return b.mesh(["Rod"], false);
 }
 /** A square plate a twentieth as thick as it is wide, face on. */

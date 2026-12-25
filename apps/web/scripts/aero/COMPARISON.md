@@ -21,8 +21,8 @@ Published drag is 0.285 to 0.299 and lift 0.345.
 | SimScale, a commercial lattice Boltzmann solver on data-centre GPUs | 21.3M | 0.388 | 32% | [their validation case](https://www.simscale.com/docs/validation-cases/aerodynamics-ahmed-body-lbm/), against 0.2875 |
 | | 50.0M | 0.310 | 7.7% | same |
 | | 182.7M | 0.300 | 4.7% | same |
-| Air Lab before, one grid | @OLDAHMED@ | measured |
-| **Air Lab now, a climb** | @NEWAHMED@ | measured |
+| Air Lab before, one grid of 146 MB | 1.1M | 0.278 | 2.5% | measured. Lift 0.296 |
+| **Air Lab now, three climbs on 62 MB** | 0.6M | 0.292 to 0.307 | 0 to 2.7% | measured. Lift 0.38 to 0.46, which is 11 to 32% high |
 
 SimScale leaves the stilts out of its drag and runs at 60 m/s, not 40. The comparison is of what each needs to get near the measurement, not of like runs.
 

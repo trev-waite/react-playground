@@ -31,7 +31,5 @@ export async function chrome() {
       await page.addScriptTag({ content: await bundle(dir) });
       return page;
     },
-    // Chrome can hang on its way out with a GPU device open; leaving kills it.
-    close: () => Promise.race([browser.close(), Bun.sleep(3000)]),
   };
 }

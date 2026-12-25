@@ -169,12 +169,12 @@
   color: var(--muted);
   font-size: 12px;
   line-height: 16px;
-  white-space: nowrap;
 }
 
 .root .main p b {
   color: #fff;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .root .rest {

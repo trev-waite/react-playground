@@ -1,7 +1,7 @@
 import { pausableLoop, type GpuSession } from "@/gpu";
 import { type Built, builder } from "./build";
 import type { Case, Laid } from "./cases";
-import { AGAIN, brief, next as nextSize, rung as rungAt, work } from "./ladder";
+import { AGAIN, brief, nextSize, rung as rungAt, work } from "./ladder";
 import type { View } from "./camera";
 import { atSpeed, finest, type Plan, TooFine } from "./grid";
 import { average, type Reading as Loaded, type Sample } from "./loads";
@@ -377,9 +377,13 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     done = true;
     send("running");
   }
+  // CSS pixels the canvas covers.
+  let area = canvas.clientWidth * canvas.clientHeight;
+  const sized = new ResizeObserver(([at]) => (area = at!.contentRect.width * at!.contentRect.height));
+  sized.observe(canvas);
   /** Draws with fewer pixels while a slow GPU has a solve to get through, and with all it has room for once it is done. */
   function sharpen() {
-    const most = Math.min(2, Math.sqrt(PIXELS / Math.max(1, canvas.clientWidth * canvas.clientHeight)));
+    const most = Math.min(2, Math.sqrt(PIXELS / Math.max(1, area)));
     if (done) sharpness[1] = most;
     else sharpness[1] = Math.min(most, (rest > 6 || goal < 10) && sharpness[1] > 1 ? Math.max(1, sharpness[1] - 0.5) : sharpness[1]);
   }
@@ -542,6 +546,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     turn++;
     worker.stop();
     loop.stop();
+    sized.disconnect();
     clear();
     timer?.set.destroy();
     timer?.out.destroy();

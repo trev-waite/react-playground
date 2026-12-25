@@ -3,7 +3,7 @@ import { cube } from "../../../../scripts/aero/bench/cases";
 import { atSpeed, finest, grow, plan } from "./grid";
 import { layOut, planRung } from "./cases";
 import { estimate } from "./estimate";
-import { AGAIN, ladder, next, rung, work } from "./ladder";
+import { AGAIN, ladder, nextSize, rung, work } from "./ladder";
 import { average, balance, readLoads } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
@@ -48,7 +48,7 @@ test("a brief climb stops where it has time to repeat a size, and goes on if the
     let [size, spent] = [0, 0];
     const sizes = [0];
     for (let k = 1; k < 40; k++) {
-      const finer = next(climb, k - 1, size, spent, pace(k - 1));
+      const finer = nextSize(climb, k - 1, size, spent, pace(k - 1));
       spent += pace(k - 1) * work(climb, k - 1, size);
       if (spent + pace(k - 1) * work(climb, k, finer) > 55) break;
       sizes.push((size = finer));
@@ -239,6 +239,21 @@ test("a car in one piece has its wheels found and set rolling", () => {
   expect(ready.axles!.rear - ready.axles!.front).toBeCloseTo(car.axles!.rear - car.axles!.front, 1);
   // Stilts touch the road too, and are not wheels.
   expect(prepareSTL(ahmedMesh(25), 1.044).rotors).toEqual([]);
+});
+
+test("a wheel is found however finely its hub is drawn", () => {
+  const car = carMesh(0.04);
+  const { center } = car.rotors[1]!;
+  // Specks that face along the axle, as brakes and spokes do.
+  const hub = Array.from({ length: 40000 }, (_, i) => {
+    const [x, y, z] = [center[0] + 0.1 * Math.sin(i), center[1] + 0.1 * Math.cos(i), 0.8];
+    return [x, y, z, x + 0.001, y, z, x, y + 0.001, z];
+  }).flat();
+  const xyz = new Float32Array(car.xyz.length + hub.length);
+  xyz.set(car.xyz);
+  xyz.set(hub, car.xyz.length);
+  const ready = prepareSTL({ ...car, xyz, part: new Uint8Array(xyz.length / 9), names: ["Model"] }, extents(car)[0]);
+  expect(ready.rotors).toHaveLength(2);
 });
 
 test("air runs further along a surface the further it is from the nose", () => {

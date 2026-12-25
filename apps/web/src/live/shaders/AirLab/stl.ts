@@ -184,9 +184,10 @@ export function prepareSTL(mesh: Mesh, length: number): Mesh {
       const [x, y, z] = centreOf(xyz, t);
       if (Math.abs(x - cx) < 0.13 * L && y < 0.26 * L && Math.abs(z - cz) < 0.08 * L) near.push(t);
     }
-    // A sample is plenty to fit a circle to.
-    const every = Math.ceil(near.length / 6000);
-    const faces = near.filter((_, i) => i % every === 0).map(t => ({ at: centreOf(xyz, t), n: normalOf(xyz, t) }));
+    // A sample is plenty to fit a circle to, once the spokes and brakes that face along the axle are out of it.
+    const round = near.map(t => ({ at: centreOf(xyz, t), n: normalOf(xyz, t) })).filter(f => Math.abs(f.n[2]) < 0.44);
+    const every = Math.ceil(round.length / 6000);
+    const faces = round.filter((_, i) => i % every === 0);
     let best = { seen: 0, r: 0, z: [] as number[] };
     for (let r = 0.03 * L; r < 0.125 * L; r *= 1.01) {
       const bins = new Set<number>(),

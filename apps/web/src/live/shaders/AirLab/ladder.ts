@@ -50,5 +50,5 @@ export const brief = (spent: number) => Math.max(0, BRIEF - spent);
  * of that. It is asked anew each time, as a GPU that was idle takes seconds to get up to speed. `pace` is seconds
  * to a unit of work.
  */
-export const next = (c: Climb, k: number, size: number, spent: number, pace: number) =>
+export const nextSize = (c: Climb, k: number, size: number, spent: number, pace: number) =>
   size + 1 < c.cells.length && pace * (work(c, k, size) + (1 + AGAIN) * work(c, k + 1, size + 1)) < brief(spent) ? size + 1 : size;

@@ -84,6 +84,5 @@ await page.route("https://air.test/**", r => r.fulfill({ contentType: "text/html
 await page.goto("https://air.test/");
 await page.evaluate(show, [flow.name, size, lo, hi, { old: await bundle(solvers.old), new: await bundle(solvers.new) }] as [string, number, number, number, Record<"old" | "new", string>]);
 if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
-if ("headless" in process.env) await browser.close();
-else await page.waitForEvent("close", { timeout: 0 });
+if (!("headless" in process.env)) await page.waitForEvent("close", { timeout: 0 });
 process.exit(0);

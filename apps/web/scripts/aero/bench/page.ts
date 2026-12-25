@@ -3,7 +3,7 @@ import { createSolver, solverPipelines } from "air-solver/solver";
 import { pack, type Packed } from "../../../src/live/shaders/AirLab/pack";
 import { packCell } from "../../../src/live/shaders/AirLab/cellState";
 import { estimate } from "../../../src/live/shaders/AirLab/estimate";
-import { brief, ladder, next, rung, work } from "../../../src/live/shaders/AirLab/ladder";
+import { brief, ladder, nextSize, rung, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
 import { flows, ghia } from "./cases";
@@ -28,14 +28,16 @@ export type Result = {
 };
 /** One grid of a climb. `peak` is what it held while the grid before it was still there. */
 type Step = Result & { size: number; peak: number; grown: number };
+/** A part of the climb to leave out, to see what it is worth: grids that sit differently, or starting from the last one's air. */
+export type Without = "seats" | "start";
 /** Each load's best estimate and error from every grid so far, the most memory held and the seconds taken. */
-export type Sum = { value: Record<string, number>; error: Record<string, number>; peak: number; seconds: number };
+type Sum = { value: Record<string, number>; error: Record<string, number>; peak: number; seconds: number };
 declare global {
   interface Window {
     /** Hears of every load read, with the bytes held. */
     watch?: (now: Trace[number] & { memory: number }) => void;
     even(name: string, bytes: number, until?: number): Promise<Result & { size: number }>;
-    climb(name: string, detail: number, first?: number, onStep?: (s: Sum) => void): Promise<Step[]>;
+    climb(name: string, detail: number, first?: number, onStep?: (s: Sum) => void, without?: Without): Promise<Step[]>;
     /** What the app would show after these grids. */
     sum(steps: Step[]): Sum;
     bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
@@ -343,7 +345,7 @@ function finish(made: Made, seconds: number, trace: Trace, found: Record<string,
  * Climbs as the app does when its detail is left to it, each grid starting from the air the last one moved.
  * `first` starts from another place on the list of seats, for an independent go.
  */
-window.climb = async (name, detail, first = 0, onStep) => {
+window.climb = async (name, detail, first = 0, onStep, without) => {
   const f = flows.find(c => c.name === name)!;
   const mesh = f.mesh!();
   const path = ladder(mesh, detail, f.turbulent!.road, first);
@@ -353,12 +355,18 @@ window.climb = async (name, detail, first = 0, onStep) => {
     pace = 0;
   const out: Step[] = [];
   for (let k = 0; !k || pace * work(path, k, at) < brief(spent); k++) {
-    const { cell, seat, from: start, until } = rung(path, k, at);
-    const finer = next(path, k, at, spent, pace);
+    const { cell, seat } = rung(path, k, at);
+    // Air that starts at rest needs as long to settle on every grid as on the first.
+    const { from: start, until } = rung(path, without === "start" ? 0 : k, at);
+    const finer = nextSize(path, k, at, spent, pace);
     const held = from?.solver.memory ?? 0;
     const size = longest(mesh.xyz) / cell;
     const t0 = performance.now();
-    const got = await body({ ...f, from: start, until }, size, seat, from, o => (from = o));
+    const got = await body({ ...f, from: start, until }, size, without === "seats" ? [] : seat, from, o => (from = o));
+    if (without === "start") {
+      from!.solver.dispose();
+      from = undefined;
+    }
     out.push({ ...got, size, peak: held + got.memory, grown: (performance.now() - t0) / 1000 - got.seconds });
     onStep?.(window.sum(out));
     spent += got.seconds;
