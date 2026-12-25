@@ -6,7 +6,7 @@ import type { V3 } from "./vectors";
 
 export type Sample = { t: number; loads: Loads };
 /** Mean loads on one grid, and how many of its finest cells span the model. */
-export type Reading = { cells: number; loads: Loads };
+export type Loaded = { cells: number; loads: Loads };
 
 /** Mean loads by part. */
 export function average(samples: Sample[]): Loads {
@@ -45,7 +45,7 @@ export function balance(loads: Loads, mesh: Mesh) {
 }
 
 /** What the page reads off a report: whole-model loads and each part's share, each with its error. */
-export function readLoads({ laid, readings, samples }: { laid?: Laid; readings: Reading[]; samples: Sample[] }) {
+export function readLoads({ laid, readings, samples }: { laid?: Laid; readings: Loaded[]; samples: Sample[] }) {
   if (!laid || !readings.length) return null;
   const { mesh, area, plan } = laid;
   const q = 0.5 * 1.225 * plan.speed ** 2;

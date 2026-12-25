@@ -4,6 +4,10 @@ import { openCells, type Packed, WALL } from "./pack";
 import { inheritShader, reduceShader, sideShader, stepShader } from "./solverShaders";
 import type { V3 } from "./vectors";
 
+/** Bytes a solver holds for a grid, near enough to tell whether there is room for it. */
+export const bytes = (t: Packed) =>
+  4 * WORDS * (64 * t.levels.reduce((n, g) => n + g.own + g.shift, 0) + t.held) + 8 * t.means + 1.75 * t.walls.byteLength + t.near.byteLength + t.tags.byteLength + t.levels.reduce((n, g) => n + g.fill.cells.byteLength + g.fold.cells.byteLength, 0);
+
 export type Loads = Map<number, { force: V3; moment: V3 }>;
 /** A solver whose air another starts from, and the tunnel it runs. */
 type Origin = { solver: { grid: Packed; cells: GPUBuffer; spot(l: number): { base: number; head: number }; finish(): void }; plan: Plan };

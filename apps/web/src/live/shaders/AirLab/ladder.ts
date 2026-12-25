@@ -11,9 +11,9 @@ export type Rung = { cell: number; seat: V3; from: number; until: number };
 const FIRST = 20,
   WHEELED = 93,
   // How much finer each size is than the last: twice the work.
-  FINER = 2 ** 0.25,
-  // Seconds of solving a brief climb may take.
-  BRIEF = 55;
+  FINER = 2 ** 0.25;
+// Seconds of solving a brief climb may take.
+const BRIEF = 55;
 /** Grids at the finest size after the first there, at least. */
 export const AGAIN = 3;
 
@@ -35,14 +35,14 @@ export function ladder(mesh: Mesh, grid: number, road: boolean, first = 0): Clim
  * moved. No two sit alike in their cells: where a surface cuts them sways the loads as much as their size does, so
  * readings that differ in both average that away.
  */
-export function rung({ cells, pass, first, fixed: [road, half] }: Climb, k: number, size: number): Rung {
+export function rungAt({ cells, pass, first, fixed: [road, half] }: Climb, k: number, size: number): Rung {
   return { cell: cells[size]!, seat: seat(first + k, road, half), from: (k ? 2 : 4) * pass, until: (k ? 5 : 8) * pass };
 }
 /** Places that fill a cell evenly however many are taken (Roberts, 2018). The road and the mirror plane hold a grid where it is. */
 const seat = (k: number, road: boolean, half: boolean): V3 => [(0.8191725 * k) % 1, road ? 0 : (0.6710436 * k) % 1, half ? 0 : (0.5497005 * k) % 1];
 
 /** What grid k takes to solve against the others: its cells, how often they step and for how long. */
-export const work = (c: Climb, k: number, size: number) => rung(c, k, size).until / c.cells[size]! ** 3.3;
+export const work = (c: Climb, k: number, size: number) => rungAt(c, k, size).until / c.cells[size]! ** 3.3;
 /** Seconds left of a brief climb. */
 export const brief = (spent: number) => Math.max(0, BRIEF - spent);
 /**

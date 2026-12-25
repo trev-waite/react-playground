@@ -1,4 +1,4 @@
-import { NONE } from "./solverShaders";
+import { NONE } from "./pack";
 
 export const MAX_LEVELS = 10;
 // Each streak keeps this many points, a new one every few frames.

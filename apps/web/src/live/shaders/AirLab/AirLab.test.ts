@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { cube } from "../../../../scripts/aero/bench/cases";
-import { atSpeed, finest, grow, plan } from "./grid";
+import { atSpeed, finest, grow, layTunnel } from "./grid";
 import { layOut, planRung } from "./cases";
 import { estimate } from "./estimate";
-import { AGAIN, ladder, nextSize, rung, work } from "./ladder";
+import { AGAIN, ladder, nextSize, rungAt, work } from "./ladder";
 import { average, balance, readLoads } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
@@ -68,7 +68,7 @@ test("a climb starts coarse, ends at the detail asked for, and no two of its gri
     const c = { model, speed: 144, ride: 40, grid: 2, up: 1, turns: 0, length: 1 };
     const laid = layOut(c);
     const top = laid.climb.cells.length - 1;
-    const rungs = Array.from({ length: top + 4 }, (_, k) => rung(laid.climb, k, Math.min(k, top)));
+    const rungs = Array.from({ length: top + 4 }, (_, k) => rungAt(laid.climb, k, Math.min(k, top)));
     const cells = rungs.map((_, k) => finest(planRung(c, laid, k, Math.min(k, top))));
     cells.slice(1).forEach((dx, k) => expect(dx).toBeLessThanOrEqual(cells[k]! * (1 + 1e-9)));
     expect(cells[0]).toBeGreaterThan(1.5 * cells[top]!);
@@ -82,7 +82,7 @@ test("a climb starts coarse, ends at the detail asked for, and no two of its gri
 });
 
 test("a new speed keeps the grid", () => {
-  const at = (speed: number) => plan(carMesh(0.04), { speed, grid: 0, road: true, belt: true });
+  const at = (speed: number) => layTunnel(carMesh(0.04), { speed, grid: 0, road: true, belt: true });
   expect(atSpeed(at(30), 70)).toEqual(at(70));
   expect(at(30).origin).toEqual(at(70).origin);
 });
@@ -186,7 +186,7 @@ test("a ray meets the same face whether or not runs of triangles are ruled out f
 
 test("the grid closes round a body, and both sides of every wall link agree", () => {
   const mesh = cube();
-  const p = plan(mesh, { speed: 20, grid: 1, road: false, belt: false });
+  const p = layTunnel(mesh, { speed: 20, grid: 1, road: false, belt: false });
   const t = grow(mesh, p);
   const finest = t.levels.at(-1)!;
   const dx = finest.dx;
@@ -206,7 +206,7 @@ test("the grid closes round a body, and both sides of every wall link agree", ()
 
 test("finer detail settings and shorter models give smaller cells", () => {
   const car = carMesh(0.04);
-  const at = (grid: number) => plan(car, { speed: 66, grid, road: true, belt: true });
+  const at = (grid: number) => layTunnel(car, { speed: 66, grid, road: true, belt: true });
   const size = (grid: number) => at(grid).dx0 / 2 ** (at(grid).levels - 1);
   expect(size(1)).toBeGreaterThan(size(2));
   expect(size(2)).toBeGreaterThan(size(3));
@@ -258,7 +258,7 @@ test("a wheel is found however finely its hub is drawn", () => {
 
 test("air runs further along a surface the further it is from the nose", () => {
   const wing = wingMesh(4);
-  const tree = grow(wing, plan(wing, { speed: 40, grid: 1, road: false, belt: false }));
+  const tree = grow(wing, layTunnel(wing, { speed: 40, grid: 1, road: false, belt: false }));
   const words = new Float32Array(tree.records.buffer);
   let near = 0,
     far = 0;
@@ -282,7 +282,7 @@ const CX = [1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0],
 function shortWing() {
   const wing = wingMesh(8);
   wing.xyz = wing.xyz.map((v, i) => (i % 3 === 2 ? v / 5 : v));
-  const p = plan(wing, { speed: 40, grid: 2, road: false, belt: false, cell: 0.2 / 290 });
+  const p = layTunnel(wing, { speed: 40, grid: 2, road: false, belt: false, cell: 0.2 / 290 });
   // Moved up one finest cell, some open cells beside a seam have a solid parent.
   p.origin[1] += p.dx0 / 2 ** (p.levels - 1);
   return { wing, p, t: grow(wing, p) };

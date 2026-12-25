@@ -77,7 +77,7 @@ function blunt({ xyz, half }: Mesh, front: number) {
 }
 
 /** Lays out the tunnel: 2.5 body sizes upstream, 5 downstream, 2 of headroom, with nested wake boxes. `seat` moves its grid by parts of a finest cell. */
-export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean; nu?: number; laminar?: boolean; cell?: number; seat?: V3 }): Plan {
+export function layTunnel(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean; nu?: number; laminar?: boolean; cell?: number; seat?: V3 }): Plan {
   const nu = o.nu ?? NU;
   const { lo, hi, X, H, W, front: D, length: L, cell } = measures(mesh, o.grid, o.road);
   const S = Math.max(X, H, W / 2, 3 * D);

@@ -1,9 +1,9 @@
 import * as grid from "air-solver/grid";
 import { createSolver, solverPipelines } from "air-solver/solver";
 import { pack, type Packed } from "../../../src/live/shaders/AirLab/pack";
-import { packCell } from "../../../src/live/shaders/AirLab/cellState";
+import { packCell } from "./packCell";
 import { estimate } from "../../../src/live/shaders/AirLab/estimate";
-import { brief, ladder, nextSize, rung, work } from "../../../src/live/shaders/AirLab/ladder";
+import { brief, ladder, nextSize, rungAt, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
 import { flows, ghia } from "./cases";
@@ -12,9 +12,10 @@ type V3 = [number, number, number];
 type Origin = { solver: Awaited<ReturnType<typeof createSolver>>; plan: Plan };
 type Plan = grid.Plan;
 type Tree = grid.Tree;
-const { finest, grow, plan } = grid;
+const { finest, grow } = grid;
 // The old solver takes the grid as it was grown.
 const isNew = "schedule" in grid;
+const plan = grid.layTunnel ?? (grid as unknown as { plan: typeof grid.layTunnel }).plan;
 /** Force coefficients at a time in lengths of travel, and how many seconds of solving it took. */
 type Trace = { t: number; seconds: number; cd: number; cl: number }[];
 export type Result = {
@@ -355,9 +356,9 @@ window.climb = async (name, detail, first = 0, onStep, without) => {
     pace = 0;
   const out: Step[] = [];
   for (let k = 0; !k || pace * work(path, k, at) < brief(spent); k++) {
-    const { cell, seat } = rung(path, k, at);
+    const { cell, seat } = rungAt(path, k, at);
     // Air that starts at rest needs as long to settle on every grid as on the first.
-    const { from: start, until } = rung(path, without === "start" ? 0 : k, at);
+    const { from: start, until } = rungAt(path, without === "start" ? 0 : k, at);
     const finer = nextSize(path, k, at, spent, pace);
     const held = from?.solver.memory ?? 0;
     const size = longest(mesh.xyz) / cell;

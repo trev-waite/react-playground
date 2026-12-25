@@ -1,5 +1,5 @@
 import { cellState, WORDS } from "./cellState";
-import { GHOST_ROW, ROW, WALL } from "./pack";
+import { GHOST_ROW, NONE, ROW, WALL } from "./pack";
 
 // D3Q19: rest, then opposite pairs (q, q + 1).
 const CX = [0, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0];
@@ -14,8 +14,6 @@ const SOLID = "0xffffffffu",
   MIRROR_Y = "0x40000000u",
   MIRROR_Z = "0x80000000u",
   ID = "0x3fffffffu";
-/** What the running mean holds for a solid cell, in its second word. */
-export const NONE = "0x80000000u";
 
 /**
  * What the cell at `i` sends along q. Density, momentum and the whole second moment are kept scaled so

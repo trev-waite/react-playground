@@ -1,5 +1,5 @@
-import { plan, type Plan } from "./grid";
-import { type Climb, ladder, type Rung, rung } from "./ladder";
+import { layTunnel, type Plan } from "./grid";
+import { type Climb, ladder, type Rung, rungAt } from "./ladder";
 import { frontalArea, type Mesh } from "./mesh";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import { orient, prepareSTL } from "./stl";
@@ -39,7 +39,7 @@ export const published: Partial<Record<Model, { cd: [number, number]; cl?: [numb
   Sphere: { cd: [0.1, 0.2], from: "wind tunnel, turbulent boundary layer" },
 };
 
-function shape(c: Case) {
+function shapeOf(c: Case) {
   if (c.model === "Race car") return carMesh(c.ride / 1000);
   if (c.model === "Your model" && c.raw) return prepareSTL(orient(c.raw, c.up, c.turns), c.length);
   if (c.model === "Wing") return wingMesh(8);
@@ -49,10 +49,10 @@ function shape(c: Case) {
 
 /** A case ready to draw: its model, the tunnel around it at full detail, and the sizes of grid it climbs through to get there. */
 export type Laid = { mesh: Mesh; surface: Surface; plan: Plan; area: number; climb: Climb };
-const tunnelOf = (c: Case, mesh: Mesh, at?: Rung) => plan(mesh, { speed: c.speed / 3.6, grid: c.grid, road: hasRoad(c), belt: !!mesh.axles, ...at });
+const tunnelOf = (c: Case, mesh: Mesh, at?: Rung) => layTunnel(mesh, { speed: c.speed / 3.6, grid: c.grid, road: hasRoad(c), belt: !!mesh.axles, ...at });
 const hasRoad = (c: Case) => c.model !== "Wing" && c.model !== "Sphere";
 export function layOut(c: Case): Laid {
-  const mesh = shape(c);
+  const mesh = shapeOf(c);
   const tunnel = tunnelOf(c, mesh);
   return {
     mesh,
@@ -63,4 +63,4 @@ export function layOut(c: Case): Laid {
   };
 }
 /** The tunnel of one grid on the way. */
-export const planRung = (c: Case, { mesh, climb }: Laid, k: number, size: number) => tunnelOf(c, mesh, rung(climb, k, size));
+export const planRung = (c: Case, { mesh, climb }: Laid, k: number, size: number) => tunnelOf(c, mesh, rungAt(climb, k, size));

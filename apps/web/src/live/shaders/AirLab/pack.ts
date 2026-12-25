@@ -1,4 +1,3 @@
-import { WORDS } from "./cellState";
 import type { Plan, Tree } from "./grid";
 import { type V3 } from "./vectors";
 
@@ -8,6 +7,8 @@ export const ROW = 31;
 export const GHOST_ROW = 4;
 /** Words of a wall cell. */
 export const WALL = 8;
+/** What the running mean holds for a solid cell, in its second word. */
+export const NONE = "0x80000000u";
 const OPEN = 0x80000000;
 
 const SOLID = 0xffffffff,
@@ -246,10 +247,6 @@ export function pack(t: Tree, p: Plan) {
     seams: total,
   };
 }
-
-/** Bytes a solver holds for a grid, near enough to tell whether there is room for it. */
-export const bytes = (t: Packed) =>
-  4 * WORDS * (64 * t.levels.reduce((n, g) => n + g.own + g.shift, 0) + t.held) + 8 * t.means + 1.75 * t.walls.byteLength + t.near.byteLength + t.tags.byteLength + t.levels.reduce((n, g) => n + g.fill.cells.byteLength + g.fold.cells.byteLength, 0);
 
 /** A cell well upstream, above and beside the model but clear of the sponges, where the air is as it arrives. */
 function freeStream(t: Tree, p: Plan) {
