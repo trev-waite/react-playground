@@ -25,11 +25,9 @@ Air Lab solves the air around any closed shape on the GPU, in the browser. Nothi
 | *Square plate* | Cd | 1.21 ± 0.12 | 1.18 to 1.28 | in range | |
 | *Rod end on* | Cd | 0.763 ± 0.094 | 0.81 to 0.85 | -6% | |
 
-Shapes in italics were kept back from all tuning. One climb can end further off than the mean of four. One each of the 4° wing, the 8° wing and the 35° Ahmed body ended past the limit for drag, 21% low, 22% low and 15% high. So did two for lift on the 25° body, 19% low and 25% high. [BENCHMARK.md](BENCHMARK.md) has every climb.
+Shapes in italics were kept back from all tuning. One climb can end further off than the mean of four: up to 22% in drag, and 25% in lift on the 25° body. [BENCHMARK.md](BENCHMARK.md) has every climb and the old solver beside it. [NOTES.md](NOTES.md) has what was tried and what to do next.
 
 The references for wings are theory, not measurements.
-
-**The wing drag references were changed once**, before this version. They were 0.025 to 0.028 at 8° and 0.012 to 0.015 at 4°, built on a section drag of 0.009 to 0.011 that includes laminar flow. Air Lab assumes a turbulent layer from the nose, so they use the turbulent value. The change was made after earlier runs had missed the old references. Against those, the 8° wing would now read 11% high.
 
 The Ahmed body is solved at 40 m/s over a fixed floor, on its stilts. The floor starts one body length ahead of it. The wing is a NACA 0012 of aspect ratio 6 with square tips, away from any floor.
 
@@ -55,7 +53,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 
 - **Ahmed body, 25°.** Drag 0.285 is from Ahmed, Ramm and Faltin, SAE 840300 (1984). Drag 0.299 and lift 0.345 are from Meile et al. (2011), as tabulated with the same reference area in [AhmedML, Table 1](https://arxiv.org/html/2407.20801).
 - **Ahmed body, 35°.** Drag 0.257 to 0.260 is from Ahmed et al. (1984).
-- **Wing.** Lift from lifting-line theory with a section slope of 0.105 to 0.11 a degree. Drag is section drag plus the induced share, Cl² / (π · 6 · 0.95). Section drag at no lift is 0.0118, from the fit to NACA 0012 tests with tripped layers in [McCroskey, NASA TM 100019](https://ntrs.nasa.gov/citations/19880002254). At this Reynolds number, 5.3 × 10⁵, that is slightly outside the tests it was fitted to. It rises by about 0.003 by a lift of 0.6, as measured in [NACA TR 586](https://ntrs.nasa.gov/citations/19930091662).
+- **Wing.** Lift from lifting-line theory with a section slope of 0.105 to 0.11 a degree. Drag is section drag plus the induced share, Cl² / (π · 6 · 0.95). Section drag at no lift is 0.0118, from the fit to NACA 0012 tests with tripped layers in [McCroskey, NASA TM 100019](https://ntrs.nasa.gov/citations/19880002254). At this Reynolds number, 5.3 × 10⁵, that is slightly outside the tests it was fitted to. It rises by about 0.003 by a lift of 0.6, as measured in [NACA TR 586](https://ntrs.nasa.gov/citations/19930091662). An earlier version used values that include laminar flow, about 0.01 lower at 8°, and was changed after runs had missed them. Against those the 8° wing would read 11% high.
 - **Cube.** [1.05, face on](https://mechcodex.com/reference/drag-coefficients-common-shapes). Published values for bluff shapes commonly vary by about a tenth.
 - **Disc.** [1.17](https://aerospaceweb.org/question/aerodynamics/q0231.shtml).
 - **Sphere.** 0.1 to 0.2 with a turbulent boundary layer, after Achenbach (1972). The sphere is solved at a Reynolds number near 1.3 × 10⁵, where a smooth one in clean air would still be laminar and read 0.47. The solver assumes turbulent layers everywhere, so this case compares with a sphere whose layer has been tripped.
@@ -83,8 +81,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 
 ## Limits
 
-- **Lift on the 25° Ahmed body is right by luck.** Four climbs average 0.348 against 0.345 and end anywhere from 19% low to 25% high, but on 280 cells the solver settles near 0.19. The floor adds lift and the slant loses it, and the two cancel at the sizes a climb reaches. The balance of a shape with a slanted tail is less certain than its drag. `FLOOR.md` has the measurements.
-- **Drag of the Ahmed body is right in part because errors cancel.** On the finest grids of the 25° body the nose reads 0.098 and the slant 0.098, where Ahmed measured 0.020 and 0.140. Away from the road the nose reads 0.021. The layer of slow air on a still floor grows several times too fast, so the gap under a model is still short of air. `WOBBLE.md` has the measurements.
+- **Lift on the 25° Ahmed body is right by luck,** and its drag in part because errors cancel. A still floor's slow layer grows too fast, which adds drag and lift at the nose, and air does not come back to the slant, which loses them. On 280 cells lift settles near 0.19. The balance of a shape with a slanted tail is less certain than its drag.
 - **Slots a few cells wide between facing walls** can speed the air without end. It happened once in eight positions under the race car's front wing at 300 cells along, and in none of twelve from 360. The cause is not known. A dropped-in model with such slots may show it.
 - The race car is a generic shape with no measurements. Its loads are plausible for the class but not validated, and floor and tyre-contact flow are the least certain part.
 - It needs WebGPU. Without it the card shows a still of the race car.

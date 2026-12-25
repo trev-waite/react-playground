@@ -6,13 +6,14 @@ import { estimate } from "../../../src/live/shaders/AirLab/estimate";
 import { brief, ladder, nextSize, rungAt, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
-import { flowOf, type flows, ghia } from "./cases";
+import { flows, ghia } from "./cases";
 
 type V3 = [number, number, number];
 type Origin = { solver: Awaited<ReturnType<typeof createSolver>>; plan: Plan };
 type Plan = grid.Plan;
 type Tree = grid.Tree;
 const { finest, grow } = grid;
+const flow = (name: string) => flows.find(f => f.name === name)!;
 // The old solver takes the grid as it was grown.
 const isNew = "schedule" in grid;
 const plan = grid.layTunnel ?? (grid as unknown as { plan: typeof grid.layTunnel }).plan;
@@ -31,16 +32,11 @@ export type Result = {
 };
 /** One grid of a climb. `peak` is what it held while the grid before it was still there. */
 type Step = Result & { size: number; peak: number; grown: number };
-/** A part of the climb to leave out, to see what it is worth: grids that sit differently, or starting from the last one's air. */
-export type Without = "seats" | "start";
 /** Each load's best estimate and error from every grid so far, the most memory held and the seconds taken. */
 type Sum = { value: Record<string, number>; error: Record<string, number>; peak: number; seconds: number };
 declare global {
   interface Window {
-    /** Hears of every load read, with the bytes held. */
-    watch?: (now: Trace[number] & { memory: number }) => void;
-    even(name: string, bytes: number, until?: number): Promise<Result & { size: number }>;
-    climb(name: string, detail: number, first?: number, onStep?: (s: Sum) => void, without?: Without): Promise<Step[]>;
+    climb(name: string, detail: number, first?: number): Promise<Step[]>;
     /** What the app would show after these grids. */
     sum(steps: Step[]): Sum;
     bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
@@ -270,14 +266,13 @@ async function floor(size: number, re: number, until: number): Promise<Result> {
 }
 
 /** Loads on a body in the open grid the card uses. */
-async function body(f: (typeof flows)[number], size: number, shift: number[] = [], from?: Origin, keep?: (o: Origin) => void, even = false): Promise<Result> {
+async function body(f: (typeof flows)[number], size: number, shift: number[] = [], from?: Origin, keep?: (o: Origin) => void): Promise<Result> {
   const mesh = f.mesh!();
   const t = f.turbulent;
   let p: Plan;
   if (t) p = plan(mesh, { speed: t.speed, grid: 1, road: t.road, belt: !!mesh.axles, cell: longest(mesh.xyz) / size });
   else if (f.kind === "body") p = slowly(plan(mesh, { speed: 1, grid: 1, road: false, belt: false, cell: 1 / size, nu: 1 / f.re, laminar: true }));
   else p = across(size, f.re);
-  if (even) p = level(p);
   shift.forEach((s, a) => (p.origin[a] = p.origin[a]! + s * finest(p)));
   const tree = grow(mesh, p);
   const made = await make(p, tree, from);
@@ -306,7 +301,6 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
       sum[1] += l.force[1] * unit;
     }
     trace.push({ t, seconds, cd, cl });
-    window.watch?.({ ...trace[trace.length - 1]!, memory: made.solver.memory });
     if (!Number.isFinite(cd)) break;
   }
   const late = trace.filter(s => s.t >= f.from);
@@ -336,14 +330,6 @@ const longest = (xyz: Float32Array) => {
   });
   return Math.max(hi - lo, Math.sqrt(across[0]! * across[1]!));
 };
-/** The same tunnel with its finest cells everywhere but in the outer brick, which eases the air back to the free stream. */
-function level(p: Plan): Plan {
-  const dx0 = 2 * finest(p),
-    brick = 4 * dx0;
-  const size = p.size.map(n => Math.ceil((n * p.dx0) / dx0)) as V3;
-  const inner = (far: boolean) => p.origin.map((o, a) => (far ? o + (size[a]! - 1) * brick : o + (a === 0 || (a === 1 && !p.road) || (a === 2 && !p.half) ? brick : 0))) as V3;
-  return { ...p, levels: 2, flat: 1, dx0, size, boxes: [{ level: 1, box: [inner(false), inner(true)] }], dt: (p.lattice * dx0) / p.speed, through: p.length / dx0 / p.lattice };
-}
 /** Laminar flows run at half the speed of sound the card allows: they have no other way to be fast. */
 const slowly = (p: Plan): Plan => ({ ...p, lattice: 0.06, dt: (0.06 * p.dx0) / p.speed, through: p.length / p.dx0 / 0.06 });
 /**
@@ -380,8 +366,8 @@ function finish(made: Made, seconds: number, trace: Trace, found: Record<string,
  * Climbs as the app does when its detail is left to it, each grid starting from the air the last one moved.
  * `first` starts from another place on the list of seats, for an independent go.
  */
-window.climb = async (name, detail, first = 0, onStep, without) => {
-  const f = flowOf(name);
+window.climb = async (name, detail, first = 0) => {
+  const f = flow(name);
   const mesh = f.mesh!();
   const path = ladder(mesh, detail, f.turbulent!.road, first);
   let at = 0,
@@ -390,20 +376,13 @@ window.climb = async (name, detail, first = 0, onStep, without) => {
     pace = 0;
   const out: Step[] = [];
   for (let k = 0; !k || pace * work(path, k, at) < brief(spent); k++) {
-    const { cell, seat } = rungAt(path, k, at);
-    // Air that starts at rest needs as long to settle on every grid as on the first.
-    const { from: start, until } = rungAt(path, without === "start" ? 0 : k, at);
+    const { cell, seat, from: start, until } = rungAt(path, k, at);
     const finer = nextSize(path, k, at, spent, pace);
     const held = from?.solver.memory ?? 0;
     const size = longest(mesh.xyz) / cell;
     const t0 = performance.now();
-    const got = await body({ ...f, from: start, until }, size, without === "seats" ? [] : seat, from, o => (from = o));
-    if (without === "start") {
-      from!.solver.dispose();
-      from = undefined;
-    }
+    const got = await body({ ...f, from: start, until }, size, seat, from, o => (from = o));
     out.push({ ...got, size, peak: held + got.memory, grown: (performance.now() - t0) / 1000 - got.seconds });
-    onStep?.(window.sum(out));
     spent += got.seconds;
     pace = got.seconds / work(path, k, at);
     at = finer;
@@ -418,18 +397,8 @@ window.sum = steps => {
     lift = read("Cl", Math.hypot(Cd!, Cl!));
   return { value: { Cd: drag.value, Cl: lift.value }, error: { Cd: drag.error, Cl: lift.error }, peak: Math.max(...steps.map(s => s.peak)), seconds: steps.reduce((all, s) => all + s.seconds, 0) };
 };
-/** One grid of the same cells throughout, as fine as `bytes` allow. */
-window.even = async (name, bytes, until) => {
-  const f = flowOf(name);
-  const mesh = f.mesh!();
-  const p = plan(mesh, { speed: 1, grid: 1, road: f.turbulent!.road, belt: false });
-  // A cell takes 20 bytes of air, and about 14 for its mean, its neighbours and the slack of the ring.
-  const cell = Math.cbrt((p.size[0] * p.size[1] * p.size[2] * (4 * p.dx0) ** 3 * 34) / bytes);
-  const size = longest(mesh.xyz) / cell;
-  return { ...(await body(until ? { ...f, from: until / 2, until } : f, size, [], undefined, undefined, true)), size };
-};
 window.bench = (name, size, shift, until) => {
-  const given = flowOf(name);
+  const given = flow(name);
   const f = until ? { ...given, until, from: Math.min(given.from, until / 2) } : given;
   if (f.kind === "vortex") return vortex(size, f.re, f.until);
   if (f.kind === "cavity") return cavity(size, f.re, f.until);

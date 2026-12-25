@@ -6,12 +6,10 @@
  *   bun run air:check wing cube    shapes whose name contains a word
  *   bun run air:check --held       the shapes kept back from tuning instead
  *   bun run air:check --first=0,40 a climb from each of these places on the list of seats
- *   bun run air:check --without=seats   every grid in the same place, or --without=start, each from still air
  */
 import { resolve } from "node:path";
 import { flows } from "./cases";
 import { chrome, solvers } from "./chrome";
-import type { Without } from "./page";
 
 const args = process.argv.slice(2);
 const flags = Object.fromEntries(args.filter(a => a.startsWith("--")).map(a => a.slice(2).split("=") as [string, string]));
@@ -28,7 +26,7 @@ let missed = 0;
 const page = await browser.open(solvers.new);
 for (const first of (flags.first ?? "0").split(",").map(Number))
   for (const f of picked) {
-    const steps = await page.evaluate(([name, first, without]) => window.climb(name, 2, first, undefined, without), [f.name, first, flags.without as Without | undefined] as const);
+    const steps = await page.evaluate(([name, first]) => window.climb(name, 2, first), [f.name, first] as const);
     const path = await page.evaluate(steps => steps.map((_, k) => window.sum(steps.slice(0, k + 1))), steps);
     const end = path.at(-1)!;
     for (const { of, range, within } of f.known) {

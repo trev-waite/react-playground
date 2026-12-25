@@ -111,15 +111,6 @@ export const flows: Flow[] = [
   { name: "Rod end on", held: true, ...bluff, mesh: () => rod(2.5), turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [0.81, 0.85] }], sizes: [36, 48, 72] },
 ];
 
-/** A flow by name. An Ahmed body may have any slant, though only two have published loads here. */
-export function flowOf(name: string): Flow {
-  const known = flows.find(f => f.name === name);
-  if (known) return known;
-  const slant = Number(/^Ahmed ([\d.]+)$/.exec(name)?.[1] ?? NaN);
-  if (Number.isNaN(slant)) throw new Error(`No flow called ${name}`);
-  return { name, ...ahmed(slant), known: [], sizes: [] };
-}
-
 /** Ghia, Ghia and Shin (1982), Table I: speed along the lid at heights up the middle of the cavity. */
 export const ghia: { y: number[]; u: Record<number, number[]> } = {
   y: [0.9766, 0.9688, 0.9609, 0.9531, 0.8516, 0.7344, 0.6172, 0.5, 0.4531, 0.2813, 0.1719, 0.1016, 0.0703, 0.0625, 0.0547],
