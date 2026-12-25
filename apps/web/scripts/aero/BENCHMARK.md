@@ -99,9 +99,9 @@ Each climb takes 48 to 56 seconds of solving. The four are independent, from pla
 
 | Case | Before | A climb, four times | Memory | Uniform grid, up to 283 MB |
 |---|---:|---:|---:|---:|
-| Ahmed 25°, Cd | -2%, 147 MB | 0, 0, +3, +8% | 62 MB | +30% |
-| Ahmed 25°, Cl | -14% | +11, **+32, +26, +56%** | | +277% |
-| Ahmed 35°, Cd | +10%, 144 MB | +6, +1, +8, **+11%** | 62 MB | not run |
+| Ahmed 25°, Cd | -2%, 147 MB | 0, 0, +4, +9% | 62 MB | +30% |
+| Ahmed 25°, Cl | -14% | **-19**, -1, -2, **+25%** | | +277% |
+| Ahmed 35°, Cd | +10%, 144 MB | +8, +1, +10, **+15%** | 62 MB | not run |
 | Wing 8°, Cd | 0%, 265 MB | -11, -8, -4, **-22%** | 93 MB | +32% |
 | Wing 8°, Cl | -6% | -4, 0, 0, 0% | | -18% |
 | Wing 4°, Cd | 0%, 244 MB | **-21**, 0, 0, -13% | 90 to 107 MB | +172% |
@@ -114,17 +114,19 @@ Each climb takes 48 to 56 seconds of solving. The four are independent, from pla
 | *Square plate*, Cd | +8%, 106 MB | 0, 0, 0, 0% | 100 to 147 MB | -22% |
 | *Rod end on*, Cd | +5%, 142 MB | -6, -6, -6, -5% | 94 MB | **0%**, 283 MB, 269 s |
 
-Bold marks a miss past the limit `air:check` sets, or a uniform grid that came closer than the climb. The old solver's figures jump about with size: the 4° wing's drag was +6%, -25% and 0% at 72, 100 and 145 cells, so a good one is luck in part. Its lift on the 25° Ahmed body was better than the climb's, though: 0.34 to 0.36 at 145 cells from four positions. The rod's was -64% on 85 MB and +8% on 35 MB. Across three positions the 25° Ahmed body's drag was 0.26 to 0.39 at 145 cells.
+Bold marks a miss past the limit `air:check` sets, or a uniform grid that came closer than the climb. The old solver's figures jump about with size: the 4° wing's drag was +6%, -25% and 0% at 72, 100 and 145 cells, so a good one is luck in part. Its lift on the 25° Ahmed body was 0.34 to 0.36 at 145 cells from four positions. The rod's was -64% on 85 MB and +8% on 35 MB. Across three positions the 25° Ahmed body's drag was 0.26 to 0.39 at 145 cells.
+
+**Climbs of the Ahmed bodies start their floor one body length ahead of them.** The old solver, the uniform grid and the table of parts below ran with a floor that starts at the inlet, and might gain from the change too. With that floor the climb's lift was 11 to 56% high, its drag 0 to 8% high at 25° and 1 to 11% at 35°, its mean miss 6.8% in drag and 12.6% in lift, and its error held 44 of 48. No held-out shape stands on a floor, so none has tested the change.
 
 The uniform grid is a weak rival, and beating it says little. In 256 MB it has 11 cells across the cube, the disc and the plate, and its cells are thicker than half a wing. It is here because it was a goal.
 
 | | On tuning shapes | On held-out shapes |
 |---|---:|---:|
-| Mean miss in drag | 6.8% | 4.6% |
-| Mean miss in lift | 12.6% | 1.8% |
-| Published value inside the 90% error | 44 of 48 | 16 of 16 |
-| The same, without those that can hardly miss | 36 of 40 | 16 of 16 |
-| How wide the error is, as a share of the load | 18% | 13% |
+| Mean miss in drag | 7.2% | 4.6% |
+| Mean miss in lift | 6.0% | 1.8% |
+| Published value inside the 90% error | 46 of 48 | 16 of 16 |
+| The same, without those that can hardly miss | 38 of 40 | 16 of 16 |
+| How wide the error is, as a share of the load | 19% | 13% |
 
 Those that can hardly miss are the sphere, whose published range is wide, and the lift of a level wing. The means leave them out. Four climbs of one shape share its model error, so sixteen of sixteen is weaker evidence than it looks: it is three shapes.
 
@@ -166,4 +168,4 @@ Chrome in a window of 1440 by 900 on a 60 Hz screen.
 | GPU memory, all buffers and textures | 256 MB | 186 MB at most in those 11 minutes, 191 MB in any run left to itself. With detail set by hand it may take up to about 500 MB |
 | JavaScript heap | 1 GB | 237 MB at most in any run |
 
-Alone on the machine the card's own climbs end near the benchmark's, a little coarser because the screen takes its share of the GPU: 0.308 and 0.310 ± 0.047 for the drag of the 25° Ahmed body, 0.296 ± 0.063 for the 35° one, 0.031 ± 0.006 for the 8° wing. While the machine was busy recording video the 25° body stopped at 0.360 ± 0.075. All of these hold the published value inside their error.
+These were read before the floor was shortened. Alone on the machine the card's own climbs end near the benchmark's, a little coarser because the screen takes its share of the GPU: 0.308 and 0.310 ± 0.047 for the drag of the 25° Ahmed body, 0.296 ± 0.063 for the 35° one, 0.031 ± 0.006 for the 8° wing. While the machine was busy recording video the 25° body stopped at 0.360 ± 0.075. All of these hold the published value inside their error.

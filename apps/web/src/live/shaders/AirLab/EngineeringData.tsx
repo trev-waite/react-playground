@@ -71,9 +71,9 @@ function TapChart({ taps }: { taps: Taps }) {
 }
 
 const checks = [
-  ["Ahmed body 25°", "Cd", "0.304 ± 0.042", "0.285–0.299"],
-  ["", "Cl", "0.45 ± 0.12 ✕", "0.345"],
-  ["Ahmed body 35°", "Cd", "0.277 ± 0.058", "0.257–0.260"],
+  ["Ahmed body 25°", "Cd", "0.307 ± 0.047", "0.285–0.299"],
+  ["", "Cl", "0.35 ± 0.13", "0.345"],
+  ["Ahmed body 35°", "Cd", "0.282 ± 0.065", "0.257–0.260"],
   ["Wing 0°", "Cd", "0.011 ± 0.003", "0.012"],
   ["Wing 4°, theory", "Cl", "0.287 ± 0.029", "0.300–0.315"],
   ["", "Cd", "0.016 ± 0.004", "0.017–0.018"],
@@ -178,7 +178,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           </tbody>
         </table>
         <p>
-          Each is the mean of four full solves, with the error one of them shows. ✕ marks a miss: lift on the 25° body reads 31% high. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
+          Each is the mean of four full solves, with the error one of them shows. One solve can end further off: lift on the 25° body came out from 19% low to 25% high. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
         </p>
       </div>
     </aside>

@@ -22,7 +22,7 @@ Published drag is 0.285 to 0.299 and lift 0.345.
 | | 50.0M | 0.310 | 7.7% | same |
 | | 182.7M | 0.300 | 4.7% | same |
 | Air Lab before, one grid of 146 MB | 1.1M | 0.278 | 2.5% | measured. Lift 0.296 |
-| **Air Lab now, four climbs on 62 MB** | 0.6M | 0.292 to 0.322 | 0 to 7.5% | measured. Lift 0.38 to 0.54, which is 11 to 56% high |
+| **Air Lab now, four climbs on 62 MB** | 0.6M | 0.289 to 0.327 | 0 to 9% | measured. Lift 0.28 to 0.43, from 19% low to 25% high |
 
 SimScale leaves the stilts out of its drag and runs at 60 m/s, not 40. The comparison is of what each needs to get near the measurement, not of like runs.
 

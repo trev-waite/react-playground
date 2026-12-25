@@ -1,6 +1,6 @@
 # Air Lab: accuracy per megabyte
 
-**Not every goal passed.** The solver holds a cell in less than half the memory, comes closer to published drag on average, and puts an error on every load that held up on shapes it was never tuned on. It is not within 5% on every load, its errors are wide, and lift on the 25° Ahmed body got worse.
+**Not every goal passed.** The solver holds a cell in less than half the memory, comes closer to published drag on average, and puts an error on every load that held up on shapes it was never tuned on. It is not within 5% on every load, its errors are wide, and one climb's lift on the 25° Ahmed body can end 25% off.
 
 ## What there was, and what there is now
 
@@ -8,10 +8,10 @@
 |---|---|---|
 | Memory for a solved cell, on the grids each runs | 97 to 149 bytes | 41 to 52 bytes |
 | A solve | one grid from still air, one reading | a climb of 10 to 17 grids, or 3 for the race car, each from the last one's air, weighed together |
-| An error on each load | none | a 90% error that held the published value in 44 of 48 tuning readings and 16 of 16 held-out ones. It averages 18% and 13% of the load |
+| An error on each load | none | a 90% error that held the published value in 46 of 48 tuning readings and 16 of 16 held-out ones. It averages 19% and 13% of the load |
 | States | one | Live, Refining, Converged |
 | Mean miss in drag, ten turbulent shapes | 9%, one grid each | 6%, four climbs each. Much closer on five shapes, about the same on three, further off on the wing at 4° and 8° |
-| Lift on the 25° Ahmed body | 14% low, one grid | 31% high, four climbs |
+| Lift on the 25° Ahmed body | 14% low, one grid | 1% high on average, from 19% low to 25% high over four climbs. Its floor now starts nearer the body, which the old solver was not given |
 | Laminar flow past blunt shapes, memory to 5% | 14 to over 46 MB | 3 to 8 MB, or 6 to 12 MB with the old solver's kind of wall |
 | Most memory held in the app | not measured | 191 MB, everything counted |
 
@@ -25,11 +25,11 @@ Searches found relatives of each part and no equivalent of the whole: population
 |---|---|---|
 | Live p95 under 16 ms a frame | **No** | 18.0 to 18.6 ms, median 16.7, on a 60 Hz screen that allows no less than 16.7 |
 | Answers a change within 100 ms | **In part** | the card says it is on it in 10 to 30 ms for a shape and 250 ms for a speed. New loads take 1 to 2 s, and up to 5 s for the race car |
-| Key loads within 5% in 60 s | **No** | drag of ten turbulent shapes is off by 6% on average. Lift on the 25° Ahmed body is 11 to 56% high, and wing drag up to 22% low |
+| Key loads within 5% in 60 s | **No** | drag of ten turbulent shapes is off by 6% on average. Lift on the 25° Ahmed body is 19% low to 25% high, and wing drag up to 22% low |
 | 256 MB of GPU memory, 1 GB of tab, 5 MB of download | Yes | 191 MB, 237 MB of JavaScript heap, no model weights. Detail set by hand may take up to about 500 MB |
 | 5% error on a quarter of the memory, no slower | **In part** | 2 to 7 times less for laminar cylinders and spheres. No gain for the step. On turbulent shapes neither solver stays within 5% reliably enough to say |
 | Beats a uniform grid at 256 MB on every held-out shape | **No** | it does on the wing and the plate. The rod's uniform grid was in range where the climb read 6% low, on 3 times the memory and 5 times the time. That grid is coarse, so winning says little |
-| Errors hold the truth as often as they say | Yes | 92% on tuning readings, or 90% without those that can hardly miss, and 16 of 16 on held-out ones |
+| Errors hold the truth as often as they say | Yes | 96% on tuning readings, or 95% without those that can hardly miss, and 16 of 16 on held-out ones |
 | Taking an idea out takes its gain away | Yes | see above |
 | No equivalent found | Yes | by web search, not a professional patent search |
 | Ten minutes without a fault or a missed frame | **In part** | 11 minutes, no crash or lost GPU. Some frames were late |
@@ -43,7 +43,7 @@ Turbulent flow at Reynolds numbers from 7 × 10⁴ to 6 × 10⁶ and under 100 m
 ## What failed
 
 - **Wing drag** reads low. Four other ways to read it were tried and each was worse.
-- **Lift on the 25° Ahmed body** is worse than it was. The old solver read 0.30 on its finest grid, and within 5% of the published 0.345 at 145 cells. The finest grids of a climb read 0.52 to 0.70, and only the trend across sizes brings the estimate down to 0.38 to 0.54. In two climbs of four it was still falling at the end. More cells on the roof, in the far field and one more size made no difference or made drag worse.
+- **Lift on the 25° Ahmed body** was 11 to 56% high until the slow air on the floor was found to choke the gap under it. Starting the floor one body length ahead brought the mean of four climbs to within 1%. The finest grids still read 0.47 to 0.68, so the estimate leans on the trend across sizes, and the nose still drags five times what it should. `WOBBLE.md` has how it was found and what is left.
 - **Air between close walls** ran away once in eight positions under the race car's front wing at 300 cells along. Starting finer avoids it there. The cause is not known.
 - **Left out:** learned corrections, a sensitivity view and reverse aerodynamics. `DECISIONS.md` 10 says why.
 

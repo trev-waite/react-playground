@@ -1013,7 +1013,9 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
         rf[e + 7] = ny;
         rf[e + 8] = nz;
         rf[e + 9] = Math.max(h, 0.02);
-        if (part === GROUND) rf[e + 10] = p.belt;
+        // A still floor starts a length ahead of the model and slides along with the air before that, as
+        // tunnels keep the slow air on theirs thin: thick, it chokes the gap under a model.
+        if (part === GROUND) rf[e + 10] = p.origin[0] + (posX[b]! * 4 + lx + 0.5) * g.dx < p.bounds.lo[0]! - p.length ? 1 : p.belt;
         const rotor = p.belt ? mesh.rotors.find(o => o.part === part) : undefined;
         if (rotor) {
           // Rolling without slip on the belt: spin about z at belt speed / radius.

@@ -214,6 +214,23 @@ test("finer detail settings and shorter models give smaller cells", () => {
   expect(at(1).belt).toBe(1);
 });
 
+test("a still floor slides with the air until a length ahead of the model", () => {
+  const p = layTunnel(ahmedMesh(25), { speed: 40, grid: 0, road: true, belt: false });
+  const { levels, records } = grow(ahmedMesh(25), p);
+  const speeds = new Float32Array(records.buffer);
+  const WORDS = records.length / levels.reduce((n, g) => Math.max(n, ...g.parts.map(r => r.end)), 0);
+  for (const g of levels)
+    for (const { part, start, end } of g.parts) {
+      if (part !== 255) continue;
+      for (let k = start; k < end; k++) {
+        const cell = records[k * WORDS + 13]!;
+        const place = g.id.indexOf(cell >> 6);
+        const x = p.origin[0] + (4 * ((place % g.n[0]) + g.lo[0]) + (cell & 3) + 0.5) * g.dx;
+        expect(speeds[k * WORDS + 10]).toBe(x < p.bounds.lo[0] - p.length ? 1 : 0);
+      }
+    }
+});
+
 test("loads mirror a half model and balance the axles", () => {
   const laid = layOut({ model: "Race car", speed: 180, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
   laid.mesh.axles = { front: 1, rear: 4 };
