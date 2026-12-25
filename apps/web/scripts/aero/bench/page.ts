@@ -6,7 +6,7 @@ import { estimate } from "../../../src/live/shaders/AirLab/estimate";
 import { brief, ladder, nextSize, rungAt, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
-import { flows, ghia } from "./cases";
+import { flowOf, type flows, ghia } from "./cases";
 
 type V3 = [number, number, number];
 type Origin = { solver: Awaited<ReturnType<typeof createSolver>>; plan: Plan };
@@ -20,6 +20,8 @@ const plan = grid.layTunnel ?? (grid as unknown as { plan: typeof grid.layTunnel
 type Trace = { t: number; seconds: number; cd: number; cl: number }[];
 export type Result = {
   found: Record<string, number>;
+  /** Drag and lift of each named part of a body, as coefficients of the whole. */
+  parts?: Record<string, [number, number]>;
   cells: number;
   memory: number;
   /** Seconds of solving, and cell updates a second with coarse levels counted by their own steps. */
@@ -260,19 +262,27 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
   const area = f.kind === "cylinder" ? p.size[2] * 4 * p.dx0 : (t?.area ?? frontalArea(mesh)) / (mesh.half ? 2 : 1);
   const unit = 1 / (0.5 * 1.225 * p.speed ** 2 * area);
   const trace: Trace = [];
-  let seconds = 0;
+  const parts: NonNullable<Result["parts"]> = {};
+  let read = 0,
+    seconds = 0;
   const every = f.kind === "cylinder" ? 0.1 : 0.125;
   for (let next = every; next <= f.until + 1e-9; next += every) {
     seconds += await run(made, next * p.through);
     const got = await made.solver.loads();
+    const t = made.solver.step / p.through;
+    if (t >= f.from) read++;
     let cd = 0,
       cl = 0;
     for (const [part, l] of got!.parts) {
       if (part === 255) continue;
       cd += l.force[0] * unit;
       cl += l.force[1] * unit;
+      if (t < f.from) continue;
+      const sum = (parts[mesh.names[part]!] ??= [0, 0]);
+      sum[0] += l.force[0] * unit;
+      sum[1] += l.force[1] * unit;
     }
-    trace.push({ t: made.solver.step / p.through, seconds, cd, cl });
+    trace.push({ t, seconds, cd, cl });
     window.watch?.({ ...trace[trace.length - 1]!, memory: made.solver.memory });
     if (!Number.isFinite(cd)) break;
   }
@@ -288,9 +298,10 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
     });
     found.St = (ups.length - 1) / (ups[ups.length - 1]! - ups[0]!);
   }
-  if (!keep) return finish(made, seconds, trace, found);
+  for (const sum of Object.values(parts)) sum.forEach((v, a) => (sum[a] = v / read));
+  if (!keep) return { ...finish(made, seconds, trace, found), parts };
   keep({ solver: made.solver, plan: p });
-  return tell(made, seconds, trace, found);
+  return { ...tell(made, seconds, trace, found), parts };
 }
 const longest = (xyz: Float32Array) => {
   let [lo, hi] = [Infinity, -Infinity];
@@ -347,7 +358,7 @@ function finish(made: Made, seconds: number, trace: Trace, found: Record<string,
  * `first` starts from another place on the list of seats, for an independent go.
  */
 window.climb = async (name, detail, first = 0, onStep, without) => {
-  const f = flows.find(c => c.name === name)!;
+  const f = flowOf(name);
   const mesh = f.mesh!();
   const path = ladder(mesh, detail, f.turbulent!.road, first);
   let at = 0,
@@ -386,7 +397,7 @@ window.sum = steps => {
 };
 /** One grid of the same cells throughout, as fine as `bytes` allow. */
 window.even = async (name, bytes, until) => {
-  const f = flows.find(c => c.name === name)!;
+  const f = flowOf(name);
   const mesh = f.mesh!();
   const p = plan(mesh, { speed: 1, grid: 1, road: f.turbulent!.road, belt: false });
   // A cell takes 20 bytes of air, and about 14 for its mean, its neighbours and the slack of the ring.
@@ -395,7 +406,7 @@ window.even = async (name, bytes, until) => {
   return { ...(await body(until ? { ...f, from: until / 2, until } : f, size, [], undefined, undefined, true)), size };
 };
 window.bench = (name, size, shift, until) => {
-  const given = flows.find(c => c.name === name)!;
+  const given = flowOf(name);
   const f = until ? { ...given, until, from: Math.min(given.from, until / 2) } : given;
   if (f.kind === "vortex") return vortex(size, f.re, f.until);
   if (f.kind === "cavity") return cavity(size, f.re, f.until);

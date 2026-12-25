@@ -80,6 +80,7 @@ function across() {
 }
 
 const wing = (deg: number) => ({ kind: "body" as const, re: 5.3e5, mesh: () => wingMesh(deg), turbulent: { speed: 40, road: false, area: 0.24 }, from: 11, until: 14 });
+const ahmed = (slant: number) => ({ kind: "body" as const, re: 2.8e6, mesh: () => ahmedMesh(slant), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, from: 5, until: 10 });
 const bluff = { kind: "body" as const, re: 1.4e5, from: 20, until: 50 };
 
 // References are set out, with where each comes from, in BENCHMARK.md. Held-out cases were chosen with them,
@@ -95,8 +96,8 @@ export const flows: Flow[] = [
   { name: "Cylinder Re 40", kind: "cylinder", held: true, re: 40, mesh: across, known: [{ of: "Cd", range: [1.49, 1.54] }], sizes: [8, 12, 16, 24], from: 60, until: 70 },
   { name: "Sphere Re 100", kind: "body", re: 100, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [1.079, 1.1] }], sizes: [6, 8, 12, 16, 24, 32], from: 20, until: 25 },
   { name: "Sphere Re 200", kind: "body", held: true, re: 200, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [0.757, 0.81] }], sizes: [6, 8, 12, 16, 24, 32], from: 25, until: 30 },
-  { name: "Ahmed 25", kind: "body", re: 2.8e6, mesh: () => ahmedMesh(25), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, known: [{ of: "Cd", range: [0.285, 0.299], within: 0.1 }, { of: "Cl", range: [0.345, 0.345], within: 0.15 }], sizes: [100, 145, 200, 290], from: 5, until: 10 },
-  { name: "Ahmed 35", kind: "body", re: 2.8e6, mesh: () => ahmedMesh(35), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, known: [{ of: "Cd", range: [0.257, 0.26], within: 0.1 }], sizes: [100, 145, 200, 290], from: 5, until: 10 },
+  { name: "Ahmed 25", ...ahmed(25), known: [{ of: "Cd", range: [0.285, 0.299], within: 0.1 }, { of: "Cl", range: [0.345, 0.345], within: 0.15 }], sizes: [100, 145, 200, 290] },
+  { name: "Ahmed 35", ...ahmed(35), known: [{ of: "Cd", range: [0.257, 0.26], within: 0.1 }], sizes: [100, 145, 200, 290] },
   { name: "Wing 8", ...wing(8), known: [{ of: "Cd", range: [0.035, 0.037], within: 0.15 }, { of: "Cl", range: [0.6, 0.63], within: 0.15 }], sizes: [72, 100, 145, 200, 290] },
   { name: "Wing 4", ...wing(4), known: [{ of: "Cd", range: [0.017, 0.018], within: 0.15 }, { of: "Cl", range: [0.3, 0.315], within: 0.15 }], sizes: [72, 100, 145, 200, 290] },
   { name: "Wing 0", ...wing(0), known: [{ of: "Cd", range: [0.0118, 0.0118], within: 0.15 }, { of: "Cl", range: [0, 0] }], sizes: [72, 100, 145, 200, 290] },
@@ -108,6 +109,15 @@ export const flows: Flow[] = [
   { name: "Square plate", held: true, ...bluff, mesh: plate, turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [1.18, 1.28] }], sizes: [36, 48, 72] },
   { name: "Rod end on", held: true, ...bluff, mesh: () => rod(2.5), turbulent: { speed: 20, road: false }, known: [{ of: "Cd", range: [0.81, 0.85] }], sizes: [36, 48, 72] },
 ];
+
+/** A flow by name. An Ahmed body may have any slant, though only two have published loads here. */
+export function flowOf(name: string): Flow {
+  const known = flows.find(f => f.name === name);
+  if (known) return known;
+  const slant = Number(/^Ahmed ([\d.]+)$/.exec(name)?.[1] ?? NaN);
+  if (Number.isNaN(slant)) throw new Error(`No flow called ${name}`);
+  return { name, ...ahmed(slant), known: [], sizes: [] };
+}
 
 /** Ghia, Ghia and Shin (1982), Table I: speed along the lid at heights up the middle of the cavity. */
 export const ghia: { y: number[]; u: Record<number, number[]> } = {
