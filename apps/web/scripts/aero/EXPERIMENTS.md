@@ -58,3 +58,8 @@ What was tried on the way from the old solver (main at `e8e4abc`) to the new one
 | 52 | A fifth as much slack on every surface | the same for bodies | that lift 78% low, wings at 0° and 4° 27% and 26% low in drag | Dropped |
 | 53 | Read the Ahmed body on 280 cells, with no trend | about what climbs say | lift near 0.19, and 0.15 with the slack. The match of 49 is luck | Found |
 | 54 | Keep less of the wall law's answer to a pressure gradient, so that air returns to the slant | back at 25°, not at 35° | back at both or neither, and always more at 35° | Dropped |
+| 55 | Cap the eddy viscosity away from walls | a livelier layer off the roof, and air back on the slant | slant drag 0.055 at 25° and 0.059 at 35°, as before | Dropped |
+| 56 | Let the limiter's push reach twice its second reading in open air and over the road, once in layers on the model | air back at 25° and not at 35° | on single grids, yes: slant drag 0.113 and 0.079 at 280 cells, lift 0.307. Over 36 climbs the mean miss in drag went from 7.2% to 11.1% and in lift from 6.0% to 23.4%. `SLANT.md` | Dropped |
+| 57 | Four times over in open air | more of 56 | air clung at 35° from one seat of two | Dropped |
+| 58 | The old solver's blend of 0.95 in open air, with the limiter kept in the layers | its livelier wake | blew up | Dropped |
+| 59 | Run `main` from four seats, as the climbs are, on the finest grids it solves in about a minute | whether the gain on it holds when both get the same goes and time | yes, by less than first read. Drag is 10.2% off on average against 6.4%, lift 10.3% against 5.0%. `main` is closer on the cube, the disc and the drag of the wing at 8°. A first try gave it grids that ran 12 to 17 seconds on the blunt shapes and made it look worse, at 13.5% | Found |

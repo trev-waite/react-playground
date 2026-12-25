@@ -117,6 +117,35 @@ Each climb takes 48 to 56 seconds of solving. The four are independent, from pla
 
 Bold marks a miss past the limit `air:check` sets, or a uniform grid that came closer than the climb. The old solver's figures jump about with size: the 4° wing's drag was +6%, -25% and 0% at 72, 100 and 145 cells, so a good one is luck in part. Its lift on the 25° Ahmed body was 0.34 to 0.36 at 145 cells from four positions. The rod's was -64% on 85 MB and +8% on 35 MB. Across three positions the 25° Ahmed body's drag was 0.26 to 0.39 at 145 cells.
 
+### Against `main`, from four places each
+
+The table above gives the old solver one grid and the climb four goes, and on some shapes a coarser grid than it had time for. Here both get four goes and about as long. `main` still has the old solver. Its sizes were picked by solve time, not by what they read: 360 cells for the Ahmed bodies, 145 for wings, 108 for the cube and disc, 96 for the plate, 122 for the rod. For one of its four seats: `bun run air:bench ahmed --only=old --sizes=360 --shift=0.3,0.6`. The others are 0,0, 0.55,0.25 and 0.8,0.85.
+
+| Case | `main`, four seats | Mean miss | A climb, mean miss | Memory, `main` and climb |
+|---|---:|---:|---:|---:|
+| Ahmed 25°, Cd | -5, -9, +15, +5% | 8.4% | **3.4%** | 171, 62 MB |
+| Ahmed 25°, Cl | -29, -37, -16, -1% | 20.5% | **11.7%** | |
+| Ahmed 35°, Cd | +1, +6, +34, +22% | 15.7% | **8.4%** | 172, 62 MB |
+| Wing 8°, Cd | 0, -17, -8, -2% | **6.7%** | 11.3% | 268, 93 MB |
+| Wing 8°, Cl | -6, -15, 0, -8% | 7.4% | **0.9%** | |
+| Wing 4°, Cd | 0, -14, -35, -18% | 16.6% | **8.4%** | 244, 107 MB |
+| Wing 4°, Cl | -7, -14, -13, 0% | 8.3% | **5.5%** | |
+| Wing 0°, Cd | -20, -12, -28, +46% | 26.4% | **10.7%** | 231, 102 MB |
+| Cube, Cd | +5, -6, +1, +1% | **3.0%** | 5.4% | 272, 133 MB |
+| Disc, Cd | -1, +1, -2, -1% | **1.4%** | 2.9% | 199, 99 MB |
+| *Wing 6°*, Cd | -26, -1, -8, -32% | 16.7% | **7.9%** | 244, 98 MB |
+| *Wing 6°*, Cl | -5, -2, -9, -4% | 5.1% | **1.8%** | |
+| *Square plate*, Cd | 0, 0, 0, 0% | 0.0% | 0.0% | 156, 147 MB |
+| *Rod end on*, Cd | +5, +12, +7, +5% | 7.4% | **5.9%** | 142, 94 MB |
+| Drag, ten shapes | worst 46% | 10.2% | **6.4%**, worst 22% | |
+| Lift, four shapes | worst 37% | 10.3% | **5.0%**, worst 25% | |
+
+The climb is closer on ten readings, `main` on three, and one is level. The climb solves for 48 to 56 seconds. `main` takes 29 to 60, but 88 to 97 on the cube, so its lead there cost it more time.
+
+- What the climb mostly gains is steadiness. Average four runs of `main` together, on four times the time or so, and its drag is 6.7% off, near the 6.4% of one climb. Its lift is then 10.1% off.
+- The climbs of the Ahmed bodies have the shorter floor and `main` does not. Without those two shapes drag is 9.8% off against 6.6%, and lift 6.9% against 2.7%.
+- The climb's lift on the 25° body is partly luck, as below.
+
 **Climbs of the Ahmed bodies start their floor one body length ahead of them.** The old solver, the uniform grid and the table of parts below ran with a floor that starts at the inlet, and might gain from the change too. With that floor the climb's lift was 11 to 56% high, its drag 0 to 8% high at 25° and 1 to 11% at 35°, its mean miss 6.8% in drag and 12.6% in lift, and its error held 44 of 48. No held-out shape stands on a floor, so none has tested the change. Single grids of 280 cells settle at a lift near 0.19, so the climb's mean is right by luck (`FLOOR.md`).
 
 The uniform grid is a weak rival, and beating it says little. In 256 MB it has 11 cells across the cube, the disc and the plate, and its cells are thicker than half a wing. It is here because it was a goal.

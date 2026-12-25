@@ -25,3 +25,5 @@ Choices made without asking, and why.
 21. **A still floor starts one model length ahead.** Before that it slides with the air, as tunnels thin or cut away the slow layer on theirs. One length was the first round figure tried on climbs and was not tuned. The rule for keeping it was set before the four climbs that judged it: less lift error than 31%, with mean drag of both Ahmed bodies inside its 10% limit. The first of the four, on the 25° body, had been seen by then.
 22. **The limiter's slack is not in the app, though it matches the plate.** It fails the rule set for it, as lift gets worse until the slant is mended. `FLOOR.md` has the figures.
 23. **No wall law setting was kept for matching lift at 25°.** One did, to 2%, by gluing the air to the 35° slant too.
+24. **The slant change was dropped by a rule committed before its climbs.** It won on single grids of 200 and 280 cells and lost over 36 climbs. It was not adjusted and tried again. `SLANT.md` has it.
+25. **`main` is judged from four seats, on grids picked by how long they take.** One seat, or a grid picked by what it reads, can flatter either solver.
