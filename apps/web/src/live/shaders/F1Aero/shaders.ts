@@ -406,7 +406,7 @@ void main(){
         shine=(k==0?.178:.276)+.092*loom;
         // The floor is bare, satin weave, with no lacquer to glint.
         float h=p.y-rideAt(p);
-        float bare=step(-2.6,p.x)*(1.-smoothstep(.2,.24,h))*(1.-smoothstep(.3,.36,p.x))*max(1.-smoothstep(.66,.74,z),smoothstep(-1.95,-1.75,p.x));
+        float bare=step(.5,lift)*step(-2.6,p.x)*(1.-smoothstep(.2,.24,h))*(1.-smoothstep(.3,.36,p.x))*max(1.-smoothstep(.66,.74,z),smoothstep(-1.95,-1.75,p.x));
         rough=mix(rough,.62,bare);
         if(k==10){
           float t=.5+.5*cos(uv.x*3.14159);

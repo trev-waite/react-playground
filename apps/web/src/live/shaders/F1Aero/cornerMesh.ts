@@ -1,5 +1,5 @@
 import { station, type Surface } from "./bodywork";
-import { fencePoint, floorFences, floorHalf, floorPlan, floorTop, podBase, podCrest, podCrown, podInside, podFlank, podReach, podSpan, podToe, slotRoot, wallGap } from "./floor";
+import { fencePoint, floorFences, floorHalf, floorPlan, floorTop, podBase, podCrest, podCrown, podInside, podFlank, podSpan, podToe, slotRoot, wallGap } from "./floor";
 import { carbon, weave } from "./materials";
 import { clamp, cross, minus, mix, pi, smooth, table, tau, unit, type V } from "./maths";
 import type { Mesher } from "./mesher";
@@ -175,7 +175,7 @@ export function floorCorner(car: Mesher, s: number) {
   const { start, scoop, end: exit } = podSpan;
   grid(weave, 60, 36, (u, v) => {
     const x = mix(start, scoop, u);
-    return mirror([x, podFlank(x, v), podBase + v * podReach(x, v)]);
+    return mirror([x, ...podFlank(x, v)]);
   });
   grid(weave, 60, 18, (u, v) => {
     const x = mix(start, exit, u);

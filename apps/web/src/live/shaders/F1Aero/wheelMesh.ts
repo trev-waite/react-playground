@@ -685,7 +685,7 @@ export function wheel(car: Mesher, s: number, front = false) {
     const at = (u: number) => mix(-0.03, 0.1, u) / span;
     grid(
       weave,
-      24,
+      12,
       32,
       (u, v) => {
         const p = along(a, end, at(u));

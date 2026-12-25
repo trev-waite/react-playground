@@ -228,26 +228,35 @@ export const podInside = (x: number) => mix(0.1, 0.03, smooth((x + 0.35) / 0.4))
 /** The crown's height over its inboard side, from the roof at 0 to the full crest at 1. */
 export const podCrown = (t: number) => smooth(t / 0.7);
 
-/** The flank's height, `t` of the way from the crest to its toe: a round shoulder, then a wide flare into the floor. The toe rises later than the crest, so it sweeps back. */
-export function podFlank(x: number, t: number) {
-  const base = floorTop(x, 0.5) - 0.002;
+/** The flank's height and half-width, `t` of the way from the crest to its foot. */
+export function podFlank(x: number, t: number): [number, number] {
+  const base = floorTop(x, 0.5) - 0.002,
+    height = podCrest(x) - base;
+  // A round shoulder, then a wide flare into the floor. The toe rises later than the crest, so it sweeps back.
   const late = x > podSpan.start ? swell(x - 0.14 * t ** 1.25) / swell(x) : 0;
-  const height = podCrest(x) - base;
-  // At the scoop the flare has become the sidewall, upright below its rounded shoulder.
-  const upright = t < 1 ? 1 - (wallGap * (1 - Math.sqrt(1 - t * t))) / height : 0;
-  return base + height * mix((1 - smooth(t ** 1.15)) * late, upright, smooth((x - podSpan.scoop + 0.06) / 0.06));
+  const flare = base + height * (1 - smooth(t ** 1.15)) * late;
+  // It scoops in to the sidewall behind, upright under its rounded shoulder, the foot ahead of the crest.
+  const scooped = smooth((x - podSpan.scoop + 0.135 - 0.04 * (1 - t)) / 0.095);
+  const run = t * (height + (pi / 2 - 1) * wallGap);
+  const turn = Math.min(run / wallGap, pi / 2);
+  const upright = podCrest(x) - wallGap * (1 - Math.cos(turn)) - Math.max(0, run - (pi / 2) * wallGap);
+  return [mix(flare, upright, scooped), podBase + mix(t * (podToe(x) - 0.002 - podBase), wallGap * Math.sin(turn), scooped)];
 }
-/** How far the flank reaches from the crest. It scoops back in to the sidewall behind, its foot ahead of its shoulder. */
-export const podReach = (x: number, t: number) =>
-  mix(podToe(x) - 0.002 - podBase, wallGap, smooth((x - podSpan.scoop + 0.135 - 0.04 * (1 - t)) / 0.095));
 
 /** The top of the floor beside the rear tyre, over the shoulder where it covers the point and the crest outboard of it. */
 export function shoulderTop(x: number, z: number) {
   const crest = 0.09 * smooth((x + 0.5) / 0.17) * (1 - smooth((x + 0.3) / 0.06)) * smooth((z - 0.36) / 0.04) * (1 - 0.4 * smooth((z - 0.5) / 0.2));
   const top = floorTop(x, z) + crest;
   if (x < podSpan.start || x > podSpan.end) return top;
-  const outside = (z - podBase) / podReach(x, 0.5);
-  if (outside > 0) return Math.max(top, podFlank(x, Math.min(1, outside)));
+  if (z > podBase) {
+    let inner = podFlank(x, 0);
+    for (let t = 0.1; t < 1.05; t += 0.1) {
+      const outer = podFlank(x, Math.min(1, t));
+      if (outer[1] >= z) return Math.max(top, mix(inner[0], outer[0], (z - inner[1]) / Math.max(1e-6, outer[1] - inner[1])));
+      inner = outer;
+    }
+    return top;
+  }
   const cover = podCrown((z - podInside(x)) / (podBase - podInside(x)));
   return mix(top, Math.max(top, podCrest(x)), cover);
 }

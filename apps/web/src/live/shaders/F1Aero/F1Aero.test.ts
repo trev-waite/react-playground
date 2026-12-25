@@ -965,10 +965,9 @@ test("the floor's inlet opens forwards under a closed roof, with vanes only belo
   // The vanes block a line across the mouth, and hang clear of the road.
   expect(blocked([-2.1, .1, .41], [-2.1, .1, .56])).toBe(true);
   expect(blocked([-2.1, .05, .41], [-2.1, .05, .56])).toBe(false);
-  // The chassis side closes the duct's inner end, until the roof comes down to the shelf.
-  for (const x of [-2.12, -2.09, -2.06]) for (const share of [.3, .6, .9]) {
-    const y = .03 + (deck(x, .36) - .03) * share;
-    const walls = [.38, .34, .3, .26].filter(z => blocked([x, y, z], [x, y, z - .04]));
+  // The chassis side drops straight to the floor at the mouth and on through the duct, with no undercut.
+  for (const x of [-2.2, -2.16, -2.12, -2.08]) for (const y of [.035, .05, .08, .12, .16]) {
+    const walls = [.335, .32, .305, .29].filter(z => blocked([x, y, z], [x, y, z - .015]));
     expect(walls).not.toBeEmpty();
   }
 });
