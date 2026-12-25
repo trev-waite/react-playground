@@ -21,7 +21,8 @@ function load(): Promise<HighlighterCore> {
 /** The code's lines as colored runs. The first call compiles the grammar's patterns, which takes a long moment. */
 export async function tokenize(code: string, language: CodeLanguage): Promise<Run[][]> {
   const core = await load();
+  // Shiki gives up on a line after half a second, which the first line can take on a slow machine, and leaves it plain.
   return core
-    .codeToTokensBase(code, { lang: language, theme: THEME.name! })
+    .codeToTokensBase(code, { lang: language, theme: THEME.name!, tokenizeTimeLimit: 0 })
     .map(line => line.map(token => ({ content: token.content, color: token.color })));
 }
