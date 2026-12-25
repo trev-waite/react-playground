@@ -16,6 +16,7 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
     if ("lay" in data) {
       const laid = layOut(data.lay);
       open = { case: data.lay, laid };
+      if (data.again) return;
       const { normals, vertices, taps } = laid.surface;
       return post({ laid }, [normals.buffer, vertices.buffer, taps.buffer]);
     }

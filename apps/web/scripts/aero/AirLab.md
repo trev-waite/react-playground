@@ -4,32 +4,32 @@ Air Lab solves the air around any closed shape on the GPU, in the browser. Nothi
 
 ## Measured against
 
-`bun run air:check` solves each shape as the app does and compares its loads with published ones. The limits were set before the solver was first run against them. Each figure is the mean of three climbs that start from different grid positions, with the error one climb shows.
+`bun run air:check` solves each shape as the app does and compares its loads with published ones. The limits were set before the solver was first run against them. Each figure is the mean of four climbs that start from different grid positions, with the error one climb shows.
 
 | Shape | | Air Lab | Published | Off | Limit |
 |---|---|---:|---:|---:|---:|
-| Ahmed body 25° | Cd | 0.298 ± 0.042 | 0.285 to 0.299 | in range | 10% |
-| Ahmed body 25° | Cl | 0.424 ± 0.116 | 0.345 | **+23%, a miss** | 15% |
-| Ahmed body 35° | Cd | 0.273 ± 0.058 | 0.257 to 0.260 | +5% | 10% |
+| Ahmed body 25° | Cd | 0.304 ± 0.042 | 0.285 to 0.299 | +2% | 10% |
+| Ahmed body 25° | Cl | 0.453 ± 0.118 | 0.345 | **+31%, a miss** | 15% |
+| Ahmed body 35° | Cd | 0.277 ± 0.058 | 0.257 to 0.260 | +7% | 10% |
 | Ahmed body 35° | Cl | 0.16 ± 0.21 | no source found | not judged | none set |
-| Wing 8° | Cd | 0.032 ± 0.006 | 0.035 to 0.037 | -8% | 15% |
-| Wing 8° | Cl | 0.600 ± 0.052 | 0.600 to 0.630 | in range | 15% |
-| Wing 4° | Cd | 0.016 ± 0.004 | 0.017 to 0.018 | -5% | 15% |
-| Wing 4° | Cl | 0.278 ± 0.027 | 0.300 to 0.315 | -7% | 15% |
-| Wing 0° | Cd | 0.010 ± 0.003 | 0.0118 | -13% | 15% |
-| Cube | Cd | 1.12 ± 0.16 | 1.05 | +7% | 10% |
+| Wing 8° | Cd | 0.031 ± 0.007 | 0.035 to 0.037 | -11% | 15% |
+| Wing 8° | Cl | 0.602 ± 0.052 | 0.600 to 0.630 | in range | 15% |
+| Wing 4° | Cd | 0.016 ± 0.004 | 0.017 to 0.018 | -7% | 15% |
+| Wing 4° | Cl | 0.287 ± 0.029 | 0.300 to 0.315 | -4% | 15% |
+| Wing 0° | Cd | 0.011 ± 0.003 | 0.0118 | -9% | 15% |
+| Cube | Cd | 1.11 ± 0.16 | 1.05 | +5% | 10% |
 | Disc | Cd | 1.20 ± 0.11 | 1.17 | +3% | 10% |
-| Sphere | Cd | 0.141 ± 0.015 | 0.1 to 0.2 | in range | 0% |
-| *Wing 6°* | Cd | 0.024 ± 0.004 | 0.0247 to 0.0267 | -4% | |
-| *Wing 6°* | Cl | 0.443 ± 0.039 | 0.450 to 0.4725 | -2% | |
-| *Square plate* | Cd | 1.20 ± 0.12 | 1.18 to 1.28 | in range | |
-| *Rod end on* | Cd | 0.761 ± 0.096 | 0.81 to 0.85 | -6% | |
+| Sphere | Cd | 0.142 ± 0.015 | 0.1 to 0.2 | in range | 0% |
+| *Wing 6°* | Cd | 0.023 ± 0.005 | 0.0247 to 0.0267 | -8% | |
+| *Wing 6°* | Cl | 0.444 ± 0.039 | 0.450 to 0.4725 | -1% | |
+| *Square plate* | Cd | 1.21 ± 0.12 | 1.18 to 1.28 | in range | |
+| *Rod end on* | Cd | 0.763 ± 0.094 | 0.81 to 0.85 | -6% | |
 
-Shapes in italics were kept back from all tuning. One climb can end further off than the mean of three: the 4° wing's drag came out 21% low in one of them, which is past its limit. [BENCHMARK.md](BENCHMARK.md) has every climb.
+Shapes in italics were kept back from all tuning. One climb can end further off than the mean of four. One each of the 4° wing, the 8° wing and the 35° Ahmed body ended past the limit for drag, 21% low, 22% low and 11% high. [BENCHMARK.md](BENCHMARK.md) has every climb.
 
 The references for wings are theory, not measurements.
 
-**The wing drag references were changed once**, before this version. They were 0.025 to 0.028 at 8° and 0.012 to 0.015 at 4°, built on a section drag of 0.009 to 0.011 that includes laminar flow. Air Lab assumes a turbulent layer from the nose, so they use the turbulent value. The change was made after earlier runs had missed the old references. Against those, the 8° wing would now read 15% high.
+**The wing drag references were changed once**, before this version. They were 0.025 to 0.028 at 8° and 0.012 to 0.015 at 4°, built on a section drag of 0.009 to 0.011 that includes laminar flow. Air Lab assumes a turbulent layer from the nose, so they use the turbulent value. The change was made after earlier runs had missed the old references. Against those, the 8° wing would now read 11% high.
 
 The Ahmed body is solved at 40 m/s over a fixed floor, on its stilts. The wing is a NACA 0012 of aspect ratio 6 with square tips, away from any floor.
 
@@ -63,12 +63,12 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 ## Method
 
 - **Lattice Boltzmann, D3Q19**, with regularised collisions. A cell keeps its density, velocity, stress and eddy viscosity in 20 bytes, and the 19 populations are rebuilt from those each step.
-- **Memory.** A solved cell costs 33 to 38 bytes in all. Each level steps in place, by sliding along a ring of bricks. Levels meet at ghost cells, of which only those that are read exist.
+- **Memory.** A solved cell costs 41 to 52 bytes in all on the grids a climb ends on, and less on bigger ones. Each level steps in place, by sliding along a ring of bricks. Levels meet at ghost cells, of which only those that are read exist.
 - **A flux limiter** keeps bluff wakes steady. A collision's push is the lesser of two readings of shear, and nothing where they disagree in sign.
 - **Grid.** Bricks of 4³ cells in an octree. It refines where the surface bends, thins or nears another surface, past the edges air leaves, near the road and in the wake.
 - **The climb.** A solve starts on a grid coarse enough to answer in a second or two and moves to finer ones, each with twice the work. Every grid starts from the air the last one moved. A solve left to itself stops after about 55 seconds of solving, and leaves time for at least three more grids at the finest size it reaches.
 - **Where a grid sits.** No two grids of a climb sit alike on the model. Where a surface happens to cut the cells sways a load as much as their size does, so readings that differ in both average that away.
-- **The error.** All readings are weighed together. Their spread and their drift with cell size set the ±, with an allowance for what no grid can mend. It is meant to hold the true value nine times in ten. It held the published one 33 times in 36 on the shapes it was set on and 12 in 12 on the shapes kept back.
+- **The error.** All readings are weighed together. Their spread and their drift with cell size set the ±, with an allowance for what no grid can mend. It is meant to hold the true value nine times in ten. It held the published one 44 times in 48 on the shapes it was set on and 16 in 16 on the shapes kept back. It is wide, 18% and 13% of the load on average.
 - **Turbulence.** Spalart–Allmaras delayed detached-eddy simulation: averaged near walls, resolved in wakes.
 - **Walls.** A cell at a wall aims for the speed the law of the wall gives it from a probe two cells out, or one where another wall is near. The pressure gradient along the wall is included so that layers can stall. That law holds only where the turbulent layer reaches the probe, so a thinner one pulls from its own edge. Its thickness is that of a layer that has run as far as the surface distance from where the air first met the shape. Past a sharp edge the layer has left the surface and is never thin.
 - **Loads.** Wall pressure is taken from the open cells above each surface, and friction from the law of the wall. Pressure acts on the model's own surface area, each piece of it handed to the closest wall cell. This pressure is only read, never written back: writing it back adds and removes mass, which acts like a flap on a thin trailing edge.
@@ -83,7 +83,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 
 ## Limits
 
-- **Lift on the 25° Ahmed body** reads 11 to 32% high at every size a climb reaches. The balance of a shape with a slanted tail is less certain than its drag.
+- **Lift on the 25° Ahmed body** reads 11 to 56% high, and is still falling when a climb ends. The balance of a shape with a slanted tail is less certain than its drag.
 - **Slots a few cells wide between facing walls** can speed the air without end. It happened once in eight positions under the race car's front wing at 300 cells along, and in none of twelve from 360. The cause is not known. A dropped-in model with such slots may show it.
 - The race car is a generic shape with no measurements. Its loads are plausible for the class but not validated, and floor and tyre-contact flow are the least certain part.
 - It needs WebGPU. Without it the card shows a still of the race car.

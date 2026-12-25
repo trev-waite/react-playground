@@ -71,18 +71,18 @@ function TapChart({ taps }: { taps: Taps }) {
 }
 
 const checks = [
-  ["Ahmed body 25°", "Cd", "0.298 ± 0.042", "0.285–0.299"],
-  ["", "Cl", "0.42 ± 0.12 ✕", "0.345"],
-  ["Ahmed body 35°", "Cd", "0.273 ± 0.058", "0.257–0.260"],
-  ["Wing 0°", "Cd", "0.010 ± 0.003", "0.012"],
-  ["Wing 4°, theory", "Cl", "0.278 ± 0.027", "0.300–0.315"],
+  ["Ahmed body 25°", "Cd", "0.304 ± 0.042", "0.285–0.299"],
+  ["", "Cl", "0.45 ± 0.12 ✕", "0.345"],
+  ["Ahmed body 35°", "Cd", "0.277 ± 0.058", "0.257–0.260"],
+  ["Wing 0°", "Cd", "0.011 ± 0.003", "0.012"],
+  ["Wing 4°, theory", "Cl", "0.287 ± 0.029", "0.300–0.315"],
   ["", "Cd", "0.016 ± 0.004", "0.017–0.018"],
-  ["Wing 8°, theory", "Cl", "0.600 ± 0.052", "0.600–0.630"],
-  ["", "Cd", "0.032 ± 0.006", "0.035–0.037"],
-  ["Cube", "Cd", "1.12 ± 0.16", "1.05"],
+  ["Wing 8°, theory", "Cl", "0.602 ± 0.052", "0.600–0.630"],
+  ["", "Cd", "0.031 ± 0.007", "0.035–0.037"],
+  ["Cube", "Cd", "1.11 ± 0.16", "1.05"],
   ["Disc", "Cd", "1.20 ± 0.11", "1.17"],
-  ["Square plate", "Cd", "1.20 ± 0.12", "1.18–1.28"],
-  ["Rod, end on", "Cd", "0.76 ± 0.10", "0.81–0.85"],
+  ["Square plate", "Cd", "1.21 ± 0.12", "1.18–1.28"],
+  ["Rod, end on", "Cd", "0.76 ± 0.09", "0.81–0.85"],
   ["Sphere, tripped", "Cd", "0.14 ± 0.02", "0.10–0.20"],
 ] as const;
 
@@ -136,7 +136,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
         )}
         {report.readings.length > 0 && (
           <p>
-            <b>Error.</b> The solve climbs from a coarse grid to a fine one, and each grid sits differently on the model. The figures weigh all {report.readings.length} so far. How well they agree, and how close the checks below come, sets the ±, which should hold the true value nine times in ten.
+            <b>Error.</b> The solve climbs from a coarse grid to a fine one, and each grid sits differently on the model. The figures weigh all {report.readings.length} so far. How well they agree, and how close such solves come to published shapes, sets the ±, which should hold the true value nine times in ten.
           </p>
         )}
         {plan && report.cells > 0 && (
@@ -178,7 +178,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           </tbody>
         </table>
         <p>
-          Each is the mean of three full solves, with the error one of them shows. ✕ marks a miss: lift on the 25° body reads 23% high. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
+          Each is the mean of four full solves, with the error one of them shows. ✕ marks a miss: lift on the 25° body reads 31% high. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
         </p>
       </div>
     </aside>

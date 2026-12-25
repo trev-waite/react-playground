@@ -24,7 +24,7 @@ const patches: Record<string, [string, string][]> = {
     ["import { NU, type", "import { type"],
     ["const FLOOR = 0.15 ** 2;", "const FLOOR = p.laminar ? 0 : 0.15 ** 2;"],
     ["free = 3 * nu;", "free = p.laminar ? 0 : 3 * nu;"],
-    ["l < 3 ? 0.1 / k : 0, 0.95,", "p.sponge && l < 3 ? 0.1 / k : 0, p.laminar ? 1 : 0.95,"],
+    ["l < 3 ? 0.1 / k : 0, 0.95,", "p.sponge && l < 3 ? 0.1 / k : 0, 0.95,"],
     ["p.lattice, 0, 3 * nu0, 0, 0]", "p.lattice, 0, p.laminar ? 0 : 3 * nu0, 0, 0]"],
     // It could read the free stream from a brick that finer cells had replaced, which stops small grids.
     ["return g.id[x + g.n[0] * (y + g.n[1] * z)]! * 64;", "return Math.max(0, g.id[x + g.n[0] * (y + g.n[1] * z)] ?? 0) * 64;"],

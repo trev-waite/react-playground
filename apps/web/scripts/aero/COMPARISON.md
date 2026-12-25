@@ -9,8 +9,8 @@ Measured on the machine in `BENCHMARK.md` unless a source is linked. "Estimated"
 | Lattice Boltzmann, D3Q19, double precision, two copies | about 344 | [FluidX3D's notes](https://github.com/ProjectPhysX/FluidX3D#how-to-get-started) |
 | FluidX3D, one copy, 16 bits a population. No refinement, wall law or turbulence model | 55 | same |
 | Moment-stored lattice Boltzmann (LBFAST, 2026): 1.14 GB down to 0.68 GB | about 40 at single precision | [arXiv 2609.09160](https://arxiv.org/abs/2609.09160) |
-| Air Lab before (`e8e4abc`) | 140 | measured |
-| **Air Lab now** | **33 to 38** | measured: 20 for the air, the rest for its running mean, the ring's slack, seams, neighbours and walls |
+| Air Lab before (`e8e4abc`) | 97 to 149 | measured |
+| **Air Lab now** | **41 to 52** | measured on grids of 0.6 to 1.7 million cells: 20 for the air, the rest for its running mean, the ring's slack, seams, neighbours and walls |
 
 ## Accuracy on the 25° Ahmed body
 
@@ -22,7 +22,7 @@ Published drag is 0.285 to 0.299 and lift 0.345.
 | | 50.0M | 0.310 | 7.7% | same |
 | | 182.7M | 0.300 | 4.7% | same |
 | Air Lab before, one grid of 146 MB | 1.1M | 0.278 | 2.5% | measured. Lift 0.296 |
-| **Air Lab now, three climbs on 62 MB** | 0.6M | 0.292 to 0.307 | 0 to 2.7% | measured. Lift 0.38 to 0.46, which is 11 to 32% high |
+| **Air Lab now, four climbs on 62 MB** | 0.6M | 0.292 to 0.322 | 0 to 7.5% | measured. Lift 0.38 to 0.54, which is 11 to 56% high |
 
 SimScale leaves the stilts out of its drag and runs at 60 m/s, not 40. The comparison is of what each needs to get near the measurement, not of like runs.
 

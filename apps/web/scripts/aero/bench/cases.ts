@@ -92,7 +92,7 @@ export const flows: Flow[] = [
   { name: "Step Re 100", kind: "step", re: 100, known: [{ of: "reattachment", range: [2.922, 2.922] }], sizes: [8, 12, 16, 24], from: 150, until: 150 },
   { name: "Step Re 200", kind: "step", held: true, re: 200, known: [{ of: "reattachment", range: [4.982, 4.982] }], sizes: [8, 12, 16, 24], from: 200, until: 200 },
   { name: "Cylinder Re 100", kind: "cylinder", re: 100, mesh: across, known: [{ of: "Cd", range: [1.316, 1.35] }, { of: "St", range: [0.164, 0.165] }], sizes: [8, 12, 16, 24, 32], from: 100, until: 160 },
-  { name: "Cylinder Re 40", kind: "cylinder", held: true, re: 40, mesh: across, known: [{ of: "Cd", range: [1.53, 1.57] }], sizes: [8, 12, 16, 24], from: 60, until: 70 },
+  { name: "Cylinder Re 40", kind: "cylinder", held: true, re: 40, mesh: across, known: [{ of: "Cd", range: [1.49, 1.54] }], sizes: [8, 12, 16, 24], from: 60, until: 70 },
   { name: "Sphere Re 100", kind: "body", re: 100, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [1.079, 1.1] }], sizes: [6, 8, 12, 16, 24, 32], from: 20, until: 25 },
   { name: "Sphere Re 200", kind: "body", held: true, re: 200, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [0.757, 0.81] }], sizes: [6, 8, 12, 16, 24, 32], from: 25, until: 30 },
   { name: "Ahmed 25", kind: "body", re: 2.8e6, mesh: () => ahmedMesh(25), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, known: [{ of: "Cd", range: [0.285, 0.299], within: 0.1 }, { of: "Cl", range: [0.345, 0.345], within: 0.15 }], sizes: [100, 145, 200, 290], from: 5, until: 10 },

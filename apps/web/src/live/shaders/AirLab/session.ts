@@ -78,7 +78,7 @@ const tile: { case: Case; view: View; look: Partial<Look> } = {
 const FILL = 0.4;
 // Bytes two grids may hold between them as one takes over from the other.
 const ROOM = 190e6,
-  MOST = 420e6;
+  MOST = 440e6;
 // Pixels drawn at most. Each takes 32 bytes before it reaches the screen.
 const PIXELS = 3.2e6;
 const GONE = "The GPU stopped responding. Reload the page to try again.";
@@ -129,7 +129,8 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     top = 0,
     last = 0,
     done = false,
-    swapping = false;
+    swapping = false,
+    making: Promise<void> = Promise.resolve();
   let readings: Loaded[] = [],
     history: Sample[] = [];
   let building = "",
@@ -282,7 +283,9 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     const mine = turn;
     if ("laid" in built) void show(built.laid, mine).catch(give(mine));
     else if ("grid" in built) {
-      if (run && !leaving && bytes(built.grid) + run.solver.memory > (live.current.brief ? ROOM : MOST)) return settle();
+      // A new speed will want a second of whichever grid it finds.
+      const grown = bytes(built.grid);
+      if (run && !leaving && grown + Math.max(grown, run.solver.memory) > (live.current.brief ? ROOM : MOST)) return settle();
       waiting = built;
       if (!run || leaving) void next(mine).catch(give(mine));
     } else if ("error" in built) give(mine)(built.tooFine ? new TooFine(built.error) : Error(built.error));
@@ -302,7 +305,9 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       forget();
       laid = { ...laid, plan: atSpeed(laid.plan, speed) };
       asked = -1;
-      void takeOver({ grid: run.solver.grid, plan: run.plan, rung: run.size, size: run.size }, mine).catch(give(mine));
+      // The next grids go on from its place in the climb, so that none sits where this one does.
+      last = hasty() ? Infinity : run.rung + top - run.size + AGAIN;
+      void takeOver({ grid: run.solver.grid, plan: run.plan, rung: run.rung, size: run.size }, mine).catch(give(mine));
       return send("running");
     }
     leaving = true;
@@ -343,11 +348,20 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   async function takeOver({ grid, plan, rung, size: now }: NonNullable<typeof waiting>, mine: number) {
     swapping = true;
     const pipes = await solverPipes!;
+    // One is made at a time, and only once there is no more than one other, as memory is for two.
+    await making;
+    if (mine !== turn) return;
+    if (run && run !== shown) await promote();
     if (mine !== turn) return;
     const was = run;
     const tunnel = atSpeed(plan, speed);
-    const solver = await createSolver(device, tunnel, grid, pipes, was ? { solver: was.solver, plan: was.plan } : undefined);
-    if (mine !== turn) return solver.dispose();
+    const made = createSolver(device, tunnel, grid, pipes, was ? { solver: was.solver, plan: was.plan } : undefined);
+    making = made.then(
+      s => void (mine !== turn && s.dispose()),
+      () => {},
+    );
+    const solver = await made;
+    if (mine !== turn) return;
     if (was !== shown) was?.solver.dispose();
     const { from, until } = rungAt(laid!.climb, was ? Math.max(1, rung) : rung, now);
     const finer = hasty() ? nextSize(laid!.climb, rung, now, ran, was ? pace(was) : 0) : now + 1;

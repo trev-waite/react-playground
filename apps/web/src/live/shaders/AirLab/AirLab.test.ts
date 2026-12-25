@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { cube } from "../../../../scripts/aero/bench/cases";
 import { atSpeed, finest, grow, layTunnel } from "./grid";
 import { layOut, planRung } from "./cases";
+import { builder, type Job } from "./build";
 import { estimate } from "./estimate";
 import { AGAIN, ladder, nextSize, rungAt, work } from "./ladder";
 import { average, balance, readLoads } from "./loads";
@@ -353,4 +354,28 @@ test("where fine cells meet coarse ones a surface gains no walls", () => {
       }
   expect(seen).toBeGreaterThan(10_000);
   expect(astray).toBe(0);
+});
+
+test("a worker that takes over from a busy one is told the case first", () => {
+  const sent: Job[][] = [];
+  const real = globalThis.Worker;
+  globalThis.Worker = class {
+    jobs: Job[] = [];
+    constructor() {
+      sent.push(this.jobs);
+    }
+    postMessage(job: Job) {
+      this.jobs.push(job);
+    }
+    terminate() {}
+  } as unknown as typeof Worker;
+  try {
+    const lay = { model: "Race car" as const, speed: 240, ride: 40, grid: 2, up: 1, turns: 0, length: 5 };
+    const worker = builder(() => {});
+    worker.ask({ lay });
+    worker.ask({ rung: 1, size: 0 });
+    expect(sent).toEqual([[{ lay }], [{ lay, again: true }, { rung: 1, size: 0 }]]);
+  } finally {
+    globalThis.Worker = real;
+  }
 });

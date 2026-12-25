@@ -8,7 +8,7 @@ A native build on the same GPU would give the same answers, because the equation
 
 Detail is what the F1 model lacks. Its flap slots are two or three cells wide and close up. Holding ten cells across a slot takes hundreds of millions of cells.
 
-| GPU | Memory | Cells at 38 bytes each | Bandwidth |
+| GPU | Memory | Cells at 38 bytes each, estimated | Bandwidth |
 |---|---:|---:|---:|
 | RTX 4090 | 24 GB | about 550M | 1,008 GB/s |
 | L40S | 48 GB | about 1,100M | 864 GB/s |
@@ -34,7 +34,7 @@ Bandwidth sets the speed of this kind of solver. FluidX3D, a plain solver with n
 
 ## Leaner still
 
-Each solved cell costs 33 to 38 bytes, down from 140. FluidX3D gets to [55 bytes](https://github.com/ProjectPhysX/FluidX3D), without refinement. What is left to save:
+Each solved cell costs 41 to 52 bytes on the grids a climb ends on, where the old solver took 97 to 149. A grid of several million cells is estimated to take 35 to 38, as walls and seams are less of it. FluidX3D gets to [55 bytes](https://github.com/ProjectPhysX/FluidX3D), without refinement. What is left to save:
 
 - The air itself is 20 bytes: density and velocity, the stress, and the eddy viscosity. Rounding already shows in very slow air, as in the finest vortex of the benchmark, so fewer bits is not the way.
 - The running average is 8. It could be kept only where it is shown.
