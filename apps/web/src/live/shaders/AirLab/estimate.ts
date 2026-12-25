@@ -48,6 +48,6 @@ export function estimate(cells: number[], values: number[], size: number): Estim
   const value = mixed(g => g.value);
   const doubt = mixed(g => g.doubt + (g.value - value) ** 2);
   // How many deviations hold nine in ten, more when there is little to go by.
-  const ninety = 1.645 * (1 + 1.1 / free);
+  const ninety = 1.645 * (1 + 14 / free ** 2);
   return { value, error: ninety * Math.sqrt(doubt + (MODEL * size) ** 2), weights: cells.map((_, i) => mixed(g => g.weights[i]!)) };
 }

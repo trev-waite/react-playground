@@ -1,7 +1,7 @@
 import { pausableLoop, type GpuSession } from "@/gpu";
 import { type Built, builder } from "./build";
 import type { Case, Laid } from "./cases";
-import { AGAIN, brief, climbs, rung as rungAt, work } from "./ladder";
+import { AGAIN, brief, next as nextSize, rung as rungAt, work } from "./ladder";
 import type { View } from "./camera";
 import { atSpeed, finest, type Plan, TooFine } from "./grid";
 import { average, type Reading as Loaded, type Sample } from "./loads";
@@ -88,7 +88,9 @@ const UNSTABLE = "The solve became unstable. Lower the air speed or change the d
 type Run = {
   solver: Solver;
   plan: Plan;
+  /** Its place in the climb, and which of the climb's sizes of cell it has. */
   rung: number;
+  size: number;
   /** Lengths of travel before it began, and the stretch of its own its loads are averaged over. */
   before: number;
   from: number;
@@ -119,10 +121,11 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   // The grid being solved and the one drawn. They differ while a new grid's mean is still forming.
   let run: Run | null = null,
     shown: Run | null = null;
-  // The next grid, grown ahead of its turn, and the one the worker was last asked for.
+  // The next grid, grown ahead of its turn, and the one the worker was last asked for and its size.
   // The climb goes no finer than size `top`, nor further than grid `last`.
-  let waiting: { grid: Packed; plan: Plan; rung: number } | null = null,
+  let waiting: { grid: Packed; plan: Plan; rung: number; size: number } | null = null,
     asked = -1,
+    size = 0,
     top = 0,
     last = 0,
     done = false,
@@ -168,21 +171,26 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   });
   const travelled = (r: Run) => r.solver.step / r.plan.through;
   const hasty = () => live.current.brief && !live.current.showing;
-  const taking = (k: number) => work(laid!.climb, k, top);
+  const pace = (r: Run) => r.seconds / work(laid!.climb, r.rung, r.size);
   function ahead() {
     if (done) return 0;
     if (!run || !laid || run.seconds < 0.3) return null;
     if (hasty()) return brief(ran);
-    const pace = run.seconds / taking(run.rung) / Math.max(0.05, Math.min(1, travelled(run) / run.until));
-    let left = -run.seconds;
-    for (let k = run.rung; k <= last; k++) left += pace * taking(k);
-    return Math.max(0, left);
+    let left = 0;
+    for (let k = run.rung; k <= last; k++) left += work(laid.climb, k, Math.min(top, run.size + k - run.rung));
+    return Math.max(0, (left * pace(run)) / Math.max(0.05, Math.min(1, travelled(run) / run.until)) - run.seconds);
   }
   function reading(): Loaded | null {
-    let kept = run?.samples.filter(s => s.t - run!.before > run!.from) ?? [];
-    // Until the first grid's air has settled, the later half of what there is gives an early word.
-    if (!kept.length && !readings.length) kept = run?.samples.slice(run.samples.length >> 1) ?? [];
-    return kept.length ? { cells: run!.plan.length / finest(run!.plan), loads: average(kept) } : null;
+    if (!run) return null;
+    const { samples, before, from, plan } = run;
+    const since = (t: number) => samples.filter(s => s.t - before > t);
+    let kept = since(from);
+    if (!kept.length && !readings.length) {
+      // Until the first grid's air has settled, the later half of what came once it had passed the model gives an early word.
+      kept = since(from / 4);
+      kept = kept.slice(kept.length >> 1);
+    }
+    return kept.length ? { cells: plan.length / finest(plan), loads: average(kept) } : null;
   }
   const send = (phase: Report["phase"], message?: string) => {
     const now = run?.counted ? null : reading();
@@ -257,18 +265,18 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     if (e instanceof TooFine && run) settle();
     else fail(e instanceof Error ? e.message : String(e));
   };
-  function ask(rung: number) {
+  function ask(rung: number, wanted: number) {
     if (rung > last || asked === rung) return;
     waiting = null;
-    worker.ask({ rung: (asked = rung), top });
+    worker.ask({ rung: (asked = rung), size: (size = Math.min(top, wanted)) });
   }
   /** Goes no finer than the grid it is on, and ends there if that leaves no room for another beside it. */
   function settle() {
-    if (top <= run!.rung) return void (last = run!.rung);
-    top = run!.rung;
-    if (last < Infinity) last = top + AGAIN;
+    if (top === run!.size) return void (last = run!.rung);
+    top = run!.size;
+    if (last < Infinity) last = run!.rung + AGAIN;
     asked = -1;
-    ask(run!.rung + 1);
+    ask(run!.rung + 1, top);
   }
   const worker = builder((built: Built) => {
     const mine = turn;
@@ -294,7 +302,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       forget();
       laid = { ...laid, plan: atSpeed(laid.plan, speed) };
       asked = -1;
-      void takeOver(run.solver.grid, run.plan, Math.min(run.rung, top), mine).catch(give(mine));
+      void takeOver({ grid: run.solver.grid, plan: run.plan, rung: run.size, size: run.size }, mine).catch(give(mine));
       return send("running");
     }
     leaving = true;
@@ -323,31 +331,31 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       if (shown) renderer.attach(shown.solver, shown.plan);
     });
     if (mine !== turn) return;
-    ask(0);
+    ask(0, 0);
     send("meshing");
   }
   /** Goes on to the grid grown for the next turn. */
   async function next(mine: number) {
-    const { grid, plan, rung } = waiting!;
+    const grown = waiting!;
     waiting = null;
-    await takeOver(grid, plan, rung, mine);
+    await takeOver(grown, mine);
   }
-  async function takeOver(grid: Packed, plan: Plan, rung: number, mine: number) {
+  async function takeOver({ grid, plan, rung, size: now }: NonNullable<typeof waiting>, mine: number) {
     swapping = true;
     const pipes = await solverPipes!;
     if (mine !== turn) return;
     const was = run;
-    const now = atSpeed(plan, speed);
-    const solver = await createSolver(device, now, grid, pipes, was ? { solver: was.solver, plan: was.plan } : undefined);
+    const tunnel = atSpeed(plan, speed);
+    const solver = await createSolver(device, tunnel, grid, pipes, was ? { solver: was.solver, plan: was.plan } : undefined);
     if (mine !== turn) return solver.dispose();
     if (was !== shown) was?.solver.dispose();
-    const { from, until } = rungAt(laid!.climb, was ? Math.max(1, rung) : rung, top);
-    if (was && hasty() && rung < top && !climbs(laid!.climb, rung, ran, was.seconds / taking(was.rung))) top = rung;
-    run = { solver, plan: now, rung, before: history[history.length - 1]?.t ?? 0, from, until, samples: [], counted: false, averaged: 0, nextLoad: Math.round(now.through / 8), seconds: 0 };
+    const { from, until } = rungAt(laid!.climb, was ? Math.max(1, rung) : rung, now);
+    const finer = hasty() ? nextSize(laid!.climb, rung, now, ran, was ? pace(was) : 0) : now + 1;
+    run = { solver, plan: tunnel, rung, size: now, before: history[history.length - 1]?.t ?? 0, from, until, samples: [], counted: false, averaged: 0, nextLoad: Math.round(tunnel.through / 8), seconds: 0 };
     leaving = swapping = false;
     if (!shown) await promote();
     if (mine !== turn) return;
-    ask(rung + 1);
+    ask(rung + 1, finer);
     send("running");
   }
   /** Draws the grid being solved from now on. */
@@ -360,7 +368,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   /** Once a grid's loads are averaged, moves to the next, or ends the climb. */
   function climb() {
     if (!run || done || swapping || leaving || travelled(run) < run.until) return;
-    if (hasty() && run.rung >= top && (run.seconds * taking(run.rung + 1)) / taking(run.rung) > brief(ran)) last = run.rung;
+    if (hasty() && run.rung && run.rung < last && pace(run) * work(laid!.climb, run.rung + 1, size) > brief(ran)) last = run.rung;
     if (run.rung < last && !waiting) return;
     const mean = run.counted ? null : reading();
     if (mean) readings = [...readings, mean];
@@ -435,7 +443,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     eye.pan = [eye.pan[0] + (view.pan[0] - eye.pan[0]) * k, eye.pan[1] + (view.pan[1] - eye.pan[1]) * k];
     // The colours wash down the model with the first air to reach it, and light keeps running along it until the climb ends.
     const gone = run ? run.before + travelled(run) : 0;
-    const quiet = scenery || still.matches || !look.running || done ? 0 : run && !leaving ? 0.8 - 0.5 * Math.min(1, run.rung / Math.max(1, top)) : 1;
+    const quiet = scenery || still.matches || !look.running || done ? 0 : run && !leaving ? 0.8 - 0.5 * Math.min(1, run.size / Math.max(1, top)) : 1;
     glow += (quiet - glow) * Math.min(1, 2 * dt);
     beat = (beat + dt / 2.6) % 1;
     renderer.draw(enc, eye, look, { front: leaving || !look.running ? 1 : Math.min(1, gone / FILL), glow, beat }, dt, timer && { querySet: timer.set, endOfPassWriteIndex: 2 });

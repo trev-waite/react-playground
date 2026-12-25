@@ -63,4 +63,4 @@ export function layOut(c: Case): Laid {
   };
 }
 /** The tunnel of one grid on the way. */
-export const planRung = (c: Case, { mesh, climb }: Laid, k: number, top: number) => tunnelOf(c, mesh, rung(climb, k, top));
+export const planRung = (c: Case, { mesh, climb }: Laid, k: number, size: number) => tunnelOf(c, mesh, rung(climb, k, size));

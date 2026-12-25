@@ -17,7 +17,8 @@
   --line: #ffffff21;
   --chip: #ffffff24;
   --spring: linear(0, 0.14 3%, 0.5 10%, 0.85 19%, 1.03 28%, 1.05 35%, 1.04 42%, 1.01 54%, 0.998 68%, 1);
-  overflow: hidden;
+  /* Hidden would still let focus scroll it. */
+  overflow: clip;
   -webkit-tap-highlight-color: transparent;
 }
 

@@ -552,7 +552,7 @@ async function checkAirLab(page: Page) {
         const worker = new Worker(url, { type: "module" });
         worker.onerror = () => resolve("refused");
         worker.onmessage = ({ data }) => {
-          if ("laid" in data) return worker.postMessage({ rung: 0, top: 0 });
+          if ("laid" in data) return worker.postMessage({ rung: 0, size: 0 });
           worker.terminate();
           resolve("grid" in data && data.grid.solved > 0 ? "built" : String(data.error));
         };

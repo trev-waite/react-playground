@@ -3,7 +3,7 @@ import { cube } from "../../../../scripts/aero/bench/cases";
 import { atSpeed, finest, grow, plan } from "./grid";
 import { layOut, planRung } from "./cases";
 import { estimate } from "./estimate";
-import { rung } from "./ladder";
+import { AGAIN, ladder, next, rung, work } from "./ladder";
 import { average, balance, readLoads } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
@@ -42,13 +42,34 @@ test("reference shapes are closed surfaces of the published size", () => {
   expect(extents(ahmedMesh(25))[0]).toBeCloseTo(1.044, 3);
 });
 
+test("a brief climb stops where it has time to repeat a size, and goes on if the GPU gets up to speed", () => {
+  const climb = ladder(ahmedMesh(25), 3, true);
+  const walk = (pace: (k: number) => number) => {
+    let [size, spent] = [0, 0];
+    const sizes = [0];
+    for (let k = 1; k < 40; k++) {
+      const finer = next(climb, k - 1, size, spent, pace(k - 1));
+      spent += pace(k - 1) * work(climb, k - 1, size);
+      if (spent + pace(k - 1) * work(climb, k, finer) > 55) break;
+      sizes.push((size = finer));
+    }
+    return sizes;
+  };
+  const steady = walk(() => 1.2e-7);
+  expect(steady.at(-1)).toBeGreaterThan(3);
+  expect(steady.filter(s => s === steady.at(-1)).length).toBeGreaterThanOrEqual(1 + AGAIN);
+  const late = walk(k => (k < 4 ? 1e-6 : 1.2e-7));
+  expect(late[4]).toBeLessThan(4);
+  expect(late.at(-1)).toBeGreaterThanOrEqual(steady.at(-1)! - 1);
+});
+
 test("a climb starts coarse, ends at the detail asked for, and no two of its grids sit alike", () => {
   for (const model of ["Race car", "Ahmed 25°", "Wing", "Sphere"] as const) {
     const c = { model, speed: 144, ride: 40, grid: 2, up: 1, turns: 0, length: 1 };
     const laid = layOut(c);
     const top = laid.climb.cells.length - 1;
-    const rungs = Array.from({ length: top + 4 }, (_, k) => rung(laid.climb, k, top));
-    const cells = rungs.map((_, k) => finest(planRung(c, laid, k, top)));
+    const rungs = Array.from({ length: top + 4 }, (_, k) => rung(laid.climb, k, Math.min(k, top)));
+    const cells = rungs.map((_, k) => finest(planRung(c, laid, k, Math.min(k, top))));
     cells.slice(1).forEach((dx, k) => expect(dx).toBeLessThanOrEqual(cells[k]! * (1 + 1e-9)));
     expect(cells[0]).toBeGreaterThan(1.5 * cells[top]!);
     expect(cells[top]).toBeCloseTo(finest(laid.plan), 9);

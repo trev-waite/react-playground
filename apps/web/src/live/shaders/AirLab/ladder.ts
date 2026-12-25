@@ -31,19 +31,24 @@ export function ladder(mesh: Mesh, grid: number, road: boolean, first = 0): Clim
   };
 }
 /**
- * Grid k of a climb that goes no finer than cell size `top`, and stays there. Each starts from the air the last one
+ * Grid k of a climb, with cells of one of its sizes. Each starts from the air the last one
  * moved. No two sit alike in their cells: where a surface cuts them sways the loads as much as their size does, so
  * readings that differ in both average that away.
  */
-export function rung({ cells, pass, first, fixed: [road, half] }: Climb, k: number, top: number): Rung {
-  return { cell: cells[Math.min(k, top)]!, seat: seat(first + k, road, half), from: (k ? 2 : 4) * pass, until: (k ? 5 : 8) * pass };
+export function rung({ cells, pass, first, fixed: [road, half] }: Climb, k: number, size: number): Rung {
+  return { cell: cells[size]!, seat: seat(first + k, road, half), from: (k ? 2 : 4) * pass, until: (k ? 5 : 8) * pass };
 }
 /** Places that fill a cell evenly however many are taken (Roberts, 2018). The road and the mirror plane hold a grid where it is. */
 const seat = (k: number, road: boolean, half: boolean): V3 => [(0.8191725 * k) % 1, road ? 0 : (0.6710436 * k) % 1, half ? 0 : (0.5497005 * k) % 1];
 
 /** What grid k takes to solve against the others: its cells, how often they step and for how long. */
-export const work = (c: Climb, k: number, top: number) => rung(c, k, top).until / rung(c, k, top).cell ** 3.3;
+export const work = (c: Climb, k: number, size: number) => rung(c, k, size).until / c.cells[size]! ** 3.3;
 /** Seconds left of a brief climb. */
 export const brief = (spent: number) => Math.max(0, BRIEF - spent);
-/** Whether, with grid k about to start, a brief climb has time for the next finer size and enough grids of it. `pace` is seconds to a unit of work. */
-export const climbs = (c: Climb, k: number, spent: number, pace: number) => pace * (work(c, k, k) + (1 + AGAIN) * work(c, k + 1, k + 1)) < brief(spent);
+/**
+ * The size for the grid after k, which is about to start: a step finer if a brief climb has time for enough grids
+ * of that. It is asked anew each time, as a GPU that was idle takes seconds to get up to speed. `pace` is seconds
+ * to a unit of work.
+ */
+export const next = (c: Climb, k: number, size: number, spent: number, pace: number) =>
+  size + 1 < c.cells.length && pace * (work(c, k, size) + (1 + AGAIN) * work(c, k + 1, size + 1)) < brief(spent) ? size + 1 : size;

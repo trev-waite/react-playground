@@ -3,7 +3,7 @@ import { createSolver, solverPipelines } from "air-solver/solver";
 import { pack, type Packed } from "../../../src/live/shaders/AirLab/pack";
 import { packCell } from "../../../src/live/shaders/AirLab/cellState";
 import { estimate } from "../../../src/live/shaders/AirLab/estimate";
-import { brief, climbs, ladder, rung, work } from "../../../src/live/shaders/AirLab/ladder";
+import { brief, ladder, next, rung, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
 import { flows, ghia } from "./cases";
@@ -343,14 +343,14 @@ window.climb = async (name, detail, first = 0, onStep) => {
   const f = flows.find(c => c.name === name)!;
   const mesh = f.mesh!();
   const path = ladder(mesh, detail, f.turbulent!.road, first);
-  let top = path.cells.length - 1,
+  let at = 0,
     from: Origin | undefined,
     spent = 0,
     pace = 0;
   const out: Step[] = [];
-  for (let k = 0; k <= top || pace * work(path, k, top) < brief(spent); k++) {
-    if (k && k < top && !climbs(path, k, spent, pace)) top = k;
-    const { cell, seat, from: start, until } = rung(path, k, top);
+  for (let k = 0; !k || pace * work(path, k, at) < brief(spent); k++) {
+    const { cell, seat, from: start, until } = rung(path, k, at);
+    const finer = next(path, k, at, spent, pace);
     const held = from?.solver.memory ?? 0;
     const size = longest(mesh.xyz) / cell;
     const t0 = performance.now();
@@ -358,7 +358,8 @@ window.climb = async (name, detail, first = 0, onStep) => {
     out.push({ ...got, size, peak: held + got.memory, grown: (performance.now() - t0) / 1000 - got.seconds });
     onStep?.(window.sum(out));
     spent += got.seconds;
-    pace = got.seconds / work(path, k, top);
+    pace = got.seconds / work(path, k, at);
+    at = finer;
   }
   from?.solver.dispose();
   return out;
