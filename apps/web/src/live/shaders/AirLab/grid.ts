@@ -1,14 +1,12 @@
 import type { Mesh } from "./mesh";
-import type { V3 } from "./vectors";
+import { cross, type V3 } from "./vectors";
 
 export const gridNames = ["Draft", "Fast", "Standard", "Fine"] as const;
-// Finest spacing as a fraction of the model length, for bluff bodies and for low cars with wings.
-const detail = [
-  [1 / 72, 1 / 300],
-  [1 / 145, 1 / 600],
-  [1 / 290, 1 / 850],
-  [1 / 430, 1 / 1200],
-] as const;
+// Finest cells along the model at each detail, and across the front of one that is short for its width.
+const along = [72, 145, 290, 430] as const,
+  across = [30, 60, 100, 140] as const,
+  // Low cars with wings.
+  wheeled = [300, 600, 850, 1200] as const;
 
 type Box = [V3, V3];
 /** Wind tunnel around a model, before any grid exists. Boxes ask for a minimum refinement level. */
@@ -29,6 +27,7 @@ export type Plan = {
   speed: number;
   road: boolean;
   half: boolean;
+  // How fast the road moves, as a share of the stream.
   belt: number;
   // Inlet speed in cells per step.
   lattice: number;
@@ -36,54 +35,83 @@ export type Plan = {
   dt: number;
   through: number;
   reynolds: number;
+  // Kinematic viscosity, and whether layers stay laminar: then nothing is modelled and walls simply grip.
+  nu: number;
+  laminar: boolean;
+  // Whether the edges ease the air back to the free stream.
+  sponge: boolean;
 };
 
 export const NU = 1.5e-5;
+// Bricks a dispatch steps at the finest level. The GPU idles between dispatches, but memory for one is kept
+// free, so each coarser level, stepping half as often, takes half as many.
+const SLICE = 2048;
 
-/** Lays out the tunnel: 2.5 body sizes upstream, 5 downstream, 2 of headroom, with nested wake boxes. */
-export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean }): Plan {
+/** What the tunnel and its cells are sized by: the model's box, its length, the size of its front, and the finest cell at a detail. */
+export function measures(mesh: Mesh, grid: number, road: boolean) {
   const lo = [Infinity, Infinity, Infinity],
     hi = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < mesh.xyz.length; i++) {
     lo[i % 3] = Math.min(lo[i % 3]!, mesh.xyz[i]!);
     hi[i % 3] = Math.max(hi[i % 3]!, mesh.xyz[i]!);
   }
-  if (o.road) lo[1] = 0;
+  if (road) lo[1] = 0;
   const X = hi[0]! - lo[0]!,
     H = hi[1]! - lo[1]!,
     W = (hi[2]! - lo[2]!) * (mesh.half ? 2 : 1);
-  const wheels = !!mesh.axles;
   // Detail follows the chord or the frontal size; wakes and blockage the widest measure.
-  const D = Math.sqrt(H * W),
-    L = Math.max(X, D),
-    S = Math.max(X, H, W / 2, 3 * D);
-  const dx = L * detail[o.grid]![wheels ? 1 : 0];
-  const levels = 1 + Math.max(3, Math.round(Math.log2(S / 16 / dx)));
+  const front = Math.sqrt(H * W),
+    length = Math.max(X, front);
+  return { lo, hi, X, H, W, front, length, cell: mesh.axles ? length / wheeled[grid]! : Math.max(length / along[grid]!, front / across[grid]!) };
+}
+
+/** Whether a fair part of a model's front is matched by faces that look straight back. */
+function blunt({ xyz, half }: Mesh, front: number) {
+  let back = 0;
+  for (let t = 0; t < xyz.length; t += 9) {
+    const [a, b] = [3, 6].map(k => [0, 1, 2].map(i => xyz[t + k + i]! - xyz[t + i]!)) as [V3, V3];
+    const n = cross(a, b);
+    if (n[0] > 0.8 * Math.hypot(...n)) back += (n[0] / 2) * (half ? 2 : 1);
+  }
+  return back > 0.2 * front;
+}
+
+/** Lays out the tunnel: 2.5 body sizes upstream, 5 downstream, 2 of headroom, with nested wake boxes. `seat` moves its grid by parts of a finest cell. */
+export function layTunnel(mesh: Mesh, o: { speed: number; grid: number; road: boolean; belt: boolean; nu?: number; laminar?: boolean; cell?: number; seat?: V3 }): Plan {
+  const nu = o.nu ?? NU;
+  const { lo, hi, X, H, W, front: D, length: L, cell } = measures(mesh, o.grid, o.road);
+  const S = Math.max(X, H, W / 2, 3 * D);
+  const dx = o.cell ?? cell;
+  // The far air gets about eight cells to the size of the model, however fine its surface is.
+  const levels = 1 + Math.max(3, Math.round(Math.log2(S / 8 / dx)));
   const dx0 = dx * 2 ** (levels - 1),
     brick = 4 * dx0;
   const up = Math.ceil((2.5 * S) / brick),
     down = Math.ceil((hi[0]! - lo[0]! + 5 * S) / brick);
   const tall = Math.ceil((2 * S + H) / brick),
     wide = Math.ceil((2 * S + W / 2) / brick);
-  // The method runs at a finite Mach number, so run at the real one where it is stable and quick.
-  const lattice = Math.min(0.115, Math.max(0.08, o.speed / 343 / Math.sqrt(3)));
   const cy = (lo[1]! + hi[1]!) / 2,
     cz = (lo[2]! + hi[2]!) / 2;
-  const origin: V3 = [lo[0]! - up * brick, o.road ? 0 : cy - tall * brick, mesh.half ? 0 : cz - wide * brick];
+  const [sx, sy, sz] = (o.seat ?? [0, 0, 0]).map(v => v * dx) as V3;
+  const origin: V3 = [lo[0]! - up * brick + sx, o.road ? 0 : cy - tall * brick + sy, mesh.half ? 0 : cz - wide * brick + sz];
   const size: V3 = [up + down, o.road ? tall : 2 * tall, mesh.half ? wide : 2 * wide];
   const top = levels - 1;
   const around = (u: number, d: number, s: number): Box => [
     [lo[0]! - u, lo[1]! - (o.road ? 0 : s), mesh.half ? 0 : lo[2]! - s],
     [hi[0]! + d, hi[1]! + s, hi[2]! + s],
   ];
+  // Behind a blunt back the pull is set where the air leaves the edges, so the finest cells run on past them. A
+  // wing's is set at its nose and tail, and it needs none beyond. How far goes by the thinner way across.
+  const thin = Math.min(H, W);
+  const near = top - (mesh.axles ? 2 : Math.min(2, Math.max(blunt(mesh, H * W) ? 0 : 1, Math.floor(Math.log2(thin / 80 / dx)))));
   const boxes = [
-    { level: top - 2, box: around(0.15 * D, 1.6 * D, 0.12 * D) },
-    { level: top - 3, box: around(0.4 * D, 4 * D, 0.35 * D) },
-    { level: top - 4, box: around(0.8 * D, 8 * D, 0.8 * D) },
+    { level: near, box: around(0.06 * thin, 0.6 * thin, 0.12 * thin) },
+    { level: near - 1, box: around(0.25 * thin, 2 * thin, 0.3 * thin) },
+    { level: near - 2, box: around(0.4 * D, 3 * D, 0.5 * D) },
   ];
   // A fixed floor grows its own boundary layer ahead of the model; resolve it.
   if (o.road && !o.belt) boxes.push({ level: top - 1, box: [[lo[0]! - 1.6 * L, 0, 0], [hi[0]! + 0.5 * D, 0.045 * L, hi[2]! + 0.2 * W]] });
-  return {
+  const still = {
     levels,
     dx0,
     origin,
@@ -93,26 +121,58 @@ export function plan(mesh: Mesh, o: { speed: number; grid: number; road: boolean
     length: L,
     reach: S,
     bounds: { lo: lo as V3, hi: hi as V3 },
-    speed: o.speed,
     road: o.road,
     half: mesh.half,
-    belt: o.road && o.belt ? lattice : 0,
-    lattice,
-    dt: (lattice * dx0) / o.speed,
-    through: L / dx0 / lattice,
-    reynolds: (o.speed * L) / NU,
+    belt: o.road && o.belt ? 1 : 0,
+    nu,
+    laminar: o.laminar ?? false,
+    sponge: true,
   };
+  return atSpeed(still, o.speed);
+}
+/** A tunnel with its air at some speed. The grid is the same at all of them. */
+export function atSpeed(p: Omit<Plan, "speed" | "lattice" | "dt" | "through" | "reynolds">, speed: number): Plan {
+  // The method runs at a finite Mach number, so run at the real one where it is stable and quick.
+  const lattice = Math.min(0.115, Math.max(0.08, speed / 343 / Math.sqrt(3)));
+  return { ...p, speed, lattice, dt: (lattice * p.dx0) / speed, through: p.length / p.dx0 / lattice, reynolds: (speed * p.length) / p.nu };
 }
 /** A failure that less detail would mend. */
 export class TooFine extends Error {}
-
-/** How many times the work settling takes at one detail than at another, as counted on the built-in shapes. */
-export const effort = (from: number, to: number, wheels: boolean) => (detail[from]![wheels ? 1 : 0]! / detail[to]![wheels ? 1 : 0]!) ** 2.9;
 
 /** Spacing at the finest level, in metres. */
 export const finest = (p: Plan) => p.dx0 / 2 ** (p.levels - 1);
 
 export type Tree = ReturnType<typeof grow>;
+
+/**
+ * How a step goes over a level's own bricks: in slices, in their order. It writes each brick `shift`
+ * places behind where it was read, past everything the slice or a later one still reads. Bricks
+ * beside a surface that hold no wall cell themselves step like open air, at half the cost. Appends
+ * the order to `order`, which follows the neighbour table on the GPU. The level is `coarser` than the finest
+ * by so many.
+ */
+export function schedule(r: { first: number; own: number }, near: Uint32Array, order: number[], isWall: (brick: number) => boolean, coarser = 0) {
+  let gap = 0;
+  for (let b = r.first; b < r.first + r.own; b++)
+    for (let n = b * 28; n < b * 28 + 27; n++) {
+      const o = near[n]! & 0x3fffffff;
+      if (o >= r.first && o < r.first + r.own) gap = Math.max(gap, Math.abs(o - b));
+    }
+  const size = Math.max(256, SLICE >> coarser);
+  const slices = [];
+  for (let from = 0; from < r.own; from += size) {
+    const lists: [number[], number[]] = [[], []];
+    const done = Math.min(r.own, from + size);
+    for (let b = r.first + from; b < r.first + done; b++) lists[isWall(b) ? 1 : 0].push(b);
+    const [plain, wall] = lists.map(list => {
+      const at = near.length + order.length;
+      for (const b of list) order.push(b);
+      return { at, count: list.length };
+    }) as [{ at: number; count: number }, { at: number; count: number }];
+    slices.push({ plain, wall, done });
+  }
+  return { slices, shift: gap + Math.min(size, r.own) };
+}
 
 /**
  * Builds the sparse grid: bricks of 4 x 4 x 4 cells in an octree that refines itself where the
@@ -133,7 +193,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   const WORDS = 16,
     GROUND = 255,
     REACH = 16,
-    NARROW = 4;
+    NARROW = 2;
   const M = p.levels,
     top = M - 1;
   const xyz = mesh.xyz;
@@ -617,10 +677,13 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     return s < 0 ? w.whole[b] === 1 : w.solid[s * 64 + (x & 3) + 4 * (y & 3) + 16 * (z & 3)] === 1;
   };
 
-  // Number the bricks: brick 0 is a shared solid one, then per level plain, wall and ghost bricks.
-  type Range = { first: number; plain: number; wall: number; ghost: number };
+  // Number the bricks: brick 0 is a shared solid one, then per level its own bricks and its ghosts.
+  // Its own run along whichever axis keeps neighbours' numbers closest, as the solver needs room for that gap.
+  type Range = { first: number; own: number; ghost: number };
   const ranges: Range[] = [];
   const posX: number[] = [0], posY: number[] = [0], posZ: number[] = [0];
+  // Bricks near a surface or the tunnel's sides, the only ones that may hold wall cells.
+  const walled: boolean[] = [false];
   let bricks = 1;
   for (const g of L) {
     const w = walls[g.l]!;
@@ -661,19 +724,37 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
             if (!kind[o]) kind[o] = 3;
           }
     }
-    const r: Range = { first: bricks, plain: 0, wall: 0, ghost: 0 };
-    for (const want of [1, 2, 3] as const)
-      for (let i = 0; i < kind.length; i++) {
-        if (kind[i] !== want) continue;
-        g.id[i] = bricks++;
-        const [x, y, z] = pos(i);
-        posX.push(x);
-        posY.push(y);
-        posZ.push(z);
-        if (want === 1) r.plain++;
-        else if (want === 2) r.wall++;
-        else r.ghost++;
-      }
+    const r: Range = { first: bricks, own: 0, ghost: 0 };
+    const span = [0, 1, 2].map(a => {
+      const slab = new Uint32Array(g.n[a]! + 1);
+      for (let i = 0; i < kind.length; i++) if (kind[i] === 1 || kind[i] === 2) slab[[i % X, Math.floor(i / X) % Y, Math.floor(i / (X * Y))][a]!]!++;
+      return slab.reduce((most, n, k) => Math.max(most, n + (slab[k + 1] ?? 0)), 0);
+    });
+    const slow = span.indexOf(Math.min(...span)),
+      order = [[1, 2, 0], [0, 2, 1], [0, 1, 2]][slow]!,
+      strides = [1, X, X * Y];
+    const number = (i: number, near: boolean) => {
+      g.id[i] = bricks++;
+      const [x, y, z] = pos(i);
+      posX.push(x);
+      posY.push(y);
+      posZ.push(z);
+      walled.push(near);
+    };
+    const [fast, mid] = order as V3;
+    for (let c = 0; c < g.n[slow]!; c++)
+      for (let b = 0; b < g.n[mid]!; b++)
+        for (let a = 0; a < g.n[fast]!; a++) {
+          const i = a * strides[fast]! + b * strides[mid]! + c * strides[slow]!;
+          if (kind[i] !== 1 && kind[i] !== 2) continue;
+          number(i, kind[i] === 2);
+          r.own++;
+        }
+    for (let i = 0; i < kind.length; i++) {
+      if (kind[i] !== 3) continue;
+      number(i, false);
+      r.ghost++;
+    }
     for (let i = 0; i < kind.length; i++) if (kind[i] === 4) g.id[i] = 0;
     ranges.push(r);
   }
@@ -697,7 +778,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   };
   for (const g of L) {
     const r = ranges[g.l]!;
-    for (let b = r.first; b < r.first + r.plain + r.wall + r.ghost; b++) {
+    for (let b = r.first; b < r.first + r.own + r.ghost; b++) {
       const x = posX[b]!, y = posY[b]!, z = posZ[b]!;
       for (let k = 0; k < 27; k++) {
         const nx = x + (k % 3) - 1;
@@ -721,25 +802,21 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   }
 
   // Flags first: inside, exchanged or solved.
-  const isLeaf = (r: Range, id: number) => id >= r.first && id < r.first + r.plain + r.wall;
-  const ends: number[] = [];
+  const isLeaf = (r: Range, id: number) => id >= r.first && id < r.first + r.own;
   for (const g of L) {
     const w = walls[g.l]!,
       r = ranges[g.l]!,
       last = g.full[0]! * 4 - 1;
-    for (let b = r.first + r.plain; b < r.first + r.plain + r.wall + r.ghost; b++) {
-      const ghost = b >= r.first + r.plain + r.wall;
+    for (let b = r.first; b < r.first + r.own + r.ghost; b++) {
+      const ghost = b >= r.first + r.own;
+      if (!ghost && !walled[b]) continue;
       const bx = posX[b]! * 4, by = posY[b]! * 4, bz = posZ[b]! * 4;
       const body = wallBrick(w, bx >> 2, by >> 2, bz >> 2) >= 0;
       for (let c = 0; c < 64; c++) {
         const x = bx + (c & 3), i = b * 64 + c;
         if (body && isSolid(w, x, by + ((c >> 2) & 3), bz + (c >> 4))) cells[i] = SOLID;
         else if (ghost) cells[i] = GHOST;
-        else if (g.l === 0 && (x === 0 || x === last)) {
-          cells[i] = GHOST;
-          // Inlet and outlet cells copy from the next cell in; the top bit marks the outlet.
-          ends.push(i, x === 0 ? i + 1 : ((i - 1) | 0x80000000) >>> 0);
-        }
+        else if (g.l === 0 && (x === 0 || x === last)) cells[i] = GHOST;
       }
     }
   }
@@ -776,7 +853,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     const fill: number[] = [],
       fold: number[] = [];
     const [X, Y] = g.n as V3;
-    for (let b = r.first + r.plain + r.wall; b < r.first + r.plain + r.wall + r.ghost; b++) {
+    for (let b = r.first + r.own; b < r.first + r.own + r.ghost; b++) {
       const x = posX[b]!, y = posY[b]!, z = posZ[b]!;
       edge.fill(0);
       for (let k = 0; k < 27; k++) {
@@ -832,7 +909,8 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     const w = walls[g.l]!,
       r = ranges[g.l]!,
       start = total;
-    for (let b = r.first + r.plain; b < r.first + r.plain + r.wall; b++) {
+    for (let b = r.first; b < r.first + r.own; b++) {
+      if (!walled[b]) continue;
       const wb = wallBrick(w, posX[b]!, posY[b]!, posZ[b]!);
       const ws = wb < 0 ? -1 : w.slot[wb]!;
       const road = p.road && posY[b] === 0;
@@ -935,7 +1013,9 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
         rf[e + 7] = ny;
         rf[e + 8] = nz;
         rf[e + 9] = Math.max(h, 0.02);
-        if (part === GROUND) rf[e + 10] = p.belt;
+        // A still floor starts a length ahead of the model and slides along with the air before that, as
+        // tunnels keep the slow air on theirs thin: thick, it chokes the gap under a model.
+        if (part === GROUND) rf[e + 10] = p.origin[0] + (posX[b]! * 4 + lx + 0.5) * g.dx < p.bounds.lo[0]! - p.length ? 1 : p.belt;
         const rotor = p.belt ? mesh.rotors.find(o => o.part === part) : undefined;
         if (rotor) {
           // Rolling without slip on the belt: spin about z at belt speed / radius.
@@ -997,49 +1077,56 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     let volume = 0;
     for (let s = 0; s < ns; s += 6) for (let a = 0; a < 3; a++) volume += (samples[s + a]! - middle[a]!) * samples[s + 3 + a]!;
     const out = volume < 0 ? -1 : 1;
-    // The last piece's half cell, normal, record and cell area: slivers come in runs that share them.
-    const spot = [NaN, 0, 0],
-      way = [0, 0, 0];
-    let best = -1,
-      face = 1;
+    // Long thin triangles are cut into many slivers, so each cell keeps the records found around it.
+    const known = [new Map<number, number[]>(), new Map<number, number[]>()];
+    const around = (g: Level, home: number, cx: number, cy: number, cz: number, reach: number) => {
+      const kept = known[reach - 1]!.get(home);
+      if (kept) return kept;
+      const list: number[] = [];
+      for (let c = cz - reach; c <= cz + reach; c++)
+        for (let b = cy - reach; b <= cy + reach; b++)
+          for (let a = cx - reach; a <= cx + reach; a++) {
+            const id = idAt(g, a >> 2, b >> 2, c >> 2);
+            if (id <= 0) continue;
+            const tag = cells[id * 64 + (a & 3) + 4 * (b & 3) + 16 * (c & 3)]!;
+            if (tag === 0 || tag >= DIST || records[(tag - 1) * WORDS + 5] === GROUND) continue;
+            const w = (tag - 1) * WORDS,
+              h = rf[w + 9]!;
+            list.push(tag - 1, a + 0.5 - h * rf[w + 6]!, b + 0.5 - h * rf[w + 7]!, c + 0.5 - h * rf[w + 8]!);
+          }
+      known[reach - 1]!.set(home, list);
+      return list;
+    };
     for (let s = 0; s < ns; s += 6) {
       const ax = out * samples[s + 3]!, ay = out * samples[s + 4]!, az = out * samples[s + 5]!;
       const size = Math.hypot(ax, ay, az);
       if (!size) continue;
       const nx = ax / size, ny = ay / size, nz = az / size;
       const px = samples[s]! - p.origin[0], py = samples[s + 1]! - p.origin[1], pz = samples[s + 2]! - p.origin[2];
-      const hx = Math.floor((2 * px) / cell), hy = Math.floor((2 * py) / cell), hz = Math.floor((2 * pz) / cell);
-      if (hx !== spot[0] || hy !== spot[1] || hz !== spot[2] || nx * way[0]! + ny * way[1]! + nz * way[2]! < 0.9999) {
-        [spot[0], spot[1], spot[2]] = [hx, hy, hz];
-        [way[0], way[1], way[2]] = [nx, ny, nz];
-        best = -1;
-        for (let l = top; l >= 0; l--) {
-          const g = L[l]!;
-          const x = px / g.dx, y = py / g.dx, z = pz / g.dx;
-          // The cell one step out from the surface: the level that solves it answers for this piece.
-          const cx = Math.floor(x + nx), cy = Math.floor(y + ny), cz = Math.floor(z + nz);
-          const i = at(g, cx >> 2, cy >> 2, cz >> 2);
-          if (i < 0 || !g.exist[i] || g.split[i]) continue;
-          // Buried in another part.
-          if (cells[g.id[i]! * 64 + (cx & 3) + 4 * (cy & 3) + 16 * (cz & 3)] === SOLID) break;
-          face = g.dx ** 2;
-          let least = 4;
-          for (let reach = 1; reach <= 2 && best < 0; reach++)
-            for (let c = cz - reach; c <= cz + reach; c++)
-              for (let b = cy - reach; b <= cy + reach; b++)
-                for (let a = cx - reach; a <= cx + reach; a++) {
-                  const id = idAt(g, a >> 2, b >> 2, c >> 2);
-                  if (id <= 0) continue;
-                  const tag = cells[id * 64 + (a & 3) + 4 * (b & 3) + 16 * (c & 3)]!;
-                  if (tag === 0 || tag >= DIST) continue;
-                  const w = (tag - 1) * WORDS;
-                  const u = rf[w + 6]!, v = rf[w + 7]!, t = rf[w + 8]!, h = rf[w + 9]!;
-                  if (records[w + 5] === GROUND || u * nx + v * ny + t * nz < 0.3) continue;
-                  const far = (a + 0.5 - h * u - x) ** 2 + (b + 0.5 - h * v - y) ** 2 + (c + 0.5 - h * t - z) ** 2;
-                  if (far < least) [best, least] = [tag - 1, far];
-                }
-          break;
+      let best = -1,
+        face = 1;
+      for (let l = top; l >= 0; l--) {
+        const g = L[l]!;
+        const x = px / g.dx, y = py / g.dx, z = pz / g.dx;
+        // The cell one step out from the surface: the level that solves it answers for this piece.
+        const cx = Math.floor(x + nx), cy = Math.floor(y + ny), cz = Math.floor(z + nz);
+        const i = at(g, cx >> 2, cy >> 2, cz >> 2);
+        if (i < 0 || !g.exist[i] || g.split[i]) continue;
+        const home = g.id[i]! * 64 + (cx & 3) + 4 * (cy & 3) + 16 * (cz & 3);
+        // Buried in another part.
+        if (cells[home] === SOLID) break;
+        face = g.dx ** 2;
+        let least = 4;
+        for (let reach = 1; reach <= 2 && best < 0; reach++) {
+          const near = around(g, home, cx, cy, cz, reach);
+          for (let k = 0; k < near.length; k += 4) {
+            const w = near[k]! * WORDS;
+            if (rf[w + 6]! * nx + rf[w + 7]! * ny + rf[w + 8]! * nz < 0.3) continue;
+            const far = (near[k + 1]! - x) ** 2 + (near[k + 2]! - y) ** 2 + (near[k + 3]! - z) ** 2;
+            if (far < least) [best, least] = [near[k]!, far];
+          }
         }
+        break;
       }
       if (best < 0) continue;
       area[best * 3] = area[best * 3]! + ax / face;
@@ -1166,7 +1253,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
       }
       front[count++] = i;
     };
-    const end = r.first + r.plain + r.wall + r.ghost;
+    const end = r.first + r.own + r.ghost;
     for (let b = r.first; b < end; b++) {
       const wb = wallBrick(w, posX[b]!, posY[b]!, posZ[b]!);
       const s = wb < 0 ? -1 : w.slot[wb]!;
@@ -1224,7 +1311,7 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
       [front, nextFront] = [nextFront, front];
       count = found;
     }
-    for (let i = r.first * 64; i < (r.first + r.plain + r.wall) * 64; i++) {
+    for (let i = r.first * 64; i < (r.first + r.own) * 64; i++) {
       if (cells[i] !== 0 || Number.isNaN(closest[i * 3]!)) continue;
       const b = i >> 6,
         c = i & 63;
@@ -1236,23 +1323,20 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   }
   for (let l = top; l >= 0; l--) spread(L[l]!);
 
-  // Bricks beside a surface that hold no wall cell themselves step like open air, at half the cost.
   const order: number[] = [];
-  const batches = ranges.map(r => {
-    const plain: number[] = [],
-      wall: number[] = [];
-    for (let b = r.first; b < r.first + r.plain + r.wall; b++) {
-      let edge = false;
-      if (b >= r.first + r.plain) {
-        for (let c = b * 64; c < b * 64 + 64 && !edge; c++) edge = cells[c] !== 0 && (cells[c]! < DIST || cells[c]! >= GHOST);
-        for (let k = b * 28; k < b * 28 + 27 && !edge; k++) edge = near[k]! >= MIRROR_Y;
-      }
-      (edge ? wall : plain).push(b);
-    }
-    const at = near.length + order.length;
-    for (const list of [plain, wall]) for (const b of list) order.push(b);
-    return { plain: { at, count: plain.length }, wall: { at: at + plain.length, count: wall.length } };
-  });
+  const passes = ranges.map((r, l) =>
+    schedule(
+      r,
+      near,
+      order,
+      b => {
+        if (!walled[b]) return false;
+        for (let c = b * 64; c < b * 64 + 64; c++) if (cells[c] !== 0 && (cells[c]! < DIST || cells[c]! >= GHOST)) return true;
+        return false;
+      },
+      top - l,
+    ),
+  );
   const table = new Uint32Array(near.length + order.length);
   table.set(near);
   table.set(order, near.length);
@@ -1260,13 +1344,12 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
   return {
     bricks,
     // Cells solved, not counting ghosts.
-    solved: ranges.reduce((a, r) => a + (r.plain + r.wall) * 64, 0),
+    solved: ranges.reduce((a, r) => a + r.own * 64, 0),
     cells,
     // Each brick's neighbours and place, then the order the levels step their bricks in.
     near: table,
-    batches,
+    passes,
     records: records.slice(0, total * WORDS),
-    ends: new Uint32Array(ends),
     // Parts that are mostly thinner than three cells.
     thin: Object.entries(depth).flatMap(([part, [deep, shallow]]) => (shallow > deep ? [Number(part)] : [])),
     sketchy: Object.values(depth).reduce((sum, [deep, shallow]) => sum + shallow - deep, 0) > 0,

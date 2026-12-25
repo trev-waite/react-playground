@@ -17,7 +17,8 @@
   --line: #ffffff21;
   --chip: #ffffff24;
   --spring: linear(0, 0.14 3%, 0.5 10%, 0.85 19%, 1.03 28%, 1.05 35%, 1.04 42%, 1.01 54%, 0.998 68%, 1);
-  overflow: hidden;
+  /* Hidden would still let focus scroll it. */
+  overflow: clip;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -168,12 +169,12 @@
   color: var(--muted);
   font-size: 12px;
   line-height: 16px;
-  white-space: nowrap;
 }
 
 .root .main p b {
   color: #fff;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .root .rest {
@@ -574,6 +575,19 @@
   background: #f2f3f4;
   transform-origin: left;
   transition: transform 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* How far off the figure may be. */
+.root .meter u {
+  position: absolute;
+  inset-block: 0;
+  z-index: 2;
+  border-radius: inherit;
+  background: #8d949c;
+  mix-blend-mode: hard-light;
+  transition:
+    left 0.3s cubic-bezier(0.23, 1, 0.32, 1),
+    right 0.3s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 /* Where the last run stood, or the range published tests give. */

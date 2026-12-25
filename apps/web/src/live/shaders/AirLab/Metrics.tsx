@@ -3,24 +3,25 @@ import styles from "./AirLab.module.css";
 import type { Case, published } from "./cases";
 import { fmt, miss, range } from "./format";
 import { gridNames } from "./grid";
+import type { Estimate } from "./estimate";
 import type { Figures } from "./loads";
 
 /** An earlier, steadier run of the same model, to compare with. */
 export type Before = { case: Case; figures: Figures };
 type Known = (typeof published)[keyof typeof published];
-type Metric = { name: string; unit: string; digits: number; most: number; of: (f: Figures) => number | null; known?: [number, number] };
+type Metric = { name: string; unit: string; digits: number; most: number; of: (f: Figures) => Estimate | null; by?: number; known?: [number, number] };
 
 const vehicle: Metric[] = [
-  { name: "Downforce", unit: "kN", digits: 2, most: 16, of: f => f.down / 1000 },
-  { name: "Drag", unit: "kN", digits: 2, most: 6, of: f => f.drag / 1000 },
-  { name: "Downforce per drag", unit: "", digits: 2, most: 0, of: f => f.down / f.drag },
-  { name: "On the front axle", unit: "%", digits: 0, most: 0, of: f => f.balance && 100 * f.balance },
+  { name: "Downforce", unit: "kN", digits: 2, most: 16, by: 1e-3, of: f => f.down },
+  { name: "Drag", unit: "kN", digits: 2, most: 6, by: 1e-3, of: f => f.drag },
+  { name: "Downforce per drag", unit: "", digits: 2, most: 0, of: f => f.efficiency },
+  { name: "On the front axle", unit: "%", digits: 0, most: 0, by: 100, of: f => f.balance },
 ];
 const body = (known: Known): Metric[] => [
   { name: "Drag", unit: "Cd", digits: 3, most: 0.5, of: f => f.cd, known: known?.cd },
   { name: "Lift", unit: "Cl", digits: 3, most: 0.8, of: f => f.cl, known: known?.cl },
   { name: "Drag force", unit: "N", digits: 1, most: 0, of: f => f.drag },
-  { name: "Lift force", unit: "N", digits: 1, most: 0, of: f => -f.down },
+  { name: "Lift force", unit: "N", digits: 1, most: 0, by: -1, of: f => f.down },
 ];
 
 /** What the earlier run had set differently, or nothing if it was the same. */
@@ -41,17 +42,21 @@ type Props = { figures: Figures | null; wheeled: boolean; known: Known; before: 
 export function Metrics({ figures, wheeled, known, before, now, rough, ready, busy, settling, ...parts }: Props) {
   const against = before && differs(before.case, now);
   const metrics = (wheeled ? vehicle : body(known)).map(m => {
-    const value = figures && m.of(figures);
-    const was = against ? m.of(before.figures) : null;
+    const by = m.by ?? 1;
+    const read = figures && m.of(figures);
+    const value = read && read.value * by,
+      error = read ? read.error * Math.abs(by) : 0;
+    const old = against && m.of(before.figures);
+    const was = old ? old.value * by : null;
     const change = value !== null && was !== null ? value - was : 0;
-    const moved = was === null ? "" : !ready ? `was ${fmt(was, m.digits)}` : Math.abs(change) < 0.5 * 10 ** -m.digits ? "No change" : `${change > 0 ? "▲" : "▼"} ${fmt(Math.abs(change), m.digits)}`;
-    return { ...m, value, was, moved, text: value === null ? "—" : fmt(value, m.digits) };
+    const moved = was === null ? "" : !ready ? `was ${fmt(was, m.digits)}` : Math.abs(change) < error ? "Too close to call" : `${change > 0 ? "▲" : "▼"} ${fmt(Math.abs(change), m.digits)}`;
+    return { ...m, value, error, was, moved, text: value === null ? "—" : fmt(value, m.digits) };
   });
   const pending = (value: number | null) => value === null || rough || undefined;
   return (
     <section className={styles.instruments} aria-label="Loads" aria-busy={busy || undefined} data-settling={settling || undefined}>
       <div className={styles.main}>
-        {metrics.slice(0, 2).map(({ name, unit, most, known: band, value, was, moved, text }) => {
+        {metrics.slice(0, 2).map(({ name, unit, digits, most, known: band, value, error, was, moved, text }) => {
           const share = (v: number) => 100 * Math.min(1, Math.max(0, v / most)) + "%";
           return (
             <div key={name} role="group" aria-label={name}>
@@ -60,8 +65,10 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
                 {text}
                 <small>{unit}</small>
               </strong>
+              <p title="Nine times in ten the true value should lie this close">{value === null ? "\u00a0" : `± ${fmt(error, digits)}`}</p>
               <div className={styles.meter}>
                 <span style={{ transform: `scaleX(${value === null ? 0 : Math.min(1, Math.max(0, value / most))})` }} />
+                {value !== null && <u style={{ left: share(value - error), right: `calc(100% - ${share(value + error)})` }} />}
                 {band && <i data-band style={{ left: share(band[0]), right: `calc(100% - ${share(band[1])})` }} />}
                 {was !== null && <i style={{ left: share(was) }} />}
               </div>
@@ -81,13 +88,15 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
       </div>
       {against && <div className={styles.against}>Compared with {against}</div>}
       <div className={styles.rest}>
-        {metrics.slice(2).map(({ name, unit, value, moved, text }) => (
+        {metrics.slice(2).map(({ name, unit, digits, value, error, moved, text }) => (
           <div key={name} role="group" aria-label={name}>
             <span>{name}</span>
             {moved && <span>{moved}</span>}
             <strong data-pending={pending(value)}>
               {text}
-              {unit && <small>{unit}</small>}
+              <small>
+                {value !== null && `± ${fmt(error, digits)}`} {unit}
+              </small>
             </strong>
           </div>
         ))}

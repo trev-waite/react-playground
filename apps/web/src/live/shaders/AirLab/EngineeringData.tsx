@@ -7,7 +7,7 @@ import type { Figures } from "./loads";
 import type { Taps } from "./renderer";
 import type { Report } from "./session";
 
-/** Load history: the band marks the averaging window, the line its mean. */
+/** Load history, and the best estimate across it. */
 function Spark({ samples, value, label }: { samples: { t: number; v: number }[]; value: number; label: string }) {
   if (samples.length < 2) return null;
   const t1 = samples[samples.length - 1]!.t;
@@ -18,7 +18,6 @@ function Spark({ samples, value, label }: { samples: { t: number; v: number }[];
   const x = (t: number) => (312 * t) / t1;
   return (
     <svg className={styles.spark} viewBox="0 0 312 48" role="img" aria-label={label}>
-      <rect x={x(Math.max(0, t1 - 1))} y="0" width={x(t1) - x(Math.max(0, t1 - 1))} height="48" />
       <line x1="0" x2="312" y1={y(value)} y2={y(value)} />
       <polyline points={samples.map(s => `${x(s.t).toFixed(1)},${y(s.v).toFixed(1)}`).join(" ")} />
     </svg>
@@ -72,23 +71,25 @@ function TapChart({ taps }: { taps: Taps }) {
 }
 
 const checks = [
-  ["Ahmed body 25°", "Cd", "0.283", "0.285–0.299"],
-  ["", "Cl", "0.306", "0.345"],
-  ["Ahmed body 35°", "Cd", "0.286 ✕", "0.257–0.260"],
-  ["", "Cl", "0.099", "no source found"],
-  ["Wing 0°", "Cd", "0.012 ± 0.001", "0.012"],
-  ["Wing 4°, theory", "Cl", "0.290 ± 0.008", "0.300–0.315"],
-  ["", "Cd", "0.017 ± 0.001", "0.017–0.018"],
-  ["Wing 8°, theory", "Cl", "0.577 ± 0.010", "0.600–0.630"],
-  ["", "Cd", "0.031 ± 0.003", "0.035–0.037"],
-  ["Cube", "Cd", "1.14", "1.05"],
-  ["Disc", "Cd", "1.13", "1.17"],
-  ["Sphere, tripped", "Cd", "0.11", "0.10–0.20"],
+  ["Ahmed body 25°", "Cd", "0.307 ± 0.047", "0.285–0.299"],
+  ["", "Cl", "0.35 ± 0.13", "0.345"],
+  ["Ahmed body 35°", "Cd", "0.282 ± 0.065", "0.257–0.260"],
+  ["Wing 0°", "Cd", "0.011 ± 0.003", "0.012"],
+  ["Wing 4°, theory", "Cl", "0.287 ± 0.029", "0.300–0.315"],
+  ["", "Cd", "0.016 ± 0.004", "0.017–0.018"],
+  ["Wing 8°, theory", "Cl", "0.602 ± 0.052", "0.600–0.630"],
+  ["", "Cd", "0.031 ± 0.007", "0.035–0.037"],
+  ["Cube", "Cd", "1.11 ± 0.16", "1.05"],
+  ["Disc", "Cd", "1.20 ± 0.11", "1.17"],
+  ["Square plate", "Cd", "1.21 ± 0.12", "1.18–1.28"],
+  ["Rod, end on", "Cd", "0.76 ± 0.09", "0.81–0.85"],
+  ["Sphere, tripped", "Cd", "0.14 ± 0.02", "0.10–0.20"],
 ] as const;
 
 /** Where the numbers come from: pressure along the model, loads by part, the grid, and how the solver does on published shapes. */
 export function EngineeringData({ title, model, report, figures, vehicle, caution, onClose }: { title: string; model: Model; report: Report; figures: Figures | null; vehicle: boolean; caution: string; onClose: () => void }) {
-  const { mesh, plan } = report.laid ?? {};
+  const { mesh } = report.laid ?? {};
+  const { plan } = report;
   const over = figures && report.laid ? figures.q * (vehicle ? 1 : report.laid.area) : 1;
   return (
     <aside className={styles.notes} aria-label="Engineering data">
@@ -115,28 +116,33 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
               <tbody>
                 <tr>
                   <td>Whole model</td>
-                  <td>{fmt((vehicle ? figures.down : -figures.down) / over, vehicle ? 2 : 3)}</td>
-                  <td>{fmt(figures.drag / over, vehicle ? 2 : 3)}</td>
-                  <td>{vehicle ? "100%" : fmt(figures.drag, 1)}</td>
+                  <td>{fmt((vehicle ? 1 : -1) * figures.down.value / over, vehicle ? 2 : 3)}</td>
+                  <td>{fmt(figures.drag.value / over, vehicle ? 2 : 3)}</td>
+                  <td>{vehicle ? "100%" : fmt(figures.drag.value, 1)}</td>
                 </tr>
                 {figures.parts.map(({ id, name, force }) => (
                   <tr key={id}>
                     <td>{name}</td>
                     <td>{fmt((vehicle ? -force[1] : force[1]) / over, vehicle ? 2 : 3)}</td>
                     <td>{fmt(force[0] / over, vehicle ? 2 : 3)}</td>
-                    <td>{vehicle ? fmt((100 * -force[1]) / figures.down, 0) + "%" : fmt(force[0], 1)}</td>
+                    <td>{vehicle ? fmt((100 * -force[1]) / figures.down.value, 0) + "%" : fmt(force[0], 1)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <Spark samples={figures.history} value={figures.watched} label={vehicle ? "Downforce history in kilonewtons" : "Drag coefficient history"} />
-            <p className={styles.caption}>{vehicle ? "Downforce" : "Drag coefficient"} as the flow develops. The band is the averaging window, the line its mean.</p>
+            <p className={styles.caption}>{vehicle ? "Downforce" : "Drag coefficient"} as the flow develops. The line is the best estimate from every grid so far.</p>
           </>
+        )}
+        {report.readings.length > 0 && (
+          <p>
+            <b>Error.</b> The solve climbs from a coarse grid to a fine one, and each grid sits differently on the model. The figures weigh all {report.readings.length} so far. How well they agree, and how close such solves come to published shapes, sets the ±, which should hold the true value nine times in ten.
+          </p>
         )}
         {plan && report.cells > 0 && (
           <p>
             <b>Grid.</b> {(report.cells / 1e6).toFixed(1)}M cells in {plan.levels} levels, {mm(finest(plan))} at the finest, placed where the surface bends, near the road and in the wake.{" "}
-            {(report.memory / 1e9).toFixed(1)} GB, {Math.round(report.rate / 1e6)}M cell updates a second, Re {(plan.reynolds / 1e6).toFixed(1)}M, Mach{" "}
+            {Math.round(report.memory / 2 ** 20)} MB for the air, {Math.round(report.all / 2 ** 20)} MB with everything drawn, {Math.round(report.rate / 1e6)}M cell updates a second, Re {(plan.reynolds / 1e6).toFixed(1)}M, Mach{" "}
             {(plan.speed / 343).toFixed(2)}.
           </p>
         )}
@@ -172,7 +178,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           </tbody>
         </table>
         <p>
-          Wing figures are from the Standard grid, averaged over two grid positions. ✕ marks a miss: the 35° body reads 10% high in drag, just past its limit. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
+          Each is the mean of four full solves, with the error one of them shows. Lift on the 25° body matches partly by luck: single solves end from 19% low to 25% high, and much finer cells settle near 0.19. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
         </p>
       </div>
     </aside>

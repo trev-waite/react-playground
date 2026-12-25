@@ -107,13 +107,9 @@ export function Progress({ stage, words, share, left }: Shown & { words: string;
     <div className={styles.progress} data-stage={stage}>
       <p>
         <b role="status">{words}</b>
-        {settling && (
-          <span>
-            {Math.round(100 * share)}%{left !== null && `, ${wait(left)}`}
-          </span>
-        )}
+        {settling && left !== null && <span>{wait(left)}</span>}
       </p>
-      <div role="progressbar" aria-label="Air settling" aria-valuenow={Math.round(100 * share)}>
+      <div role="progressbar" aria-label="Solving" aria-valuenow={Math.round(100 * share)}>
         <canvas ref={canvas} />
       </div>
     </div>

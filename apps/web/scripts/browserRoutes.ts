@@ -606,11 +606,11 @@ async function checkAirLab(page: Page) {
         const worker = new Worker(url, { type: "module" });
         worker.onerror = () => resolve("refused");
         worker.onmessage = ({ data }) => {
-          if ("laid" in data) return;
+          if ("laid" in data) return worker.postMessage({ rung: 0, size: 0 });
           worker.terminate();
-          resolve("tree" in data && data.tree.solved > 0 ? "built" : String(data.error));
+          resolve("grid" in data && data.grid.solved > 0 ? "built" : String(data.error));
         };
-        worker.postMessage({ model: "Sphere", speed: 72, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
+        worker.postMessage({ lay: { model: "Sphere", speed: 72, ride: 40, grid: 0, up: 1, turns: 0, length: 1 } });
       }),
     `${origin}/assets/${worker}`,
   );

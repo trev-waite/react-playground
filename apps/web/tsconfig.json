@@ -23,7 +23,8 @@
     "noImplicitOverride": true,
 
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "air-solver/*": ["./src/live/shaders/AirLab/*"]
     },
 
     "noUnusedLocals": true,

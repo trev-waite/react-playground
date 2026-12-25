@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
-import { cube } from "../../../../scripts/aero/airLabCases";
-import { effort, grow, plan } from "./grid";
-import { layOut, models, opening, published } from "./cases";
-import { readLoads, summarise } from "./loads";
+import { cube } from "../../../../scripts/aero/bench/cases";
+import { atSpeed, finest, grow, layTunnel } from "./grid";
+import { layOut, planRung } from "./cases";
+import { builder, type Job } from "./build";
+import { estimate } from "./estimate";
+import { AGAIN, ladder, nextSize, rungAt, work } from "./ladder";
+import { average, balance, readLoads, wild } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
-import { fit, keep, recall } from "./pace";
+import { pack } from "./pack";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import type { Loads } from "./solver";
 import { guess, orient, prepareSTL, readSTL } from "./stl";
@@ -41,53 +44,77 @@ test("reference shapes are closed surfaces of the published size", () => {
   expect(extents(ahmedMesh(25))[0]).toBeCloseTo(1.044, 3);
 });
 
-test("automatic detail follows how fast a device is", () => {
-  // Going from Fast to Standard takes the car about 2.7 times as long.
-  expect(fit(1, 30, true, 3)).toBe(2);
-  expect(fit(1, 5, true, 3)).toBe(3);
-  expect(fit(1, 60, true, 3)).toBe(1);
-  expect(fit(1, 60, true, 1)).toBe(1);
-  expect(fit(1, 600, true, 3)).toBe(0);
-  expect(fit(0, 6000, true, 3)).toBe(0);
-  // It never raises itself to a detail it would then lower.
-  for (const wheels of [true, false])
-    for (let seconds = 1; seconds < 2000; seconds *= 1.3)
-      for (const grid of [0, 1, 2, 3]) {
-        const next = fit(grid, seconds, wheels, 3);
-        expect(fit(next, seconds * effort(grid, next, wheels), wheels, 3)).toBe(next);
-      }
+test("a brief climb stops where it has time to repeat a size, and goes on if the GPU gets up to speed", () => {
+  const climb = ladder(ahmedMesh(25), 3, true);
+  const walk = (pace: (k: number) => number) => {
+    let [size, spent] = [0, 0];
+    const sizes = [0];
+    for (let k = 1; k < 40; k++) {
+      const finer = nextSize(climb, k - 1, size, spent, pace(k - 1));
+      spent += pace(k - 1) * work(climb, k - 1, size);
+      if (spent + pace(k - 1) * work(climb, k, finer) > 55) break;
+      sizes.push((size = finer));
+    }
+    return sizes;
+  };
+  const steady = walk(() => 1.2e-7);
+  expect(steady.at(-1)).toBeGreaterThan(3);
+  expect(steady.filter(s => s === steady.at(-1)).length).toBeGreaterThanOrEqual(1 + AGAIN);
+  const late = walk(k => (k < 4 ? 1e-6 : 1.2e-7));
+  expect(late[4]).toBeLessThan(4);
+  expect(late.at(-1)).toBeGreaterThanOrEqual(steady.at(-1)! - 1);
 });
 
-test("no device is given a detail outside a shape's range", () => {
-  for (const model of models)
-    for (const found of [undefined, 0, 1, 2, 3]) {
-      expect(opening(model, found, true).grid).toBeOneOf([0, 1]);
-      expect(opening(model, found, false).grid).toBeOneOf([0, 1, 2, 3]);
-      // Reference shapes are never taken past the grid they were checked on.
-      if (published[model]) expect(opening(model, 3, false).grid).toBe(opening(model, undefined, false).grid);
-    }
-});
-
-test("detail found for one model leaves the others alone, and junk in storage is ignored", () => {
-  const held = new Map<string, string>();
-  const was = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => held.get(k) ?? null, setItem: (k: string, v: string) => held.set(k, v) } });
-  try {
-    expect(recall()).toEqual({});
-    keep("Wing", 1);
-    keep("Your model", 3);
-    expect(recall()).toEqual({ Wing: 1 });
-    keep("Race car", 2);
-    expect(recall()).toEqual({ Wing: 1, "Race car": 2 });
-    const [key] = held.keys();
-    for (const junk of ["-1", "null", "[2]", "{", '{"Wing":9,"Sphere":"1","Boat":1}']) {
-      held.set(key!, junk);
-      expect(recall()).toEqual({});
-    }
-  } finally {
-    if (was) Object.defineProperty(globalThis, "localStorage", was);
-    else Reflect.deleteProperty(globalThis, "localStorage");
+test("a climb starts coarse, ends at the detail asked for, and no two of its grids sit alike", () => {
+  for (const model of ["Race car", "Ahmed 25°", "Wing", "Sphere"] as const) {
+    const c = { model, speed: 144, ride: 40, grid: 2, up: 1, turns: 0, length: 1 };
+    const laid = layOut(c);
+    const top = laid.climb.cells.length - 1;
+    const rungs = Array.from({ length: top + 4 }, (_, k) => rungAt(laid.climb, k, Math.min(k, top)));
+    const cells = rungs.map((_, k) => finest(planRung(c, laid, k, Math.min(k, top))));
+    cells.slice(1).forEach((dx, k) => expect(dx).toBeLessThanOrEqual(cells[k]! * (1 + 1e-9)));
+    expect(cells[0]).toBeGreaterThan(1.5 * cells[top]!);
+    expect(cells[top]).toBeCloseTo(finest(laid.plan), 9);
+    expect(cells.at(-1)).toBe(cells[top]!);
+    expect(new Set(rungs.slice(top).map(r => r.seat.join())).size).toBe(4);
+    // The road and a mirror plane hold a grid where it is.
+    if (laid.plan.road) expect(rungs.every(r => r.seat[1] === 0)).toBe(true);
+    if (laid.mesh.half) expect(rungs.every(r => r.seat[2] === 0)).toBe(true);
   }
+});
+
+test("a new speed keeps the grid", () => {
+  const at = (speed: number) => layTunnel(carMesh(0.04), { speed, grid: 0, road: true, belt: true });
+  expect(atSpeed(at(30), 70)).toEqual(at(70));
+  expect(at(30).origin).toEqual(at(70).origin);
+});
+
+test("an estimate sees through drift and sway, and says how far off it may be", () => {
+  const cells = [20, 25, 31, 39, 49, 61, 61, 61];
+  // Readings that agree are taken at their word, near enough.
+  const flat = estimate(cells, cells.map(() => 2), 2);
+  expect(flat.value).toBeCloseTo(2, 9);
+  expect(flat.error / 2).toBeLessThan(0.12);
+  // Readings that drift are followed to where they are going.
+  const drifting = estimate(cells, cells.map(n => 1 + (0.5 * 20) / n), 1);
+  expect(Math.abs(drifting.value - 1)).toBeLessThan(0.05);
+  // Those that drift by another law than it takes them to still end inside the error.
+  for (const power of [0.7, 1.5, 2]) {
+    const { value, error } = estimate(cells, cells.map(n => 1 + 0.5 * (20 / n) ** power), 1);
+    expect(Math.abs(value - 1)).toBeLessThan(error);
+  }
+  // One reading alone is worth little, and readings at odds with each other not much more.
+  expect(estimate([20], [1], 1).error).toBeGreaterThan(0.2);
+  expect(estimate(cells, cells.map((_, k) => (k % 2 ? 1.3 : 0.7)), 1).error).toBeGreaterThan(flat.error);
+  // A load of nothing is still a number.
+  const nothing = estimate(cells, cells.map(() => 0), 0);
+  expect(nothing.value).toBe(0);
+  expect(nothing.error).toBeFinite();
+  // Parts add up to the whole.
+  const [a, b] = [cells.map((_, k) => Math.sin(k)), cells.map((_, k) => Math.cos(3 * k))];
+  const whole = estimate(cells, a.map((v, k) => v + b[k]!), 1);
+  const part = (values: number[]) => whole.weights.reduce((sum, w, k) => sum + w * values[k]!, 0);
+  expect(part(a) + part(b)).toBeCloseTo(whole.value, 9);
 });
 
 test("frontal area counts both halves of a mirrored model", () => {
@@ -139,6 +166,8 @@ test("untidy STL files still read, and hostile ones cannot stall the page", () =
   const two = read(`solid\n${facet}endsolid\n  solid wing\n${facet}${facet}vertex 1 2 3\nendsolid wing`);
   expect(two.names).toEqual(["Part 1", "wing"]);
   expect([...two.part]).toEqual([0, 1, 1]);
+  const unnamed = read(`solid_ball\n${facet}`);
+  expect([unnamed.names, [...unnamed.part]]).toEqual([["Model"], [0]]);
   const longer = new Uint8Array(84 + 50 * (sphereMesh().xyz.length / 9) + 7);
   longer.set(new Uint8Array(stl(sphereMesh(), 1, [0, 1, 2])));
   expect(readSTL(longer.buffer).xyz.length).toBe(sphereMesh().xyz.length);
@@ -163,16 +192,9 @@ test("a ray meets the same face whether or not runs of triangles are ruled out f
   expect(met).toBeGreaterThan(50);
 });
 
-test("loads that are not numbers never read as steady", () => {
-  const laid = layOut({ model: "Sphere", speed: 72, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
-  const samples = (drag: number) => Array.from({ length: 120 }, (_, i) => ({ t: i / 8, loads: new Map([[0, { force: [drag, 0, 0], moment: [0, 0, 0] }]]) as Loads }));
-  expect(readLoads({ laid, samples: samples(1) })!.developing).toBe(false);
-  expect(readLoads({ laid, samples: samples(NaN) })!.developing).toBe(true);
-});
-
 test("the grid closes round a body, and both sides of every wall link agree", () => {
   const mesh = cube();
-  const p = plan(mesh, { speed: 20, grid: 1, road: false, belt: false });
+  const p = layTunnel(mesh, { speed: 20, grid: 1, road: false, belt: false });
   const t = grow(mesh, p);
   const finest = t.levels.at(-1)!;
   const dx = finest.dx;
@@ -180,7 +202,7 @@ test("the grid closes round a body, and both sides of every wall link agree", ()
   let solids = 0,
     walls = 0;
   for (const g of t.levels)
-    for (let i = g.first * 64; i < (g.first + g.plain + g.wall) * 64; i++) {
+    for (let i = g.first * 64; i < (g.first + g.own) * 64; i++) {
       if (t.cells[i] === SOLID) solids++;
       else if (t.cells[i]! > 0 && t.cells[i]! < 0x80000000) walls++;
     }
@@ -190,25 +212,68 @@ test("the grid closes round a body, and both sides of every wall link agree", ()
   expect(walls).toBeLessThan((3 * 6 * 0.04) / dx ** 2);
 });
 
+test("a level's bricks have room to step in place, and soon come back to where they began", () => {
+  const mesh = sphereMesh();
+  const p = layTunnel(mesh, { speed: 20, grid: 0, road: false, belt: false });
+  const tree = grow(mesh, p);
+  pack(tree, p).levels.forEach(({ own, shift, cap }, l) => {
+    expect(shift).toBeGreaterThanOrEqual(tree.passes[l]!.shift);
+    expect(cap).toBeGreaterThanOrEqual(own + shift);
+    expect([shift % 16, cap % 16]).toEqual([0, 0]);
+  });
+});
+
 test("finer detail settings and shorter models give smaller cells", () => {
   const car = carMesh(0.04);
-  const at = (grid: number) => plan(car, { speed: 66, grid, road: true, belt: true });
+  const at = (grid: number) => layTunnel(car, { speed: 66, grid, road: true, belt: true });
   const size = (grid: number) => at(grid).dx0 / 2 ** (at(grid).levels - 1);
   expect(size(1)).toBeGreaterThan(size(2));
   expect(size(2)).toBeGreaterThan(size(3));
-  expect(at(1).belt).toBe(at(1).lattice);
+  expect(at(1).belt).toBe(1);
 });
 
-test("mean loads mirror a half model, balance the axles and report how far they moved", () => {
-  const mesh = { ...carMesh(0.04), axles: { front: 1, rear: 4 } };
-  // Pure downforce halfway between the axles.
-  const loads: Loads = new Map([[0, { force: [10, -100, 0], moment: [0, 0, -250] }]]);
-  const samples = Array.from({ length: 40 }, (_, i) => ({ t: (i + 1) / 8, loads }));
-  const s = summarise(samples, mesh, 50);
-  expect(s.total.force[1]).toBeCloseTo(-200, 6);
-  expect(s.balance).toBeCloseTo(0.5, 6);
-  expect(s.drift).toBeCloseTo(0, 6);
-  expect(summarise(samples.slice(0, 10), mesh, 50).settled).toBe(false);
+test("a still floor slides with the air until a length ahead of the model", () => {
+  const p = layTunnel(ahmedMesh(25), { speed: 40, grid: 0, road: true, belt: false });
+  const { levels, records } = grow(ahmedMesh(25), p);
+  const speeds = new Float32Array(records.buffer);
+  const WORDS = records.length / levels.reduce((n, g) => Math.max(n, ...g.parts.map(r => r.end)), 0);
+  for (const g of levels)
+    for (const { part, start, end } of g.parts) {
+      if (part !== 255) continue;
+      for (let k = start; k < end; k++) {
+        const cell = records[k * WORDS + 13]!;
+        const place = g.id.indexOf(cell >> 6);
+        const x = p.origin[0] + (4 * ((place % g.n[0]) + g.lo[0]) + (cell & 3) + 0.5) * g.dx;
+        expect(speeds[k * WORDS + 10]).toBe(x < p.bounds.lo[0] - p.length ? 1 : 0);
+      }
+    }
+});
+
+test("loads mirror a half model and balance the axles", () => {
+  const laid = layOut({ model: "Race car", speed: 180, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
+  laid.mesh.axles = { front: 1, rear: 4 };
+  // Pure downforce halfway between the axles, coming and going, with the road's own share left out.
+  const at = (down: number): Loads => new Map([[0, { force: [10, -down, 0], moment: [0, 0, -2.5 * down] }], [255, { force: [1e6, 1e6, 0], moment: [0, 0, 0] }]]);
+  const samples = [80, 120, 100].map((down, t) => ({ t, loads: at(down) }));
+  const loads = average(samples);
+  expect(balance(loads, laid.mesh)).toBeCloseTo(0.5, 6);
+  const read = readLoads({ laid, readings: [{ cells: 300, loads }], samples })!;
+  expect(read.down.value).toBeCloseTo(200, 6);
+  expect(read.drag.value).toBeCloseTo(20, 6);
+  expect(read.balance!.value).toBeCloseTo(0.5, 6);
+  expect(read.efficiency.value).toBeCloseTo(10, 6);
+  expect(read.parts.map(p => p.id)).toEqual([0]);
+  expect(readLoads({ laid, readings: [], samples })).toBeNull();
+});
+
+test("loads no air could make are told from strong ones", () => {
+  const plan = layTunnel(cube(), { speed: 20, grid: 0, road: false, belt: false });
+  // A cube's whole front is 0.04 square metres, so a drag coefficient of one is 9.8 N.
+  const push = (force: V3, part = 0): Loads => new Map([[part, { force, moment: [0, 0, 0] }]]);
+  expect(wild(push([15, 5, 0]), plan)).toBe(false);
+  expect(wild(push([-98, 40, 0]), plan)).toBe(true);
+  expect(wild(push([NaN, 0, 0]), plan)).toBe(true);
+  expect(wild(push([0, 9000, 0], 255), plan)).toBe(false);
 });
 
 test("a car in one piece has its wheels found and set rolling", () => {
@@ -222,9 +287,24 @@ test("a car in one piece has its wheels found and set rolling", () => {
   expect(prepareSTL(ahmedMesh(25), 1.044).rotors).toEqual([]);
 });
 
+test("a wheel is found however finely its hub is drawn", () => {
+  const car = carMesh(0.04);
+  const { center } = car.rotors[1]!;
+  // Specks that face along the axle, as brakes and spokes do.
+  const hub = Array.from({ length: 40000 }, (_, i) => {
+    const [x, y, z] = [center[0] + 0.1 * Math.sin(i), center[1] + 0.1 * Math.cos(i), 0.8];
+    return [x, y, z, x + 0.001, y, z, x, y + 0.001, z];
+  }).flat();
+  const xyz = new Float32Array(car.xyz.length + hub.length);
+  xyz.set(car.xyz);
+  xyz.set(hub, car.xyz.length);
+  const ready = prepareSTL({ ...car, xyz, part: new Uint8Array(xyz.length / 9), names: ["Model"] }, extents(car)[0]);
+  expect(ready.rotors).toHaveLength(2);
+});
+
 test("air runs further along a surface the further it is from the nose", () => {
   const wing = wingMesh(4);
-  const tree = grow(wing, plan(wing, { speed: 40, grid: 1, road: false, belt: false }));
+  const tree = grow(wing, layTunnel(wing, { speed: 40, grid: 1, road: false, belt: false }));
   const words = new Float32Array(tree.records.buffer);
   let near = 0,
     far = 0;
@@ -248,7 +328,7 @@ const CX = [1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0],
 function shortWing() {
   const wing = wingMesh(8);
   wing.xyz = wing.xyz.map((v, i) => (i % 3 === 2 ? v / 5 : v));
-  const p = plan(wing, { speed: 40, grid: 2, road: false, belt: false });
+  const p = layTunnel(wing, { speed: 40, grid: 2, road: false, belt: false, cell: 0.2 / 290 });
   // Moved up one finest cell, some open cells beside a seam have a solid parent.
   p.origin[1] += p.dx0 / 2 ** (p.levels - 1);
   return { wing, p, t: grow(wing, p) };
@@ -319,4 +399,28 @@ test("where fine cells meet coarse ones a surface gains no walls", () => {
       }
   expect(seen).toBeGreaterThan(10_000);
   expect(astray).toBe(0);
+});
+
+test("a worker that takes over from a busy one is told the case first", () => {
+  const sent: Job[][] = [];
+  const real = globalThis.Worker;
+  globalThis.Worker = class {
+    jobs: Job[] = [];
+    constructor() {
+      sent.push(this.jobs);
+    }
+    postMessage(job: Job) {
+      this.jobs.push(job);
+    }
+    terminate() {}
+  } as unknown as typeof Worker;
+  try {
+    const lay = { model: "Race car" as const, speed: 240, ride: 40, grid: 2, up: 1, turns: 0, length: 5 };
+    const worker = builder(() => {});
+    worker.ask({ lay });
+    worker.ask({ rung: 1, size: 0 });
+    expect(sent).toEqual([[{ lay }], [{ lay, again: true }, { rung: 1, size: 0 }]]);
+  } finally {
+    globalThis.Worker = real;
+  }
 });
