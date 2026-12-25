@@ -164,6 +164,6 @@ Chrome in a window of 1440 by 900 on a 60 Hz screen.
 | First loads after a new speed | 100 ms | **1 to 2 s, and 2 to 5 s for the race car** |
 | First loads after a new shape | 100 ms | **about 1 s, and 5 s for the race car** |
 | GPU memory, all buffers and textures | 256 MB | 186 MB at most in those 11 minutes, 191 MB in any run left to itself. With detail set by hand it may take up to about 500 MB |
-| JavaScript heap | 1 GB | 229 MB at most |
+| JavaScript heap | 1 GB | 237 MB at most in any run |
 
 Alone on the machine the card's own climbs end near the benchmark's, a little coarser because the screen takes its share of the GPU: 0.308 and 0.310 ± 0.047 for the drag of the 25° Ahmed body, 0.296 ± 0.063 for the 35° one, 0.031 ± 0.006 for the 8° wing. While the machine was busy recording video the 25° body stopped at 0.360 ± 0.075. All of these hold the published value inside their error.
