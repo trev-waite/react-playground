@@ -44,7 +44,7 @@ export function RaceControls({
   useEffect(() => car.grip(shown !== null), [car, shown]);
   function pull(event: ReactPointerEvent) {
     const held = drag.current;
-    if (!held) return;
+    if (!held || !event.buttons) return;
     const steps = Math.round((held.y - event.clientY) / 14);
     if (steps) held.moved = true;
     if (held.moved && car.state.dials[held.id] !== held.from + steps) car.turn(held.id, held.from + steps);

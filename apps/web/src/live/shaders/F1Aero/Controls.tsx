@@ -131,8 +131,8 @@ export function Slider({
   onChange: (value: number) => void;
   onScrub?: (scrubbing: boolean) => void;
 }) {
-  const shown = unit === "rpm" ? value.toLocaleString("en-US") : String(value);
-  const joined = unit === "%" || !unit;
+  const shown = unit === "rpm" ? value.toLocaleString("en-US") : unit === "s" ? value.toFixed(1) : String(value);
+  const joined = unit === "%" || unit === "°" || !unit;
   const at = (value: number) => (value - min) / (max - min);
   const from = clamp(0, min, max);
   const start = onScrub && (() => scrub(onScrub));

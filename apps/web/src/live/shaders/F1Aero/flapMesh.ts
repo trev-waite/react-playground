@@ -46,12 +46,20 @@ export function wingBuffer() {
   };
 }
 
-export function frontPlanes({ grid }: Mesher, s: number, start: number, end: number, element: number, angle = 0) {
+function frontPlanes({ grid }: Mesher, s: number, start: number, end: number, element: number, angle = 0) {
   const section = (u: number, v: number, face: number) =>
     frontPoint(element, (1 - Math.cos(pi * u)) / 2, mix(start, end, v), face, s, angle);
   for (const face of [-1, 1])
     grid(weave, 32, Math.ceil((end - start) * 64), (u, v) => section(u, v, face));
   for (const v of [0, 1]) grid(carbon, 32, 1, (u, t) => section(u, v, 2 * t - 1));
+}
+
+/** The front wing without its moving flap. The fixed centre and tips carry the flap's pivots. */
+export function fixedFrontPlanes(car: Mesher, s: number) {
+  frontPlanes(car, s, 0, 1, 0);
+  frontPlanes(car, s, 0, 1, 1);
+  frontPlanes(car, s, 0, flapRoot, 2);
+  frontPlanes(car, s, flapTip, 1, 2);
 }
 
 function linkages(car: Mesher, opening: number, frontOpening: number) {

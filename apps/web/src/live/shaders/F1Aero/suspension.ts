@@ -1,4 +1,5 @@
 import { frontAxle } from "./car";
+import { diffCentre } from "./drivetrain";
 import { clamp, cross, minus, unit, type V } from "./maths";
 import { frontTyre, hubHeight, rearTyre, rollingRatio, wheelCenter } from "./tyres";
 
@@ -40,7 +41,7 @@ export function suspensionPose(front: boolean, s: number, mm: number) {
   const tyre = front ? frontTyre : rearTyre;
   const gap = mm * 0.001;
   const hub: V = [front ? frontAxle : 0, hubHeight(tyre), s * (wheelCenter(tyre) - tyre.rim * 0.56)];
-  const diff: V = [-0.055, 0.318 + gap, s * 0.137];
+  const diff: V = [diffCentre[0], diffCentre[1] + gap, s * 0.137];
   const mount = hub[2] + s * 0.041;
   const apex: V = [hub[0] - 0.012, hub[1] + (front ? 0.1 : 0.104), mount];
   const base: V = [hub[0] - (front ? 0.041 : 0.061), hub[1] - (front ? 0.086 : 0.031), mount];

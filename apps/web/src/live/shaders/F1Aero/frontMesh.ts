@@ -1,9 +1,10 @@
 import { coverCrown, haloRail, haloTop, openingStart, station, type Surface, tub } from "./bodywork";
-import { frontPlanes } from "./flapMesh";
+import { fixedFrontPlanes } from "./flapMesh";
 import { diveSection, diveSpan, endplateWall, footplate, footSkin, tipWidth } from "./frontEndplate";
 import { alloy, carbon, graphite, orange, pearl, rubber, titanium, weave, wingPaint } from "./materials";
 import { clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import type { Mesher } from "./mesher";
+import { headrest, seat } from "./seatMesh";
 import { wheel } from "./wheelMesh";
 import { flapRoot, flapTip, foil, frontHalf, frontPoint, frontSections, sweep } from "./wings";
 
@@ -67,7 +68,8 @@ function pylon({ grid, ellipsoid }: Mesher, s: number) {
     28,
     28,
     (u, a) => {
-      const flare = (1 - smooth(u / 0.2)) ** 2,
+      // It spreads into the wing below and the nose above.
+      const flare = (1 - smooth(u / 0.2)) ** 2 + 0.9 * smooth((u - 0.45) / 0.45) ** 2,
         bend = (pi / 2) * u ** 1.4;
       const at = -4.105 + 0.07 * u + (0.056 + 0.016 * flare + 0.012 * u) * Math.cos(tau * a);
       const off = (0.009 + 0.012 * flare) * Math.sin(tau * a);
@@ -123,7 +125,6 @@ export function* nose(car: Mesher) {
     });
     yield;
   }
-  grid(carbon, 1, 1, (u, v) => [mix(-2.234, -1.484, u), 0.365, (v - 0.5) * 0.414]);
   const nose: Surface = (u, v) => body(split * u, 1 - 2 * Math.abs(v - 0.25), v > 0.25 ? -1 : 1);
   ellipsoid(carbon, [-4.444, 0.17, 0], 0.004, 0.009, 0.038);
   const probe = nose(0.739, 0.25);
@@ -141,10 +142,12 @@ export function* nose(car: Mesher) {
     const p = nose(0.14 + 0.65 * u, 0.238 + 0.024 * v);
     return [p[0], p[1] + 0.0015, p[2]];
   });
-  ellipsoid(graphite, [-1.735, 0.49, 0], 0.115, 0.156, 0.191);
-  ellipsoid(carbon, [-1.69, 0.627, 0], 0.092, 0.065, 0.144);
-  // Lift the painted skin clear. The steering stays with the survival cell.
+  // Lift the painted skin clear. The seat and steering stay with the survival cell.
   panel([0, 0.82, 0]);
+  headrest(car);
+  panel([0, 0.82, 0], "headrest");
+  seat(car);
+  grid(carbon, 1, 1, (u, v) => [mix(-2.45, -2.2, u), 0.325, (v - 0.5) * 0.414]);
   tube(graphite, [-2.36, 0.46, 0], [-2.188, 0.516, 0], 0.023);
   fairing(
     weave,
@@ -171,10 +174,9 @@ export function* nose(car: Mesher) {
     tube(orange, [-2.17, 0.5, s * 0.065], [-2.159, 0.5, s * 0.065], 0.012);
     for (const h of [0.5, 0.565]) ellipsoid(alloy, [-2.168, h, s * 0.084], 0.006, 0.009, 0.009);
   }
-  // A stand-in seen from outside. The detailed wheel replaces it up close.
-  panel([0, 0, 0], false, false, true);
+  // Stand-ins seen from outside. The detailed cockpit replaces them up close, with the same seat.
+  panel([0, 0, 0], "standIn");
   for (const s of [-1, 1]) {
-    tube(graphite, [-1.76, 0.61, 0.105 * s], [-1.87, 0.416, 0.067 * s], 0.027, 0.027, 12, 0.32);
     // One continuous halo arc: out of the engine cover's shoulder, along the
     // cockpit and in to the central pillar.
     grid(
@@ -205,11 +207,7 @@ export function* nose(car: Mesher) {
   ellipsoid(weave, haloTop, 0.029, 0.024, 0.027);
   panel([0, 0.82, 0]);
   for (const s of [-1, 1]) {
-    // Fixed centre and tips carry the flap pivots.
-    frontPlanes(car, s, 0, 1, 0);
-    frontPlanes(car, s, 0, 1, 1);
-    frontPlanes(car, s, 0, flapRoot, 2);
-    frontPlanes(car, s, flapTip, 1, 2);
+    fixedFrontPlanes(car, s);
     endplate(car, s);
     for (const v of [flapRoot, flapTip]) {
       const a = frontPoint(2, 0, v, 0, s);
@@ -224,7 +222,7 @@ export function* nose(car: Mesher) {
     car.removable = true;
     yield;
     wheel(car, s, true);
-    panel([0, 0, 0], false, true);
+    panel([0, 0, 0], "wheels");
     car.removable = false;
   }
 }

@@ -10,7 +10,9 @@ import { cant } from "./wings";
 export const bodyLayout = [3, 3, 1, 2, 1];
 export const stride = 10;
 
-type Panel = { start: number; end: number; delta: V; housing: boolean; wheels: boolean; steering: boolean };
+/** What a panel is where the view opens the car up: a case that hides its works, the wheels, a plain shape the detailed cockpit replaces, or the pads around the driver's eyes. */
+type Role = "housing" | "wheels" | "standIn" | "headrest";
+type Panel = { start: number; end: number; delta: V; role?: Role };
 
 // Corner points of the surface under construction, reused by every surface.
 let scratch = new Float64Array(0);
@@ -226,8 +228,8 @@ export function mesher() {
     tube(graphite, [x, y, z + s * 0.005], [x, y, z + s * 0.007], r * 0.48, r * 0.48, 6);
   }
   const panels: Panel[] = [];
-  function panel(delta: V = [0, 0, 0], housing = false, wheels = false, steering = false) {
-    panels.push({ start: panels.at(-1)?.end ?? 0, end: indices.length, delta, housing, wheels, steering });
+  function panel(delta: V = [0, 0, 0], role?: Role) {
+    panels.push({ start: panels.at(-1)?.end ?? 0, end: indices.length, delta, role });
   }
   const car = {
     ride: 1,

@@ -1,7 +1,8 @@
 import { station, type Surface, wallWidth } from "./bodywork";
 import { frontAxle } from "./car";
+import { shell } from "./cornerMesh";
 import { alloy, boardCarbon, carbon, graphite, orange, rubber, satin, sidewall, steel, titanium, weave, wheelRing } from "./materials";
-import { along, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
+import { along, clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import { type Mesher, stride } from "./mesher";
 import { brakeOpening, rackHeight, rackX, type RunningPart, suspensionPose } from "./suspension";
 import { frontTyre, hubHeight, rearTyre, slickProfile, wheelCenter } from "./tyres";
@@ -163,6 +164,31 @@ function brakeDuct(car: Mesher, front: boolean, s: number, hub: V, mark: (kind: 
       a = Math.atan2(seat[1] - y, seat[0] - x);
     tube(satin, seat, [x + (drumRadius - 0.012) * Math.cos(a), y + (drumRadius - 0.012) * Math.sin(a), z + s * 0.005], 0.005, 0.005, 10, 0.5);
   }
+  if (!front) {
+    // Behind the axle a plate runs out from beside the diffuser and turns down
+    // along the tyre, with a shorter fin between them. Both hang from the drum.
+    const turned = (inner: number, outer: number, top: number, foot: number, from: number, to: number): Surface => (u, v) => {
+      const r = 0.035,
+        flat = outer - r - inner,
+        drop = top - r - foot;
+      const run = v * (flat + (pi / 2) * r + drop);
+      const turn = clamp((run - flat) / r, 0, pi / 2);
+      const down = Math.max(0, run - flat - (pi / 2) * r);
+      return [
+        mix(from, to, u),
+        top + 0.022 * u - r * (1 - Math.cos(turn)) - down,
+        s * (inner + Math.min(run, flat) + r * Math.sin(turn) + 0.2 * down),
+      ];
+    };
+    const plate = turned(0.372, 0.45, 0.158, 0.05, 0.05, 0.29);
+    const fin = turned(0.44, 0.492, 0.118, 0.052, 0.09, 0.27);
+    for (const surface of [plate, fin]) shell(car, surface, 0.0018, 16, 28);
+    for (const u of [0.12, 0.42]) {
+      const seat = plate(u, 0.45);
+      const a = Math.atan2(seat[1] - y, seat[0] - x);
+      tube(satin, seat, [x + (drumRadius - 0.004) * Math.cos(a), y + (drumRadius - 0.004) * Math.sin(a), z + s * 0.014], 0.005, 0.005, 10, 0.5);
+    }
+  }
   const barrelEnd = 0.126;
   arc(weave, drumRadius, drumRadius, 0.009, barrelEnd);
   arc(carbon, drumRadius - 0.002, drumRadius - 0.002, 0.01, barrelEnd);
@@ -242,21 +268,15 @@ export function wheel(car: Mesher, s: number, front = false) {
     [0.183, 0.226],
     [0.182, 0.23],
   ]);
-  barrel(carbon, [
-    [0.139, 0.043],
-    [0.136, 0.129],
-    [0.138, 0.16],
-    [0.154, 0.205],
-    [0.164, 0.211],
-  ]);
-  // The backing drum is dished away from the vent ring.
-  barrel(titanium, [
-    [0.146, 0.111],
-    [0.149, 0.114],
-  ]);
-  barrel(titanium, [
-    [0.149, 0.155],
-    [0.148, 0.158],
+  // The rules close the outboard face with a flat disc from the hub to the rim.
+  barrel(graphite, [
+    [0.146, 0.06],
+    [0.152, 0.066],
+    [0.156, 0.074],
+    [0.159, 0.09],
+    [0.167, 0.152],
+    [0.166, 0.162],
+    [0.16, 0.166],
   ]);
   barrel(wheelRing, [
     [0.164, 0.211],
@@ -271,74 +291,56 @@ export function wheel(car: Mesher, s: number, front = false) {
     [0.187, 0.175],
     [0.186, 0.177],
   ]);
-  barrel(graphite, [
-    [0.143, 0.051],
-    [0.174, 0.069],
-    [0.185, 0.067],
-    [0.1905, 0.053],
-  ]);
   for (let i = 0; i < 6; i++) {
-    const angle = (tau * i) / 6;
-    const spoke = (t: number, a: number, r: number, z: number): V => [
-      r * Math.cos(angle + a + t * 0.124),
-      0.355 + r * Math.sin(angle + a + t * 0.124),
-      s * (0.757 + z),
-    ];
-    grid(
-      graphite,
-      7,
-      8,
-      (u, v) =>
-        spoke(
-          u,
-          0.34 * Math.cos(tau * v) * (1 - 0.59 * u),
-          0.052 + 0.124 * u,
-          0.163 + 0.012 * Math.sin(tau * v) + 0.009 * Math.sin(pi * u),
-        ),
-      true,
+    const a = (tau * (i + 0.5)) / 6;
+    const eye: V = [0.108 * Math.cos(a), 0.355 + 0.108 * Math.sin(a), s * (0.757 + 0.1622)];
+    lathe(
+      carbon,
+      eye,
+      2,
+      [
+        [s * 0.0006, 0.0085],
+        [s * 0.0006, 0],
+      ],
+      16,
     );
-    const a = spoke(0, 0, 0.156, 0.174);
-    tube(alloy, a, [a[0], a[1], a[2] + s * 0.005], 0.003, 0.003, 6);
+    lathe(
+      alloy,
+      eye,
+      2,
+      [
+        [0, 0.0105],
+        [s * 0.0012, 0.0095],
+        [s * 0.0006, 0.0085],
+      ],
+      16,
+    );
   }
   barrel(alloy, [
-    [0.146, 0.057],
-    [0.18, 0.057],
-    [0.185, 0.053],
-    [0.185, 0.043],
-    [0.174, 0.039],
+    [0.14, 0.062],
+    [0.16, 0.062],
+    [0.163, 0.058],
+    [0.163, 0.05],
+    [0.156, 0.045],
   ]);
   barrel(
     s > 0 ? orange : titanium,
     [
-      [0.174, 0.042],
-      [0.19, 0.04],
-      [0.19, 0.029],
-      [0.175, 0.028],
+      [0.154, 0.046],
+      [0.169, 0.044],
+      [0.173, 0.04],
+      [0.173, 0.028],
+      [0.16, 0.026],
     ],
     12,
   );
-  barrel(graphite, [
-    [0.176, 0.03],
-    [0.179, 0.019],
-    [0.179, 0.0001],
+  barrel(titanium, [
+    [0.158, 0.027],
+    [0.177, 0.024],
+    [0.187, 0.015],
+    [0.1885, 0.008],
+    [0.185, 0.0001],
   ]);
-  // Pierced annulus. Each sector runs from its shared radial edges to
-  // a chamfered bore with a recessed carbon backing.
-  for (let i = 0; i < 24; i++) {
-    function vent(v: number, scale: number, depth: number, outer = false): V {
-      const a = tau * v,
-        c = Math.cos(a),
-        d = Math.sin(a);
-      const f = 1 / Math.max(Math.abs(c), Math.abs(d));
-      const theta = (tau * i) / 24 + c * (outer ? (pi / 24) * f : scale * 0.048);
-      const r = 0.1345 + d * (outer ? 0.0205 * f : 0.008 * scale);
-      return [r * Math.cos(theta), 0.355 + r * Math.sin(theta), s * (0.757 + depth)];
-    }
-    grid(titanium, 1, 16, (u, v) => vent(v, 1, 0.149, u === 0), true);
-    grid(alloy, 1, 16, (u, v) => vent(v, 1 - 0.18 * u, 0.149 - 0.0015 * u), true);
-    grid(graphite, 1, 16, (u, v) => vent(v, 0.82, 0.1475 - 0.006 * u), true);
-    grid(carbon, 1, 16, (u, v) => vent(v, 0.82 * (1 - u), 0.1415), true);
-  }
   mark("rim");
   car.wheelHardware = undefined;
   const { hub, foot, head, diff, apex, base, heel, toe } = suspensionPose(front, s, 0);
@@ -597,7 +599,8 @@ export function wheel(car: Mesher, s: number, front = false) {
           return a.map((p, i) => p + mix(r, r2, u) * (x[i]! * Math.cos(tau * v) + y[i]! * Math.sin(tau * v))) as V;
         },
         true,
-        u => 1 - mix(from, to, u) / length,
+        // The caps reach past both joints, and a negative share would name a moving joint.
+        u => clamp(1 - mix(from, to, u) / length),
       );
     };
     wrap(steel, 0, length, 0.014);
@@ -617,7 +620,7 @@ export function wheel(car: Mesher, s: number, front = false) {
     mark("halfshaft");
   }
   // Bonded titanium end fittings with flats, sleeves and exposed pivot pins.
-  const link = (a: V, b: V, width: number, flat: number) => {
+  const link = (a: V, b: V, width: number, flat: number, rooted = false) => {
     const sleeve = (m: number, t: number, u: number, r: number, r2 = r, ratio = 1, n = 16) => {
       car.ride = 1 - t;
       const i = vertices.length;
@@ -625,7 +628,7 @@ export function wheel(car: Mesher, s: number, front = false) {
       for (let j = i + 9 + (n + 1) * stride; j < vertices.length; j += stride) vertices[j] = 1 - u;
     };
     sleeve(satin, 0.043, 0.953, width, width, flat, 24);
-    for (const reverse of [true, false]) {
+    for (const reverse of rooted ? [true] : [true, false]) {
       const t = (d: number) => (reverse ? 1 - d : d);
       sleeve(titanium, t(0), t(0.05), 0.012, width * 0.96, flat + 0.11);
       sleeve(graphite, t(0.048), t(0.065), width * 1.03, width * 1.02, flat + 0.025);
@@ -646,10 +649,10 @@ export function wheel(car: Mesher, s: number, front = false) {
       ] as const)
     : ([
         [-0.432, 0.335, 0.151, apex, 0.038],
-        [0.169, 0.365, 0.112, apex, 0.035],
-        [-0.47, 0.19, 0.165, base, 0.041],
-        [0.267, 0.228, 0.087, base, 0.038],
-        [0.264, 0.31, 0.088, toe, 0.023],
+        [0.169, 0.365, 0.092, apex, 0.035],
+        [-0.47, 0.208, 0.165, base, 0.041],
+        [0.267, 0.238, 0.068, base, 0.038],
+        [0.264, 0.31, 0.076, toe, 0.023],
       ] as const)) {
     const a: V = [x, y, s * z];
     car.ride = 1;
@@ -672,7 +675,28 @@ export function wheel(car: Mesher, s: number, front = false) {
       ],
       8,
     );
-    link(a, end, width, width < 0.025 ? 0.53 : 0.286);
+    const flat = width < 0.025 ? 0.53 : 0.286;
+    link(a, end, width, flat, true);
+    // The carbon leg flares into the bodywork it comes out of.
+    const reach = minus(end, a),
+      span = Math.hypot(...reach);
+    const up = unit(cross(reach, [0, 1, 0])),
+      side = unit(cross(reach, up));
+    const at = (u: number) => mix(-0.03, 0.1, u) / span;
+    grid(
+      weave,
+      12,
+      32,
+      (u, v) => {
+        const p = along(a, end, at(u));
+        const flare = 0.01 * (1 - smooth((u - 0.2) / 0.8)) ** 2;
+        const wide = (width * 1.02 + flare) * Math.cos(tau * v),
+          tall = (width * flat * 1.02 + flare) * Math.sin(tau * v);
+        return [p[0] + up[0] * wide + side[0] * tall, p[1] + up[1] * wide + side[1] * tall, p[2] + up[2] * wide + side[2] * tall];
+      },
+      true,
+      u => 1 - Math.max(0, at(u)),
+    );
   }
   mark("arms");
   link(head, foot, 0.019, 0.58);

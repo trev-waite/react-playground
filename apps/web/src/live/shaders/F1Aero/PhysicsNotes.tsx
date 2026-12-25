@@ -1,9 +1,10 @@
-import { type RefObject, useEffect, useEffectEvent, useRef } from "react";
+import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { tyreLoads } from "./aeroPlatform";
-import { type Setup, airDensity } from "./car";
+import { measured } from "./bodyShapeData";
+import { type Setup, airDensity, baseline, topSpeed } from "./car";
 import { icon, signed } from "./Controls";
 import styles from "./F1Aero.module.css";
-import { type Platform, heaveSensitivity } from "./loads";
+import { type Platform, heaveSensitivity, settled } from "./loads";
 import { pi } from "./maths";
 import type { Mode } from "./views";
 
@@ -18,6 +19,8 @@ type Props = {
   anchor: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 };
+
+const share = ({ solution }: Platform) => (100 * solution.axles.balance).toFixed(1);
 
 /** What each view models, what it leaves out, and the numbers behind the readings. */
 export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClose }: Props) {
@@ -48,6 +51,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
     );
     return () => events.abort();
   }, [anchor]);
+  const [[slow, fast]] = useState(() => [settled(baseline), settled({ ...baseline, speed: topSpeed })] as const);
   const result = platform.solution;
   const tyres = tyreLoads(result.axles, platform.plank);
   const sensitivity = mode === "Aero" ? heaveSensitivity(setup, platform) : null;
@@ -92,7 +96,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
       ) : mode === "Power unit" ? (
         <div>
           <p>
-            Bodywork lifts the painted panels off the survival cell, halo, roll hoop and crash structures. Select a subsystem to inspect it in place. Cutaway reveals the near
+            Bodywork lifts the painted panels off the survival cell, halo, roll hoop, radiators and crash structures. Select a subsystem to inspect it in place. Cutaway reveals the near
             bank, motor windings and gear train. The engaged gear {real ? "is copper" : "glows orange"}. Pause to study a stroke.
           </p>
           <p>
@@ -105,11 +109,17 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             crank speed. Playback at 1% slows 9,600 rpm to 1.6 revolutions per second.
           </p>
           <p>
-            {real ? "Orange" : "Warm-tinted"} high-voltage cables connect the pack and inverter to the crank-driven MGU-K. The turbo is
-            exhaust-driven. Its displayed speed is illustrative.
+            {real ? "Orange" : "Warm-tinted"} high-voltage cables connect the pack and inverter to the MGU-K, which drives the
+            crank’s nose from a recess ahead of the engine. The turbo is exhaust-driven. Its displayed speed is illustrative.
           </p>
           <p>
-            Packaging, battery modules, valve timing and ratios are engineering estimates. Axle speed assumes a
+            The airbox splits in three. Its middle duct feeds the compressor and the outer two cool the finned core over the gearbox, which
+            breathes out beside the tailpipe. Each sidepod holds a radiator leaning back over its duct.
+          </p>
+          <p>
+            The rules fix the engine’s mounts, the gearbox’s shafts and final drive, the MGU-K’s place and the crash structures, and the model
+            keeps to them. McLaren and Mercedes publish little else, so the packaging between them, battery modules, valve timing and ratios
+            are engineering estimates. Axle speed assumes a
             locked clutch, straight-line motion and a 4.5:1 final drive. The airflow model uses closed bodywork.
           </p>
         </div>
@@ -121,7 +131,8 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
           </p>
           <p>
             C<sub>L</sub>A {((result.down + result.frontLoad) / result.q).toFixed(2)} m² · C<sub>D</sub>A{" "}
-            {((result.drag + result.frontDrag) / result.q).toFixed(2)} m² · Dynamic pressure{" "}
+            {((result.drag + result.frontDrag) / result.q).toFixed(2)} m², bodywork and suspension{" "}
+            {(result.bodyDrag / result.q).toFixed(2)} m² of it · Dynamic pressure{" "}
             {(result.q / 1000).toFixed(2)} kPa
           </p>
           <p>
@@ -177,8 +188,8 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             one, and winds up into a vortex. They form along the top edges and outer feet of the front endplates, off the endplate winglets,
             the flap roots when the flaps open, the bargeboards, floor edges, floor fences and diffuser walls, and
             the rear endplates. Each tyre adds a pair at the road and a pair off its shoulders. Strength is the
-            change in load at the edge. The number on each label gives it in m²/s. The winglet load includes downwash from the front wing tip.
-            Orange spins counterclockwise and blue clockwise, seen from behind. The arrow on each label shows the
+            change in load at the edge. Pick a dot to name its vortex. The number beside the name gives its strength in m²/s. The winglet load includes downwash from the front wing tip.
+            Orange spins counterclockwise and blue clockwise, seen from behind. The arrow beside the name shows the
             turn from where you are looking. Cores widen along the edge that feeds them, then spread slowly
             downstream, drifting with the solved flow, each other and their reflections in the road. Streaks wind
             at the real swirl rate. Core sizes, tyre and floor-fence strength, the splits between endplate edges and
@@ -208,7 +219,10 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
           </p>
           <p>
             <b>Wing.</b> Only the top front flap moves. Opening it alone matches the partial mode used on wet tracks. It rotates up to 18° about its leading hinge, and the rear pair up to 28° about
-            its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. Three
+            its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. The endplates and the
+            road hold the tip vortices off, which the model works out from the drawn outline. Its lift slope
+            is within 12% of NASA’s tests on short wings near the ground (TN D-926). Slotted flaps keep 80% of their ideal turning, as measured.
+            The bodywork sends air down onto the rear wing at about {Math.round((Math.atan(-measured.upwash.rear) * 180) / pi)}°, and the front wing’s wake turns part of that back up. Three
             sections per fixed diveplane contribute to the loads and guide flow on both faces. Footplate flow uses a
             variable-area channel and an estimated turn around the tyre. Intermediate positions let you inspect the transition. {!real && "The flap you last moved glows orange at its trailing edge, and so does its slider. "}Near-surface traces on both wings and the diffuser use Head’s
             turbulent boundary-layer model. They leave the surface at predicted separation. Wing separation affects
@@ -231,8 +245,9 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             remaining load and adds friction drag, which is not included in the aerodynamic drag above. Balance is the front axle&apos;s share of downforce,
             taken from load centres and the pitching moment of drag about the rear contact patch. Heave
             sensitivity raises every clearance by 1 mm about the loaded attitude. Floor load peaks near 30 mm
-            throat clearance and falls to about a third at skid-block contact. The default setup settles to about
-            41 mm at 240 km/h and 25 mm at 340 km/h, past the peak, and the balance moves forward by about half a point.
+            throat clearance and falls to about a third at skid-block contact. The default setup settles to about{" "}
+            {slow.ride.toFixed(0)} mm at {baseline.speed} km/h and {fast.ride.toFixed(0)} mm at {topSpeed} km/h, past the peak, and the front
+            axle&apos;s share goes from {share(slow)}% to {share(fast)}%.
           </p>
           <p>
             <b>Pressure.</b> {real ? "Amber" : "Orange"} marks pressure above ambient and blue marks suction. Lines join equal pressure.
@@ -248,8 +263,14 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             estimated deflection and losses. The base flow is steady. Full follows each tyre’s paired vortices into
             the same mean wake, carrying particle travel time across the transition. Outside Wake, colour represents
             pressure. Wake strength and unsteady motion are estimates. Combined loads include both wings, the
-            floor, tyres and estimated body drag. Flaps are independently adjustable. The front solution includes a
+            floor and tyres, and drag from the bodywork and suspension. Flaps are independently adjustable. The front solution includes a
             mirrored vortex system below the road and a spreading wake estimate at the sidepods.
+          </p>
+          <p>
+            <b>Body drag.</b> The bodywork and suspension are measured from the drawn car: the skin the air rubs along,
+            the steep faces it separates behind and the suspension’s frontal area. Typical coefficients turn those
+            into drag, so a change of shape changes it. Lift from the bodywork and the drag of cooling air
+            are not included. The 3D solve is too coarse to give either.
           </p>
           <p>
             Estimates for this geometry assume air density of {airDensity.toFixed(3)} kg/m³ and empirical floor losses

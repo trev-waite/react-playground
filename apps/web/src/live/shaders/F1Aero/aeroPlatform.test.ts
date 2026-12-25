@@ -77,7 +77,8 @@ test("the front wing reads its own clearance", () => {
   const level = operatingLoads({ ride: 40, speed: 240, opening: 0 });
   const raised = operatingLoads({ ride: 40, frontRide: 50, speed: 240, opening: 0 });
   expect(raised.floorLoad).toBe(level.floorLoad);
-  expect(raised.wingLoad).toBe(level.wingLoad);
+  // The rear wing only feels the change through the front wing's wake.
+  expect(raised.wingLoad / level.wingLoad).toBeCloseTo(1, 2);
   expect(raised.frontLoad).not.toBe(level.frontLoad);
 });
 
