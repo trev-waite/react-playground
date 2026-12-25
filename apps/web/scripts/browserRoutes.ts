@@ -1,10 +1,11 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { chromium, webkit, type Page } from "playwright";
+import { chromium, webkit, type BrowserContextOptions, type Page } from "playwright";
 import { preview } from "vite";
 import { livePath, routeTitle, SITE_TITLE } from "../src/lib/liveRoutes.ts";
-import { readLiveCards } from "../vite/liveCards.ts";
+import { readLiveCards, type BuildCard } from "../vite/liveCards.ts";
 import { deckCard, deckTile } from "./deckCards.ts";
+import { runParts, type Part } from "./shard.ts";
 
 /**
  * Drives the built app in a browser to hold the routing to what a reader
@@ -33,8 +34,8 @@ const LETTERPRESS = "text/Letterpress";
 
 const webRoot = path.resolve(import.meta.dirname, "..");
 const cards = await readLiveCards(path.join(webRoot, "src/live"));
-const [first, second] = cards;
-if (!first || !second) throw new Error("The routing check needs at least two cards.");
+const [first, second] = cards as [BuildCard, BuildCard, ...BuildCard[]];
+if (cards.length < 2) throw new Error("The routing check needs at least two cards.");
 
 const server = await preview({ root: webRoot, preview: { port: 0 }, logLevel: "warn" });
 const origin = server.resolvedUrls?.local[0]?.replace(/\/$/, "");
@@ -237,6 +238,8 @@ async function checkLetterpressRouting(page: Page) {
   const route = livePath(LETTERPRESS);
   const slider = page.getByRole("slider", { name: "Scroll to assemble" });
   const letters = page.locator("article[data-deck-card='text/Letterpress'] [data-letter]");
+  await page.goto(`${origin}${route}`);
+  await settle(page, current => current.path === route && isPageOf(current, LETTERPRESS));
   await page.locator("article[data-deck-card='text/Letterpress'] [data-letterpress] [data-ready]").waitFor();
   const stack = () => letters.evaluateAll(nodes => nodes.map(node => (node as HTMLElement).style.zIndex).join(" "));
   const initialStack = await stack();
@@ -424,7 +427,6 @@ async function checkLetterpressRouting(page: Page) {
   await page.mouse.up();
 
   await waitForRest();
-  await checkLetterRegrab();
 
   const scene = page.locator("article[data-deck-card='text/Letterpress'] [data-letterpress]");
   const handOff = async (delta: number, neighbor: string, edge: string) => {
@@ -500,19 +502,31 @@ async function checkTinyWorlds(page: Page) {
   expect((await state(page)).path === route, "arrows and Space on the court should never page the deck");
 }
 
-async function checkF1Aero(page: Page) {
-  const slug = "shaders/F1Aero";
-  const route = livePath(slug);
-  // The car starts its solve by itself. The site's security policy refuses a worker built from a blob, and the solve
-  // then crawls on the page itself.
-  const solving = page.waitForEvent("worker", worker => worker.url().includes("/solveWorker"));
+/** Whether `done` comes true in time: a stage follows a new size or a turned wheel a few frames behind it. */
+const within = async (done: () => Promise<boolean>) => {
+  const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+  while (!(await done())) {
+    if (Date.now() > deadline) return false;
+    // clock-allow: the pause between polls, under a deadline.
+    await Bun.sleep(POLL_MS);
+  }
+  return true;
+};
+
+const F1_AERO = "shaders/F1Aero";
+
+/** Opens F1 Aero's page once its car is drawn. Drawing takes a runner without a GPU seconds a frame, so each part of its check asks for few. */
+async function openF1Aero(page: Page) {
+  const route = livePath(F1_AERO);
   await page.goto(`${origin}${route}`);
-  await settle(page, current => current.path === route && isPageOf(current, slug));
-  const card = deckCard(page, slug);
-  const button = (name: string) => card.getByRole("button", { name, exact: true });
+  await settle(page, current => current.path === route && isPageOf(current, F1_AERO));
+  const card = deckCard(page, F1_AERO);
   await card.locator("[data-ready] canvas").waitFor();
-  const interiorLoaded = () => page.evaluate(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
-  expect(!(await interiorLoaded()), "F1 Aero should load its engine and cockpit only once someone asks for them");
+  return { route, card, button: (name: string) => card.getByRole("button", { name, exact: true }) };
+}
+
+async function checkF1Vortices(page: Page) {
+  const { route, card, button } = await openF1Aero(page);
   await button("Vortices").click();
   const dots = card.getByRole("group", { name: "Vortex names" }).getByRole("button");
   await dots.first().waitFor({ timeout: 60_000 });
@@ -528,25 +542,22 @@ async function checkF1Aero(page: Page) {
   // The narrowest phones show the stage scaled down, and a tap must still find the dot under it.
   const stage = card.getByRole("region", { name: "F1 aerodynamics simulator" });
   const scaled = () => stage.evaluate(element => element.getBoundingClientRect().width / (element as HTMLElement).offsetWidth < 0.99);
-  // The stage and its dots follow the new size a few frames behind it.
-  const within = async (done: () => Promise<boolean>) => {
-    const deadline = Date.now() + SETTLE_TIMEOUT_MS;
-    while (!(await done())) {
-      if (Date.now() > deadline) return false;
-      // clock-allow: the pause between polls, under a deadline.
-      await Bun.sleep(POLL_MS);
-    }
-    return true;
-  };
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await within(scaled), "a 360px screen should scale F1 Aero's stage down, or this check covers nothing");
   expect(await within(pick), "tapping a vortex's dot in F1 Aero should open its name on the narrowest phones");
   await page.setViewportSize(VIEWPORT);
-  await settle(page, current => current.path === route && isPageOf(current, slug));
+  await settle(page, current => current.path === route && isPageOf(current, F1_AERO));
   await button("Airflow").click();
   await button("Wake").click();
   expect((await button("Airflow").getAttribute("aria-pressed")) === "true", "F1 Aero's Wake view should show the wake, even with the airflow off before");
-  await button("Full").click();
+}
+
+async function checkF1Pressure(page: Page) {
+  // The car starts its solve by itself. The site's security policy refuses a worker built from a blob, and the solve
+  // then crawls on the page itself.
+  const solving = page.waitForEvent("worker", worker => worker.url().includes("/solveWorker"));
+  const { card, button } = await openF1Aero(page);
+  await button("Vortices").click();
   await button("Pressure").click();
   expect((await solving).url().startsWith(`${origin}/`), "F1 Aero should solve its airflow in a worker the site serves");
   expect((await button("Vortices").getAttribute("aria-pressed")) === "false", "F1 Aero shows pressure or vortices, not both");
@@ -572,10 +583,19 @@ async function checkF1Aero(page: Page) {
   };
   expect(await within(findTyre), "F1 Aero's pressure reading should name the rear tyre under the pointer");
   await page.keyboard.down("Control");
-  for (let turn = 0; turn < 10; turn++) await page.mouse.wheel(0, -20);
+  await page.mouse.wheel(0, -20);
+  // The rest of the turn within one frame, as a trackpad sends it. Playwright's would each wait for a frame of their own.
+  await card.locator("canvas").first().evaluate((canvas, [clientX, clientY]) => {
+    for (let turn = 1; turn < 10; turn++) canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -20, ctrlKey: true, clientX, clientY, cancelable: true }));
+  }, tyre!);
   await page.keyboard.up("Control");
   expect(await within(() => reading(...tyre!)), "zooming in on F1 Aero's rear tyre should keep the tyre under the pointer");
-  await page.mouse.dblclick(...tyre!);
+}
+
+async function checkF1Cockpit(page: Page) {
+  const { route, card, button } = await openF1Aero(page);
+  const interiorLoaded = () => page.evaluate(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
+  expect(!(await interiorLoaded()), "F1 Aero should load its engine and cockpit only once someone asks for them");
   await button("Cockpit").click();
   await card.getByRole("group", { name: "Viewpoint" }).waitFor();
   await page.waitForFunction(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
@@ -649,18 +669,28 @@ async function checkInWebKit() {
     }
     await page.emulateMedia({ reducedMotion: "reduce" });
     await checkTinyWorlds(page);
-    await checkF1Aero(page);
+    await checkF1Vortices(page);
+    await checkF1Pressure(page);
+    await checkF1Cockpit(page);
     await checkAirLab(page);
   } finally {
     await engine.close();
   }
 }
 
-try {
-  const context = await browser.newContext({ viewport: VIEWPORT });
-  const page = await context.newPage();
-  page.on("pageerror", error => failures.push(`page error: ${error.message}`));
+/** A part's own page, whose errors fail the check, closed with everything it opened once the part is done. */
+function onPage(run: (page: Page) => Promise<void>, options: BrowserContextOptions = {}) {
+  return async () => {
+    const context = await browser.newContext({ viewport: VIEWPORT, ...options });
+    const page = await context.newPage();
+    page.on("pageerror", error => failures.push(`page error: ${error.message}`));
+    await run(page);
+    await context.close();
+  };
+}
 
+/** A tile is a link that opens its page, paging and Back move the URL as a reader expects, and a modified click opens a tab. */
+async function checkNavigation(page: Page) {
   await page.goto(`${origin}/`);
   const grid = await settle(page, current => current.layout === "grid");
   expect(grid.layout === "grid" && grid.title === SITE_TITLE, `/ should show the grid titled ${SITE_TITLE}: ${JSON.stringify(grid)}`);
@@ -695,21 +725,22 @@ try {
   const tab = await openedTab(() => tile(page, first.slug).click({ modifiers: ["ControlOrMeta"] }));
   expect(tab !== null && new URL(tab).pathname === livePath(first.slug), `a modified click should open ${livePath(first.slug)} in a new tab, not ${tab}`);
   expect((await state(page)).path === "/", "a modified click should leave this tab on the grid");
+}
 
-  // Every path the site answers opens its card, and shows it.
+/** Every path the site answers opens its card, and shows it. */
+async function checkPaths(page: Page) {
   for (const card of cards) {
     for (const slug of new Set([card.slug, ...card.members.map(member => member.slug)])) {
       await page.goto(`${origin}${livePath(slug)}`);
       const direct = await settle(page, current => current.layout === "pages" && isPageOf(current, card.slug));
       expect(direct.title === routeTitle(card), `${livePath(slug)} should be titled for ${card.title}: ${JSON.stringify(direct)}`);
       expect(isPageOf(direct, card.slug), `${livePath(slug)} should fill the page with ${card.title}`);
-      if (slug === LETTERPRESS) await checkLetterpressRouting(page);
     }
   }
-  await checkKeyboardFocus(page);
-  await context.close();
+}
 
-  // The camera interrupted mid-flight, on a clock stopped before the page loads.
+/** The camera interrupted mid-flight, on a clock stopped before the page loads. */
+async function checkInterruptions() {
   const flights = await browser.newContext({ viewport: VIEWPORT });
   const start = Date.now();
   await flights.clock.install({ time: start });
@@ -765,11 +796,10 @@ try {
   expect(resized.layout === "pages" && !resized.flying, `a resize mid-flight should still land the page: ${JSON.stringify(resized)}`);
   expect(isPageOf(resized, second.slug), `a resize mid-flight should fill the new viewport with ${second.title}`);
   await flights.close();
+}
 
-  // Reduced motion: the same places, and the card is only ever a tile or a page, never a size in between.
-  const still = await browser.newContext({ viewport: VIEWPORT, reducedMotion: "reduce" });
-  const calm = await still.newPage();
-  calm.on("pageerror", error => failures.push(`page error: ${error.message}`));
+/** Reduced motion: the same places, and the card is only ever a tile or a page, never a size in between. */
+async function checkReducedMotion(calm: Page) {
   await calm.goto(`${origin}/`);
   await settle(calm, current => current.layout === "grid");
   await calm.evaluate(slug => {
@@ -795,9 +825,10 @@ try {
   const between = widths.filter(width => Math.abs(width - tileWidth) > SNAP && Math.abs(width - pageWidth) > SNAP);
   expect(pageWidth > tileWidth * 2, `with reduced motion the card should still grow from a tile to a page: ${tileWidth}px to ${pageWidth}px`);
   expect(between.length === 0, `with reduced motion the card should jump between tile and page, but ${between.length} frames showed it in between (first: ${between[0]}px)`);
+}
 
-  const catalog = await still.newPage();
-  catalog.on("pageerror", error => failures.push(`catalog error: ${error.message}`));
+/** Search, filters and the way back from them, on a phone and a desktop. */
+async function checkCatalog(catalog: Page) {
   await catalog.setViewportSize({ width: 390, height: 844 });
   await catalog.goto(`${origin}/`);
   const search = catalog.getByRole("searchbox", { name: "Search components" });
@@ -933,11 +964,10 @@ try {
   await search.fill("no-such-component-123");
   await catalog.getByRole("button", { name: "Clear filters" }).press("Enter");
   expect(await filter.evaluate(button => button === document.activeElement), "Clear filters should hand keyboard focus to the filter button.");
-  await catalog.close();
+}
 
-  // Forward to a card the search has since hidden: the camera starts from the grid, not from cards already page-sized.
-  const revisit = await browser.newPage({ viewport: VIEWPORT });
-  revisit.on("pageerror", error => failures.push(`revisit error: ${error.message}`));
+/** Forward to a card the search has since hidden: the camera starts from the grid, not from cards already page-sized. */
+async function checkHiddenForward(revisit: Page) {
   await revisit.goto(`${origin}/buttons/ProfileButton`);
   await settle(revisit, current => current.layout === "pages");
   await revisit.getByRole("button", { name: "Show all components" }).click();
@@ -963,11 +993,29 @@ try {
   expect(starts.length === 0, `Forward to a hidden card should fly from its tile, but these started page-sized: ${starts.join(", ")}.`);
   const forwarded = await settle(revisit, current => current.layout === "pages");
   expect(isPageOf(forwarded, "buttons/ProfileButton"), "Forward should still land on the hidden card's page.");
-  await revisit.close();
+}
 
-  await checkTinyWorlds(calm);
-  await checkF1Aero(calm);
-  await checkAirLab(calm);
+const CALM = { reducedMotion: "reduce" } as const;
+/** The scenes a runner draws slowest come first, so each shard takes one of them. */
+const parts: Part[] = [
+  ["F1 Aero's vortices", onPage(checkF1Vortices, CALM)],
+  ["F1 Aero's pressure", onPage(checkF1Pressure, CALM)],
+  ["F1 Aero's cockpit", onPage(checkF1Cockpit, CALM)],
+  ["Tiny Worlds", onPage(checkTinyWorlds, CALM)],
+  ["paths", onPage(checkPaths)],
+  ["Letterpress", onPage(checkLetterpressRouting)],
+  ["catalog", onPage(checkCatalog, CALM)],
+  ["interruptions", checkInterruptions],
+  ["letter re-grab", checkLetterRegrab],
+  ["forward to a hidden card", onPage(checkHiddenForward)],
+  ["navigation", onPage(checkNavigation)],
+  ["keyboard focus", onPage(checkKeyboardFocus)],
+  ["reduced motion", onPage(checkReducedMotion, CALM)],
+  ["Air Lab", onPage(checkAirLab, CALM)],
+];
+
+try {
+  await runParts(parts);
   if (process.argv.includes("--webkit")) await checkInWebKit();
 } finally {
   await browser.close();

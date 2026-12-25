@@ -5,6 +5,7 @@ import { drawnTooSlowly, judgeFlight, judgeOffscreen, longestHold } from "./flig
 import { installOffscreenWatch, type OffscreenWatch, type OffscreenWork } from "./flight/offscreen.ts";
 import { installFlightRecorder, type FlightRecorder, type Frame } from "./flight/recorder.ts";
 import { deckCard, deckTile } from "./deckCards.ts";
+import { runParts, type Part } from "./shard.ts";
 
 /**
  * Flies cards between the grid and their pages in the built app: a preview
@@ -149,54 +150,88 @@ async function turnBackWhilePlacing(page: Page, title: string, where: string) {
   }
 }
 
-try {
-  const page = await recordingPage(DESKTOP);
-  await page.goto(url);
+/** A page at rest on the grid, closed with its context once `run` is done with it. */
+async function onGrid(options: BrowserContextOptions, run: (page: Page) => Promise<void>, setUp?: (page: Page) => Promise<unknown>) {
+  const page = await recordingPage(options);
+  await setUp?.(page);
+  await page.goto(url!);
   await atRest(page, "grid");
-  const cards = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.map(article => article.getAttribute("data-deck-card") ?? ""));
-  const newest = cards.at(-1);
-  if (!newest) throw new Error("The deck has no cards.");
-  for (const title of process.argv.includes("--all") ? cards : KINDS) await roundTrip(page, title);
-  // Wheel down to the last row, as a reader would, and open the newest card from there.
-  await page.mouse.move(640, 400);
-  await page.mouse.wheel(0, 20_000);
-  await page.waitForFunction(() => {
-    const scroller = document.querySelector("[data-layout]");
-    return scroller !== null && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1;
-  }, undefined, { timeout: SETTLE_TIMEOUT_MS });
-  await roundTrip(page, newest, ", the newest card, from the bottom of the grid");
+  await run(page);
+  await page.context().close();
+}
 
-  await page.setViewportSize(SHORTER);
-  await page.waitForFunction(height => document.querySelector("[data-layout]")?.clientHeight === height, SHORTER.height, {
-    timeout: SETTLE_TIMEOUT_MS,
+const deck = (page: Page) =>
+  page.locator("article[data-deck-card]").evaluateAll(articles => articles.map(article => article.getAttribute("data-deck-card") ?? ""));
+
+/** Every `step`th card from the `from`th, there and back: one of each kind, or with `--all` the whole deck. */
+const flyCards = (from: number, step: number) =>
+  onGrid(DESKTOP, async page => {
+    const titles = process.argv.includes("--all") ? await deck(page) : KINDS;
+    for (const title of titles.filter((_, index) => index % step === from)) await roundTrip(page, title);
   });
-  await atRest(page, "grid");
-  for (const title of AFTER_RESIZE) await roundTrip(page, title, " after the window grew shorter in the grid");
-  await turnBackWhilePlacing(page, "controls", "On a desktop");
 
-  const phone = await recordingPage(PHONE);
-  await phone.goto(url);
-  await atRest(phone, "grid");
-  await roundTrip(phone, STEPPED, " on a phone");
-  await roundTrip(phone, STEPPED, " on a phone, in steps");
-  await roundTrip(phone, "text/Letterpress", " on a phone");
-  await roundTrip(phone, "text/Letterpress", " on a phone after its page has been measured");
-  await turnBackWhilePlacing(phone, "controls", "On a phone");
+const flyOnDesktop = () =>
+  onGrid(DESKTOP, async page => {
+    const newest = (await deck(page)).at(-1);
+    if (!newest) throw new Error("The deck has no cards.");
+    // Wheel down to the last row, as a reader would, and open the newest card from there.
+    await page.mouse.move(640, 400);
+    await page.mouse.wheel(0, 20_000);
+    await page.waitForFunction(() => {
+      const scroller = document.querySelector("[data-layout]");
+      return scroller !== null && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1;
+    }, undefined, { timeout: SETTLE_TIMEOUT_MS });
+    await roundTrip(page, newest, ", the newest card, from the bottom of the grid");
 
-  const shortLandscape = await recordingPage({ ...PHONE, viewport: { width: 568, height: 320 } });
-  await shortLandscape.goto(url);
-  await atRest(shortLandscape, "grid");
-  await roundTrip(shortLandscape, "buttons/ProfileButton", " on a short landscape phone");
-  await roundTrip(shortLandscape, "buttons/ProfileButton", " on a short landscape phone, reopened");
+    await page.setViewportSize(SHORTER);
+    await page.waitForFunction(height => document.querySelector("[data-layout]")?.clientHeight === height, SHORTER.height, {
+      timeout: SETTLE_TIMEOUT_MS,
+    });
+    await atRest(page, "grid");
+    for (const title of AFTER_RESIZE) await roundTrip(page, title, " after the window grew shorter in the grid");
+    await turnBackWhilePlacing(page, "controls", "On a desktop");
+  });
 
-  const compact = await recordingPage({ ...PHONE, viewport: { width: 320, height: 280 } });
-  await compact.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
-    document.documentElement.style.fontSize = "32px";
-  }, { once: true }));
-  await compact.goto(url);
-  await atRest(compact, "grid");
-  await roundTrip(compact, "particles/GandalfHologram", " at 200% text");
-  await roundTrip(compact, "particles/GandalfHologram", " at 200% text, in steps");
+const flyOnPhone = () =>
+  onGrid(PHONE, async phone => {
+    await roundTrip(phone, STEPPED, " on a phone");
+    await roundTrip(phone, STEPPED, " on a phone, in steps");
+    await roundTrip(phone, "text/Letterpress", " on a phone");
+    await roundTrip(phone, "text/Letterpress", " on a phone after its page has been measured");
+    await turnBackWhilePlacing(phone, "controls", "On a phone");
+  });
+
+const flyInShortLandscape = () =>
+  onGrid({ ...PHONE, viewport: { width: 568, height: 320 } }, async phone => {
+    await roundTrip(phone, "buttons/ProfileButton", " on a short landscape phone");
+    await roundTrip(phone, "buttons/ProfileButton", " on a short landscape phone, reopened");
+  });
+
+const flyAtLargeText = () =>
+  onGrid(
+    { ...PHONE, viewport: { width: 320, height: 280 } },
+    async compact => {
+      await roundTrip(compact, "particles/GandalfHologram", " at 200% text");
+      await roundTrip(compact, "particles/GandalfHologram", " at 200% text, in steps");
+    },
+    compact =>
+      compact.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
+        document.documentElement.style.fontSize = "32px";
+      }, { once: true })),
+  );
+
+const CARD_SHARES = 2;
+const parts: Part[] = [
+  ...Array.from({ length: CARD_SHARES }, (_, from): Part => [`cards ${from + 1}/${CARD_SHARES}`, () => flyCards(from, CARD_SHARES)]),
+  ["phone", flyOnPhone],
+  ["desktop", flyOnDesktop],
+  ["short landscape phone", flyInShortLandscape],
+  ["200% text", flyAtLargeText],
+];
+
+try {
+  // One at a time: a flight is judged frame by frame, and another beside it would take its frames.
+  await runParts(parts);
 } finally {
   await browser.close();
   await server.close();

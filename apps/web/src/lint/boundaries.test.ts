@@ -267,7 +267,7 @@ describe("workspace packages", () => {
 
   test("every check that check:built runs on a production build also runs in CI", async () => {
     const scripts = ((await Bun.file(path.join(ROOT, "apps/web/package.json")).json()) as { scripts: Record<string, string> }).scripts;
-    type Job = { steps: { run?: string }[]; strategy?: { matrix?: { include?: { checks?: string }[] } } };
+    type Job = { steps: { run?: string }[]; strategy?: { matrix?: { include?: { checks?: string; shard?: string }[] } } };
     const workflow = Bun.YAML.parse(await Bun.file(path.join(ROOT, ".github/workflows/ci.yml")).text()) as { jobs: Record<string, Job> };
     // A job may run its matrix's `checks` one by one as `check:$check`.
     const inCi = Object.values(workflow.jobs).flatMap(({ steps, strategy }) => steps.flatMap(({ run = "" }) => [
@@ -276,5 +276,13 @@ describe("workspace packages", () => {
     ]));
     const built = [...scripts["check:built"]!.matchAll(/bun run ([\w:-]+)/g)].map(match => match[1]!);
     report(built.filter(name => !inCi.includes(name)).map(name => `check:built runs ${name}, but no CI step does; add one to .github/workflows/ci.yml.`));
+    // A check split over jobs is whole only if each of its shares has one.
+    const shards = Object.values(workflow.jobs).flatMap(({ strategy }) => strategy?.matrix?.include ?? []).filter(({ shard }) => shard);
+    report(shards.flatMap(({ checks, shard }) => {
+      const count = Number(shard!.split("/")[1]);
+      return Array.from({ length: count }, (_, index) => `${index + 1}/${count}`)
+        .filter(share => !shards.some(each => each.checks === checks && each.shard === share))
+        .map(share => `CI runs share ${shard} of check:${checks} but not ${share}; add it to .github/workflows/ci.yml.`);
+    }));
   });
 });
