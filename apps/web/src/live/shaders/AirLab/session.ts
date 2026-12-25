@@ -4,7 +4,7 @@ import type { Case, Laid } from "./cases";
 import { AGAIN, brief, nextSize, rungAt, work } from "./ladder";
 import type { View } from "./camera";
 import { atSpeed, finest, type Plan, TooFine } from "./grid";
-import { average, type Loaded, type Sample } from "./loads";
+import { average, type Loaded, type Sample, wild } from "./loads";
 import type { Packed } from "./pack";
 import { renderPipelines } from "./renderPipelines";
 import { createRenderer, type Look, type Mark, type Reading, type Taps } from "./renderer";
@@ -50,6 +50,8 @@ export type Live = {
   /** Changes when the case has to be solved afresh, and `shape` only when it needs another grid too. */
   key: string;
   shape: string;
+  /** Goes up when the air must start from rest, not from what the last run moved. */
+  runs: number;
   pointer: { x: number; y: number } | null;
   /** In a grid of previews, where the air is scenery. */
   showing: boolean;
@@ -137,8 +139,9 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     shape = "",
     model = "",
     speed = 0;
-  // Whether the model on screen is the last one, waiting for the next to take its place.
-  let leaving = false;
+  // Whether the model on screen is the last one, waiting for the next to take its place, and whether the next is laid out yet.
+  let leaving = false,
+    unlaid = false;
   // Counts the cases asked for, so that what was begun for an earlier one is dropped.
   let turn = 0;
   let taps: Taps = [],
@@ -175,14 +178,14 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   const pace = (r: Run) => r.seconds / work(laid!.climb, r.rung, r.size);
   function ahead() {
     if (done) return 0;
-    if (!run || !laid || run.seconds < 0.3) return null;
+    if (!run || !laid || leaving || run.seconds < 0.3) return null;
     if (hasty()) return brief(ran);
     let left = 0;
     for (let k = run.rung; k <= last; k++) left += work(laid.climb, k, Math.min(top, run.size + k - run.rung));
     return Math.max(0, (left * pace(run)) / Math.max(0.05, Math.min(1, travelled(run) / run.until)) - run.seconds);
   }
   function reading(): Loaded | null {
-    if (!run) return null;
+    if (!run || leaving) return null;
     const { samples, before, from, plan } = run;
     const since = (t: number) => samples.filter(s => s.t - before > t);
     let kept = since(from);
@@ -194,28 +197,30 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     return kept.length ? { cells: plan.length / finest(plan), loads: average(kept) } : null;
   }
   const send = (phase: Report["phase"], message?: string) => {
-    const now = run?.counted ? null : reading();
+    // A case not solved yet has none of the last one's numbers.
+    const own = leaving ? null : run;
+    const now = own?.counted ? null : reading();
     const left = ahead();
     onReport({
       key: building,
       phase,
       message,
       final: lost,
-      laid: laid ?? undefined,
-      plan: run?.plan,
-      cells: run?.solver.grid.solved ?? 0,
+      laid: unlaid ? undefined : (laid ?? undefined),
+      plan: own?.plan,
+      cells: own?.solver.grid.solved ?? 0,
       samples: history,
       readings: now ? [...readings, now] : readings,
       done,
       rate,
       share: done ? 1 : left === null ? 0 : ran / (ran + left || 1),
       left,
-      memory: run?.solver.memory ?? 0,
+      memory: own?.solver.memory ?? 0,
       all: (run?.solver.memory ?? 0) + (shown && shown !== run ? shown.solver.memory : 0) + (renderer?.memory() ?? 0),
       taps,
       swirl,
-      thin: run?.solver.grid.thin ?? [],
-      sketchy: run?.solver.grid.sketchy ?? false,
+      thin: own?.solver.grid.thin ?? [],
+      sketchy: own?.solver.grid.sketchy ?? false,
     });
   };
   /** Runs `make`, and refuses what the GPU had no memory for. */
@@ -245,7 +250,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     renderer = laid = null;
     model = shape = "";
     forget();
-    leaving = false;
+    leaving = unlaid = false;
   }
   function forget() {
     readings = [];
@@ -263,9 +268,17 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   const give = (mine: number) => (e: unknown) => {
     if (mine !== turn) return;
     swapping = false;
-    if (e instanceof TooFine && run) settle();
+    if (e instanceof TooFine && run && leaving) retry(live.current.showing ? tile.case : live.current.case);
+    else if (e instanceof TooFine && run) settle();
     else fail(e instanceof Error ? e.message : String(e));
   };
+  /** Lays a case out again with the last one's grids off the GPU, which had no room for both. */
+  function retry(c: Case) {
+    const form = shape;
+    clear();
+    shape = form;
+    lay(c);
+  }
   function ask(rung: number, wanted: number) {
     if (rung > last || asked === rung) return;
     waiting = null;
@@ -303,16 +316,16 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     if (form === shape && laid && run && !leaving) {
       // Only the air's speed is new, so the grid it is on will do, and the next few at this detail.
       forget();
+      run.samples = [];
+      run.counted = true;
       laid = { ...laid, plan: atSpeed(laid.plan, speed) };
       asked = -1;
       // The next grids go on from its place in the climb, so that none sits where this one does.
       last = hasty() ? Infinity : run.rung + top - run.size + AGAIN;
       void takeOver({ grid: run.solver.grid, plan: run.plan, rung: run.rung, size: run.size }, mine).catch(e => {
         if (mine !== turn || !(e instanceof TooFine)) return give(mine)(e);
-        // No room for two of this grid, so it starts again from a coarse one.
         swapping = false;
-        stopSolving();
-        lay(c);
+        retry(c);
       });
       return send("running");
     }
@@ -320,9 +333,10 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     lay(c);
   }
   function lay(c: Case) {
-    leaving = true;
+    leaving = unlaid = true;
     asked = -1;
     waiting = null;
+    forget();
     worker.ask({ lay: c });
     send("meshing");
   }
@@ -331,13 +345,14 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     const pipes = await renderPipes!;
     if (mine !== turn) return;
     const { showing, case: c } = live.current;
-    const name = nameOf(showing ? tile.case : c);
+    const name = `${live.current.runs} ${nameOf(showing ? tile.case : c)}`;
     if (name !== model) stopSolving();
     model = name;
     renderer?.dispose();
     renderer = null;
     forget();
     laid = { ...next, plan: atSpeed(next.plan, speed) };
+    unlaid = false;
     top = laid.climb.cells.length - 1;
     last = showing ? top : hasty() ? Infinity : top + AGAIN;
     await fits(() => {
@@ -396,6 +411,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     if (hasty() && run.rung && run.rung < last && pace(run) * work(laid!.climb, run.rung + 1, size) > brief(ran)) last = run.rung;
     if (run.rung < last && !waiting) return;
     const mean = run.counted ? null : reading();
+    if (mean && wild(mean.loads, run.plan)) return fail(UNSTABLE);
     if (mean) readings = [...readings, mean];
     run.counted = true;
     if (run.rung < last) return void next(turn).catch(give(turn));
@@ -552,11 +568,12 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     if (scenery) climb();
     else if (run && !leaving && !swapping && !done && run.solver.step >= run.nextLoad) {
       const mine = run,
+        begun = turn,
         { solver, plan } = mine;
       mine.nextLoad = solver.step + Math.round(plan.through / 8);
       const t = mine.before + travelled(mine);
       void solver.loads().then(l => {
-        if (!l || mine !== run || leaving) return;
+        if (!l || begun !== turn || mine !== run || leaving) return;
         if (![...l.parts.values()].every(p => [...p.force, ...p.moment].every(Number.isFinite))) return fail(UNSTABLE);
         const sample = { t, loads: l.parts };
         mine.samples.push(sample);

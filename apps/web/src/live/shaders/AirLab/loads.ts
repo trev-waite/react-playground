@@ -1,5 +1,6 @@
 import type { Laid } from "./cases";
 import { type Estimate, estimate } from "./estimate";
+import type { Plan } from "./grid";
 import type { Mesh } from "./mesh";
 import type { Loads } from "./solver";
 import type { V3 } from "./vectors";
@@ -35,6 +36,16 @@ function total(loads: Loads, mesh: Mesh) {
         moment[a] = moment[a]! + l.moment[a]! * (mesh.half ? 2 : 1);
       }
   return { force, moment };
+}
+/**
+ * Whether mean loads are beyond what air can do, as when a solve has blown up: its cells hold no speed high enough
+ * to overflow. Once air has passed the model a sound one reads about half this at most, by the stream's push on the
+ * model's largest side.
+ */
+export function wild(loads: Loads, { bounds: { lo, hi }, speed }: Plan) {
+  const [x, y, z] = hi.map((v, a) => v - lo[a]!) as V3;
+  const most = 3 * 0.5 * 1.225 * speed ** 2 * Math.max(x * y, y * z, x * z);
+  return [...loads].some(([part, l]) => part !== ROAD && !(Math.hypot(...l.force) < most));
 }
 /** The front axle's share of the downforce, from the pitching moment about the rear contact. */
 export function balance(loads: Loads, mesh: Mesh) {

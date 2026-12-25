@@ -27,7 +27,7 @@ Bandwidth sets the speed of this kind of solver. FluidX3D, a plain solver with n
 
 1. **Same shaders, no browser.** Run the current WGSL under wgpu or Dawn from a small program that takes an STL and a speed. Done when every shape in `air:check`, solved on the same grids, matches the browser's loads to 0.5%.
 2. **Bigger than one buffer.** Split each field over several buffers and build the grid in parallel. It is single-threaded now, and would take minutes at 100M cells.
-3. **A rented GPU.** Climb the wing, the Ahmed body and the race car two sizes further than a browser has time for, each size twice as fine as the last. Record how each load converges. Start with the lift of the 25° Ahmed body, which reads high at every size so far, and the wing's drag, which reads low. This is the evidence that a result does not depend on the grid.
+3. **A rented GPU.** Climb the wing, the Ahmed body and the race car two sizes further than a browser has time for, each size twice as fine as the last. Record how each load converges. Start with the lift of the 25° Ahmed body, which falls from 0.5 or more on a climb's grids to about 0.19 on 280 cells, where 0.345 was measured, and the wing's drag, which reads low. This is the evidence that a result does not depend on the grid.
 4. **The F1 model.** Ten cells across the narrowest slot, a boundary layer resolved further down, rolling wheels. Compare with published F1 or open-wheel tunnel data, chosen before the run.
 5. **CUDA or Metal,** only if a profile shows WGSL is what holds it back.
 6. **A learned model, last.** Trained on Air Lab's own runs to give an instant first guess, always labelled as one and checked by a full solve.

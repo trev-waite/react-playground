@@ -60,10 +60,12 @@ function readText(text: string): Mesh {
     }
     xyz.push(+x, +y!, +z!);
     if (xyz.length < 9 * (part.length + 1)) continue;
-    part.push(names.length - 1);
+    part.push(Math.max(0, names.length - 1));
     if (part.length > MOST_TRIANGLES) throw Error(TOO_MANY);
   }
   xyz.length = 9 * part.length;
+  // A first line such as "solid_ball" names nothing.
+  if (!names.length) names.push("Model");
   return checked({ xyz: new Float32Array(xyz), part: new Uint8Array(part), names, half: false, rotors: [] });
 }
 

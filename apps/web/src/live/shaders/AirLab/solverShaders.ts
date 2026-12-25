@@ -118,25 +118,24 @@ export function stepShader(wall: boolean, laminar: boolean) {
     const d = s * spot(CX[q]!, CY[q]!, CZ[q]!);
     return d < 0 ? `at - ${-d}u` : `at + ${d}u`;
   };
-  const from = sent;
   const pull = Q.map(q => {
-    if (!q) return `f[0] = ${from(0, "at")};`;
-    if (!wall) return `f[${q}] = ${from(q, off(q, -1))};`;
+    if (!q) return `f[0] = ${sent(0, "at")};`;
+    if (!wall) return `f[${q}] = ${sent(q, off(q, -1))};`;
     const o = opp(q);
     return `if ((links & ${1 << (q - 1)}u) != 0u) {
-    let out = ${from(o, "at")};
+    let out = ${sent(o, "at")};
     var v = out + ${6 * W[q]!} * (${along(q, "body")});
     ${laminar ? `let lean = ${along(q, "nrm")};
     let cut = clamp(height / max(lean, 1e-3), 0.02, 1.0);
     // Where the wall cuts the link, by what the next cell out sends or this one sent (Bouzidi et al. 2001).
     if (plane && lean > 0.05) {
       let shove = ${6 * W[q]!} * (${along(q, "body")});
-      if (cut >= 0.5) { v = (out + shove) / (2.0 * cut) + (1.0 - 0.5 / cut) * ${from(q, "at")}; }
-      else if (even[${off(q, 1)}].w >= 0.0) { v = 2.0 * cut * out + (1.0 - 2.0 * cut) * ${from(o, off(q, 1))} + shove; }
+      if (cut >= 0.5) { v = (out + shove) / (2.0 * cut) + (1.0 - 0.5 / cut) * ${sent(q, "at")}; }
+      else if (even[${off(q, 1)}].w >= 0.0) { v = 2.0 * cut * out + (1.0 - 2.0 * cut) * ${sent(o, off(q, 1))} + shove; }
     }` : ""}
     force -= (out + v) * vec3f(${CX[q]}.0, ${CY[q]}.0, ${CZ[q]}.0) + (out - v) * body;
     f[${q}] = v;
-  } else { f[${q}] = ${from(q, off(q, -1))}; }`;
+  } else { f[${q}] = ${sent(q, off(q, -1))}; }`;
   }).join("\n  ");
   const axis = (a: number, sign: number) => {
     const d = sign * SIDE ** a,

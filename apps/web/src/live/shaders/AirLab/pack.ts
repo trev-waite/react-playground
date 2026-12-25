@@ -142,11 +142,15 @@ export function pack(t: Tree, p: Plan) {
     for (let k = 0; k < count; k++) near[next++] = ids[t.near[at + k]!]!;
     return { at: to, count };
   };
+  const even = (n: number) => 16 * Math.ceil(n / 16);
   const levels = t.levels.map((g, l) => ({
     dx: g.dx,
     first: firsts[l]!,
     own: g.own,
-    shift: t.passes[l]!.shift,
+    // How far a step moves the level's bricks along their ring, and the ring's length. Round numbers bring the
+    // bricks back to where they began in fewer steps, and each place on the way takes a block of uniforms.
+    shift: even(t.passes[l]!.shift),
+    cap: even(g.own + even(t.passes[l]!.shift)),
     slices: t.passes[l]!.slices.map(s => ({ plain: lists(s.plain.at, s.plain.count), wall: lists(s.wall.at, s.wall.count), done: s.done })),
     parts: g.parts,
     fill: sorted(g.fill, clearFill),

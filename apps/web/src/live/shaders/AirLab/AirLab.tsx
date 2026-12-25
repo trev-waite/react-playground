@@ -140,6 +140,7 @@ export function AirLab() {
     case: c,
     key,
     shape,
+    runs,
     view: { ...views.Whole },
     look: { ...look, position: cuts.Cross },
     pointer: null,
@@ -149,7 +150,7 @@ export function AirLab() {
   }));
   const live = useRef(first);
   useLayoutEffect(() => {
-    Object.assign(live.current, { case: c, key, shape, sweeping: sweeping && cutting, brief: auto });
+    Object.assign(live.current, { case: c, key, shape, runs, sweeping: sweeping && cutting, brief: auto });
     Object.assign(live.current.look, look);
     placeCut(cut.current, laid?.plan, live.current.look);
   });

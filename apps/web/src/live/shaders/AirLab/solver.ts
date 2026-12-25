@@ -6,7 +6,7 @@ import type { V3 } from "./vectors";
 
 /** Bytes a solver holds for a grid, near enough to tell whether there is room for it. */
 export const bytes = (t: Packed) =>
-  4 * WORDS * (64 * t.levels.reduce((n, g) => n + g.own + g.shift, 0) + t.held) + 8 * t.means + 1.75 * t.walls.byteLength + t.near.byteLength + t.tags.byteLength + t.levels.reduce((n, g) => n + g.fill.cells.byteLength + g.fold.cells.byteLength, 0);
+  4 * WORDS * (64 * t.levels.reduce((n, g) => n + g.cap, 0) + t.held) + 8 * t.means + 1.75 * t.walls.byteLength + t.near.byteLength + t.tags.byteLength + t.levels.reduce((n, g) => n + g.fill.cells.byteLength + g.fold.cells.byteLength, 0);
 
 export type Loads = Map<number, { force: V3; moment: V3 }>;
 /** A solver whose air another starts from, and the tunnel it runs. */
@@ -66,7 +66,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
   from?.solver.finish();
   // Every level's own bricks with the room its step moves into, then the ghost cells.
   let bricks = 0;
-  const bases = t.levels.map(g => (bricks += g.own + g.shift) - g.own - g.shift);
+  const bases = t.levels.map(g => (bricks += g.cap) - g.cap);
   const held = 4 * WORDS * (64 * bricks + t.held);
   if (held > Math.min(limits.maxStorageBufferBindingSize, limits.maxBufferSize)) throw new TooFine("This GPU cannot hold a grid that fine. Lower the detail.");
   // Everything below is made in one go, so the scope sees all of it and nothing else.
@@ -112,7 +112,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
   const field = bind(pipes.field, [cells, tags, near, walls, state, live, world]);
   const nothing = buffer(64);
 
-  // Where each level's bricks are goes round a few places, one a step; every place has its block.
+  // Where each level's bricks are goes round so many places, one a step; every place has its block.
   const blocksOf: [number[], number[]][] = [],
     sides: { count: number; blend: number; first: number }[] = [],
     cuts: [number[], number[]][] = [];
@@ -120,8 +120,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
   let seen = 0,
     seamed = 64 * t.shown.length;
   const levels = t.levels.map((g, l) => {
-    const { shift } = g,
-      cap = g.own + shift;
+    const { shift, cap } = g;
     const reach = p.reach / g.dx;
     const heads = [0];
     for (let h = cap - shift; h !== 0; h = (h + cap - shift) % cap) heads.push(h);
@@ -202,9 +201,9 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
     f[6] = p.lattice / plan.lattice;
     f[7] = (2 * Math.PI * plan.dx0) / p.reach;
     grid.windows.forEach((w, l) => {
-      const { first, own, shift } = grid.levels[l]!,
+      const { first, own, cap } = grid.levels[l]!,
         spot = solver.spot(l);
-      u.set([first, own, own + shift, spot.head, ...w.lo, spot.base, ...w.n, w.at], 8 + 12 * l);
+      u.set([first, own, cap, spot.head, ...w.lo, spot.base, ...w.n, w.at], 8 + 12 * l);
     });
     const map = new Uint32Array(at + 2 * grid.own);
     map.set(new Uint32Array(grid.atlas.buffer, grid.atlas.byteOffset, at));
@@ -406,7 +405,7 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
     },
     /** The cells as stored, and where in them a level's room starts and its first brick is. */
     cells,
-    spot: (l: number) => ({ base: bases[l]!, head: (t.levels[l]!.own * level(l).step) % (t.levels[l]!.own + t.levels[l]!.shift) }),
+    spot: (l: number) => ({ base: bases[l]!, head: ((level(l).cap - level(l).shift) * level(l).step) % level(l).cap }),
     /** Running mean per cell: velocity and density deviation as 16-bit whole numbers of 1/65534. */
     mean,
     memory: owned.reduce((a, b) => a + b.size, 0),

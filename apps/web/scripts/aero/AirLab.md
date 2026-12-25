@@ -91,7 +91,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 
 ## Use
 
-Drop an STL on the view, or choose Your model. The file is read in the browser and never leaves it. It can hold up to 2 million triangles. The longest side is taken as the length, and both can be corrected. A mirror-symmetric model is solved as a half. Round treads standing on the road are found from the shape alone, so a car in one piece still gets a moving road and turning wheels.
+Drop an STL on the view, or choose Open an STL…. The file is read in the browser and never leaves it. It can hold up to 2 million triangles. The longest side is taken as the length, and both can be corrected. A mirror-symmetric model is solved as a half. Round treads standing on the road are found from the shape alone, so a car in one piece still gets a moving road and turning wheels.
 
 ```sh
 bun run air:check            # every shape, about a minute each

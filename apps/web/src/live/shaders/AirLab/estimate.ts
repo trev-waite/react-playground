@@ -19,10 +19,13 @@ const TREND = 1,
  * Combines one load as read on grids of different sizes, coarse to fine, that each sit differently in their cells.
  * A reading is the true value, plus a drift that shrinks with the cells, plus a sway that depends on where
  * surfaces happen to cut them. Each strength of drift gives its own best guess, and they count by how well they
- * explain the readings and how likely so large a drift is. What scatter that leaves sets the error. `size` is how large a load counts as big. The value
- * is the readings weighed by `weights`, which also split it into the parts that make it up.
+ * explain the readings and how likely so large a drift is. What scatter that leaves sets the error. `load` is how
+ * large a load counts as big. The value is the readings weighed by `weights`, which also split it into the parts
+ * that make it up.
  */
-export function estimate(cells: number[], values: number[], size: number): Estimate & { weights: number[] } {
+export function estimate(cells: number[], values: number[], load: number): Estimate & { weights: number[] } {
+  // A load of nothing still has a scale to be judged by.
+  const size = Math.max(load, 1e-6);
   const finest = Math.max(...cells);
   const trust = cells.map(n => (n / finest) ** (2 * SWAY)),
     drift = cells.map(n => (finest / n) ** TREND);

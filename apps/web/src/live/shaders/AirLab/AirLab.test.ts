@@ -5,8 +5,9 @@ import { layOut, planRung } from "./cases";
 import { builder, type Job } from "./build";
 import { estimate } from "./estimate";
 import { AGAIN, ladder, nextSize, rungAt, work } from "./ladder";
-import { average, balance, readLoads } from "./loads";
+import { average, balance, readLoads, wild } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
+import { pack } from "./pack";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import type { Loads } from "./solver";
 import { guess, orient, prepareSTL, readSTL } from "./stl";
@@ -104,7 +105,11 @@ test("an estimate sees through drift and sway, and says how far off it may be", 
   }
   // One reading alone is worth little, and readings at odds with each other not much more.
   expect(estimate([20], [1], 1).error).toBeGreaterThan(0.2);
-  expect(estimate(cells, cells.map((_, k) => (k % 2 ? 1.3 : 0.7)), 1).error).toBeGreaterThan(2 * flat.error * 0.5);
+  expect(estimate(cells, cells.map((_, k) => (k % 2 ? 1.3 : 0.7)), 1).error).toBeGreaterThan(flat.error);
+  // A load of nothing is still a number.
+  const nothing = estimate(cells, cells.map(() => 0), 0);
+  expect(nothing.value).toBe(0);
+  expect(nothing.error).toBeFinite();
   // Parts add up to the whole.
   const [a, b] = [cells.map((_, k) => Math.sin(k)), cells.map((_, k) => Math.cos(3 * k))];
   const whole = estimate(cells, a.map((v, k) => v + b[k]!), 1);
@@ -161,6 +166,8 @@ test("untidy STL files still read, and hostile ones cannot stall the page", () =
   const two = read(`solid\n${facet}endsolid\n  solid wing\n${facet}${facet}vertex 1 2 3\nendsolid wing`);
   expect(two.names).toEqual(["Part 1", "wing"]);
   expect([...two.part]).toEqual([0, 1, 1]);
+  const unnamed = read(`solid_ball\n${facet}`);
+  expect([unnamed.names, [...unnamed.part]]).toEqual([["Model"], [0]]);
   const longer = new Uint8Array(84 + 50 * (sphereMesh().xyz.length / 9) + 7);
   longer.set(new Uint8Array(stl(sphereMesh(), 1, [0, 1, 2])));
   expect(readSTL(longer.buffer).xyz.length).toBe(sphereMesh().xyz.length);
@@ -205,6 +212,17 @@ test("the grid closes round a body, and both sides of every wall link agree", ()
   expect(walls).toBeLessThan((3 * 6 * 0.04) / dx ** 2);
 });
 
+test("a level's bricks have room to step in place, and soon come back to where they began", () => {
+  const mesh = sphereMesh();
+  const p = layTunnel(mesh, { speed: 20, grid: 0, road: false, belt: false });
+  const tree = grow(mesh, p);
+  pack(tree, p).levels.forEach(({ own, shift, cap }, l) => {
+    expect(shift).toBeGreaterThanOrEqual(tree.passes[l]!.shift);
+    expect(cap).toBeGreaterThanOrEqual(own + shift);
+    expect([shift % 16, cap % 16]).toEqual([0, 0]);
+  });
+});
+
 test("finer detail settings and shorter models give smaller cells", () => {
   const car = carMesh(0.04);
   const at = (grid: number) => layTunnel(car, { speed: 66, grid, road: true, belt: true });
@@ -246,6 +264,16 @@ test("loads mirror a half model and balance the axles", () => {
   expect(read.efficiency.value).toBeCloseTo(10, 6);
   expect(read.parts.map(p => p.id)).toEqual([0]);
   expect(readLoads({ laid, readings: [], samples })).toBeNull();
+});
+
+test("loads no air could make are told from strong ones", () => {
+  const plan = layTunnel(cube(), { speed: 20, grid: 0, road: false, belt: false });
+  // A cube's whole front is 0.04 square metres, so a drag coefficient of one is 9.8 N.
+  const push = (force: V3, part = 0): Loads => new Map([[part, { force, moment: [0, 0, 0] }]]);
+  expect(wild(push([15, 5, 0]), plan)).toBe(false);
+  expect(wild(push([-98, 40, 0]), plan)).toBe(true);
+  expect(wild(push([NaN, 0, 0]), plan)).toBe(true);
+  expect(wild(push([0, 9000, 0], 255), plan)).toBe(false);
 });
 
 test("a car in one piece has its wheels found and set rolling", () => {
