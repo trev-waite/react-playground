@@ -1,4 +1,4 @@
-import { coverShape, engineCover, sectionAtX, tub } from "./bodywork";
+import { crownLine, sectionAtX, tub } from "./bodywork";
 import { boundaryLayer } from "./boundaryLayer";
 import { frontAxle, type Setup } from "./car";
 import { boardBrace, deck, floorHalf, floorLanes, floorPlan, floorTop, podBase, shoulderTop } from "./floor";
@@ -70,7 +70,7 @@ export function* wakeTraces(setup: Settings, count: number, flow: ReturnType<typ
 
 export const particleRate = 12.5;
 const noseProfile = Array.from({ length: 149 }, (_, j) => sectionAtX(tub, -4.88 + j * 0.025)[1]);
-const crowns = Array.from({ length: 93 }, (_, j) => sectionAtX(engineCover, -1.36 + j * 0.015));
+const crowns = Array.from({ length: 93 }, (_, j) => crownLine(-1.36 + j * 0.015));
 /** How many streams each view traces. */
 export const traceCount = 36;
 export const phasePeriod = 256 / particleRate;
@@ -461,9 +461,8 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
       prevSide = 0;
     for (let j = 0; j <= 186; j++) {
       const x = -1.36 + j * 0.015;
-      const [, mid, , ry, rz] = crowns[Math.min(j, crowns.length - 1)]!;
       const z = mix(0.192 + 0.065 * band, 0.152 + 0.093 * band, smooth((x + 0.67) / 0.62));
-      const crown = mid + ry * (1 - clamp(z / rz) ** (2 / coverShape)) ** (coverShape / 2);
+      const crown = crowns[Math.min(j, crowns.length - 1)]!(z);
       const h =
         floor +
         mix(
@@ -861,13 +860,13 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         drop += frontWake(x, z).rise * (1 - smooth((x + 2.75) / 0.6)) * (next - x);
         const thicker = (upper ? 1 : -1) * displacementChange * smooth((x + 2.1) / 1.2) * (1 - smooth((x + 0.4) / 0.4));
         // The grid is too coarse to hold the rear wishbone's two legs. Ribbons off the crown ride over them, and the others
-        // pass between them and the diffuser's shoulder.
+        // pass between them and the diffuser's shoulder, then over the plate on the drum.
         const beside = Math.abs(z);
         const under = Math.max(shoulderTop(x, beside), shoulderTop(x, beside - clamp(beside - podBase, 0, 0.04))) + 0.008;
         const over =
           (upper ? Math.max(0, 0.455 - y) : clamp(y, under, Math.max(0.19, under)) - y) *
           smooth((x + (upper ? 0.42 : 0.56)) / 0.13) *
-          (1 - smooth((x - 0.14) / 0.26));
+          (1 - smooth((x - (upper ? 0.14 : 0.29)) / 0.26));
         // Nor does it hold the bargeboard's brace, which falls outboard from the tub.
         const height = y - drop + thicker + over;
         const above = height - boardBrace(z);

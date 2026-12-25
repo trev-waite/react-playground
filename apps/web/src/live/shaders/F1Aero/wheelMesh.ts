@@ -1,5 +1,6 @@
 import { station, type Surface, wallWidth } from "./bodywork";
 import { frontAxle } from "./car";
+import { shell } from "./cornerMesh";
 import { alloy, boardCarbon, carbon, graphite, orange, rubber, satin, sidewall, steel, titanium, weave, wheelRing } from "./materials";
 import { along, clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import { type Mesher, stride } from "./mesher";
@@ -162,6 +163,31 @@ function brakeDuct(car: Mesher, front: boolean, s: number, hub: V, mark: (kind: 
     const seat = blade(u, 0.1),
       a = Math.atan2(seat[1] - y, seat[0] - x);
     tube(satin, seat, [x + (drumRadius - 0.012) * Math.cos(a), y + (drumRadius - 0.012) * Math.sin(a), z + s * 0.005], 0.005, 0.005, 10, 0.5);
+  }
+  if (!front) {
+    // Behind the axle a plate runs out from beside the diffuser and turns down
+    // along the tyre, with a shorter fin between them. Both hang from the drum.
+    const turned = (inner: number, outer: number, top: number, foot: number, from: number, to: number): Surface => (u, v) => {
+      const r = 0.035,
+        flat = outer - r - inner,
+        drop = top - r - foot;
+      const run = v * (flat + (pi / 2) * r + drop);
+      const turn = clamp((run - flat) / r, 0, pi / 2);
+      const down = Math.max(0, run - flat - (pi / 2) * r);
+      return [
+        mix(from, to, u),
+        top + 0.022 * u - r * (1 - Math.cos(turn)) - down,
+        s * (inner + Math.min(run, flat) + r * Math.sin(turn) + 0.2 * down),
+      ];
+    };
+    const plate = turned(0.372, 0.45, 0.158, 0.05, 0.05, 0.29);
+    const fin = turned(0.44, 0.492, 0.118, 0.052, 0.09, 0.27);
+    for (const surface of [plate, fin]) shell(car, surface, 0.0018, 16, 28);
+    for (const u of [0.12, 0.42]) {
+      const seat = plate(u, 0.45);
+      const a = Math.atan2(seat[1] - y, seat[0] - x);
+      tube(satin, seat, [x + (drumRadius - 0.004) * Math.cos(a), y + (drumRadius - 0.004) * Math.sin(a), z + s * 0.014], 0.005, 0.005, 10, 0.5);
+    }
   }
   const barrelEnd = 0.126;
   arc(weave, drumRadius, drumRadius, 0.009, barrelEnd);
@@ -594,7 +620,7 @@ export function wheel(car: Mesher, s: number, front = false) {
     mark("halfshaft");
   }
   // Bonded titanium end fittings with flats, sleeves and exposed pivot pins.
-  const link = (a: V, b: V, width: number, flat: number) => {
+  const link = (a: V, b: V, width: number, flat: number, rooted = false) => {
     const sleeve = (m: number, t: number, u: number, r: number, r2 = r, ratio = 1, n = 16) => {
       car.ride = 1 - t;
       const i = vertices.length;
@@ -602,7 +628,7 @@ export function wheel(car: Mesher, s: number, front = false) {
       for (let j = i + 9 + (n + 1) * stride; j < vertices.length; j += stride) vertices[j] = 1 - u;
     };
     sleeve(satin, 0.043, 0.953, width, width, flat, 24);
-    for (const reverse of [true, false]) {
+    for (const reverse of rooted ? [true] : [true, false]) {
       const t = (d: number) => (reverse ? 1 - d : d);
       sleeve(titanium, t(0), t(0.05), 0.012, width * 0.96, flat + 0.11);
       sleeve(graphite, t(0.048), t(0.065), width * 1.03, width * 1.02, flat + 0.025);
@@ -649,7 +675,28 @@ export function wheel(car: Mesher, s: number, front = false) {
       ],
       8,
     );
-    link(a, end, width, width < 0.025 ? 0.53 : 0.286);
+    const flat = width < 0.025 ? 0.53 : 0.286;
+    link(a, end, width, flat, true);
+    // The carbon leg flares into the bodywork it comes out of.
+    const reach = minus(end, a),
+      span = Math.hypot(...reach);
+    const up = unit(cross(reach, [0, 1, 0])),
+      side = unit(cross(reach, up));
+    const at = (u: number) => mix(-0.03, 0.1, u) / span;
+    grid(
+      weave,
+      12,
+      32,
+      (u, v) => {
+        const p = along(a, end, at(u));
+        const flare = 0.01 * (1 - smooth((u - 0.2) / 0.8)) ** 2;
+        const wide = (width * 1.02 + flare) * Math.cos(tau * v),
+          tall = (width * flat * 1.02 + flare) * Math.sin(tau * v);
+        return [p[0] + up[0] * wide + side[0] * tall, p[1] + up[1] * wide + side[1] * tall, p[2] + up[2] * wide + side[2] * tall];
+      },
+      true,
+      u => 1 - Math.max(0, at(u)),
+    );
   }
   mark("arms");
   link(head, foot, 0.019, 0.58);
