@@ -7,7 +7,7 @@ type P = [number, number, number];
 type Known = { of: string; range: [number, number]; within?: number };
 type Flow = {
   name: string;
-  kind: "vortex" | "cavity" | "step" | "body" | "cylinder";
+  kind: "vortex" | "cavity" | "step" | "floor" | "body" | "cylinder";
   /** Never looked at while anything was being tuned. */
   held?: true;
   re: number;
@@ -92,6 +92,7 @@ export const flows: Flow[] = [
   { name: "Cavity Re 1000", kind: "cavity", held: true, re: 1000, known: [], sizes: [32, 64, 128], from: 100, until: 100 },
   { name: "Step Re 100", kind: "step", re: 100, known: [{ of: "reattachment", range: [2.922, 2.922] }], sizes: [8, 12, 16, 24], from: 150, until: 150 },
   { name: "Step Re 200", kind: "step", held: true, re: 200, known: [{ of: "reattachment", range: [4.982, 4.982] }], sizes: [8, 12, 16, 24], from: 200, until: 200 },
+  { name: "Floor", kind: "floor", re: 2.7e6, known: [{ of: "thickness", range: [1, 1] }], sizes: [36, 71, 143], from: 6, until: 6 },
   { name: "Cylinder Re 100", kind: "cylinder", re: 100, mesh: across, known: [{ of: "Cd", range: [1.316, 1.35] }, { of: "St", range: [0.164, 0.165] }], sizes: [8, 12, 16, 24, 32], from: 100, until: 160 },
   { name: "Cylinder Re 40", kind: "cylinder", held: true, re: 40, mesh: across, known: [{ of: "Cd", range: [1.49, 1.54] }], sizes: [8, 12, 16, 24], from: 60, until: 70 },
   { name: "Sphere Re 100", kind: "body", re: 100, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [1.079, 1.1] }], sizes: [6, 8, 12, 16, 24, 32], from: 20, until: 25 },

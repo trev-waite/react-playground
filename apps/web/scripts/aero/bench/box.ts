@@ -9,9 +9,10 @@ const SOLID = 0xffffffff,
 
 /**
  * A plain box of one cell size, for flows with no body in them. Sides wrap round unless `solid` puts a wall
- * there, or `ends` makes the two x faces an inlet and an outlet. Walls lie on cell faces.
+ * there, or `ends` makes the two x faces an inlet and an outlet. Walls lie on cell faces. `run` says how many cells of
+ * wall the air has passed by then.
  */
-export function boxTree(o: { bricks: V3; dx: number; solid?: (x: number, y: number, z: number) => boolean; moving?: (x: number, y: number, z: number) => V3; ends?: boolean }) {
+export function boxTree(o: { bricks: V3; dx: number; solid?: (x: number, y: number, z: number) => boolean; moving?: (x: number, y: number, z: number) => V3; ends?: boolean; run?: (x: number) => number }) {
   const [BX, BY, BZ] = o.bricks;
   const own = BX * BY * BZ;
   const solid = o.solid ?? (() => false);
@@ -62,6 +63,7 @@ export function boxTree(o: { bricks: V3; dx: number; solid?: (x: number, y: numb
             r[9] = bits(0.5);
             // In a corner no one plane stands for the wall, and it holds still.
             if (faces === 1) ub.forEach((v, a) => (r[10 + a] = bits(v)));
+            r[1] = bits(o.run?.(x) ?? 0);
             r[13] = i;
             r[14] = bits(faces);
             r[15] = faces === 1 ? 1 : 0;

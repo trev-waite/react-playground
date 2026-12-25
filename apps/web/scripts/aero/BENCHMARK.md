@@ -38,6 +38,7 @@ A value inside a range counts as right, and one outside it is measured from the 
 | Taylor–Green vortex, Re 100 | exact | speed error against the analytic decay |
 | Lid-driven cavity, Re 100, 400; *1000* | speed on the centreline | Ghia, Ghia and Shin (1982), Table I |
 | Backward-facing step, Re 100; *Re 200* | reattachment at 2.922; *4.982* step heights | Erturk (2008) |
+| Bare floor, turbulent | momentum taken a metre along, over a plate's | 0.036 x / Re^0.2, from the one-seventh power law |
 | Cylinder, Re 100; *Re 40* | Cd 1.316 to 1.35, St 0.164 to 0.165; *Cd 1.49 to 1.54* | Re 100: spread of published values. Re 40: solutions on large domains or fitted grids, as gathered by [Gautier and others (2013)](https://arxiv.org/abs/1310.6641), whose own is 1.493 |
 | Sphere, Re 100; *Re 200* | Cd 1.079 to 1.10; *0.757 to 0.81* | spread of published values |
 | Ahmed body 25° | Cd 0.285 to 0.299, Cl 0.345 | see `AirLab.md` |
@@ -116,7 +117,7 @@ Each climb takes 48 to 56 seconds of solving. The four are independent, from pla
 
 Bold marks a miss past the limit `air:check` sets, or a uniform grid that came closer than the climb. The old solver's figures jump about with size: the 4° wing's drag was +6%, -25% and 0% at 72, 100 and 145 cells, so a good one is luck in part. Its lift on the 25° Ahmed body was 0.34 to 0.36 at 145 cells from four positions. The rod's was -64% on 85 MB and +8% on 35 MB. Across three positions the 25° Ahmed body's drag was 0.26 to 0.39 at 145 cells.
 
-**Climbs of the Ahmed bodies start their floor one body length ahead of them.** The old solver, the uniform grid and the table of parts below ran with a floor that starts at the inlet, and might gain from the change too. With that floor the climb's lift was 11 to 56% high, its drag 0 to 8% high at 25° and 1 to 11% at 35°, its mean miss 6.8% in drag and 12.6% in lift, and its error held 44 of 48. No held-out shape stands on a floor, so none has tested the change.
+**Climbs of the Ahmed bodies start their floor one body length ahead of them.** The old solver, the uniform grid and the table of parts below ran with a floor that starts at the inlet, and might gain from the change too. With that floor the climb's lift was 11 to 56% high, its drag 0 to 8% high at 25° and 1 to 11% at 35°, its mean miss 6.8% in drag and 12.6% in lift, and its error held 44 of 48. No held-out shape stands on a floor, so none has tested the change. Single grids of 280 cells settle at a lift near 0.19, so the climb's mean is right by luck (`FLOOR.md`).
 
 The uniform grid is a weak rival, and beating it says little. In 256 MB it has 11 cells across the cube, the disc and the plate, and its cells are thicker than half a wing. It is here because it was a goal.
 

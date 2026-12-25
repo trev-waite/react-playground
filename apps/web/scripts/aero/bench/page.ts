@@ -246,6 +246,29 @@ async function step(size: number, re: number, until: number): Promise<Result> {
   return finish(made, seconds, [], { reattachment: meets, inflow: mean });
 }
 
+/**
+ * Air at 40 m/s over a bare floor three metres long, in turbulent flow with the card's law of the wall. The momentum
+ * the floor has taken a metre along, against that of a turbulent plate, 0.036 x / Re^0.2. `size` is cells to a metre.
+ */
+async function floor(size: number, re: number, until: number): Promise<Result> {
+  const speed = 40;
+  const p: Plan = { ...boxPlan(size, [Math.ceil((3 * size) / 4), Math.ceil(size / 8), 1], re, 0.08), speed, dt: 0.08 / size / speed, nu: speed / re, road: true, laminar: false };
+  const high = 4 * p.size[1];
+  // The lid goes with the stream, so only the floor holds the air back.
+  const tree = boxTree({ bricks: p.size, dx: p.dx0, solid: (_, y) => y < 0 || y >= high, moving: (_, y) => [y < 0 ? 0 : isNew ? 1 : p.lattice, 0, 0], ends: true, run: x => x }) as unknown as Tree;
+  const made = await make(p, tree);
+  const seconds = await run(made, until * p.through);
+  const at = await read(made, p);
+  const open = Math.floor(0.6 * high);
+  const stream = at(size, open)[0];
+  let taken = 0;
+  for (let y = 0; y < open; y++) {
+    const u = at(size, y)[0] / stream;
+    taken += (u * (1 - u)) / size;
+  }
+  return finish(made, seconds, [], { thickness: taken / (0.036 * re ** -0.2), lowest: at(size, 0)[0] / stream });
+}
+
 /** Loads on a body in the open grid the card uses. */
 async function body(f: (typeof flows)[number], size: number, shift: number[] = [], from?: Origin, keep?: (o: Origin) => void, even = false): Promise<Result> {
   const mesh = f.mesh!();
@@ -411,5 +434,6 @@ window.bench = (name, size, shift, until) => {
   if (f.kind === "vortex") return vortex(size, f.re, f.until);
   if (f.kind === "cavity") return cavity(size, f.re, f.until);
   if (f.kind === "step") return step(size, f.re, f.until);
+  if (f.kind === "floor") return floor(size, f.re, f.until);
   return body(f, size, shift);
 };

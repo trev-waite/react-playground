@@ -9,7 +9,7 @@ Air Lab solves the air around any closed shape on the GPU, in the browser. Nothi
 | Shape | | Air Lab | Published | Off | Limit |
 |---|---|---:|---:|---:|---:|
 | Ahmed body 25° | Cd | 0.307 ± 0.047 | 0.285 to 0.299 | +3% | 10% |
-| Ahmed body 25° | Cl | 0.348 ± 0.130 | 0.345 | +1% | 15% |
+| Ahmed body 25° | Cl | 0.348 ± 0.130 | 0.345 | +1%, by luck: see Limits | 15% |
 | Ahmed body 35° | Cd | 0.282 ± 0.065 | 0.257 to 0.260 | +8% | 10% |
 | Ahmed body 35° | Cl | 0.08 ± 0.24 | no source found | not judged | none set |
 | Wing 8° | Cd | 0.031 ± 0.007 | 0.035 to 0.037 | -11% | 15% |
@@ -83,7 +83,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 
 ## Limits
 
-- **Lift on the 25° Ahmed body** is right on average, but one climb ends anywhere from 19% low to 25% high. Single grids at the sizes a climb reaches still read 0.47 to 0.68, and only the trend across sizes brings the estimate down. The balance of a shape with a slanted tail is less certain than its drag.
+- **Lift on the 25° Ahmed body is right by luck.** Four climbs average 0.348 against 0.345 and end anywhere from 19% low to 25% high, but on 280 cells the solver settles near 0.19. The floor adds lift and the slant loses it, and the two cancel at the sizes a climb reaches. The balance of a shape with a slanted tail is less certain than its drag. `FLOOR.md` has the measurements.
 - **Drag of the Ahmed body is right in part because errors cancel.** On the finest grids of the 25° body the nose reads 0.098 and the slant 0.098, where Ahmed measured 0.020 and 0.140. Away from the road the nose reads 0.021. The layer of slow air on a still floor grows several times too fast, so the gap under a model is still short of air. `WOBBLE.md` has the measurements.
 - **Slots a few cells wide between facing walls** can speed the air without end. It happened once in eight positions under the race car's front wing at 300 cells along, and in none of twelve from 360. The cause is not known. A dropped-in model with such slots may show it.
 - The race car is a generic shape with no measurements. Its loads are plausible for the class but not validated, and floor and tyre-contact flow are the least certain part.

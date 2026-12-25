@@ -178,7 +178,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           </tbody>
         </table>
         <p>
-          Each is the mean of four full solves, with the error one of them shows. One solve can end further off: lift on the 25° body came out from 19% low to 25% high. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
+          Each is the mean of four full solves, with the error one of them shows. Lift on the 25° body matches partly by luck: single solves end from 19% low to 25% high, and much finer cells settle near 0.19. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
         </p>
       </div>
     </aside>

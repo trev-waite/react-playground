@@ -58,7 +58,7 @@ Two causes were found. The floor ran all the way from the inlet, and the flux li
 
 ## What is left
 
-The nose still drags 0.098 on the finest grids of a climb and the slant 0.098, so the two errors still cancel in the total. A wall layer that does not thicken with the limiter would mend the first. It would show the second, so drag may well read worse before it reads better.
+The nose still drags 0.098 on the finest grids of a climb and the slant 0.098, so the two errors still cancel in the total. `FLOOR.md` takes it from here. It found the cause of the thick layer, and that the lift this change mended is right by luck.
 
 ```sh
 bun run air:wobble                               # about 25 minutes

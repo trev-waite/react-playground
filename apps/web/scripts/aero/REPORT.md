@@ -11,7 +11,7 @@
 | An error on each load | none | a 90% error that held the published value in 46 of 48 tuning readings and 16 of 16 held-out ones. It averages 19% and 13% of the load |
 | States | one | Live, Refining, Converged |
 | Mean miss in drag, ten turbulent shapes | 9%, one grid each | 6%, four climbs each. Much closer on five shapes, about the same on three, further off on the wing at 4° and 8° |
-| Lift on the 25° Ahmed body | 14% low, one grid | 1% high on average, from 19% low to 25% high over four climbs. Its floor now starts nearer the body, which the old solver was not given |
+| Lift on the 25° Ahmed body | 14% low, one grid | 1% high on average, from 19% low to 25% high over four climbs, and by luck (see What failed). Its floor now starts nearer the body, which the old solver was not given |
 | Laminar flow past blunt shapes, memory to 5% | 14 to over 46 MB | 3 to 8 MB, or 6 to 12 MB with the old solver's kind of wall |
 | Most memory held in the app | not measured | 191 MB, everything counted |
 
@@ -43,7 +43,8 @@ Turbulent flow at Reynolds numbers from 7 × 10⁴ to 6 × 10⁶ and under 100 m
 ## What failed
 
 - **Wing drag** reads low. Four other ways to read it were tried and each was worse.
-- **Lift on the 25° Ahmed body** was 11 to 56% high until the slow air on the floor was found to choke the gap under it. Starting the floor one body length ahead brought the mean of four climbs to within 1%. The finest grids still read 0.47 to 0.68, so the estimate leans on the trend across sizes, and the nose still drags five times what it should. `WOBBLE.md` has how it was found and what is left.
+- **Lift on the 25° Ahmed body** was 11 to 56% high. Starting the floor one body length ahead brought the mean of four climbs to within 1%, but that is luck: on 280 cells the solver settles near 0.19, where 0.345 was measured. Air does not come back to the slant as it should.
+- **Layers of slow air beside a wall** grow about three times too fast at 14 mm cells, and the old solver's 1.4 times. The flux limiter does it. The mend is known and waits on the slant. `FLOOR.md` has both.
 - **Air between close walls** ran away once in eight positions under the race car's front wing at 300 cells along. Starting finer avoids it there. The cause is not known.
 - **Left out:** learned corrections, a sensitivity view and reverse aerodynamics. `DECISIONS.md` 10 says why.
 
