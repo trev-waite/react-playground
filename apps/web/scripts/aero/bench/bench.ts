@@ -7,6 +7,7 @@
  *   bun run air:bench sphere --only=new       flows whose name contains a word, one solver
  *   bun run air:bench wing --sizes=145        only these sizes
  *   bun run air:bench ahmed --until=0.5       a short run, to time it
+ *   bun run air:bench cube --even=256         the new solver with cells of one size throughout, in so many megabytes
  */
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -35,15 +36,19 @@ const kept: Row[] = (await Bun.file(out).exists()) ? await Bun.file(out).json() 
 const browser = await chrome();
 try {
   for (const [name, dir] of Object.entries(solvers)) {
-    if (flags.only && flags.only !== name) continue;
+    if ((flags.only ?? (flags.even && "new") ?? name) !== name) continue;
     const page = await browser.open(dir);
     for (const f of picked)
-      for (const size of flags.sizes ? flags.sizes.split(",").map(Number) : f.sizes) {
+      for (const asked of flags.even ? [NaN] : flags.sizes ? flags.sizes.split(",").map(Number) : f.sizes) {
         const shift = flags.shift?.split(",").map(Number) as [number, number] | undefined;
-        const got = await page.evaluate(([n, s, h, u]) => window.bench(n, s, h, u), [f.name, size, shift, flags.until ? Number(flags.until) : undefined] as const).catch((e: Error) => (console.error(`${name} ${f.name} ${size}: ${e.message}`), null));
+        const until = flags.until ? Number(flags.until) : undefined;
+        const got = await page
+          .evaluate(([n, s, h, u, mb]) => (mb ? window.even(n, mb * 2 ** 20, u) : window.bench(n, s, h, u).then(r => ({ ...r, size: s }))), [f.name, asked, shift, until, Number(flags.even ?? 0)] as const)
+          .catch((e: Error) => (console.error(`${name} ${f.name} ${asked}: ${e.message}`), null));
         if (!got) continue;
-        const label = flags.as ?? name;
-        kept.splice(0, kept.length, ...kept.filter(k => !(k.solver === label && k.flow === f.name && k.size === size && k.shift === flags.shift)), { solver: label, flow: f.name, size, ...(flags.shift && { shift: flags.shift }), ...got });
+        const size = Math.round(got.size);
+        const label = flags.as ?? (flags.even ? "even" : name);
+        kept.splice(0, kept.length, ...kept.filter(k => !(k.solver === label && k.flow === f.name && k.size === size && k.shift === flags.shift)), { solver: label, flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
         const values = Object.entries(got.found).map(([k, v]) => `${k} ${v.toPrecision(4)}`);
         console.log(`${label.padEnd(5)} ${f.name.padEnd(20)} ${String(size).padStart(4)}  ${values.join("  ")}  off ${(100 * missed(f.name, got.found)).toFixed(1)}%  ${(got.cells / 1e6).toFixed(2)}M cells  ${(got.memory / 2 ** 20).toFixed(1)} MB  ${got.seconds.toFixed(1)} s  ${(got.rate / 1e6).toFixed(0)}M/s`);
         await Bun.write(out, JSON.stringify(kept));

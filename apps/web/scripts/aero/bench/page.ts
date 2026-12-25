@@ -99,7 +99,8 @@ function boxPlan(size: number, bricks: V3, re: number, lattice: number): Plan {
   const dx0 = 1 / size;
   return {
     levels: 1, dx0, origin: [0, 0, 0], size: bricks, boxes: [], flat: 0, length: 1, reach: 1,
-    bounds: { lo: [0, 0, 0], hi: [1, 1, 1] },
+    // All of it is read, so all of it counts as near the model.
+    bounds: { lo: [0, 0, 0], hi: bricks.map(n => 4 * n * dx0) as V3 },
     speed: 1, road: false, half: false, belt: 0, lattice, dt: lattice * dx0, through: size / lattice,
     reynolds: re, nu: 1 / re, laminar: true, sponge: false,
   };
@@ -308,13 +309,16 @@ function level(p: Plan): Plan {
 }
 /** Laminar flows run at half the speed of sound the card allows: they have no other way to be fast. */
 const slowly = (p: Plan): Plan => ({ ...p, lattice: 0.06, dt: (0.06 * p.dx0) / p.speed, through: p.length / p.dx0 / 0.06 });
-/** A wide tunnel, one coarse brick deep, round a cylinder a metre thick. */
+/**
+ * A wide tunnel, one coarse brick deep, round a cylinder a metre thick. It has no sponges, which would fill so
+ * shallow a tunnel, and its cylinder sits a little off the middle so that something tips the wake into shedding.
+ */
 function across(size: number, re: number): Plan {
   const levels = 4,
     dx0 = 2 ** (levels - 1) / size,
     brick = 4 * dx0;
   const tall = Math.ceil(20 / brick);
-  const origin: V3 = [-Math.ceil(15 / brick) * brick, -tall * brick, 0];
+  const origin: V3 = [-Math.ceil(15 / brick) * brick, 0.2 / size - tall * brick, 0];
   const near = (a: number, b: number, c: number): [V3, V3] => [[-a, -c, 0], [b, c, brick]];
   return slowly({
     levels, dx0, origin,
@@ -326,7 +330,7 @@ function across(size: number, re: number): Plan {
     ],
     flat: levels - 1, length: 1, reach: 6,
     bounds: { lo: [-0.5, -0.5, 0], hi: [0.5, 0.5, brick] },
-    speed: 1, road: false, half: true, belt: 0, lattice: 0, dt: 0, through: 0, reynolds: re, nu: 1 / re, laminar: true, sponge: true,
+    speed: 1, road: false, half: true, belt: 0, lattice: 0, dt: 0, through: 0, reynolds: re, nu: 1 / re, laminar: true, sponge: false,
   });
 }
 const tell = ({ solver, solved }: Made, seconds: number, trace: Trace, found: Record<string, number>): Result => ({ found, cells: solved, memory: solver.memory, seconds, rate: (solver.step * solver.work) / seconds, trace });

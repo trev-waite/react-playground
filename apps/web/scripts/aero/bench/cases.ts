@@ -75,7 +75,7 @@ function across() {
   const b = new Builder();
   const n = 256;
   const ring = (z: number) => Array.from({ length: n }, (_, k): P => [0.5 * Math.cos((2 * Math.PI * k) / n), 0.5 * Math.sin((2 * Math.PI * k) / n), z]);
-  b.loft([ring(-1), ring(100)], 0);
+  b.loft([ring(0), ring(100)], 0);
   return b.mesh(["Cylinder"], true);
 }
 
