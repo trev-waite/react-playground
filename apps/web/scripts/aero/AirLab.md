@@ -83,7 +83,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 
 ## Limits
 
-- **Lift on the 25° Ahmed body** reads 11 to 56% high, and is still falling when a climb ends. The balance of a shape with a slanted tail is less certain than its drag.
+- **Lift on the 25° Ahmed body** reads 11 to 56% high, worse than the solver before this one. Single grids at the sizes a climb reaches read higher still, 0.52 to 0.70, and the estimate leans on the trend across sizes. The balance of a shape with a slanted tail is less certain than its drag.
 - **Slots a few cells wide between facing walls** can speed the air without end. It happened once in eight positions under the race car's front wing at 300 cells along, and in none of twelve from 360. The cause is not known. A dropped-in model with such slots may show it.
 - The race car is a generic shape with no measurements. Its loads are plausible for the class but not validated, and floor and tyre-contact flow are the least certain part.
 - It needs WebGPU. Without it the card shows a still of the race car.

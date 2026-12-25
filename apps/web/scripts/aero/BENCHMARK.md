@@ -114,7 +114,7 @@ Each climb takes 48 to 56 seconds of solving. The four are independent, from pla
 | *Square plate*, Cd | +8%, 106 MB | 0, 0, 0, 0% | 100 to 147 MB | -22% |
 | *Rod end on*, Cd | +5%, 142 MB | -6, -6, -6, -5% | 94 MB | **0%**, 283 MB, 269 s |
 
-Bold marks a miss past the limit `air:check` sets, or a uniform grid that came closer than the climb. The old solver's figures jump about with size: the 4° wing's drag was +6%, -25% and 0% at 72, 100 and 145 cells, so a good one is luck in part. The rod's was -64% on 85 MB and +8% on 35 MB. Across three positions the 25° Ahmed body's drag was 0.26 to 0.39 at 145 cells.
+Bold marks a miss past the limit `air:check` sets, or a uniform grid that came closer than the climb. The old solver's figures jump about with size: the 4° wing's drag was +6%, -25% and 0% at 72, 100 and 145 cells, so a good one is luck in part. Its lift on the 25° Ahmed body was better than the climb's, though: 0.34 to 0.36 at 145 cells from four positions. The rod's was -64% on 85 MB and +8% on 35 MB. Across three positions the 25° Ahmed body's drag was 0.26 to 0.39 at 145 cells.
 
 The uniform grid is a weak rival, and beating it says little. In 256 MB it has 11 cells across the cube, the disc and the plate, and its cells are thicker than half a wing. It is here because it was a goal.
 

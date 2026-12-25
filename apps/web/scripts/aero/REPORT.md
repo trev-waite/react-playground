@@ -1,16 +1,17 @@
 # Air Lab: accuracy per megabyte
 
-**Not every goal passed.** The solver holds a cell in less than half the memory, comes closer to published drag on most shapes, and puts an error on every load that held up on shapes it was never tuned on. It is not within 5% on every load, and its errors are wide.
+**Not every goal passed.** The solver holds a cell in less than half the memory, comes closer to published drag on average, and puts an error on every load that held up on shapes it was never tuned on. It is not within 5% on every load, its errors are wide, and lift on the 25° Ahmed body got worse.
 
 ## What there was, and what there is now
 
 | | Before (`e8e4abc`) | Now |
 |---|---|---|
 | Memory for a solved cell, on the grids each runs | 97 to 149 bytes | 41 to 52 bytes |
-| A solve | one grid from still air, one reading | a climb of 10 to 18 grids, or 3 for the race car, each from the last one's air, weighed together |
+| A solve | one grid from still air, one reading | a climb of 10 to 17 grids, or 3 for the race car, each from the last one's air, weighed together |
 | An error on each load | none | a 90% error that held the published value in 44 of 48 tuning readings and 16 of 16 held-out ones. It averages 18% and 13% of the load |
 | States | one | Live, Refining, Converged |
-| Mean miss in drag, ten turbulent shapes | 9%, one grid each | 6%, four climbs each |
+| Mean miss in drag, ten turbulent shapes | 9%, one grid each | 6%, four climbs each. Much closer on five shapes, about the same on three, further off on the wing at 4° and 8° |
+| Lift on the 25° Ahmed body | 14% low, one grid | 31% high, four climbs |
 | Laminar flow past blunt shapes, memory to 5% | 14 to over 46 MB | 3 to 8 MB, or 6 to 12 MB with the old solver's kind of wall |
 | Most memory held in the app | not measured | 191 MB, everything counted |
 
@@ -33,7 +34,7 @@ Searches found relatives of each part and no equivalent of the whole: population
 | No equivalent found | Yes | by web search, not a professional patent search |
 | Ten minutes without a fault or a missed frame | **In part** | 11 minutes, no crash or lost GPU. Some frames were late |
 | A demo of old beside new | Yes | `bun run air:demo` |
-| A fresh reviewer gets the same results | **In part** | every number it reran came out the same. It also found a crash, a memory peak of 253 MB and four claims that were too strong. Those are mended and corrected here |
+| A fresh reviewer gets the same results | **In part** | runs repeated at the same settings came out within a tenth of a percent. From a new grid position, lift on the 25° Ahmed body and drag of the wing at 6° fell outside the spread first reported, and are now part of it. It also found a crash, a memory peak of 253 MB and a dozen claims that were unfair or too strong. Those are mended, and it checked the mending |
 
 ## Where it holds
 
@@ -42,7 +43,7 @@ Turbulent flow at Reynolds numbers from 7 × 10⁴ to 6 × 10⁶ and under 100 m
 ## What failed
 
 - **Wing drag** reads low. Four other ways to read it were tried and each was worse.
-- **Lift on the 25° Ahmed body** reads high, and is still falling when a climb ends. More cells on the roof, in the far field and one more size made no difference or made drag worse.
+- **Lift on the 25° Ahmed body** is worse than it was. The old solver read 0.30 on its finest grid, and within 5% of the published 0.345 at 145 cells. The finest grids of a climb read 0.52 to 0.70, and only the trend across sizes brings the estimate down to 0.38 to 0.54. In two climbs of four it was still falling at the end. More cells on the roof, in the far field and one more size made no difference or made drag worse.
 - **Air between close walls** ran away once in eight positions under the race car's front wing at 300 cells along. Starting finer avoids it there. The cause is not known.
 - **Left out:** learned corrections, a sensitivity view and reverse aerodynamics. `DECISIONS.md` 10 says why.
 

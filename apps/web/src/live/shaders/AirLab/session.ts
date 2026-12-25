@@ -307,11 +307,20 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
       asked = -1;
       // The next grids go on from its place in the climb, so that none sits where this one does.
       last = hasty() ? Infinity : run.rung + top - run.size + AGAIN;
-      void takeOver({ grid: run.solver.grid, plan: run.plan, rung: run.rung, size: run.size }, mine).catch(give(mine));
+      void takeOver({ grid: run.solver.grid, plan: run.plan, rung: run.rung, size: run.size }, mine).catch(e => {
+        if (mine !== turn || !(e instanceof TooFine)) return give(mine)(e);
+        // No room for two of this grid, so it starts again from a coarse one.
+        swapping = false;
+        stopSolving();
+        lay(c);
+      });
       return send("running");
     }
-    leaving = true;
     shape = form;
+    lay(c);
+  }
+  function lay(c: Case) {
+    leaving = true;
     asked = -1;
     waiting = null;
     worker.ask({ lay: c });
@@ -376,8 +385,10 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   async function promote() {
     const old = shown;
     shown = run;
-    await fits(() => renderer!.attach(run!.solver, run!.plan));
-    if (old !== run) old?.solver.dispose();
+    await fits(() => {
+      renderer!.attach(run!.solver, run!.plan);
+      if (old !== run) old?.solver.dispose();
+    });
   }
   /** Once a grid's loads are averaged, moves to the next, or ends the climb. */
   function climb() {
