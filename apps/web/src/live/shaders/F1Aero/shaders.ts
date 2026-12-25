@@ -314,7 +314,19 @@ void main(){
           float aa=max(.0005,.55*fwidth(h-belt));
           if(p.x< -1.28)ink=mix(vec3(.065,.069,.078),ink,smoothstep(-aa,aa,h-belt));
           if(p.x< -3.86)ink=vec3(.065,.069,.078);
-          if(p.x> -1.65 && p.x<-.27 && p.x+.93*h>-.954 && p.x+.93*h<-.336)ink=vec3(.06,.067,.086);
+          // Baku's black band falls forwards across the cover, from the airbox to the pod.
+          float slant=p.x-1.2*h,edge=.55*fwidth(slant)+.0005;
+          ink=mix(ink,vec3(.06,.067,.086),smoothstep(-edge,edge,slant+2.24)*(1.-smoothstep(-edge,edge,slant+1.42)));
+          // The cover's shut line climbs from the pod, then turns aft under the airbox.
+          vec2 shut=vec2(-1.47-p.x,h-.685-.07*(p.x+1.47))+.022;
+          float gap=abs(length(max(shut,0.))+min(max(shut.x,shut.y),0.)-.022),px=max(fwidth(gap),.0001);
+          if(p.x> -1.65&&p.x< -1.2&&z>.14)ink*=1.-.77*(1.-smoothstep(.0006,.0006+px,gap))*min(1.,.0018/px);
+          // The survival cell's lower side is satin weave, back to the floor's inlet.
+          float satin=smoothstep(-2.95,-2.75,p.x)*(1.-smoothstep(-1.75,-1.6,p.x))*(1.-smoothstep(.26,.38,h));
+          if(satin>0.){
+            ink=mix(ink,vec3(.05,.051,.054)+.05*twill(p,r),satin);
+            rough=mix(rough,.62,satin);
+          }
           // Bare carbon below the sidepod overhang, and under the cover behind it.
           if(p.x> -1.8 && p.x<.4 && h<mix(.31,.41,smoothstep(-.7,-.45,p.x)))ink=vec3(.057,.058,.062);
         }
@@ -324,7 +336,7 @@ void main(){
           ink=mix(vec3(.061,.071,.094),vec3(1.,.265,.046),smoothstep(.044,.05,edge));
           ink=mix(ink,vec3(1.,.475,.047),smoothstep(.156,.162,edge));
           ink*=1.-.68*soft(edge-.024,.007);
-          if(abs(p.z)<.024)ink=mix(vec3(.054,.057,.06),vec3(1.,.46,.036),smoothstep(-.037,-.032,edge));
+          if(abs(p.z)<.024)ink=mix(vec3(.054,.057,.06),vec3(1.,.475,.047),smoothstep(-.001,.001,p.x-1.2*(p.y-rideAt(p))+1.42));
         }
       }
       if(k==14){
@@ -392,6 +404,10 @@ void main(){
         ink=(k==16?vec3(.078,.081,.086):vec3(.049,.05,.053))+loom*.05;
         rough=k==0?.31:.164;
         shine=(k==0?.178:.276)+.092*loom;
+        // The floor is bare, satin weave, with no lacquer to glint.
+        float h=p.y-rideAt(p);
+        float bare=step(-2.6,p.x)*(1.-smoothstep(.2,.24,h))*(1.-smoothstep(.3,.36,p.x))*max(1.-smoothstep(.66,.74,z),smoothstep(-1.95,-1.75,p.x));
+        rough=mix(rough,.62,bare);
         if(k==10){
           float t=.5+.5*cos(uv.x*3.14159);
           float text=texture(marks,vec2(1.-uv.y,.802+.194*t)).r;
@@ -448,10 +464,11 @@ void main(){
     if(road.z>0.&&k!=1&&(k<13||k>18||k==16))c=c*1.3+ink*.14;
     c+=vec3(.26,.315,.407)*fresnel*(1.-rough*.64);
     if(k==1||k==13||k==14||k==15||k==18){
-      c+=vec3(.255,.257,.26)*soft(r.y+.21*r.z-.45,.025)*smoothstep(.28,.81,-r.x)*(.48+.52*sun);
-      c+=vec3(.119,.118,.111)*soft(r.x+.47*r.z-.35,.082)*smoothstep(.2,.7,r.y);
+      float lacquer=1.-smoothstep(.31,.62,rough);
+      c+=vec3(.255,.257,.26)*soft(r.y+.21*r.z-.45,.025)*smoothstep(.28,.81,-r.x)*(.48+.52*sun)*lacquer;
+      c+=vec3(.119,.118,.111)*soft(r.x+.47*r.z-.35,.082)*smoothstep(.2,.7,r.y)*lacquer;
     }else if(k==0||k==12){
-      c+=vec3(.264,.257,.242)*soft(r.z-.39*r.x-.275,.023)*smoothstep(-.06,.52,r.y);
+      c+=vec3(.264,.257,.242)*soft(r.z-.39*r.x-.275,.023)*smoothstep(-.06,.52,r.y)*(1.-smoothstep(.31,.62,rough));
     }
     if(eye.y<0.)c+=vec3(.44,.46,.49)*pow(max(dot(n,normalize(vec3(.42,-1.,.2*sign(p.z)))),0.),7.);
     c*=ao;

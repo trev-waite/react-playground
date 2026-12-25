@@ -1,5 +1,5 @@
 import { station, type Surface } from "./bodywork";
-import { fencePoint, floorFences, floorHalf, floorPlan, floorTop, podBase, podCrest, podFlank, podInside, podShape, podSpan, slotRoot } from "./floor";
+import { fencePoint, floorFences, floorHalf, floorPlan, floorTop, podBase, podCrest, podCrown, podInside, podFlank, podReach, podSpan, podToe, slotRoot, wallGap } from "./floor";
 import { carbon, weave } from "./materials";
 import { clamp, cross, minus, mix, pi, smooth, table, tau, unit, type V } from "./maths";
 import type { Mesher } from "./mesher";
@@ -71,32 +71,33 @@ function sheetPoint(index: number, u: number, v: number): V {
   return [x, mix(y0, y1, climbs ? u ** 1.7 : 1 - (1 - u) ** 1.4), spread(x, mix(z0, z1, climbs ? u * u : u ** 3))];
 }
 
+/** A thin sheet with rounded edges, thickened along its own normal. */
+export function shell({ grid }: Mesher, surface: Surface, r: number, rows: number, cols: number) {
+  const normal = (u: number, v: number) => {
+    const near = 1e-3;
+    const du = minus(surface(Math.min(1, u + near), v), surface(Math.max(0, u - near), v));
+    const dv = minus(surface(u, Math.min(1, v + near)), surface(u, Math.max(0, v - near)));
+    return unit(cross(du, dv));
+  };
+  const offset = (p: V, n: V, by: number): V => [p[0] + n[0] * by, p[1] + n[1] * by, p[2] + n[2] * by];
+  for (const side of [-r, r]) grid(weave, rows, cols, (u, v) => offset(surface(u, v), normal(u, v), side));
+  for (const end of [0, 1])
+    for (const chordwise of [true, false])
+      grid(weave, chordwise ? rows : cols, 4, (t, v) => {
+        const at = (q: number): [number, number] => (chordwise ? [t, q] : [q, t]);
+        const p = surface(...at(end));
+        const out = unit(minus(p, surface(...at(end ? 0.99 : 0.01))));
+        return offset(offset(p, normal(...at(end)), r * Math.cos(pi * v)), out, r * Math.sin(pi * v));
+      });
+}
+
 /** The floor's rear corner on side `s`: its slots, the fences on its edge and the diffuser's shoulder beside them. */
-export function floorCorner({ grid, laminate }: Mesher, s: number) {
+export function floorCorner(car: Mesher, s: number) {
+  const { grid, laminate } = car;
   const { step, skin, wall, corner, cut } = floorPlan;
   const mirror = ([x, y, z]: V): V => [x, y, s * z];
 
-  /** A thin sheet with rounded edges, thickened along its own normal. */
-  function shell(surface: Surface, r: number, rows: number, cols: number) {
-    const normal = (u: number, v: number) => {
-      const near = 1e-3;
-      const du = minus(surface(Math.min(1, u + near), v), surface(Math.max(0, u - near), v));
-      const dv = minus(surface(u, Math.min(1, v + near)), surface(u, Math.max(0, v - near)));
-      return unit(cross(du, dv));
-    };
-    const offset = (p: V, n: V, by: number): V => [p[0] + n[0] * by, p[1] + n[1] * by, p[2] + n[2] * by];
-    for (const side of [-r, r]) grid(weave, rows, cols, (u, v) => mirror(offset(surface(u, v), normal(u, v), side)));
-    for (const end of [0, 1])
-      for (const chordwise of [true, false])
-        grid(weave, chordwise ? rows : cols, 4, (t, v) => {
-          const at = (q: number): [number, number] => (chordwise ? [t, q] : [q, t]);
-          const p = surface(...at(end));
-          const out = unit(minus(p, surface(...at(end ? 0.99 : 0.01))));
-          return mirror(offset(offset(p, normal(...at(end)), r * Math.cos(pi * v)), out, r * Math.sin(pi * v)));
-        });
-  }
-
-  for (const index of sheets.keys()) shell((u, v) => sheetPoint(index, u, v), 0.0028, 14, 36);
+  for (const index of sheets.keys()) shell(car, (u, v) => mirror(sheetPoint(index, u, v)), 0.0028, 14, 36);
   // Each slat's front edge rolls into a fat round lip, which thins away past its hook.
   for (const index of [1, 2, 3]) {
     const reach = index < 3 ? 0.66 : 1;
@@ -121,8 +122,8 @@ export function floorCorner({ grid, laminate }: Mesher, s: number) {
 
   // Behind the corner the floor's rear edge runs from the diffuser's sidewall to
   // a square step, and stands up from there to the wall's peak.
-  const inner = (x: number) => mix(0.44, 0.405, smooth((x - cut) / 0.35));
-  const tail = (z: number) => mix(-0.285, peak, clamp((z - inner(-0.285)) / (slotRoot(peak) - inner(-0.285))));
+  const end = podToe(-0.285);
+  const tail = (z: number) => mix(-0.285, peak, clamp((z - end) / (slotRoot(peak) - end)));
   laminate(
     weave,
     (u, v) => {
@@ -139,11 +140,11 @@ export function floorCorner({ grid, laminate }: Mesher, s: number) {
   const sweep = (u: number, v: number): V => {
     const share = v ** 2.2;
     const x = mix(cut, mix(-0.285, peak, share), u);
-    const z = mix(inner(x), slotRoot(x), share);
+    const z = mix(podToe(x), slotRoot(x), share);
     const base = floorTop(x, z);
     const height = wallTop(clamp(x + 0.027 * (1 - share) * -u, cut, peak));
-    const square = smooth(share / 0.07) * (0.93 + 0.07 * share);
-    return [x, mix(base - 0.002 + 0.0024 * smooth(share / 0.02), height, mix(share ** 3, square, smooth((x + 0.56) / 0.25))), z];
+    const square = smooth(share / 0.16) * (0.93 + 0.07 * share);
+    return [x, mix(base - 0.002 + 0.0024 * smooth(share / 0.02), height, mix(share ** 3, square, smooth((x + 0.5) / 0.19))), z];
   };
   grid(weave, 30, 32, (u, v) => mirror(sweep(u, v)));
   const lip = 0.005;
@@ -156,8 +157,8 @@ export function floorCorner({ grid, laminate }: Mesher, s: number) {
     return [x + (lip / 2) * Math.sin(pi * u), y - (lip / 2) * (1 - Math.cos(pi * u)), s * z];
   });
   const ledge = (u: number, v: number): V => {
-    const z = mix(wall, inner(-0.285), v);
-    return [mix(corner, mix(podSpan.scoop + 0.002, tail(z), smooth((z - 0.368) / 0.037)), u), step, s * z];
+    const z = mix(wall, end, v);
+    return [mix(corner, mix(podSpan.scoop + 0.002, tail(z), smooth((z - end + 0.037) / 0.037)), u), step, s * z];
   };
   for (const rise of [0, skin]) grid(weave, 8, 10, (u, v) => {
     const [x, y, z] = ledge(u, v);
@@ -171,24 +172,18 @@ export function floorCorner({ grid, laminate }: Mesher, s: number) {
   // The shoulder swells out of the floor over the diffuser's sidewall, then its
   // flank scoops back in to the wall behind. Its crown runs on as the
   // diffuser's top until the roof below catches up.
-  const { start, scoop, end } = podSpan;
-  grid(weave, 52, 28, (u, v) => {
-    const x = mix(start, mix(scoop - 0.02, scoop, smooth(v * 2)), u);
-    const turn = (pi / 2) * v;
-    const { half, flare } = podFlank(x);
-    const drop = Math.cos(turn) ** (2 / podShape);
-    const base = floorTop(x, 0.5) - 0.002;
-    // Its foot stays clear of the hollow under the step.
-    const reach = inner(x) - 0.002 + 3 * Math.max(0, corner - x);
-    return mirror([x, mix(base, podCrest(x), drop), Math.min(reach, podBase + half * Math.sin(turn) ** (2 / podShape) + flare * (1 - drop) ** 5)]);
+  const { start, scoop, end: exit } = podSpan;
+  grid(weave, 60, 36, (u, v) => {
+    const x = mix(start, scoop, u);
+    return mirror([x, podFlank(x, v), podBase + v * podReach(x, v)]);
   });
   grid(weave, 60, 18, (u, v) => {
-    const x = mix(start, end, u);
-    const z = mix(podInside(x), podBase, v);
-    return mirror([x, mix(floorTop(x, z) + 0.0004, podCrest(x), smooth(v)), z]);
+    const x = mix(start, exit, u);
+    return mirror([x, mix(floorTop(x, podInside(x)) + 0.0004, podCrest(x), podCrown(v)), mix(podInside(x), podBase, v)]);
   });
-  grid(weave, 32, 3, (u, v) => {
-    const x = mix(scoop - 0.02, end, u);
-    return mirror([x, podCrest(x), mix(podBase, wall + 0.0145, v)]);
+  grid(weave, 32, 10, (u, v) => {
+    const x = mix(scoop, exit, u);
+    const turn = (pi / 2) * v;
+    return mirror([x, podCrest(x) - wallGap * (1 - Math.cos(turn)), podBase + wallGap * Math.sin(turn)]);
   });
 }

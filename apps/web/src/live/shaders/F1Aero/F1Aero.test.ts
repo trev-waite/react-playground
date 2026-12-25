@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { settle, wheelbase } from "./aeroPlatform";
 import { chassis } from "./bodyMesh";
-import { intakePoint, podFoot, wallWidth } from "./bodywork";
+import { coverWidth, engineCover, intakePoint, podFoot, tub, wallWidth } from "./bodywork";
 import { baseline } from "./car";
 import { boundaryLayer, diffuserLayer } from "./boundaryLayer";
 import { measured } from "./bodyShapeData";
@@ -165,6 +165,17 @@ test("front assembly scales with dynamic pressure independently of rear flap ang
   expect(a.frontDrag).toBeGreaterThan(0);
   expect(a.frontLoad).toBeCloseTo(4 * b.frontLoad, 7);
   expect(a.frontDrag).toBeCloseTo(4 * b.frontDrag, 7);
+});
+
+test("the keel's tail ends ahead of the diffuser's exit and leaves its middle open", () => {
+  const { vertices: v } = car;
+  const roof = (x: number) => floorPlan.step + ramp(x);
+  expect(deck(-.3, 0)).toBeLessThan(.01);
+  expect(deck(floorPlan.exit, 0)).toBeCloseTo(roof(floorPlan.exit), 6);
+  for (let i = 0; i < v.length; i += 10) {
+    const [x, y, z] = [v[i]!, v[i + 1]!, Math.abs(v[i + 2]!)];
+    if (x > .21 && x < floorPlan.exit && z < .2 && y > 0) expect(y).toBeGreaterThan(roof(x) - .001);
+  }
 });
 
 test("sidepod ribbons cover the crown and undercut without crossing the bodywork", () => {
@@ -346,6 +357,12 @@ test("the floor's rear corner clears the rear tyre at the highest ride", () => {
     clearance = Math.min(clearance, Math.hypot(x, y + highest - hubHeight(rearTyre)) - section(across));
   }
   expect(clearance).toBeGreaterThan(.002);
+});
+
+test("the engine cover starts on the tub's last section, with no step between them", () => {
+  const seam = engineCover[0]![0];
+  expect(tub.at(-1)![0]!).toBeGreaterThanOrEqual(seam);
+  for (let y = .1; y < .7; y += .02) expect(Math.abs(coverWidth(seam, y) - wallWidth(seam, y, 0))).toBeLessThan(.003);
 });
 
 test("the shoulder's crown runs into the diffuser's slope without a crease", () => {
@@ -948,6 +965,12 @@ test("the floor's inlet opens forwards under a closed roof, with vanes only belo
   // The vanes block a line across the mouth, and hang clear of the road.
   expect(blocked([-2.1, .1, .41], [-2.1, .1, .56])).toBe(true);
   expect(blocked([-2.1, .05, .41], [-2.1, .05, .56])).toBe(false);
+  // The chassis side closes the duct's inner end, until the roof comes down to the shelf.
+  for (const x of [-2.12, -2.09, -2.06]) for (const share of [.3, .6, .9]) {
+    const y = .03 + (deck(x, .36) - .03) * share;
+    const walls = [.38, .34, .3, .26].filter(z => blocked([x, y, z], [x, y, z - .04]));
+    expect(walls).not.toBeEmpty();
+  }
 });
 
 test("the headrest wraps the driver's helmet from the rim, under the halo", () => {

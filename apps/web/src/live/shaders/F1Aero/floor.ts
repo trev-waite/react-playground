@@ -36,16 +36,21 @@ export function fencePoint({ front, back, low, high, curl, bow }: Fence, u: numb
   ];
 }
 
-export const keelHalf = table([
+const keelBow = table([
   [-2.825, 0.051],
-  [-2, 0.34],
+  [-2.25, 0.279],
+  [-2.1, 0.33],
+  [-2, 0.358],
   [-1.85, 0.39],
-  [-1.05, 0.39],
-  [-0.775, 0.35],
-  [-0.625, 0.3],
-  [-0.475, 0.24],
-  [0.3, 0.075],
 ]);
+/** The keel's boat tail wraps the gearbox, then rounds off from its shoulder to its end under the diffuser's roof. */
+export const keelTail = { shoulder: -0.05, end: 0.2 };
+export const keelHalf = (x: number) => {
+  const closing = clamp((x - keelTail.shoulder) / (keelTail.end - keelTail.shoulder));
+  return mix(keelBow(x), 0.15, smooth((x + 1.1) / 0.95)) * Math.sqrt(1 - closing * closing);
+};
+/** The tail's foot sweeps up from the reference plane at 0 to the diffuser's roof at 1, so the exit is open across the middle. */
+export const keelSweep = (x: number) => smooth((x + 0.3) / (keelTail.end + 0.3)) ** 1.5;
 
 // The leading edge rolls up, so air meets a rounded lip on its way under.
 export const entry = (x: number) => 0.02 * (1 - smooth((x - floorPlan.lead) / 0.15)) ** 1.5;
@@ -97,7 +102,7 @@ const inletMean = table(
 // Mean height gained by the channel between the sidewalls, net of the keel and the rounded corners.
 export const channelRise = (x: number) =>
   inletMean(x) +
-  (floorPlan.step + entry(x) + ramp(x)) * (1 - Math.min(1, keelHalf(x) / floorPlan.wall)) -
+  (floorPlan.step + entry(x) + ramp(x)) * (1 - (1 - keelSweep(x)) * Math.min(1, keelHalf(x) / floorPlan.wall)) -
   ((1 - pi / 4) * roofCorner(x) ** 2) / floorPlan.wall;
 
 // Each station of the bargeboard's two panels: x, foot, crown, z and cant.
@@ -169,7 +174,7 @@ export const floorLanes = [
 // inlet's vanes. The keel's rounded flank spreads its step over 60 mm.
 export function channelRoof(x: number, z: number) {
   const side = Math.abs(z);
-  const flank = smooth((side - keelHalf(x) - 0.006) / 0.06);
+  const flank = mix(smooth((side - keelHalf(x) - 0.006) / 0.06), 1, keelSweep(x));
   const radius = roofCorner(x);
   const corner = radius - Math.sqrt(Math.max(0, radius ** 2 - clamp(side - floorPlan.wall + radius, 0, radius) ** 2));
   return flank * (floorPlan.step + entry(x) + Math.max(0, ramp(x) - corner) * (1 - smooth((side - floorPlan.wall) / 0.02)));
@@ -202,35 +207,47 @@ export const floorStrips = Array.from({ length: 160 }, (_, i) => {
 // tail. Its flank scoops back in to the sidewall at `scoop`.
 export const podSpan = { start: -0.6, scoop: -0.265, end: floorPlan.exit };
 export const podBase = 0.33;
-const wallGap = 0.0305;
-/** How square the flank's section is: 2 would be an ellipse. */
-export const podShape = 2.7;
+/** How far the sidewall stands outboard of the crest, and the radius of the shoulder between them. */
+export const wallGap = 0.0305;
+
+/** The line where the shoulder's flank has flared out flat, and the slots' inner wall starts to climb. */
+export const podToe = (x: number) => mix(0.478, 0.408, smooth((x - floorPlan.cut) / 0.4));
+
+const swell = (x: number) => smooth((x - podSpan.start) / 0.2);
 
 export const podCrest = (x: number) => {
   const roof = floorTop(x, 0);
   // The crown levels off, then takes up the diffuser's slope with no crease between them.
   const over = (0.188 - roof) / 2;
   const blend = 0.012 * smooth((podSpan.end - x) / 0.25);
-  return roof + 0.0006 + (over + Math.hypot(over, blend)) * smooth((x - podSpan.start) / 0.2);
+  return roof + 0.0006 + (over + Math.hypot(over, blend)) * swell(x);
 };
 
-/** Where the crown's inboard side meets the roof. It widens along the slope. */
-export const podInside = (x: number) => mix(0.18, 0.06, smooth((x + 0.35) / 0.4));
+/** Where the crown's inboard side meets the roof, under the gearbox. */
+export const podInside = (x: number) => mix(0.1, 0.03, smooth((x + 0.35) / 0.4));
+/** The crown's height over its inboard side, from the roof at 0 to the full crest at 1. */
+export const podCrown = (t: number) => smooth(t / 0.7);
 
-export const podFlank = (x: number) => {
-  const closed = smooth((x - podSpan.scoop + 0.12) / 0.12);
-  return {
-    half: mix(0.04 + 0.075 * smooth((x - podSpan.start) / 0.17), wallGap, closed),
-    flare: 0.03 * (1 - 0.7 * closed),
-  };
-};
+/** The flank's height, `t` of the way from the crest to its toe: a round shoulder, then a wide flare into the floor. The toe rises later than the crest, so it sweeps back. */
+export function podFlank(x: number, t: number) {
+  const base = floorTop(x, 0.5) - 0.002;
+  const late = x > podSpan.start ? swell(x - 0.14 * t ** 1.25) / swell(x) : 0;
+  const height = podCrest(x) - base;
+  // At the scoop the flare has become the sidewall, upright below its rounded shoulder.
+  const upright = t < 1 ? 1 - (wallGap * (1 - Math.sqrt(1 - t * t))) / height : 0;
+  return base + height * mix((1 - smooth(t ** 1.15)) * late, upright, smooth((x - podSpan.scoop + 0.06) / 0.06));
+}
+/** How far the flank reaches from the crest. It scoops back in to the sidewall behind, its foot ahead of its shoulder. */
+export const podReach = (x: number, t: number) =>
+  mix(podToe(x) - 0.002 - podBase, wallGap, smooth((x - podSpan.scoop + 0.135 - 0.04 * (1 - t)) / 0.095));
 
 /** The top of the floor beside the rear tyre, over the shoulder where it covers the point and the crest outboard of it. */
 export function shoulderTop(x: number, z: number) {
   const crest = 0.09 * smooth((x + 0.5) / 0.17) * (1 - smooth((x + 0.3) / 0.06)) * smooth((z - 0.36) / 0.04) * (1 - 0.4 * smooth((z - 0.5) / 0.2));
   const top = floorTop(x, z) + crest;
   if (x < podSpan.start || x > podSpan.end) return top;
-  const outside = (z - podBase) / podFlank(x).half;
-  const cover = outside > 0 ? Math.max(0, 1 - outside ** podShape) ** (1 / podShape) : smooth((z - podInside(x)) / (podBase - podInside(x)));
+  const outside = (z - podBase) / podReach(x, 0.5);
+  if (outside > 0) return Math.max(top, podFlank(x, Math.min(1, outside)));
+  const cover = podCrown((z - podInside(x)) / (podBase - podInside(x)));
   return mix(top, Math.max(top, podCrest(x)), cover);
 }

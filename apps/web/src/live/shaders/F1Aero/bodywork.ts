@@ -68,34 +68,41 @@ export const cellStations = [
 ];
 
 export const cellWidth = (x: number) => sectionAtX(cellStations, x)[3];
-export const coverShape = 0.81;
 
+/** A section of the engine cover: x, waist height, rise to the crown, drop to the keel and half-width, then how square it is in height and in width. */
+type CoverSection = [number, number, number, number, number, number, number];
+
+// The cover carries on from the tub's last section, so the two read as one skin.
 export const engineCover = [
-  [-1.692, 0.412, 0, 0.101, 0.133],
-  [-1.644, 0.417, 0, 0.17, 0.196],
-  [-1.565, 0.41, 0, 0.263, 0.263],
-  [-1.49, 0.37, 0, 0.35, 0.299],
-  [-1.39, 0.4, 0, 0.381, 0.306],
-  [-1.25, 0.427, 0, 0.407, 0.306],
-  [-1.038, 0.409, 0, 0.382, 0.304],
-  [-0.695, 0.374, 0, 0.322, 0.301],
-  [-0.43, 0.362, 0, 0.278, 0.293],
-  [-0.27, 0.36, 0, 0.252, 0.28],
-  [-0.17, 0.36, 0, 0.238, 0.268],
-];
+  [-1.484, 0.4326, 0.2874, 0.4136, 0.297, 0.78, 0.72],
+  [-1.41, 0.43, 0.313, 0.412, 0.2975, 0.784, 0.74],
+  [-1.335, 0.428, 0.352, 0.41, 0.3, 0.794, 0.772],
+  [-1.25, 0.426, 0.385, 0.407, 0.3025, 0.804, 0.8],
+  [-1.15, 0.42, 0.396, 0.398, 0.3045, 0.81, 0.81],
+  [-1.038, 0.409, 0.382, 0.382, 0.304, 0.81, 0.81],
+  [-0.695, 0.374, 0.322, 0.322, 0.301, 0.81, 0.81],
+  [-0.43, 0.362, 0.278, 0.278, 0.293, 0.81, 0.81],
+  [-0.27, 0.36, 0.252, 0.252, 0.28, 0.81, 0.81],
+  [-0.17, 0.36, 0.238, 0.238, 0.268, 0.81, 0.81],
+] satisfies CoverSection[];
+
+const coverAt = (x: number) => station(engineCover, whereX(engineCover, x)) as CoverSection;
 
 /** Where the cover ends, open round the tailpipe. */
 export const coverTail = engineCover.at(-1)![0]!;
 
 export function coverWidth(x: number, y: number) {
-  const [, mid, , ry, rz] = sectionAtX(engineCover, x);
-  return rz * (1 - clamp(Math.abs(y - mid) / ry) ** (2 / coverShape)) ** (coverShape / 2);
+  const [, mid, up, down, half, tall, wide] = coverAt(x);
+  return half * (1 - clamp(Math.abs(y - mid) / (y > mid ? up : down)) ** (2 / tall)) ** (wide / 2);
 }
 
-export const coverCrown = (x: number, z: number) => {
-  const [, mid, , ry, rz] = sectionAtX(engineCover, x);
-  return mid + ry * (1 - clamp(Math.abs(z) / rz) ** (2 / coverShape)) ** (coverShape / 2);
-};
+/** The height of the cover's crown at `x`, by its distance from the centreline. */
+export function crownLine(x: number) {
+  const [, mid, up, , half, tall, wide] = coverAt(x);
+  return (z: number) => mid + up * (1 - clamp(Math.abs(z) / half) ** (2 / wide)) ** (tall / 2);
+}
+
+export const coverCrown = (x: number, z: number) => crownLine(x)(z);
 
 // Centreline of the halo, from inside the engine cover to the pillar.
 export const haloRail = [

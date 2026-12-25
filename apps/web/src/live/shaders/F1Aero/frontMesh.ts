@@ -68,7 +68,8 @@ function pylon({ grid, ellipsoid }: Mesher, s: number) {
     28,
     28,
     (u, a) => {
-      const flare = (1 - smooth(u / 0.2)) ** 2,
+      // It spreads into the wing below and the nose above.
+      const flare = (1 - smooth(u / 0.2)) ** 2 + 0.9 * smooth((u - 0.45) / 0.45) ** 2,
         bend = (pi / 2) * u ** 1.4;
       const at = -4.105 + 0.07 * u + (0.056 + 0.016 * flare + 0.012 * u) * Math.cos(tau * a);
       const off = (0.009 + 0.012 * flare) * Math.sin(tau * a);

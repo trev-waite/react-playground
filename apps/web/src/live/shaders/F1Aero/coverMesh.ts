@@ -1,4 +1,4 @@
-import { coverShape, coverWidth, engineCover, station, type Surface } from "./bodywork";
+import { coverWidth, engineCover, station, type Surface } from "./bodywork";
 import { carbon, decal, graphite, orange, paint, pearl, teal, weave } from "./materials";
 import { mix, pi, smooth, tau, type V } from "./maths";
 import type { Mesher } from "./mesher";
@@ -127,14 +127,18 @@ function outlets({ grid, fastener }: Mesher, s: number) {
 export function cover(car: Mesher) {
   const { grid, plate } = car;
   const skin = (u: number, v: number, inset = 0): V => {
-    const [x, y, , ry, rz] = station(engineCover, u) as [number, number, number, number, number];
-    const across = (rz - inset) * rounded(Math.cos(tau * v), coverShape);
+    const [x, mid, up, down, half, tall, wide] = station(engineCover, u) as [number, number, number, number, number, number, number];
+    const across = (half - inset) * rounded(Math.cos(tau * v), wide);
     // The crown dips onto the pipe at the tail, which leaves an arch on each side.
     const dip = 0.036 * smooth((x + 0.5) / 0.33) * Math.exp(-((across / 0.062) ** 2));
     const rise = Math.sin(tau * v);
-    return [x, y + (ry - inset) * rounded(rise, coverShape) - (rise > 0 ? dip : 0), across];
+    return [x, mid + ((rise > 0 ? up : down) - inset) * rounded(rise, tall) - (rise > 0 ? dip : 0), across];
   };
-  grid(pearl, 60, 96, skin, true);
+  // Its front edge tucks in behind the chassis.
+  grid(pearl, 60, 96, (u, v) => {
+    const [x, y, z] = skin(u, v);
+    return [u ? x : x - 0.006, y, z];
+  }, true);
   grid(weave, 4, 96, (u, v) => skin(1 - 0.012 * u, v, 0.004 * Math.sin((pi / 2) * u)), true);
   grid(carbon, 12, 96, (u, v) => skin(0.988 - 0.17 * u, v, 0.004 + 0.02 * u), true);
   grid(
@@ -147,7 +151,16 @@ export function cover(car: Mesher) {
     },
     true,
   );
-  for (const s of [-1, 1]) outlets(car, s);
+  for (const s of [-1, 1]) {
+    outlets(car, s);
+    // Along the shut line with the chassis, which the paint draws.
+    for (const [x, y] of [
+      [-1.455, 0.655],
+      [-1.455, 0.56],
+      [-1.3, 0.676],
+    ] as const)
+      car.fastener([x, y, s * coverWidth(x, y)], s, 0.004);
+  }
   plate(
     paint,
     [
