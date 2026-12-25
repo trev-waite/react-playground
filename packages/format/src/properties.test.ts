@@ -12,7 +12,12 @@ fc.configureGlobal({ seed: 1 });
 
 /** Laws checked on every file in this repo, the realest corpus there is. */
 const root = path.resolve(import.meta.dir, "../../..");
-const files = await Promise.all((await repoFiles(root)).map(async file => ({ file, text: await Bun.file(path.join(root, file)).text() })));
+const files = await Promise.all(
+  (await repoFiles(root)).map(async file => {
+    const text = await Bun.file(path.join(root, file)).text();
+    return { file, text, formatted: format(file, text) };
+  }),
+);
 const code = files.filter(({ file }) => languageOf(file) === "code");
 const css = files.filter(({ file }) => languageOf(file) === "css");
 const nonBlank = (text: string) => text.split("\n").filter(line => line.trim()).length;
@@ -21,15 +26,15 @@ const WHOLE_REPO = 60_000;
 
 describe("on every file in the repo", () => {
   test("formatting twice changes nothing more than formatting once", () => {
-    for (const { file, text } of files) {
-      const once = format(file, text);
-      expect({ file, text: format(file, once) }).toEqual({ file, text: once });
+    // A file formatting leaves as it is has already shown it: the second pass would be the first again.
+    for (const { file, text, formatted } of files) {
+      if (formatted !== text) expect({ file, text: format(file, formatted) }).toEqual({ file, text: formatted });
     }
   }, WHOLE_REPO);
 
   test("keeps every line the author wrote: only blank lines come and go", () => {
-    for (const { file, text } of code) expect({ file, lines: nonBlank(format(file, text)) }).toEqual({ file, lines: nonBlank(text) });
-  }, WHOLE_REPO);
+    for (const { file, text, formatted } of code) expect({ file, lines: nonBlank(formatted) }).toEqual({ file, lines: nonBlank(text) });
+  });
 });
 
 describe("on every code file, however its whitespace was mangled", () => {
@@ -68,8 +73,8 @@ describe("on every code file, however its whitespace was mangled", () => {
 
   test("lays it out exactly as it lays out the original", () => {
     fc.assert(
-      fc.property(fc.constantFrom(...code), fc.array(fc.nat(99), { minLength: 1, maxLength: 64 }), ({ file, text }, choices) => {
-        expect({ file, text: format(file, mangle(file, text, choices)) }).toEqual({ file, text: format(file, text) });
+      fc.property(fc.constantFrom(...code), fc.array(fc.nat(99), { minLength: 1, maxLength: 64 }), ({ file, text, formatted }, choices) => {
+        expect({ file, text: format(file, mangle(file, text, choices)) }).toEqual({ file, text: formatted });
       }),
       { numRuns: 200 },
     );
@@ -79,7 +84,7 @@ describe("on every code file, however its whitespace was mangled", () => {
 describe("on every CSS file, however it was indented", () => {
   test("lays it out exactly as it lays out the original", () => {
     fc.assert(
-      fc.property(fc.constantFrom(...css), fc.array(fc.nat(9), { minLength: 1, maxLength: 64 }), ({ file, text }, indents) => {
+      fc.property(fc.constantFrom(...css), fc.array(fc.nat(9), { minLength: 1, maxLength: 64 }), ({ file, text, formatted }, indents) => {
         let comment = false;
         const mangled = text
           .split("\n")
@@ -89,7 +94,7 @@ describe("on every CSS file, however it was indented", () => {
             return keep ? line : " ".repeat(indents[n % indents.length]!) + line.trimStart();
           })
           .join("\n");
-        expect({ file, text: format(file, mangled) }).toEqual({ file, text: format(file, text) });
+        expect({ file, text: format(file, mangled) }).toEqual({ file, text: formatted });
       }),
       { numRuns: 100 },
     );

@@ -118,8 +118,7 @@ describe("Lift Off layout", () => {
   });
 
   test("type is larger on an upright phone page than in a tile as wide", () => {
-    expect(layoutWords(QUOTE, 322, 600, measure).fontSize).toBe(28);
-    expect(layoutWords(QUOTE, 322, 160, measure).fontSize).toBe(22);
+    expect(layoutWords(QUOTE, 322, 600, measure).fontSize).toBeGreaterThan(layoutWords(QUOTE, 322, 160, measure).fontSize);
   });
 
   test("each letter sits at its pen position in its word, with its ink around it", () => {

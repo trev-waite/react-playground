@@ -69,7 +69,7 @@ describe("createHttpPlaygroundApi", () => {
     const api = createHttpPlaygroundApi({
       fetch: async () => jsonResponse({ ok: true, ideas: [{ name: "Incomplete" }] }),
     });
-    expect(api.listIdeas()).rejects.toBeInstanceOf(PlaygroundApiError);
+    await expect(api.listIdeas()).rejects.toBeInstanceOf(PlaygroundApiError);
   });
 
   test("surfaces typed API errors", async () => {

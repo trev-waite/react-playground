@@ -36,18 +36,20 @@ function drawn(shape: FoldShape | "sphere", at: number, frame: Frame): { left: n
     const pose = poseAt(at, frame, distance);
     const radius = sphereRadius(frame);
     const cells = 64;
+    const sheet: ReturnType<typeof sheetPoint>[] = [];
+    for (let row = 0; row <= cells; row++) {
+      for (let column = 0; column <= cells; column++) sheet.push(sheetPoint(frame.width * (column / cells - 0.5), frame.height * (0.5 - row / cells), pose, frame));
+    }
+    const c = Math.cos(pose.tilt);
+    const s = Math.sin(pose.tilt);
     for (const spin of pose.formed > 0 ? SPINS : [0]) {
-      const turn = spin * pose.formed;
-      for (let row = 0; row <= cells; row++) {
-        for (let column = 0; column <= cells; column++) {
-          const bent = sheetPoint(frame.width * (column / cells - 0.5), frame.height * (0.5 - row / cells), pose, frame);
-          const bz = bent.z + radius;
-          const x = bent.x * Math.cos(turn) + bz * Math.sin(turn);
-          const z = bz * Math.cos(turn) - bent.x * Math.sin(turn) - radius + pose.pivot;
-          const c = Math.cos(pose.tilt);
-          const s = Math.sin(pose.tilt);
-          take(x * pose.scale, (bent.y * c + z * s) * pose.scale + pose.shiftY, (z * c - bent.y * s) * pose.scale + pose.depth);
-        }
+      const cos = Math.cos(spin * pose.formed);
+      const sin = Math.sin(spin * pose.formed);
+      for (const bent of sheet) {
+        const bz = bent.z + radius;
+        const x = bent.x * cos + bz * sin;
+        const z = bz * cos - bent.x * sin - radius + pose.pivot;
+        take(x * pose.scale, (bent.y * c + z * s) * pose.scale + pose.shiftY, (z * c - bent.y * s) * pose.scale + pose.depth);
       }
     }
     return reach;

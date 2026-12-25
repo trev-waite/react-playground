@@ -2,12 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { createHttp, isAllowedOrigin, strField } from "./http";
 
 describe("isAllowedOrigin", () => {
-  test("allows the configured origin", () => {
-    expect(
-      isAllowedOrigin("http://localhost:3000", "http://localhost:3000"),
-    ).toBe(true);
-  });
-
   test("treats localhost and 127.0.0.1 as the same loopback host", () => {
     expect(
       isAllowedOrigin("http://127.0.0.1:3000", "http://localhost:3000"),

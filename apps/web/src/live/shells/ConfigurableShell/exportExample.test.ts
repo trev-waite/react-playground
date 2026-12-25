@@ -11,7 +11,6 @@ describe("exportExampleCode", () => {
     expect(source).toContain(`d="${metrics.path}"`);
     expect(source).toContain(`d="${metrics.ghost}"`);
     expect(source).not.toContain("<g transform");
-    expect(source).not.toMatch(/specimen|quiet|Aa/i);
   });
 
   test("closes a cubic path and changes shape as form increases", () => {

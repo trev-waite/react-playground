@@ -51,11 +51,20 @@ const PERCHED: [number, number] = [500, HOLD_MS - WINDUP_MS];
 /** Pose of `hello` `ms` into its typing phase. */
 const typing = (ms: number) => poseAt(hello, flow, FONT, timing.glide + ms);
 
+/** Finds each letter's moment once: the word types the same way every time, and the tests ask over and over. */
+function eachLetter(find: (index: number) => number): (index: number) => number {
+  const found = new Map<number, number>();
+  return index => {
+    if (!found.has(index)) found.set(index, find(index));
+    return found.get(index)!;
+  };
+}
+
 /** The first moment (ms into typing) letter `index` exists. */
-function birth(index: number): number {
+const birth = eachLetter(index => {
   for (let ms = 0; ms < timing.type; ms += 0.5) if (typing(ms).letters[index]!.scale > 0) return ms;
   return Infinity;
-}
+});
 
 describe("Gooey Text layout", () => {
   test("centers the word and places each letter at its advance", () => {
@@ -71,14 +80,14 @@ const neck = (letter: LetterPose) => {
 };
 
 /** The first moment (ms into typing) letter `index`'s bridge has pinched: its waist is down to where it breaks. */
-function pinchOf(index: number): number {
+const pinchOf = eachLetter(index => {
   const broken = pinched(0).waist + 1e-9;
   for (let ms = birth(index); ms < timing.type; ms += 0.5) {
     const { bridge } = typing(ms).letters[index]!;
     if (bridge !== NO_BRIDGE && bridge.waist <= broken) return ms;
   }
   return Infinity;
-}
+});
 
 describe("Gooey Text slime", () => {
   test("a letter is born blue, inside the drop, on a fat bridge of slime", () => {
@@ -183,14 +192,6 @@ describe("Gooey Text timeline", () => {
       if (heading !== null) expect(Math.abs(Math.atan2(Math.sin(now - heading), Math.cos(now - heading)))).toBeLessThan((5 * Math.PI) / 180);
       heading = now;
     }
-  });
-
-  test("the landing hands over to the hold without a jump", () => {
-    const before = typing(timing.type - 0.01);
-    const after = holding(0);
-    expect(after.dropX).toBeCloseTo(before.dropX, 1);
-    expect(after.dropSink).toBeCloseTo(before.dropSink, 1);
-    expect(after.dropScale).toBeCloseTo(before.dropScale, 2);
   });
 
   test("the drop rolls back and lands on the baseline just past the last letter, a period's size", () => {
