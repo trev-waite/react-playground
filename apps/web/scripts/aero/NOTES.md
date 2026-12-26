@@ -4,7 +4,7 @@ What to know before changing the solver: what is still off, what was tried, and 
 
 ## What is still off
 
-**Air on a slanted tail.** On the Ahmed body air comes back to a 25° slant and leaves a 35° one. The 200-cell readings of 0.056 and 0.059 came from a test with the limiter eased over the road (see `61867f31:apps/web/scripts/aero/SLANT.md`). Four current climbs do give different slant drags, about 0.089 and 0.046. The first is still well below 0.140. Different loads alone do not establish reattachment.
+**Air on a slanted tail.** On the Ahmed body air comes back to a 25° slant and leaves a 35° one. The 200-cell readings of 0.056 and 0.059 came from a test with the limiter eased over the road (see `61867f31:apps/web/scripts/aero/SLANT.md`). At 168 cells the current flow does distinguish the slants. Along the lower centre strip air moves downhill at 25° and slightly uphill at 35° from all four starts. That does not locate a separation bubble. See the pressure correction and velocity probe in `BENCHMARK.md`.
 
 **A still floor's slow layer.** `bun run air:bench floor` reads the momentum a bare floor has taken a metre along, over a turbulent plate's. One is right.
 
@@ -20,9 +20,9 @@ The flux limiter causes it. Beside a wall the reading of shear from the speeds a
 | Drag by part, 25° | Nose | Slant | Base |
 |---|---:|---:|---:|
 | Measured by Ahmed, as [tabulated here](https://doc.comsol.com/5.6/doc/com.comsol.help.models.cfd.ahmed_body/models.cfd.ahmed_body.pdf) | 0.020 | 0.140 | 0.070 |
-| Ten positions at 145 cells, with their friction | 0.112 | 0.095 | 0.071 |
+| Four starts, finest grids at 168 cells, with friction and upstream pressure | 0.048 | 0.115 | 0.094 |
 
-With no road the nose reads 0.021, so it is the floor that spoils it.
+Older part comparisons without a free-stream pressure reading overstate the nose error.
 
 **Thin wings** read up to 22% low in drag. **Slots a few cells wide** can speed the air without end: once in eight positions under the race car's front wing at 300 cells along, never in twelve from 360. The cause is not known.
 
@@ -34,8 +34,7 @@ The 8° wing from position 17 gave drag of 0.0416 on the last grid but only 0.02
 
 ## Next
 
-1. Bring air back to the slant at 25° and not at 35°. The best lead is the limiter in open air, where it smothers the layer that leaves the roof's edge. Eased there and over the road, 280 cells gave a slant drag of 0.113 at 25° and 0.079 at 35°, with lift 0.31. It failed over climbs, which end on 168 cells: the miss in drag went from 7.2% to 11.1% and in lift from 6.0% to 23.4%. Finer cells round the slant alone have not been tried.
-2. Then ease the limiter by the floor, and climb every shape again.
+Measure the centre strip again at finer resolution before assuming the 168-cell flow persists. Check the floor gap separately. On a 50 mm gap the first grid has fewer than three cells and two wall probes can reach across one another. Keeping only grids with room for both probes helped some floor variants but did not fix the slant. The gain was estimated by replaying saved loads, not a change to the app.
 
 ## How to judge a change
 
@@ -67,3 +66,18 @@ The 8° wing from position 17 gave drag of 0.0416 on the last grid but only 0.02
 | Equal odds on linear and quadratic scatter | missed the known linear trend by 0.0517 against a 0.05 limit |
 | Include constant scatter too | lift miss rose to 6.13% |
 | Count every grid equally for the error correction after changing weights | only 45 of 48 covered on the second set of climbs |
+| Ease shear only where adjacent velocity changes agree | floor 0.99 and 0.83, but 25° lift missed by 45% |
+| Ease shear only where velocities change mostly across the stream | 25° lift missed by 91% |
+| Start with twice as many cells across a fixed-floor model | only two refinements in the climb test |
+| Shorten the probe when it reaches the other wall’s layer | 25° lift missed by 81% |
+| Ease off-diagonal stresses in the detached region and over the floor | lift miss averaged 39% |
+| Keep the disturbance between grids away from walls | 25° lift missed by 79% |
+| Add the sideways pressure gradient to the wall law | level wing drag missed by 39% |
+| Allow reverse friction up to half the probe speed in the wall law | finest 25° lift 0.342, climb miss 95% |
+| Align the roof to a cell face | finest slant drags within 0.002 of each other |
+| Ease damping of rolls along the wake, then only those in fast air | both narrowed the gap between slant drags |
+| Quadratic outward wall velocity, then blended by local speed, then with a closer probe for steep outflow | finest slant drag gap below 0.005 in all three |
+| Trade broad wake refinement for a strip over receding slopes | 48 instead of 56 MiB at 25°, still 168 cells, lift missed by 49% |
+| Curve the outward profile only below friction speed | floor 1.06 and 0.85, finest 25° slant drag down to 0.107 |
+| Curve it only where wall speed reaches the equilibrium profile | finest lift 0.364 but 25° slant drag down to 0.102 |
+| Curve it where tangential speed exceeds outward speed and allow reversal | 35° flowed forward at the bottom from one start, finest slant drags 0.114 and 0.113 |

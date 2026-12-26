@@ -42,6 +42,23 @@ A value inside a range counts as right, and one outside it is measured from the 
 
 *Held-out cases are in italics.* They were chosen before the new solver first ran and not run while anything was being changed. The rod's end caps were wound inside out at first, so its mesh was mended after one run and every solver ran it again.
 
+## Floor and slant checks
+
+`bun run air:check Ahmed --slant --first=0,40,80,17` prints drag by part and five mean velocities from roof to base on the finest grids. The optional probe reads only the wall cells in the central fifth of the span. It projects their mean velocity onto the downhill direction and divides by inlet speed. A small diagnostic readback buffer is outside solver memory and timing. Normal climbs use no extra buffer.
+
+Earlier climbs never populated the mean field from which the solver reads upstream pressure. They effectively referenced pressure to the outlet. This matters for an individual panel even when the pressure offsets cancel on a closed body. Climbs now update that field before reading loads, averaging over the sampling window. The card uses a shorter moving average. References and limits are unchanged.
+
+Measured on six 168-cell grids per start, four starts per angle, with the corrected reference. These are direct grid averages before extrapolation.
+
+| Slant | Nose Cd | Slant Cd | Base Cd | Lift | Speed / inlet in successive fifths |
+|---|---:|---:|---:|---:|---|
+| 25° | 0.048 | 0.115 | 0.094 | 0.581 | 0.78, 0.60, 0.52, 0.48, 0.48 |
+| 35° | 0.048 | 0.100 | 0.097 | 0.403 | 0.36, 0.08, 0.01, −0.02, −0.03 |
+
+The final fifth had opposite signs from every start. A wall cell samples the modelled layer. It cannot show whether flow first separated and returned upstream of that cell. The 25° slant is still short of 0.140. At 14 and 7 mm the bare floor took 3.13 and 1.96 times the plate estimate.
+
+The rule for changing the flow was within 25% on both floor grids, closer 25° slant drag, a wider gap between slants and no increase in either mean load miss over climbs. Once velocities were available both flow directions also had to hold. No variant passed. The final three rows of the dropped experiments in `NOTES.md` use the corrected pressure. Earlier rows and the historical tables below use the original reference.
+
 ## Weighting the climbs
 
 Measured against `main` at `729eb016` on the machine above. Two separate sets of 36 tuning climbs, then 12 held-out climbs, all with `--first=0,40,80,17`. The second set ran with the new point estimate before the final error correction. Only CPU arithmetic changed, so both estimators were run on each saved set of per-grid loads. This pairs the same airflow, time and memory even when a fresh run fits another grid. Both rows use the same held-out runs.
