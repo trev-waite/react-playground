@@ -71,11 +71,10 @@ describe("tidy", () => {
   });
 
   test("keeps a gap between groups that is wide on purpose, only snapped", () => {
-    const far = messy.map(box =>
-      box.id === "quote" ? text("quote", 395, 24, 128) : box.id === "credit" ? text("credit", 396, 165, 20) : box,
-    );
-    const positions = tidy(far).positions;
-    expect(positions.quote!.x - (positions.c!.x + SIZE)).toBe(snapSpacing(395 - 262));
+    const beside = (row: number, gap: number) => [square(`tile${row}`, 24, 24 + row * 200), text(`text${row}`, 24 + SIZE + gap, 24 + row * 200, SIZE)];
+    const { positions, spacing } = tidy([...beside(0, 38), ...beside(1, 41), ...beside(2, 133)]);
+    const gap = (row: number) => positions[`text${row}`]!.x - (positions[`tile${row}`]!.x + SIZE);
+    expect([gap(0), gap(1), gap(2)]).toEqual([spacing.between, spacing.between, 136]);
   });
 
   test("pulls overlapping items apart to the gutter", () => {

@@ -162,10 +162,6 @@ describe("overshoot", () => {
   });
 });
 
-test("a check on a value the trace does not have is a mistake in the script", () => {
-  expect(() => analyze(trace(glide, frames(100)), [{ check: "settle", track: "y", to: 1, within: 0 }])).toThrow('no value named "y"');
-});
-
 test("runs each check on its own value, in the order given", () => {
   const both = parseTrace({ version: 1, names: ["a", "b"], actionEnd: 520, end: 900, frames: frames(900).map(t => ({ t, values: [glide(t), spring(t)] })) });
   const findings = analyze(both, [

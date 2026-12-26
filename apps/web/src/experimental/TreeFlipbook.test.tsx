@@ -26,11 +26,10 @@ describe("Tree Flipbook scene", () => {
     );
   });
 
-  test("renders the tree as a noninteractive scene without a bird", () => {
+  test("renders the tree as a noninteractive scene", () => {
     const markup = renderToStaticMarkup(<Example />);
 
     expect(markup).toContain('role="img"');
     expect(markup).not.toContain('role="button"');
-    expect(markup).not.toContain("M-18-8-31-17");
   });
 });

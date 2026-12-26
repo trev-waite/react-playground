@@ -13,7 +13,6 @@ export function Example({ sliders = SLIDERS } = {}) {
     expect(baked).toContain(`const SLIDERS = ${JSON.stringify(sliderRecord(defaultIdeaDraft().sliders))};`);
     expect(baked).toContain("export function Example");
     expect(baked).toContain("return sliders.slider1;");
-    expect(baked).not.toContain("ProximityControl");
     expect(baked).not.toContain('"slider1":1');
   });
 

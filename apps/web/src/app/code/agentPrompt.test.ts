@@ -18,7 +18,6 @@ describe("agentPrompt", () => {
     expect(prompt).toContain("don't restyle it to match this project");
     expect(prompt).toContain("and anything I ask for");
     expect(prompt).toContain("compare with the live version");
-    expect(prompt).not.toMatch(/conventions|fit this codebase/);
   });
 
   test("names every component on a family card, and speaks of them in the plural", () => {

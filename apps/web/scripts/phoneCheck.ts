@@ -1,12 +1,14 @@
 import path from "node:path";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { chromium, type Locator, type Page } from "playwright";
 import { preview } from "vite";
 import { livePath } from "../src/lib/liveRoutes.ts";
 import type { SourceFile } from "../src/lib/types.ts";
+import { readLiveCards } from "../vite/liveCards.ts";
 import { FRONT_PITCH, FRONT_YAW, orbitRadiansPerPixel } from "../src/live/particles/GandalfHologram/orbit.ts";
 import { deckCard, deckTile } from "./deckCards.ts";
+import { runParts, type Part } from "./shard.ts";
 
 /**
  * Opens every card as a page on a phone-sized screen and fails when a preview
@@ -22,6 +24,8 @@ import { deckCard, deckTile } from "./deckCards.ts";
 const PHONE = { viewport: { width: 402, height: 874 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
 /** For the hologram: it lays out and turns the same without its drift, which a runner without a GPU takes seconds to draw a few frames of. */
 const STILL = { ...PHONE, reducedMotion: "reduce" } as const;
+/** For fingers on a WebGL scene: they land the same on coarser pixels, which such a runner draws in a fraction of the time. */
+const COARSE = { ...PHONE, deviceScaleFactor: 1 };
 const SETTLE_TIMEOUT_MS = 10_000;
 /** Text sets in the runner's fallback font, a few percent wider than a phone's, so only a real shrink fails. */
 const MIN_SCALE = 0.9;
@@ -207,7 +211,8 @@ function besideShown(page: Page): Promise<string[]> {
   });
 }
 
-async function checkPortableHologram(page: Page) {
+async function checkPortableHologram() {
+  const page = await browser.newPage(PHONE);
   const slug = "particles/GandalfHologram";
   const sources = await Bun.file(path.join(webRoot, "dist/code", slug + ".json")).json() as SourceFile[];
   const [source] = sources;
@@ -239,6 +244,7 @@ async function checkPortableHologram(page: Page) {
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+  await page.close();
 }
 
 async function checkTouchRelease(canvas: Locator) {
@@ -460,12 +466,13 @@ async function checkGallery() {
   // New results keep the reader's place: the card they had at the top may have moved or gone.
   await page.getByRole("button", { name: "Filter components, All" }).tap();
   await page.evaluate(() => scrollTo(0, 180));
+  // The scroll closes the filters, unless a choice comes first: they then take it for the grid settling, and stay open.
+  await page.getByRole("button", { name: "Filter components, All", expanded: false }).waitFor();
   // Clicked in the page: Playwright may scroll to a button before it taps.
   await page.getByRole("button", { name: "Graphics", exact: true }).evaluate((option: HTMLElement) => option.click());
   await page.getByRole("button", { name: "Filter components, Graphics" }).waitFor();
   const kept = await page.evaluate(() => scrollY);
   if (kept !== 180) failures.push(`Choosing a category should leave the scroll at 180px, not move it to ${kept}px.`);
-  // The scroll above closed the filters.
   await page.getByRole("button", { name: "Filter components, Graphics" }).tap();
   await page.getByRole("button", { name: "All", exact: true }).tap();
   if (await page.locator("article[data-deck-card]").count() !== cards.length) {
@@ -531,6 +538,14 @@ async function checkGallery() {
     failures.push(`On ${opened!.title}'s page, a pull past the first page should not reload it.`);
   }
 
+  await page.close();
+}
+
+/** Every `step`th card's page from the `from`th: at rest, its preview fits unscaled, clear of the toolbars and the pages beside it. */
+async function checkCards(from: number, step: number) {
+  const page = await browser.newPage(PHONE);
+  const search = page.getByRole("searchbox", { name: "Search components" });
+  const cards = (await readLiveCards(path.join(webRoot, "src/live"))).filter((_, index) => index % step === from);
   for (const { slug, title } of cards) {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);
@@ -619,6 +634,38 @@ async function checkGallery() {
   await page.close();
 }
 
+/** Sends the page touches, finger by finger. */
+async function fingers(page: Page) {
+  const touch = await page.context().newCDPSession(page);
+  return (type: "touchStart" | "touchMove" | "touchEnd", ...points: { x: number; y: number; id?: number }[]) =>
+    touch.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, index) => ({ ...point, id: point.id ?? index })) });
+}
+
+/** Listens for the page's touch moves, to tell which of them it kept from the deck. */
+const watchMoves = (page: Page) =>
+  page.evaluate(() => {
+    const held = window as unknown as { heldMoves: boolean[] };
+    held.heldMoves = [];
+    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
+  });
+
+/** Drags a finger across `middle`: whether the page kept its moves, and whether the deck paged. */
+function dragger(page: Page, send: Awaited<ReturnType<typeof fingers>>) {
+  return async (middle: { x: number; y: number }, dx: number, dy: number) => {
+    await page.evaluate(() => { (window as unknown as { heldMoves: boolean[] }).heldMoves.length = 0; });
+    const before = await page.evaluate(() => document.scrollingElement!.scrollTop);
+    await send("touchStart", { x: middle.x - dx / 2, y: middle.y - dy / 2 });
+    for (let step = 1; step <= 10; step++) await send("touchMove", { x: middle.x - dx / 2 + (dx * step) / 10, y: middle.y - dy / 2 + (dy * step) / 10 });
+    await send("touchEnd");
+    // clock-allow: a span after the lift in which the deck must not page.
+    await page.waitForTimeout(400);
+    const after = await page.evaluate(() => document.scrollingElement!.scrollTop);
+    const moves = await page.evaluate(() => (window as unknown as { heldMoves: boolean[] }).heldMoves);
+    // The first moves come before the finger has travelled far enough to say which way it is going.
+    return { kept: moves.length > 0 && moves.slice(-5).every(Boolean), paged: after !== before };
+  };
+}
+
 async function checkGestures() {
   const page = await browser.newPage(PHONE);
   // A square holds an SVG, so the finger lands on a child of the draggable item.
@@ -627,10 +674,7 @@ async function checkGestures() {
   const box = await square.boundingBox();
   if (!box) throw new Error("Spacing Tidy has no Square 1 on its page.");
   const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  const touch = await page.context().newCDPSession(page);
-  type TouchPoint = { x: number; y: number; id?: number };
-  const send = (type: "touchStart" | "touchMove" | "touchEnd", ...points: TouchPoint[]) =>
-    touch.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((point, index) => ({ ...point, id: point.id ?? index })) });
+  const send = await fingers(page);
   await send("touchStart", start);
   for (let step = 1; step <= 10; step++) {
     await send("touchMove", { x: start.x + (DRAG.x * step) / 10, y: start.y + (DRAG.y * step) / 10 });
@@ -652,11 +696,7 @@ async function checkGestures() {
   const slider = focusPull.getByRole("slider", { name: "Line in focus" });
   const focusStage = await slider.boundingBox();
   if (!focusStage) throw new Error("Focus Pull should show its stage.");
-  await page.evaluate(() => {
-    const held = window as unknown as { heldMoves: boolean[] };
-    held.heldMoves = [];
-    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
-  });
+  await watchMoves(page);
   const dragDown = async (x: number) => {
     await page.evaluate(() => { (window as unknown as { heldMoves: boolean[] }).heldMoves.length = 0; });
     await send("touchStart", { x, y: from.y + from.height / 2 });
@@ -679,6 +719,14 @@ async function checkGestures() {
   if (beside.length === 0 || beside.some(Boolean)) {
     failures.push("A finger swiping beside Focus Pull's poem should be free to page the deck.");
   }
+
+  await page.close();
+}
+
+async function checkWorldGestures() {
+  const page = await browser.newPage(COARSE);
+  const send = await fingers(page);
+  const dragFrom = dragger(page, send);
   // Tiny Worlds keeps a finger it is using: a sideways spin of the overview, and any drag while zoomed in, walking, or driving.
   const worlds = await openPage(page, "shaders/TinyWorlds");
   const world = worlds.getByRole("button", { name: /^Zoom into / });
@@ -686,60 +734,67 @@ async function checkGestures() {
   const worldBox = await world.boundingBox();
   if (!worldBox) throw new Error("Tiny Worlds should show its world.");
   const middle = { x: worldBox.x + worldBox.width / 2, y: worldBox.y + worldBox.height / 2 };
-  await page.evaluate(() => {
-    const held = window as unknown as { heldMoves: boolean[] };
-    held.heldMoves = [];
-    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
-  });
-  const dragFrom = async (middle: { x: number; y: number }, dx: number, dy: number) => {
-    await page.evaluate(() => { (window as unknown as { heldMoves: boolean[] }).heldMoves.length = 0; });
-    const before = await page.evaluate(() => document.scrollingElement!.scrollTop);
-    await send("touchStart", { x: middle.x - dx / 2, y: middle.y - dy / 2 });
-    for (let step = 1; step <= 10; step++) await send("touchMove", { x: middle.x - dx / 2 + (dx * step) / 10, y: middle.y - dy / 2 + (dy * step) / 10 });
-    await send("touchEnd");
-    // clock-allow: a span after the lift in which the deck must not page.
-    await page.waitForTimeout(400);
-    const after = await page.evaluate(() => document.scrollingElement!.scrollTop);
-    const moves = await page.evaluate(() => (window as unknown as { heldMoves: boolean[] }).heldMoves);
-    // The first moves come before the finger has travelled far enough to say which way it is going.
-    return { kept: moves.length > 0 && moves.slice(-5).every(Boolean), paged: after !== before };
-  };
+  await watchMoves(page);
   if (!(await dragFrom(middle, 120, 0)).kept) failures.push("A sideways spin of Tiny Worlds' overview should keep the finger, not page the deck.");
   if ((await dragFrom(middle, 0, 120)).kept) failures.push("A vertical swipe over Tiny Worlds' overview should be free to page the deck.");
   // That swipe may have paged on; come back to the world before tapping into it.
   await openPage(page, "shaders/TinyWorlds");
   await world.and(page.locator(":enabled")).waitFor({ timeout: SETTLE_TIMEOUT_MS });
-  await page.evaluate(() => {
-    const held = window as unknown as { heldMoves: boolean[] };
-    held.heldMoves = [];
-    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
-  });
+  await watchMoves(page);
   await send("touchStart", middle);
   await send("touchEnd");
   await worlds.getByRole("button", { name: /^Zoom into /, pressed: true }).waitFor({ timeout: SETTLE_TIMEOUT_MS });
   const zoomedDrag = await dragFrom(middle, 0, 120);
   if (!zoomedDrag.kept || zoomedDrag.paged) failures.push("Dragging a zoomed-in Tiny World up or down should keep the finger to look around, not page the deck.");
 
-  // F1 Aero lets a finger page over the whole car, and keeps it close up, where it looks around.
-  const aero = await openPage(page, "shaders/F1Aero");
-  await aero.locator("[data-ready] canvas").waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  await page.close();
+}
+
+/** F1 Aero's page under a finger, its car paused: it is drawn again only when something moves it, where moving air has a runner without a GPU draw it all along. */
+async function openAero() {
+  const page = await browser.newPage(COARSE);
+  const send = await fingers(page);
+  const card = await openPage(page, "shaders/F1Aero");
+  await card.locator("[data-ready] canvas").waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  await card.locator("canvas").first().press("Space");
+  await watchMoves(page);
+  const handle = (expanded?: boolean) => card.getByRole("button", { name: "Controls", exact: true, expanded });
+  return {
+    page,
+    send,
+    aero: card,
+    dragFrom: dragger(page, send),
+    controls: handle(),
+    opened: handle(true),
+    shut: handle(false),
+    openControls: async () => {
+      await handle().tap();
+      await handle(true).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+      // They slide up from below, so a finger aimed before they stop would land beside them.
+      await page.waitForFunction(
+        root => !root!.getAnimations({ subtree: true }).some(animation => animation instanceof CSSTransition),
+        await card.locator("[data-open]:has(canvas)").elementHandle(),
+        { timeout: SETTLE_TIMEOUT_MS },
+      );
+    },
+  };
+}
+
+/** F1 Aero lets a finger page over the whole car, and keeps it close up, where it looks around. */
+async function checkAeroPull() {
+  const { page, send, aero, dragFrom, controls, opened } = await openAero();
   const carBox = await aero.locator("canvas").first().boundingBox();
   if (!carBox) throw new Error("F1 Aero should show its car.");
   const overCar = { x: carBox.x + carBox.width / 2, y: carBox.y + carBox.height / 2 };
-  await page.evaluate(() => {
-    const held = window as unknown as { heldMoves: boolean[] };
-    held.heldMoves = [];
-    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
-  });
-  if ((await dragFrom(overCar, 0, 80)).kept) failures.push("A vertical swipe over F1 Aero's whole car should be free to page the deck.");
-  // Its controls wait below the stage. A finger on the dock carries them up, whatever it lands on, and lets them settle.
-  await openPage(page, "shaders/F1Aero");
-  const controls = aero.getByRole("button", { name: "Controls", exact: true });
-  const front = aero.getByRole("button", { name: "Front", exact: true });
   const cockpit = aero.getByRole("button", { name: "Cockpit", exact: true });
-  if (await front.isVisible()) failures.push("F1 Aero should leave a phone's stage to the car until its controls are asked for.");
   const grabbed = await cockpit.boundingBox();
   if (!grabbed) throw new Error("F1 Aero should show its modes in the dock.");
+  if ((await dragFrom(overCar, 0, 80)).kept) failures.push("A vertical swipe over F1 Aero's whole car should be free to page the deck.");
+  // The deck glides back from the swipe, carrying the dock with it.
+  await page.waitForFunction(([button, top]) => Math.abs(button.getBoundingClientRect().top - top) < 0.5, [(await cockpit.elementHandle())!, grabbed.y] as const, { timeout: SETTLE_TIMEOUT_MS });
+  // Its controls wait below the stage. A finger on the dock carries them up, whatever it lands on, and lets them settle.
+  const front = aero.getByRole("button", { name: "Front", exact: true });
+  if (await front.isVisible()) failures.push("F1 Aero should leave a phone's stage to the car until its controls are asked for.");
   const handleAt = async () => (await controls.boundingBox())!.y;
   const pulledFrom = await handleAt();
   const pull = { x: grabbed.x + grabbed.width / 2, y: grabbed.y + grabbed.height / 2 };
@@ -754,19 +809,20 @@ async function checkGestures() {
   const carried = pulledFrom - (await handleAt());
   if (Math.abs(carried - 144) > 2) failures.push(`F1 Aero's dock should follow the finger pulling it up; 160px carried it ${carried.toFixed(0)}px.`);
   await send("touchEnd");
-  const opened = aero.getByRole("button", { name: "Controls", exact: true, expanded: true });
   if (!(await opened.waitFor({ timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false))) failures.push("F1 Aero's controls should open once pulled most of the way up.");
   const mode = await aero.locator("[aria-label=Mode] [aria-pressed=true]").textContent();
   if (mode !== "Aero") failures.push("Pulling F1 Aero's dock up by a mode should not press it.");
   if ((await page.evaluate(() => document.scrollingElement!.scrollTop)) !== pagedFrom) failures.push("Pulling F1 Aero's dock up should not page the deck.");
   await front.tap();
-  await page.evaluate(() => {
-    const held = window as unknown as { heldMoves: boolean[] };
-    held.heldMoves = [];
-    document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
-  });
   const closeDrag = await dragFrom(overCar, 0, 80);
   if (!closeDrag.kept || closeDrag.paged) failures.push("Dragging F1 Aero's close-up up or down should keep the finger to look around, not page the deck.");
+  await page.close();
+}
+
+/** A finger works F1 Aero's sliders without paging the deck. */
+async function checkAeroSliders() {
+  const { page, aero, dragFrom, shut, openControls } = await openAero();
+  await openControls();
   // A finger slides them from anywhere on their rows, by as far as it goes, and one swiping down past them changes nothing.
   const ride = aero.getByRole("slider", { name: "Static ride" });
   const line = await ride.boundingBox();
@@ -779,19 +835,25 @@ async function checkGestures() {
   const rideDue = rideFrom - (77 * 39.6) / (line.width - 40);
   if (slid.paged || Math.abs(rideTo - rideDue) > 1.5) failures.push(`A finger sliding F1 Aero's Static ride should move it by as far as it goes, to about ${rideDue.toFixed(0)}mm; it went from ${rideFrom} to ${rideTo}mm.`);
   const swiped = await dragFrom({ x: nearEnd.x, y: nearEnd.y + 80 }, 0, 160);
-  const shut = aero.getByRole("button", { name: "Controls", exact: true, expanded: false });
   if (swiped.paged || !(await shut.waitFor({ timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false))) failures.push("Swiping down over F1 Aero's sliders should close its controls, not page the deck.");
-  await controls.tap();
-  await opened.waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  await openControls();
   if (Number(await ride.inputValue()) !== rideTo) failures.push("Swiping down over F1 Aero's sliders should not change them.");
+  await page.close();
+}
+
+/** A finger puts F1 Aero's open controls away, and a tile in the grid never shows them. */
+async function checkAeroDismissal() {
+  const { page, aero, dragFrom, shut, openControls } = await openAero();
+  await openControls();
+  const camera = aero.locator("[aria-label=Camera] [aria-pressed=true]");
+  const chosen = await camera.textContent();
   // The open controls go down with a finger the same way, from any part of them.
   const volume = await aero.getByRole("button", { name: "Volume", exact: true }).boundingBox();
   if (!volume) throw new Error("F1 Aero's open controls should show its cameras.");
   const dismissal = await dragFrom({ x: volume.x + volume.width / 2, y: volume.y + volume.height / 2 + 80 }, 0, 160);
   if (dismissal.paged || !(await shut.waitFor({ timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false))) failures.push("Dragging F1 Aero's open controls down should close them, not page the deck.");
-  if ((await aero.locator("[aria-label=Camera] [aria-pressed=true]").textContent()) !== "Front") failures.push("Dragging F1 Aero's controls down by a camera should not press it.");
-  await controls.tap();
-  await opened.waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  if ((await camera.textContent()) !== chosen) failures.push("Dragging F1 Aero's controls down by a camera should not press it.");
+  await openControls();
   // Left open, they still give the tile in the grid to the car.
   await page.getByRole("button", { name: "Show all components" }).tap();
   const cleared = await comesTrue(page, slug => {
@@ -800,7 +862,12 @@ async function checkGestures() {
     return opacity("canvas") === "1" && opacity("footer") === "0";
   }, "shaders/F1Aero");
   if (!cleared) failures.push("F1 Aero's tile in the grid should show the car, not the controls left open on its page.");
+  await page.close();
+}
 
+async function checkLetterpress() {
+  const page = await browser.newPage(PHONE);
+  const send = await fingers(page);
   await page.addInitScript(() => { Math.random = () => 0; });
   for (const [width, height] of [[320, 320], [667, 375], [390, 390]] as const) {
     await page.setViewportSize({ width, height });
@@ -962,9 +1029,6 @@ async function checkGestures() {
     await page.waitForURL(url => url.pathname === `/${next}`, { timeout: SETTLE_TIMEOUT_MS });
   }
 
-  await checkPortableHologram(page);
-  await checkCompactHologram();
-  await checkLargeText();
   await page.clock.install();
   await openPage(page, "text/Letterpress");
   await page.clock.pauseAt(Date.now() + 1000);
@@ -1149,8 +1213,31 @@ async function checkFoldedMenu(viewport: { width: number; height: number }) {
   await page.close();
 }
 
+const CARD_SHARES = 3;
+const cardShare = (share: number): Part => [`cards ${share}/${CARD_SHARES}`, () => checkCards(share - 1, CARD_SHARES)];
+/** The four scenes a runner draws slowest come first, so each of four shards takes one of them. */
+const parts: Part[] = [
+  ["pulling F1 Aero's controls up", checkAeroPull],
+  ["sliding F1 Aero's controls", checkAeroSliders],
+  ["putting F1 Aero's controls away", checkAeroDismissal],
+  ["Tiny Worlds under a finger", checkWorldGestures],
+  ["folded menu on a phone", () => checkFoldedMenu({ width: 360, height: 740 })],
+  cardShare(1),
+  ["grid", checkGallery],
+  cardShare(2),
+  ["collapsed toolbars", checkCollapsedToolbars],
+  ["compact hologram", checkCompactHologram],
+  ["Letterpress", checkLetterpress],
+  cardShare(3),
+  ["folded menu on a desktop", () => checkFoldedMenu({ width: 1280, height: 800 })],
+  ["portable hologram", checkPortableHologram],
+  ["hologram at large text", checkLargeText],
+  ["Spacing Tidy and Focus Pull under a finger", checkGestures],
+];
+
 try {
-  await Promise.all([checkGallery(), checkGestures(), checkCollapsedToolbars(), checkFoldedMenu({ width: 360, height: 740 }), checkFoldedMenu({ width: 1280, height: 800 })]);
+  // Four cores a lane: a page starved of them by the page beside it settles late and fails for no fault of its own.
+  await runParts(parts, Math.max(1, Math.floor(availableParallelism() / 4)));
 } finally {
   await browser.close();
   await server.close();

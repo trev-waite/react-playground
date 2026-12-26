@@ -141,13 +141,13 @@ describe("publishIdeaToDisk", () => {
 
   test("rejects reserved Live folders", async () => {
     const playground = await root();
-    expect(
+    await expect(
       publishIdeaToDisk(playground, idea, "experimental"),
     ).rejects.toMatchObject({ code: "invalid_request" });
-    expect(
+    await expect(
       publishIdeaToDisk(playground, idea, "shells"),
     ).rejects.toMatchObject({ code: "invalid_request" });
-    expect(
+    await expect(
       publishIdeaToDisk(playground, idea, "kit"),
     ).rejects.toMatchObject({ code: "invalid_request" });
   });

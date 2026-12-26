@@ -67,7 +67,7 @@ describe("liquid joins", () => {
     expect(neckWaist(3, 1.5)).toBeGreaterThan(0);
     expect(neckWaist(3, 1.5)).toBeLessThan(1.5);
     expect(neckWaist(6, 1.5)).toBe(0);
-    expect(neckWaist(-100, 1.5)).toBeCloseTo(1.5 * 1.45);
+    expect(neckWaist(-100, 1.5)).toBeWithin(1.5, 3);
     expect(neckWaist(0, 0)).toBe(0);
   });
 

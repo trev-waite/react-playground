@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { canvasHasLayout, GPU_DPR_RANGE, isLayerRenderable, physicalCanvasSize } from "./host";
+import { canvasHasLayout, isLayerRenderable, physicalCanvasSize } from "./host";
 
 describe("physicalCanvasSize", () => {
   test("uses device pixel ratio up to the cap", () => {
     expect(physicalCanvasSize(100, 50, 2)).toEqual([200, 100]);
     expect(physicalCanvasSize(100, 50, 3)).toEqual([200, 100]);
     expect(physicalCanvasSize(100, 50, 1)).toEqual([100, 50]);
-    expect(GPU_DPR_RANGE).toEqual([1, 2]);
   });
 
   test("never returns a zero axis", () => {

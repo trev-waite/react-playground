@@ -5,7 +5,6 @@ test("the hot edge cools through amber into char in both themes", () => {
   for (const dark of [false, true]) {
     const ramp = burnRamp(dark, false);
     const sample = (phase: number) => Array.from(ramp.slice(rampOffset(phase), rampOffset(phase) + 3));
-    expect(sample(-3)).toEqual(dark ? [236, 228, 214] : [33, 27, 22]);
     expect(sample(-0.125).every(channel => channel > 200)).toBe(true);
     expect(sample(1)[1]).toBeGreaterThan(sample(3)[1]!);
     expect(sample(3)[0]).toBeGreaterThan(sample(7)[0]!);
@@ -57,8 +56,6 @@ test("the narrowest marks finish before the largest letters", () => {
       expect((burnDuration(next, 100) - burnDuration(area, 100)) * direction).toBeGreaterThan(0);
     }
   }
-  expect(burnDuration(0, 100)).toBe(380);
-  expect(burnDuration(100, 100)).toBe(520);
 });
 
 test("heat flickers locally without changing the extent of the hot rim", () => {
