@@ -42,7 +42,29 @@ A value inside a range counts as right, and one outside it is measured from the 
 
 *Held-out cases are in italics.* They were chosen before the new solver first ran and not run while anything was being changed. The rod's end caps were wound inside out at first, so its mesh was mended after one run and every solver ran it again.
 
-## Turbulent shapes, as the app solves them
+## Weighting the climbs
+
+Measured against `main` at `729eb016` on the machine above. Two separate sets of 36 tuning climbs, then 12 held-out climbs, all with `--first=0,40,80,17`. The second set ran with the new point estimate before the final error correction. Only CPU arithmetic changed, so both estimators were run on each saved set of per-grid loads. This pairs the same airflow, time and memory even when a fresh run fits another grid. Both rows use the same held-out runs.
+
+| Mean absolute miss per run | Drag, ten shapes | Lift, four shapes | References within ± |
+|---|---:|---:|---:|
+| First set, main → current | 6.77% → 6.02% | 4.81% → 4.58% | 63/64 → 63/64 |
+| Second set, main → current | 6.81% → 6.07% | 4.95% → 4.81% | 62/64 → 62/64 |
+
+Mean solve time was 51 seconds in both sets. Peak solver buffers were 138,555,352 bytes in both. The mean ± as a share of the 56 scored nonzero loads grew from 17.4% to 19.1%. The race car's mean lift uncertainty barely moved, from ±1.543 to ±1.546.
+
+The rule on each paired tuning set was lower mean drag miss, no increase in mean lift miss, at least 46/48 covered and no shape's mean miss more than two points worse. Drag went from 7.69% to 6.64% and 7.75% to 6.71%. Lift went from 5.79% to 5.49% and 5.97% to 5.79%. Six individual readings in each set still miss their limits. The worst wing drag miss was 23.3% in the second set.
+
+Most of the gain came from 35° Ahmed and 4° wing drag. On the first set the cube got 0.40 points worse and the level wing 0.59 worse. Mean drag by part, including friction, shows why the change cannot establish a better flow.
+
+| Body | Nose | Slant | Base |
+|---|---:|---:|---:|
+| 25°, main → current | .093 → .090 | .090 → .089 | .066 → .064 |
+| 35°, main → current | .090 → .084 | .051 → .046 | .081 → .079 |
+
+The held-out rule was drag miss at most 7%, lift miss up by at most two points and 16/16 covered. Drag went from 4.62% to 4.58%, lift stayed at 1.87% and both covered 16/16. These three shapes have been seen in earlier work. This is a regression check, weak evidence for gains on unfamiliar shapes.
+
+## Turbulent shapes before reweighting (PR 86)
 
 Both solvers get four goes from different grid positions and about a minute each. The old solver's grids were picked by how long they take, not by what they read: 360 cells for the Ahmed bodies, 145 for wings, 108 for the cube and disc, 96 for the plate, 122 for the rod, at `--shift` 0,0, 0.3,0.6, 0.55,0.25 and 0.8,0.85. The climbs start from places 0, 40, 80 and 17. Each figure is how far one run missed.
 
