@@ -26,7 +26,7 @@ let missed = 0;
 const page = await browser.open(solvers.new);
 for (const first of (flags.first ?? "0").split(",").map(Number))
   for (const f of picked) {
-    const steps = await page.evaluate(([name, first]) => window.climb(name, 2, first), [f.name, first] as const);
+    const steps = await page.evaluate(([name, first, probe]) => window.climb(name, 2, first, probe), [f.name, first, "slant" in flags] as const);
     const path = await page.evaluate(steps => steps.map((_, k) => window.sum(steps.slice(0, k + 1))), steps);
     const end = path.at(-1)!;
     for (const { of, range, within } of f.known) {
@@ -37,6 +37,14 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
       const verdict = within === undefined ? "    " : range[0] && Math.abs(share) > within ? "MISS" : "pass";
       if (verdict === "MISS") missed++;
       console.log(`${verdict}  ${f.name.padEnd(16)} ${of} ${value.toFixed(4).padStart(8)} ± ${error.toFixed(4)}  published ${[...new Set(range)].join(" to ")}, ${off ? (range[0] ? `${(100 * share).toFixed(1)}%` : value.toFixed(4)) : "in range"}, ${Math.abs(off) <= error ? "inside" : "OUTSIDE"} its error  ${steps.length} grids to ${steps.at(-1)!.size.toFixed(0)} cells, ${(end.peak / 2 ** 20).toFixed(0)} MB, ${end.seconds.toFixed(0)} s`);
+    }
+    if ("slant" in flags) {
+      const finest = steps.filter(s => s.size === steps.at(-1)!.size);
+      const mean = (values: number[]) => values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(4) : "—";
+      const parts = Object.keys(finest[0]!.parts ?? {}).map(name => name + " " + mean(finest.map(s => s.parts![name]![0])));
+      const speed = finest[0]!.slant?.map((_, i) => mean(finest.flatMap(s => s.slant?.[i] ?? [])));
+      console.log("  Finest grids, Cd by part", parts.join(", "));
+      if (speed) console.log("  Slant speed / inlet, roof to base", speed.join(" "));
     }
     kept.push({ flow: f.name, first, path, steps });
     await Bun.write(out, JSON.stringify(kept));

@@ -1,6 +1,6 @@
 import * as grid from "air-solver/grid";
 import { createSolver, solverPipelines } from "air-solver/solver";
-import { pack, type Packed } from "../../../src/live/shaders/AirLab/pack";
+import { pack, type Packed, WALL } from "../../../src/live/shaders/AirLab/pack";
 import { packCell } from "./packCell";
 import { estimate } from "../../../src/live/shaders/AirLab/estimate";
 import { brief, ladder, nextSize, rungAt, work } from "../../../src/live/shaders/AirLab/ladder";
@@ -20,6 +20,7 @@ const plan = grid.layTunnel ?? (grid as unknown as { plan: typeof grid.layTunnel
 /** Force coefficients at a time in lengths of travel, and how many seconds of solving it took. */
 type Trace = { t: number; seconds: number; cd: number; cl: number }[];
 export type Result = {
+  slant?: (number | null)[];
   found: Record<string, number>;
   /** Drag and lift of each named part of a body, as coefficients of the whole. */
   parts?: Record<string, [number, number]>;
@@ -36,7 +37,7 @@ type Step = Result & { size: number; peak: number; grown: number };
 type Sum = { value: Record<string, number>; error: Record<string, number>; peak: number; seconds: number };
 declare global {
   interface Window {
-    climb(name: string, detail: number, first?: number): Promise<Step[]>;
+    climb(name: string, detail: number, first?: number, probe?: boolean): Promise<Step[]>;
     /** What the app would show after these grids. */
     sum(steps: Step[]): Sum;
     bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
@@ -265,8 +266,51 @@ async function floor(size: number, re: number, until: number): Promise<Result> {
   return finish(made, seconds, [], { thickness: taken / (0.036 * re ** -0.2), lowest: at(size, 0)[0] / stream });
 }
 
+/** Mean speed along the Ahmed slant in its centre strip, from roof to base. Positive is downhill. */
+async function slantSpeed({ device, solver, tree }: Made, p: Plan, part: number) {
+  const { shown, walls } = solver.grid;
+  const places = new Map(Array.from(shown, (b, i) => [b, i] as const));
+  const points = [];
+  const geometry = new Float32Array(tree.records.buffer);
+  for (const g of tree.levels) {
+    for (const span of g.parts) {
+      if (span.part !== part) continue;
+      for (let k = span.start; k < span.end; k++) {
+        const cell = tree.records[16 * k + 13]!;
+        const brick = tree.near[28 * (cell >> 6) + 27]!;
+        const z = p.origin[2] + (4 * (brick >>> 22) + ((cell >> 4) & 3) + 0.5) * g.dx;
+        if (z > 0.2 * p.bounds.hi[2]) continue;
+        const x = p.origin[0] + (4 * (brick & 4095) + (cell & 3) + 0.5) * g.dx;
+        const packed = walls[WALL * k + 7]!;
+        const at = places.get(packed >>> 6);
+        if (at === undefined) continue;
+        points.push({ x, index: at * 64 + (packed & 63), nx: geometry[16 * k + 6]!, ny: geometry[16 * k + 7]! });
+      }
+    }
+  }
+  if (!points.length) return [];
+  const lo = Math.min(...points.map(q => q.x)), hi = Math.max(...points.map(q => q.x));
+  const bins = Array.from({ length: 5 }, () => ({ sum: 0, count: 0 }));
+  const out = device.createBuffer({ size: 8 * points.length, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  try {
+    const enc = device.createCommandEncoder();
+    points.forEach((q, i) => enc.copyBufferToBuffer(solver.mean, 8 * q.index, out, 8 * i, 8));
+    device.queue.submit([enc.finish()]);
+    await out.mapAsync(GPUMapMode.READ);
+    const data = new Int16Array(out.getMappedRange());
+    points.forEach(({ x, nx, ny }, i) => {
+      const bin = bins[Math.min(4, Math.floor(5 * (x - lo) / Math.max(hi - lo, 1e-9)))]!;
+      bin.sum += (ny * data[4 * i]! - nx * data[4 * i + 1]!) / (65534 * p.lattice);
+      bin.count++;
+    });
+    return bins.map(b => b.count ? b.sum / b.count : null);
+  } finally {
+    out.destroy();
+  }
+}
+
 /** Loads on a body in the open grid the card uses. */
-async function body(f: (typeof flows)[number], size: number, shift: number[] = [], from?: Origin, keep?: (o: Origin) => void): Promise<Result> {
+async function body(f: (typeof flows)[number], size: number, shift: number[] = [], from?: Origin, keep?: (o: Origin) => void, probe = false): Promise<Result> {
   const mesh = f.mesh!();
   const t = f.turbulent;
   let p: Plan;
@@ -276,6 +320,7 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
   shift.forEach((s, a) => (p.origin[a] = p.origin[a]! + s * finest(p)));
   const tree = grow(mesh, p);
   const made = await make(p, tree, from);
+  const slant = probe ? mesh.names.indexOf("Slant") : -1;
   from?.solver.dispose();
   const area = f.kind === "cylinder" ? p.size[2] * 4 * p.dx0 : (t?.area ?? frontalArea(mesh)) / (mesh.half ? 2 : 1);
   const unit = 1 / (0.5 * 1.225 * p.speed ** 2 * area);
@@ -286,9 +331,17 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
   const every = f.kind === "cylinder" ? 0.1 : 0.125;
   for (let next = every; next <= f.until + 1e-9; next += every) {
     seconds += await run(made, next * p.through);
-    const got = await made.solver.loads();
     const t = made.solver.step / p.through;
-    if (t >= f.from) read++;
+    if (t >= f.from) {
+      read++;
+      // The card measures pressure relative to the upstream cell in the running mean.
+      if (keep) {
+        const enc = made.device.createCommandEncoder();
+        made.solver.average(enc, 1 / read);
+        made.device.queue.submit([enc.finish()]);
+      }
+    }
+    const got = await made.solver.loads();
     let cd = 0,
       cl = 0;
     for (const [part, l] of got!.parts) {
@@ -318,7 +371,7 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
   for (const sum of Object.values(parts)) sum.forEach((v, a) => (sum[a] = v / read));
   if (!keep) return { ...finish(made, seconds, trace, found), parts };
   keep({ solver: made.solver, plan: p });
-  return { ...tell(made, seconds, trace, found), parts };
+  return { ...tell(made, seconds, trace, found), parts, slant: slant >= 0 ? await slantSpeed(made, p, slant) : undefined };
 }
 const longest = (xyz: Float32Array) => {
   let [lo, hi] = [Infinity, -Infinity];
@@ -366,7 +419,7 @@ function finish(made: Made, seconds: number, trace: Trace, found: Record<string,
  * Climbs as the app does when its detail is left to it, each grid starting from the air the last one moved.
  * `first` starts from another place on the list of seats, for an independent go.
  */
-window.climb = async (name, detail, first = 0) => {
+window.climb = async (name, detail, first = 0, probe = false) => {
   const f = flow(name);
   const mesh = f.mesh!();
   const path = ladder(mesh, detail, f.turbulent!.road, first);
@@ -381,7 +434,7 @@ window.climb = async (name, detail, first = 0) => {
     const held = from?.solver.memory ?? 0;
     const size = longest(mesh.xyz) / cell;
     const t0 = performance.now();
-    const got = await body({ ...f, from: start, until }, size, seat, from, o => (from = o));
+    const got = await body({ ...f, from: start, until }, size, seat, from, o => (from = o), probe);
     out.push({ ...got, size, peak: held + got.memory, grown: (performance.now() - t0) / 1000 - got.seconds });
     spent += got.seconds;
     pace = got.seconds / work(path, k, at);
