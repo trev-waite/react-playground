@@ -40,7 +40,7 @@ declare global {
     climb(name: string, detail: number, first?: number, probe?: boolean): Promise<Step[]>;
     /** What the app would show after these grids. */
     sum(steps: Step[]): Sum;
-    bench(name: string, size: number, shift?: [number, number], until?: number): Promise<Result>;
+    bench(name: string, size: number, shift?: [number, number], until?: number, probe?: boolean): Promise<Result>;
   }
 }
 
@@ -335,7 +335,7 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
     if (t >= f.from) {
       read++;
       // The card measures pressure relative to the upstream cell in the running mean.
-      if (keep) {
+      if (keep || slant >= 0) {
         const enc = made.device.createCommandEncoder();
         made.solver.average(enc, 1 / read);
         made.device.queue.submit([enc.finish()]);
@@ -369,9 +369,10 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
     found.St = (ups.length - 1) / (ups[ups.length - 1]! - ups[0]!);
   }
   for (const sum of Object.values(parts)) sum.forEach((v, a) => (sum[a] = v / read));
-  if (!keep) return { ...finish(made, seconds, trace, found), parts };
+  const slantProfile = slant >= 0 ? await slantSpeed(made, p, slant) : undefined;
+  if (!keep) return { ...finish(made, seconds, trace, found), parts, slant: slantProfile };
   keep({ solver: made.solver, plan: p });
-  return { ...tell(made, seconds, trace, found), parts, slant: slant >= 0 ? await slantSpeed(made, p, slant) : undefined };
+  return { ...tell(made, seconds, trace, found), parts, slant: slantProfile };
 }
 const longest = (xyz: Float32Array) => {
   let [lo, hi] = [Infinity, -Infinity];
@@ -450,12 +451,12 @@ window.sum = steps => {
     lift = read("Cl", Math.hypot(Cd!, Cl!));
   return { value: { Cd: drag.value, Cl: lift.value }, error: { Cd: drag.error, Cl: lift.error }, peak: Math.max(...steps.map(s => s.peak)), seconds: steps.reduce((all, s) => all + s.seconds, 0) };
 };
-window.bench = (name, size, shift, until) => {
+window.bench = (name, size, shift, until, probe) => {
   const given = flow(name);
   const f = until ? { ...given, until, from: Math.min(given.from, until / 2) } : given;
   if (f.kind === "vortex") return vortex(size, f.re, f.until);
   if (f.kind === "cavity") return cavity(size, f.re, f.until);
   if (f.kind === "step") return step(size, f.re, f.until);
   if (f.kind === "floor") return floor(size, f.re, f.until);
-  return body(f, size, shift);
+  return body(f, size, shift, undefined, undefined, probe && isNew);
 };
