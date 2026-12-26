@@ -6,7 +6,7 @@ import { estimate } from "../../../src/live/shaders/AirLab/estimate";
 import { brief, ladder, nextSize, rungAt, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
-import { flows, ghia } from "./cases";
+import { ahmedSpeeds, flows, ghia } from "./cases";
 
 type V3 = [number, number, number];
 type Origin = { solver: Awaited<ReturnType<typeof createSolver>>; plan: Plan };
@@ -21,6 +21,8 @@ const plan = grid.layTunnel ?? (grid as unknown as { plan: typeof grid.layTunnel
 type Trace = { t: number; seconds: number; cd: number; cl: number }[];
 export type Result = {
   slant?: (number | null)[];
+  /** Streamwise velocity in m/s at the ERCOFTAC stations, in the order below. */
+  profile?: (number | null)[];
   found: Record<string, number>;
   /** Drag and lift of each named part of a body, as coefficients of the whole. */
   parts?: Record<string, [number, number]>;
@@ -266,6 +268,54 @@ async function floor(size: number, re: number, until: number): Promise<Result> {
   return finish(made, seconds, [], { thickness: taken / (0.036 * re ** -0.2), lowest: at(size, 0)[0] / stream });
 }
 
+/** Mean streamwise speed in the symmetry plane. Coordinates in mm from the tail and above the road. */
+async function centreline({ device, solver }: Made, p: Plan) {
+  const { windows, levels, places } = solver.grid;
+  const indices: number[] = [];
+  const stations = ahmedSpeeds.map(([x, h]) => {
+    for (let l = levels.length - 1; l >= 0; l--) {
+      const { dx } = levels[l]!, { lo, n, at } = windows[l]!;
+      const u = (p.bounds.hi[0] + x / 1000 - p.origin[0]) / dx - 0.5, v = (h / 1000 - p.origin[1]) / dx - 0.5;
+      // Mirroring about z = 0 gives both sides the speed of the first layer.
+      const cell = (i: number, j: number) => {
+        const a = (i >> 2) - lo[0], b = (j >> 2) - lo[1];
+        if (a < 0 || b < 0 || a >= n[0] || b >= n[1] || lo[2] !== 0) return -1;
+        const brick = places[at + a + n[0] * b]!;
+        return 64 * brick + (i & 3) + 4 * (j & 3);
+      };
+      const i = Math.floor(u), j = Math.floor(v);
+      const ids = [cell(i, j), cell(i + 1, j), cell(i, j + 1), cell(i + 1, j + 1)];
+      if (ids.some(k => k < 0)) continue;
+      const start = indices.length;
+      indices.push(...ids);
+      return { start, a: u - i, b: v - j };
+    }
+    return null;
+  });
+  if (!indices.length) return stations.map(() => null);
+  const data = await samples(device, solver.mean, indices);
+  return stations.map(s => {
+    if (!s) return null;
+    const { start, a, b } = s;
+    for (let i = start; i < start + 4; i++) if (data[4 * i + 3] === -32768) return null;
+    const row = (i: number) => (1 - a) * data[4 * i]! + a * data[4 * (i + 1)]!;
+    return ((1 - b) * row(start) + b * row(start + 2)) * p.speed / (65534 * p.lattice);
+  });
+}
+
+async function samples(device: GPUDevice, mean: GPUBuffer, indices: number[]) {
+  const out = device.createBuffer({ size: 8 * indices.length, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  try {
+    const enc = device.createCommandEncoder();
+    indices.forEach((n, i) => enc.copyBufferToBuffer(mean, 8 * n, out, 8 * i, 8));
+    device.queue.submit([enc.finish()]);
+    await out.mapAsync(GPUMapMode.READ);
+    return new Int16Array(out.getMappedRange().slice(0));
+  } finally {
+    out.destroy();
+  }
+}
+
 /** Mean speed along the Ahmed slant in its centre strip, from roof to base. Positive is downhill. */
 async function slantSpeed({ device, solver, tree }: Made, p: Plan, part: number) {
   const { shown, walls } = solver.grid;
@@ -291,22 +341,13 @@ async function slantSpeed({ device, solver, tree }: Made, p: Plan, part: number)
   if (!points.length) return [];
   const lo = Math.min(...points.map(q => q.x)), hi = Math.max(...points.map(q => q.x));
   const bins = Array.from({ length: 5 }, () => ({ sum: 0, count: 0 }));
-  const out = device.createBuffer({ size: 8 * points.length, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-  try {
-    const enc = device.createCommandEncoder();
-    points.forEach((q, i) => enc.copyBufferToBuffer(solver.mean, 8 * q.index, out, 8 * i, 8));
-    device.queue.submit([enc.finish()]);
-    await out.mapAsync(GPUMapMode.READ);
-    const data = new Int16Array(out.getMappedRange());
-    points.forEach(({ x, nx, ny }, i) => {
-      const bin = bins[Math.min(4, Math.floor(5 * (x - lo) / Math.max(hi - lo, 1e-9)))]!;
-      bin.sum += (ny * data[4 * i]! - nx * data[4 * i + 1]!) / (65534 * p.lattice);
-      bin.count++;
-    });
-    return bins.map(b => b.count ? b.sum / b.count : null);
-  } finally {
-    out.destroy();
-  }
+  const data = await samples(device, solver.mean, points.map(q => q.index));
+  points.forEach(({ x, nx, ny }, i) => {
+    const bin = bins[Math.min(4, Math.floor(5 * (x - lo) / Math.max(hi - lo, 1e-9)))]!;
+    bin.sum += (ny * data[4 * i]! - nx * data[4 * i + 1]!) / (65534 * p.lattice);
+    bin.count++;
+  });
+  return bins.map(b => b.count ? b.sum / b.count : null);
 }
 
 /** Loads on a body in the open grid the card uses. */
@@ -369,10 +410,10 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
     found.St = (ups.length - 1) / (ups[ups.length - 1]! - ups[0]!);
   }
   for (const sum of Object.values(parts)) sum.forEach((v, a) => (sum[a] = v / read));
-  const slantProfile = slant >= 0 ? await slantSpeed(made, p, slant) : undefined;
-  if (!keep) return { ...finish(made, seconds, trace, found), parts, slant: slantProfile };
+  const probes = slant >= 0 ? { slant: await slantSpeed(made, p, slant), profile: f.name === "Ahmed 25" ? await centreline(made, p) : undefined } : {};
+  if (!keep) return { ...finish(made, seconds, trace, found), parts, ...probes };
   keep({ solver: made.solver, plan: p });
-  return { ...tell(made, seconds, trace, found), parts, slant: slantProfile };
+  return { ...tell(made, seconds, trace, found), parts, ...probes };
 }
 const longest = (xyz: Float32Array) => {
   let [lo, hi] = [Infinity, -Infinity];

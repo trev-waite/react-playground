@@ -8,7 +8,7 @@
  *   bun run air:check --first=0,40 a climb from each of these places on the list of seats
  */
 import { resolve } from "node:path";
-import { flows } from "./cases";
+import { flows, profileMiss } from "./cases";
 import { chrome, solvers } from "./chrome";
 
 const args = process.argv.slice(2);
@@ -45,6 +45,11 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
       const speed = finest[0]!.slant?.map((_, i) => mean(finest.flatMap(s => s.slant?.[i] ?? [])));
       console.log("  Finest grids, Cd by part", parts.join(", "));
       if (speed) console.log("  Slant speed / inlet, roof to base", speed.join(" "));
+      const profile = finest[0]!.profile?.map((_, i) => {
+        const samples = finest.flatMap(s => s.profile?.[i] ?? []);
+        return samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : null;
+      });
+      if (profile) console.log("  Mean speed miss", profileMiss(profile));
     }
     kept.push({ flow: f.name, first, path, steps });
     await Bun.write(out, JSON.stringify(kept));

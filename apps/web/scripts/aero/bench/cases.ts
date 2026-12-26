@@ -120,3 +120,15 @@ export const ghia: { y: number[]; u: Record<number, number[]> } = {
     1000: [0.65928, 0.57492, 0.51117, 0.46604, 0.33304, 0.18719, 0.05702, -0.0608, -0.10648, -0.27805, -0.38289, -0.2973, -0.2222, -0.20196, -0.18109],
   },
 };
+
+// Becker, Lienhart and Stoots, ERCOFTAC 082, ahmed-25-y000-whole.dat. x, height, U.
+export const ahmedSpeeds = [
+  [-1442, 28, 34.329], [-1442, 48, 36.906], [-212, 368, 49.202],
+  [-112, 318, 27.615], [-112, 338, 46.068], [-62, 298, 22.891], [-62, 338, 42.971],
+  [-12, 278, 23.304], [-12, 318, 40.447], [38, 28, 42.752], [38, 68, -8.079], [88, 98, -13.756],
+] as const;
+/** Mean absolute speed miss, omitting stations that fall inside the solid or across levels. */
+export function profileMiss(profile: (number | null)[]) {
+  const misses = profile.flatMap((v, i) => v === null ? [] : Math.abs(v - ahmedSpeeds[i]![2]));
+  return misses.length ? (misses.reduce((a, b) => a + b, 0) / misses.length).toFixed(2) + " m/s at " + misses.length + " stations" : "no samples";
+}
