@@ -34,6 +34,7 @@ if (rest.some(arg => /^--(?:runs|parallel)\b/.test(arg))) throw new Error("Put -
 if (!check || !known.includes(check)) {
   throw new Error(`Name the check to soak: bun run check:soak [--runs 12] [--parallel n] <check> [its flags]. One of: ${known.join(", ")}.`);
 }
+const command = [check, ...rest].join(" ");
 const runs = Number(values.runs);
 const parallel = Number(values.parallel);
 if (!Number.isInteger(runs) || runs < 1 || !Number.isInteger(parallel) || parallel < 1) {
@@ -76,13 +77,13 @@ await Promise.all(Array.from({ length: Math.min(parallel, runs) }, worker));
 const failed = [...failures.values()].reduce((sum, each) => sum + each.length, 0);
 const verdict =
   failed === runs
-    ? `${check} failed all ${runs} soak runs: it fails every time, so it is a bug in the page or the check, not a race.`
+    ? `${command} failed all ${runs} soak runs: it fails every time, so it is a bug in the page or the check, not a race.`
     : failed > 0
-      ? `${check} failed ${failed} of ${runs} soak runs: a race, in the page or the check. A rerun would only hide it; fix the cause.`
+      ? `${command} failed ${failed} of ${runs} soak runs: a race, in the page or the check. A rerun would only hide it; fix the cause.`
       : values["failed-once"]
-        ? `${check} failed once but passed all ${runs} soak runs: a race rarer than that, or one only a first run meets. ` +
-            `A rerun would only hide it; soak it locally with more runs (bun run check:soak --runs 40 ${check}) and fix the cause.`
-        : `${check} passed all ${runs} soak runs.`;
+        ? `${command} failed once but passed all ${runs} soak runs: a race rarer than that, or one only a first run meets. ` +
+            `A rerun would only hide it; soak it locally with more runs (bun run check:soak --runs 40 ${command}) and fix the cause.`
+        : `${command} passed all ${runs} soak runs.`;
 console.log(`\n${verdict} (${parallel} at a time)`);
 for (const [error, logged] of failures) {
   const tail = (await Bun.file(logged[0]!).text()).trimEnd().split("\n").slice(-40).join("\n");
@@ -91,6 +92,6 @@ for (const [error, logged] of failures) {
 if (process.env.GITHUB_ACTIONS && (failed > 0 || values["failed-once"])) {
   console.log(`::error title=Soak::${verdict}`);
   const groups = [...failures].map(([error, logged]) => `- ${logged.length}× \`${error}\``).join("\n");
-  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `### ${check}\n\n${verdict}\n\n${groups}\n\n`);
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `### ${command}\n\n${verdict}\n\n${groups}\n\n`);
 }
 if (failed > 0 || values["failed-once"]) process.exit(1);

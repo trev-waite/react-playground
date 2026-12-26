@@ -770,6 +770,12 @@ async function openAero() {
     openControls: async () => {
       await handle().tap();
       await handle(true).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+      // They slide up from below, so a finger aimed before they stop would land beside them.
+      await page.waitForFunction(
+        root => !root!.getAnimations({ subtree: true }).some(animation => animation instanceof CSSTransition),
+        await card.locator("[data-open]:has(canvas)").elementHandle(),
+        { timeout: SETTLE_TIMEOUT_MS },
+      );
     },
   };
 }

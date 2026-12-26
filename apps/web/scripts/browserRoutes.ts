@@ -581,7 +581,9 @@ async function checkF1Pressure(page: Page) {
     }
     return !!tyre;
   };
-  expect(await within(findTyre), "F1 Aero's pressure reading should name the rear tyre under the pointer");
+  const found = await within(findTyre);
+  expect(found, "F1 Aero's pressure reading should name the rear tyre under the pointer");
+  if (!found) return;
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -20);
   // The rest of the turn within one frame, as a trackpad sends it. Playwright's would each wait for a frame of their own.
@@ -1013,10 +1015,10 @@ const parts: Part[] = [
   ["reduced motion", onPage(checkReducedMotion, CALM)],
   ["Air Lab", onPage(checkAirLab, CALM)],
 ];
+if (process.argv.includes("--webkit")) parts.push(["WebKit", checkInWebKit]);
 
 try {
   await runParts(parts);
-  if (process.argv.includes("--webkit")) await checkInWebKit();
 } finally {
   await browser.close();
   await server.close();
