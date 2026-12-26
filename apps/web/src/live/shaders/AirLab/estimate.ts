@@ -7,8 +7,12 @@ const TREND = 1,
   DRIFTS = [0.25, 0.5, 1, 2, 4, 8, 16],
   // The finest grid is seldom further off than this much of the load by its drift alone.
   FAR = 0.4,
-  // The sway falls with cell size to this power, and is about so much of the load on the finest grid before any are seen.
-  SWAY = 1,
+  // Start with twice the odds on linear decay. Some climbs lose scatter much faster as cells shrink.
+  SWAYS = [
+    { power: 1, prior: 2 },
+    { power: 2, prior: 1 },
+  ],
+  // Typical scatter on the finest grid, as a share of the load.
   USUAL = 0.08,
   // How many readings that guess is worth.
   WORTH = 3,
@@ -27,22 +31,30 @@ export function estimate(cells: number[], values: number[], load: number): Estim
   // A load of nothing still has a scale to be judged by.
   const size = Math.max(load, 1e-6);
   const finest = Math.max(...cells);
-  const trust = cells.map(n => (n / finest) ** (2 * SWAY)),
-    drift = cells.map(n => (finest / n) ** TREND);
-  const sum = (of: (i: number) => number) => cells.reduce((all, _, i) => all + of(i) * trust[i]!, 0);
+  const drift = cells.map(n => (finest / n) ** TREND);
   const free = WORTH + values.length - 1;
-  const guesses = DRIFTS.map(strength => {
-    // Readings that share a lot of an unknown drift count as one.
+  const guesses = SWAYS.flatMap(({ power, prior }) => {
+    const trust = cells.map(n => (n / finest) ** (2 * power));
+    // Include the normalisation of the likelihood. Otherwise lowering trust always improves the fit.
+    const logTrust = trust.reduce((a, t) => a + Math.log(t), 0);
+    const sum = (of: (i: number) => number) => cells.reduce((all, _, i) => all + of(i) * trust[i]!, 0);
     const shared = sum(i => drift[i]!),
-      odds = 1 + strength ** 2 * sum(i => drift[i]! ** 2),
-      k = strength ** 2 / odds,
-      total = sum(() => 1) - k * shared ** 2;
-    const weights = cells.map((_, i) => (trust[i]! * (1 - k * shared * drift[i]!)) / total);
-    const value = weights.reduce((all, w, i) => all + w * values[i]!, 0);
-    const off = values.map(v => v - value);
-    const scatter = sum(i => off[i]! ** 2) - k * sum(i => drift[i]! * off[i]!) ** 2;
-    const spread = (WORTH * (USUAL * size) ** 2 + scatter) / free;
-    return { weights, value, doubt: spread / total, fit: -0.5 * ((strength ** 2 * spread) / (FAR * size) ** 2 + free * Math.log(spread) + Math.log(odds) + Math.log(total)) };
+      squared = sum(i => drift[i]! ** 2),
+      totalTrust = sum(() => 1);
+    return DRIFTS.map(strength => {
+      // Readings that share a lot of an unknown drift count as one.
+      const odds = 1 + strength ** 2 * squared,
+        k = strength ** 2 / odds,
+        total = totalTrust - k * shared ** 2;
+      const weights = cells.map((_, i) => (trust[i]! * (1 - k * shared * drift[i]!)) / total);
+      const value = weights.reduce((all, w, i) => all + w * values[i]!, 0);
+      const off = values.map(v => v - value);
+      const scatter = sum(i => off[i]! ** 2) - k * sum(i => drift[i]! * off[i]!) ** 2;
+      const spread = (WORTH * (USUAL * size) ** 2 + scatter) / free;
+      const penalty = (strength ** 2 * spread) / (FAR * size) ** 2;
+      const fit = Math.log(prior) - 0.5 * (penalty + free * Math.log(spread) + Math.log(odds) + Math.log(total) - logTrust);
+      return { weights, value, doubt: spread / total, fit };
+    });
   });
   const best = Math.max(...guesses.map(g => g.fit));
   const shares = guesses.map(g => Math.exp(g.fit - best)),

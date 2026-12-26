@@ -117,6 +117,15 @@ test("an estimate sees through drift and sway, and says how far off it may be", 
   expect(part(a) + part(b)).toBeCloseTo(whole.value, 9);
 });
 
+test("coarse readings with rapidly falling scatter have little pull on a steady load", () => {
+  const cells = [10, 12, 15, 20, 25, 31, 39, 49, 61, 61, 61, 61];
+  const values = cells.map((n, i) => 1 + (i % 2 ? -1 : 1) * 0.05 * (61 / n) ** 2);
+  const { value, error, weights } = estimate(cells, values, 1);
+  expect(Math.abs(value - 1)).toBeLessThan(0.01);
+  expect(Math.abs(value - 1)).toBeLessThan(error);
+  expect(weights.reduce((sum, w) => sum + w, 0)).toBeCloseTo(1, 10);
+});
+
 test("frontal area counts both halves of a mirrored model", () => {
   expect(frontalArea(cube())).toBeCloseTo(0.04, 3);
   expect(frontalArea(sphereMesh())).toBeCloseTo(Math.PI * 0.05 ** 2, 4);
