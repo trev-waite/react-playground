@@ -41,6 +41,8 @@ export function estimate(cells: number[], values: number[], load: number): Estim
     const shared = sum(i => drift[i]!),
       squared = sum(i => drift[i]! ** 2),
       totalTrust = sum(() => 1);
+    // Kish effective sample size for the small-sample correction. A nearly ignored grid adds little precision.
+    const effective = WORTH - 1 + totalTrust ** 2 / sum(i => trust[i]!);
     return DRIFTS.map(strength => {
       // Readings that share a lot of an unknown drift count as one.
       const odds = 1 + strength ** 2 * squared,
@@ -53,7 +55,7 @@ export function estimate(cells: number[], values: number[], load: number): Estim
       const spread = (WORTH * (USUAL * size) ** 2 + scatter) / free;
       const penalty = (strength ** 2 * spread) / (FAR * size) ** 2;
       const fit = Math.log(prior) - 0.5 * (penalty + free * Math.log(spread) + Math.log(odds) + Math.log(total) - logTrust);
-      return { weights, value, doubt: spread / total, fit };
+      return { weights, value, effective, doubt: spread / total, fit };
     });
   });
   const best = Math.max(...guesses.map(g => g.fit));
@@ -63,6 +65,6 @@ export function estimate(cells: number[], values: number[], load: number): Estim
   const value = mixed(g => g.value);
   const doubt = mixed(g => g.doubt + (g.value - value) ** 2);
   // How many deviations hold nine in ten, more when there is little to go by.
-  const ninety = 1.645 * (1 + 14 / free ** 2);
+  const ninety = 1.645 * (1 + 14 / mixed(g => g.effective) ** 2);
   return { value, error: ninety * Math.sqrt(doubt + (MODEL * size) ** 2), weights: cells.map((_, i) => mixed(g => g.weights[i]!)) };
 }
