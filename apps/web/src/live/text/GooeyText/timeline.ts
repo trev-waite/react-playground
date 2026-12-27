@@ -129,14 +129,15 @@ export function periodAt(word: WordLayout, fontSize: number): { x: number; sink:
 type Bridge = { drop: number; letter: number; waist: number; bead: number; beadAt: number; pinch: number };
 export const NO_BRIDGE: Bridge = { drop: 0, letter: 0, waist: 0, bead: 0, beadAt: 0, pinch: 0 };
 
-export type LetterPose = { scale: number; stretch: number; dx: number; dy: number; drain: number; bridge: Bridge };
+/** `lean` slants a letter like jelly on a plate: its top moves this many ems for each em of height, and its foot stays put. */
+export type LetterPose = { scale: number; stretch: number; lean: number; dx: number; dy: number; drain: number; bridge: Bridge };
 export type Pose = { letters: LetterPose[]; dropX: number; dropSink: number; dropScale: number; dropSquash: number; dropBlob: Blob };
 
 export type Blob = { lobe: number; oval: number; ripple: number };
 export const ROUND: Blob = { lobe: 0, oval: 0, ripple: 0 };
 
-const HIDDEN: LetterPose = { scale: 0, stretch: 1, dx: 0, dy: 0, drain: 0, bridge: NO_BRIDGE };
-const SET: LetterPose = { scale: 1, stretch: 1, dx: 0, dy: 0, drain: 1, bridge: NO_BRIDGE };
+const HIDDEN: LetterPose = { scale: 0, stretch: 1, lean: 0, dx: 0, dy: 0, drain: 0, bridge: NO_BRIDGE };
+const SET: LetterPose = { scale: 1, stretch: 1, lean: 0, dx: 0, dy: 0, drain: 1, bridge: NO_BRIDGE };
 
 function jiggle(t: number): number {
   if (t <= 0 || t >= 1) return 0;
@@ -252,6 +253,7 @@ function typedLetter(word: WordLayout, index: number, start: number, park: numbe
     return {
       scale: 0.3 + 0.7 * grown,
       stretch: 1 + 0.32 * pull,
+      lean: 0.12 * pull,
       dx: dx + 0.18 * pull * fontSize,
       dy: (1 - Math.min(1, grown)) * fontSize * 0.08,
       drain: smoothstep(-TYPE_STEP_MS * 0.6, TYPE_STEP_MS * 0.9, since),
@@ -299,7 +301,13 @@ export function poseAt(word: WordLayout, previous: WordLayout, fontSize: number,
       const wobble = jiggle((sinceTouch - (n - 1 - index) * SETTLE_STAGGER_MS) / SETTLE_MS);
       const wave = sway(sinceTouch, index);
       if (wobble === 0 && wave === 0) return pose;
-      return { ...pose, stretch: pose.stretch + 0.06 * wobble + 0.02 * wave, dy: pose.dy + (-0.05 * wobble - 0.012 * wave) * fontSize };
+      return {
+        ...pose,
+        stretch: pose.stretch + 0.06 * wobble + 0.045 * wave,
+        lean: pose.lean + 0.16 * wobble + 0.09 * sway(sinceTouch, index + 1),
+        dx: pose.dx + 0.03 * wave * fontSize,
+        dy: pose.dy + (-0.05 * wobble - 0.025 * wave) * fontSize,
+      };
     });
     const drop = perched(park, period, t - timing.run, fontSize);
     return { letters, ...drop, dropScale: drop.dropScale * gulped, dropBlob };
@@ -320,6 +328,7 @@ export function poseAt(word: WordLayout, previous: WordLayout, fontSize: number,
     return {
       scale: 1 - swallowed,
       stretch: 1 + 0.32 * pull * reach,
+      lean: 0.12 * pull * reach,
       dx: (0.18 * pull * reach * fontSize + (dropX - center) * swallowed) * 0.9,
       dy: 0,
       drain: 1 - grip * (1 - smoothstep(0.15, 1, pull)),

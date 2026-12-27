@@ -7,6 +7,7 @@ import {
   DROP_Y,
   FONT,
   FONT_SIZE,
+  FOOT,
   GOO_BLUR,
   GOO_CUT,
   GOO_GAIN,
@@ -24,6 +25,7 @@ import {
   type Lines,
 } from "./scene";
 import { BEAD_RADIUS, phases, poseAt, restingPose, ROUND, type Pose } from "./timeline";
+import styles from "./GooeyText.module.css";
 
 const DRAIN_STOPS = [1, 0.75, 0.25, 0] as const;
 
@@ -33,12 +35,17 @@ function drainColor(at: number): string {
 }
 
 const PINCH_SPREAD = 2.1;
-import styles from "./GooeyText.module.css";
 
 const DEFAULT_WORDS = ["hello", "gooey", "flow"] as const;
 const STILL_MS = 3200;
 const DROP_STIFFNESS = 170;
-const DROP_DAMPING = 11;
+const DROP_DAMPING = 8;
+/** The drop's tail trails its motion on a looser spring, so it slops past when the drop stops or turns. */
+const TAIL_STIFFNESS = 120;
+const TAIL_DAMPING = 6;
+const TAIL_MOST = 0.5;
+/** How far the drop bobs as it travels, in the line's units. */
+const BOB = 5;
 
 function write(element: Element | undefined, name: string, value: string) {
   if (element && element.getAttribute(name) !== value) element.setAttribute(name, value);
@@ -55,7 +62,7 @@ function svgPainter(svg: SVGSVGElement): (state: GooFrame) => void {
     const beads = slime[state.word]?.querySelectorAll("circle");
     const drains = inks[state.word]?.children;
     state.letters.forEach((letter, i) => {
-      const transform = `translate(${letter.x.toFixed(2)} ${letter.y.toFixed(2)}) scale(${letter.sx.toFixed(4)} ${letter.sy.toFixed(4)}) translate(${(-letter.center).toFixed(2)} ${-DROP_Y})`;
+      const transform = `translate(${letter.x.toFixed(2)} ${letter.y.toFixed(2)}) scale(${letter.sx.toFixed(4)} ${letter.sy.toFixed(4)}) matrix(1 0 ${(-letter.lean).toFixed(4)} 1 ${(letter.lean * FOOT).toFixed(2)} 0) translate(${(-letter.center).toFixed(2)} ${-DROP_Y})`;
       write(letters?.[i], "transform", transform);
       const drain = drains?.[i];
       const front = letter.drain * (1 + DRAIN_SOFTNESS);
@@ -78,10 +85,14 @@ function startFlow(svg: SVGSVGElement, lines: Lines, paint: (state: GooFrame) =>
   const cycles = lines.words.map(word => phases(word.letters.length).total);
   let wordIndex = 0;
   let elapsed = 0;
+  let flowing = 0;
   let nextStillAt = 0;
   let lastDropX: number | null = null;
   let stretch = 0;
   let stretchVelocity = 0;
+  let tail = 0;
+  let tailVelocity = 0;
+  let bob = 0;
 
   function show(index: number) {
     layers.forEach(layer => {
@@ -97,23 +108,34 @@ function startFlow(svg: SVGSVGElement, lines: Lines, paint: (state: GooFrame) =>
 
   function draw(index: number, pose: Pose, dt: number) {
     const word = lines.words[index]!;
-    const speed = lastDropX == null || dt <= 0 ? 0 : Math.abs(pose.dropX - lastDropX) / dt;
+    const velocity = lastDropX == null || dt <= 0 ? 0 : (pose.dropX - lastDropX) / dt;
+    const speed = Math.abs(velocity);
     lastDropX = pose.dropX;
     if (dt <= 0) {
       stretch = pose.dropSquash;
-      stretchVelocity = 0;
+      stretchVelocity = tail = tailVelocity = bob = 0;
     } else {
       const target = Math.min(0.42, speed * 0.5) + pose.dropSquash;
       const seconds = dt / 1000;
       stretchVelocity += (DROP_STIFFNESS * (target - stretch) - DROP_DAMPING * stretchVelocity) * seconds;
       stretch = Math.min(0.5, Math.max(-0.3, stretch + stretchVelocity * seconds));
+      const trail = Math.max(-TAIL_MOST, Math.min(TAIL_MOST, -velocity * 1.1));
+      tailVelocity += (TAIL_STIFFNESS * (trail - tail) - TAIL_DAMPING * tailVelocity) * seconds;
+      tail = Math.max(-0.7, Math.min(0.7, tail + tailVelocity * seconds));
+      bob += (Math.min(1, speed * 3) - bob) * (1 - Math.exp(-seconds * 7));
     }
+    // Even at rest it is never quite round.
+    const wobble = dt > 0 ? 0.075 : 0;
     const drop = {
       x: pose.dropX,
-      y: DROP_Y + pose.dropSink,
+      y: DROP_Y + pose.dropSink + BOB * bob * Math.sin(flowing * 7),
       sx: (1 + stretch) * pose.dropScale,
       sy: pose.dropScale / (1 + stretch * 0.55),
-      blob: pose.dropBlob,
+      blob: {
+        lobe: pose.dropBlob.lobe + tail,
+        oval: pose.dropBlob.oval + wobble * Math.sin(flowing * 3.1),
+        ripple: pose.dropBlob.ripple + wobble * 0.7 * Math.sin(flowing * 4.3 + 1),
+      },
     };
     const letters = pose.letters.map((letter, i) => {
       const layout = word.letters[i]!;
@@ -128,6 +150,7 @@ function startFlow(svg: SVGSVGElement, lines: Lines, paint: (state: GooFrame) =>
         width: layout.width,
         sx: Math.max(0, letter.scale * letter.stretch),
         sy: Math.max(0, letter.scale / Math.sqrt(letter.stretch)),
+        lean: letter.lean,
         x,
         y,
         drain: letter.drain,
@@ -149,11 +172,12 @@ function startFlow(svg: SVGSVGElement, lines: Lines, paint: (state: GooFrame) =>
         },
       };
     });
-    paint({ word: index, letters, drop });
+    paint({ word: index, ripple: reducedMotion.matches ? null : flowing, letters, drop });
   }
 
   function advance(dt: number) {
     elapsed += dt;
+    flowing += dt / 1000;
     while (elapsed >= cycles[wordIndex]!) {
       elapsed -= cycles[wordIndex]!;
       wordIndex = (wordIndex + 1) % lines.words.length;

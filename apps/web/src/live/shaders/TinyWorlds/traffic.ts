@@ -97,6 +97,7 @@ export const vehicles: readonly Vehicle[] = [
       height: 0.24,
       color: "#96f7ff",
       cruise: 7,
+      altitudes: [11, 18.5],
       period: (2 * Math.PI) / 0.27,
       phaseAt: (x, z) => (Math.atan2(z / 13, x / 15) - 1.005) / 0.27,
       cockpit: canopy,

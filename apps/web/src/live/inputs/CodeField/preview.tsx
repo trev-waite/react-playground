@@ -3,11 +3,11 @@ import type { CardMeta } from "@/lib/types";
 
 export const meta: CardMeta = {
   title: "Code Field",
-  description: "A six-digit sign-in code, standing on six lines. A wrong code drops through the floor, and a right one folds the lines into a tick.",
+  description: "A six-digit sign-in code, standing on six lines. A wrong code turns red, shakes, and drops through the floor, and a right one folds the lines into a tick.",
   size: "wide",
   surface: {
-    light: { swatch: "night", content: ["#ffffff", "#45b47d"] },
-    dark: { swatch: "night", content: ["#ffffff", "#45b47d"] },
+    light: { swatch: "night", content: ["#ffffff", "#45b47d", "#ff4d42"] },
+    dark: { swatch: "night", content: ["#ffffff", "#45b47d", "#ff4d42"] },
   },
   reset: "reset",
 };

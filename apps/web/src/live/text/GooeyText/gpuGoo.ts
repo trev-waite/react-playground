@@ -7,6 +7,7 @@ import {
   DROP_Y,
   fontAt,
   FONT_SIZE,
+  FOOT,
   GOO_BLUR,
   GOO_EDGE,
   HEIGHT,
@@ -14,6 +15,8 @@ import {
   DRAIN_SOFTNESS,
   LOBE_MEAN,
   PINCH_WIDTH,
+  RIPPLE,
+  RIPPLE_WAVE,
   SPILL_X,
   SPILL_Y,
   type GooFrame,
@@ -38,6 +41,7 @@ struct Scene {
   ink: vec4f,
   unit: f32,
   count: u32,
+  ripple: vec2f,
   cells: array<vec4f, ${MAX_LETTERS}>,
   atlas: array<vec4f, ${MAX_LETTERS}>,
   poses: array<vec4f, ${MAX_LETTERS}>,
@@ -83,11 +87,14 @@ fn cover(d: f32) -> f32 {
       out = over(out, scene.blue.rgb, cover(length(p - bead.xy) - bead.z));
     }
   }
+  let wave = p * ${((Math.PI * 2) / RIPPLE_WAVE).toFixed(6)};
+  let flow = scene.ripple.x * vec2f(sin(wave.y - scene.ripple.y * 2.6) + 0.5 * sin(wave.x * 0.7 + scene.ripple.y * 1.7), 0.7 * sin(wave.x + scene.ripple.y * 2.1));
   for (var i = 0u; i < scene.count; i++) {
     let pose = scene.poses[i];
     if (min(pose.z, pose.w) <= 0.0) { continue; }
     let cell = scene.cells[i];
-    let local = (p - pose.xy) / pose.zw;
+    let upright = (p + flow - pose.xy) / pose.zw;
+    let local = vec2f(upright.x - scene.drains[i].w * (${FOOT.toFixed(3)} - upright.y), upright.y);
     let t = (local - cell.xy) / cell.zw;
     if (any(t < vec2f(0.0)) || any(t > vec2f(1.0))) { continue; }
     let atlas = scene.atlas[i];
@@ -240,12 +247,13 @@ export function createGooRenderer(gpu: Gpu, surface: Surface, lines: Lines): Goo
           blob: [state.drop.blob.lobe, state.drop.blob.oval, state.drop.blob.ripple, 0],
           blue,
           ink,
+          ripple: state.ripple === null ? [0, 0] : [RIPPLE, state.ripple],
           unit: fieldSize[0] / span[0]!,
           count: Math.min(word.length, state.letters.length),
           cells: padded(word.map(cell => cell.box)),
           atlas: padded(word.map(cell => cell.atlas)),
           poses: padded(state.letters.map(letter => [letter.x, letter.y, letter.sx, letter.sy])),
-          drains: padded(state.letters.map(letter => [letter.drain, letter.toward, Math.max(1, letter.width), 0])),
+          drains: padded(state.letters.map(letter => [letter.drain, letter.toward, Math.max(1, letter.width), letter.lean])),
           spans: padded(state.letters.map(({ bridge }) => [bridge.from, bridge.to, bridge.fromY, bridge.toY])),
           necks: padded(state.letters.map(({ bridge }) => [bridge.start, bridge.end, bridge.waist, bridge.pinch])),
           beads: padded(state.letters.map(({ bridge }) => [bridge.beadX, bridge.beadY, bridge.bead, bridge.spread])),

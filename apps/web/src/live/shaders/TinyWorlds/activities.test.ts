@@ -80,6 +80,17 @@ test("a boosted skiff stays clear of the outpost and inside its airspace", () =>
   expect(peak).toBeGreaterThan(glider.pilot.cruise * 7.2 * 1.5);
 });
 
+test("a frame with no length leaves a skiff resting against its airspace where it is", () => {
+  for (let turn = 0; turn < 60; turn++) {
+    const craft = hover(glider.pilot, 0);
+    craft.aim((turn * Math.PI) / 30, 0);
+    for (let i = 0; i < 900; i++) craft.advance(1 / 60, false, 0, 1, true);
+    craft.advance(0, false, 0, 1, true);
+    craft.advance(1 / 60, false);
+    expect(craft.eye.every(Number.isFinite)).toBe(true);
+  }
+});
+
 test("leaving the skiff lands it on its pad", () => {
   const clock = actionClock(survey);
   clock.land(false);

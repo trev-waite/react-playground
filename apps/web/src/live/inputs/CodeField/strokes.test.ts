@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { BOX, DIGITS, doorAt, FALL_MS, floors, lineStart, tick } from "./strokes";
+import { BOX, DIGITS, doorAt, FALL_MS, floors, lineStart, shakeAt, tick } from "./strokes";
 
 const numbers = (path: string) => path.match(/-?[\d.]+/g)!.map(Number);
 
@@ -16,6 +16,14 @@ describe("a wrong code", () => {
     }
     expect(floors(FALL_MS)).toBe(floors(0));
   });
+});
+
+test("a wrong code shakes the row both ways, and is still again before a floor opens", () => {
+  const swings = Array.from({ length: FALL_MS }, (_, ms) => shakeAt(ms));
+  expect(Math.min(...swings)).toBeLessThan(-3);
+  expect(Math.max(...swings)).toBeGreaterThan(3);
+  const opens = swings.findIndex((_, ms) => doorAt(0, ms) > 0);
+  expect(swings.slice(opens).every(swing => swing === 0)).toBe(true);
 });
 
 describe("a right code", () => {

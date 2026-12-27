@@ -59,7 +59,7 @@
   grid-template-rows: minmax(0, 1fr) auto;
   contain: layout paint;
   overflow: clip;
-  background: var(--paper);
+  /* No fill: Safari paints its toolbar solid with a sticky element's own fill as it passes the screen's edge. */
 }
 
 .field {

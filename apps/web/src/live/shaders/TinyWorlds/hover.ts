@@ -52,7 +52,7 @@ export function hover({ kind, color, cruise, airspace }: Flyer, index: number) {
     }
     const height = Math.max(floor(eye[0]!, eye[2]!), Math.min(ceiling, eye[1]!));
     // Forget speed spent pushing on a limit, so turning away from it answers at once.
-    if (reach > radius) for (const i of [0, 2]) velocity[i] = (eye[i]! - from[i]!) / dt;
+    if (reach > radius && dt > 0) for (const i of [0, 2]) velocity[i] = (eye[i]! - from[i]!) / dt;
     if (height !== eye[1]) velocity[1] = 0;
     eye[1] = height;
 

@@ -25,10 +25,10 @@ describe("oneFileSources", () => {
   });
 
   test("scopes keyframes with the classes", async () => {
-    const [file] = await oneFileSources(path.join(live, "loaders/SilkTrail"), live);
+    const [file] = await oneFileSources(path.join(live, "inputs/CodeField"), live);
     const named = [...file!.code.matchAll(/@keyframes ([\w-]+)/g)].map(match => match[1]!);
     expect(named.length).toBeGreaterThan(0);
-    for (const name of named) expect(name).toStartWith("silk-trail-");
+    for (const name of named) expect(name).toStartWith("code-field-");
   });
 
   test("scopes class selectors but not numbers, strings, or URLs, and refuses CSS-module features it cannot inline", () => {

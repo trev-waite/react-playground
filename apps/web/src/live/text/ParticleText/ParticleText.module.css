@@ -16,20 +16,28 @@
   cursor: default;
 }
 
+/* A line of text is thinner than a fingertip: a sweep that starts just above or below it counts too. */
+.text::before {
+  content: "";
+  position: absolute;
+  inset: -0.5em 0;
+}
+
 .text[data-dissolving] {
   color: transparent;
   -webkit-text-fill-color: transparent;
 }
 
-.canvas {
-  --bleed: 0.8em;
-
+/* Layout containment keeps the canvas out of the page's scrollable size, however far the dots fly. */
+.air {
   position: absolute;
-  top: calc(-1 * var(--bleed));
-  left: calc(-1 * var(--bleed));
-  width: calc(100% + 2 * var(--bleed));
-  height: calc(100% + 2 * var(--bleed));
+  inset: 0;
+  contain: layout;
   pointer-events: none;
+}
+
+.canvas {
+  position: absolute;
 }
 
 @media (prefers-reduced-motion: reduce) {

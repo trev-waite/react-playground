@@ -54,6 +54,7 @@ type LetterFrame = {
   width: number;
   sx: number;
   sy: number;
+  lean: number;
   x: number;
   y: number;
   drain: number;
@@ -61,7 +62,13 @@ type LetterFrame = {
   bridge: BridgeFrame;
 };
 
-export type GooFrame = { word: number; letters: LetterFrame[]; drop: { x: number; y: number; sx: number; sy: number; blob: Blob } };
+/** How far, in the line's units, the letters' outlines ripple, and how far apart the ripples are. */
+export const RIPPLE = FONT_SIZE * 0.011;
+export const RIPPLE_WAVE = FONT_SIZE * 0.7;
+/** From the drop's line down to the baseline, where a leaning letter stands. */
+export const FOOT = BASELINE - DROP_Y;
+
+export type GooFrame = { word: number; /** Seconds the ripple has run, or null to hold the outlines still. */ ripple: number | null; letters: LetterFrame[]; drop: { x: number; y: number; sx: number; sy: number; blob: Blob } };
 
 export const LOBE_MEAN = 2 / (3 * Math.PI);
 
