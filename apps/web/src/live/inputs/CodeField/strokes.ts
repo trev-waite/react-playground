@@ -13,13 +13,17 @@ const WEIGHT = 2;
 const TICK_WEIGHT = 5;
 const TICK = { short: 32, long: 64, x: 152, y: 88, shortTurn: Math.PI / 4, longTurn: (52 * Math.PI) / 180 };
 
-/** A wrong code: each floor drops open like a trapdoor, waits for its digit to fall, and swings shut. */
+/** A wrong code: the row shakes its head, then each floor drops open like a trapdoor, waits for its digit to fall, and slams shut. */
+const SHAKE_MS = 380;
+const SHAKE = 7;
 const OPEN = (80 * Math.PI) / 180;
 const DOOR_STAGGER = 50;
 const DOOR_OPEN_MS = 150;
 const DOOR_WAIT_MS = 260;
-const DOOR_SHUT_MS = 420;
-export const FALL_MS = (DIGITS - 1) * DOOR_STAGGER + DOOR_OPEN_MS + DOOR_WAIT_MS + DOOR_SHUT_MS;
+const DOOR_SHUT_MS = 520;
+/** A door has slammed by this share of its shutting, then rattles twice. */
+const SLAM = 0.4;
+export const FALL_MS = SHAKE_MS + (DIGITS - 1) * DOOR_STAGGER + DOOR_OPEN_MS + DOOR_WAIT_MS + DOOR_SHUT_MS;
 
 const smooth = (t: number) => {
   const at = Math.max(0, Math.min(1, t));
@@ -34,10 +38,26 @@ export function lineStart(index: number): number {
 
 /** How far open the floor under a digit is, `ms` after a wrong code: 0 is shut and 1 hangs straight down. */
 export function doorAt(index: number, ms: number): number {
-  const own = ms - index * DOOR_STAGGER;
+  const own = ms - SHAKE_MS - index * DOOR_STAGGER;
   if (own <= 0) return 0;
   if (own < DOOR_OPEN_MS) return (own / DOOR_OPEN_MS) ** 2;
-  return 1 - smooth((own - DOOR_OPEN_MS - DOOR_WAIT_MS) / DOOR_SHUT_MS);
+  const shutting = Math.max(0, own - DOOR_OPEN_MS - DOOR_WAIT_MS) / DOOR_SHUT_MS;
+  if (shutting >= 1) return 0;
+  if (shutting < SLAM) return 1 - (shutting / SLAM) ** 2;
+  const hop = (from: number, to: number, height: number) => height * Math.max(0, 1 - ((2 * (shutting - from)) / (to - from) - 1) ** 2);
+  return hop(SLAM, 0.78, 0.2) + hop(0.78, 1, 0.05);
+}
+
+/** How far the row has swung sideways, in the box's units, `ms` after a wrong code. */
+export function shakeAt(ms: number): number {
+  const t = ms / SHAKE_MS;
+  if (t <= 0 || t >= 1) return 0;
+  return -SHAKE * Math.sin(t * Math.PI * 6) * (1 - t);
+}
+
+/** How heavy the floors are: a refusal thickens them, and they thin again as the row stops shaking. */
+export function floorWeight(ms: number): number {
+  return WEIGHT + 1.5 * (1 - smooth(ms / SHAKE_MS));
 }
 
 /** The floors, `fallen` ms after a wrong code. */

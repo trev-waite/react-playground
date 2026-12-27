@@ -93,25 +93,34 @@ function explore(
   let driver: Cockpit | undefined;
   let walker: ReturnType<typeof person> | undefined;
   const paths = new Map<number, Ride>();
-  /** Walking and flying the skiff share one set of controls: move one way while looking another. */
-  const roamer = () => walker ?? (driver?.kind === "skiff" ? driver : undefined);
-  function roam(body: NonNullable<ReturnType<typeof roamer>>, dt: number) {
-    const { yaw, pitch } = body.target;
-    body.aim(yaw + dt * 1.95 * axis("arrowleft", "arrowright"), pitch + dt * 1.23 * axis("arrowup", "arrowdown"));
-    const steering = !!(stickX || stickY || keys.size);
-    const moving = body.advance(
-      dt,
-      reduced.matches,
-      stickX + axis("d", "a"),
-      stickY + axis("w", "s"),
-      boostHeld || keys.has("shift"),
-    );
-    if ((steering || held?.moved) && !root.hasAttribute("data-moved")) root.dataset.moved = "";
+  /**
+   * Inside a world there is one set of controls: drag or the arrows turn the view the way they point, WASD or the
+   * stick moves, and Shift goes faster. A bike and a plane travel where they look, so turning the view steers them.
+   */
+  const rider = () => walker ?? driver;
+  let looked = false;
+  function roam(body: NonNullable<ReturnType<typeof rider>>, dt: number) {
+    const kind = walker ? "walk" : driver?.kind;
+    const steers = kind === "bike" || kind === "plane";
+    const turn = axis("arrowright", "arrowleft");
+    const lift = axis("arrowup", "arrowdown");
+    // A bike's view stays level, which frees up and down to ride it.
+    const pitch = kind === "bike" ? 0 : lift;
+    if (pitch || (turn && !steers))
+      body.aim(body.target.yaw - (steers ? 0 : dt * 1.95 * turn), body.target.pitch + dt * 1.23 * pitch);
+    const side = limit(stickX + axis("d", "a") + (steers ? turn : 0), 1);
+    let forward = limit(stickY + axis("w", "s") + (kind === "bike" ? lift : 0), 1);
+    // The on-screen button is enough by itself. A plane is always moving, so there it only boosts.
+    if (boostHeld && !side && !forward && kind !== "plane") forward = 1;
+    const steering = !!(side || forward || turn || lift);
+    const moving = body.advance(dt, reduced.matches, side, forward, boostHeld || keys.has("shift"));
+    if ((steering || looked) && !root.hasAttribute("data-moved")) root.dataset.moved = "";
+    looked = false;
     return moving || steering;
   }
   function advanceTraffic(dt: number) {
     seconds += dt;
-    for (const path of paths.values()) if (path !== driver) path.advance(dt, 0, 0, reduced.matches);
+    for (const path of paths.values()) if (path !== driver) path.advance(dt, reduced.matches);
   }
   const keys = new Set<string>();
   const axis = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
@@ -135,24 +144,15 @@ function explore(
     (_, delta) => {
       if (!engine || staging) return;
       const dt = Math.min(delta / 1000, 0.1);
-      if (driver?.kind === "skiff") {
-        if (!reduced.matches) advanceTraffic(dt);
-        const moving = roam(driver, dt);
+      if (driver) {
+        const flyer = driver.kind === "skiff";
+        // With reduced motion a ride stands still until it is given something to do.
+        const waiting = reduced.matches && !flyer && !(stickX || stickY || keys.size || boostHeld || looked);
+        if (!reduced.matches || (!flyer && !waiting)) advanceTraffic(dt);
+        const moving = !waiting && roam(driver, dt);
         adjustResolution(moving, delta);
         engine.paint(view, seconds, true, driver, 0, paths);
         return moving || (!reduced.matches && 28);
-      }
-      if (driver) {
-        const x = stickX + Number(keys.has("right")) - Number(keys.has("left"));
-        const y = stickY + Number(keys.has("up")) - Number(keys.has("down"));
-        const fast = boostHeld || keys.has("shift");
-        if (!reduced.matches || x || y || fast) {
-          advanceTraffic(dt);
-          driver.advance(dt, x, y, reduced.matches, fast);
-        }
-        adjustResolution(true, delta);
-        engine.paint(view, seconds, true, driver, 0, paths);
-        return !reduced.matches || !!x || !!y || fast;
       }
       if (!reduced.matches) {
         advanceTraffic(dt);
@@ -257,7 +257,7 @@ function explore(
     driver = undefined;
   }
   function stride(x: number, y: number) {
-    if (!roamer()) return;
+    if (!rider()) return;
     stickX = x;
     stickY = y;
     loop.wake();
@@ -265,7 +265,7 @@ function explore(
   function drive(index: number) {
     const body = active.bodies?.[index];
     const helm = body?.pilot;
-    if (view.inside || (index >= 0 && !helm)) return;
+    if (view.inside || (index >= 0 && (!helm || index === driver?.index))) return;
     release();
     delete root.dataset.hit;
     spin = 0;
@@ -447,7 +447,6 @@ function explore(
       spin = 0;
       const box = canvas.getBoundingClientRect();
       const scale = scaleFor(box);
-      const looking = roamer();
       held = {
         hit: target(event, box, scale),
         id: event.pointerId,
@@ -456,7 +455,7 @@ function explore(
         scale,
         width: box.width,
         height: box.height,
-        start: looking ? { ...view, yaw: looking.target.yaw, tilt: looking.target.pitch } : { ...view },
+        start: { ...view },
         moved: false,
       };
       flick.reset({ x: event.clientX, y: event.clientY, at: event.timeStamp });
@@ -489,17 +488,14 @@ function explore(
         loop.wake();
         return;
       }
-      const body = roamer();
+      const body = rider();
       if (body) {
+        // Step from the last position, so the view answers at once after it has met its limit.
         const distance = Math.max(142, held.scale * 12);
-        body.aim(held.start.yaw + dx / distance, held.start.tilt + dy / distance);
-        loop.wake();
-        return;
-      }
-      if (driver) {
-        const reach = Math.max(48, Math.min(96, held.scale * 8));
-        stickX = limit(dx / reach, 1);
-        stickY = limit(-dy / reach, 1);
+        body.aim(body.target.yaw - dx / distance, body.target.pitch - dy / distance);
+        held.x = event.clientX;
+        held.y = event.clientY;
+        looked = true;
         loop.wake();
         return;
       }
@@ -519,12 +515,8 @@ function explore(
     if (!held || held.id !== event.pointerId) return;
     const drag = held;
     held = null;
-    if (roamer()) {
+    if (rider()) {
       loop.wake();
-      return;
-    }
-    if (driver) {
-      stickX = stickY = 0;
       return;
     }
     if (event.type !== "pointerup") return;
@@ -567,9 +559,8 @@ function explore(
     "touchmove",
     event => {
       if (!touch || !event.cancelable) return;
-      // A second finger can turn the view while the first holds the walk pad or throttle; two on the world pinch the page.
-      const navigating = roamer() && (stickX || stickY);
-      if ((navigating || (driver && boostHeld)) && held) return event.preventDefault();
+      // A second finger can turn the view while the first holds the stick or boost; two on the world pinch the page.
+      if (rider() && (stickX || stickY || boostHeld) && held) return event.preventDefault();
       if (event.touches.length > 1) return;
       const now = event.touches.item(0);
       // Lifting the first of two fingers leaves one that did not start this touch.
@@ -606,29 +597,18 @@ function explore(
       } else if (view.activity) {
         view.activity.release();
         loop.wake();
-      } else if (walker) walk();
-      else if (driver) drive(-1);
-      else zoom(0, -2);
+      } else if (!rider()) zoom(0, -2);
     },
     options,
   );
-  const directions: Record<string, string> = {
-    arrowright: "right",
-    arrowleft: "left",
-    arrowup: "up",
-    arrowdown: "down",
-    d: "right",
-    a: "left",
-    w: "up",
-    s: "down",
-  };
+  const steeringKeys = new Set(["arrowright", "arrowleft", "arrowup", "arrowdown", "w", "a", "s", "d", "shift"]);
   root.addEventListener("blur", release, options);
   window.addEventListener("blur", release, options);
   root.addEventListener(
     "keyup",
     event => {
       const key = event.key.toLowerCase();
-      keys.delete(roamer() ? key : (directions[key] ?? key));
+      keys.delete(key);
       if (key === "shift") boost(boostHeld);
     },
     options,
@@ -637,39 +617,17 @@ function explore(
     "keydown",
     event => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (roamer()) {
-        const key = event.key.toLowerCase();
-        if (key === "escape" || directions[key] || key === "shift") {
-          event.preventDefault();
-          event.stopPropagation();
-          if (key === "escape") return overview();
-          if (!keys.has(key)) {
-            keys.add(key);
-            if (key === "shift") boost(boostHeld);
-            else loop.wake();
-          }
-        }
-        return;
-      }
       if (/^[123]$/.test(event.key) && !event.repeat) return drive(Number(event.key) - 1);
-      if (driver) {
-        if (event.key === "Shift" && !event.repeat) {
-          keys.add("shift");
-          boost(boostHeld);
-          return;
-        }
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          return drive(-1);
-        }
-        const direction = directions[event.key.toLowerCase()];
-        if (direction) {
-          event.preventDefault();
-          event.stopPropagation();
-          keys.add(direction);
-          loop.wake();
-        }
+      if (rider()) {
+        const key = event.key.toLowerCase();
+        if (key !== "escape" && !steeringKeys.has(key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (key === "escape") return overview();
+        if (keys.has(key)) return;
+        keys.add(key);
+        if (key === "shift") boost(boostHeld);
+        else loop.wake();
         return;
       }
       const x = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
@@ -765,7 +723,10 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
   const [mode, setMode] = useState<Mode>({ kind: "overview" });
   const walking = mode.kind === "walk";
   const driver = mode.kind === "drive" ? mode.driver : undefined;
-  const gliding = driver?.kind === "skiff";
+  const roaming = walking || !!driver;
+  const steers = driver?.kind === "bike" || driver?.kind === "plane";
+  const travel = walking ? "walk" : driver?.kind === "bike" ? "ride" : "fly";
+  const faster = walking ? "run" : "boost";
   const score = mode.kind === "activity" ? mode.score : "";
   const back = mode.kind !== "overview";
   const hasPicker = scenes.length > 1;
@@ -847,22 +808,16 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
         aria-label={
           mode.kind === "activity"
             ? mode.instructions
-            : walking
-              ? `Walk in ${selected.name}. WASD to move. Drag or use arrow keys to look. Hold Shift to run. Escape to exit.`
-              : gliding
-                ? "Fly the skiff. WASD to move. Drag or use arrow keys to look. Hold Shift to boost. Escape to exit."
-                : driver?.kind === "plane"
-                  ? "Fly the plane. Up and down to change speed, left and right to turn, or drag. Hold Shift to boost. Escape to exit."
-                  : driver
-                    ? "Ride the bike. Up to go, down to brake, left and right to steer, or drag. Hold Shift to boost. Escape to exit."
-                    : `Zoom into ${selected.name}`
+            : roaming
+              ? `${walking ? `Walk in ${selected.name}` : `${travel === "ride" ? "Ride" : "Fly"} the ${driver?.kind}`}. WASD to ${travel}. Drag or use arrow keys to ${steers ? "steer" : "look"}. Hold Shift to ${faster}. Escape to exit.`
+              : `Zoom into ${selected.name}`
         }
         aria-pressed={mode.kind === "zoom"}
         aria-keyshortcuts={
           score
             ? "ArrowLeft ArrowRight ArrowUp ArrowDown Space Enter Escape"
-            : walking || gliding
-              ? "W A S D ArrowLeft ArrowRight ArrowUp ArrowDown Escape"
+            : roaming
+              ? "W A S D ArrowLeft ArrowRight ArrowUp ArrowDown Shift Escape"
               : canFly
                 ? "ArrowLeft ArrowRight ArrowUp ArrowDown 1 2 3 Escape"
                 : "ArrowLeft ArrowRight ArrowUp ArrowDown Escape"
@@ -905,36 +860,14 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
               {score}
             </span>
           )}
-          {driver && (
-            <CornerButton
-              className={styles.boost}
-              label="Hold to boost"
-              icon="M3 5l5 5-5 5M10 5l5 5-5 5"
-              aria-keyshortcuts="Shift"
-              onPointerDown={event => {
-                if (event.button !== 0) return;
-                event.preventDefault();
-                event.currentTarget.setPointerCapture(event.pointerId);
-                controller.current?.boost(true);
-              }}
-              onPointerUp={() => controller.current?.boost(false)}
-              onPointerCancel={() => controller.current?.boost(false)}
-              onLostPointerCapture={() => controller.current?.boost(false)}
-              onKeyDown={event => {
-                if (event.key === " " || event.key === "Enter") controller.current?.boost(true);
-              }}
-              onKeyUp={() => controller.current?.boost(false)}
-              onBlur={() => controller.current?.boost(false)}
-            />
-          )}
         </div>
       </div>
       {mode.kind === "activity" && <div className={styles.hint}>{mode.hint}</div>}
-      {(walking || gliding) && (
+      {roaming && (
         <div className={styles.navigation}>
           <button
             type="button"
-            aria-label={gliding ? "Drag to fly" : "Drag to walk"}
+            aria-label={`Drag to ${travel}`}
             className={styles.stick}
             onPointerDown={e => {
               if (e.button !== 0) return;
@@ -965,7 +898,29 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
               <path d="m36 12 4-4 4 4M36 68l4 4 4-4M12 36l-4 4 4 4m56-8 4 4-4 4" />
             </svg>
           </button>
-          <span>WASD to {gliding ? "fly" : "move"} · Drag to look</span>
+          <CornerButton
+            className={styles.boost}
+            label={`Hold to ${faster}`}
+            icon="M3 5l5 5-5 5M10 5l5 5-5 5"
+            aria-keyshortcuts="Shift"
+            onPointerDown={event => {
+              if (event.button !== 0) return;
+              event.preventDefault();
+              event.currentTarget.setPointerCapture(event.pointerId);
+              controller.current?.boost(true);
+            }}
+            onPointerUp={() => controller.current?.boost(false)}
+            onPointerCancel={() => controller.current?.boost(false)}
+            onLostPointerCapture={() => controller.current?.boost(false)}
+            onKeyDown={event => {
+              if (event.key === " " || event.key === "Enter") controller.current?.boost(true);
+            }}
+            onKeyUp={() => controller.current?.boost(false)}
+            onBlur={() => controller.current?.boost(false)}
+          />
+          <span>
+            WASD to {travel} · Drag to {steers ? "steer" : "look"} · Shift to {faster}
+          </span>
         </div>
       )}
     </Stage>

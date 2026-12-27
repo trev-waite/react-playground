@@ -45,6 +45,8 @@ export type Route = Helm & {
   kind: "bike" | "plane";
   height: number;
   period: number;
+  /** How low and high a pilot may take it. Without them it keeps to the ground. */
+  altitudes?: readonly [low: number, high: number];
   phaseAt(x: number, z: number): number;
 };
 /** Goes only where the pilot takes it. */

@@ -244,6 +244,12 @@ button.action::after {
 button.action:active {
   transform: scale(0.96);
 }
+.navigation .boost {
+  position: absolute;
+  right: 16px;
+  bottom: 84px;
+  height: 56px;
+}
 .stage:has([data-boost]) .boost {
   background: #fff;
   color: #16181f;
