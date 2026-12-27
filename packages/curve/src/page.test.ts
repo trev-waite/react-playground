@@ -35,7 +35,13 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
   // Transitions a style change made since the last frame, which start at the next.
   const starting: FakeAnimation[] = [];
   const errors: unknown[] = [];
-  const timeline = {};
+  let painted = 0;
+  class FakeTimeline {
+    get currentTime() {
+      return real;
+    }
+  }
+  const timeline = new FakeTimeline();
   const animations: FakeAnimation[] = [];
   /**
    * An animation as the Web Animations spec runs one, on the real clock: its time is held, or counted from a start time
@@ -49,8 +55,8 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     paused = false;
     idle = false;
     readonly duration: number;
-    readonly timeline: object;
-    constructor(duration: number, timeline: object) {
+    readonly timeline: FakeTimeline;
+    constructor(duration: number, timeline: FakeTimeline) {
       this.duration = duration;
       this.timeline = timeline;
     }
@@ -222,6 +228,7 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     AnimationEvent: class extends FakeEvent {},
     TransitionEvent: class extends FakeEvent {},
     Animation: FakeAnimation,
+    AnimationTimeline: FakeTimeline,
     Element: FakeElement,
     reportError: (error: unknown) => void errors.push(error),
     queueMicrotask,
@@ -277,6 +284,7 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
       return true;
     }
     if (paintAt === Infinity) return false;
+    painted++;
     real = paintAt;
     for (const animation of starting.splice(0)) if (animation.hold !== null && !animation.paused && animation.rate !== 0) [animation.start, animation.hold] = [real - animation.hold / animation.rate, null];
     // Each callback asked for before the frame runs as a task of its own, so the microtasks it queues run before the
@@ -302,6 +310,8 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
     box,
     listeners,
     observers,
+    /** How many frames the real browser has painted. */
+    painted: () => painted,
     /** The real browser's clock. */
     real: () => real,
     animations,
@@ -315,6 +325,7 @@ function browser(seed: number, { paints = true, origin }: { paints?: boolean; or
       return animation;
     },
     FakeAnimation,
+    FakeTimeline,
     /** Real time passes, for as long as the runner takes between calls. */
     idle() {
       real += wait();
@@ -356,7 +367,7 @@ type Work =
   | { reverse: number }
   | { message: Work[] };
 /** What the runner does between moves of time. */
-type Act = { advance: number } | { dispatch: Work[] } | { flush: true };
+type Act = { advance: number } | { dispatch: Work[] } | { until: number };
 
 const work: fc.Arbitrary<Work> = fc.letrec<{ work: Work }>(tie => ({
   work: fc.oneof(
@@ -375,7 +386,7 @@ const work: fc.Arbitrary<Work> = fc.letrec<{ work: Work }>(tie => ({
 const act: fc.Arbitrary<Act> = fc.oneof(
   fc.record({ advance: fc.oneof(fc.integer({ min: 0, max: 80 }), fc.double({ min: 0, max: 80, noNaN: true })) }),
   fc.record({ dispatch: fc.array(work, { minLength: 1, maxLength: 3 }) }),
-  fc.constant({ flush: true as const }),
+  fc.record({ until: fc.integer({ min: 0, max: 4 }) }),
 );
 
 type Entry = { what: string; at: number; expected?: [number, number] };
@@ -438,7 +449,10 @@ async function recording(real: Browser, acts: Act[]) {
   for (const each of acts) {
     real.idle();
     if ("advance" in each) await real.run(page.__curve.advance(id, each.advance));
-    else if ("flush" in each) await real.run(page.__curve.flush(id));
+    else if ("until" in each) {
+      let asked = 0;
+      expect(await real.run(page.__curve.until(id, () => asked++ === each.until, 1000))).toBe(true);
+    }
     else {
       // An input event: its time is the page's time when it came, however late the page reads it.
       const event = new page.Event();
@@ -483,6 +497,62 @@ describe("on Curve's clock", () => {
       }),
       { numRuns: 150 },
     );
+  });
+
+  test("waiting with until records what advancing as far does, and takes no more of the browser's frames to do it", async () => {
+    await fc.assert(
+      fc.asyncProperty(fc.array(act, { maxLength: 25 }), fc.nat(), async (acts, seed) => {
+        const advanced = acts.map(each => ("until" in each ? { advance: each.until * FRAME_MS } : each));
+        const [waited, moved] = [await recording(browser(seed), acts), await recording(browser(seed), advanced)];
+        const rounded = ({ log }: { log: Entry[] }) => log.map(({ what, at }) => [what, Math.round(at * 1000)]);
+        expect(waited.trace.frames).toEqual(moved.trace.frames);
+        expect(rounded(waited)).toEqual(rounded(moved));
+      }),
+      { numRuns: 150 },
+    );
+    const paints = async (move: (page: Browser["page"], id: string) => Promise<unknown>) => {
+      const real = browser(31);
+      const id = await real.run(real.page.__curve.start(TRACK, FRAME_MS));
+      const before = real.painted();
+      await real.run(move(real.page, id));
+      return real.painted() - before;
+    };
+    let asked = 0;
+    const waiting = await paints((page, id) => page.__curve.until(id, () => asked++ === 60, 2000));
+    expect(waiting).toBeLessThanOrEqual((await paints((page, id) => page.__curve.advance(id, 60 * FRAME_MS))) + 1);
+  });
+
+  test("the document's timeline reads the frame last rendered while time is held, and never steps back after", async () => {
+    const real = browser(32);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    const start = page.performance.now();
+    const seen: number[] = [];
+    const step = (at: number) => {
+      seen.push(at - start, real.timeline.currentTime - start);
+      if (seen.length < 6) page.requestAnimationFrame(step);
+    };
+    page.requestAnimationFrame(step);
+    await real.run(page.__curve.advance(id, 35));
+    expect(seen).toEqual([10, 10, 20, 20, 30, 30]);
+    expect([real.timeline.currentTime - start, page.performance.now() - start]).toEqual([30, 35]);
+    await real.run(page.__curve.finish(id, 0));
+    expect(real.timeline.currentTime).toBeGreaterThanOrEqual(start + 30);
+    real.pass(100);
+    expect(real.timeline.currentTime).toBe(page.performance.now());
+  });
+
+  test("work that outgrows a browser frame gets twice the room in each that follows", async () => {
+    const real = browser(33);
+    const { page } = real;
+    const id = await real.run(page.__curve.start(TRACK, 10));
+    let ran = 0;
+    for (let index = 0; index < 1000; index++) page.setTimeout(() => ran++, 5);
+    const before = real.painted();
+    await real.run(page.__curve.advance(id, 10));
+    expect(ran).toBe(1000);
+    // One for what the input caused, then 32, 64, 128, 256, 512 and 1024 at a time.
+    expect(real.painted() - before).toBe(7);
   });
 
   test("a recording starts at the same time however long the page ran first, as a tab coming back from the background", async () => {
@@ -545,7 +615,7 @@ describe("animations", () => {
     const paused = real.transition(1000);
     paused.pause();
     paused.currentTime = 50;
-    const scrolling = new FakeAnimation(1000, {});
+    const scrolling = new FakeAnimation(1000, new real.FakeTimeline());
     scrolling.play();
     real.animations.push(scrolling);
     const id = await real.run(page.__curve.start(TRACK, 10));
@@ -931,6 +1001,14 @@ describe("a recording settles once, however it ends, and never leaves time held"
     await expect(real.run(page.__curve.advance(id, 10))).rejects.toThrow("Curve is already moving this recording's time");
     await real.run(moving);
     await expect(real.run(page.__curve.advance(id, -1))).rejects.toThrow("advance takes 0 ms or more; got -1");
+    await expect(real.run(page.__curve.until(id, () => true, Number.NaN))).rejects.toThrow("withinMs should be 0 or more; got NaN");
+    // An error the predicate throws is the caller's to handle, and a promise it returns could never be waited for.
+    const throws = () => {
+      throw new Error("no such panel");
+    };
+    await expect(real.run(page.__curve.until(id, throws, 100))).rejects.toThrow("no such panel");
+    await expect(real.run(page.__curve.until(id, async () => false, 100))).rejects.toThrow("return the answer itself");
+    expect(await real.run(page.__curve.until(id, () => false, 0))).toBe(false);
     const trace: TraceData = await real.run(page.__curve.finish(id, 0));
     expect(trace.end).toBe(50);
 

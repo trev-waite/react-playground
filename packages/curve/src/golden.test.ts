@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { frames, glide, one, snapped, spring, still, trace, stalls, uneven, without, type Motion } from "./fixtures.ts";
+import { frames, glide, one, snapped, spring, still, teleports, trace, stalls, uneven, without, type Motion } from "./fixtures.ts";
 import { analyze, parseTrace, type Check, type FailReason, type Finding, type InconclusiveReason } from "./index.ts";
 
 /**
@@ -9,6 +9,7 @@ import { analyze, parseTrace, type Check, type FailReason, type Finding, type In
 
 const stallCheck: Check = { check: "stall", track: "x" };
 const snapCheck: Check = { check: "snap", track: "x", to: 100, within: 0.5 };
+const jumpCheck: Check = { check: "jump", track: "x" };
 const settleCheck: Check = { check: "settle", track: "x", to: 100, within: 0.5 };
 const overshootCheck: Check = { check: "overshoot", track: "x", to: 100, max: 2 };
 const jumps: Motion = t => (t < 480 ? 46 + t * 0.1 : 100);
@@ -22,6 +23,10 @@ const catalogue: Record<string, () => Finding> = {
   "stall: never moved": () => one(still, frames(600), stallCheck),
   "stall: too few samples": () => one(still, [0, 20, 40], stallCheck),
   "stall: samples too far apart": () => one(still, frames(600, 120), stallCheck),
+  "jump: one eased motion": () => one(glide, frames(800), jumpCheck),
+  "jump: a teleport part way": () => one(teleports, frames(800), jumpCheck),
+  "jump: a dropped frame beside it": () => one(teleports, without(frames(800), 310, 320), jumpCheck),
+  "jump: a gap that could hide one": () => one(glide, without(frames(800), 600, 650), jumpCheck),
   "snap: an eased landing": () => one(glide, frames(800), snapCheck),
   "snap: a jump into the band": () => one(snapped, frames(800), snapCheck),
   "snap: a landing inside a gap": () => one(glide, without(frames(800), 430, 510), snapCheck),
@@ -50,6 +55,7 @@ const catalogue: Record<string, () => Finding> = {
 /** Every reason a check can give; the type makes a new reason need a line here, and the test makes it need a case above. */
 const reasons = {
   stall: true,
+  jump: true,
   snap: true,
   overshoot: true,
   "outside-band": true,

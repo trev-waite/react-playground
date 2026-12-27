@@ -26,6 +26,18 @@ stall: too few samples
 stall: samples too far apart
   inconclusive coarse-frames at=- observed=120 limit=50
   x: seen 120 ms apart at the median, more than the 50 ms that counts as watching (stall)
+jump: one eased motion
+  pass at=316.7 observed=6.236 limit=18.71
+  x: no jump: its largest step was 6.236 in one frame at 317 ms; limit 18.71 (jump)
+jump: a teleport part way
+  fail jump at=300 observed=43.74 limit=11.22
+  x: jumped 43.74 in one frame at 300 ms; limit 11.22 (the larger of 2, 2% of its travel, and 3× the 3.741 the frames beside it would cover) (jump)
+jump: a dropped frame beside it
+  inconclusive dropped-frame at=283.3 observed=43.74 limit=11.15
+  x: moved 43.74 by 300 ms, past its limit of 11.15, but a frame was dropped beside it or within it, so whether it jumped is unknown (jump)
+jump: a gap that could hide one
+  inconclusive gap at=583.3 observed=83.33 limit=50
+  x: no sample for 83 ms from 583 ms, longer than 50 ms, where a jump could hide (jump)
 snap: an eased landing
   pass at=500 observed=0.5064 limit=6.901
   x: stepped 0.5064 into 100 ± 0.5 at 500 ms; limit 6.901 (the larger of 1 and 3× the 2.3 its speed just before would cover) (snap)

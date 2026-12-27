@@ -37,6 +37,10 @@ export const stalls: Shape = t => (t < 250 ? glide(t) * (40 / glide(250)) : t < 
 export const spring: Shape = t => 100 - 100 * Math.exp(-t / 60) * Math.cos(t / 60);
 /** Eases toward 100 but stops at 95, then jumps the rest of the way. */
 export const snapped: Shape = t => (t < 500 ? 95 * smooth(clamp(t / 450)) : 100);
+/** A glide with its middle cut out: it teleports 40 of the way at 300 ms, at the speed it had on both sides. */
+export const teleports: Shape = t => 0.6 * glide(t) + (t < 300 ? 0 : 40);
+/** Out to 100 and back, stopped at 50 for 200 ms on the way back. */
+export const pausedBack: Shape = t => 100 * smooth(clamp(t / 300)) - 50 * smooth(clamp((t - 300) / 150)) - 50 * smooth(clamp((t - 650) / 200));
 export const still: Shape = () => 0;
 
 /** The one finding of `check` on `x` sampled at `times`. */

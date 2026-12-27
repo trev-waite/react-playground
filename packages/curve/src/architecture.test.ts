@@ -105,6 +105,7 @@ test("the public API is exactly this; a change here is a change for every runner
     "Frame",
     "InPageCurve",
     "InconclusiveReason",
+    "Jump",
     "Overshoot",
     "Page",
     "Property",
