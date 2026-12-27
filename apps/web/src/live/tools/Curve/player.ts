@@ -15,8 +15,8 @@ const END = FRAMES - 1;
 export type View = {
   /** Shapes every frame to its value. */
   shape: (values: Motion) => void;
-  /** Shows the recording as far as `frame`, which can fall between two, with the frames to blame marked. `seconds` have passed since the last call, or 0 to go there at once. Returns whether anything is still moving. */
-  playTo: (values: Motion, frame: number, blame: Blame | undefined, seconds: number) => boolean;
+  /** Shows the recording as far as `frame`, which can fall between two, with the frames to blame marked. `seconds` have passed since the last call, or 0 to go there at once, `playing` or winding back. Returns whether anything is still moving. */
+  playTo: (values: Motion, frame: number, blame: Blame | undefined, seconds: number, playing: boolean) => boolean;
   /** The frame and value under a pointer. */
   place: (event: { clientX: number; clientY: number }) => { frame: number; value: number };
 };
@@ -52,7 +52,7 @@ export function player(root: HTMLElement, view: View) {
     const winding = run < REWIND_MS;
     frame = winding ? rested * (1 - easeInOut(run / REWIND_MS)) : played(t) * END;
     // A bend on its way is not the motion judged, so blame waits until it is there.
-    const moving = view.playTo(shown!, frame, morph === 1 ? blame : undefined, winding || t < 0 ? 0 : seconds);
+    const moving = view.playTo(shown!, frame, morph === 1 ? blame : undefined, seconds, t >= 0);
     return moving || t < 1;
   }
 

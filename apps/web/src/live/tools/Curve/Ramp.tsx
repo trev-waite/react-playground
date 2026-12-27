@@ -80,13 +80,14 @@ export function rampView(root: HTMLElement): View {
         top!.setAttribute("d", face(at(near, 0, up), at(near, WIDE, up), at(far, WIDE, up), at(far, 0, up)));
       }
     },
-    playTo(values: Motion, frame: number, blame: Blame | undefined, seconds: number) {
+    playTo(values: Motion, frame: number, blame: Blame | undefined, seconds: number, playing: boolean) {
       for (const [index, slab] of slabs.entries()) {
         const state = index > frame ? "ahead" : blame?.frames.has(index) ? "wrong" : "done";
         if (slab.dataset.state !== state) slab.dataset.state = state;
       }
       const ground = tall(valueAt(values, frame * FRAME_MS));
-      ball = seconds > 0 ? ride(ball, last, ground, seconds) : resting(ground);
+      // Wound back mid-air, it drops onto the ramp as it rolls.
+      ball = seconds > 0 && playing ? ride(ball, last, ground, seconds) : resting(ground + (seconds > 0 ? (ball.up - last) * Math.exp(-seconds * 16) : 0));
       last = ground;
 
       const time = frame * PITCH + THICK / 2;
@@ -98,7 +99,7 @@ export function rampView(root: HTMLElement): View {
       // Slabs nearer than the ball cover it.
       const nearer = slabs[Math.floor(frame) - 1] ?? null;
       if (rider.nextElementSibling !== nearer) ramp.insertBefore(rider, nearer);
-      return seconds > 0 && !settled(ball, ground);
+      return playing && !settled(ball, ground);
     },
     place({ clientX, clientY }) {
       const { x, y } = new DOMPoint(clientX, clientY).matrixTransform(ramp.getScreenCTM()!.inverse());
