@@ -132,3 +132,10 @@ export function profileMiss(profile: (number | null)[]) {
   const misses = profile.flatMap((v, i) => v === null ? [] : Math.abs(v - ahmedSpeeds[i]![2]));
   return misses.length ? (misses.reduce((a, b) => a + b, 0) / misses.length).toFixed(2) + " m/s at " + misses.length + " stations" : "no samples";
 }
+
+// DrivAer fastback, smooth floor, mirrors, fixed wheels. Only run with the local geometry.
+export const drivaer: Flow = {
+  name: "DrivAer", kind: "body", re: 4.89e6, held: true, from: 5, until: 10, sizes: [],
+  turbulent: { speed: 16, road: true, area: 2.16 },
+  known: [{ of: "Cd", range: [0.254, 0.254] }, { of: "Cl", range: [0.01, 0.01] }],
+};

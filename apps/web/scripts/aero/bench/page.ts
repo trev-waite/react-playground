@@ -6,7 +6,7 @@ import { estimate } from "../../../src/live/shaders/AirLab/estimate";
 import { brief, ladder, nextSize, rungAt, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
-import { ahmedSpeeds, flows, ghia } from "./cases";
+import { ahmedSpeeds, drivaer, flows, ghia } from "./cases";
 
 type V3 = [number, number, number];
 type Origin = { solver: Awaited<ReturnType<typeof createSolver>>; plan: Plan };
@@ -462,7 +462,12 @@ function finish(made: Made, seconds: number, trace: Trace, found: Record<string,
  * `first` starts from another place on the list of seats, for an independent go.
  */
 window.climb = async (name, detail, first = 0, probe = false) => {
-  const f = flow(name);
+  const f = name === drivaer.name ? drivaer : flow(name);
+  if (f === drivaer && !f.mesh) {
+    const xyz = new Float32Array(await (await fetch("/drivaer/xyz")).arrayBuffer());
+    const part = new Uint8Array(await (await fetch("/drivaer/parts")).arrayBuffer());
+    f.mesh = () => ({ xyz, part, names: ["Body", "Front wheels", "Rear wheels"], half: true, rotors: [] });
+  }
   const mesh = f.mesh!();
   const path = ladder(mesh, detail, f.turbulent!.road, first);
   let at = 0,
