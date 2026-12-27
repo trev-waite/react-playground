@@ -55,6 +55,12 @@ describe("Safari on phones", () => {
     expect(deck).toMatch(/frameLoop\.render\(\(\) =>\s*frameLoop\.render\(\(\) => \{[^}]*removeAttribute\("data-gliding"\)/);
   });
 
+  test("Letterpress's sticky stage has no fill, which Safari would paint its toolbar with as the card passes the screen's edge", async () => {
+    const stage = await rule("src/live/text/Letterpress/Letterpress.module.css", ".stage");
+    expect(stage).toContain("position: sticky");
+    expect(stage).not.toMatch(/background(-color)?:/);
+  });
+
   test("a flight holds the page still with a cancelled touchmove, which Safari never leaves behind", async () => {
     const deck = await read("src/app/deck/CardDeck.tsx");
     expect(deck).toContain('window.addEventListener("touchmove", holdTouch, { passive: false })');

@@ -28,7 +28,9 @@ export function ParticleText({ children, idleHint = true, className }: ParticleT
       <span ref={textRef} className={styles.text}>
         {children}
       </span>
-      <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
+      <span className={styles.air} aria-hidden="true">
+        <canvas ref={canvasRef} className={styles.canvas} />
+      </span>
     </span>
   );
 }
