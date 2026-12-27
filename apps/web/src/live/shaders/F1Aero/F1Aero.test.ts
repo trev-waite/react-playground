@@ -7,13 +7,13 @@ import { boundaryLayer, diffuserLayer } from "./boundaryLayer";
 import { measured } from "./bodyShapeData";
 import { carBox, isAir, solveCarField, velocityRange } from "./carField";
 import { crankPose, crankY, crownRadius, diffCentre, driveRatio, engineFront, gearFace, gearWidth, outputY, selector, valveLift } from "./drivetrain";
-import { flaps, leverFoot, leverTop, linkEnd, parting, slotHalf, wingBuffer } from "./flapMesh";
+import { flaps, leverFoot, leverTop, linkEnd, wingBuffer } from "./flapMesh";
 import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ramp } from "./floor";
 import { loads, operatingLoads, platform } from "./loads";
 import { floorCorner } from "./cornerMesh";
 import { floorBody } from "./floorMesh";
-import { black, lamp } from "./materials";
-import { table, type V } from "./maths";
+import { lamp } from "./materials";
+import { table } from "./maths";
 import { mesher } from "./mesher";
 import { powerUnitSteps } from "./powerUnitMesh";
 import { finishFragment, fragment } from "./shaders";
@@ -477,8 +477,8 @@ test("the rear flaps turn right over about a bolt the rules allow, and clear the
         const lower = rearPoint(0, j / 24, z, 1, 0);
         for (const i of [1, 2]) for (const face of [-1, 1]) for (let k = 0; k <= 24; k++) gap = Math.min(gap, distance(lower, rearPoint(i, k / 24, z, face, opening)));
       }
-      // The rules allow the slots 8 to 12 mm.
-      expect(gap).toBeGreaterThan(.008);
+      // The rules allow the slots 8 to 12 mm in either setting. The front edge dips past the mainplane on its way between them.
+      expect(gap).toBeGreaterThan(opening % 100 ? .004 : .008);
     }
   }
   expect(rearPoint(2, 1, tip, 0, 100)).toEqual(rearPoint(2, 1, tip, 0, 0));
@@ -516,40 +516,25 @@ test("a lever and a link of fixed length carry the rear flaps from one setting t
   expect(before[1]).toBeLessThan(under);
 });
 
-test("the rear linkage passes the turning flaps only through their slot, and leaves it shut in both settings", () => {
-  for (const opening of [0, 100]) for (const { half } of parting(opening)) expect(half).toBe(0);
-  let through = 0;
-  for (let opening = 0; opening <= 100; opening += 2) {
-    const car = mesher();
-    const { links } = flaps(car, opening, 0);
-    const { vertices: v, indices } = car;
-    const gaps = parting(opening);
-    // Inside a blade, seen along the car's width: turn the point back and read the shut wing's section there.
-    const blade = (x: number, y: number) => {
-      const [px, py] = rearTurn(x, y, -opening);
-      return [1, 2].findIndex(i => {
-        const [a, b] = [rearPoint(i, 0, 0, 0, 0), rearPoint(i, 1, 0, 0, 0)];
-        const t = (px - a[0]) / (b[0] - a[0]);
-        if (t <= 0 || t >= 1) return false;
-        return py < rearPoint(i, t, 0, 1, 0)[1] - .0005 && py > rearPoint(i, t, 0, -1, 0)[1] + .0005;
-      });
-    };
-    for (let i = 0; i < indices.length; i++) {
-      const p = indices[i]! * 10, q = indices[i % 3 === 2 ? i - 2 : i + 1]! * 10;
-      // Only the bars and their pins: the hangers stand further out, and black marks the gap itself.
-      if (p < links || v[p]! < .1 || Math.abs(v[p + 2]!) > .03 || v[p + 6] === black) continue;
-      for (let k = 0; k < 6; k++) {
-        const [x, y, z] = [0, 1, 2].map(n => v[p + n]! + (v[q + n]! - v[p + n]!) * k / 6) as V;
-        const at = blade(x, y);
-        // The bracket's own pin joins its two cheeks, over the flap.
-        if (at < 0) continue;
-        through++;
-        expect(Math.abs(z)).toBeLessThan(slotHalf - .001);
-        expect(gaps[at]!.half).toBeGreaterThan(0);
+test("the rear linkage stays on one side of the turning flaps, and never touches them", () => {
+  for (let opening = 0; opening <= 100; opening += 4) {
+    const horn = rearTurn(...linkEnd, opening), top = leverTop(horn);
+    const tip = [0, 1].map(k => leverFoot[k]! + 1.13 * (top[k]! - leverFoot[k]!));
+    for (const [a, b] of [[leverFoot, tip], [top, horn]] as const)
+      for (const i of [1, 2]) for (const face of [-1, 1]) {
+        const skin = Array.from({ length: 25 }, (_, k) => rearPoint(i, k / 24, 0, face, opening));
+        for (const [k, [x, y]] of skin.entries()) {
+          const [dx, dy] = [b[0]! - a[0]!, b[1]! - a[1]!];
+          const t = Math.max(0, Math.min(1, ((x - a[0]!) * dx + (y - a[1]!) * dy) / (dx * dx + dy * dy)));
+          expect(Math.hypot(x - a[0]! - t * dx, y - a[1]! - t * dy)).toBeGreaterThan(.025);
+          if (!k) continue;
+          // Clear of every point is not enough: a bar could still run through between two of them.
+          const [px, py] = skin[k - 1]!;
+          const side = (p: readonly number[], q: readonly number[], x: number, y: number) => (q[0]! - p[0]!) * (y - p[1]!) - (q[1]! - p[1]!) * (x - p[0]!);
+          expect(side(a, b, px, py) * side(a, b, x, y) < 0 && side([px, py], [x, y], a[0]!, a[1]!) * side([px, py], [x, y], b[0]!, b[1]!) < 0).toBe(false);
+        }
       }
-    }
   }
-  expect(through).toBeGreaterThan(100);
 });
 
 test("airflow spans both tyre crowns, the engine cover, rear slots and diffuser exits", () => {

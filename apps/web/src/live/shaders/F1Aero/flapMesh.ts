@@ -80,48 +80,9 @@ export function leverTop(horn: readonly [number, number]): [number, number] {
   return [leverFoot[0] + along * ex - off * ey, leverFoot[1] + along * ey + off * ex];
 }
 
-// The lever's foot stays ahead of the flaps while they turn right over, so whatever its shape, the linkage has to pass through
-// them from one edge to the other. Both flaps are split down the middle for it. Flexible lips close the slot, and part only
-// where a bar comes through. No photo shows how McLaren does it: this is our own answer.
-export const slotHalf = 0.006;
-const barHalf = 0.0022,
-  barOffset = 0.0024,
-  barWidest = 0.0095;
-const leverTip = 1.13;
-
-/** Where the linkage parts the lips of each rear flap: a share of the chord, and how far the gap reaches either side of it. */
-export function parting(opening: number) {
-  const horn = rearTurn(...linkEnd, opening),
-    top = leverTop(horn);
-  const tip = [mix(leverFoot[0], top[0], leverTip), mix(leverFoot[1], top[1], leverTip)] as const;
-  return [1, 2].map(i => {
-    const steps = 24;
-    const line = Array.from({ length: steps + 1 }, (_, k) => rearPoint(i, k / steps, 0, 0, opening));
-    let from = Infinity,
-      to = -Infinity;
-    for (const [a, b] of [
-      [leverFoot, tip],
-      [top, horn],
-    ] as const)
-      for (let k = 0; k < steps; k++) {
-        const [c, d] = [line[k]!, line[k + 1]!];
-        const [rx, ry, sx, sy] = [b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]];
-        const cross = rx * sy - ry * sx;
-        const along = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / cross,
-          share = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / cross;
-        // A bar's edge gets there before its middle does.
-        const reach = barWidest / Math.hypot(rx, ry),
-          early = barWidest / Math.hypot(sx, sy);
-        if (!(along >= -reach && along <= 1 + reach && share >= (k ? 0 : -early) && share < (k === steps - 1 ? 1 + early : 1))) continue;
-        // The shallower a bar comes through, the longer the gap it needs.
-        const chord = steps * Math.hypot(sx, sy);
-        const half = Math.min(0.3, (1.25 * barWidest * Math.hypot(rx, ry) * Math.hypot(sx, sy)) / Math.abs(cross) / chord);
-        from = Math.min(from, (k + share) / steps - half);
-        to = Math.max(to, (k + share) / steps + half);
-      }
-    return from < to ? { at: (from + to) / 2, half: (to - from) / 2 } : { at: 0, half: 0 };
-  });
-}
+const barHalf = 0.0028,
+  barOffset = 0.0032,
+  leverTip = 1.13;
 
 /** Box-shaped, with rounded edges, as an angle runs round it. */
 const box = (a: number) => Math.sign(a) * Math.abs(a) ** 0.35;
@@ -145,12 +106,13 @@ function bar({ grid }: Mesher, from: readonly number[], to: readonly number[], z
 }
 
 function linkages(car: Mesher, opening: number, frontOpening: number) {
-  const { grid, tube } = car;
+  const { tube } = car;
   for (const s of [-1, 1]) {
     const joint = frontPoint(2, 0.42, 0.178, 1, s, frontOpening);
     tube(graphite, [-3.89, 0.24, 0.088 * s], joint, 0.006);
   }
-  // The rear actuator: a ram out of the pod's back swings a lever, whose top pulls the flaps over by a long link.
+  // The rear actuator: a ram out of the pod's back swings a lever, whose top pushes the flaps' front edge back by a long link. The link
+  // stays over the same face of the flaps all the way round, so nothing has to pass through them.
   const horn = rearTurn(linkEnd[0], linkEnd[1], opening);
   const top = leverTop(horn);
   const elbow: V = [mix(leverFoot[0], top[0], 0.41), mix(leverFoot[1], top[1], 0.41), 0];
@@ -184,22 +146,13 @@ function linkages(car: Mesher, opening: number, frontOpening: number) {
     [1.03, 0.0075],
     [1.07, 0.002],
   ]);
-  // The top pin is flush, because it goes through the slot too.
-  const flush = barOffset + barHalf + 0.0002;
   for (const [[x, y], half] of [
     [leverFoot, 0.0105],
     [elbow, 0.0105],
-    [top, flush],
+    [top, 0.0095],
     [horn, 0.0115],
   ] as const)
     tube(graphite, [x, y, -half], [x, y, half], 0.0048);
-  for (const [k, { at, half }] of parting(opening).entries())
-    for (const face of [-1, 1])
-      grid(black, 1, 16, (u, v) => {
-        const t = Math.min(1, Math.max(0, at + u * half * Math.cos(tau * v)));
-        const [x, y, z] = rearPoint(k + 1, t, half && u * (slotHalf - 0.0005) * Math.sin(tau * v), face, 0);
-        return [...rearTurn(x, y + 0.0012 * face, opening), z];
-      }, true);
   for (const side of [-1, 1]) {
     for (const z of [0.255, 0.5]) {
       const a = rearPoint(1, 0.87, side * z, 0, opening),
@@ -234,31 +187,23 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
             return [p[0], p[1] + 0.0008 * (k + 1), p[2]];
           }, true);
   }
-  // The seam where the lips of the middle slot meet.
-  for (const i of [1, 2])
-    for (const face of [-1, 1])
-      grid(graphite, 36, 1, (u, v) => {
-        const [x, y, z] = rearPoint(i, (1 - Math.cos(u * pi)) * 0.5, 0.0012 * (v - 0.5), face, 0);
-        return [...rearTurn(x, y + 0.0006 * face, opening), z];
-      });
-  // The link pulls on a bracket over the middle flap's front edge: a cheek on either side of the slot, joined by its pin.
+  // The link pushes on a broad bracket that stands on the middle flap's front edge, beside the link's own end.
   const foot = rearPoint(1, 0.14, 0, 1, 0);
-  for (const s of [-1, 1])
-    grid(
-      titanium,
-      3,
-      16,
-      (u, v) => {
-        const across = mix(0.016, 0.0075, Math.min(1, 1.2 * u)) * box(Math.sin(tau * v)) * (u === 1 ? 0.3 : 1),
-          t = 1.12 * u;
-        return [
-          ...rearTurn(mix(foot[0], linkEnd[0], t) + 0.9 * across, mix(foot[1] - 0.002, linkEnd[1], t) + mix(0.12, 0.42, Math.min(1, u)) * across, opening),
-          s * (slotHalf + 0.0024 + 0.002 * box(Math.cos(tau * v))),
-        ];
-      },
-      true,
-    );
-  // Hooks over the same edge rest on the mainplane, and hold the slot open while the wing is shut.
+  grid(
+    titanium,
+    3,
+    16,
+    (u, v) => {
+      const across = mix(0.017, 0.0085, Math.min(1, 1.2 * u)) * box(Math.sin(tau * v)) * (u === 1 ? 0.3 : 1),
+        t = 1.12 * u;
+      return [
+        ...rearTurn(mix(foot[0], linkEnd[0], t) + 0.9 * across, mix(foot[1] - 0.002, linkEnd[1], t) + mix(0.12, 0.42, Math.min(1, u)) * across, opening),
+        barOffset + barHalf * box(Math.cos(tau * v)),
+      ];
+    },
+    true,
+  );
+  // Hooks stand on the mainplane and reach over the same edge, to hold the slot open while the wing is shut.
   for (const z of [-0.5, -0.28, -0.06, 0.06, 0.28, 0.5]) {
     const [root, edge, seat] = [rearPoint(1, 0.24, z, 1, 0), rearPoint(1, 0, z, 0, 0), rearPoint(0, 0.95, z, 1, 0)];
     const bend = [
@@ -277,8 +222,9 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
         const e = 0.01,
           dx = at(u + e, 0) - at(u - e, 0),
           dy = at(u + e, 1) - at(u - e, 1),
-          n = (0.0034 * Math.sin(tau * v)) / Math.hypot(dx, dy);
-        return [...rearTurn(at(u, 0) - n * dy, at(u, 1) + n * dx, opening), z + 0.0045 * Math.cos(tau * v)];
+          tip = Math.sqrt(Math.min(1, 5 * u)),
+          n = (0.0034 * tip * Math.sin(tau * v)) / Math.hypot(dx, dy);
+        return [at(u, 0) - n * dy, at(u, 1) + n * dx, z + 0.0045 * tip * Math.cos(tau * v)];
       },
       true,
     );

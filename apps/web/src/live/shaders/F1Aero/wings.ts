@@ -71,16 +71,16 @@ const boltX = 0.528,
 export const flapBolt = [boltX, boltY] as const;
 /** Outboard of here the blades are fixed, and carry the bolts. */
 export const rearFlapEnd = 0.5325;
-// Reports round it to 180°. Drawings of the open wing show a shallow arch, nearly level at its ends.
-const turnOver = 195;
+// Reports say just under 180°. Drawings of the open wing show a shallow arch, nearly level at its ends.
+const turnOver = 165;
 export const rearRotation = (opening: number) => (((turnOver * pi) / 180) * opening) / 100;
 
-/** Turns a point with the rear flaps. Their front edge goes up and over the back, and they end upside down. */
+/** Turns a point with the rear flaps. The link drives their front edge down and back while their trailing edge comes up and forwards, and they end upside down. */
 export function rearTurn(x: number, y: number, opening: number): [number, number] {
   const a = rearRotation(opening),
     dx = x - boltX,
     dy = y - boltY;
-  return [boltX + dx * Math.cos(a) + dy * Math.sin(a), boltY - dx * Math.sin(a) + dy * Math.cos(a)];
+  return [boltX + dx * Math.cos(a) - dy * Math.sin(a), boltY + dx * Math.sin(a) + dy * Math.cos(a)];
 }
 
 // Turned over, the top flap leads and each blade runs back to front, bent the other way.
@@ -88,7 +88,7 @@ const turned = [
   sections[0]!,
   ...[sections[2]!, sections[1]!].map(f => {
     const [x, y] = rearTurn(...endOf(f), 100);
-    return { ...f, x, y, angle: f.angle + 180 - turnOver, camber: -f.camber };
+    return { ...f, x, y, angle: f.angle + turnOver - 180, camber: -f.camber };
   }),
 ];
 /** The rear wing's mean sections in the order the air meets them. */
