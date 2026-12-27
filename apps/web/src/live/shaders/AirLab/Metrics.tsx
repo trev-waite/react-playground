@@ -45,11 +45,20 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!expanded) return;
-    const outside = (e: PointerEvent) => {
+    const outside = (e: Event) => {
       if (!toggle.current?.parentElement?.contains(e.target as Node)) expand(false);
     };
-    document.addEventListener("pointerdown", outside, true);
-    return () => document.removeEventListener("pointerdown", outside, true);
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      expand(false);
+      toggle.current?.focus({ preventScroll: true });
+    };
+    const events = new AbortController();
+    const { signal } = events;
+    document.addEventListener("pointerdown", outside, { capture: true, signal });
+    document.addEventListener("focusin", outside, { signal });
+    document.addEventListener("keydown", close, { signal });
+    return () => events.abort();
   }, [expanded]);
   const against = before && differs(before.case, now);
   const metrics = (wheeled ? vehicle : body(known)).map(m => {
@@ -99,13 +108,7 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
           );
         })}
       </div>
-      <div className={styles.breakdown} onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) expand(false); }} onKeyDown={e => {
-        if (expanded && e.key === "Escape") {
-          e.stopPropagation();
-          expand(false);
-          toggle.current?.focus();
-        }
-      }}>
+      <div className={styles.breakdown}>
         <button type="button" ref={toggle} aria-expanded={expanded} onClick={() => expand(!expanded)}>
           {figures?.parts.find(p => p.id === parts.chosen)?.name ?? (figures && figures.parts.length > 1 ? "Loads by part" : "More loads")} {icon("M7 10l5 5 5-5")}
         </button>

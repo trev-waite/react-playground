@@ -116,6 +116,7 @@ export function AirLab() {
   const [paused, pause] = useState(() => matches("(prefers-reduced-motion: reduce)"));
   const [panel, setPanel] = useState<"settings" | "data" | null>(null);
   const details = panel === "data";
+  const tools = useRef<HTMLDivElement>(null);
   const [latest, setReport] = useState<Report>(idle);
   const [reading, setReading] = useState<Reading | null>(null);
   const [error, setError] = useState("");
@@ -193,10 +194,23 @@ export function AirLab() {
   );
   useEffect(() => {
     if (!panel) return;
-    const close = (e: KeyboardEvent) => e.key === "Escape" && setPanel(null);
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      tools.current?.querySelector<HTMLButtonElement>("[aria-expanded=true]")?.focus({ preventScroll: true });
+      setPanel(null);
+    };
+    const outside = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || tools.current?.contains(e.target)) return;
+      const sheet = root.current?.querySelector(details ? "aside" : "[data-open]");
+      if (!sheet?.contains(e.target)) setPanel(null);
+    };
     document.addEventListener("keydown", close);
-    return () => document.removeEventListener("keydown", close);
-  }, [panel]);
+    document.addEventListener("pointerdown", outside, true);
+    return () => {
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("pointerdown", outside, true);
+    };
+  }, [panel, details]);
 
   function focus(next: Region) {
     setRegion(next);
@@ -289,7 +303,7 @@ export function AirLab() {
         : paused
           ? (["still", "Paused"] as const)
           : done
-            ? (["steady", "Converged"] as const)
+            ? (["steady", "Complete"] as const)
             : (["settling", report.readings.length > 1 ? "Refining" : "Solving"] as const);
   const sayMark = ({ kind, value }: Mark) => (kind === "vortex" ? `${fmt(value * turns, 0)} rev/s` : lens === "Pressure" ? `Cₚ ${value > 0 ? "+" : ""}${fmt(value, 1)}` : `${fmt(Math.max(0, value) * c.speed, 0)} km/h`);
 
@@ -390,7 +404,7 @@ export function AirLab() {
               )}
             </div>
             <div className={styles.solver}>
-              <div className={`${styles.pill} ${styles.tools}`}>
+              <div ref={tools} className={`${styles.pill} ${styles.tools}`}>
                 <button type="button" className={`${styles.tool} ${styles.tune}`} aria-label="Tunnel settings" aria-expanded={panel === "settings"} onClick={() => setPanel(panel === "settings" ? null : "settings")}>
                   {icon(glyph.tune)}
                 </button>
