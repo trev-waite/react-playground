@@ -167,7 +167,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           <b>Vortices.</b> Liutex, the rotating part of the velocity gradient with shear removed. Boundary layers do not show; only turning air does.
         </p>
         <p>
-          <b>How close are the results?</b> Each row averages four readings and their individual ranges. The Ahmed tests at 144 km/h exclude the stilts. The Body ranges covered 13 of 16 comparisons. The wing comparisons use theory.
+          <b>How close are the results?</b> Each row averages four readings and their individual ranges. The Ahmed tests at 144 km/h exclude the stilts. The Body ranges covered 13 of 16 comparisons. They missed twice for 25° drag and once for 35° lift. The wing comparisons use theory.
         </p>
         <table>
           <thead>
