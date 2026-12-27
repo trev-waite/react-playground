@@ -724,7 +724,19 @@ async function checkGestures() {
     failures.push("A finger swiping beside Focus Pull's poem should be free to page the deck.");
   }
 
-  // That swipe may have paged on; this opens its own card.
+  // Each of these may have paged on; the next opens its own card.
+  const curve = await openPage(page, "tools/Curve");
+  const ramp = await curve.getByRole("img", { name: /^The motion as a ramp/ }).boundingBox();
+  const snap = curve.getByRole("button", { name: /^Snap/ });
+  const row = await snap.boundingBox();
+  if (!ramp || !row) throw new Error("Curve should show its ramp and its checks.");
+  await watchMoves(page);
+  const drag = dragger(page, send);
+  const drawn = await drag({ x: ramp.x + ramp.width / 2, y: ramp.y + ramp.height / 2 }, 0, -120);
+  const broke = await curve.locator('button[data-status="fail"]').count();
+  if (!drawn.kept || drawn.paged || broke === 0) failures.push("A finger drawing straight up Curve's ramp should break its motion, not page the deck.");
+  if ((await drag({ x: row.x + row.width / 2, y: row.y + row.height / 2 }, 0, -120)).kept) failures.push("A finger swiping up from Curve's checks should be free to page the deck.");
+
   const particles = await openPage(page, "text/ParticleText");
   const name = await particles.locator("h1").boundingBox();
   if (!name) throw new Error("Particle Text should show its name.");
@@ -1268,7 +1280,7 @@ const parts: Part[] = [
   ["folded menu on a desktop", () => checkFoldedMenu({ width: 1280, height: 800 })],
   ["portable hologram", checkPortableHologram],
   ["hologram at large text", checkLargeText],
-  ["Spacing Tidy, Focus Pull, and Particle Text under a finger", checkGestures],
+  ["Spacing Tidy, Focus Pull, Curve, and Particle Text under a finger", checkGestures],
 ];
 
 try {
@@ -1283,4 +1295,4 @@ if (failures.length > 0) {
   console.error(`Phone or standalone checks failed.\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Particle Text, Letterpress, Tiny Worlds, and F1 Aero, Tactile Controls' menu opens clear of its neighbors, and the hologram fits compact screens, large text, and a standalone host.`);
+console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Curve, Particle Text, Letterpress, Tiny Worlds, and F1 Aero, Tactile Controls' menu opens clear of its neighbors, and the hologram fits compact screens, large text, and a standalone host.`);
