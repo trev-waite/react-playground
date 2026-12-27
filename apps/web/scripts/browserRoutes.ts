@@ -564,6 +564,7 @@ async function checkF1Pressure(page: Page) {
   const speed = card.getByRole("slider", { name: "Air speed" });
   const downforce = card.getByRole("group", { name: "Downforce estimate" }).locator("strong");
   const before = await downforce.textContent();
+  expect(!(await button("Reset").isVisible()), "F1 Aero should offer Reset only once there is something to put back");
   await speed.press("End");
   expect((await downforce.textContent()) !== before, "F1 Aero's downforce should follow the air speed");
   // Zooming holds on to the part under the pointer, far from the middle of the car.
@@ -592,6 +593,11 @@ async function checkF1Pressure(page: Page) {
   }, tyre!);
   await page.keyboard.up("Control");
   expect(await within(() => reading(...tyre!)), "zooming in on F1 Aero's rear tyre should keep the tyre under the pointer");
+  await button("Reset").press("Enter");
+  expect((await downforce.textContent()) === before, "F1 Aero's Reset should put the air speed back");
+  expect((await button("Pressure").getAttribute("aria-pressed")) === "true", "F1 Aero's Reset should leave what the car shows alone");
+  expect(!(await button("Reset").isVisible()), "F1 Aero's Reset should leave once it has put everything back");
+  expect(await button("Play airflow").evaluate(control => control === document.activeElement), "F1 Aero's Reset should hand its focus to the control beside it as it leaves");
 }
 
 async function checkF1Cockpit(page: Page) {

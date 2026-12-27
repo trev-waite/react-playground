@@ -21,7 +21,7 @@ const driveControls = [
   ["spread", "Bodywork", 0, 100, 1, "%"],
   ["rpm", "Engine", 3000, 15000, 100, "rpm"],
   ["gear", "Gear", 1, 8, 1, ""],
-  ["play", "Playback", 0.25, 2, 0.25, "×"],
+  ["play", "Playback", 0.25, 2, 0.25, "%"],
 ] as const;
 const controls = [
   ["ride", "Static ride", 18, 95, 1, "mm"],
@@ -198,6 +198,8 @@ export function F1Aero() {
       setAccent("rear");
       aim(views[focus]);
     }
+    // Its button leaves with nothing left to put back.
+    play.current?.focus({ preventScroll: true });
   }
   const covered = cockpit ? "cockpit" : "engine";
   const notice = failed
