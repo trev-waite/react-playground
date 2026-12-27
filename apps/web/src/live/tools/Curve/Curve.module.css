@@ -94,12 +94,16 @@
   stroke-linejoin: round;
 }
 
-.check svg {
+.check[data-status="pass"] svg {
   color: var(--blue);
 }
 
-.check:not([data-status="pass"]),
-.check:not([data-status="pass"]) :is(svg, .result) {
+.check[data-status="inconclusive"] svg {
+  color: var(--muted);
+}
+
+.check[data-status="fail"],
+.check[data-status="fail"] .result {
   color: var(--wrong);
 }
 
@@ -168,6 +172,12 @@
   .check { height: 44px; }
 }
 
+/* The ramp hides all of it but where it is still short of its target. */
+.target {
+  fill: none;
+  stroke: #d9dce4;
+}
+
 .slab {
   --top-lit: #6f8cf5;
   --near-lit: #2448d8;
@@ -209,6 +219,13 @@
   gap: var(--space-2, 16px);
   height: 100%;
   padding-block: var(--space-4, 32px) 80px;
+}
+
+@container (width < 640px) {
+  .graph {
+    --block: 40px;
+    padding-block: var(--space-1, 8px) 48px;
+  }
 }
 
 .plot path {

@@ -58,7 +58,7 @@ export function graphView(root: HTMLElement): View {
       const box = plot.getBoundingClientRect();
       const [x, y] = [(clientX - box.left) / box.width, (clientY - box.top) / box.height];
       return {
-        frame: Math.round(Math.min(1, Math.max(0, x)) * (FRAMES - 1)),
+        frame: Math.min(1, Math.max(0, x)) * (FRAMES - 1),
         value: HIGH - Math.min(1, Math.max(0, y)) * (HIGH - LOW),
       };
     },

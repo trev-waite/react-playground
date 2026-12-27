@@ -1,5 +1,5 @@
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { FRAMES, type Blame, type Motion } from "./motion";
+import { FRAMES, type Blame, type Motion, type Point } from "./motion";
 
 const MORPH_MS = 480;
 const REWIND_MS = 640;
@@ -17,8 +17,7 @@ export type View = {
   shape: (values: Motion) => void;
   /** Shows the recording as far as `frame`, which can fall between two, with the frames to blame marked. `seconds` have passed since the last call, or 0 to go there at once, `playing` or winding back. Returns whether anything is still moving. */
   playTo: (values: Motion, frame: number, blame: Blame | undefined, seconds: number, playing: boolean) => boolean;
-  /** The frame and value under a pointer. */
-  place: (event: { clientX: number; clientY: number }) => { frame: number; value: number };
+  place: (pointer: { clientX: number; clientY: number }) => Point;
 };
 
 export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;

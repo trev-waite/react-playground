@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "r
 import { Pager, stepIndex } from "@/live/kit/Pager/Pager";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { useShowcaseSteps } from "@/live/kit/useShowcaseSteps";
-import { blameFor, broken, draw, inShort, judge, smooth, type CheckName, type Motion } from "./motion";
+import { blameFor, broken, draw, inShort, judge, smooth, type CheckName, type Motion, type Point } from "./motion";
 import { Graph, graphView } from "./Graph";
 import { player, reducedMotion } from "./player";
 import { Ramp, rampView } from "./Ramp";
@@ -18,7 +18,9 @@ const VIEWS = [
   { name: "Graph", Picture: Graph, over: graphView },
 ] as const;
 
-type Stroke = { id: number; drawing: boolean; startX: number; frame: number; value: number };
+const MARKS = { pass: "M3 8.5L6.5 12L13 4.5", fail: "M4 4L12 12M12 4L4 12", inconclusive: "M4 8H12" };
+
+type Stroke = Point & { id: number; drawing: boolean; startX: number; startY: number };
 
 export function Curve() {
   const root = useRef<HTMLDivElement>(null);
@@ -55,8 +57,9 @@ export function Curve() {
     const from = stroke.current;
     if (from?.id !== event.pointerId) return;
     const to = playing.current!.place(event);
-    // A finger going up or down is paging the deck; it draws once it goes across.
-    if (event.pointerType === "touch" && !from.drawing && Math.abs(event.clientX - from.startX) < 6) return;
+    // A press plays, so a stroke starts once it moves: a finger's only when it goes across, as up or down pages the deck.
+    const [across, along] = [event.clientX - from.startX, event.clientY - from.startY];
+    if (!from.drawing && (event.pointerType === "touch" ? Math.abs(across) < 6 : Math.hypot(across, along) < 4)) return;
     stroke.current = { ...from, drawing: true, ...to };
     setFlaw(null);
     setValues(current => draw(current, from, to));
@@ -82,10 +85,12 @@ export function Curve() {
             onPointerDown={event => {
               if (stroke.current || !event.isPrimary || event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
-              stroke.current = { id: event.pointerId, drawing: false, startX: event.clientX, ...playing.current!.place(event) };
-              drawTo(event);
+              stroke.current = { id: event.pointerId, drawing: false, startX: event.clientX, startY: event.clientY, ...playing.current!.place(event) };
             }}
             onPointerMove={drawTo}
+            onPointerUp={event => {
+              if (stroke.current?.id === event.pointerId && !stroke.current.drawing) playing.current?.replay();
+            }}
             onLostPointerCapture={letGo}
           >
             <Picture />
@@ -108,7 +113,7 @@ export function Curve() {
                 <span>{NAMES[finding.check]}</span>
                 <span className={styles.result}>{inShort(finding)}</span>
                 <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                  <path d={finding.status === "pass" ? "M3 8.5L6.5 12L13 4.5" : "M4 4L12 12M12 4L4 12"} />
+                  <path d={MARKS[finding.status]} />
                 </svg>
               </button>
             ))}

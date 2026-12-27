@@ -109,13 +109,25 @@ export function blameFor(values: Motion, findings: readonly Finding[]): Blame {
   return { frames, leaps };
 }
 
-/** `values` with a stroke drawn across it, from one frame and value to another. */
-export function draw(values: Motion, from: { frame: number; value: number }, to: { frame: number; value: number }): Motion {
+/** A hand this near the start or the target means to be on it: no hand holds the 1% the checks ask for. */
+const NEAR = 0.04;
+
+/** Holds a drawn value to the start or the target when it is near, and lets go of it over as far again, so that never makes a leap. */
+function held(value: number): number {
+  const line = value < 0.5 ? 0 : 1;
+  const off = Math.abs(value - line);
+  return off < 2 * NEAR ? line + Math.sign(value - line) * 2 * Math.max(0, off - NEAR) : value;
+}
+
+/** A place in a motion, which can fall between two frames. */
+export type Point = { frame: number; value: number };
+
+/** `values` with a stroke drawn across it, at each frame it crosses. */
+export function draw(values: Motion, from: Point, to: Point): Motion {
   const next = [...values];
-  const steps = Math.max(1, Math.abs(to.frame - from.frame));
-  for (let step = 0; step <= steps; step++) {
-    const along = step / steps;
-    next[Math.round(from.frame + (to.frame - from.frame) * along)] = from.value + (to.value - from.value) * along;
+  const across = to.frame - from.frame;
+  for (let frame = Math.ceil(Math.min(from.frame, to.frame)); frame <= Math.max(from.frame, to.frame); frame++) {
+    next[frame] = held(from.value + (to.value - from.value) * (across ? (frame - from.frame) / across : 1));
   }
   return next;
 }

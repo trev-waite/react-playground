@@ -14,6 +14,7 @@ function rides(values: Motion, fps: number) {
   };
   let ball = resting(height(0));
   let highest = 0;
+  let top = 0;
   let at = 0;
   const end = Math.ceil(1.9 * fps);
   while (at < end || !settled(ball, height(1))) {
@@ -21,9 +22,10 @@ function rides(values: Motion, fps: number) {
     ball = ride(ball, from, to, 1 / fps);
     expect(ball.up).toBeGreaterThanOrEqual(to - 1e-6);
     highest = Math.max(highest, ball.up - to);
+    top = Math.max(top, ball.up);
     if (at > end + 3 * fps) throw new Error("The ball never came to rest.");
   }
-  return { highest, after: (at - end) / fps };
+  return { highest, top, after: (at - end) / fps };
 }
 
 for (const fps of [60, 120]) {
@@ -35,5 +37,17 @@ for (const fps of [60, 120]) {
       expect(highest).toBeLessThan(100);
     }
     expect(rides(broken.jump, fps).highest).toBeGreaterThan(25);
+  });
+
+  test(`at ${fps} frames a second, however wild a drawing, the ball stays in the picture`, () => {
+    // One rise throws the ball, and another meets it in the air.
+    for (const rise of [0.3, 0.9, 1.24]) {
+      for (let first = 1; first < FRAMES; first += 3) {
+        for (let second = first + 2; second < FRAMES; second++) {
+          const drawn = Array.from({ length: FRAMES }, (_, frame) => (frame === first || frame >= second ? rise : 0));
+          expect(rides(drawn, fps).top).toBeLessThan(rise * RISE + 90);
+        }
+      }
+    }
   });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { blameFor, broken, draw, FRAMES, inShort, judge, MOTION_MS, smooth, valueAt, type CheckName } from "./motion";
+import { blameFor, broken, draw, FRAMES, inShort, judge, MOTION_MS, smooth, valueAt, type CheckName, type Motion } from "./motion";
 
 const failed = (values: readonly number[]) => judge(values).filter(({ status }) => status !== "pass").map(({ check }) => check);
 
@@ -24,6 +24,24 @@ describe("Curve's card", () => {
       expect(drawn.slice(9, 22).map(value => Math.round(value * 10))).toEqual([0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0]);
     }
     expect(draw(flat, { frame: 5, value: 0.5 }, { frame: 5, value: 0.5 })[5]).toBe(0.5);
+  });
+
+  test("a stroke sampled between frames draws the frames it crosses, and no others", () => {
+    const flat = Array<number>(FRAMES).fill(0);
+    const drawn = draw(flat, { frame: 9.4, value: 0.3 }, { frame: 11.4, value: 0.5 });
+    expect(drawn.slice(9, 13).map(value => Number(value.toFixed(2)))).toEqual([0, 0.36, 0.46, 0]);
+    expect(draw(flat, { frame: 9.2, value: 0.3 }, { frame: 9.8, value: 0.5 })).toEqual(flat);
+  });
+
+  test("a careful drawing passes every check: a hand near the start or the target is on it, and never leaps there", () => {
+    const by = (wobble: number) => {
+      const place = (frame: number) => ({ frame, value: smooth[Math.round(frame)]! * 0.97 + wobble * Math.sin(frame / 3) });
+      let drawn: Motion = Array<number>(FRAMES).fill(0.5);
+      for (let frame = 1; frame < FRAMES; frame++) drawn = draw(drawn, place(frame - 1), place(frame));
+      return drawn;
+    };
+    expect(failed(by(0.01))).toEqual([]);
+    expect(failed(by(0.12))).toContain("overshoot");
   });
 
   test("the block plays from the first frame to the last, and holds there", () => {

@@ -1,6 +1,6 @@
 /** Units a second a second, in real time. Weak enough that a stall or a jump throws the ball, and strong enough that a smooth motion never does. */
 const GRAVITY = 2300;
-/** However hard a jump kicks it, the ball stays in the picture. */
+/** However hard a jump or a landing kicks it, the ball stays in the picture. */
 const FASTEST = 620;
 const BOUNCE = 0.42;
 /** A landing slower than this makes no bounce. */
@@ -36,7 +36,7 @@ export function ride(ball: Ball, from: number, to: number, seconds: number): Bal
     up = ground;
     speed = clamp(rising);
     if (riding || hit < SOFT) continue;
-    speed += hit * BOUNCE;
+    speed = clamp(speed + hit * BOUNCE);
     squash = Math.min(0.24, hit / 1600);
   }
   return { up, speed, squash };
