@@ -163,7 +163,7 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
             autoComplete="one-time-code"
             aria-label={label}
             aria-busy={state === "checking"}
-            aria-invalid={state === "wrong"}
+            aria-invalid={refused}
             aria-describedby={hintId}
             value={code}
             onChange={event => onType(event.target.value)}
