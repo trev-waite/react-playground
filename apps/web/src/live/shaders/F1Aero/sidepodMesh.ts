@@ -1,4 +1,4 @@
-import { coverWidth, ductStart, intakePoint, lipStart, podFoot, podSurface, station, type Surface, wallWidth } from "./bodywork";
+import { coverWidth, ductStart, intakePoint, lipStart, mirrorStay, podFoot, podSurface, station, type Surface, wallWidth } from "./bodywork";
 import { boardFootAt, boardPanels, floorHalf } from "./floor";
 import { alloy, boardCarbon, carbon, graphite, mirrorGlass, podPaint, teal, weave } from "./materials";
 import { clamp, mix, pi, smooth, tau, type V } from "./maths";
@@ -118,13 +118,7 @@ function mirror(car: Mesher, s: number, shell: Surface) {
     [-2.19, 0.653, 0.612, 0.014, 0.005],
     [-2.228, 0.68, 0.603, 0.015, 0.006],
   ]);
-  stay(0.05, 0.4, 0.024, 0.011, [
-    [-2.12, 0.629, 0.372, 0.024, 0.008],
-    [-2.15, 0.648, 0.41, 0.023, 0.007],
-    [-2.185, 0.656, 0.462, 0.022, 0.007],
-    [-2.215, 0.662, 0.487, 0.022, 0.009],
-    [-2.232, 0.682, 0.499, 0.022, 0.012],
-  ]);
+  stay(0.05, 0.4, 0.024, 0.011, mirrorStay);
   const sections = [
     [-2.315, 0.0001, 0.0001],
     [-2.312, 0.017, 0.085],

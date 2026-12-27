@@ -3,6 +3,9 @@ import { diffCentre } from "./drivetrain";
 import { clamp, cross, minus, unit, type V } from "./maths";
 import { frontTyre, hubHeight, rearTyre, rollingRatio, wheelCenter } from "./tyres";
 
+/** The plate that hangs behind the rear axle and turns down along the tyre: its edges across the car, its height at the front, how much it climbs, and where it runs. */
+export const turningPlate = { inner: 0.372, outer: 0.45, top: 0.222, climb: 0.022, from: 0.05, to: 0.29 };
+
 export const jointLimit = 62;
 
 // Steering rack centre, carried by the front bulkhead.
@@ -43,7 +46,7 @@ export function suspensionPose(front: boolean, s: number, mm: number) {
   const hub: V = [front ? frontAxle : 0, hubHeight(tyre), s * (wheelCenter(tyre) - tyre.rim * 0.56)];
   const diff: V = [diffCentre[0], diffCentre[1] + gap, s * 0.137];
   const mount = hub[2] + s * 0.041;
-  const apex: V = [hub[0] - 0.012, hub[1] + (front ? 0.1 : 0.104), mount];
+  const apex: V = [hub[0] - 0.012, hub[1] + (front ? 0.1 : 0.17), mount];
   const base: V = [hub[0] - (front ? 0.041 : 0.061), hub[1] - (front ? 0.086 : 0.031), mount];
   const foot: V = [base[0] - 0.014, base[1] + 0.011, mount - s * 0.013];
   // The front track rod runs ahead of the lower arm and parallel to it, the

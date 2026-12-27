@@ -96,7 +96,9 @@ test("painted wing pressure integrates to the load the readout reports", () => {
       for (const [k, { c }] of profiles.entries()) {
         chord += c;
         const t = (i: number) => (1 - Math.cos(Math.PI * i / (chordSamples - 1))) / 2;
-        const jump = (i: number) => cp[(row + 2 * k) * chordSamples + i]! - cp[(row + 2 * k + 1) * chordSamples + i]!;
+        // An open wing's rear flaps lie upside down.
+        const up = row === 12 && opening && k ? -1 : 1;
+        const jump = (i: number) => up * (cp[(row + 2 * k) * chordSamples + i]! - cp[(row + 2 * k + 1) * chordSamples + i]!);
         for (let i = 0; i < chordSamples - 1; i++) force += c * (t(i + 1) - t(i)) * (jump(i) + jump(i + 1)) / 2;
       }
       expect(Math.abs(force / chord / cl - 1)).toBeLessThan(.03);

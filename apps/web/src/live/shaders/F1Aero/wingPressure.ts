@@ -4,7 +4,7 @@ import { loads } from "./loads";
 import { clamp, mix, pi, type V } from "./maths";
 import { stride } from "./mesher";
 import { chordSamples, elementRows, washBoxes, washSize } from "./surfacePressure";
-import { flapGrowth, flapRoot, flapTip, foil, frontHalf, frontRise, frontSections, sections, span, spoon, sweep, tipLift } from "./wings";
+import { flapGrowth, flapRoot, flapTip, foil, frontHalf, frontRise, frontSections, rearRise, rearSections, sections, span, sweep } from "./wings";
 
 // Where a vertex sits on a lifting element: chord position, table row and
 // span loading. Zero marks every other surface. Rows pair the upper and
@@ -39,14 +39,10 @@ export function* wingCoordinates(vertices: Float32Array) {
     const x = vertices[p]!,
       y = vertices[p + 1]!,
       z = Math.abs(vertices[p + 2]!);
+    // Upright skin over the mainplane is the foot of the actuator's pod.
+    if (z < 0.03 && x > 0.18 && x < 0.34 && y > 0.6 && Math.abs(vertices[p + 4]!) < 0.4) continue;
     if (x > 0.1 && y > 0.6 && z <= span / 2 + 0.001) {
-      const rise = spoon(z);
-      for (let i = 2; i >= 0; i--) {
-        const f = sections[i]!;
-        const u = clamp((x - f.x) / f.c);
-        const lift = i ? 1 : 1 + tipLift * (1 - u) ** 2;
-        place(p, x, y - rise * lift, shape(z / (span / 2)), 13 + 2 * i, sections, i);
-      }
+      for (let i = 2; i >= 0; i--) place(p, x, y - rearRise(x, z), shape(z / (span / 2)), 13 + 2 * i, sections, i);
     } else if (x < -3.65 && y < 0.45 && z < 0.73) {
       const tip = tipWidth(x, y);
       const v = z <= inner ? z / frontHalf : flapTip + ((z - inner) / (tip - inner)) * (1 - flapTip);
@@ -77,8 +73,8 @@ export function* wingCoordinates(vertices: Float32Array) {
 // Pressure on both faces of every element from its panel circulation. The
 // loading keeps its leading-edge form, and Riegels' factor rounds the nose.
 export function wingPressures(
-  { foreWing, locked, dive, field, panels, cl, induced }: ReturnType<typeof loads>,
-  { opening, frontOpening = 0, speed }: Setup,
+  { foreWing, locked, dive, rearParts }: ReturnType<typeof loads>,
+  { frontOpening = 0, speed }: Setup,
 ) {
   const out = new Float32Array(chordSamples * elementRows);
   const beta = Math.sqrt(1 - (speed / (3.6 * 343)) ** 2);
@@ -111,11 +107,12 @@ export function wingPressures(
       const slope =
         5 * thickness * (0.14845 / Math.sqrt(t) - 0.126 - 0.7032 * t + 0.8529 * t * t - 0.4144 * t ** 3);
       const step = Math.sin((pi * i) / (chordSamples - 1)) * (pi / (chordSamples - 1)) * 0.5;
-      lift += (2 * mean * jump * c * step) / (1 + slope * slope) / beta;
       for (const face of [0, 1]) {
         const cp = (1 - (mean + (face - 0.5) * jump) ** 2 / (1 + slope * slope)) / beta;
         // A real nose bubble bursts before thin leading-edge peaks grow past this.
-        out[(row - 1 + face) * chordSamples + i] = cp < -3 ? -3 - 3 * Math.tanh((-3 - cp) / 3) : cp;
+        const held = cp < -3 ? -3 - 3 * Math.tanh((-3 - cp) / 3) : cp;
+        out[(row - 1 + face) * chordSamples + i] = held;
+        lift += (face ? -1 : 1) * held * c * step;
       }
     }
   }
@@ -129,8 +126,20 @@ export function wingPressures(
   }
   surface(1, foreWing, frontSections, frontOpening);
   surface(7, locked, frontSections, 0);
-  surface(13, { panels, field, cl, induced }, sections, opening);
   surface(19, dive[1]!, [dive[1]!.profile], 0);
+  // Turned over, a flap's front is its back and its top its underside, so read its rows the other way round.
+  const rear = new Float32Array(chordSamples * 6);
+  for (const { open, share, ...solution } of rearParts) {
+    surface(13, solution, rearSections(open), 0);
+    for (let blade = 0; blade < 3; blade++)
+      for (const face of [0, 1])
+        for (let i = 0; i < chordSamples; i++) {
+          const over = open && blade > 0;
+          const from = chordSamples * (12 + 2 * (over ? 3 - blade : blade) + (over ? 1 - face : face)) + (over ? chordSamples - 1 - i : i);
+          rear[chordSamples * (2 * blade + face) + i]! += share * out[from]!;
+        }
+  }
+  out.set(rear, 12 * chordSamples);
   return out;
 }
 

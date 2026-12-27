@@ -26,7 +26,7 @@ const driveControls = [
 const controls = [
   ["ride", "Static ride", 18, 95, 1, "mm"],
   ["frontOpening", "Front flap", 0, 100, 1, "%"],
-  ["opening", "Rear flap", 0, 100, 1, "%"],
+  ["opening", "Rear flap", 0, 100, 100, ""],
   ["speed", "Air speed", 60, topSpeed, 5, "km/h"],
 ] as const;
 const viewNames = Object.keys(views) as (keyof typeof views)[];
@@ -586,6 +586,7 @@ export function F1Aero() {
                   max={max}
                   step={step}
                   unit={unit}
+                  ends={key === "opening" ? ["Closed", "Open"] : undefined}
                   value={setup[key] ?? 0}
                   accent={!real && ((key === "opening" && accent === "rear") || (key === "frontOpening" && accent === "front"))}
                   onScrub={setScrubbing}

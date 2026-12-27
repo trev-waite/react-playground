@@ -104,24 +104,41 @@ function fairingPoint(u: number, angle: number, s: number, lift = 0): V {
 }
 
 // One side of the hoop. Its rail climbs forwards from a foot in the chassis shoulder, beside the driver's head.
-function halo({ grid, laminate }: Mesher, s: number) {
+function halo({ grid }: Mesher, s: number) {
   grid(weave, 96, 28, (u, v) => fairingPoint(u, tau * v, s), true);
-  // A thin winglet stands along the inner edge of the front, tallest on the centreline, and flares outwards.
-  laminate(
+  // A thin blade follows the front of the hoop with daylight beneath it, out to two free tips.
+  const blade = (u: number, across: number, up: number): V => {
+    const at = mix(0.52, 1, u),
+      [x, y, z, , tall] = haloAt(at),
+      [aheadX, , aheadZ] = haloAt(Math.min(1, at + 0.004)),
+      [behindX, , behindZ] = haloAt(at - 0.004);
+    const long = Math.hypot(aheadX - behindX, aheadZ - behindZ),
+      inward = [(behindZ - aheadZ) / long, (aheadX - behindX) / long] as const;
+    // It tapers to each tip from the driver's side.
+    const chord = 0.056 * Math.sin((pi / 2) * Math.min(1, 0.06 + u / 0.42)) ** 0.8,
+      side = mix(0.012, 0.034, smooth(u / 0.45)) - chord * across;
+    const lift = mix(0.009, 0.0155, smooth(u / 0.7)) - 0.005 * across ** 2;
+    return [x - inward[0] * side, y + tall + lift + up, s * (z - inward[1] * side)];
+  };
+  grid(
     weave,
-    (u, v) => {
-      const at = mix(0.5, 1, u),
-        rise = 0.03 * smooth(u / 0.85),
-        turn = (pi / 2) * v;
-      const root = fairingPoint(at, 1.15, s, -0.002),
-        out = fairingPoint(at, 1.15 + 0.75 * (1 - Math.cos(turn)) * smooth(u / 0.4), s, -0.002);
-      return [out[0], root[1] + rise * Math.sin(turn), out[2]];
-    },
-    1,
-    0.0016,
     64,
-    10,
+    24,
+    (u, v) => {
+      const across = (1 + Math.cos(tau * v)) / 2;
+      return blade(u, across, 0.0036 * Math.sin(tau * v) * (1.25 - 0.85 * across) * smooth(u / 0.1 + 0.2));
+    },
+    true,
   );
+  // Slim posts carry it, each in line with the air.
+  for (const [at, along, across] of [
+    [0.34, 0.03, 0.07],
+    [0.988, 0.005, 0.32],
+  ] as const)
+    grid(weave, 6, 16, (t, v) => {
+      const p = blade(at + along * Math.sin(tau * v), 0.45 + across * Math.cos(tau * v), 0);
+      return [p[0], p[1] - 0.03 * t, p[2]];
+    }, true);
 }
 
 // The slim pillar spreads into the hoop above it in a wide Y.

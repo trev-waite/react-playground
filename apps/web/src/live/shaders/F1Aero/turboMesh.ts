@@ -84,16 +84,16 @@ export function* turbo(kit: UnitMesher) {
     [
       [-0.423, shaftY, 0],
       [-0.37, 0.418, 0],
-      [-0.31, 0.468, 0],
+      [-0.31, 0.43, 0],
       [-0.23, tailpipeY, 0],
       [-0.066, tailpipeY, 0],
       [0.098, tailpipeY, 0],
     ],
-    0.048,
+    0.043,
   );
   drum(steel, [-0.385, 0.411, 0], [1, 0.3, 0], 0.01, 0.052, 0.046);
-  drum(bronze, [0.092, tailpipeY, 0], X, 0.007, 0.048, 0.044, 48);
-  drum(black, [0.099, tailpipeY, 0], [-1, 0, 0], 0.033, 0.044, 0.043, 48);
+  drum(bronze, [0.092, tailpipeY, 0], X, 0.007, 0.044, 0.04, 48);
+  drum(black, [0.099, tailpipeY, 0], [-1, 0, 0], 0.033, 0.04, 0.039, 48);
   joint((_, __, ___, turbo) => [0, shaftY, 0, turbo]);
   drum(bright, [-0.609, 0, 0], X, 0.188, 0.012);
   for (const hot of [false, true]) {

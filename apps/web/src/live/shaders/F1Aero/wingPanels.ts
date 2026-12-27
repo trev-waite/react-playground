@@ -1,6 +1,6 @@
 import { baseline } from "./car";
 import { mix, pi, smooth, solveLinear, tau } from "./maths";
-import { foil, sections } from "./wings";
+import { foil, rearSections, sections } from "./wings";
 
 /** Share of the ideal span loading a plain wing reaches. The wings of NASA TN D-926 bear it out. */
 const efficiency = 0.83;
@@ -57,9 +57,10 @@ function wingShape(
   // Apply the same finite-span upwash at collocation and in the sampled
   // field. Localise it to the wing before handing off to the trailing pair.
   const leading = profiles[0]!.x,
-    height = profiles[0]!.y;
+    height = profiles[0]!.y,
+    reach = Math.max(length, ...panels.map(p => p.cx - leading));
   const spanFactor = (x: number, y: number) => {
-    const range = smooth(1 + (x - leading) / length) * (1 - smooth((x - leading - length) / width));
+    const range = smooth(1 + (x - leading) / length) * (1 - smooth((x - leading - reach) / width));
     const vertical = 1 - smooth((Math.abs(y - height) - length / 2) / (width / 2));
     return range * vertical;
   };
@@ -185,3 +186,32 @@ export const wing = (
   { layerScale, beta }: FlowRegime,
   { groundGap, onset = 0, relief = 1 }: Surroundings = {},
 ) => wingAt(opening, profiles, width, layerScale, beta, groundGap, onset, relief);
+
+/**
+ * The rear wing at any point of its travel. It has only two settings and takes under 0.4 s to change, far too quick for the
+ * air to settle round a half-turned flap, so in between each setting counts by its share.
+ */
+export function rearWing(opening: number, width: number, regime: FlowRegime, around: Surroundings) {
+  const share = opening / 100;
+  const parts = [false, true]
+    .map(open => ({ open, share: open ? share : 1 - share }))
+    .filter(part => part.share > 0)
+    .map(part => ({ ...part, ...wing(0, rearSections(part.open), width, regime, around) }));
+  const total = (value: (part: (typeof parts)[number]) => number) => parts.reduce((sum, part) => sum + part.share * value(part), 0);
+  return {
+    parts,
+    cl: total(part => part.cl),
+    induced: total(part => part.induced),
+    panels: parts.flatMap(part => part.panels.map(p => ({ ...p, strength: part.share * p.strength }))),
+    field(x: number, y: number, sent?: number) {
+      let u = 0,
+        w = 0;
+      for (const part of parts) {
+        const at = part.field(x, y, sent);
+        u += part.share * at.u;
+        w += part.share * at.w;
+      }
+      return { u, w, cp: 1 - u * u - w * w };
+    },
+  };
+}

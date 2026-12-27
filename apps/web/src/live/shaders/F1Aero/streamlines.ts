@@ -1,15 +1,16 @@
-import { crownLine, sectionAtX, tub } from "./bodywork";
+import { crownLine, mirrorStay, sectionAtX, tub } from "./bodywork";
 import { boundaryLayer } from "./boundaryLayer";
 import { frontAxle, type Setup } from "./car";
 import { boardBrace, deck, floorHalf, floorLanes, floorPlan, floorTop, podBase, shoulderTop } from "./floor";
 import { endplateCrown, endplateFlow, tipWidth } from "./frontEndplate";
 import { operatingLoads } from "./loads";
-import { bell, clamp, mix, pi, smooth, type V } from "./maths";
+import { bell, clamp, mix, pi, smooth, table, type V } from "./maths";
 import { podPaths, tracePod } from "./podPaths";
+import { turningPlate } from "./suspension";
 import { frontTyre, hubHeight, outboard, rearTyre, tyreWake, wheelCenter } from "./tyres";
 import type { Settings } from "./views";
 import { solvedWake } from "./wake";
-import { foil, frontHalf, frontPoint, frontRise, frontSections, rearPoint, rearStayHeight, sections, spoon, sweep } from "./wings";
+import { foil, frontHalf, frontPoint, frontRise, frontSections, rearBlade, rearLift, rearSections, rearStayHeight, sweep } from "./wings";
 
 export function* wakeTraces(setup: Settings, count: number, flow: ReturnType<typeof flowBuffer>) {
   const sample = solvedWake(setup);
@@ -68,6 +69,7 @@ export function* wakeTraces(setup: Settings, count: number, flow: ReturnType<typ
   return flow.finish();
 }
 
+const mirrorStayHeight = table(mirrorStay.map(([, y, z]) => [z!, y!]));
 export const particleRate = 12.5;
 const noseProfile = Array.from({ length: 149 }, (_, j) => sectionAtX(tub, -4.88 + j * 0.025)[1]);
 const crowns = Array.from({ length: 93 }, (_, j) => crownLine(-1.36 + j * 0.015));
@@ -204,8 +206,11 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
   yield;
   const steps = 220;
   const dx = 8.02 / steps;
-  const points = sections.flatMap((_, i) =>
-    Array.from({ length: 25 }, (_, k) => [-1, 1].map(s => foil(i, k / 24, setup.opening, s))).flat(),
+  // The rear wing has two settings, so the lines run round the one it is nearer to.
+  const open = setup.opening >= 50,
+    rearProfiles = rearSections(open);
+  const points = rearProfiles.flatMap((_, i) =>
+    Array.from({ length: 25 }, (_, k) => [-1, 1].map(s => foil(i, k / 24, 0, s, rearProfiles))).flat(),
   );
   const bounds = Array.from({ length: steps + 1 }, (_, j) => {
     const x = -5.53 + j * dx;
@@ -223,7 +228,6 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
     const base = flow.begin();
     const fraction = y;
     const upper = y > 0.93;
-    const rise = spoon(z);
     let travel = 0,
       prevY = y,
       prevZ = z;
@@ -271,6 +275,7 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const shoulder = radius ** 2 / (wheelX * wheelX + offset ** 2);
         cp = (2 * shoulder * Math.cos(2 * incidence) - shoulder * shoulder) * 0.83 - 0.24 * wake - 0.39 * jet;
       } else {
+        const rise = rearLift(x, z, open);
         const { u, w } = field(x, y - floor - rise);
         // The far wake retains the lifting line's upwash as the section field decays.
         const wake = smooth((x - 0.54) / 0.65);
@@ -703,13 +708,13 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
       : 0.163 + 0.28 * band + (band > 0.27 ? 0.036 : 0);
     const spanwise = z / frontHalf;
     const offset = front ? sweep(spanwise) : 0;
-    const rise = (x: number) => (front ? frontRise(spanwise, x - offset) : spoon(z));
+    const rise = (x: number) => (front ? frontRise(spanwise, x - offset) : rearLift(x, z, open));
     const localField = front ? foreWing.field : field;
     const slotSkin = (index: number, face: number) =>
       Array.from({ length: 33 }, (_, j) =>
         front
           ? frontPoint(index, j / 32, spanwise, face, 1, setup.frontOpening ?? 0)
-          : rearPoint(index, j / 32, z, face, setup.opening),
+          : rearBlade(index, j / 32, z, face, open),
       );
     const slotWalls = [slotSkin(0, 1), slotSkin(1, -1), slotSkin(1, 1), slotSkin(2, -1)];
     const bottom = slotWalls[second ? 2 : 0]!,
@@ -726,7 +731,8 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const minY = heightAt(bottom, x, -Infinity) + 0.003;
         const maxY = heightAt(top, x, Infinity) - 0.003;
         y = clamp(y, minY, maxY);
-        if (second && x < leading[0] - 0.067) break;
+        // Turned over, the rear slot bends too sharply to follow back over the front blade's round tail.
+        if (second && x < leading[0] - (open && !front ? 0 : 0.067)) break;
         if (!second && x > leading[0] && y > heightAt(slotWalls[3]!, x, Infinity) - 0.004) break;
         const { u, w, cp: cpLocal } = localField(x - offset, y - rise(x));
         const mid = localField(
@@ -762,13 +768,13 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
     const diffuser = part === 6,
       front = part < 3,
       index = part % 3;
-    const opening = front ? (setup.frontOpening ?? 0) : setup.opening;
+    const opening = front ? (setup.frontOpening ?? 0) : 0;
     const stations = diffuser ? diffuserFlow.edge.length - 1 : 48;
     const chordAt = (j: number) => 0.04 + (0.96 * j) / stations;
     const edge = diffuser
       ? diffuserFlow.edge
       : Array.from({ length: stations + 1 }, (_, j) => {
-          const [x, y] = foil(index, chordAt(j), opening, -1, front ? frontSections : sections);
+          const [x, y] = foil(index, chordAt(j), opening, -1, front ? frontSections : rearProfiles);
           const { u, w } = (front ? foreWing.field : field)(x, y - 0.003);
           return { x, y, speed: Math.max(0.25, Math.hypot(u, w)) };
         });
@@ -787,7 +793,7 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
           : Array.from({ length: 33 }, (_, k) =>
               front
                 ? frontPoint(Math.max(0, index - 1), k / 32, z / frontHalf, 1, 1, opening)
-                : rearPoint(Math.max(0, index - 1), k / 32, z, 1, opening),
+                : rearBlade(Math.max(0, index - 1), k / 32, z, 1, open),
             );
       let travel = 0,
         lastX = 0,
@@ -803,7 +809,7 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
           ? [point.x, deck(point.x, z), z]
           : front
             ? frontPoint(index, chordAt(j), z / frontHalf, -1, 1, opening)
-            : rearPoint(index, chordAt(j), z, -1, opening);
+            : rearBlade(index, chordAt(j), z, -1, open);
         const thickness = layer.stations[j]!.displacement;
         const clearance = diffuser ? Math.min(0.24 * (floor + y), 0.0025 + thickness * 0.55) : 0.0025 + 1.6 * thickness;
         const attached = y - clearance;
@@ -860,22 +866,35 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         drop += frontWake(x, z).rise * (1 - smooth((x + 2.75) / 0.6)) * (next - x);
         const thicker = (upper ? 1 : -1) * displacementChange * smooth((x + 2.1) / 1.2) * (1 - smooth((x + 0.4) / 0.4));
         // The grid is too coarse to hold the rear wishbone's two legs. Ribbons off the crown ride over them, and the others
-        // pass between them and the diffuser's shoulder, then over the plate on the drum.
+        // pass between them and the diffuser's shoulder, over its lip, then between the plate on the drum and the vane above.
         const beside = Math.abs(z);
-        const under = Math.max(shoulderTop(x, beside), shoulderTop(x, beside - clamp(beside - podBase, 0, 0.04))) + 0.008;
+        const { inner, outer, top, climb, from, to } = turningPlate;
+        const plate =
+          beside > inner - 0.01
+            ? (top - floor + climb * clamp((x - from) / (to - from))) * smooth((x + 0.06) / 0.1) * (1 - smooth((beside - outer - 0.035) / 0.05))
+            : 0;
+        const lip = 0.045 * smooth((x - 0.24) / 0.06) * (1 - smooth((beside - 0.355) / 0.04));
+        const under = Math.max(shoulderTop(x, beside) + lip, shoulderTop(x, beside - clamp(beside - podBase, 0, 0.04)), plate) + 0.008;
+        // Ahead of the drum they also duck below the brake duct's mouth.
+        const mouth = 0.085 * smooth((beside - 0.43) / 0.025) * smooth((x + 0.38) / 0.09) * (1 - smooth((x + 0.12) / 0.12));
+        const ceiling = mix(0.19, Math.min(0.19, 0.25 - floor - mouth), smooth((beside - inner + 0.03) / 0.03));
         const over =
-          (upper ? Math.max(0, 0.455 - y) : clamp(y, under, Math.max(0.19, under)) - y) *
+          (upper ? Math.max(0, Math.max(0.455, 0.36 + 0.36 * beside - floor) - y) : clamp(y, under, Math.max(ceiling, under)) - y) *
           smooth((x + (upper ? 0.42 : 0.56)) / 0.13) *
           (1 - smooth((x - (upper ? 0.14 : 0.29)) / 0.26));
         // Nor does it hold the bargeboard's brace, which falls outboard from the tub.
         const height = y - drop + thicker + over;
         const above = height - boardBrace(z);
         const lift = Math.abs(above) < 0.03 ? (0.03 - above) * bell((x + 2.57) / 0.1) : 0;
+        // Nor the mirror's inboard stay.
+        const overStay = height - mirrorStayHeight(beside);
+        const hop =
+          Math.abs(overStay) < 0.02 && beside > 0.36 && beside < 0.51 ? (0.02 - overStay) * bell((x + 2.17) / 0.08) : 0;
         // Nor the rear wing's thin stays, so each path keeps to the side it leaves them on.
         const gap = height - rearStayHeight(Math.abs(z));
         if (!side && x < 0.62) side = Math.sign(gap) || 1;
         const clear = side * Math.max(0, 0.022 - side * gap) * smooth((x - 0.28) / 0.1) * (1 - smooth((x - 0.6) / 0.1));
-        heights[k / 4] = Math.max(0.02, height + lift + clear + floor);
+        heights[k / 4] = Math.max(0.02, height + lift + hop + clear + floor);
       }
       const base = flow.begin();
       let travel = 0;

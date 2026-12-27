@@ -179,13 +179,13 @@ export function* cooling(kit: UnitMesher) {
   drum(steel, [-1.15, 0.803, 0], [1, -0.4, 0], 0.008, 0.0455, 0.042);
   const cooler: V = [-0.5, 0.554, 0];
   for (const s of [-1, 1]) {
-    block(cast, [cooler[0], cooler[1], s * 0.132], 0.25, 0.052, 0.02);
-    block(cast, [cooler[0] + s * 0.118, cooler[1], 0], 0.016, 0.052, 0.264);
-    drum(bright, [cooler[0] + 0.09 * s, cooler[1] - 0.012, 0.14], [0, 0, 1], 0.02, 0.012, 0.007);
-    tube(weave, [cooler[0] + 0.06, cooler[1] - 0.02, s * 0.12], [cooler[0] + 0.08, 0.32, s * 0.105], 0.01);
+    block(cast, [cooler[0], cooler[1], s * 0.1], 0.25, 0.052, 0.02);
+    block(cast, [cooler[0] + s * 0.118, cooler[1], 0], 0.016, 0.052, 0.2);
+    drum(bright, [cooler[0] + 0.09 * s, cooler[1] - 0.012, 0.108], [0, 0, 1], 0.02, 0.012, 0.007);
+    tube(weave, [cooler[0] + 0.06, cooler[1] - 0.02, s * 0.09], [cooler[0] + 0.08, 0.32, s * 0.105], 0.01);
   }
-  block(black, cooler, 0.226, 0.036, 0.25);
-  for (let j = 0; j < 26; j++) block(steel, [cooler[0] - 0.105 + 0.0084 * j, cooler[1], 0], 0.0028, 0.046, 0.25);
+  block(black, cooler, 0.226, 0.036, 0.186);
+  for (let j = 0; j < 26; j++) block(steel, [cooler[0] - 0.105 + 0.0084 * j, cooler[1], 0], 0.0028, 0.046, 0.186);
   finish("cooling");
   yield;
 }

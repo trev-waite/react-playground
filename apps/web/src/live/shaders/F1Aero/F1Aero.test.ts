@@ -1,19 +1,19 @@
 import { beforeAll, expect, test } from "bun:test";
 import { settle, wheelbase } from "./aeroPlatform";
 import { chassis } from "./bodyMesh";
-import { coverWidth, engineCover, haloAt, intakePoint, openingStart, podFoot, sectionAtX, tub, wallWidth } from "./bodywork";
+import { coverSkin, coverWidth, crownLine, engineCover, haloAt, intakePoint, openingStart, podFoot, sectionAtX, tub, wallWidth } from "./bodywork";
 import { baseline } from "./car";
 import { boundaryLayer, diffuserLayer } from "./boundaryLayer";
 import { measured } from "./bodyShapeData";
 import { carBox, isAir, solveCarField, velocityRange } from "./carField";
 import { crankPose, crankY, crownRadius, diffCentre, driveRatio, engineFront, gearFace, gearWidth, outputY, selector, valveLift } from "./drivetrain";
-import { flaps, wingBuffer } from "./flapMesh";
+import { flaps, leverFoot, leverTop, linkEnd, parting, slotHalf, wingBuffer } from "./flapMesh";
 import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ramp } from "./floor";
 import { loads, operatingLoads, platform } from "./loads";
 import { floorCorner } from "./cornerMesh";
 import { floorBody } from "./floorMesh";
-import { lamp } from "./materials";
-import { table } from "./maths";
+import { black, lamp } from "./materials";
+import { table, type V } from "./maths";
 import { mesher } from "./mesher";
 import { powerUnitSteps } from "./powerUnitMesh";
 import { finishFragment, fragment } from "./shaders";
@@ -30,7 +30,7 @@ import { motionField, solvedWake, wakeAmplitude, wakeRise } from "./wake";
 import { wakeMotion } from "./wakeMotion";
 import { washBoxes, washSize } from "./surfacePressure";
 import { wingWash } from "./wingPressure";
-import { chord, frontPoint, rearPoint, sections, span } from "./wings";
+import { chord, flapBolt, frontPoint, rearFlapEnd, rearPoint, rearTurn, sections, span } from "./wings";
 
 function complete<T>(job: Generator<void, T>) {
   let step = job.next();
@@ -49,6 +49,10 @@ beforeAll(() => {
   while (!step.done) step = job.next();
   air = step.value.texels;
 });
+
+/** Each vertex rides with the body by its own share. */
+const riding = ({ vertices, indices }: { vertices: number[]; indices: number[] }, lift: number) =>
+  ({ indices, vertices: vertices.map((n, i) => (i % 10 === 1 ? n + lift * vertices[i + 8]! : n)) });
 
 type Point = [number, number, number];
 // Finds the first bodywork triangle on the left side that a segment passes through.
@@ -93,8 +97,9 @@ test("doubling speed quadruples both loads while pressure coefficient is unchang
 
 test("the panel solution has no normal velocity at the wing control points", () => {
   for (const opening of [0, 20, 50, 80, 100]) {
-    const { panels, induced, wake } = loads({ ...reference, opening });
-    for (const panel of panels) {
+    const { rearParts, wake } = loads({ ...reference, opening });
+    expect(rearParts.reduce((sum, part) => sum + part.share, 0)).toBeCloseTo(1, 12);
+    for (const { panels, induced } of rearParts) for (const panel of panels) {
       let u = 1, w = induced + measured.upwash.rear + wake;
       for (const vortex of panels) {
         const dx = panel.cx - vortex.x;
@@ -179,17 +184,18 @@ test("the keel's tail ends ahead of the diffuser's exit and leaves its middle op
 });
 
 test("sidepod ribbons cover the crown and undercut without crossing the bodywork", () => {
-  const blocked = obstacles(car);
   for (const setup of [
     { speed: 340, ride: 18, opening: 100 },
     { speed: 240, ride: 38.6, opening: 0 },
     { speed: 60, ride: 95, opening: 0, frontOpening: 100 },
   ]) {
+    const lift = setup.ride / 1000;
+    const blocked = obstacles(riding(car, lift));
     const { vertices: v, indices, podStart, podEnd } = streamlines(setup, 36, air);
     expect(v.every(Number.isFinite)).toBe(true);
     const at = (i: number): Point => {
       const p = indices[i]! * 6;
-      return [v[p]!, v[p + 1]! - setup.ride / 1000, v[p + 2]!];
+      return [v[p]!, v[p + 1]!, v[p + 2]!];
     };
     const crown: number[] = [], undercut: number[] = [];
     let mirrored = 0;
@@ -201,7 +207,7 @@ test("sidepod ribbons cover the crown and undercut without crossing the bodywork
         continue;
       }
       if (b[0] < .75 && blocked(a, b)) throw new Error("Ribbon crosses the car at " + a.map(n => n.toFixed(2)));
-      if (a[0] <= -1.2 && b[0] > -1.2) (a[1] > .36 ? crown : undercut).push(a[2]);
+      if (a[0] <= -1.2 && b[0] > -1.2) (a[1] - lift > .36 ? crown : undercut).push(a[2]);
     }
     expect(mirrored).toBe(crown.length + undercut.length);
     expect(undercut.length).toBeGreaterThan(5);
@@ -267,9 +273,7 @@ test("air over the front wing, through the suspension, past the bargeboard and o
   ]) {
     const moving = mesher();
     flaps(moving, setup.opening, setup.frontOpening ?? 0);
-    // Each vertex rides with the body by its own share.
-    const walls = [car, moving].map(({ vertices, indices }) =>
-      obstacles({ indices, vertices: vertices.map((n, i) => (i % 10 === 1 ? n + (setup.ride / 1000) * vertices[i + 8]! : n)) }));
+    const walls = [car, moving].map(mesh => obstacles(riding(mesh, setup.ride / 1000)));
     const { vertices: v, indices } = streamlines(setup, 36, air);
     const at = (i: number): Point => {
       const p = indices[i]! * 6;
@@ -460,24 +464,92 @@ test("slick shoulders transition from the bead to the narrower tread on each axl
   }
 });
 
-test("rear flap assembly rotates rigidly around both bearings and clears the mainplane", () => {
-  const distance = (a: number[], b: number[]) => Math.hypot(...a.map((x, i) => x - b[i]!));
-  const tip = span / 2;
-  for (const z of [-tip, -.34, 0, .34, tip]) {
-    const hinge = rearPoint(2, 1, tip, 0, 0);
-    const radius = distance(hinge, rearPoint(1, 0, z, 0, 0));
+test("the rear flaps turn right over about a bolt the rules allow, and clear the mainplane all the way", () => {
+  const distance = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((x, i) => x - b[i]!));
+  const tip = span / 2, end = rearFlapEnd;
+  for (const z of [-end, -.34, 0, .34, end]) {
+    const hinge = [...flapBolt, z];
     for (let opening = 0; opening <= 100; opening += 5) {
-      expect(distance(hinge, rearPoint(1, 0, z, 0, opening))).toBeCloseTo(radius, 9);
-      if (Math.abs(z) === tip) expect(distance(rearPoint(2, 1, z, 0, opening), rearPoint(2, 1, z, 0, 0))).toBeLessThan(1e-9);
+      for (const [i, t] of [[1, 0], [2, 1]] as const)
+        expect(distance(hinge, rearPoint(i, t, z, 0, opening))).toBeCloseTo(distance(hinge, rearPoint(i, t, z, 0, 0)), 9);
       let gap = Infinity;
       for (let j = 0; j <= 24; j++) {
         const lower = rearPoint(0, j / 24, z, 1, 0);
-        for (let k = 0; k <= 24; k++) gap = Math.min(gap, distance(lower, rearPoint(1, k / 24, z, -1, opening)));
+        for (const i of [1, 2]) for (const face of [-1, 1]) for (let k = 0; k <= 24; k++) gap = Math.min(gap, distance(lower, rearPoint(i, k / 24, z, face, opening)));
       }
       // The rules allow the slots 8 to 12 mm.
       expect(gap).toBeGreaterThan(.008);
     }
   }
+  expect(rearPoint(2, 1, tip, 0, 100)).toEqual(rearPoint(2, 1, tip, 0, 0));
+  // C3.11.6: at Y = 50 the axis lies between the middle and the back of the pair.
+  const front = rearPoint(1, 0, .05, 0, 0)[0], back = rearPoint(2, 1, .05, 0, 0)[0];
+  expect(flapBolt[0]).toBeGreaterThan((front + back) / 2);
+  expect(flapBolt[0]).toBeLessThan(back);
+  // Open, the blades have changed places, the old trailing edge leads level across the car, and the pair lies much flatter.
+  const lead = rearPoint(2, 1, 0, 0, 100), tail = rearPoint(1, 0, 0, 0, 100);
+  expect(lead[0]).toBeLessThan(tail[0] - .18);
+  expect(rearPoint(2, 1, .5, 0, 100)[1]).toBeCloseTo(lead[1], 6);
+  const slope = (pose: number) => {
+    const [a, b] = [rearPoint(1, 0, 0, 0, pose), rearPoint(2, 1, 0, 0, pose)].sort((p, q) => p[0] - q[0]);
+    return Math.atan2(b![1] - a![1], b![0] - a![0]) * 180 / Math.PI;
+  };
+  expect(slope(0)).toBeGreaterThan(25);
+  expect(slope(100)).toBeGreaterThan(8);
+  expect(slope(100)).toBeLessThan(17);
+});
+
+test("a lever and a link of fixed length carry the rear flaps from one setting to the other", () => {
+  let before = leverTop(rearTurn(...linkEnd, 0));
+  const length = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
+  const lever = length(leverFoot, before), link = length(before, linkEnd);
+  for (let opening = 1; opening <= 100; opening++) {
+    const horn = rearTurn(...linkEnd, opening), top = leverTop(horn);
+    expect(length(leverFoot, top)).toBeCloseTo(lever, 9);
+    expect(length(top, horn)).toBeCloseTo(link, 9);
+    // It never jumps to the other way the two bars could meet.
+    expect(length(top, before)).toBeLessThan(.02);
+    before = top;
+  }
+  // Open, the lever has folded back under the flaps.
+  const under = Math.min(...Array.from({ length: 41 }, (_, k) => rearPoint(2, k / 40, 0, 1, 100)).filter(p => p[0] > before[0]).map(p => p[1]));
+  expect(before[1]).toBeLessThan(under);
+});
+
+test("the rear linkage passes the turning flaps only through their slot, and leaves it shut in both settings", () => {
+  for (const opening of [0, 100]) for (const { half } of parting(opening)) expect(half).toBe(0);
+  let through = 0;
+  for (let opening = 0; opening <= 100; opening += 2) {
+    const car = mesher();
+    const { links } = flaps(car, opening, 0);
+    const { vertices: v, indices } = car;
+    const gaps = parting(opening);
+    // Inside a blade, seen along the car's width: turn the point back and read the shut wing's section there.
+    const blade = (x: number, y: number) => {
+      const [px, py] = rearTurn(x, y, -opening);
+      return [1, 2].findIndex(i => {
+        const [a, b] = [rearPoint(i, 0, 0, 0, 0), rearPoint(i, 1, 0, 0, 0)];
+        const t = (px - a[0]) / (b[0] - a[0]);
+        if (t <= 0 || t >= 1) return false;
+        return py < rearPoint(i, t, 0, 1, 0)[1] - .0005 && py > rearPoint(i, t, 0, -1, 0)[1] + .0005;
+      });
+    };
+    for (let i = 0; i < indices.length; i++) {
+      const p = indices[i]! * 10, q = indices[i % 3 === 2 ? i - 2 : i + 1]! * 10;
+      // Only the bars and their pins: the hangers stand further out, and black marks the gap itself.
+      if (p < links || v[p]! < .1 || Math.abs(v[p + 2]!) > .03 || v[p + 6] === black) continue;
+      for (let k = 0; k < 6; k++) {
+        const [x, y, z] = [0, 1, 2].map(n => v[p + n]! + (v[q + n]! - v[p + n]!) * k / 6) as V;
+        const at = blade(x, y);
+        // The bracket's own pin joins its two cheeks, over the flap.
+        if (at < 0) continue;
+        through++;
+        expect(Math.abs(z)).toBeLessThan(slotHalf - .001);
+        expect(gaps[at]!.half).toBeGreaterThan(0);
+      }
+    }
+  }
+  expect(through).toBeGreaterThan(100);
 });
 
 test("airflow spans both tyre crowns, the engine cover, rear slots and diffuser exits", () => {
@@ -490,7 +562,7 @@ test("airflow spans both tyre crowns, the engine cover, rear slots and diffuser 
         if (Math.abs(x + wheelbase) < .012) lanes.add("front" + side);
         if (Math.abs(x) < .012) lanes.add("rear" + side);
       }
-      if (Math.abs(x + 1) < .012 && span < .2 && y > .79 && y < 1) lanes.add("cover" + side);
+      if (Math.abs(x + 1) < .012 && span < .2 && y - reference.ride / 1000 > crownLine(x)(span) && y < .9) lanes.add("cover" + side);
       if (Math.abs(x - .57) < .016 && y < .19 && span < .5) lanes.add("exit" + side + ":" + Number(span > .15) + Number(span > .33));
       if (Math.abs(x - .32) < .009 && span < .5 && y > .757 && y < .92) lanes.add("slot" + side);
     }
@@ -663,7 +735,8 @@ test("car dimensions include the nose, airbox camera and rear overhang", () => {
   }
   expect(limits[0]).toBeCloseTo(-4.45, 2);
   expect(limits[1]).toBeGreaterThan(.66);
-  expect(limits[2]).toBeCloseTo(1.13, 2);
+  // The aerials on the camera stand highest, at 1.10 m over the reference plane.
+  expect(limits[2]).toBeCloseTo(1.146, 2);
   expect(limits[3]).toBeLessThan(.96);
   expect(frontPoint(0, 0, 0, 0, 1)[0]).toBeCloseTo(-4.38, 3);
   expect(rearPoint(2, 1, span / 2, 0, 0)[0]).toBeGreaterThan(.6);
@@ -1074,7 +1147,13 @@ test("operating speed changes the wing circulation and channel losses independen
     const low = operatingLoads({ ...setup, speed: 60 });
     const high = operatingLoads({ ...setup, speed: 340 });
     expect(low.q / high.q).toBeCloseTo((60 / 340) ** 2, 10);
-    expect(low.cl).toBeLessThan(high.cl);
+    // Turned over, the last flap pushes up, so a thinner layer strengthens it against the rest of the wing.
+    if (opening < 100) expect(low.cl).toBeLessThan(high.cl);
+    else {
+      const last = ({ panels }: typeof low) => panels.slice(20).reduce((sum, p) => sum + p.strength, 0);
+      expect(last(low)).toBeLessThan(0);
+      expect(last(high)).toBeLessThan(last(low));
+    }
     expect(low.foreWing.cl).toBeLessThan(high.foreWing.cl);
     expect(low.throat).toBeLessThan(high.throat);
     expect(low.floorCp(floorPlan.kick)).toBeGreaterThan(high.floorCp(floorPlan.kick));
@@ -1254,14 +1333,38 @@ test("the wheelbase, rear wing and airbox fit the FIA's 2026 reference volumes",
       expect(y).toBeLessThan(.8805);
     }
   }
-  // The airbox and engine cover end at 970 mm. The camera stands between them.
+  // The airbox and engine cover end at 970 mm. Only the camera and its mast stand higher.
   let top = 0;
   for (let i = 0; i < car.vertices.length; i += 10) {
     const [x, y, z] = car.vertices.slice(i, i + 3) as Point;
-    if (Math.abs(x + 1.43) > .06 && x < .1 && Math.abs(z) < .15) top = Math.max(top, y);
+    if ((x < -1.48 || x > -1.26) && x < .1 && Math.abs(z) < .15) top = Math.max(top, y);
   }
   expect(top).toBeGreaterThan(.94);
   expect(top).toBeLessThan(.971);
+});
+
+test("the rear wing sags in the middle under a straight trailing edge, as photographed from behind", () => {
+  const lowest = (z: number) => Math.min(...Array.from({ length: 41 }, (_, k) => rearPoint(0, k / 40, z, -1, 0)[1]));
+  const slot = (z: number) => rearPoint(2, 0, z, 0, 0)[1];
+  for (const z of [0, .3, span / 2]) expect(rearPoint(2, 1, z, 0, 0)[1]).toBeCloseTo(.874, 3);
+  expect(lowest(0)).toBeCloseTo(.73, 2);
+  expect(lowest(span / 2)).toBeCloseTo(.785, 2);
+  expect(slot(0)).toBeCloseTo(.795, 2);
+  expect(slot(span / 2)).toBeCloseTo(.835, 2);
+});
+
+test("the engine cover's spine follows the ridge measured from photos of the car raced from Baku", () => {
+  for (const [x, height] of [[-.945, .934], [-.79, .877], [-.695, .832], [-.62, .79], [-.53, .744], [-.454, .707], [-.358, .666]] as const)
+    expect(Math.abs(coverSkin(x, Math.PI / 2 - .02)[1] - height)).toBeLessThan(.012);
+  // Its walls flare into the shoulders without a step, as far as the dip over the tailpipe.
+  for (let x = -1.29; x < -.5; x += .05) {
+    let last = coverSkin(x, 0);
+    for (let angle = .02; angle < Math.PI / 2; angle += .02) {
+      const next = coverSkin(x, angle);
+      expect(next[1]).toBeGreaterThanOrEqual(last[1] - 1e-6);
+      last = next;
+    }
+  }
 });
 
 test("the gearbox, hybrid drive and rear light sit where the FIA's 2026 rules put them", () => {

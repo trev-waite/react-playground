@@ -1,3 +1,4 @@
+import { airboxFoot, deck } from "./bodywork";
 import { frontAxle, throatX } from "./car";
 import { floorPlan, slotRoot } from "./floor";
 import { roadPoints, roadSpacing } from "./raceCar";
@@ -7,7 +8,7 @@ import { jointLimit } from "./suspension";
 import { ember, pressureStops, rgb, toneColors } from "./tones";
 import { frontTyre, hubHeight, rearTyre, wheelCenter } from "./tyres";
 import { motionScale } from "./wakeData";
-import { frontHalf, frontRise, pivotX, span, sweep } from "./wings";
+import { frontHalf, frontRise, span, sweep, wingEnd } from "./wings";
 
 const toneUniforms = `
 uniform bool painted;
@@ -197,10 +198,17 @@ float twill(vec3 p,vec3 r){
   float lobe=mix(r.x+.61*r.z,r.y-.51*r.z,warp);
   return (crown*(.34+.94*soft(lobe,.45))-.47)*(1.-smoothstep(.20,.92,footprint));
 }
+// Where the cover's black panel starts, as a height, and where it ends.
+float bandFront(float x){
+  return .497+.168*smoothstep(-1.58,-1.25,x)+1.2*(.5*(x+1.17)+.5*sqrt(sq(x+1.17)+.0009));
+}
+float bandBack(float h){return -.41+(h<.665?1.2:.85)*(h-.665);}
 void main(){
   int k=part>=40?part:part%20;
   vec3 p=P;
   bool frontAxle=p.x< -2.;
+  // The rear wing shares its paint's materials with the endplates.
+  bool wing=(k==15&&p.x>0.)||(k==18&&abs(p.z)<.566&&p.y>.7);
   float hubHeight=frontAxle?${hubHeight(frontTyre)}:${hubHeight(rearTyre)};
   if(k==11){
     if(eye.y<0.||paintMode==2)discard;
@@ -316,13 +324,27 @@ void main(){
           float aa=max(.0005,.55*fwidth(h-belt));
           if(p.x< -1.28)ink=mix(vec3(.065,.069,.078),ink,smoothstep(-aa,aa,h-belt));
           if(p.x< -3.86)ink=vec3(.065,.069,.078);
-          // Baku's black band falls forwards across the cover, from the airbox to the pod.
-          float slant=p.x-1.2*h,edge=.55*fwidth(slant)+.0005;
-          ink=mix(ink,vec3(.06,.067,.086),smoothstep(-edge,edge,slant+2.24)*(1.-smoothstep(-edge,edge,slant+1.42)));
-          // The cover's shut line climbs from the pod, then turns aft under the airbox.
-          vec2 shut=vec2(-1.47-p.x,h-.685-.07*(p.x+1.47))+.022;
-          float gap=abs(length(max(shut,0.))+min(max(shut.x,shut.y),0.)-.022),px=max(fwidth(gap),.0001);
-          if(p.x> -1.65&&p.x< -1.2&&z>.14)ink*=1.-.77*(1.-smoothstep(.0006,.0006+px,gap))*min(1.,.0018/px);
+          // Behind the bare lip the airbox is teal, down to its floor.
+          if(p.x> -1.5){
+            float band=h-.815,edge=.55*fwidth(band)+.0005;
+            ink=mix(ink,vec3(.012,.185,.225),smoothstep(-edge,edge,band));
+            // The opening under it is lined with bare carbon.
+            if(p.x<${airboxFoot + 0.0002}&&h>.7&&h<.805)
+              ink=mix(ink,vec3(.05,.051,.054),(1.-smoothstep(.128,.136,z))*(h<${deck + 0.001}?smoothstep(-.0035,-.0015,h-${deck}):1.-smoothstep(.6,.72,abs(n.z))));
+          }
+          // Baku's black panel rises from the pod in a step, climbs over the spine, and ends where the tail turns orange.
+          float front=h-bandFront(p.x),back=p.x-bandBack(h);
+          float fore=.55*fwidth(front)+.0005,aft=.55*fwidth(back)+.0005;
+          float black=(1.-smoothstep(-fore,fore,front))*step(-1.62,p.x)*(1.-smoothstep(-aft,aft,back));
+          ink=mix(ink,vec3(.06,.067,.086),black);
+          // Photos show it satin beside the glossy orange and teal.
+          rough=mix(rough,.5,black);
+          if(p.x> -.7)ink=mix(ink,vec3(1.,.475,.047),smoothstep(-aft,aft,back));
+          // The cover's shut line climbs from the pod beside the halo's foot, runs aft under the airbox, then turns up over it.
+          float sill=h-.656+.33*sq(min(p.x+1.24,0.));
+          vec2 shut=(p.x< -1.4?vec2(-1.652-p.x,sill):vec2(p.x+1.19,-sill))+.026;
+          float gap=abs(length(max(shut,0.))+min(max(shut.x,shut.y),0.)-.026),px=max(fwidth(gap),.0001);
+          if(p.x> -1.68&&p.x< -1.15&&z>(p.x< -1.4?.14:0.))ink*=1.-.77*(1.-smoothstep(.0006,.0006+px,gap))*min(1.,.0018/px);
           // The survival cell's lower side is satin weave, back to the floor's inlet.
           float satin=smoothstep(-2.95,-2.75,p.x)*(1.-smoothstep(-1.75,-1.6,p.x))*(1.-smoothstep(.26,.38,h));
           if(satin>0.){
@@ -338,7 +360,11 @@ void main(){
           ink=mix(vec3(.061,.071,.094),vec3(1.,.265,.046),smoothstep(.044,.05,edge));
           ink=mix(ink,vec3(1.,.475,.047),smoothstep(.156,.162,edge));
           ink*=1.-.68*soft(edge-.024,.007);
-          if(abs(p.z)<.024)ink=mix(vec3(.054,.057,.06),vec3(1.,.475,.047),smoothstep(-.001,.001,p.x-1.2*(p.y-rideAt(p))+1.42));
+          if(abs(p.z)<.024){
+            float h=p.y-rideAt(p);
+            ink=mix(vec3(.054,.057,.06),vec3(1.,.475,.047),smoothstep(-.001,.001,p.x-bandBack(h)));
+            ink=mix(ink,vec3(.012,.185,.225),smoothstep(-.001,.001,h-bandFront(p.x)));
+          }
         }
       }
       if(k==14){
@@ -357,12 +383,27 @@ void main(){
         ink*=1.-.77*seam*(1.-smoothstep(.36,.414,angle));
         rough=.174;
       }
-      if(k==18){
-        float line=p.y-rideAt(p)-.679+.097*(p.x-.42);
+      if(k==18&&!wing){
+        float h=p.y-rideAt(p);
+        float line=min(h-.528-.07*(p.x-.3)-.01*sin(24.*p.x),p.x-.192-.8*max(0.,.64-h)-.012*soft(h-.665,.03));
         ink=mix(vec3(.054,.055,.057),vec3(1.,.46,.034),smoothstep(0.,.002,line));
         rough=.18;
       }
-      if(k==15){
+      if(wing){
+        // Orange lies between a bare carbon nose and end strips. The middle flap carries the lettering.
+        float chordwise=.5-.5*cos(uv.x*3.14159),across=abs(uv.y-.5);
+        bool top=k==18&&(p.x>.45||p.y-rideAt(p)>.825);
+        float paintAt=min(min(chordwise-(k==15?.3:top?.24:.17),(top?.84:k==15?.97:.82)-chordwise),(.478-across)*5.);
+        float text=k==15?texture(marks,vec2(uv.y,.802+.194*clamp((.95-chordwise)/.62,0.,1.))).r:0.;
+        ink=mix(vec3(.054,.055,.057)+.05*twill(p,r),vec3(1.,.46,.034),smoothstep(0.,.02,paintAt)*(1.-text));
+        rough=.2;
+        // The actuator's pod is carbon up its front, over the top and at its back corner.
+        float h=p.y-rideAt(p);
+        if(k==18&&abs(p.z)<.03&&p.x<.355&&h>.757){
+          float edge=min(.02-length(max(.02-vec2(p.x-.204,.907-h-.12*(p.x-.2)),0.)),length(max(vec2(.301-p.x,h-.789),0.))-.014);
+          ink=mix(vec3(.054,.055,.057)+.05*twill(p,r),vec3(1.,.46,.034),smoothstep(0.,.0015,edge));
+        }
+      }else if(k==15){
         float band=n.z*p.z<0.?-1.:min(min(min(uv.y-.124,.939-uv.y),uv.x-.048),.72-uv.x+.58*(uv.y-.5));
         ink=mix(vec3(.067,.073,.082),vec3(1.,.49,.054),smoothstep(0.,.007,band));
         rough=.155;shine=.29;
@@ -409,6 +450,8 @@ void main(){
         // The floor is bare, satin weave, with no lacquer to glint.
         float h=p.y-rideAt(p);
         float bare=step(.5,lift)*step(-2.6,p.x)*(1.-smoothstep(.2,.24,h))*(1.-smoothstep(.3,.36,p.x))*max(1.-smoothstep(.66,.74,z),smoothstep(-1.95,-1.75,p.x));
+        // So is the airbox's lip.
+        bare=max(bare,step(.7,h)*step(abs(p.x+1.41),.11)*step(z,.13));
         rough=mix(rough,.62,bare);
         if(k==10){
           float t=.5+.5*cos(uv.x*3.14159);
@@ -525,10 +568,10 @@ void main(){
   // edge and fading forward, or the engaged gear in the power unit.
   vec3 ember=vec3(${rgb(ember)});
   float warm=0.;
-  if(flaps&&(k==12||k==10)){
+  if(flaps&&(k==12||k==10||wing)){
     bool rearWing=p.x> -2.;
     float tip=smoothstep(rearWing?.45:.7,1.,uv.x);
-    warm=(rearWing?accent.x*smoothstep(${(pivotX - 0.07).toFixed(3)},${(pivotX - 0.035).toFixed(3)},p.x):accent.y*.85)*tip*tip;
+    warm=(rearWing?accent.x*smoothstep(${(wingEnd - 0.07).toFixed(3)},${(wingEnd - 0.035).toFixed(3)},p.x):accent.y*.85)*tip*tip;
   }
   if(part==46)warm=1.;
   if(part==44||part==45)warm=.14;

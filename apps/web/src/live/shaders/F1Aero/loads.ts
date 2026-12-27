@@ -7,8 +7,8 @@ import { diveSection, diveSpan, diveTip, tipWidth } from "./frontEndplate";
 import { clamp, mix, pi, smooth, type V } from "./maths";
 import { frontRelief, rearRelief } from "./spanLoading";
 import { deflection, frontTyre, hubHeight, rearTyre, tyreArea } from "./tyres";
-import { type FlowRegime, referenceDisplacement, wing } from "./wingPanels";
-import { chord, flapRoot, flapTip, foreArea, frontChord, frontHalf, frontSections, meanSpoon, meanSweep, sections, span, tipLines } from "./wings";
+import { type FlowRegime, rearWing, referenceDisplacement, wing } from "./wingPanels";
+import { chord, flapRoot, flapTip, foreArea, frontChord, frontHalf, frontSections, meanSweep, sections, span, tipLines } from "./wings";
 
 // Kutta–Joukowski: each panel carries load in proportion to its circulation.
 function centroid(panels: { x: number; y: number; strength: number }[]) {
@@ -97,7 +97,8 @@ export function loads(
   const foreCirculation = (foreWing.cl * frontChord) / 2;
   // The body turns the air down onto the rear wing and the front wing's wake turns it back up.
   const wake = rearStations.reduce((sum, at) => sum + trailing(at, (lift * frontChord) / 2, wingGap), 0) / rearStations.length;
-  const { cl, induced, panels, field } = wing(opening, sections, span, regime, { onset: measured.upwash.rear + wake, relief: rearRelief });
+  const rearSolution = rearWing(opening, span, regime, { onset: measured.upwash.rear + wake, relief: rearRelief });
+  const { cl, induced, panels, field } = rearSolution;
   // Integrate the fixed diveplanes separately. Mirror each blade across its
   // endplate for the finite-span correction, then sum both physical sides.
   const dive = [0.16, 0.5, 0.84].map(v => {
@@ -193,7 +194,7 @@ export function loads(
       { force: floorLoad, x: floorLoad ? floorMoment / floorLoad : 0 },
     ],
     [
-      { force: wingDrag, height: gap + rearCentre.y + meanSpoon },
+      { force: wingDrag, height: gap + rearCentre.y },
       { force: frontWingDrag, height: wingGap + frontSections[0]!.y + 0.05 },
       { force: pressureDrag + floorFriction, height: gap + channelRise(exit) / 2 },
       { force: rearTyreDrag, height: hubHeight(rearTyre) },
@@ -227,6 +228,7 @@ export function loads(
     panels,
     induced,
     field,
+    rearParts: rearSolution.parts,
     floorCp,
     floorSpeed,
   };
