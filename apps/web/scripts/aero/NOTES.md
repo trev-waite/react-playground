@@ -20,7 +20,7 @@ The 8° wing from position 17 gave drag of 0.0416 on the last grid but only 0.02
 
 ## Next
 
-Find out why the 25° shear layer survives repeated grid transfers and dies away in a long run. At the same 168 cells the speed along the lower wall is 47% of the inlet in climbs and 6% in a long run. Compare roof-edge velocity profiles from both histories before changing the wall law again. DrivAer has now been seen. Choose another geometry before the next independent test.
+The wall law's filtered pressure gradient starts from zero on every grid. At 168 cells, clearing just that history restored 98% of the gap in lower slant speed between a normal climb and continuing the first fine grid. See the controlled comparison in `BENCHMARK.md`. The target is to keep the 25° flow attached even after the wall layer has settled, with 35° still separated. DrivAer has now been seen. Choose another geometry before the next independent test.
 
 ## How to judge a change
 

@@ -81,6 +81,22 @@ At 280 cells the speed 12 mm before the tail and 278 mm above the road reached o
 
 Four starts at 157 cells, about 54 seconds and 62,868,992 bytes peak in both versions. Mean Cd moved .224 → .248 against .254. Mean absolute drag miss fell from 11.8% to 6.2%. Mean Cl moved .511 → .053 against .010, with mean absolute error .501 → .045. The lift interval widened from ±.126 to ±.212. On the finest grids before combining loads the body itself contributed .645 → .250 lift and wheels together −.001 → .026. The final figure is substantially better than the raw flow suggests. In Chrome the live race car, a rapid speed change, Restart and dropping a block STL all produced readings without browser errors.
 
+### Why the 25° flow slows on long runs
+
+At `176eff32`, climb both Ahmed bodies from 0, 40, 80 and 17. Stop changing grids on first reaching 168 cells. Continue to 14 lengths of travel and average lengths 9–14. Repeat on the same seats clearing the wall buffer every 3.25 lengths just after reading the forces. Those reads already empty the force accumulators. Only the three filtered pressure gradients lose their history. No change of air, grid or turbulence state, and no fresh disturbance. The test was whether clearing the history recovered half the gap to the ordinary climb.
+
+| Four-start means | Ordinary climb, finest grids | Extended | Extended with resets |
+|---|---:|---:|---:|
+| Lower slant speed / inlet, 25° | .465 | .116 | .457 |
+| Lower slant speed / inlet, 35° | −.023 | −.041 | −.019 |
+| Speed at x = −12, y = 278 mm, measured 23.30 m/s | 23.06 | 10.82 | 23.13 |
+| Mean absolute miss, seven roof and slant stations, m/s | 2.45 | 7.73 | 2.60 |
+| 25° nose / slant / base Cd | .045 / .104 / .073 | .050 / .078 / .060 | .048 / .103 / .064 |
+| 35° nose / slant / base Cd | .045 / .089 / .080 | .050 / .071 / .057 | .049 / .081 / .062 |
+| 25° / 35° Cl on these grids | .364 / .205 | .288 / .190 | .354 / .190 |
+
+The reset recovered 98% of the speed gap. Every 25° start responded and every 35° start retained reverse flow. The wall model can explain most of this particular difference. Periodic resets would make the result depend on the interval chosen. The two extended runs are diagnostics, excluded from the timed scores.
+
 ## Floor and slant checks before the new floor
 
 `bun run air:check Ahmed --slant --first=0,40,80,17` prints drag by part and five mean velocities from roof to base on the finest grids. The wall probe reads cells in the central fifth of the span. It projects their mean velocity onto the downhill direction and divides by inlet speed. A small diagnostic readback buffer is outside solver memory and timing. Normal climbs use no extra buffer.
