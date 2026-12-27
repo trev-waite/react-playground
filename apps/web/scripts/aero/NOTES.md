@@ -10,13 +10,13 @@ On 14 and 7 mm cells the momentum deficit a metre along a bare floor was 3.13 an
 
 **Lift still benefits from cancellation.** At 25° the measured coefficient is 0.345. Four climbs give 0.340, but on long 280-cell runs the mean is 0.184. Near the lower slant the flow nearly stops. At 35° measured lift is 0.004 and the climbs moved further away, from 0.046 to 0.116. The 25° base drag improved, but the slant itself lost more suction. See the part loads and measured velocity profiles in `BENCHMARK.md`.
 
-**Thin wings** read up to 22% low in drag. **Slots a few cells wide** can speed the air without end: once in eight positions under the race car's front wing at 300 cells along, never in twelve from 360. The cause is not known.
+**Thin wings** read up to 22% low in drag. **Slots a few cells wide** can speed the air without end: once in eight positions under the race car's front wing at 300 cells along, never in twelve from 360. The cause is not known. A repeat at 300 cells found large differences in downforce but no runaway in the positions checked. See `BENCHMARK.md`.
 
 ## Combining grids
 
 The 8° wing from position 17 gave drag of 0.0416 on the last grid but only 0.0273 after extrapolation. Coarse readings can pull the estimate well below the finest ones. The climb now compares two models of how scatter falls with cell width, linear and quadratic, starting with 2 to 1 odds on linear. It keeps the original linear drift. The error bar uses the effective count of grids from their relative precision, (sum of precisions)² / sum of squared precisions, in the small-sample correction. This is an estimate. Grids still inherit air from each other.
 
-[Probabilistic Richardson extrapolation](https://academic.oup.com/jrsssb/article/87/2/457/7933067) motivates allowing uncertainty in grid convergence. The scatter models and odds here are our own choices. This changes only the final arithmetic. The floor and slot problems remain.
+[Probabilistic Richardson extrapolation](https://academic.oup.com/jrsssb/article/87/2/457/7933067) motivates allowing uncertainty in grid convergence. The scatter models and odds here are our own choices. This changes only the final arithmetic.
 
 ## Next
 
@@ -76,3 +76,8 @@ The wall law's filtered pressure gradient starts from zero on every grid. At 168
 | Integrate the residual pressure gradient over the sublayer in Hickel et al. equation 4.1 | bare floor 1.04 and 1.05, but lower 35° flow went downhill at 41% of inlet speed and 25° speed miss rose to 4.85 m/s |
 | Differentiate the interpolated pressure at the open probe | floor 1.07 and 1.02, but 25° drag missed by 12.2%, base Cd fell to .048 and the 35° flow went downhill from one start |
 | Carry the wall pressure response downstream using three rotating history slots instead of three components | 35° still separated, but lower 25° speed fell to 12% of inlet, lift missed by 29% and the twelve-station speed miss rose from 3.90 to 7.95 m/s |
+| Add the pressure scale from [Duprat’s mixing model](https://libwmles.readthedocs.io/en/latest/api/class_a00259.html) to the wall value of the turbulence variable | floor 1.05 on both grids. The 25° speed miss barely changed, 3.90 to 3.91 m/s. Slant drags moved together to .105 and .090 |
+| Average the wall speed deficit for one probe crossing before applying the pressure correction | finest slant Cd improved to .112 at 25° and .089 at 35°, but 25° lift missed by 13%, mean speed miss rose to 4.03 m/s and one 35° start lost reverse flow |
+| Return the mass imbalance at stationary wall cells through the rest population | 25° nose Cd nearly doubled to .089, the slant fell to .069, and lift missed by 22% |
+| Integrate the log-layer velocity change with shear increasing linearly through an adverse pressure gradient | 25° slant Cd .110 but lift missed by 10.7%, one 35° start flowed downhill |
+| Apply the floor's momentum correction to complete flat underside faces too | exit speed rose from 30.4 to 33.6 m/s against 42.8 measured, but 25° lift miss rose from 7.2% to 28.1% and slant Cd fell to .102 |

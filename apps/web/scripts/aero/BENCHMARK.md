@@ -97,6 +97,12 @@ At `176eff32`, climb both Ahmed bodies from 0, 40, 80 and 17. Stop changing grid
 
 The reset recovered 98% of the speed gap. Every 25° start responded and every 35° start retained reverse flow. The wall model can explain most of this particular difference. Periodic resets would make the result depend on the interval chosen. The two extended runs are diagnostics, excluded from the timed scores.
 
+### Front wing at 300 cells
+
+I could not repeat the earlier runaway. On the same solver as `176eff32`, `bun run air:bench "Race car" --only=new --sizes=300 --shift=0,0` with x shifts 0 to 7/8 by eighths gave finite forces through three lengths. Cl varied from −1.64 to −1.12, well short of the roughly −2.5 seen on finer grids. This is a grid sensitivity check. The car has no measured reference.
+
+In a separate diagnostic I sampled the fastest air every half length in the first 0.6 m, below 0.2 m and within 1 m of the centreline. For the eleven x offsets from the app's seat sequence (indices 0–7, 17, 40 and 80), the peak varied from 1.85 to 2.74 times inlet speed. I ran six offsets (.7669, .80, .85, .90, .9259325 and .95) to seven lengths. The largest recorded peak was 2.84 times inlet speed. All six ended below their peaks. These snapshots cannot rule out a short spike or a failure at a different offset. Keep the finer starting grid.
+
 ## Floor and slant checks before the new floor
 
 `bun run air:check Ahmed --slant --first=0,40,80,17` prints drag by part and five mean velocities from roof to base on the finest grids. The wall probe reads cells in the central fifth of the span. It projects their mean velocity onto the downhill direction and divides by inlet speed. A small diagnostic readback buffer is outside solver memory and timing. Normal climbs use no extra buffer.
