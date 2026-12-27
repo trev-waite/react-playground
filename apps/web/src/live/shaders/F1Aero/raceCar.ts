@@ -153,6 +153,8 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
     notice: null as { title: string; value: string; until: number } | null,
     pressed: {} as Partial<Record<ControlId, number>>,
     clock: 0,
+    // Whether the visitor has changed anything since it was last fresh.
+    touched: false,
   });
   const car = fresh();
   type Car = typeof car;
@@ -172,7 +174,8 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
     told = car.clock;
     for (const listener of listeners) listener();
   }
-  const changed = () => {
+  const changed = (touched = true) => {
+    car.touched = touched;
     presses++;
     tell();
   };
@@ -417,7 +420,7 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
     aero(next: Shapes) {
       shape = next;
     },
-    set(next: Partial<Pick<Car, "throttle" | "brake" | "steer" | "gap" | "auto" | "straight">>) {
+    set(next: Partial<Pick<Car, "throttle" | "brake" | "steer" | "gap" | "auto">>) {
       if ("throttle" in next || "brake" in next || "steer" in next) car.auto = false;
       Object.assign(car, next);
       if ("steer" in next) car.wheel = car.steer;
@@ -428,7 +431,7 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
       Object.assign(car, fresh());
       held = reply = told = sampled = 0;
       clipping = false;
-      changed();
+      changed(false);
     },
     grip(held: boolean) {
       gripped = held;

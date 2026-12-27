@@ -1,4 +1,4 @@
-import { cellStations, cellWidth, haloRail, haloTop, sectionAtX, station } from "./bodywork";
+import { cellStations, cellWidth, haloAt, haloPillar, sectionAtX, station } from "./bodywork";
 import { chassisMounts, engineFront } from "./drivetrain";
 import { black, bright, cast, satin, steel, titanium, weave } from "./materials";
 import { cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
@@ -11,8 +11,8 @@ export function* cell(kit: UnitMesher) {
   const { grid, tube, fairing, ellipsoid, finish, block, drum, hose, pin } = kit;
   // The survival cell: carbon skins over an aluminium honeycomb core.
   const wall = (x: number, inset: number, t: number, s: number): V => {
-    const [, top, base, width] = sectionAtX(cellStations, x);
-    const open = 0.185 * smooth((x + 2.37) / 0.14) * smooth((-1.56 - x) / 0.1);
+    const [, top, base, width, edge] = sectionAtX(cellStations, x);
+    const open = Math.max(0, edge) * smooth((x + 2.37) / 0.14);
     const half = width - inset;
     const angle = pi * (t - 0.5) - Math.asin((open / half) ** (1 / 0.72)) * smooth(2 * t - 1);
     const h = Math.sin(angle),
@@ -119,14 +119,14 @@ export function* cell(kit: UnitMesher) {
     }
   yield;
   // Titanium halo and roll hoop. The painted fairings lift away from them.
-  const bent = (m: number, path: number[][], r: number, s: number) =>
+  const bent = (m: number, rows: number, at: (u: number) => V, r: number, s: number) =>
     grid(
       m,
-      path.length * 7,
+      rows,
       18,
       (u, v) => {
-        const p = station(path, u) as V;
-        const t = unit(minus(station(path, Math.min(1, u + 0.002)) as V, station(path, Math.max(0, u - 0.002)) as V));
+        const p = at(u);
+        const t = unit(minus(at(Math.min(1, u + 0.002)), at(Math.max(0, u - 0.002))));
         const a = unit(cross(t, Math.abs(t[1]) > 0.8 ? [1, 0, 0] : [0, 1, 0])),
           b = cross(a, t);
         const c = r * Math.cos(tau * v),
@@ -137,24 +137,20 @@ export function* cell(kit: UnitMesher) {
     );
   for (const s of [-1, 1]) {
     yield;
-    bent(titanium, haloRail.slice(2), 0.0185, s);
-    tube(titanium, [-1.42, 0.79, s * 0.213], [-1.372, 0.63, s * 0.216], 0.019, 0.022, 20);
-    drum(cast, [-1.372, 0.622, s * 0.216], Y, 0.018, 0.027);
-    bent(
-      titanium,
-      [
-        [-1.42, 0.655, 0.186],
-        [-1.44, 0.7, 0.104],
-        [-1.452, 0.76, 0.074],
-        [-1.452, 0.81, 0.092],
-        [-1.45, 0.87, 0.108],
-        [-1.45, 0.925, 0.075],
-        [-1.45, 0.948, 0],
-      ],
-      0.012,
-      s,
-    );
-    tube(titanium, [-1.45, 0.88, s * 0.105], [-1.19, 0.64, s * 0.15], 0.013, 0.015, 16);
+    bent(titanium, 72, u => haloAt(mix(0.2, 1, u)).slice(0, 3) as V, 0.0185, s);
+    const [footX, footY, footZ] = haloAt(0.2);
+    drum(cast, [footX, footY - 0.014, s * footZ], Y, 0.024, 0.027);
+    const hoop = [
+      [-1.42, 0.655, 0.186],
+      [-1.44, 0.7, 0.104],
+      [-1.452, 0.76, 0.064],
+      [-1.452, 0.81, 0.078],
+      [-1.45, 0.86, 0.096],
+      [-1.45, 0.915, 0.072],
+      [-1.45, 0.948, 0],
+    ];
+    bent(titanium, 49, u => station(hoop, u) as V, 0.012, s);
+    tube(titanium, [-1.45, 0.87, s * 0.096], [-1.19, 0.64, s * 0.15], 0.013, 0.015, 16);
     drum(cast, [-1.42, 0.65, s * 0.188], Y, 0.016, 0.034);
     drum(cast, [-1.18, 0.638, s * 0.151], Y, 0.014, 0.028);
     // Side impact tubes, crushed end outboard.
@@ -172,8 +168,11 @@ export function* cell(kit: UnitMesher) {
       }
     }
   }
-  tube(titanium, haloTop, [-2.497, 0.664, 0], 0.017, 0.026, 20, 0.6);
-  drum(cast, [-2.5, 0.66, 0], Y, 0.014, 0.036);
+  bent(titanium, 24, u => {
+    const [frontX, front, backX, back] = station(haloPillar, mix(0, 0.86, u)) as [number, number, number, number];
+    return [(frontX + backX) / 2, (front + back) / 2, 0];
+  }, 0.0165, 1);
+  drum(cast, [-2.512, 0.646, 0], Y, 0.014, 0.036);
   // Crush structures bolt to the front bulkhead and the gearbox. The rear one
   // ends 750 mm behind the final drive, where the rules put it.
   fairing(

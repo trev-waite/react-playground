@@ -1,8 +1,9 @@
-// Run after changing the car's shape: "bun run aero:bake" measures its body and solves its wake, which needs a C++17
-// compiler and about 4 minutes. "bun run aero:bake body" only measures.
+// Run after changing the car's shape: "bun run aero:bake" measures its body, solves the air around it, and solves its
+// wake, which needs a C++17 compiler and about 4 minutes. "bun run aero:bake body" leaves the wake alone.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bodyField, packAir } from "./bodyField";
 import { bodyShape } from "./bodyShape";
 import { rolling, tunnelMask } from "./tunnelMask";
 import { saveWakeShape, wakeShape } from "./wakeShape";
@@ -16,10 +17,14 @@ export const measured = {
 ${Object.entries(parts).map(([part, { area, height }]) => `  ${part}: { area: ${area}, height: ${height} },\n`).join("")}  upwash: { front: ${upwash.front}, rear: ${upwash.rear} },
 };
 `);
+await Bun.write(join(component, "airField.ts"), `// Written by scripts/aero/bake.ts: the solved air around the bodywork, for unpackAir in bodyAir.ts.
+export const airField = "${packAir(bodyField())}";
+`);
 if (Bun.argv[2] === "body") process.exit();
 
 const corners = [18, 95].flatMap(ride => [0, 100].flatMap(front => [0, 100].map(rear => [ride, front, rear] as const)));
-const holdout = [56.5, 50, 50] as const;
+// Midway in ride and front flap. The rear flaps have no middle: they turn right over, so this has them shut.
+const holdout = [56.5, 50, 0] as const;
 const dir = await mkdtemp(join(tmpdir(), "aero-"));
 const program = join(dir, "wake");
 async function run(...cmd: string[]) {
@@ -109,7 +114,7 @@ try {
   const bytes = Int8Array.from(modes.flatMap((mode, m) => Array.from(mode, (v, i) => Math.round(v / scales[m * 4 + i % 4]!))));
   for (let c = 0; c < 4; c++) {
     let error = 0;
-    for (let i = c; i < length; i += 4) error += (bytes[i]! * scales[c]! - check[i]!) ** 2;
+    for (let i = c; i < length; i += 4) error += (bytes[i]! * scales[c]! - bytes[3 * length + i]! * scales[12 + c]! - check[i]!) ** 2;
     console.log(["axial", "vertical", "lateral", "pressure"][c], "holdout RMSE", Math.sqrt(error / (length / 4)));
   }
   await Bun.write(join(component, "wakeData.ts"), `// Written by scripts/aero/bake.ts: the wake's mean and its first-order response to each setup control.

@@ -1,5 +1,6 @@
 import { station, type Surface } from "./bodywork";
 import { frontAxle } from "./car";
+import type { Grid } from "./draft";
 import { graphite, rubber, titanium, weave } from "./materials";
 import { cross, minus, mix, pi, tau, unit, type V } from "./maths";
 import type { AxleRange, RunningPart } from "./suspension";
@@ -10,8 +11,8 @@ import { cant } from "./wings";
 export const bodyLayout = [3, 3, 1, 2, 1];
 export const stride = 10;
 
-/** What a panel is where the view opens the car up: a case that hides its works, the wheels, a plain shape the detailed cockpit replaces, or the pads around the driver's eyes. */
-type Role = "housing" | "wheels" | "standIn" | "headrest";
+/** What a panel is where the view opens the car up: a case that hides its works, the wheels, or a plain shape the detailed cockpit replaces. */
+type Role = "housing" | "wheels" | "standIn";
 type Panel = { start: number; end: number; delta: V; role?: Role };
 
 // Corner points of the surface under construction, reused by every surface.
@@ -20,7 +21,8 @@ let scratch = new Float64Array(0);
 /** Collects one mesh. `ride` is the share of the body's travel each new vertex takes, and `wheelHardware` moves parts modelled on the rear hub to their own. */
 export function mesher() {
   const vertices: number[] = [],
-    indices: number[] = [];
+    indices: number[] = [],
+    grids: Grid[] = [];
   function grid(
     material: number,
     rows: number,
@@ -34,6 +36,7 @@ export function mesher() {
       tagged = material + (car.removable && material < 20 ? 20 : 0);
     if (scratch.length < 3 * (rows + 1) * width) scratch = new Float64Array(6 * (rows + 1) * width);
     const pts = scratch;
+    grids.push({ first: offset, rows, cols });
     let at = 0;
     for (let i = 0; i <= rows; i++)
       for (let j = 0; j <= cols; j++) {
@@ -237,6 +240,7 @@ export function mesher() {
     wheelHardware: undefined as Tyre | undefined,
     vertices,
     indices,
+    grids,
     grid,
     tube,
     lathe,

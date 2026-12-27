@@ -1,23 +1,25 @@
 import { slices } from "./slices";
-import { begin, type Solved, type SolveInput, type SolveName, type SolveRequest } from "./solves";
+import { volumeFlow } from "./volumeFlow";
 
-/** Runs a solve in a worker, or in short slices here where a page may not start one. Poll `read` each frame. */
-export function solve<Name extends SolveName>(name: Name, ...input: SolveInput<Name>) {
-  const request = { name, input } as SolveRequest;
+export type SolveInput = Parameters<typeof volumeFlow>;
+type Solved = ReturnType<typeof volumeFlow> extends Generator<void, infer Result, unknown> ? Result : never;
+
+/** Solves the air through the volume in a worker, or in short slices here where a page may not start one. Poll `read` each frame. */
+export function solve(...input: SolveInput) {
   let worker: Worker | undefined;
-  let job: ReturnType<typeof slices<unknown>> | undefined;
-  let solved: Solved<Name> | undefined;
+  let job: ReturnType<typeof slices<Solved>> | undefined;
+  let solved: Solved | undefined;
   function stop() {
     worker?.terminate();
     worker = job = undefined;
   }
   function fallback() {
     stop();
-    job = slices<unknown>(begin(request));
+    job = slices(volumeFlow(...input));
   }
   try {
     worker = new Worker(new URL("./solveWorker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = ({ data }: MessageEvent<Solved<Name>>) => {
+    worker.onmessage = ({ data }: MessageEvent<Solved>) => {
       solved = data;
       stop();
     };
@@ -25,7 +27,7 @@ export function solve<Name extends SolveName>(name: Name, ...input: SolveInput<N
       event.preventDefault();
       if (worker) fallback();
     };
-    worker.postMessage(request);
+    worker.postMessage(input);
   } catch {
     fallback();
   }
@@ -33,7 +35,7 @@ export function solve<Name extends SolveName>(name: Name, ...input: SolveInput<N
     /** What the solve found, once it is done. Without a worker, each call spends up to `ms` on it. */
     read(ms: number) {
       if (job?.run(ms)) {
-        solved = job.result as Solved<Name>;
+        solved = job.result;
         job = undefined;
       }
       return solved;

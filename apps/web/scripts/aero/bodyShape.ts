@@ -27,15 +27,20 @@ export function bodyShape() {
   const wings = mesher();
   for (const s of [-1, 1]) fixedFrontPlanes(wings, s);
   const key = (vertices: number[], at: number) => vertices.slice(at, at + 3).join();
-  const wing = new Set<string>();
-  for (let at = 0; at < wings.vertices.length; at += stride) wing.add(key(wings.vertices, at));
+  const wing = new Set<string>(), stations = new Set<number>();
+  for (let at = 0; at < wings.vertices.length; at += stride) {
+    wing.add(key(wings.vertices, at));
+    stations.add(wings.vertices[at]!);
+  }
 
   const { vertices, indices, axleParts } = car;
-  const onWing = (i: number) => [0, 1, 2].every(k => wing.has(key(vertices, indices[i + k]! * stride)));
+  // Few vertices share a wing's x, so most need no key.
+  const shared = Array.from({ length: vertices.length / stride }, (_, i) => stations.has(vertices[i * stride]!) && wing.has(key(vertices, i * stride)));
+  const onWing = (i: number) => shared[indices[i]!]! && shared[indices[i + 1]!]! && shared[indices[i + 2]!]!;
   // The wings' own air is theirs to work out, so the body is solved without them.
   const bare: number[] = [];
   for (let i = 0; i < indices.length; i += 3) if (!onWing(i)) bare.push(indices[i]!, indices[i + 1]!, indices[i + 2]!);
-  const solve = slices(solveCarField([{ vertices, indices: bare }, sealed.result!], fieldRide, carBox, velocityRange));
+  const solve = slices(solveCarField([{ vertices: new Float32Array(vertices), indices: new Uint32Array(bare) }, sealed.result!], fieldRide, carBox, velocityRange));
   solve.run();
   const air = solve.result!.texels;
   /** Mean upward speed over a wing's plan, leaving out what lies inside the nose. */
@@ -61,36 +66,46 @@ export function bodyShape() {
   const origin = [-4.8, -0.1, -0.1],
     dims = [330, 70, 65] as const;
   const at = (p: number, axis: number) => Math.max(0, Math.min(dims[axis]! - 1, Math.floor((p - origin[axis]!) / cell)));
-  const cells: number[][] = Array.from({ length: dims[0] * dims[1] * dims[2] }, () => []);
-  function* spanned(points: V[]) {
-    const [x0, y0, z0] = [0, 1, 2].map(k => at(Math.min(...points.map(p => p[k]!)), k)) as V;
-    const [x1, y1, z1] = [0, 1, 2].map(k => at(Math.max(...points.map(p => p[k]!)), k)) as V;
-    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) yield cells[(x * dims[1] + y) * dims[2] + z]!;
+  const cells = new Map<number, number[]>();
+  /** The cells a box spans, given two or three points it holds. */
+  function spanned(a: V, b: V, c = b) {
+    const ids: number[] = [];
+    const low = (k: number) => at(Math.min(a[k]!, b[k]!, c[k]!), k), high = (k: number) => at(Math.max(a[k]!, b[k]!, c[k]!), k);
+    const y0 = low(1), y1 = high(1), z0 = low(2), z1 = high(2);
+    for (let x = low(0), x1 = high(0); x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) ids.push((x * dims[1] + y) * dims[2] + z);
+    return ids;
   }
-  const faces: { points: V[]; strut: boolean; other: boolean }[] = [];
+  const faces: { points: [V, V, V]; strut: boolean; other: boolean }[] = [];
   for (let i = 0; i < indices.length; i += 3) {
     if (vertices[indices[i]! * stride + 6]! % 20 === 11) continue;
-    const points = [corner(i), corner(i + 1), corner(i + 2)];
-    if (points.every(p => p[2] < 0)) continue;
+    const points: [V, V, V] = [corner(i), corner(i + 1), corner(i + 2)];
+    if (points[0][2] < 0 && points[1][2] < 0 && points[2][2] < 0) continue;
     const kind = axleParts.find(part => i >= part.start && i < part.end)?.kind;
     const strut = kind === "arms" || kind === "pushrod" || kind === "halfshaft";
     const other = (!!kind && !strut) || onWing(i);
-    for (const list of spanned(points)) list.push(faces.length);
+    for (const id of spanned(...points)) {
+      const held = cells.get(id);
+      if (held) held.push(faces.length);
+      else cells.set(id, [faces.length]);
+    }
     faces.push({ points, strut, other });
   }
+  const corners = new Float64Array(9 * faces.length);
+  for (const [id, { points }] of faces.entries()) for (let k = 0; k < 9; k++) corners[9 * id + k] = points[Math.floor(k / 3)]![k % 3]!;
   /** Whether the line from a face runs `reach` along `n` without meeting another. */
   function clear(from: V, n: V, self: number) {
     const end = from.map((p, k) => p + reach * n[k]!) as V;
-    for (const list of spanned([from, end]))
-      for (const id of list) {
+    for (const cell of spanned(from, end))
+      for (const id of cells.get(cell) ?? []) {
         if (id === self) continue;
-        const [a, b, c] = faces[id]!.points as [V, V, V];
-        const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
-        const fx = c[0] - a[0], fy = c[1] - a[1], fz = c[2] - a[2];
+        const p = 9 * id;
+        const ax = corners[p]!, ay = corners[p + 1]!, az = corners[p + 2]!;
+        const ex = corners[p + 3]! - ax, ey = corners[p + 4]! - ay, ez = corners[p + 5]! - az;
+        const fx = corners[p + 6]! - ax, fy = corners[p + 7]! - ay, fz = corners[p + 8]! - az;
         const hx = n[1] * fz - n[2] * fy, hy = n[2] * fx - n[0] * fz, hz = n[0] * fy - n[1] * fx;
         const det = ex * hx + ey * hy + ez * hz;
         if (Math.abs(det) < 1e-14) continue;
-        const sx = from[0] - a[0], sy = from[1] - a[1], sz = from[2] - a[2];
+        const sx = from[0] - ax, sy = from[1] - ay, sz = from[2] - az;
         const u = (sx * hx + sy * hy + sz * hz) / det;
         if (u < 0 || u > 1) continue;
         const gx = sy * ez - sz * ey, gy = sz * ex - sx * ez, gz = sx * ey - sy * ex;
@@ -109,7 +124,7 @@ export function bodyShape() {
   };
   for (const [id, { points, strut, other }] of faces.entries()) {
     if (other) continue;
-    const [a, b, c] = points as [V, V, V];
+    const [a, b, c] = points;
     const [x, y, z] = [0, 1, 2].map(k => (a[k]! + b[k]! + c[k]!) / 3) as V;
     const height = y - fieldRide / 1000;
     if (z < 0) continue;

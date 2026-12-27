@@ -1,7 +1,7 @@
 import { clamp, pi, tau, type V } from "./maths";
 
 /** Height of the tailpipe's axis, on the centreline. */
-export const tailpipeY = 0.493;
+export const tailpipeY = 0.435;
 
 // The rules fix the engine's two mounting faces, 480 mm apart.
 export const engineFront = -1.148,

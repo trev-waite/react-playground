@@ -1,7 +1,7 @@
-import { alloy, carbon, graphite, lettering, titanium, weave } from "./materials";
-import { mix, pi, type V } from "./maths";
+import { black, bright, carbon, graphite, lettering, rearPaint, steel, titanium, weave, wingPaint } from "./materials";
+import { mix, pi, tau, type V } from "./maths";
 import { type Mesher, mesher, stride } from "./mesher";
-import { flapRoot, flapTip, frontHalf, frontPoint, frontRotation, rearPoint, rearRotation, span } from "./wings";
+import { flapRoot, flapTip, frontHalf, frontPoint, frontRotation, rearFlapEnd, rearPoint, rearRotation, rearTurn, span } from "./wings";
 
 // A fixed-axis rotation is affine in sin(theta) and cos(theta). Three
 // poses span that basis for the blades. The stays change length and
@@ -62,19 +62,99 @@ export function fixedFrontPlanes(car: Mesher, s: number) {
   frontPlanes(car, s, flapTip, 1, 2);
 }
 
+// Seen side on in photos of the shut wing: the lever's foot on the mainplane, its top, and the link's lower end.
+export const leverFoot = [0.32, 0.759] as const,
+  linkEnd = [0.416, 0.808] as const;
+const leverRest = [0.337, 0.955] as const;
+const between = (a: readonly [number, number], b: readonly [number, number]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const lever = between(leverFoot, leverRest),
+  link = between(leverRest, linkEnd);
+
+/** Where the lever's top stands once the link's lower end has moved there. */
+export function leverTop(horn: readonly [number, number]): [number, number] {
+  const reach = between(leverFoot, horn),
+    ex = (horn[0] - leverFoot[0]) / reach,
+    ey = (horn[1] - leverFoot[1]) / reach;
+  const along = (lever ** 2 - link ** 2 + reach ** 2) / (2 * reach),
+    off = Math.sqrt(lever ** 2 - along ** 2);
+  return [leverFoot[0] + along * ex - off * ey, leverFoot[1] + along * ey + off * ex];
+}
+
+const barHalf = 0.0028,
+  barOffset = 0.0032,
+  leverTip = 1.13;
+
+/** Box-shaped, with rounded edges, as an angle runs round it. */
+const box = (a: number) => Math.sign(a) * Math.abs(a) ** 0.35;
+
+/** A flat metal bar beside the centreline, by its half-width at shares of the way between two pins. */
+function bar({ grid }: Mesher, from: readonly number[], to: readonly number[], z: number, widths: [number, number][]) {
+  const dx = to[0]! - from[0]!,
+    dy = to[1]! - from[1]!,
+    length = Math.hypot(dx, dy);
+  grid(
+    titanium,
+    widths.length - 1,
+    16,
+    (u, v) => {
+      const [t, half] = widths[Math.round(u * (widths.length - 1))]!;
+      const across = (half * box(Math.sin(tau * v))) / length;
+      return [from[0]! + t * dx - across * dy, from[1]! + t * dy + across * dx, z + barHalf * box(Math.cos(tau * v))];
+    },
+    true,
+  );
+}
+
 function linkages(car: Mesher, opening: number, frontOpening: number) {
   const { tube } = car;
   for (const s of [-1, 1]) {
     const joint = frontPoint(2, 0.42, 0.178, 1, s, frontOpening);
     tube(graphite, [-3.89, 0.24, 0.088 * s], joint, 0.006);
   }
-  const horn = rearPoint(2, 0.12, 0, 1, opening);
-  const clevis: V = [horn[0] - 0.007, horn[1] + 0.018, 0];
-  tube(weave, horn, clevis, 0.012, 0.009);
-  tube(alloy, [0.357, 0.937, 0], clevis, 0.006);
-  tube(titanium, [clevis[0], clevis[1], -0.014], [clevis[0], clevis[1], 0.014], 0.009);
+  // The rear actuator: a ram out of the pod's back swings a lever, whose top pushes the flaps' front edge back by a long link. The link
+  // stays over the same face of the flaps all the way round, so nothing has to pass through them.
+  const horn = rearTurn(linkEnd[0], linkEnd[1], opening);
+  const top = leverTop(horn);
+  const elbow: V = [mix(leverFoot[0], top[0], 0.41), mix(leverFoot[1], top[1], 0.41), 0];
+  tube(steel, [0.3, 0.875, 0], elbow, 0.0065, 0.005);
+  bar(car, leverFoot, top, barOffset, [
+    [-0.05, 0.002],
+    [-0.02, 0.0075],
+    [0.06, 0.008],
+    [0.3, 0.0065],
+    [0.41, 0.0115],
+    [0.53, 0.0075],
+    [0.9, 0.0085],
+    [1, 0.0095],
+    [1.05, 0.0075],
+    [leverTip, 0.001],
+  ]);
+  // Its tip is forked: a second, shorter prong leans forward.
+  const [ux, uy] = [(top[0] - leverFoot[0]) / lever, (top[1] - leverFoot[1]) / lever];
+  bar(car, top, [top[0] + 0.014 * ux - 0.021 * uy, top[1] + 0.014 * uy + 0.021 * ux], barOffset, [
+    [0, 0.0085],
+    [0.55, 0.0055],
+    [1, 0.0008],
+  ]);
+  bar(car, top, horn, -barOffset, [
+    [-0.07, 0.002],
+    [-0.03, 0.0085],
+    [0.06, 0.008],
+    [0.2, 0.0055],
+    [0.82, 0.0055],
+    [0.93, 0.008],
+    [1.03, 0.0075],
+    [1.07, 0.002],
+  ]);
+  for (const [[x, y], half] of [
+    [leverFoot, 0.0105],
+    [elbow, 0.0105],
+    [top, 0.0095],
+    [horn, 0.0115],
+  ] as const)
+    tube(graphite, [x, y, -half], [x, y, half], 0.0048);
   for (const side of [-1, 1]) {
-    for (const z of [0.255, 0.511]) {
+    for (const z of [0.255, 0.5]) {
       const a = rearPoint(1, 0.87, side * z, 0, opening),
         b = rearPoint(2, 0.18, side * z, 0, opening);
       tube(weave, a, b, 0.008, 0.007, 12, 0.48);
@@ -93,10 +173,70 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
   const rearStart = vertices.length;
   for (let i = 0; i < 3; i++) {
     const surface = (u: number, v: number, face: number) =>
-      rearPoint(i, (1 - Math.cos(u * pi)) * 0.5, span * (v - 0.5), face, opening);
+      rearPoint(i, (1 - Math.cos(u * pi)) * 0.5, (i ? 2 * (rearFlapEnd - 0.001) : span) * (v - 0.5), face, opening);
     for (const end of [0, 1]) grid(graphite, 36, 1, (u, v) => surface(u, end, 2 * v - 1));
     for (const side of [-1, 1])
-      grid(i === 2 && side === -1 ? lettering : i === 1 ? graphite : weave, 36, 40, (u, v) => surface(u, v, side));
+      grid(side === 1 ? (i === 1 ? wingPaint : rearPaint) : i === 2 ? lettering : weave, 36, 40, (u, v) => surface(u, v, side));
+    // Ringed dots, for the FIA's cameras to measure how far the wing bends.
+    for (const z of [-0.515, -0.47, -0.055, 0.055, 0.47, 0.515])
+      for (const t of i === 0 ? [0.07] : i === 1 ? [0.12] : [0.14, 0.86])
+        for (const [k, tag] of [bright, black].entries())
+          grid(tag, 1, 16, (u, v) => {
+            const r = u * (k ? 0.0032 : 0.0075),
+              p = rearPoint(i, t + (r * Math.cos(tau * v)) / 0.11, z + r * Math.sin(tau * v), 1, opening);
+            return [p[0], p[1] + 0.0008 * (k + 1), p[2]];
+          }, true);
+  }
+  // The link pushes on a broad bracket that stands on the middle flap's front edge, beside the link's own end.
+  const foot = rearPoint(1, 0.14, 0, 1, 0);
+  grid(
+    titanium,
+    3,
+    16,
+    (u, v) => {
+      const across = mix(0.017, 0.0085, Math.min(1, 1.2 * u)) * box(Math.sin(tau * v)) * (u === 1 ? 0.3 : 1),
+        t = 1.12 * u;
+      return [
+        ...rearTurn(mix(foot[0], linkEnd[0], t) + 0.9 * across, mix(foot[1] - 0.002, linkEnd[1], t) + mix(0.12, 0.42, Math.min(1, u)) * across, opening),
+        barOffset + barHalf * box(Math.cos(tau * v)),
+      ];
+    },
+    true,
+  );
+  // Hooks stand on the mainplane and reach over the same edge, to hold the slot open while the wing is shut.
+  for (const z of [-0.5, -0.28, -0.06, 0.06, 0.28, 0.5]) {
+    const [root, edge, seat] = [rearPoint(1, 0.24, z, 1, 0), rearPoint(1, 0, z, 0, 0), rearPoint(0, 0.95, z, 1, 0)];
+    const bend = [
+      [root[0], root[1] - 0.002],
+      [root[0] - 0.012, root[1] + 0.022],
+      [edge[0] - 0.018, edge[1] + 0.026],
+      [seat[0] - 0.004, seat[1] + 0.001],
+    ] as const;
+    const at = (u: number, k: 0 | 1) =>
+      (1 - u) ** 3 * bend[0][k] + 3 * u * (1 - u) ** 2 * bend[1][k] + 3 * u * u * (1 - u) * bend[2][k] + u ** 3 * bend[3][k];
+    grid(
+      black,
+      10,
+      10,
+      (u, v) => {
+        const e = 0.01,
+          dx = at(u + e, 0) - at(u - e, 0),
+          dy = at(u + e, 1) - at(u - e, 1),
+          tip = Math.sqrt(Math.min(1, 5 * u)),
+          n = (0.0034 * tip * Math.sin(tau * v)) / Math.hypot(dx, dy);
+        return [at(u, 0) - n * dy, at(u, 1) + n * dx, z + 0.0045 * tip * Math.cos(tau * v)];
+      },
+      true,
+    );
+  }
+  // Two tabs stand on the top flap's trailing edge, new in São Paulo.
+  for (const s of [-1, 1]) {
+    const tab = (v: number, z: number, r = 1): V => {
+      const up = 0.0165 * r * box(Math.sin(tau * v));
+      return [...rearTurn(0.608 + 0.2 * up + 0.008 * r * box(Math.cos(tau * v)), 0.889 + up, opening), s * z];
+    };
+    grid(graphite, 1, 24, (u, v) => tab(v, mix(0.012, 0.078, u)), true);
+    for (const z of [0.012, 0.078]) grid(graphite, 1, 24, (u, v) => tab(v, z, u), true);
   }
   const links = vertices.length;
   linkages(car, opening, frontOpening);

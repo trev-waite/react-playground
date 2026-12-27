@@ -43,11 +43,12 @@ test("opening both wings changes the loads about as published simulations of 202
     return { ...totals(solution), rear: solution.wingDrag };
   });
   const lost = (part: "down" | "drag" | "rear") => 1 - open![part] / shut![part];
-  // Maya HTT, Bramble CFD and Formula Data Analysis give 25 to 41%, 18 to 22% and 70%.
+  // Maya HTT, Bramble CFD and Formula Data Analysis give 25 to 41%, 18 to 22% and 70%. The last is for flaps that tilt on a
+  // hinge. Turned right over, they should shed more, though not all of it.
   expect(lost("down")).toBeGreaterThan(.25);
   expect(lost("down")).toBeLessThan(.41);
   expect(lost("drag")).toBeGreaterThan(.16);
   expect(lost("drag")).toBeLessThan(.24);
-  expect(lost("rear")).toBeGreaterThan(.6);
-  expect(lost("rear")).toBeLessThan(.8);
+  expect(lost("rear")).toBeGreaterThan(.7);
+  expect(lost("rear")).toBeLessThan(.9);
 });

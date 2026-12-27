@@ -2,7 +2,7 @@ import type { Setup } from "./car";
 import { operatingLoads } from "./loads";
 import { bell, clamp, mix, pi, smooth } from "./maths";
 import { motionGain, wakeBytes, wakeScales } from "./wakeData";
-import { chord, pivotX, rearPair } from "./wings";
+import { chord, rearPair, wingEnd } from "./wings";
 
 export function motionField(encoded: string) {
   return Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
@@ -89,7 +89,7 @@ export function solvedWake(setup: Setup, solution = operatingLoads(setup)) {
     w = new Float64Array(11 * wakePlane);
   const pressure = new Float64Array(11 * wakePlane);
   for (let i = 0; i < 11; i++) {
-    const d = 0.75 + 0.25 * i - pivotX;
+    const d = 0.75 + 0.25 * i - wingEnd;
     const center = centerAt(d);
     const width = Math.sqrt(0.035 ** 2 + theta * d);
     for (let j = 0; j < 12; j++) {

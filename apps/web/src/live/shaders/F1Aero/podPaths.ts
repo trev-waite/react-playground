@@ -39,8 +39,8 @@ export function* tracePod(air: Uint32Array, count: number): Generator<void, PodP
       x += k * v[0];
       y += k * v[1];
       z += k * v[2];
-      // The solver's cells are coarser than the inlet's lip, so ease each path off the bodywork there.
-      if (x > -2.45 && x < -1.95)
+      // The solver's cells are coarser than the inlet's lip and the cover's closing flank, so ease each path off the bodywork there.
+      if ((x > -2.45 && x < -1.95) || (x > -0.6 && x < -0.1))
         for (const [dy, dz] of around)
           if (!isAir(air, x, y + dy + lift, z + dz)) {
             y -= 0.3 * dy;

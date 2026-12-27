@@ -1,8 +1,8 @@
 import { watchTone } from "@/live/kit/Stage/tone";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { baseline, topSpeed } from "./car";
 import { icon, Segmented, signed, Slider } from "./Controls";
-import { DriverInputs, DriverModes, DriverReadings } from "./DriverPanel";
+import { AutoLap, DriverInputs, DriverReadings } from "./DriverPanel";
 import { driveRatio, finalDrive } from "./drivetrain";
 import styles from "./F1Aero.module.css";
 import { coefficients, heavedBy, parkedAt, settled, totals } from "./loads";
@@ -26,12 +26,16 @@ const driveControls = [
 const controls = [
   ["ride", "Static ride", 18, 95, 1, "mm"],
   ["frontOpening", "Front flap", 0, 100, 1, "%"],
-  ["opening", "Rear flap", 0, 100, 1, "%"],
+  ["opening", "Rear flap", 0, 100, 100, ""],
   ["speed", "Air speed", 60, topSpeed, 5, "km/h"],
 ] as const;
 const viewNames = Object.keys(views) as (keyof typeof views)[];
 const studies = (Object.keys(driveViews) as Study[]).filter(name => name !== "Cockpit");
 const perchNames = Object.keys(perches) as Perch[];
+const perchView = (perch: Perch) => {
+  const { yaw, pitch, zoom } = perches[perch];
+  return { yaw, pitch, zoom };
+};
 const stillness = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** A 2026 F1 car in moving air, its power unit and its cockpit, each open to look around and adjust. */
@@ -59,6 +63,14 @@ export function F1Aero() {
   const cockpit = drive?.study === "Cockpit";
   const mode: Mode = cockpit ? "Cockpit" : drive ? "Power unit" : "Aero";
   const axleView = axleName(drive?.study);
+  const touched = () => car.state.touched;
+  const driven = useSyncExternalStore(car.subscribe, touched, touched);
+  // Reset shows once there is something to put back. A moved camera shows it too, in the style sheet.
+  const changed = cockpit
+    ? driven
+    : drive
+      ? setup.ride !== baseline.ride || driveControls.some(([key]) => drive[key] !== driveDefaults[key])
+      : controls.some(([key]) => setup[key] !== baseline[key]);
 
   const canvas = useRef<HTMLCanvasElement>(null);
   const probe = useRef<HTMLDivElement>(null);
@@ -68,7 +80,7 @@ export function F1Aero() {
   const info = useRef<HTMLButtonElement>(null);
   const play = useRef<HTMLButtonElement>(null);
   const sim = useRef<Tunnel>(null);
-  const savedCamera = useRef({ view: centred(home), pressure: false });
+  const savedCamera = useRef({ view: centred(home), away: false, pressure: false });
 
   // On track the springs carry the downforce. In power-unit mode the car is parked.
   const platformState = drive ? parkedAt(setup) : settled(setup);
@@ -138,24 +150,24 @@ export function F1Aero() {
     state.current.room = room;
     sim.current?.wake();
   }
-  function aim(view: Partial<Settings["view"]>) {
+  function aim(view: Partial<Settings["view"]>, away = false) {
     Object.assign(state.current.view, { panX: 0, panY: 0, panZ: 0 }, view);
+    root.current!.toggleAttribute("data-away", away);
     probe.current!.hidden = true;
     sim.current?.wake();
   }
   function study(part: Study) {
-    if (!drive) savedCamera.current = { view: { ...state.current.view }, pressure };
+    if (!drive) savedCamera.current = { view: { ...state.current.view }, away: root.current!.hasAttribute("data-away"), pressure };
     void sim.current?.openUp();
     setDrive({ ...driveDefaults, cutaway: true, ...drive, brakes: false, study: part });
-    aim(driveViews[part]);
+    aim(part === "Cockpit" ? { ...driveViews.Cockpit, ...perchView(drive?.perch ?? driveDefaults.perch) } : driveViews[part]);
     paintPressure(false);
     explain(false);
   }
   function sit(perch: Perch) {
     if (!drive) return;
-    const { yaw, pitch, zoom } = perches[perch];
     setDrive({ ...drive, perch });
-    aim({ yaw, pitch, zoom });
+    aim(perchView(perch));
   }
   function switchMode(next: Mode) {
     if (next !== "Aero") return study(next === "Cockpit" ? "Cockpit" : "Assembly");
@@ -163,7 +175,7 @@ export function F1Aero() {
     setDrive(null);
     explain(false);
     paintPressure(savedCamera.current.pressure);
-    aim(savedCamera.current.view);
+    aim(savedCamera.current.view, savedCamera.current.away);
   }
   function look(label: keyof typeof views) {
     focusOn(label);
@@ -171,25 +183,23 @@ export function F1Aero() {
     if (label === "Volume" || label === "Wake") showAir(true);
     if (focus === label || views[focus] !== views[label]) aim(views[label]);
   }
+  /** Puts the sliders and the camera back, and leaves the view and what it shows alone. */
   function reset() {
-    pause(stillness());
-    explain(false);
-    if (cockpit) {
-      car.reset();
-      sit("Driver");
-    } else if (drive) {
-      setSetup({ ...setup, ride: baseline.ride });
-      setDrive({ ...driveDefaults, study: "Assembly", cutaway: true });
-      aim(driveViews.Assembly);
+    if (drive) {
+      if (cockpit) car.reset();
+      else {
+        const { spread, rpm, gear, play } = driveDefaults;
+        setSetup({ ...setup, ride: baseline.ride });
+        setDrive({ ...drive, spread, rpm, gear, play });
+      }
+      aim(cockpit ? perchView(drive.perch) : inspectionView(drive.study, drive.brakes));
     } else {
       setSetup(baseline);
-      showVortices(false);
       setAccent("rear");
-      focusOn("Full");
-      paintPressure(false);
-      showAir(true);
-      aim(home);
+      aim(views[focus]);
     }
+    // Its button leaves with nothing left to put back.
+    play.current?.focus({ preventScroll: true });
   }
   const covered = cockpit ? "cockpit" : "engine";
   const notice = failed
@@ -198,7 +208,7 @@ export function F1Aero() {
       ? null
       : interior === "loading"
         ? `Loading the ${covered}…`
-        : `The ${covered} could not load. Pick it again to retry.`;
+        : `The ${covered} could not load. Refresh the page to try again.`;
   const hint = drive
     ? drive.brakes
       ? drive.study === "Front axle"
@@ -231,6 +241,7 @@ export function F1Aero() {
       data-pressure={pressure}
       data-tone={tone}
       data-open={open || undefined}
+      data-layers={!drive || undefined}
       style={toneStyles[tone]}
     >
       <canvas
@@ -340,6 +351,9 @@ export function F1Aero() {
           </div>
         </div>
         <div className={`${styles.pill} ${styles.tools}`} data-overlay {...grip}>
+          <button type="button" className={`${styles.tool} ${styles.reset}`} data-changed={changed || undefined} title="Put the sliders and camera back" onClick={reset}>
+            Reset
+          </button>
           {cockpit ? null : drive ? (
             <button
               type="button"
@@ -380,9 +394,6 @@ export function F1Aero() {
             }}
           >
             {icon(stopped ? "M8 5.5v13l10.5-6.5z" : "M9 6v12M15 6v12")}
-          </button>
-          <button type="button" className={styles.tool} aria-label="Reset setup and camera" title="Reset" onClick={reset}>
-            {icon("M4.5 5v5h5M5 10a8 8 0 1 1 .9 6")}
           </button>
           <button
             type="button"
@@ -444,7 +455,7 @@ export function F1Aero() {
           {cockpit ? (
             <>
               <Segmented label="Viewpoint" options={perchNames} value={drive.perch} onSelect={sit} />
-              <DriverModes car={car} />
+              <AutoLap car={car} />
             </>
           ) : drive ? (
             <>
@@ -575,6 +586,7 @@ export function F1Aero() {
                   max={max}
                   step={step}
                   unit={unit}
+                  ends={key === "opening" ? ["Closed", "Open"] : undefined}
                   value={setup[key] ?? 0}
                   accent={!real && ((key === "opening" && accent === "rear") || (key === "frontOpening" && accent === "front"))}
                   onScrub={setScrubbing}

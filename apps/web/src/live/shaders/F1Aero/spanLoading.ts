@@ -1,6 +1,6 @@
 import { endplateWall } from "./frontEndplate";
 import { mix, pi, solveLinear, table, tau } from "./maths";
-import { endplateBeam, frontHalf, frontPoint, frontSections, pivotX, rearEndplate, rearPoint, sections, span } from "./wings";
+import { endplateBeam, frontHalf, frontPoint, frontSections, rearEndplate, rearPoint, sections, span, wingEnd } from "./wings";
 
 /** Height above the reference plane and distance from the centreline. */
 type Point = [number, number];
@@ -72,7 +72,7 @@ const front = outline(
 /** The front wing's relief with the reference plane that many metres above the road. */
 export const frontRelief = table(Array.from({ length: 17 }, (_, i) => [0.0075 * i, relief(front, 0.0075 * i)]));
 
-const over = steps.map(u => mix(sections[0]!.x, pivotX, u));
+const over = steps.map(u => mix(sections[0]!.x, wingEnd, u));
 const edge = (side: 1 | 2) => mean(over.map(table(rearEndplate.map(row => [row[0]!, row[side]!]))));
 /** The rear wing's, too high for the road to matter. */
 export const rearRelief = relief(

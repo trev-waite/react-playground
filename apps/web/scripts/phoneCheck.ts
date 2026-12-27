@@ -651,13 +651,15 @@ const watchMoves = (page: Page) =>
     document.addEventListener("touchmove", event => held.heldMoves.push(event.defaultPrevented));
   });
 
-/** Drags a finger across `middle`: whether the page kept its moves, and whether the deck paged. */
+/** Drags a finger across `middle`: whether the page kept its moves, and whether the deck paged. One that `rests` stops before it lifts, so it is no flick. */
 function dragger(page: Page, send: Awaited<ReturnType<typeof fingers>>) {
-  return async (middle: { x: number; y: number }, dx: number, dy: number) => {
+  return async (middle: { x: number; y: number }, dx: number, dy: number, rests = false) => {
     await page.evaluate(() => { (window as unknown as { heldMoves: boolean[] }).heldMoves.length = 0; });
     const before = await page.evaluate(() => document.scrollingElement!.scrollTop);
     await send("touchStart", { x: middle.x - dx / 2, y: middle.y - dy / 2 });
     for (let step = 1; step <= 10; step++) await send("touchMove", { x: middle.x - dx / 2 + (dx * step) / 10, y: middle.y - dy / 2 + (dy * step) / 10 });
+    // clock-allow: a finger that has not moved for a while lifts without speed.
+    if (rests) await page.waitForTimeout(150);
     await send("touchEnd");
     // clock-allow: a span after the lift in which the deck must not page.
     await page.waitForTimeout(400);
@@ -835,7 +837,7 @@ async function checkAeroPull() {
   const cockpit = aero.getByRole("button", { name: "Cockpit", exact: true });
   const grabbed = await cockpit.boundingBox();
   if (!grabbed) throw new Error("F1 Aero should show its modes in the dock.");
-  if ((await dragFrom(overCar, 0, 80)).kept) failures.push("A vertical swipe over F1 Aero's whole car should be free to page the deck.");
+  if ((await dragFrom(overCar, 0, 80, true)).kept) failures.push("A vertical swipe over F1 Aero's whole car should be free to page the deck.");
   // The deck glides back from the swipe, carrying the dock with it.
   await page.waitForFunction(([button, top]) => Math.abs(button.getBoundingClientRect().top - top) < 0.5, [(await cockpit.elementHandle())!, grabbed.y] as const, { timeout: SETTLE_TIMEOUT_MS });
   // Its controls wait below the stage. A finger on the dock carries them up, whatever it lands on, and lets them settle.

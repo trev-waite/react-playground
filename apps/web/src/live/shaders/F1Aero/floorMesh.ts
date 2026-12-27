@@ -121,6 +121,28 @@ export function* floorBody(car: Mesher) {
       return along(inner, outer, u);
     });
   }
+  // The roof ends in a lip that curls up, follows its corners round and dies down the walls.
+  laminate(
+    weave,
+    (u, v) => {
+      const side = 2 * v - 1,
+        r = roofCorner(exit),
+        flat = 0.74;
+      const turn = (pi / 2) * clamp((Math.abs(side) - flat) / 0.14),
+        down = 0.09 * clamp((Math.abs(side) - flat - 0.14) / (0.86 - flat));
+      const curl = 0.036 * u ** 1.5 * (1 - smooth((Math.abs(side) - flat - 0.06) / 0.2));
+      const z = Math.abs(side) < flat ? ((wall - r) * Math.abs(side)) / flat : wall - r + (r + curl) * Math.sin(turn);
+      return [
+        exit - 0.004 + 0.026 * u,
+        step + ramp(exit) - r + (r + curl) * Math.cos(turn) - down,
+        Math.sign(side) * z,
+      ];
+    },
+    1,
+    0.0015,
+    8,
+    96,
+  );
   grid(weave, 40, 24, (u, v) => top(roof(mix(rampStart, exit, u), v)));
   grid(graphite, 1, 24, (u, v) => {
     const [x, y] = roof(exit, v);

@@ -1,7 +1,7 @@
-import { coverCrown, haloRail, haloTop, openingStart, station, type Surface, tub } from "./bodywork";
+import { haloAt, haloPillar, openingStart, station, type Surface, tub, tubShoulder } from "./bodywork";
 import { fixedFrontPlanes } from "./flapMesh";
 import { diveSection, diveSpan, endplateWall, footplate, footSkin, tipWidth } from "./frontEndplate";
-import { alloy, carbon, graphite, orange, pearl, rubber, titanium, weave, wingPaint } from "./materials";
+import { alloy, black, carbon, graphite, orange, pearl, rubber, teal, titanium, weave, wingPaint } from "./materials";
 import { clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import type { Mesher } from "./mesher";
 import { headrest, seat } from "./seatMesh";
@@ -87,6 +87,89 @@ function pylon({ grid, ellipsoid }: Mesher, s: number) {
   }
 }
 
+/** A point round the halo's fairing at `u`, its angle turning from the driver's side over the top, `lift` clear of it. */
+function fairingPoint(u: number, angle: number, s: number, lift = 0): V {
+  const [x, y, z, half, tall] = haloAt(u);
+  const t = unit(minus(haloAt(Math.min(1, u + 0.002)).slice(0, 3) as V, haloAt(Math.max(0, u - 0.002)).slice(0, 3) as V));
+  const inward = unit(cross(t, [0, 1, 0])),
+    up = cross(inward, t);
+  const a = (half + lift) * Math.cos(angle),
+    b = (tall + lift) * Math.sin(angle);
+  const p: V = [x + a * inward[0] + b * up[0], y + a * inward[1] + b * up[1], z + a * inward[2] + b * up[2]];
+  // Its underside stays on the chassis until the rail has climbed clear.
+  const seated = smooth((x + 1.85) / 0.11) * smooth(-Math.sin(angle) / 0.5);
+  if (seated) p[1] = Math.min(p[1], mix(p[1], tubShoulder(Math.min(p[0], -1.484), Math.min(p[2], 0.272)) - 0.004, seated));
+  p[2] *= s;
+  return p;
+}
+
+// One side of the hoop. Its rail climbs forwards from a foot in the chassis shoulder, beside the driver's head.
+function halo({ grid }: Mesher, s: number) {
+  grid(weave, 96, 28, (u, v) => fairingPoint(u, tau * v, s), true);
+  // A thin blade follows the front of the hoop with daylight beneath it, out to two free tips.
+  const blade = (u: number, across: number, up: number): V => {
+    const at = mix(0.52, 1, u),
+      [x, y, z, , tall] = haloAt(at),
+      [aheadX, , aheadZ] = haloAt(Math.min(1, at + 0.004)),
+      [behindX, , behindZ] = haloAt(at - 0.004);
+    const long = Math.hypot(aheadX - behindX, aheadZ - behindZ),
+      inward = [(behindZ - aheadZ) / long, (aheadX - behindX) / long] as const;
+    // It tapers to each tip from the driver's side.
+    const chord = 0.056 * Math.sin((pi / 2) * Math.min(1, 0.06 + u / 0.42)) ** 0.8,
+      side = mix(0.012, 0.034, smooth(u / 0.45)) - chord * across;
+    const lift = mix(0.009, 0.0155, smooth(u / 0.7)) - 0.005 * across ** 2;
+    return [x - inward[0] * side, y + tall + lift + up, s * (z - inward[1] * side)];
+  };
+  grid(
+    weave,
+    64,
+    24,
+    (u, v) => {
+      const across = (1 + Math.cos(tau * v)) / 2;
+      return blade(u, across, 0.0036 * Math.sin(tau * v) * (1.25 - 0.85 * across) * smooth(u / 0.1 + 0.2));
+    },
+    true,
+  );
+  // Slim posts carry it, each in line with the air.
+  for (const [at, along, across] of [
+    [0.34, 0.03, 0.07],
+    [0.988, 0.005, 0.32],
+  ] as const)
+    grid(weave, 6, 16, (t, v) => {
+      const p = blade(at + along * Math.sin(tau * v), 0.45 + across * Math.cos(tau * v), 0);
+      return [p[0], p[1] - 0.03 * t, p[2]];
+    }, true);
+}
+
+// The slim pillar spreads into the hoop above it in a wide Y.
+function pillar({ grid, fairing }: Mesher) {
+  grid(
+    weave,
+    40,
+    40,
+    (u, v) => {
+      const [frontX, front, backX, back, half] = station(haloPillar, u) as [number, number, number, number, number];
+      const along = (1 + Math.cos(tau * v)) / 2,
+        z = half * Math.sin(tau * v) * (1 - 0.25 * Math.cos(tau * v));
+      // Its top bends back with the hoop.
+      return [mix(backX, frontX, along) + 1.5 * z * z * (1 - u), mix(back, front, along), z];
+    },
+    true,
+  );
+  // The camera that watches the driver hangs under the hoop.
+  fairing(
+    graphite,
+    [
+      [-2.318, 0.779, 0, 0.011, 0.017],
+      [-2.29, 0.776, 0, 0.014, 0.019],
+      [-2.262, 0.776, 0, 0.014, 0.019],
+    ],
+    1,
+    0.4,
+    black,
+  );
+}
+
 export function* nose(car: Mesher) {
   const { grid, ellipsoid, tube, panel, fairing } = car;
   // Cut the opening out of the crown without pulling the outer shoulder inwards.
@@ -137,15 +220,20 @@ export function* nose(car: Mesher) {
       const seat = nose(u, v);
       ellipsoid(titanium, seat, 0.008, 0.004, 0.006);
     }
+  // McLaren's teal flash runs along the cockpit's rim, from below the headrest to beside the wheel.
+  for (const s of [-1, 1])
+    grid(teal, 48, 8, (u, v) => {
+      const [x, y, z] = body(mix(0.705, 0.865, u), mix(0.985, 0.985 - 0.15 * Math.sin(pi * u ** 0.7), v), s);
+      return [x, y + 0.0012, z + s * 0.0012];
+    });
   // Dorsal stripe lies on the nose skin.
   grid(orange, 36, 2, (u, v) => {
     const p = nose(0.14 + 0.65 * u, 0.238 + 0.024 * v);
     return [p[0], p[1] + 0.0015, p[2]];
   });
   // Lift the painted skin clear. The seat and steering stay with the survival cell.
-  panel([0, 0.82, 0]);
   headrest(car);
-  panel([0, 0.82, 0], "headrest");
+  panel([0, 0.82, 0]);
   seat(car);
   grid(carbon, 1, 1, (u, v) => [mix(-2.45, -2.2, u), 0.325, (v - 0.5) * 0.414]);
   tube(graphite, [-2.36, 0.46, 0], [-2.188, 0.516, 0], 0.023);
@@ -177,34 +265,9 @@ export function* nose(car: Mesher) {
   // Stand-ins seen from outside. The detailed cockpit replaces them up close, with the same seat.
   panel([0, 0, 0], "standIn");
   for (const s of [-1, 1]) {
-    // One continuous halo arc: out of the engine cover's shoulder, along the
-    // cockpit and in to the central pillar.
-    grid(
-      weave,
-      72,
-      20,
-      (u, v) => {
-        const [x, y, z] = station(haloRail, u) as V;
-        const a = station(haloRail, Math.max(0, u - 0.001)) as V,
-          b = station(haloRail, Math.min(1, u + 0.001)) as V;
-        const t = unit(minus(b, a)),
-          across = unit(cross(t, [0, 1, 0])),
-          up = cross(across, t);
-        const root = x > -1.72 ? smooth(1 - (y - coverCrown(x, z)) / 0.085) : 0;
-        const r = 0.043 * (1 - 0.55 * smooth((x + 1.46) / 0.26)) * Math.cos(tau * v),
-          h = 0.022 * Math.sin(tau * v);
-        const px = x + r * across[0] + h * up[0],
-          py = y + r * across[1] + h * up[1],
-          pz = z + r * across[2] + h * up[2];
-        // The leg's edges settle onto the skin, which leaves a fillet either side.
-        const settled = root > 0 ? mix(py, coverCrown(px, pz) - 0.003, root * Math.cos(tau * v) ** 2) : py;
-        return [px, settled, s * pz];
-      },
-      true,
-    );
+    halo(car, s);
   }
-  tube(weave, haloTop, [-2.525, 0.62, 0], 0.037, 0.052, 24, 0.44);
-  ellipsoid(weave, haloTop, 0.029, 0.024, 0.027);
+  pillar(car);
   panel([0, 0.82, 0]);
   for (const s of [-1, 1]) {
     fixedFrontPlanes(car, s);

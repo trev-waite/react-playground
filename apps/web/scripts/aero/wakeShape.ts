@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { tunnelMask } from "./tunnelMask";
 
 const record = join(import.meta.dir, "wakeShape.json");
-/** Both ends of the ride and flap ranges, and the middle: enough to see every part of the car move through the grid. */
-const setups = [[18, 0, 0], [56.5, 50, 50], [95, 100, 100]] as const;
+/** Both ends of the ride and flap ranges, and between them with the rear wing shut: enough to see every part of the car move through the grid. */
+const setups = [[18, 0, 0], [56.5, 50, 0], [95, 100, 100]] as const;
 
 /** What the tunnel is given to solve: the car's cells in its grid, and the programs that solve it. */
 export async function wakeShape() {

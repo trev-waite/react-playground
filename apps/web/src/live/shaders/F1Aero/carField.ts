@@ -15,6 +15,42 @@ export const velocityRange = [-1.5, 4] as const;
 // body, so one solution serves every setup.
 export const fieldRide = 36;
 
+// The cells outside air can reach, as ones. A probe two cells wide floods in
+// from the roof, so hairline gaps between panels do not connect sealed
+// cavities to the outside.
+function reached(solid: Uint8Array, nx: number, ny: number) {
+  const xy = nx * ny,
+    size = solid.length;
+  // Where the probe cannot stand: its lowest corner here, any cell solid.
+  const shut = solid.slice();
+  for (const s of [1, nx, xy]) for (let p = 0; p < size - s; p++) shut[p]! |= shut[p + s]!;
+  shut.fill(1, size - xy);
+  for (let z = 0; z < size; z += xy) {
+    shut.fill(1, z + xy - nx, z + xy);
+    for (let p = z + nx - 1; p < z + xy; p += nx) shut[p] = 1;
+  }
+  // Floods whole rows at a time. Those last cells along each axis stay shut,
+  // so no row runs on into the next.
+  const air = new Uint8Array(size);
+  const queue: number[] = [];
+  for (let z = 0; z < size; z += xy) for (let p = z + xy - 2 * nx; p < z + xy - nx; p++) if (!shut[p]) queue.push(p);
+  while (queue.length) {
+    let from = queue.pop()!;
+    if (shut[from]) continue;
+    let to = from + 1;
+    while (from > 0 && !shut[from - 1]) from--;
+    while (!shut[to]) to++;
+    shut.fill(1, from, to);
+    air.fill(1, from, to);
+    for (const s of [-xy, -nx, nx, xy]) {
+      if (from + s < 0) continue;
+      for (let p = from + s; p < to + s; p++) if (!shut[p] && (p === from + s || shut[p - 1])) queue.push(p);
+    }
+  }
+  for (const s of [1, nx, xy]) for (let p = size - 1; p >= s; p--) air[p]! |= air[p - s]!;
+  return air;
+}
+
 // Steady potential flow past the mesh over a symmetric half of the road. The
 // outer boundary is undisturbed air. Partly blocked faces keep their open
 // fraction, which avoids a staircase on curved bodywork.
@@ -29,43 +65,10 @@ export function* solveCarField(
   const h = box.spacing as number[];
   // Rasterize at half the cell size, then keep what the outside air can reach.
   const fine = near.map(n => 2 * n);
-  const [fx, fy, fz] = fine as [number, number, number];
-  const shell = yield* voxelize(parts, ride, fine, h.map(d => d / 2), box.start as number[]);
-  const fxy = fx * fy;
-  const queue = new Int32Array(shell.length);
-  let tail = 0;
-  // Flood with a probe two cells wide, so hairline gaps between panels do not
-  // connect sealed cavities to the outside.
-  const reach = (p: number) => {
-    if (shell[p]! & 6) return;
-    for (let m = 0; m < 8; m++)
-      if (shell[p + (m & 1) + ((m >> 1) & 1) * fx + (m >> 2) * fxy]! & 1) {
-        shell[p]! |= 2;
-        return;
-      }
-    shell[p]! |= 4;
-    queue[tail++] = p;
-  };
-  for (let z = 0; z < fz - 1; z++) for (let x = 0; x < fx - 1; x++) reach(x + (fy - 2) * fx + z * fxy);
-  for (let head = 0; head < tail; head++) {
-    if ((head & 131071) === 0) yield;
-    const p = queue[head]!,
-      x = p % fx,
-      y = ((p - x) / fx) % fy,
-      z = Math.floor(p / fxy);
-    if (x) reach(p - 1);
-    if (x < fx - 2) reach(p + 1);
-    if (y) reach(p - fx);
-    if (y < fy - 2) reach(p + fx);
-    if (z) reach(p - fxy);
-    if (z < fz - 2) reach(p + fxy);
-  }
-  for (let head = 0; head < tail; head++)
-    for (let m = 0; m < 8; m++) shell[queue[head]! + (m & 1) + ((m >> 1) & 1) * fx + (m >> 2) * fxy]! |= 8;
-  const open = (x: number, y: number, z: number) => {
-    if (x < 0 || x >= fx || y >= fy || z >= fz) return true;
-    return shell[x + y * fx + z * fxy]! > 7;
-  };
+  const [fx, fy] = fine as [number, number, number];
+  const solid = yield* voxelize(parts, ride, fine, h.map(d => d / 2), box.start as number[]);
+  yield;
+  const air = reached(solid, fx, fy);
 
   // Cells carry one of padding, so neighbours need no bounds tests. a, b and
   // c hold the conductance of the faces towards +x, +y and +z.
@@ -79,48 +82,53 @@ export function* solveCarField(
   const areas = [make(), make(), make()];
   const outlets = make(),
     right = make();
-  // Offsets of the four half-size cells on a face towards +axis, and of the
-  // four behind it.
-  const probes = [0, 1, 2].map(axis =>
-    [0, 1, 2, 3].map(m => {
-      const q = [0, 0, 0];
-      q[axis] = 1;
-      q[(axis + 1) % 3] = m & 1;
-      q[(axis + 2) % 3] = m >> 1;
-      return q as [number, number, number];
-    }),
-  );
+  const faces = [top.a, top.b, top.c];
+  const ahead = [1, fx, fx * fy];
+  function layer(k: number) {
+    for (let axis = 0; axis < 3; axis++) {
+      const area = h[(axis + 1) % 3]! * h[(axis + 2) % 3]!,
+        drop = (2 * area) / h[axis]!;
+      const open = areas[axis]!,
+        face = faces[axis]!;
+      const s = ahead[axis]!,
+        u = ahead[(axis + 1) % 3]!,
+        v = ahead[(axis + 2) % 3]!;
+      for (let j = 0; j < ny; j++) {
+        const base = 1 + (j + 1) * row + (k + 1) * slab;
+        open.fill(area, base, base + nx);
+        if (j < near[1]! && k < near[2]!)
+          for (let i = axis ? 0 : -1; i < near[0]!; i++) {
+            // The four half-size cells behind the face, and the four beyond it.
+            const q = 2 * i + 2 * j * fx + 2 * k * fx * fy + s;
+            let free = 4;
+            if (i >= 0) free = air[q]! + air[q + u]! + air[q + v]! + air[q + u + v]!;
+            if (axis === 0 ? i < near[0]! - 1 : axis === 1 ? j < near[1]! - 1 : k < near[2]! - 1) {
+              const r = q + s;
+              if (free === 4) free = air[r]! + air[r + u]! + air[r + v]! + air[r + u + v]!;
+              else if (free)
+                free =
+                  (air[q]! & air[r]!) +
+                  (air[q + u]! & air[r + u]!) +
+                  (air[q + v]! & air[r + v]!) +
+                  (air[q + u + v]! & air[r + u + v]!);
+            }
+            open[base + i + outer] = (area * free) / 4;
+          }
+        const last = axis === 1 ? j === ny - 1 : axis === 2 && k === nz - 1;
+        // Undisturbed air beyond the outlet, roof and side.
+        for (let i = 0; i < nx; i++)
+          if (!last && (axis || i < nx - 1)) face[base + i] = open[base + i]! / h[axis]!;
+          else {
+            outlets[base + i]! += drop;
+            if (axis) right[base + i]! += drop * (nx - i - 0.5) * h[0]!;
+          }
+        if (!axis) right[base]! += area;
+      }
+    }
+  }
   for (let k = 0; k < nz; k++) {
     yield;
-    for (let j = 0; j < ny; j++)
-      for (let i = 0; i < nx; i++) {
-        const p = i + 1 + (j + 1) * top.row + (k + 1) * top.slab;
-        const x = 2 * (i - outer),
-          y = 2 * j,
-          z = 2 * k;
-        const clear = x < -2 || x >= fx || y >= fy || z >= fz;
-        for (let axis = 0; axis < 3; axis++) {
-          const area = h[(axis + 1) % 3]! * h[(axis + 2) % 3]!;
-          let free = clear ? 1 : 0;
-          if (!clear)
-            for (const [a, b, c] of probes[axis]!)
-              if (
-                open(x + a, y + b, z + c) &&
-                open(x + a + (axis === 0 ? 1 : 0), y + b + (axis === 1 ? 1 : 0), z + c + (axis === 2 ? 1 : 0))
-              )
-                free += 0.25;
-          areas[axis]![p] = area * free;
-          const last = axis === 0 ? i === nx - 1 : axis === 1 ? j === ny - 1 : k === nz - 1;
-          if (!last) (axis === 0 ? top.a : axis === 1 ? top.b : top.c)[p] = (area * free) / h[axis]!;
-          else {
-            // Undisturbed air beyond the outlet, roof and side.
-            const drop = (2 * area) / h[axis]!;
-            outlets[p]! += drop;
-            if (axis) right[p]! += drop * (nx - i - 0.5) * h[0]!;
-          }
-          if (axis === 0 && i === 0) right[p]! += area;
-        }
-      }
+    layer(k);
   }
   const { phi, iterations, residual } = yield* multigrid(top, h, outlets, right, 3e-5);
 

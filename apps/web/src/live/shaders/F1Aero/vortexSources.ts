@@ -5,7 +5,7 @@ import { operatingLoads } from "./loads";
 import { clamp, mix, table, type V } from "./maths";
 import { frontTyre, rearTyre, tyreCirculation, wheelCenter } from "./tyres";
 import type { VortexSource } from "./vortexFilaments";
-import { chord, endplateBeam, flapRoot, foil, frontChord, frontPoint, rearEndplate, tipEdges } from "./wings";
+import { chord, endplateBeam, flapRoot, foil, frontChord, frontPoint, plateFoot, rearEndplate, tipEdges } from "./wings";
 
 // The vortices the solved loads shed, on the z > 0 half. Helmholtz's theorem
 // ties each strength to the change in circulation where it leaves the car.
@@ -119,6 +119,6 @@ export function vortexSources(setup: Setup, solution = operatingLoads(setup)): V
   const rear = (cl * chord) / 2;
   const plate = ([x, y]: number[]) => [x!, y!, endplateBeam(y!)];
   along("Rear wing tip", 0.7 * rear, rearEndplate.map(([x, , top]) => plate([x!, top!])), 3.25);
-  along("Rear endplate", 0.3 * rear, rearEndplate.slice(4).map(([x, base]) => plate([x!, base!])), 3.25);
+  along("Rear endplate", 0.3 * rear, rearEndplate.slice(plateFoot).map(([x, base]) => plate([x!, base!])), 3.25);
   return sources;
 }

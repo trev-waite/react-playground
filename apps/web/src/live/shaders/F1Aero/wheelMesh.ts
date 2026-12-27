@@ -4,7 +4,7 @@ import { shell } from "./cornerMesh";
 import { alloy, boardCarbon, carbon, graphite, orange, rubber, satin, sidewall, steel, titanium, weave, wheelRing } from "./materials";
 import { along, clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import { type Mesher, stride } from "./mesher";
-import { brakeOpening, rackHeight, rackX, type RunningPart, suspensionPose } from "./suspension";
+import { brakeOpening, rackHeight, rackX, type RunningPart, suspensionPose, turningPlate } from "./suspension";
 import { frontTyre, hubHeight, rearTyre, slickProfile, wheelCenter } from "./tyres";
 
 // Stationary carbon scroll, referenced to the upright rather than the rim.
@@ -12,7 +12,7 @@ import { frontTyre, hubHeight, rearTyre, slickProfile, wheelCenter } from "./tyr
 function brakeDuct(car: Mesher, front: boolean, s: number, hub: V, mark: (kind: RunningPart) => void) {
   const { grid, tube, laminate, lathe } = car;
   const [x, y, z] = hub;
-  const drumRadius = front ? 0.194 : 0.174;
+  const drumRadius = 0.194;
 
   // The feed and return terminate separately in the annular gallery outside
   // the rotating disc. Keep the exit of the bend beyond the 50 mm plane.
@@ -50,7 +50,7 @@ function brakeDuct(car: Mesher, front: boolean, s: number, hub: V, mark: (kind: 
       const crossX = rise * Math.sin(t);
       return [
         x + side * (a + fold + crossX * Math.cos(turn) + lateral * Math.sin(turn) + (1 - u) ** 4 * 0.008 * across),
-        y + b + rise * Math.cos(t),
+        y + b + rise * Math.cos(t) + (out && !front ? 0.055 * (1 - smooth(u / 0.45)) : 0),
         z + s * (c + lateral * Math.cos(turn) - crossX * Math.sin(turn) + 0.007 * vertical * (1 - u) ** 3),
       ];
     };
@@ -165,8 +165,8 @@ function brakeDuct(car: Mesher, front: boolean, s: number, hub: V, mark: (kind: 
     tube(satin, seat, [x + (drumRadius - 0.012) * Math.cos(a), y + (drumRadius - 0.012) * Math.sin(a), z + s * 0.005], 0.005, 0.005, 10, 0.5);
   }
   if (!front) {
-    // Behind the axle a plate runs out from beside the diffuser and turns down
-    // along the tyre, with a shorter fin between them. Both hang from the drum.
+    // Behind the axle a plate runs out from beside the diffuser and turns down along the tyre, with two short fins
+    // under it. A steep vane and a stack of three fins stand above. All hang from the drum.
     const turned = (inner: number, outer: number, top: number, foot: number, from: number, to: number): Surface => (u, v) => {
       const r = 0.035,
         flat = outer - r - inner,
@@ -176,13 +176,28 @@ function brakeDuct(car: Mesher, front: boolean, s: number, hub: V, mark: (kind: 
       const down = Math.max(0, run - flat - (pi / 2) * r);
       return [
         mix(from, to, u),
-        top + 0.022 * u - r * (1 - Math.cos(turn)) - down,
+        top + turningPlate.climb * u - r * (1 - Math.cos(turn)) - down,
         s * (inner + Math.min(run, flat) + r * Math.sin(turn) + 0.2 * down),
       ];
     };
-    const plate = turned(0.372, 0.45, 0.158, 0.05, 0.05, 0.29);
-    const fin = turned(0.44, 0.492, 0.118, 0.052, 0.09, 0.27);
-    for (const surface of [plate, fin]) shell(car, surface, 0.0018, 16, 28);
+    const { inner, outer, top, from, to } = turningPlate;
+    const plate = turned(inner, outer, top, 0.06, from, to);
+    const lower = [0.176, 0.146].map((high): Surface => (u, v) => [
+      mix(0.11, 0.27, u),
+      high + 0.02 * u - 0.016 * v ** 3,
+      s * mix(0.374, 0.462, v),
+    ]);
+    const vane: Surface = (u, v) => [
+      mix(0.17, 0.225, u ** 1.6) + 0.03 * v,
+      mix(0.259 + 0.04 * (1 - v) ** 3, 0.342 + 0.012 * v, u),
+      s * mix(0.388, 0.5, v),
+    ];
+    const stack = [0.352, 0.374, 0.397].map((high): Surface => (u, v) => [mix(0.14, 0.27, u) + 0.03 * v, high + 0.012 * u * u, s * mix(0.418, 0.506, v)]);
+    shell(car, plate, 0.0018, 16, 28);
+    for (const surface of lower) shell(car, surface, 0.0018, 2, 8);
+    shell(car, vane, 0.0018, 10, 8);
+    for (const surface of stack) shell(car, surface, 0.0018, 6, 2);
+    tube(satin, [0.2, 0.25, s * 0.49], [0.2, 0.412, s * 0.49], 0.006, 0.006, 12, 0.4);
     for (const u of [0.12, 0.42]) {
       const seat = plate(u, 0.45);
       const a = Math.atan2(seat[1] - y, seat[0] - x);

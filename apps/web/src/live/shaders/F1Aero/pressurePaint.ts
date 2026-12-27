@@ -1,26 +1,23 @@
-import type { Batch } from "./batch";
-import { bulkheads } from "./bulkheads";
+import { bodyAir } from "./bodyAir";
 import { carBox } from "./carField";
 import { floorPlan } from "./floor";
 import { operatingLoads } from "./loads";
 import { mix, smooth } from "./maths";
 import type { MeshBuffer } from "./meshBuffer";
 import { slices } from "./slices";
-import { carFlow, chordSamples, decodePressure, elementRows, floorSamples, washBoxes, washSize } from "./surfacePressure";
+import { chordSamples, decodePressure, elementRows, floorSamples, washBoxes, washSize } from "./surfacePressure";
 import type { Settings } from "./views";
 import { wingCoordinates, wingPressures, wingWash } from "./wingPressure";
 
 type Skin = { mesh: MeshBuffer; vertices: Float32Array };
 
 /** The solved bodywork flow, the pressure painted on the car from it, and the reading under the pointer. */
-export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, shell: Batch, body: Skin, wings: Skin, drawCar: () => void) {
+export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, body: Skin, wings: Skin, drawCar: () => void) {
   const paintMode = gl.getUniformLocation(solid, "paintMode"),
     solvedAmount = gl.getUniformLocation(solid, "solved"),
     floorField = gl.getUniformLocation(solid, "floorField[0]");
-  function* closed() {
-    return [shell, yield* bulkheads()];
-  }
-  const airflow = carFlow(closed());
+  let air: Uint32Array | undefined,
+    airState: "idle" | "loading" | "failed" = "idle";
   function sampler(name: string, unit: number, target: number) {
     const texture = gl.createTexture();
     gl.useProgram(solid);
@@ -63,8 +60,21 @@ export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, s
   return {
     /** Does a little of the work the first pressure view needs, and says whether it is done. */
     warm: () => placing.run(2),
-    /** The solved flow around the bodywork, once it is ready. The first call starts the solve. */
-    air: () => airflow.read(),
+    /** The solved flow around the bodywork, once it is here. The first call fetches it. */
+    air() {
+      if (airState === "idle") {
+        airState = "loading";
+        bodyAir().then(
+          texels => (air = texels),
+          () => (airState = "failed"),
+        );
+      }
+      return air;
+    },
+    /** Without its solved flow, the bodywork goes unpainted and the wings still show their pressure. */
+    get failed() {
+      return airState === "failed";
+    },
     /** Changes whenever the painted pressure looks different. */
     get state() {
       return `${key}/${revealed}`;
@@ -72,7 +82,7 @@ export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, s
     get settled() {
       return revealed === 1;
     },
-    /** Brings the pressure textures up to date with the setup, and fades the bodywork in once its solve lands. */
+    /** Brings the pressure textures up to date with the setup, and fades the bodywork in once its flow lands. */
     update(state: Settings, dt: number, reduced: boolean) {
       gl.useProgram(solid);
       placing.run();
@@ -91,10 +101,9 @@ export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, s
         gl.uniform1fv(floorField, floorCurve);
       }
       if (!revealed) {
-        const texels = airflow.read();
-        if (!texels) return;
+        if (!air) return;
         gl.activeTexture(gl.TEXTURE8);
-        gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, ...carBox.dims, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV, texels);
+        gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, ...carBox.dims, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV, air);
       }
       revealed = reduced ? 1 : Math.min(1, revealed + dt / 420);
     },
@@ -121,7 +130,6 @@ export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, s
       return reading[3] ? decodePressure(reading) : null;
     },
     dispose() {
-      airflow.dispose();
       for (const texture of textures) gl.deleteTexture(texture);
       gl.deleteFramebuffer(probeTarget);
       gl.deleteRenderbuffer(probeColor);
