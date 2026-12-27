@@ -144,7 +144,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
         {plan && report.cells > 0 && (
           <p>
             <b>Grid.</b> {(report.cells / 1e6).toFixed(1)}M cells in {plan.levels} levels, {mm(finest(plan))} at the finest, placed where the surface bends, near the road and in the wake.{" "}
-            {Math.round(report.memory / 2 ** 20)} MB for the air, {Math.round(report.all / 2 ** 20)} MB with everything drawn, {Math.round(report.rate / 1e6)}M cell updates a second, Re {(plan.reynolds / 1e6).toFixed(1)}M, Mach{" "}
+            {Math.round(report.memory / 1e6)} MB for this grid, {Math.round(report.all / 1e6)} MB including the view, {Math.round(report.rate / 1e6)}M cell updates a second during the solve, Re {(plan.reynolds / 1e6).toFixed(1)}M, Mach{" "}
             {(plan.speed / 343).toFixed(2)}.
           </p>
         )}

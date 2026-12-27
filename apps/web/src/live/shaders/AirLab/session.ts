@@ -145,6 +145,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   // Counts the cases asked for, so that what was begun for an earlier one is dropped.
   let turn = 0;
   let taps: Taps = [],
+    finalTaps = false,
     swirl = 0,
     way = 1;
   // GPU milliseconds a frame may take, what a cell update costs and what everything else takes.
@@ -256,6 +257,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     readings = [];
     history = [];
     taps = [];
+    finalTaps = false;
     swirl = 0;
     done = false;
     ran = 0;
@@ -416,6 +418,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     run.counted = true;
     if (run.rung < last) return void next(turn).catch(give(turn));
     done = true;
+    nextRead = 0;
     sharpen();
     send("running");
   }
@@ -553,12 +556,19 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     }
     if (run && !leaving && !swapping && !scenery && now > nextRead) {
       nextRead = now + (pointer ? 90 : 600);
-      const r = renderer;
+      const r = renderer,
+        begun = turn,
+        held = done;
       r.aim(pointer, look);
       void r.read(look).then(d => {
-        if (!d || r !== renderer || leaving) return;
+        if (!d || r !== renderer || leaving || begun !== turn || held !== done) return;
         taps = d.taps;
         swirl = d.swirl;
+        // The last mean is drawn one frame after the final load report.
+        if (held && !finalTaps) {
+          finalTaps = true;
+          send("running");
+        }
         // The first rush of air says nothing about the flow that follows, so it goes unlabelled.
         mark(gone > FILL ? d.marks : []);
         onProbe(live.current.pointer ? d.probe : null);
