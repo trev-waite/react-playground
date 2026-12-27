@@ -1,8 +1,9 @@
-// Run after changing the car's shape: "bun run aero:bake" measures its body and solves its wake, which needs a C++17
-// compiler and about 4 minutes. "bun run aero:bake body" only measures.
+// Run after changing the car's shape: "bun run aero:bake" measures its body, solves the air around it, and solves its
+// wake, which needs a C++17 compiler and about 4 minutes. "bun run aero:bake body" leaves the wake alone.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bodyField, packAir } from "./bodyField";
 import { bodyShape } from "./bodyShape";
 import { rolling, tunnelMask } from "./tunnelMask";
 import { saveWakeShape, wakeShape } from "./wakeShape";
@@ -15,6 +16,9 @@ await Bun.write(join(component, "bodyShapeData.ts"), `// Written by scripts/aero
 export const measured = {
 ${Object.entries(parts).map(([part, { area, height }]) => `  ${part}: { area: ${area}, height: ${height} },\n`).join("")}  upwash: { front: ${upwash.front}, rear: ${upwash.rear} },
 };
+`);
+await Bun.write(join(component, "airField.ts"), `// Written by scripts/aero/bake.ts: the solved air around the bodywork, for unpackAir in bodyAir.ts.
+export const airField = "${packAir(bodyField())}";
 `);
 if (Bun.argv[2] === "body") process.exit();
 

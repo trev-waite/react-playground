@@ -1,8 +1,5 @@
-import type { Batch } from "./batch";
 import { basePressure } from "./car";
 import { carBox, fieldRide, velocityRange } from "./carField";
-import { slices } from "./slices";
-import { solve } from "./solve";
 
 // The two lifting surfaces' own induced velocity, tabulated in their sections.
 export const washSize = [64, 40] as const;
@@ -12,21 +9,6 @@ export const washBoxes = [
 ] as const;
 export const chordSamples = 48;
 export const floorSamples = 48;
-
-/** The flow around the bodywork, solved once from the parts that enclose it. */
-export function carFlow(parts: Generator<void, Batch[]>) {
-  const gathering = slices(parts);
-  let solving: ReturnType<typeof solve<"body">> | undefined;
-  return {
-    // The velocity texels once solved. The first calls build the solve's
-    // input, a slice in each frame that asks, and then start it.
-    read() {
-      if (!solving && gathering.run(3)) solving = solve("body", gathering.result!);
-      return solving?.read(4)?.texels;
-    },
-    dispose: () => solving?.stop(),
-  };
-}
 
 const regions = [
   "",

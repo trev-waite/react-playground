@@ -8,7 +8,9 @@ export function meshBuffer(gl: WebGL2RenderingContext, layout: number[], mode: n
     vbo = gl.createBuffer(),
     ibo = gl.createBuffer(),
     extra = gl.createBuffer();
-  let count = 0;
+  let drafted: WebGLBuffer | null = null;
+  let count = 0,
+    draftCount = 0;
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
@@ -51,7 +53,23 @@ export function meshBuffer(gl: WebGL2RenderingContext, layout: number[], mode: n
       gl.bindVertexArray(vao);
       gl.drawElements(mode, end - start, gl.UNSIGNED_INT, start * 4);
     },
+    /** Keeps a second set of indices for the same vertices. */
+    uploadDraft(indices: Uint32Array) {
+      drafted ??= gl.createBuffer();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, drafted);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+      draftCount = indices.length;
+    },
+    drawDraft() {
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, drafted);
+      gl.drawElements(mode, draftCount, gl.UNSIGNED_INT, 0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    },
     dispose() {
+      gl.deleteBuffer(drafted);
       gl.deleteVertexArray(vao);
       gl.deleteBuffer(vbo);
       gl.deleteBuffer(ibo);

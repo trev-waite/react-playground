@@ -1,69 +1,108 @@
 import type { Batch } from "./batch";
 
+// Every cell a panel touches, as ones. Conservative, so sub-cell wing and
+// suspension skins stay sealed.
 export function* voxelize(parts: Batch[], ride: number, dims: number[], spacing: number[], start: number[]) {
-  const nx = dims[0]!,
-    ny = dims[1]!,
-    nz = dims[2]!,
-    xy = nx * ny;
-  const a = [0, 0, 0],
-    b = [0, 0, 0],
-    c = [0, 0, 0];
-  // Triangle-box separating axes in grid space. Conservatively seal every
-  // cell touched by a panel, including sub-cell wing and suspension skins.
-  const solid = new Uint8Array(nx * ny * nz);
-  const lo = [0, 0, 0],
-    hi = [0, 0, 0];
-  function mark() {
-    for (let k = 0; k < 3; k++) {
-      lo[k] = Math.max(0, Math.ceil(Math.min(a[k]!, b[k]!, c[k]!) - 0.5));
-      hi[k] = Math.min(dims[k]! - 1, Math.floor(Math.max(a[k]!, b[k]!, c[k]!) + 0.5));
-      if (lo[k]! > hi[k]!) return;
-    }
-    const ux = b[0]! - a[0]!,
-      uy = b[1]! - a[1]!,
-      uz = b[2]! - a[2]!;
-    const vx = c[0]! - a[0]!,
-      vy = c[1]! - a[1]!,
-      vz = c[2]! - a[2]!;
-    function outside(x: number, y: number, z: number, i: number, j: number, k: number) {
-      const r = 0.5 * (Math.abs(x) + Math.abs(y) + Math.abs(z));
-      const p = (a[0]! - i) * x + (a[1]! - j) * y + (a[2]! - k) * z;
-      const q = p + ux * x + uy * y + uz * z,
-        t = p + vx * x + vy * y + vz * z;
-      return Math.min(p, q, t) > r || Math.max(p, q, t) < -r;
-    }
-    function misses(x: number, y: number, z: number, i: number, j: number, k: number) {
-      return outside(0, z, -y, i, j, k) || outside(-z, 0, x, i, j, k) || outside(y, -x, 0, i, j, k);
-    }
-    for (let k = lo[2]!; k <= hi[2]!; k++)
-      for (let j = lo[1]!; j <= hi[1]!; j++)
-        for (let i = lo[0]!; i <= hi[0]!; i++) {
-          const index = i + j * nx + k * xy;
-          if (solid[index] || outside(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx, i, j, k)) continue;
-          if (
-            !misses(ux, uy, uz, i, j, k) &&
-            !misses(vx, vy, vz, i, j, k) &&
-            !misses(vx - ux, vy - uy, vz - uz, i, j, k)
-          )
-            solid[index] = 1;
+  const [nx, ny, nz] = dims as [number, number, number];
+  const [sx, sy, sz] = spacing as [number, number, number];
+  const [ox, oy, oz] = start as [number, number, number];
+  const xy = nx * ny,
+    lift = ride * 0.001;
+  const solid = new Uint8Array(xy * nz);
+  // The directions that can part a triangle from a cell, and the span of cell
+  // centres along each that touch it.
+  const x = new Float64Array(10),
+    y = new Float64Array(10),
+    z = new Float64Array(10),
+    least = new Float64Array(10),
+    most = new Float64Array(10);
+  // Apart from the generator, whose own loops engines run slowly.
+  function seal({ vertices, indices }: Batch, start: number, end: number) {
+    for (let i = start; i < end; i += 3) {
+      const p = indices[i]! * 10,
+        q = indices[i + 1]! * 10,
+        r = indices[i + 2]! * 10;
+      const az = (vertices[p + 2]! - oz) / sz - 0.5,
+        bz = (vertices[q + 2]! - oz) / sz - 0.5,
+        cz = (vertices[r + 2]! - oz) / sz - 0.5;
+      const k0 = Math.max(0, Math.ceil(Math.min(az, bz, cz) - 0.5)),
+        k1 = Math.min(nz - 1, Math.floor(Math.max(az, bz, cz) + 0.5));
+      if (k0 > k1 || (vertices[p + 6]! | 0) % 20 === 11) continue;
+      const ax = (vertices[p]! - ox) / sx - 0.5,
+        bx = (vertices[q]! - ox) / sx - 0.5,
+        cx = (vertices[r]! - ox) / sx - 0.5;
+      const i0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)),
+        i1 = Math.min(nx - 1, Math.floor(Math.max(ax, bx, cx) + 0.5));
+      const ay = (vertices[p + 1]! + lift * vertices[p + 9]! - oy) / sy - 0.5,
+        by = (vertices[q + 1]! + lift * vertices[q + 9]! - oy) / sy - 0.5,
+        cy = (vertices[r + 1]! + lift * vertices[r + 9]! - oy) / sy - 0.5;
+      const j0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)),
+        j1 = Math.min(ny - 1, Math.floor(Math.max(ay, by, cy) + 0.5));
+      if (i0 > i1 || j0 > j1) continue;
+      // A triangle inside one row of cells touches each it spans.
+      if (Number(i0 < i1) + Number(j0 < j1) + Number(k0 < k1) < 2) {
+        for (let k = k0; k <= k1; k++)
+          for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) solid[i + j * nx + k * xy] = 1;
+        continue;
+      }
+      // One layer thick, it is a flat problem: only the directions across the
+      // edges within that layer can part them.
+      const first = i0 === i1 ? 0 : j0 === j1 ? 3 : k0 === k1 ? 6 : 0,
+        last = i0 === i1 || j0 === j1 || k0 === k1 ? first + 3 : 10;
+      for (let edge = 0; edge < 3; edge++) {
+        const ex = edge === 0 ? bx - ax : edge === 1 ? cx - ax : cx - bx,
+          ey = edge === 0 ? by - ay : edge === 1 ? cy - ay : cy - by,
+          ez = edge === 0 ? bz - az : edge === 1 ? cz - az : cz - bz;
+        x[edge] = 0;
+        y[edge] = ez;
+        z[edge] = -ey;
+        x[3 + edge] = -ez;
+        y[3 + edge] = 0;
+        z[3 + edge] = ex;
+        x[6 + edge] = ey;
+        y[6 + edge] = -ex;
+        z[6 + edge] = 0;
+      }
+      x[9] = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+      y[9] = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+      z[9] = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      for (let m = first; m < last; m++) {
+        const u = x[m]!,
+          v = y[m]!,
+          w = z[m]!;
+        const reach = 0.5 * (Math.abs(u) + Math.abs(v) + Math.abs(w));
+        const a = ax * u + ay * v + az * w,
+          b = bx * u + by * v + bz * w,
+          c = cx * u + cy * v + cz * w;
+        least[m] = Math.min(a, b, c) - reach;
+        most[m] = Math.max(a, b, c) + reach;
+      }
+      for (let k = k0; k <= k1; k++)
+        for (let j = j0; j <= j1; j++) {
+          let from = i0,
+            to = i1;
+          for (let m = first; m < last && from <= to; m++) {
+            const u = x[m]!,
+              along = y[m]! * j + z[m]! * k;
+            const low = least[m]! - along,
+              high = most[m]! - along;
+            if (u > 0) {
+              from = Math.max(from, Math.ceil(low / u));
+              to = Math.min(to, Math.floor(high / u));
+            } else if (u < 0) {
+              from = Math.max(from, Math.ceil(high / u));
+              to = Math.min(to, Math.floor(low / u));
+            } else if (low > 0 || high < 0) to = -1;
+          }
+          for (let i = from; i <= to; i++) solid[i + j * nx + k * xy] = 1;
         }
-  }
-  for (const { vertices, indices } of parts) {
-    const read = (out: number[], i: number) => {
-      const p = indices[i]! * 10;
-      out[0] = (vertices[p]! - start[0]!) / spacing[0]! - 0.5;
-      out[1] = (vertices[p + 1]! + ride * 0.001 * vertices[p + 9]!) / spacing[1]! - 0.5;
-      out[2] = vertices[p + 2]! / spacing[2]! - 0.5;
-    };
-    for (let i = 0; i < indices.length; i += 3) {
-      if (i % 12288 === 0) yield;
-      if (vertices[10 * indices[i]! + 6]! % 20 === 11) continue;
-      read(a, i);
-      read(b, i + 1);
-      read(c, i + 2);
-      if (Math.max(a[2]!, b[2]!, c[2]!) < -0.5) continue;
-      mark();
     }
   }
+  const batch = 98304;
+  for (const part of parts)
+    for (let i = 0; i < part.indices.length; i += batch) {
+      yield;
+      seal(part, i, Math.min(part.indices.length, i + batch));
+    }
   return solid;
 }

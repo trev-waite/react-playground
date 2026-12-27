@@ -553,13 +553,9 @@ async function checkF1Vortices(page: Page) {
 }
 
 async function checkF1Pressure(page: Page) {
-  // The car starts its solve by itself. The site's security policy refuses a worker built from a blob, and the solve
-  // then crawls on the page itself.
-  const solving = page.waitForEvent("worker", worker => worker.url().includes("/solveWorker"));
   const { card, button } = await openF1Aero(page);
   await button("Vortices").click();
   await button("Pressure").click();
-  expect((await solving).url().startsWith(`${origin}/`), "F1 Aero should solve its airflow in a worker the site serves");
   expect((await button("Vortices").getAttribute("aria-pressed")) === "false", "F1 Aero shows pressure or vortices, not both");
   const speed = card.getByRole("slider", { name: "Air speed" });
   const downforce = card.getByRole("group", { name: "Downforce estimate" }).locator("strong");
@@ -598,6 +594,10 @@ async function checkF1Pressure(page: Page) {
   expect((await button("Pressure").getAttribute("aria-pressed")) === "true", "F1 Aero's Reset should leave what the car shows alone");
   expect(!(await button("Reset").isVisible()), "F1 Aero's Reset should leave once it has put everything back");
   expect(await button("Play airflow").evaluate(control => control === document.activeElement), "F1 Aero's Reset should hand its focus to the control beside it as it leaves");
+  // The site's security policy refuses a worker built from a blob, and the solve then crawls on the page itself.
+  const solving = page.waitForEvent("worker", worker => worker.url().includes("/solveWorker"));
+  await button("Volume").click();
+  expect((await solving).url().startsWith(`${origin}/`), "F1 Aero should solve its volume's airflow in a worker the site serves");
 }
 
 async function checkF1Cockpit(page: Page) {

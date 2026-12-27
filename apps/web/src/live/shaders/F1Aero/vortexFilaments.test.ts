@@ -1,5 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { wheelbase } from "./aeroPlatform";
+import { bodyAir } from "./bodyAir";
 import { chassis } from "./bodyMesh";
 import { carBox, isAir, sampleCarField, solveCarField, velocityRange } from "./carField";
 import { flaps } from "./flapMesh";
@@ -9,8 +10,6 @@ import { weave } from "./materials";
 import { mesher } from "./mesher";
 import { bargeboard } from "./sidepodMesh";
 import { chordSamples } from "./surfacePressure";
-import { slices } from "./slices";
-import { bulkheads } from "./bulkheads";
 import { traceVortices, wingPair, type VortexSource } from "./vortexFilaments";
 import { vortexSources } from "./vortexSources";
 import { wingCoordinates, wingPressures } from "./wingPressure";
@@ -25,21 +24,14 @@ function complete<T>(job: Generator<void, T>) {
 }
 const solve = (parts: Mesh[], ride: number) =>
   complete(solveCarField(parts, ride, carBox, velocityRange)).texels;
-function bodywork(): Mesh[] {
-  const car = mesher();
-  chassis(car);
-  const sealed = slices(bulkheads());
-  sealed.run();
-  return [{ vertices: new Float32Array(car.vertices), indices: new Uint32Array(car.indices) }, sealed.result!];
-}
 
 const still = new Uint32Array(carBox.dims[0] * carBox.dims[1] * carBox.dims[2]);
 let car: Uint32Array;
-beforeAll(() => {
+beforeAll(async () => {
   // Uniform flow at the inlet speed, open everywhere.
   const pack = (v: number) => Math.round(((v - velocityRange[0]) / velocityRange[1]) * 1023);
   still.fill(((3 << 30) | (pack(0) << 20) | (pack(0) << 10) | pack(1)) >>> 0);
-  car = solve(bodywork(), 36);
+  car = await bodyAir();
 });
 
 test("the flow solver reproduces ideal pressure on the windward half of a sphere", () => {
@@ -206,6 +198,12 @@ test("every loaded free edge sheds a vortex that spins from its high-pressure fa
 test("vortices grow along the drawn edge that feeds them", () => {
   const car = mesher();
   chassis(car);
+  const reach = .05, slabs = new Map<number, number[]>();
+  for (let v = 0; v < car.vertices.length; v += 10) {
+    const at = Math.floor(car.vertices[v]! / reach);
+    if (!slabs.has(at)) slabs.set(at, []);
+    slabs.get(at)!.push(v);
+  }
   const ground = setup.ride / 1000;
   const sources = vortexSources(setup);
   const paths = complete(traceVortices(sources, still, ground));
@@ -220,9 +218,9 @@ test("vortices grow along the drawn edge that feeds them", () => {
       expect(radius).toBeLessThanOrEqual(core);
       previous = circulation;
       let gap = Infinity;
-      for (let v = 0; v < car.vertices.length; v += 10) {
+      for (const at of [-1, 0, 1]) for (const v of slabs.get(Math.floor(x / reach) + at) ?? []) {
         const dx = car.vertices[v]! - x;
-        if (Math.abs(dx) < .05) gap = Math.min(gap, Math.hypot(dx, car.vertices[v + 1]! + ground - y, car.vertices[v + 2]! - z));
+        if (Math.abs(dx) < reach) gap = Math.min(gap, Math.hypot(dx, car.vertices[v + 1]! + ground - y, car.vertices[v + 2]! - z));
       }
       expect(gap).toBeLessThan(.045);
     }

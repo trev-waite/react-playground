@@ -5,7 +5,9 @@ import { coverSkin, coverWidth, crownLine, engineCover, haloAt, intakePoint, ope
 import { baseline } from "./car";
 import { boundaryLayer, diffuserLayer } from "./boundaryLayer";
 import { measured } from "./bodyShapeData";
-import { carBox, isAir, solveCarField, velocityRange } from "./carField";
+import { bodyAir } from "./bodyAir";
+import { isAir } from "./carField";
+import { draft } from "./draft";
 import { crankPose, crankY, crownRadius, diffCentre, driveRatio, engineFront, gearFace, gearWidth, outputY, selector, valveLift } from "./drivetrain";
 import { flaps, leverFoot, leverTop, linkEnd, wingBuffer } from "./flapMesh";
 import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ramp } from "./floor";
@@ -14,15 +16,13 @@ import { floorCorner } from "./cornerMesh";
 import { floorBody } from "./floorMesh";
 import { lamp } from "./materials";
 import { table } from "./maths";
-import { mesher } from "./mesher";
+import { mesher, stride } from "./mesher";
 import { powerUnitSteps } from "./powerUnitMesh";
 import { finishFragment, fragment } from "./shaders";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
 import { brakeOpening, suspensionPose } from "./suspension";
 import { hubHeight, loadedTread, rearTyre, slickProfile, tyreWake, wheelCenter } from "./tyres";
-import { slices } from "./slices";
-import { bulkheads } from "./bulkheads";
 import { volumeFlow } from "./volumeFlow";
 import { headrest } from "./seatMesh";
 import { perches, showsShut } from "./views";
@@ -40,42 +40,50 @@ function complete<T>(job: Generator<void, T>) {
 const reference = { speed: 240, ride: 45, opening: 0 };
 const car = mesher();
 let air: Uint32Array;
-beforeAll(() => {
+beforeAll(async () => {
   chassis(car);
-  const sealed = slices(bulkheads());
-  sealed.run();
-  const job = solveCarField([car, sealed.result!], 36, carBox, velocityRange);
-  let step = job.next();
-  while (!step.done) step = job.next();
-  air = step.value.texels;
+  air = await bodyAir();
 });
 
-/** Each vertex rides with the body by its own share. */
-const riding = ({ vertices, indices }: { vertices: number[]; indices: number[] }, lift: number) =>
-  ({ indices, vertices: vertices.map((n, i) => (i % 10 === 1 ? n + lift * vertices[i + 8]! : n)) });
-
 type Point = [number, number, number];
-// Finds the first bodywork triangle on the left side that a segment passes through.
-function obstacles({ vertices, indices }: { vertices: number[]; indices: number[] }) {
-  const cell = .05, columns = new Map<string, [Point, Point, Point][]>();
-  const index = (n: number) => Math.floor(n / cell);
+/** The triangles of a mesh's left side, by the 5 cm squares of the plan they span. */
+function columnsOf({ vertices: v, indices }: { vertices: number[]; indices: number[] }) {
+  const columns = new Map<number, number[]>();
   for (let t = 0; t < indices.length; t += 3) {
-    const corners = [0, 1, 2].map(k => vertices.slice(indices[t + k]! * 10, indices[t + k]! * 10 + 3)) as [Point, Point, Point];
-    if (corners.every(c => c[2] < 0)) continue;
-    const xs = corners.map(c => index(c[0])), zs = corners.map(c => index(c[2]));
-    for (let i = Math.min(...xs); i <= Math.max(...xs); i++) for (let k = Math.min(...zs); k <= Math.max(...zs); k++) {
-      const key = i + "/" + k;
-      if (!columns.has(key)) columns.set(key, []);
-      columns.get(key)!.push(corners);
+    const a = indices[t]! * 10, b = indices[t + 1]! * 10, c = indices[t + 2]! * 10;
+    if (v[a + 2]! < 0 && v[b + 2]! < 0 && v[c + 2]! < 0) continue;
+    const last = [column(Math.max(v[a]!, v[b]!, v[c]!)), column(Math.max(v[a + 2]!, v[b + 2]!, v[c + 2]!))] as const;
+    for (let i = column(Math.min(v[a]!, v[b]!, v[c]!)); i <= last[0]; i++) for (let k = column(Math.min(v[a + 2]!, v[b + 2]!, v[c + 2]!)); k <= last[1]; k++) {
+      const held = columns.get(square(i, k));
+      if (held) held.push(t);
+      else columns.set(square(i, k), [t]);
     }
   }
+  return columns;
+}
+const column = (n: number) => Math.floor(n / .05);
+const square = (i: number, k: number) => i * 4096 + k;
+const carColumns = (() => {
+  let made: ReturnType<typeof columnsOf> | undefined;
+  return () => (made ??= columnsOf(car));
+})();
+
+/** Whether a segment passes through a mesh, on its left side, with each vertex raised by its own share of the ride. */
+function obstacles(mesh: { vertices: number[]; indices: number[] }, lift = 0) {
+  const { vertices, indices } = mesh;
+  const columns = mesh === car ? carColumns() : columnsOf(mesh);
+  const corner = (i: number): Point => {
+    const p = indices[i]! * 10;
+    return [vertices[p]!, vertices[p + 1]! + lift * vertices[p + 9]!, vertices[p + 2]!];
+  };
   const minus = (a: Point, b: Point): Point => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const cross = (a: Point, b: Point): Point => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const dot = (a: Point, b: Point) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   return (from: Point, to: Point) => {
     const along = minus(to, from);
-    const near = new Set([from, to].flatMap(q => columns.get(index(q[0]) + "/" + index(q[2])) ?? []));
-    for (const [a, b, c] of near) {
+    const near = new Set([from, to].flatMap(q => columns.get(square(column(q[0]), column(q[2]))) ?? []));
+    for (const triangle of near) {
+      const a = corner(triangle), b = corner(triangle + 1), c = corner(triangle + 2);
       const e = minus(b, a), f = minus(c, a), s = minus(from, a);
       const h = cross(along, f), q = cross(s, e), det = dot(e, h);
       const u = dot(s, h) / det, v = dot(along, q) / det, t = dot(f, q) / det;
@@ -190,7 +198,7 @@ test("sidepod ribbons cover the crown and undercut without crossing the bodywork
     { speed: 60, ride: 95, opening: 0, frontOpening: 100 },
   ]) {
     const lift = setup.ride / 1000;
-    const blocked = obstacles(riding(car, lift));
+    const blocked = obstacles(car, lift);
     const { vertices: v, indices, podStart, podEnd } = streamlines(setup, 36, air);
     expect(v.every(Number.isFinite)).toBe(true);
     const at = (i: number): Point => {
@@ -273,7 +281,7 @@ test("air over the front wing, through the suspension, past the bargeboard and o
   ]) {
     const moving = mesher();
     flaps(moving, setup.opening, setup.frontOpening ?? 0);
-    const walls = [car, moving].map(mesh => obstacles(riding(mesh, setup.ride / 1000)));
+    const walls = [car, moving].map(mesh => obstacles(mesh, setup.ride / 1000));
     const { vertices: v, indices } = streamlines(setup, 36, air);
     const at = (i: number): Point => {
       const p = indices[i]! * 6;
@@ -302,6 +310,8 @@ test("nothing above the diffuser hangs through its roof, and every vertex rides 
   let checked = 0;
   for (let i = 0; i < indices.length; i += 3) {
     if (i >= start && i < end) continue;
+    const xs = [0, 1, 2].map(k => v[indices[i + k]! * 10]!);
+    if (Math.max(...xs) < floorPlan.kick || Math.min(...xs) > floorPlan.exit) continue;
     // Points across each triangle, since a long one can dip between its corners.
     for (let a = 0; a <= 4; a++) for (let b = 0; a + b <= 4; b++) {
       const [x, y, z, share] = [0, 1, 2, 9].map(n =>
@@ -707,8 +717,6 @@ test("independent flap updates preserve full topology, blade positions and actua
 });
 
 test("car dimensions include the nose, airbox camera and rear overhang", () => {
-  const car = mesher();
-  chassis(car);
   const limits = [Infinity, -Infinity, 0, 0];
   for (let i = 0; i < car.vertices.length; i += 10) {
     if (car.vertices[i + 6]! % 20 === 11) continue;
@@ -817,9 +825,38 @@ test("the diffuser shear layer releases sooner in the narrower channel and remai
   }
 });
 
+test("the draft a slow machine draws in motion keeps every surface's outline, and strays under 5 mm from the car", () => {
+  const points = new Float32Array(car.vertices);
+  const indices = complete(draft(points, car.grids));
+  expect(car.grids.reduce((sum, { rows, cols }) => sum + 6 * rows * cols, 0)).toBe(car.indices.length);
+  expect(indices.length).toBeLessThan(car.indices.length / 3);
+  const kept = new Set(indices);
+  for (const { first, rows, cols } of car.grids)
+    for (const corner of [0, cols, rows * (cols + 1), rows * (cols + 1) + cols]) if (!kept.has(first + corner)) throw new Error("Missing corner " + (first + corner));
+  // Each vertex left out lies near a drawn triangle of its own surface.
+  let next = 0;
+  for (const { first, rows, cols } of car.grids) {
+    const width = cols + 1, start = next;
+    while (next < indices.length && indices[next]! < first + (rows + 1) * width) next += 6;
+    for (let t = start; t < next; t += 6) {
+      const [a, b, d] = [indices[t]!, indices[t + 1]!, indices[t + 2]!];
+      const down = (b - a) / width, right = d - b;
+      for (const [i, j] of [[down >> 1, right >> 1], [down >> 1, 0], [0, right >> 1]] as const) {
+        const u = i / down, v = j / right;
+        const gap = Math.hypot(...[0, 1, 2].map(k => {
+          const [p, q, r, s] = [a, b, d, a + right].map(vertex => points[vertex * stride + k]!) as [number, number, number, number];
+          // The two triangles meet along the line from the first corner to the last.
+          const flat = u > v ? p + u * (q - p) + v * (r - q) : p + v * (s - p) + u * (r - s);
+          return flat - points[(a + i * width + j) * stride + k]!;
+        }));
+        if (gap > .005) throw new Error(`The draft strays ${(1000 * gap).toFixed(1)} mm`);
+      }
+    }
+  }
+  expect(next).toBe(indices.length);
+});
+
 test("wing shadow updates retain all crossing triangles at both ride limits", () => {
-  const car = mesher();
-  chassis(car);
   const { vertices, indices } = car;
   const ranges = shadowRanges(car);
   const middle = indices.length + ranges.split;
@@ -846,8 +883,6 @@ test("wing shadow updates retain all crossing triangles at both ride limits", ()
 });
 
 test("front feet stay inboard and the rear endplate skirts clear the tyres at minimum ride", () => {
-  const car = mesher();
-  chassis(car);
   const v = car.vertices;
   let foot = 0, skirt = Infinity, clearance = Infinity;
   for (let i = 0; i < v.length; i += 10) {
@@ -962,8 +997,6 @@ test("upright hardpoints stay inside the rims and both rockers preserve the push
 });
 
 test("the survival cell and crash structures stay inside the painted skin", () => {
-  const car = mesher();
-  chassis(car);
   const skin = car.panels.filter(p => p.delta[1] > .5);
   const section = new Map<number, { wide: number; high: number; low: number }>();
   const at = (x: number) => Math.round(x / .05);
@@ -1056,11 +1089,9 @@ test("the halo's two halves meet in one smooth curve over the pillar", () => {
 });
 
 test("the coolers, exhaust and crash structures stay under the bodywork", () => {
-  const car = mesher();
-  chassis(car);
   // The highest and lowest skin in each square centimetre, seen from above.
-  const cell = .01, high = new Map<string, number>(), low = new Map<string, number>(), podLow = new Map<string, number>();
-  const at = (x: number, z: number) => Math.round(x / cell) + "/" + Math.round(z / cell);
+  const cell = .01, high = new Map<number, number>(), low = new Map<number, number>(), podLow = new Map<number, number>();
+  const at = (x: number, z: number) => square(Math.round(x / cell), Math.round(z / cell));
   const ground = car.panels.at(-1);
   for (const panel of car.panels) {
     if (panel === ground || (panel.role && panel.role !== "housing")) continue;
@@ -1094,8 +1125,6 @@ test("the coolers, exhaust and crash structures stay under the bodywork", () => 
 });
 
 test("all four brake scoops fit their aperture envelopes and feed stationary drums", () => {
-  const car = mesher();
-  chassis(car);
   const ducts = car.axleParts.filter(p => p.kind === "duct");
   expect(ducts).toHaveLength(4);
   for (const { front, side, start, end } of ducts) {

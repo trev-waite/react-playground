@@ -1,5 +1,6 @@
 import { station, type Surface } from "./bodywork";
 import { frontAxle } from "./car";
+import type { Grid } from "./draft";
 import { graphite, rubber, titanium, weave } from "./materials";
 import { cross, minus, mix, pi, tau, unit, type V } from "./maths";
 import type { AxleRange, RunningPart } from "./suspension";
@@ -20,7 +21,8 @@ let scratch = new Float64Array(0);
 /** Collects one mesh. `ride` is the share of the body's travel each new vertex takes, and `wheelHardware` moves parts modelled on the rear hub to their own. */
 export function mesher() {
   const vertices: number[] = [],
-    indices: number[] = [];
+    indices: number[] = [],
+    grids: Grid[] = [];
   function grid(
     material: number,
     rows: number,
@@ -34,6 +36,7 @@ export function mesher() {
       tagged = material + (car.removable && material < 20 ? 20 : 0);
     if (scratch.length < 3 * (rows + 1) * width) scratch = new Float64Array(6 * (rows + 1) * width);
     const pts = scratch;
+    grids.push({ first: offset, rows, cols });
     let at = 0;
     for (let i = 0; i <= rows; i++)
       for (let j = 0; j <= cols; j++) {
@@ -237,6 +240,7 @@ export function mesher() {
     wheelHardware: undefined as Tyre | undefined,
     vertices,
     indices,
+    grids,
     grid,
     tube,
     lathe,

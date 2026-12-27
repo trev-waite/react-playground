@@ -4,6 +4,7 @@ import { chassisSteps } from "./bodyMesh";
 import { throatX } from "./car";
 import { fieldRide, isAir } from "./carField";
 import { graphics } from "./decals";
+import { draft } from "./draft";
 import { driveRatio, finalDrive } from "./drivetrain";
 import { wingBuffer } from "./flapMesh";
 import { BACK, flapBox, frameShot, rayThrough } from "./framing";
@@ -15,6 +16,7 @@ import { bodyLayout, mesher } from "./mesher";
 import { pressurePaint } from "./pressurePaint";
 import { contourFragment, dyeFragment, dyeVertex, finishFragment, fragment, projection, shadowFragment, shadowVertex, vertex } from "./shaders";
 import { frontCutoff, rearCutoff, shadowRanges } from "./shadowRanges";
+import { slices } from "./slices";
 import { solve } from "./solve";
 import { buildStreamlines, flowBuffer, phasePeriod, traceCount, wakeTraces } from "./streamlines";
 import { type AxleRange, identityFrame, runningFrames, steeredFrame, steeredParts } from "./suspension";
@@ -34,6 +36,11 @@ const SLOW_MOTION = 0.024;
 /** A machine is slow once this many frames in a row that drew the car each took longer than `SLOW_MS`. */
 const SLOW_FRAMES = 3;
 const SLOW_MS = 100;
+/** A machine lags once this many frames in a row that drew the car each took longer than `LAG_MS`. Low Power Mode's 30 frames a second do not count. */
+const LAG_FRAMES = 6;
+const LAG_MS = 40;
+/** How long the view must hold still before a machine that lags stops to draw it in full, in milliseconds. */
+const LAG_REST = 300;
 /** How many paints after a resize the car waits to be antialiased, since a flying card may resize it again. */
 const STEADY = 4;
 
@@ -203,7 +210,18 @@ void main(){
     for (const program of toned) tint(program, next);
   }
   let slowFrames = 0,
-    drewCar = false;
+    slow = false,
+    lagFrames = 0,
+    still = Infinity,
+    drewCar = false,
+    /** Whether the shadow atlas holds the draft's shadow. */
+    draftShade = false;
+  /** Fewer triangles for the car, which a machine that lags draws while the view moves. */
+  const drafting = slices(
+    (function*() {
+      body.uploadDraft(yield* draft(shell.vertices, car.grids));
+    })(),
+  );
   const finishes: Partial<Record<"real" | "line", { link: ReturnType<typeof beginLink>; skin?: typeof fullSkin }>> = {};
   /**
    * The current finish compiled on its own, once a machine has proved slow. Software WebGL works out every branch of a
@@ -211,7 +229,7 @@ void main(){
    */
   function finishSkin() {
     const kind = tone === "real" ? "real" : "line";
-    if (!finishes[kind] && slowFrames >= SLOW_FRAMES) finishes[kind] = { link: beginLink(gl, vertex, finishFragment(kind === "real")) };
+    if (!finishes[kind] && slow) finishes[kind] = { link: beginLink(gl, vertex, finishFragment(kind === "real")) };
     const finish = finishes[kind];
     if (!finish?.link) return finish?.skin;
     if (parallel && !gl.getProgramParameter(finish.link.program, parallel.COMPLETION_STATUS_KHR)) return;
@@ -253,7 +271,6 @@ void main(){
   const pressure = pressurePaint(
     gl,
     solid,
-    shell,
     { mesh: body, vertices: shell.vertices },
     { mesh: wingMesh, vertices: wings.rest },
     () => {
@@ -318,7 +335,7 @@ void main(){
   let phase = 0,
     cycle = 0,
     lastFrame = "";
-  let volume: ReturnType<typeof solve<"volume">> | undefined;
+  let volume: ReturnType<typeof solve> | undefined;
   let volumeKey = "",
     uploaded = false,
     volumeLabel = "";
@@ -359,7 +376,7 @@ void main(){
       stopVolume();
       volumeKey = key;
       status.textContent = "Solving 3D flow…";
-      volume = solve("volume", [shell, flaps], volumeRide(state.ride), traceCount);
+      volume = solve([shell, flaps], volumeRide(state.ride), traceCount);
     }
     const solved = volume?.read(3);
     if (!solved) return false;
@@ -407,7 +424,7 @@ void main(){
       },
       gl.drawingBufferWidth / gl.drawingBufferHeight,
     );
-  /** The bodywork under a place on the canvas, given in clip units. Off the car, or before its field is solved, the point level with what the camera turns about. */
+  /** The bodywork under a place on the canvas, given in clip units. Off the car, or before its field is here, the point level with what the camera turns about. */
   function pick(at: [number, number], open: boolean): V {
     const shot = shotOf(camera);
     const ray = rayThrough(shot, at);
@@ -425,6 +442,8 @@ void main(){
   /** Draws a frame, and says whether another should follow. A page with other work to do gives the airflow less time. */
   function paint(state: Settings, elapsed: number, reduced: boolean, busy = false) {
     if (elapsed && drewCar) slowFrames = elapsed > SLOW_MS ? slowFrames + 1 : 0;
+    slow ||= slowFrames >= SLOW_FRAMES;
+    if (elapsed && drewCar && lagFrames < LAG_FRAMES) lagFrames = elapsed > LAG_MS ? lagFrames + 1 : 0;
     const dt = Math.min(60, elapsed);
     const { ride, view } = state;
     // The bodywork stays closed until what it covers has loaded.
@@ -585,7 +604,9 @@ void main(){
     // target with hardware depth testing. Restore MSAA when the camera and the canvas's size settle.
     if (resized) sizing = lastFrame ? STEADY : 0;
     else if (sizing) sizing--;
-    const orbit = moving || sizing > 0;
+    still = moving ? 0 : still + elapsed;
+    const lags = lagFrames === LAG_FRAMES;
+    const orbit = moving || sizing > 0 || (lags && still < LAG_REST);
     const painted = !drive && state.pressure;
     if (painted) pressure.update(state, dt, reduced);
     pressureShown = painted;
@@ -593,8 +614,9 @@ void main(){
     const muted = swirling && state.tone === "real";
     const sweeping = !drive && state.show && state.focus !== "Volume";
     const field = painted || swirling || sweeping ? pressure.air() : undefined;
-    const solving = (painted || swirling || (sweeping && state.focus === "Sidepod")) && !field;
-    if (solving) status.textContent = "Solving bodywork flow…";
+    const missing = (painted || swirling || (sweeping && state.focus === "Sidepod")) && !field;
+    const loading = missing && !pressure.failed;
+    if (missing) status.textContent = loading ? "Loading bodywork flow…" : "Bodywork flow didn’t load";
     else if (state.focus !== "Volume" || !state.show) status.textContent = "";
     const frame = [
       study,
@@ -633,6 +655,8 @@ void main(){
       (lastOpening !== flap) !== (lastFront !== frontOpening);
     const front = lastFront !== frontOpening;
     if (redraw || resized || rough) stale = true;
+    // The paint of the wings' pressure needs every vertex.
+    const light = orbit && !drive && !painted && lags && drafting.run(30);
     drewCar = redraw;
     if (redraw) {
       const skin = (!painted && !muted && finishSkin()) || fullSkin;
@@ -655,9 +679,9 @@ void main(){
         !drive && spread <= 0 && Math.abs(shownRide - lastRide) <= 1.5 && Math.abs(shownPitch - lastPitch) * 4600 <= 1.5;
       // From the seat, only the steering and the wings move a visible shadow.
       const cast = cockpit && [Math.round(car.state.wheel * 60), Math.round(turned * 60), frame].join("/");
-      const change = (cast ? cast !== lastCast : !settled) || rewing;
+      const change = (cast ? cast !== lastCast : !settled) || rewing || (draftShade && !light);
       lastCast = cast;
-      const scissored = settled && (lastOpening !== flap) !== (lastFront !== frontOpening);
+      const scissored = settled && !draftShade && (lastOpening !== flap) !== (lastFront !== frontOpening);
       const assembly = drive && inside ? inside.unit : null;
       if (drive && inside) {
         gl.uniform1i(skin.selectedGear, drive.gear);
@@ -792,10 +816,12 @@ void main(){
         } else gl.clear(gl.DEPTH_BUFFER_BIT);
         if (drive) {
           if (!assembling) drawAssembly(true);
-        } else if (!scissored) body.draw(0, shadowStart);
+        } else if (light && !scissored) body.drawDraft();
+        else if (!scissored) body.draw(0, shadowStart);
         else if (front) body.draw(shadowStart, shadowSplit);
         else body.draw(shadowSplit);
         if (!drive) wingMesh.draw();
+        draftShade = light && !scissored;
         gl.useProgram(skin.program);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindTexture(gl.TEXTURE_2D, shadows.depth);
@@ -830,7 +856,8 @@ void main(){
         drawAssembly(false, "mechanism");
       } else if (drive) drawAssembly(false);
       else {
-        body.draw(0, shadowStart);
+        if (light) body.drawDraft();
+        else body.draw(0, shadowStart);
         gl.uniform1i(skin.flaps, 1);
         wingMesh.draw();
         gl.uniform1i(skin.flaps, 0);
@@ -938,7 +965,7 @@ void main(){
     }
     labels.place(state, shot, vortices ? vortexRenderer.filaments : [], field);
     if (direct) show();
-    return orbit || flap !== opening || animate || pending || solving || (!!inside && !opened) || (warming && !pressure.warm()) || (sweeping && !field) || (painted && !pressure.settled) || rough;
+    return orbit || flap !== opening || animate || pending || loading || (!!inside && !opened) || (warming && !pressure.warm()) || (!pressure.failed && ((sweeping && !field) || (painted && !pressure.settled))) || rough;
   }
   return {
     paint,
@@ -950,7 +977,7 @@ void main(){
     pick,
     nearDot: labels.near,
     tapDot: labels.tap,
-    /** Starts the bodywork solve early, when a view that needs it is likely next. */
+    /** Fetches the bodywork's flow early, when a view that needs it is likely next. */
     prepare() {
       warming = true;
       pressure.air();

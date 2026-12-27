@@ -29,9 +29,7 @@ export function* multigrid(
   // Coarse cells merge pairs along each axis. Axes much more finely spaced
   // than the rest merge first, until the coupling evens out. Halving the
   // summed conductance accounts for the doubled spacing between centres.
-  while (Math.min(...levels[levels.length - 1]!.n) > 3) {
-    const f = levels[levels.length - 1]!,
-      depth = levels.length - 1;
+  function merge(f: Level, end: Float32Array) {
     const finest = Math.min(...f.h);
     const by = f.h.map(h => (h < 2 * finest ? 1 : 0));
     const n = f.n.map((n, axis) => Math.ceil(n / (1 + by[axis]!)));
@@ -53,38 +51,51 @@ export function* multigrid(
           if (!(i & bi)) c.a[q]! += f.a[p]! * si;
           if (!(j & bj)) c.b[q]! += f.b[p]! * sj;
           if (!(k & bk)) c.c[q]! += f.c[p]! * sk;
-          out[q]! += ends[depth]![p]! * si;
+          out[q]! += end[p]! * si;
         }
     levels.push(c);
     ends.push(out);
+  }
+  while (Math.min(...levels.at(-1)!.n) > 3) {
+    merge(levels.at(-1)!, ends.at(-1)!);
     yield;
   }
   const top = levels[0]!;
-  for (const [depth, l] of levels.entries())
-    for (let p = l.slab; p < l.phi.length - l.slab; p++) {
-      const sum =
-        l.a[p]! + l.a[p - 1]! + l.b[p]! + l.b[p - l.row]! + l.c[p]! + l.c[p - l.slab]! + ends[depth]![p]!;
-      l.inverse[p] = sum > 0 ? 1 / sum : 0;
+  function invert({ a, b, c, row, slab, inverse }: Level, end: Float32Array) {
+    for (let p = slab; p < inverse.length - slab; p++) {
+      const sum = a[p]! + a[p - 1]! + b[p]! + b[p - row]! + c[p]! + c[p - slab]! + end[p]!;
+      inverse[p] = sum > 0 ? 1 / sum : 0;
     }
-  // Red-black Gauss-Seidel. The reversed colour order after the coarse
-  // correction keeps the cycle symmetric for the conjugate gradients.
-  function smooth({ n, row, slab, a, b, c, inverse, phi, source }: Level, colour: number) {
-    const [nx, ny, nz] = n as [number, number, number];
-    for (let k = 1; k <= nz; k++)
-      for (let j = 1; j <= ny; j++) {
-        const base = j * row + k * slab,
-          end = base + nx;
-        for (let p = base + 1 + ((j + k + colour) & 1); p <= end; p += 2)
-          phi[p] =
-            inverse[p]! *
-            (source[p]! +
-              a[p]! * phi[p + 1]! +
-              a[p - 1]! * phi[p - 1]! +
-              b[p]! * phi[p + row]! +
-              b[p - row]! * phi[p - row]! +
-              c[p]! * phi[p + slab]! +
-              c[p - slab]! * phi[p - slab]!);
-      }
+  }
+  for (const [depth, l] of levels.entries()) invert(l, ends[depth]!);
+  // Red-black Gauss-Seidel over one slab.
+  function smooth({ n, row, slab, a, b, c, inverse, phi, source }: Level, k: number, colour: number) {
+    const nx = n[0]!,
+      ny = n[1]!;
+    for (let j = 1; j <= ny; j++) {
+      const base = j * row + k * slab,
+        end = base + nx;
+      for (let p = base + 1 + ((j + k + colour) & 1); p <= end; p += 2)
+        phi[p] =
+          inverse[p]! *
+          (source[p]! +
+            a[p]! * phi[p + 1]! +
+            a[p - 1]! * phi[p - 1]! +
+            b[p]! * phi[p + row]! +
+            b[p - row]! * phi[p - row]! +
+            c[p]! * phi[p + slab]! +
+            c[p - slab]! * phi[p - slab]!);
+    }
+  }
+  // Each sweep follows a slab behind the one before, which reads and writes
+  // just what whole sweeps in turn would, but passes through memory once.
+  function sweep(l: Level, rounds: number, first: number, then?: (k: number) => void) {
+    const nz = l.n[2]!,
+      sweeps = 2 * rounds;
+    for (let k = 1; k <= nz + sweeps; k++) {
+      for (let s = 0; s < sweeps; s++) if (k - s >= 1 && k - s <= nz) smooth(l, k - s, (first + s) & 1);
+      if (then && k > sweeps) then(k - sweeps);
+    }
   }
   function apply({ n, row, slab, a, b, c, inverse }: Level, x: Float32Array, out: Float32Array) {
     const [nx, ny, nz] = n as [number, number, number];
@@ -104,46 +115,68 @@ export function* multigrid(
             : 0;
       }
   }
-  // Pair each cell with the coarse cell that holds it.
-  function transfer({ n, row, slab, h, inverse, phi, source }: Level, c: Level, left?: Float32Array) {
-    const [bi, bj, bk] = c.h.map((d, axis) => (d > h[axis]! ? 1 : 0)) as [number, number, number];
+  // What a slab still owes, summed into the coarse cells that hold it. The
+  // last sweep left its own colour settled, so only the other owes anything.
+  function restrict({ n, row, slab, h, a, b, c, inverse, phi, source }: Level, coarse: Level, k: number) {
+    const [bi, bj, bk] = coarse.h.map((d, axis) => (d > h[axis]! ? 1 : 0)) as [number, number, number];
+    const into = coarse.source;
+    const nx = n[0]!,
+      ny = n[1]!;
+    for (let j = 1; j <= ny; j++) {
+      const base = j * row + k * slab,
+        over = ((j + bj) >> bj) * coarse.row + ((k + bk) >> bk) * coarse.slab;
+      for (let i = 1 + ((j + k) & 1); i <= nx; i += 2) {
+        const p = base + i;
+        if (inverse[p] === 0) continue;
+        const q = over + ((i + bi) >> bi);
+        into[q] =
+          into[q]! +
+          source[p]! -
+          phi[p]! / inverse[p]! +
+          a[p]! * phi[p + 1]! +
+          a[p - 1]! * phi[p - 1]! +
+          b[p]! * phi[p + row]! +
+          b[p - row]! * phi[p - row]! +
+          c[p]! * phi[p + slab]! +
+          c[p - slab]! * phi[p - slab]!;
+      }
+    }
+  }
+  function correct({ n, row, slab, h, inverse, phi }: Level, coarse: Level) {
+    const [bi, bj, bk] = coarse.h.map((d, axis) => (d > h[axis]! ? 1 : 0)) as [number, number, number];
     const [nx, ny, nz] = n as [number, number, number];
-    const { source: into, phi: coarse } = c;
+    const from = coarse.phi;
     for (let k = 1; k <= nz; k++)
       for (let j = 1; j <= ny; j++) {
         const base = j * row + k * slab,
-          over = ((j + bj) >> bj) * c.row + ((k + bk) >> bk) * c.slab;
-        for (let i = 1; i <= nx; i++) {
-          const p = base + i;
-          if (inverse[p] === 0) continue;
-          const q = over + ((i + bi) >> bi);
-          if (left) into[q] = into[q]! + source[p]! - left[p]!;
-          else phi[p] = phi[p]! + coarse[q]!;
-        }
+          over = ((j + bj) >> bj) * coarse.row + ((k + bk) >> bk) * coarse.slab;
+        for (let i = 1; i <= nx; i++)
+          if (inverse[base + i]) phi[base + i] = phi[base + i]! + from[over + ((i + bi) >> bi)]!;
       }
   }
-  const scratch = levels.map(l => new Float32Array(l.phi.length));
+  // The reversed colour order after the coarse correction keeps the cycle
+  // symmetric for the conjugate gradients.
   function cycle(depth: number) {
-    const l = levels[depth]!;
+    const l = levels[depth]!,
+      coarse = levels[depth + 1];
     l.phi.fill(0);
-    const last = depth === levels.length - 1;
-    for (let i = 0; i < (last ? 12 : 2); i++) for (const colour of [0, 1]) smooth(l, colour);
-    if (!last) {
-      const c = levels[depth + 1]!,
-        left = scratch[depth]!;
-      apply(l, l.phi, left);
-      c.source.fill(0);
-      transfer(l, c, left);
+    if (coarse) {
+      coarse.source.fill(0);
+      sweep(l, 2, 0, k => restrict(l, coarse, k));
       cycle(depth + 1);
-      transfer(l, c);
-    }
-    for (let i = 0; i < (last ? 12 : 2); i++) for (const colour of [1, 0]) smooth(l, colour);
+      correct(l, coarse);
+    } else sweep(l, 12, 0);
+    sweep(l, coarse ? 2 : 12, 1);
   }
   const dot = (x: Float32Array, y: Float32Array) => {
     let sum = 0;
     for (let p = 0; p < x.length; p++) sum += x[p]! * y[p]!;
     return sum;
   };
+  /** Adds a share of one field to a share of another. */
+  function blend(into: Float32Array, keep: number, from: Float32Array, share: number) {
+    for (let p = 0; p < into.length; p++) into[p] = keep * into[p]! + share * from[p]!;
+  }
   // Conjugate gradients.
   const phi = new Float32Array(right.length),
     image = new Float32Array(right.length);
@@ -159,17 +192,12 @@ export function* multigrid(
     yield;
     const energy = dot(left, top.phi);
     if (!direction) direction = top.phi.slice();
-    else {
-      const beta = energy / previous;
-      for (let p = 0; p < phi.length; p++) direction[p] = top.phi[p]! + beta * direction[p]!;
-    }
+    else blend(direction, energy / previous, top.phi, 1);
     previous = energy;
     apply(top, direction, image);
     const step = energy / dot(direction, image);
-    for (let p = 0; p < phi.length; p++) {
-      phi[p]! += step * direction[p]!;
-      left[p]! -= step * image[p]!;
-    }
+    blend(phi, 1, direction, step);
+    blend(left, 1, image, -step);
     residual = Math.sqrt(dot(left, left)) / size;
     yield;
     if (residual < tolerance) break;

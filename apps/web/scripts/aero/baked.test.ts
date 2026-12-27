@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
 import { measured } from "../../src/live/shaders/F1Aero/bodyShapeData";
+import { bodyAir } from "../../src/live/shaders/F1Aero/bodyAir";
+import { carBox } from "../../src/live/shaders/F1Aero/carField";
+import { bodyField } from "./bodyField";
 import { bodyShape } from "./bodyShape";
 import { bakedWakeShape, wakeShape } from "./wakeShape";
 
@@ -12,6 +15,18 @@ test("the wake was solved around the car as it is now", async () => {
   if (moved > rounding) throw new Error(`The car has changed shape since its wake was solved (${moved} cells). Run "bun run --cwd apps/web aero:bake", about 4 minutes.`);
   if (now.solver !== baked.solver) throw new Error('wake.cpp or bake.ts has changed since the wake was solved. Run "bun run --cwd apps/web aero:bake", about 4 minutes.');
 });
+
+test("the air around the bodywork was solved around the car as it is now", async () => {
+  const now = bodyField(), baked = await bodyAir();
+  expect(baked.length).toBe(carBox.dims[0] * carBox.dims[1] * carBox.dims[2]);
+  // Cells now open or shut, and cells whose air moves more than 1% of the car's speed differently. The same car gives none on one computer.
+  let moved = 0, changed = 0;
+  for (const [i, cell] of now.entries()) {
+    if (cell >>> 30 !== baked[i]! >>> 30) moved++;
+    if ([0, 10, 20].some(axis => Math.abs(((cell >>> axis) & 1023) - ((baked[i]! >>> axis) & 1023)) > 2)) changed++;
+  }
+  if (moved > 10 || changed > 100) throw new Error(`The car has changed shape since the air around it was solved (${moved} cells, ${changed} flows). Run "bun run --cwd apps/web aero:bake body", a few seconds.`);
+}, 60_000);
 
 test("the body's drag and the air it sends at the wings are reckoned from the car as it is now", () => {
   const { parts: now, upwash } = bodyShape();
