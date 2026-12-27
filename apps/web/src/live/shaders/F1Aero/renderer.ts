@@ -209,13 +209,13 @@ void main(){
     tone = next;
     for (const program of toned) tint(program, next);
   }
-  let slowFrames = 0,
-    slow = false,
+  // Chrome says when it draws without a GPU. Anywhere else a machine shows it by its frames.
+  const named = gl.getExtension("WEBGL_debug_renderer_info");
+  let slow = !!named && /swiftshader|llvmpipe|basic render/i.test(gl.getParameter(named.UNMASKED_RENDERER_WEBGL)),
+    slowFrames = 0,
     lagFrames = 0,
-    still = Infinity,
-    drewCar = false,
-    /** Whether the shadow atlas holds the draft's shadow. */
-    draftShade = false;
+    still = 0,
+    drewCar = false;
   /** Fewer triangles for the car, which a machine that lags draws while the view moves. */
   const drafting = slices(
     (function*() {
@@ -605,7 +605,7 @@ void main(){
     if (resized) sizing = lastFrame ? STEADY : 0;
     else if (sizing) sizing--;
     still = moving ? 0 : still + elapsed;
-    const lags = lagFrames === LAG_FRAMES;
+    const lags = slow || lagFrames === LAG_FRAMES;
     const orbit = moving || sizing > 0 || (lags && still < LAG_REST);
     const painted = !drive && state.pressure;
     if (painted) pressure.update(state, dt, reduced);
@@ -656,7 +656,7 @@ void main(){
     const front = lastFront !== frontOpening;
     if (redraw || resized || rough) stale = true;
     // The paint of the wings' pressure needs every vertex.
-    const light = orbit && !drive && !painted && lags && drafting.run(30);
+    const light = orbit && !drive && !painted && lags && drafting.run();
     drewCar = redraw;
     if (redraw) {
       const skin = (!painted && !muted && finishSkin()) || fullSkin;
@@ -679,9 +679,9 @@ void main(){
         !drive && spread <= 0 && Math.abs(shownRide - lastRide) <= 1.5 && Math.abs(shownPitch - lastPitch) * 4600 <= 1.5;
       // From the seat, only the steering and the wings move a visible shadow.
       const cast = cockpit && [Math.round(car.state.wheel * 60), Math.round(turned * 60), frame].join("/");
-      const change = (cast ? cast !== lastCast : !settled) || rewing || (draftShade && !light);
+      const change = (cast ? cast !== lastCast : !settled) || rewing;
       lastCast = cast;
-      const scissored = settled && !draftShade && (lastOpening !== flap) !== (lastFront !== frontOpening);
+      const scissored = settled && (lastOpening !== flap) !== (lastFront !== frontOpening);
       const assembly = drive && inside ? inside.unit : null;
       if (drive && inside) {
         gl.uniform1i(skin.selectedGear, drive.gear);
@@ -816,12 +816,11 @@ void main(){
         } else gl.clear(gl.DEPTH_BUFFER_BIT);
         if (drive) {
           if (!assembling) drawAssembly(true);
-        } else if (light && !scissored) body.drawDraft();
+        } else if (light && !scissored) body.drawDraft(); // Too close to the full one's shadow to tell apart.
         else if (!scissored) body.draw(0, shadowStart);
         else if (front) body.draw(shadowStart, shadowSplit);
         else body.draw(shadowSplit);
         if (!drive) wingMesh.draw();
-        draftShade = light && !scissored;
         gl.useProgram(skin.program);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindTexture(gl.TEXTURE_2D, shadows.depth);
