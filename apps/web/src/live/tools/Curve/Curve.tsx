@@ -20,7 +20,7 @@ const VIEWS = [
 
 const MARKS = { pass: "M3 8.5L6.5 12L13 4.5", fail: "M4 4L12 12M12 4L4 12", inconclusive: "M4 8H12" };
 
-type Stroke = Point & { id: number; drawing: boolean; startX: number; startY: number };
+type Stroke = Point & { id: number; drawing: boolean; crossed: boolean; startX: number; startY: number; undo: () => void };
 
 export function Curve() {
   const root = useRef<HTMLDivElement>(null);
@@ -60,9 +60,12 @@ export function Curve() {
     // A press plays, so a stroke starts once it moves: a finger's only when it goes across, as up or down pages the deck.
     const [across, along] = [event.clientX - from.startX, event.clientY - from.startY];
     if (!from.drawing && (event.pointerType === "touch" ? Math.abs(across) < 6 : Math.hypot(across, along) < 4)) return;
-    stroke.current = { ...from, drawing: true, ...to };
+    // Straight up or down between two frames moves the nearest, until the stroke crosses one.
+    const crossed = from.crossed || Math.floor(from.frame) !== Math.floor(to.frame);
+    const nearest = { ...to, frame: Math.round(to.frame) };
+    stroke.current = { ...from, drawing: true, crossed, ...to };
     setFlaw(null);
-    setValues(current => draw(current, from, to));
+    setValues(current => (crossed ? draw(current, from, to) : draw(current, nearest, nearest)));
   }
 
   function letGo(event: PointerEvent<HTMLDivElement>) {
@@ -85,11 +88,22 @@ export function Curve() {
             onPointerDown={event => {
               if (stroke.current || !event.isPrimary || event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
-              stroke.current = { id: event.pointerId, drawing: false, startX: event.clientX, startY: event.clientY, ...playing.current!.place(event) };
+              const undo = () => {
+                setFlaw(flaw);
+                setValues(values);
+              };
+              stroke.current = { id: event.pointerId, drawing: false, crossed: false, undo, startX: event.clientX, startY: event.clientY, ...playing.current!.place(event) };
             }}
             onPointerMove={drawTo}
             onPointerUp={event => {
               if (stroke.current?.id === event.pointerId && !stroke.current.drawing) playing.current?.replay();
+            }}
+            onPointerCancel={event => {
+              // The finger turned out to be paging the deck.
+              const cancelled = stroke.current;
+              if (cancelled?.id !== event.pointerId) return;
+              stroke.current = null;
+              if (cancelled.drawing) cancelled.undo();
             }}
             onLostPointerCapture={letGo}
           >
