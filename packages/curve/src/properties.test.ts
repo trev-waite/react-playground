@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { glide, snapped, spring, stalls, type Motion } from "./fixtures.ts";
+import { glide, pausedBack, snapped, spring, stalls, teleports, type Motion } from "./fixtures.ts";
 import { analyze, parseTrace, type Check, type Finding, type TraceData } from "./index.ts";
-import { Series, type Point } from "./series.ts";
+import { Series } from "./series.ts";
 
 // One seed, so every run tries the same cases and a case that fails fails every run; change it to try others.
 fc.configureGlobal({ seed: 1 });
@@ -41,6 +41,7 @@ const caseOf = fc
     tail: fc.nat(300),
     check: fc.oneof(
       fc.record({ check: fc.constant("stall" as const), slowerThan: fc.double({ min: 0.05, max: 0.5, noNaN: true }), forMs: fc.integer({ min: 16, max: 120 }), minMoveShare: fc.double({ min: 0.05, max: 0.5, noNaN: true }), windowMs: fc.integer({ min: 8, max: 100 }) }),
+      fc.record({ check: fc.constant("jump" as const), allowedShare: fc.double({ min: 0.01, max: 0.5, noNaN: true }), allowedSpeedup: fc.integer({ min: 1, max: 5 }) }),
       fc.record({ check: fc.constant("snap" as const), within: fc.double({ min: 0, max: 5, noNaN: true }), allowedStep: fc.double({ min: 0, max: 10, noNaN: true }), allowedSpeedup: fc.integer({ min: 1, max: 5 }), windowMs: fc.integer({ min: 8, max: 100 }) }),
       fc.record({ check: fc.constant("settle" as const), within: fc.double({ min: 0, max: 5, noNaN: true }), byMs: fc.option(fc.nat(1200), { nil: undefined }) }),
       fc.record({ check: fc.constant("overshoot" as const), max: fc.double({ min: 0, max: 10, noNaN: true }) }),
@@ -162,6 +163,11 @@ describe("on real motions, however the frames fall", () => {
     ["an eased glide holds", glide, 900, { check: "settle", track: "x", to: 100, within: 0.5, byMs: 520 }, "pass"],
     ["an eased glide never overshoots", glide, 900, { check: "overshoot", track: "x", to: 100, max: 0.1 }, "pass"],
     ["a stop part way is two motions", stalls, 900, { check: "stall", track: "x" }, "fail"],
+    ["a stop on the way back is two motions", pausedBack, 1000, { check: "stall", track: "x" }, "fail"],
+    ["an eased glide never jumps", glide, 900, { check: "jump", track: "x" }, "pass"],
+    ["a loose spring never jumps", spring, 1200, { check: "jump", track: "x" }, "pass"],
+    ["a teleport part way is a jump", teleports, 900, { check: "jump", track: "x" }, "fail"],
+    ["a jump at the end is a jump", snapped, 900, { check: "jump", track: "x" }, "fail"],
     ["a jump at the end is a snap", snapped, 900, { check: "snap", track: "x", to: 100, within: 0.5 }, "fail"],
     ["a loose spring overshoots", spring, 1200, { check: "overshoot", track: "x", to: 100, max: 2 }, "fail"],
     ["a loose spring is still one motion", spring, 1200, { check: "stall", track: "x" }, "pass"],
@@ -195,15 +201,55 @@ describe("the scans checks are built on agree with the slow, obvious way", () =>
       return series;
     });
 
-  test("windowed speeds: each sample against the latest one at least a window before it", () => {
+  test("slow spells: each sample against the latest one at least a window before it, run together", () => {
     fc.assert(
-      fc.property(points, fc.integer({ min: 1, max: 200 }), fc.nat(70), (series, windowMs, cut) => {
-        const until = Math.min(cut, series.points.length);
-        const slow = series.points.slice(0, until).flatMap(end => {
-          const begin = series.points.slice(0, until).findLast(point => end.t - point.t >= windowMs);
-          return begin ? [{ from: begin.t, to: end.t, speed: (end.x - begin.x) / (end.t - begin.t) }] : [];
-        });
-        expect(series.windowed(windowMs, until)).toEqual(slow);
+      fc.property(points, fc.integer({ min: 1, max: 200 }), fc.constantFrom(1, -1), fc.double({ min: -2, max: 2, noNaN: true }), (series, windowMs, direction, limit) => {
+        const samples = Array.from(series.t, (_, index) => series.point(index));
+        const slow: { from: number; to: number }[] = [];
+        let wasSlow = false;
+        for (const end of samples) {
+          const begin = samples.findLast(point => end.t - point.t >= windowMs);
+          if (!begin) continue;
+          const isSlow = ((end.x - begin.x) / (end.t - begin.t)) * direction < limit;
+          if (isSlow && wasSlow) slow.at(-1)!.to = end.t;
+          else if (isSlow) slow.push({ from: begin.t, to: end.t });
+          wasSlow = isSlow;
+        }
+        expect(series.slowSpells(windowMs, direction, limit)).toEqual(slow);
+      }),
+    );
+  });
+
+  test("widest gap: every step longer than the limit that overlaps the interval, the first widest kept", () => {
+    fc.assert(
+      fc.property(points, fc.nat(1500), fc.nat(1500), fc.integer({ min: 30, max: 60 }), (seen, a, b, maxGap) => {
+        const [from, to] = [Math.min(a, b), Math.max(a, b)];
+        const frames = Array.from(seen.t, (t, index) => ({ t, values: [seen.x[index]!] }));
+        const series = Series.of(parseTrace({ version: 1, names: ["x"], actionEnd: 0, end: frames.at(-1)!.t, frames }), "x", maxGap, 1);
+        if (!(series instanceof Series)) return;
+        let widest = { t: 0, ms: 0 };
+        for (let i = 0; i < series.last; i++) if (series.wait(i) > maxGap && series.t[i]! < to && series.t[i + 1]! > from && series.wait(i) > widest.ms) widest = { t: series.t[i]!, ms: series.wait(i) };
+        expect(series.widestGap(from, to)).toEqual(widest);
+      }),
+    );
+  });
+
+  test("legs: they join end to end, each ends where the next turns back, and none hides a turn as big", () => {
+    fc.assert(
+      fc.property(points, fc.integer({ min: 1, max: 60 }), (series, least) => {
+        const legs = series.legs(least);
+        expect([legs[0]!.t[0], legs.at(-1)!.t.at(-1)]).toEqual([series.t[0], series.t.at(-1)]);
+        for (const [index, leg] of legs.entries()) {
+          if (index > 0) expect([leg.t[0], leg.x[0]]).toEqual([legs[index - 1]!.t.at(-1), legs[index - 1]!.x.at(-1)]);
+          if (legs.length === 1) continue;
+          const way = Math.sign(leg.x.at(-1)! - leg.x[0]!);
+          if (index > 0) expect(way).toBe(-Math.sign(legs[index - 1]!.x.at(-1)! - legs[index - 1]!.x[0]!));
+          let furthest = -Infinity;
+          for (const x of leg.x) {
+            furthest = Math.max(furthest, x * way);
+            expect(furthest - x * way).toBeLessThan(least);
+          }
+        }
       }),
     );
   });
@@ -212,13 +258,13 @@ describe("the scans checks are built on agree with the slow, obvious way", () =>
     fc.assert(
       fc.property(points, fc.nat(1500), fc.nat(1500), fc.constantFrom(1, -1), fc.double({ min: -2, max: 2, noNaN: true }), (series, a, b, direction, limit) => {
         const [from, to] = [Math.min(a, b), Math.max(a, b)];
-        const pairs = series.pairs();
-        const slow = (p: Point, q: Point) => p.t >= from && q.t <= to && ((q.x - p.x) / (q.t - p.t)) * direction < limit;
-        let best = { start: series.first, end: series.first, ms: 0, lowest: 0 };
-        for (let i = 0; i < pairs.length; i++) {
-          for (let j = i; j < pairs.length && slow(...pairs[j]!); j++) {
-            const [start, end] = [pairs[i]![0], pairs[j]![1]];
-            const lowest = Math.min(...pairs.slice(i, j + 1).map(([p, q]) => ((q.x - p.x) / (q.t - p.t)) * direction));
+        const slow = (step: number) => series.t[step]! >= from && series.t[step + 1]! <= to && series.speed(step) * direction < limit;
+        let best = { start: series.point(0), end: series.point(0), ms: 0, lowest: 0 };
+        for (let i = 0; i < series.last; i++) {
+          let lowest = Infinity;
+          for (let j = i; j < series.last && slow(j); j++) {
+            const [start, end] = [series.point(i), series.point(j + 1)];
+            lowest = Math.min(lowest, series.speed(j) * direction);
             if (end.t - start.t > best.ms) best = { start, end, ms: end.t - start.t, lowest };
           }
         }

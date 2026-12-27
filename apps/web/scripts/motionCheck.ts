@@ -1,5 +1,5 @@
 import path from "node:path";
-import { analyze, installClock, record, type Check, type Time, type Trace } from "@react-playground/curve";
+import { analyze, installClock, parseTrace, record, type Check, type Time, type Trace } from "@react-playground/curve";
 import { chromium, type Page } from "playwright";
 import { preview } from "vite";
 import { livePath } from "../src/lib/liveRoutes.ts";
@@ -90,6 +90,7 @@ try {
     return [
       ["a slow scroll let go part way", trace, [
         { check: "stall", track: "arriving.scale" },
+        { check: "jump", track: "arriving.scale" },
         { check: "snap", track: "arriving.scale", to: 1, within: 0.002 },
         { check: "overshoot", track: "arriving.scale", to: 1, max: 0.002 },
         { check: "settle", track: "arriving.scale", to: 1, within: 0.001 },
@@ -127,6 +128,7 @@ try {
     return [
       ["zooming in", opened, [
         { check: "stall", track: "portal.scale", minMoveShare: ZOOM_MOVE_SHARE },
+        { check: "jump", track: "portal.scale" },
         { check: "overshoot", track: "portal.scale", to: 1, max: 0.001 },
         { check: "snap", track: "portal.scale", to: 1, within: 0.001 },
         { check: "settle", track: "portal.scale", to: 1, within: 0.001 },
@@ -135,6 +137,7 @@ try {
       ]],
       ["zooming out", closed, [
         { check: "stall", track: "portal.scale", minMoveShare: ZOOM_MOVE_SHARE },
+        { check: "jump", track: "portal.scale" },
         { check: "overshoot", track: "portal.width", to: size, max: 0.5 },
         { check: "snap", track: "portal.width", to: size, within: 0.5 },
       ]],
@@ -187,6 +190,7 @@ try {
 
     const checks = (to: number): Check[] => [
       { check: "stall", track: "tip.x" },
+      { check: "jump", track: "tip.x" },
       { check: "snap", track: "tip.x", to, within: 0.1 },
       { check: "overshoot", track: "tip.x", to, max: 0.1 },
       { check: "settle", track: "tip.x", to, within: 0.1 },
@@ -211,6 +215,7 @@ try {
     await page.close();
     return [["the mark gliding to the view picked", glide, [
       { check: "stall", track: "mark.x" },
+      { check: "jump", track: "mark.x" },
       { check: "overshoot", track: "mark.x", to, max: Math.abs(to - from) * 0.06 },
       { check: "settle", track: "mark.x", to, within: 0.5 },
     ]]];
@@ -230,6 +235,7 @@ try {
     await page.close();
     return [["the weeks scrolling to the next month", turned, [
       { check: "stall", track: "weeks.y" },
+      { check: "jump", track: "weeks.y" },
       { check: "overshoot", track: "weeks.y", to, max: 0.1 },
       { check: "snap", track: "weeks.y", to, within: Math.abs(to - from) * 0.002 },
       { check: "settle", track: "weeks.y", to, within: 0.1 },
@@ -258,6 +264,7 @@ try {
     await page.close();
     return [["a flicked row landing", flicked, [
       { check: "stall", track: "row.y" },
+      { check: "jump", track: "row.y" },
       { check: "overshoot", track: "row.y", to, max: 0.1 },
       { check: "snap", track: "row.y", to, within: 0.2 },
       { check: "settle", track: "row.y", to, within: 0.1 },
@@ -277,9 +284,54 @@ try {
     await page.close();
     return [["the lines folding into a tick", folded, [
       { check: "stall", track: "lines.width" },
+      { check: "jump", track: "lines.width" },
       { check: "snap", track: "lines.width", to, within: 0.5 },
       { check: "settle", track: "lines.width", to, within: 0.1 },
     ]]];
+  });
+  // The card shows Curve's findings; Curve must find the same in what the card moves.
+  await scenario("Curve", async () => {
+    const { page, card } = await open("tools/Curve");
+    const checksFor = (track: string, to: number, travel: number): Check[] => [
+      { check: "stall", track },
+      { check: "jump", track },
+      { check: "snap", track, to, within: travel * 0.01 },
+      { check: "overshoot", track, to, max: 0.1 },
+      { check: "settle", track, to, within: 0.1 },
+    ];
+    /** The run after a press, from the last frame it waits at the start once it has wound back. */
+    const runAfter = async (press: string, selector: string, property: "x" | "y") => {
+      const track = `${press}.${property}`;
+      const trace = await record(page, async time => {
+        await page.locator(card).getByRole("button", { name: press }).click();
+        await time.advance(3200);
+      }, { tracks: [{ name: track, selector, property }], tailMs: 300 });
+      const places = trace.frames.map(frame => frame.values[0]!);
+      const start = places.lastIndexOf(property === "x" ? Math.min(...places) : Math.max(...places));
+      const from = trace.frames[start]!.t;
+      const run = parseTrace({
+        ...trace,
+        actionEnd: trace.actionEnd - from,
+        end: trace.end - from,
+        frames: trace.frames.slice(start).map(({ t, values }) => ({ t: t - from, values })),
+      });
+      return { run, checks: checksFor(track, places.at(-1)!, Math.abs(places[start]! - places.at(-1)!)) };
+    };
+    const rolled = await runAfter("Play the motion", `${card} [data-ball] circle`, "x");
+    await page.locator(card).getByRole("button", { name: "Next view" }).click();
+    const block = `${card} [data-block]`;
+    await page.locator(block).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+    const smooth = await runAfter("Play the motion", block, "y");
+    const { run: stalled, checks } = await runAfter("Stall", block, "y");
+    await page.close();
+    const [stall] = analyze(stalled, checks);
+    const caught = stall!.status === "fail" && stall!.reason === "stall";
+    failed ||= !caught;
+    lines.push(`${(caught ? "PASS" : "FAIL").padEnd(12)} Curve, the stall it shows is one: ${stall!.message}`);
+    return [
+      ["the ball rolling to the end", rolled.run, rolled.checks],
+      ["the block's smooth run", smooth.run, smooth.checks],
+    ];
   });
 } finally {
   await browser.close();

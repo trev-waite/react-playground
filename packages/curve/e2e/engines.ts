@@ -325,6 +325,24 @@ export function recordsIn(engine: BrowserType) {
         expect(trace.end).toBe(0);
       }, 20_000);
 
+      test("time.until asks a page whose content security policy forbids eval, and hands its predicate what it was given", async () => {
+        await page.setContent(`<meta http-equiv="Content-Security-Policy" content="script-src 'none'">${BOX}`);
+        const evaluates = () => page.evaluate(() => new Promise<boolean>(resolve => setTimeout(() => {
+          try {
+            resolve(new Function("return true")() as boolean);
+          } catch {
+            resolve(false);
+          }
+        })));
+        expect(await evaluates()).toBe(false);
+        const box = await page.evaluateHandle(() => document.querySelector<HTMLElement>("#box")!);
+        const trace = await record(page, async time => {
+          await page.evaluate(() => void setTimeout(() => (document.querySelector<HTMLElement>("#box")!.style.width = "150px"), 45));
+          await time.until(({ box, width }) => (box as unknown as HTMLElement).offsetWidth === width, { box, width: 150 });
+        }, { tracks: BOX_X, tailMs: 0, frameMs: 10 });
+        expect(trace.actionEnd).toBe(50);
+      }, 20_000);
+
       test("time.until sees a finish event on its frame, even at the deadline", async () => {
         await page.setContent(BOX);
         const trace = await record(page, async time => {

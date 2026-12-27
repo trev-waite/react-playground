@@ -27,6 +27,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@react-playground/api": "workspace:*",
+        "@react-playground/curve": "workspace:*",
         "@react-playground/layout-sheet": "workspace:*",
         "@webgpu/types": "^0.1.72",
         "react": "^19.2.8",
@@ -37,7 +38,6 @@
       },
       "devDependencies": {
         "@babel/core": "^7.29.0",
-        "@react-playground/curve": "workspace:*",
         "@rolldown/plugin-babel": "^0.3.1",
         "@types/babel__core": "^7.20.5",
         "@types/bun": "1.4.3",
@@ -59,7 +59,7 @@
     },
     "packages/curve": {
       "name": "@react-playground/curve",
-      "version": "0.0.0",
+      "version": "2.0.0",
       "devDependencies": {
         "@types/bun": "1.4.3",
         "fast-check": "^4.11.0",

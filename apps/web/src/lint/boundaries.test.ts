@@ -236,12 +236,12 @@ async function gpuSources() {
 describe("workspace packages", () => {
   const ROOT = path.join(SRC, "../../..");
 
-  test("the site never ships Curve; only the scripts that drive a built page use it", async () => {
+  test("the site ships only the half of Curve that judges a trace; the scripts that drive a built page record with the rest", async () => {
     const violations: string[] = [];
     for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan({ cwd: SRC })) {
       const text = await Bun.file(path.join(SRC, file)).text();
       for (const { line, specifier } of importsOf(file, text)) {
-        if (specifier.startsWith("@react-playground/curve")) violations.push(`src/${file}:${line} imports Curve, which records a page from outside it; use it from apps/web/scripts.`);
+        if (/^@react-playground\/curve(?!\/(?:analyze|trace)$)/.test(specifier)) violations.push(`src/${file}:${line} imports "${specifier}", which records a page from outside it; use it from apps/web/scripts, or judge a trace with its /analyze and /trace.`);
       }
     }
     report(violations);

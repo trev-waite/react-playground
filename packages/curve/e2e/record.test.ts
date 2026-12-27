@@ -7,7 +7,8 @@ import { animate, BOX, BOX_X, browser, openPage, page, refusal, useBrowser } fro
 
 // What Curve makes of a recording is its own doing, the same in any engine.
 describe("in one engine", () => {
-  useBrowser(chromium);
+  // As fast as it can paint, which records the same.
+  useBrowser(chromium, ["--disable-frame-rate-limit"]);
 
   describe("checks on real motion", () => {
     beforeEach(openPage);
@@ -64,11 +65,11 @@ describe("in one engine", () => {
         { name: "scale", selector: "#box", property: "scale" },
       ];
       const replace = () => page.evaluate(() => {
-        document.querySelector("#box")!.outerHTML = '<div id="box" style="position:absolute;left:12px;width:40px;height:10px;opacity:0.5;transform-origin:left;transform:scale(2)"></div>';
+        document.querySelector("#box")!.outerHTML = '<div id="box" style="position:absolute;left:12px;width:40px;height:10px;opacity:0.5;transform-origin:left;transform:scale(2);scale:-1.5"></div>';
       });
       const trace = await record(page, replace, { tracks, tailMs: 10, frameMs: 10 });
       expect(trace.names).toEqual(tracks.map(track => track.name));
-      expect(trace.frames.map(frame => frame.values)).toEqual([[0, null, 100, 1, 1], [12, null, 80, 0.5, 2]]);
+      expect(trace.frames.map(frame => frame.values)).toEqual([[0, null, 100, 1, 1], [-108, null, 120, 0.5, 3]]);
     });
 
     test("reads a hidden element as missing, at every frame on the grid, as plain JSON", async () => {

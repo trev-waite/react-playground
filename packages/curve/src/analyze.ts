@@ -1,4 +1,4 @@
-import { ms, overshoot, settle, snap, stall, validate, type Check, type Measure, type Outcome, type Verdict } from "./checks.ts";
+import { jump, ms, overshoot, settle, snap, stall, validate, type Check, type Measure, type Outcome, type Verdict } from "./checks.ts";
 import { Series } from "./series.ts";
 import type { Trace } from "./trace.ts";
 
@@ -16,14 +16,12 @@ const MIN_SAMPLES = 4;
 /** Runs each check on its value in `trace`, one `Finding` per check, in order. Throws before judging if a check has an option no motion could meet. */
 export function analyze(trace: Trace, checks: Check[]): Finding[] {
   checks.forEach(validate);
-  // Keep just the current track so checking many long tracks costs one series at a time.
-  let previous: { track: string; maxGap: number; series: ReturnType<typeof Series.of> } | undefined;
+  const read = new Map<string, ReturnType<typeof Series.of>>();
   return checks.map(check => {
     const maxGap = check.maxGapMs ?? MAX_GAP_MS;
-    if (previous?.track !== check.track || previous.maxGap !== maxGap) {
-      previous = { track: check.track, maxGap, series: Series.of(trace, check.track, maxGap, MIN_SAMPLES) };
-    }
-    const { series } = previous;
+    const key = `${maxGap} ${check.track}`;
+    const series = read.get(key) ?? Series.of(trace, check.track, maxGap, MIN_SAMPLES);
+    read.set(key, series);
     const { says, ...verdict }: Verdict =
       series instanceof Series
         ? judge(series, check, trace.actionEnd)
@@ -38,6 +36,8 @@ function judge(series: Series, check: Check, actionEnd: number): Verdict {
   switch (check.check) {
     case "stall":
       return stall(series, check);
+    case "jump":
+      return jump(series, check);
     case "snap":
       return snap(series, check);
     case "settle":

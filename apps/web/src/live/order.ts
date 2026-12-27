@@ -3,6 +3,7 @@ export const cardOrder: readonly string[] = [
   "buttons/ProfileButton",
   "inputs/CodeField",
   "text/GooeyText",
+  "tools/Curve",
   "backgrounds/Topography",
   "shaders/LightDispersion",
   "shells/ConfigurableShell",

@@ -6,13 +6,13 @@ import { installClock, type Time, type Track } from "../src/index.ts";
 export let browser: Browser;
 export let page: Page;
 
-/** Runs the tests around it in one browser of `engine`. */
-export function useBrowser(engine: BrowserType) {
+/** Runs the tests around it in one browser of `engine`, launched with `args`. */
+export function useBrowser(engine: BrowserType, args: string[] = []) {
   let awake: ReturnType<typeof setInterval>;
   beforeAll(async () => {
     // With nothing else scheduled, bun test can wait up to a second before reading each reply from the browser.
     awake = setInterval(() => {}, 10);
-    browser = await engine.launch();
+    browser = await engine.launch({ args });
   });
   afterAll(async () => {
     clearInterval(awake);
