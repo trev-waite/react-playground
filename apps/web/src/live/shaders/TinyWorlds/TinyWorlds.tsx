@@ -80,7 +80,8 @@ function explore(
     } else slowFrames = 0;
     continuous = busy;
     idleTime = busy ? 0 : idleTime + delta;
-    if (idleTime > 480 || reduced.matches) next = showing ? PIXELS.least : PIXELS.full;
+    // A parked bike is about to set off again, so it keeps the resolution that kept up.
+    if ((idleTime > 480 && driver?.kind !== "bike") || reduced.matches) next = showing ? PIXELS.least : PIXELS.full;
     if (next !== budget) {
       budget = next;
       engine.resize(surface.size, budget);
@@ -115,7 +116,8 @@ function explore(
     const steering = !!(side || forward || turn || lift);
     const moving = body.advance(dt, reduced.matches, side, forward, boostHeld || keys.has("shift"));
     if ((steering || looked) && !root.hasAttribute("data-moved")) root.dataset.moved = "";
-    looked = false;
+    // The first frame after a wake can have no length, and turns nothing.
+    if (dt > 0) looked = false;
     return moving || steering;
   }
   function advanceTraffic(dt: number) {
@@ -616,7 +618,12 @@ function explore(
   root.addEventListener(
     "keydown",
     event => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        // macOS can swallow or rename the keyup of a key held under Command or Option.
+        keys.clear();
+        boost(boostHeld);
+        return;
+      }
       if (/^[123]$/.test(event.key) && !event.repeat) return drive(Number(event.key) - 1);
       if (rider()) {
         const key = event.key.toLowerCase();

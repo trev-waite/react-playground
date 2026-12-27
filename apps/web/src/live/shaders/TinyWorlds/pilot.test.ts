@@ -242,3 +242,16 @@ test("a plane levels off inside its airspace however long it climbs or dives", (
     expect(Math.abs(plane.eye[1]! - body.pilot.height - (lift > 0 ? high : low))).toBeLessThan(0.1);
   }
 });
+
+test("a ride asked to turn in a frame with no length reports that it still has to", () => {
+  for (const [index, body] of vehicles.entries()) {
+    const ride = pilot(body, index, 0);
+    ride.take();
+    for (let i = 0; i < 300; i++) ride.advance(1 / 60, true);
+    const { heading } = ride.instruments;
+    ride.aim(ride.target.yaw - 0.5, ride.target.pitch);
+    expect(ride.advance(0, true)).toBe(true);
+    ride.advance(1 / 60, true);
+    expect(Math.abs(ride.instruments.heading - heading)).toBeGreaterThan(10);
+  }
+});

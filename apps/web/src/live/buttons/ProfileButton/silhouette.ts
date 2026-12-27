@@ -60,7 +60,7 @@ function grain(): HTMLCanvasElement {
   const image = ctx.createImageData(GRAIN_TILE, GRAIN_TILE);
   for (let i = 0; i < image.data.length; i += 4) {
     const speck = Math.random() + Math.random() - 1;
-    image.data.fill(speck > 0 ? 255 : 0, i, i + 3);
+    image.data[i] = image.data[i + 1] = image.data[i + 2] = speck > 0 ? 255 : 0;
     image.data[i + 3] = Math.abs(speck) * GRAIN_ALPHA;
   }
   ctx.putImageData(image, 0, 0);
