@@ -25,30 +25,39 @@ export function* voxelize(parts: Batch[], ride: number, dims: number[], spacing:
       const az = (vertices[p + 2]! - oz) / sz - 0.5,
         bz = (vertices[q + 2]! - oz) / sz - 0.5,
         cz = (vertices[r + 2]! - oz) / sz - 0.5;
-      const k0 = Math.max(0, Math.ceil(Math.min(az, bz, cz) - 0.5)),
-        k1 = Math.min(nz - 1, Math.floor(Math.max(az, bz, cz) + 0.5));
+      const back = Math.ceil(Math.min(az, bz, cz) - 0.5),
+        front = Math.floor(Math.max(az, bz, cz) + 0.5);
+      const k0 = Math.max(0, back),
+        k1 = Math.min(nz - 1, front);
       if (k0 > k1 || (vertices[p + 6]! | 0) % 20 === 11) continue;
       const ax = (vertices[p]! - ox) / sx - 0.5,
         bx = (vertices[q]! - ox) / sx - 0.5,
         cx = (vertices[r]! - ox) / sx - 0.5;
-      const i0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)),
-        i1 = Math.min(nx - 1, Math.floor(Math.max(ax, bx, cx) + 0.5));
+      const left = Math.ceil(Math.min(ax, bx, cx) - 0.5),
+        right = Math.floor(Math.max(ax, bx, cx) + 0.5);
+      const i0 = Math.max(0, left),
+        i1 = Math.min(nx - 1, right);
       const ay = (vertices[p + 1]! + lift * vertices[p + 9]! - oy) / sy - 0.5,
         by = (vertices[q + 1]! + lift * vertices[q + 9]! - oy) / sy - 0.5,
         cy = (vertices[r + 1]! + lift * vertices[r + 9]! - oy) / sy - 0.5;
-      const j0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)),
-        j1 = Math.min(ny - 1, Math.floor(Math.max(ay, by, cy) + 0.5));
+      const low = Math.ceil(Math.min(ay, by, cy) - 0.5),
+        high = Math.floor(Math.max(ay, by, cy) + 0.5);
+      const j0 = Math.max(0, low),
+        j1 = Math.min(ny - 1, high);
       if (i0 > i1 || j0 > j1) continue;
-      // A triangle inside one row of cells touches each it spans.
-      if (Number(i0 < i1) + Number(j0 < j1) + Number(k0 < k1) < 2) {
+      // A triangle inside one row of cells touches each it spans. One that only the grid's edge cuts down to a row may not.
+      const thinX = left === right,
+        thinY = low === high,
+        thinZ = back === front;
+      if (Number(thinX) + Number(thinY) + Number(thinZ) > 1) {
         for (let k = k0; k <= k1; k++)
           for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) solid[i + j * nx + k * xy] = 1;
         continue;
       }
       // One layer thick, it is a flat problem: only the directions across the
       // edges within that layer can part them.
-      const first = i0 === i1 ? 0 : j0 === j1 ? 3 : k0 === k1 ? 6 : 0,
-        last = i0 === i1 || j0 === j1 || k0 === k1 ? first + 3 : 10;
+      const first = thinX ? 0 : thinY ? 3 : thinZ ? 6 : 0,
+        last = thinX || thinY || thinZ ? first + 3 : 10;
       for (let edge = 0; edge < 3; edge++) {
         const ex = edge === 0 ? bx - ax : edge === 1 ? cx - ax : cx - bx,
           ey = edge === 0 ? by - ay : edge === 1 ? cy - ay : cy - by,
@@ -84,15 +93,15 @@ export function* voxelize(parts: Batch[], ride: number, dims: number[], spacing:
           for (let m = first; m < last && from <= to; m++) {
             const u = x[m]!,
               along = y[m]! * j + z[m]! * k;
-            const low = least[m]! - along,
-              high = most[m]! - along;
+            const nearest = least[m]! - along,
+              farthest = most[m]! - along;
             if (u > 0) {
-              from = Math.max(from, Math.ceil(low / u));
-              to = Math.min(to, Math.floor(high / u));
+              from = Math.max(from, Math.ceil(nearest / u));
+              to = Math.min(to, Math.floor(farthest / u));
             } else if (u < 0) {
-              from = Math.max(from, Math.ceil(high / u));
-              to = Math.min(to, Math.floor(low / u));
-            } else if (low > 0 || high < 0) to = -1;
+              from = Math.max(from, Math.ceil(farthest / u));
+              to = Math.min(to, Math.floor(nearest / u));
+            } else if (nearest > 0 || farthest < 0) to = -1;
           }
           for (let i = from; i <= to; i++) solid[i + j * nx + k * xy] = 1;
         }

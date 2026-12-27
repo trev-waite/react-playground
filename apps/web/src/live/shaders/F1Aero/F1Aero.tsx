@@ -208,7 +208,7 @@ export function F1Aero() {
       ? null
       : interior === "loading"
         ? `Loading the ${covered}…`
-        : `The ${covered} could not load. Pick it again to retry.`;
+        : `The ${covered} could not load. Refresh the page to try again.`;
   const hint = drive
     ? drive.brakes
       ? drive.study === "Front axle"
@@ -351,6 +351,9 @@ export function F1Aero() {
           </div>
         </div>
         <div className={`${styles.pill} ${styles.tools}`} data-overlay {...grip}>
+          <button type="button" className={`${styles.tool} ${styles.reset}`} data-changed={changed || undefined} title="Put the sliders and camera back" onClick={reset}>
+            Reset
+          </button>
           {cockpit ? null : drive ? (
             <button
               type="button"
@@ -417,9 +420,6 @@ export function F1Aero() {
             onClick={() => explain(!details)}
           >
             {icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-8.5v.5")}
-          </button>
-          <button type="button" className={`${styles.tool} ${styles.reset}`} data-changed={changed || undefined} title="Put the sliders and camera back" onClick={reset}>
-            Reset
           </button>
         </div>
       </header>

@@ -13,6 +13,7 @@ import type { interior } from "./interior";
 import { mix, smooth, tau, type V } from "./maths";
 import { meshBuffer, type MeshBuffer } from "./meshBuffer";
 import { bodyLayout, mesher } from "./mesher";
+import { pacing } from "./pacing";
 import { pressurePaint } from "./pressurePaint";
 import { contourFragment, dyeFragment, dyeVertex, finishFragment, fragment, projection, shadowFragment, shadowVertex, vertex } from "./shaders";
 import { frontCutoff, rearCutoff, shadowRanges } from "./shadowRanges";
@@ -33,12 +34,6 @@ type Interior = ReturnType<typeof interior>;
 
 // Particles drift at 2.4% of the car's speed, so the eye can follow them.
 const SLOW_MOTION = 0.024;
-/** A machine is slow once this many frames in a row that drew the car each took longer than `SLOW_MS`. */
-const SLOW_FRAMES = 3;
-const SLOW_MS = 100;
-/** A machine lags once this many frames in a row that drew the car each took longer than `LAG_MS`. Low Power Mode's 30 frames a second do not count. */
-const LAG_FRAMES = 6;
-const LAG_MS = 40;
 /** How long the view must hold still before a machine that lags stops to draw it in full, in milliseconds. */
 const LAG_REST = 300;
 /** How many paints after a resize the car waits to be antialiased, since a flying card may resize it again. */
@@ -211,10 +206,8 @@ void main(){
   }
   // Chrome says when it draws without a GPU. Anywhere else a machine shows it by its frames.
   const named = gl.getExtension("WEBGL_debug_renderer_info");
-  let slow = !!named && /swiftshader|llvmpipe|basic render/i.test(gl.getParameter(named.UNMASKED_RENDERER_WEBGL)),
-    slowFrames = 0,
-    lagFrames = 0,
-    still = 0,
+  const pace = pacing(!!named && /swiftshader|llvmpipe|basic render/i.test(gl.getParameter(named.UNMASKED_RENDERER_WEBGL)));
+  let still = 0,
     drewCar = false;
   /** Fewer triangles for the car, which a machine that lags draws while the view moves. */
   const drafting = slices(
@@ -229,7 +222,7 @@ void main(){
    */
   function finishSkin() {
     const kind = tone === "real" ? "real" : "line";
-    if (!finishes[kind] && slow) finishes[kind] = { link: beginLink(gl, vertex, finishFragment(kind === "real")) };
+    if (!finishes[kind] && pace.slow) finishes[kind] = { link: beginLink(gl, vertex, finishFragment(kind === "real")) };
     const finish = finishes[kind];
     if (!finish?.link) return finish?.skin;
     if (parallel && !gl.getProgramParameter(finish.link.program, parallel.COMPLETION_STATUS_KHR)) return;
@@ -441,10 +434,8 @@ void main(){
   }
   /** Draws a frame, and says whether another should follow. A page with other work to do gives the airflow less time. */
   function paint(state: Settings, elapsed: number, reduced: boolean, busy = false) {
-    if (elapsed && drewCar) slowFrames = elapsed > SLOW_MS ? slowFrames + 1 : 0;
-    slow ||= slowFrames >= SLOW_FRAMES;
-    if (elapsed && drewCar && lagFrames < LAG_FRAMES) lagFrames = elapsed > LAG_MS ? lagFrames + 1 : 0;
-    const lags = slow || lagFrames === LAG_FRAMES;
+    if (elapsed && drewCar) pace.frame(elapsed, busy);
+    const { lags } = pace;
     const dt = Math.min(60, elapsed);
     // Where frames are long, what glides still arrives on time.
     const glideTime = Math.min(lags ? 250 : 60, elapsed);
@@ -467,10 +458,14 @@ void main(){
     if (cockpit || reduced || flap < 0 || Math.abs(flap - opening) < 0.5) flap = opening;
     else flap = mix(flap, opening, 1 - Math.exp(-glideTime / 90));
     const factor = reduced ? 1 : 1 - Math.exp(-glideTime * 0.019);
-    let moving = false;
+    let moving = false,
+      jumped = false;
     for (const key of ["yaw", "pitch", "zoom", "target", "panX", "panY", "panZ"] as const) {
       const delta = view[key] - camera[key];
-      if (Math.abs(delta) < 0.00045 || reduced) camera[key] = view[key];
+      if (Math.abs(delta) < 0.00045 || reduced) {
+        jumped ||= Math.abs(delta) >= 0.00045;
+        camera[key] = view[key];
+      }
       else {
         camera[key] += factor * delta;
         moving = true;
@@ -607,7 +602,7 @@ void main(){
     // target with hardware depth testing. Restore MSAA when the camera and the canvas's size settle.
     if (resized) sizing = lastFrame ? STEADY : 0;
     else if (sizing) sizing--;
-    still = moving ? 0 : still + elapsed;
+    still = moving || jumped ? 0 : still + elapsed;
     const orbit = moving || sizing > 0 || (lags && still < LAG_REST);
     const painted = !drive && state.pressure;
     if (painted) pressure.update(state, dt, reduced);
@@ -618,7 +613,8 @@ void main(){
     const field = painted || swirling || sweeping ? pressure.air() : undefined;
     const missing = (painted || swirling || (sweeping && state.focus === "Sidepod")) && !field;
     const loading = missing && !pressure.failed;
-    if (missing) status.textContent = loading ? "Loading bodywork flow…" : "Bodywork flow didn’t load";
+    // Browsers remember an import that failed until the page is loaded again.
+    if (missing) status.textContent = loading ? "Loading bodywork flow…" : "Bodywork flow didn’t load: refresh the page to try again";
     else if (state.focus !== "Volume" || !state.show) status.textContent = "";
     const frame = [
       study,
@@ -658,7 +654,7 @@ void main(){
     const front = lastFront !== frontOpening;
     if (redraw || resized || rough) stale = true;
     // The paint of the wings' pressure needs every vertex.
-    const light = orbit && !drive && !painted && lags && drafting.run();
+    const light = orbit && !drive && !painted && lags && drafting.run(pace.slow ? Infinity : 4);
     drewCar = redraw;
     if (redraw) {
       const skin = (!painted && !muted && finishSkin()) || fullSkin;

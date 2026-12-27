@@ -390,7 +390,6 @@
 
 /* In words, since an arrow going round could mean any of three things here. */
 .root .reset {
-  order: -1;
   width: auto;
   padding: 0 12px;
   color: var(--fg);
@@ -1106,7 +1105,7 @@
     background: linear-gradient(transparent, var(--paper-bottom) 40px);
   }
   .root .reset {
-    order: 0;
+    order: 1;
   }
   .root .tools {
     z-index: 2;
