@@ -7,6 +7,8 @@ export const ROW = 31;
 export const GHOST_ROW = 4;
 /** Words of a wall cell. */
 export const WALL = 8;
+/** Flag above the 18 link bits and the two bits identifying the wall treatment. */
+export const FLOOR = 1 << 20;
 /** What the running mean holds for a solid cell, in its second word. */
 export const NONE = "0x80000000u";
 const OPEN = 0x80000000;
@@ -163,9 +165,10 @@ export function pack(t: Tree, p: Plan) {
   for (let i = 0, o = 0; i < t.records.length; i += 16, o += WALL) {
     float[0] = f[i + 1]!;
     const cell = t.records[i + 13]!;
+    const fixed = p.road && !p.belt && f[i + 10] === 0 && f[i + 7] === 1 && (cell & 12) === 0 && (t.near[(cell >>> 6) * 28 + 27]! & (1023 << 12)) === 0;
     walls.set(
       [
-        t.records[i]! | (t.records[i + 15]! << 18),
+        t.records[i]! | (t.records[i + 15]! << 18) | (fixed ? FLOOR : 0),
         word[0]!,
         pair(half(f[i + 2]!), half(f[i + 3]!)),
         pair(half(f[i + 4]!), half(f[i + 14]!)),

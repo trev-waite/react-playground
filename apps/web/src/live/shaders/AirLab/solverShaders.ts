@@ -1,5 +1,5 @@
 import { cellState, WORDS } from "./cellState";
-import { GHOST_ROW, NONE, ROW, WALL } from "./pack";
+import { FLOOR, GHOST_ROW, NONE, ROW, WALL } from "./pack";
 
 // D3Q19: rest, then opposite pairs (q, q + 1).
 const CX = [0, 1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0];
@@ -137,6 +137,15 @@ export function stepShader(wall: boolean, laminar: boolean) {
     f[${q}] = v;
   } else { f[${q}] = ${sent(q, off(q, -1))}; }`;
   }).join("\n  ");
+  const up = Q.filter(q => CY[q] === 1);
+  const floorLinks = up.reduce((mask, q) => mask | (1 << (q - 1)), 0);
+  const vertical = up.find(q => !CX[q] && !CZ[q])!;
+  const traction = (axis: "x" | "z", c: number[]) => {
+    const plus = up.find(q => c[q] === 1)!, minus = up.find(q => c[q] === -1)!;
+    // Difference of the two outgoing populations (each weighted by 1/36).
+    return `let d${axis} = 0.5 * ((push[at].${axis} - skew[at].${axis}) / 18.0 - force.${axis} - f[${plus}] + f[${minus}]);
+      f[${plus}] += d${axis}; f[${minus}] -= d${axis};`;
+  };
   const axis = (a: number, sign: number) => {
     const d = sign * SIDE ** a,
       i = d < 0 ? `at - ${-d}u` : `at + ${d}u`,
@@ -357,13 +366,22 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
     drag = sign(law) * grip * grip * unpack2x16float(walls[w + 3u]).y;
   }` : ""}
   ${pull}
-  ${wall && !laminar ? `if (slides) {
+  ${wall && !laminar ? `// A complete stationary road face has just the five links pointing up.
+  let floorFace = links == ${FLOOR | (1 << 18) | floorLinks}u && body.x == 0.0;
+  if (slides) {
     force = drag * along;
     // Populations the wall hides come from their opposites and the velocity the wall law asks for.
     ${Q.slice(1).map(q => `if ((links & ${1 << (q - 1)}u) != 0u) {
       if ((links & ${1 << (opp(q) - 1)}u) != 0u) { f[${q}] = ${W[q]!} * (skew[at].w + 3.0 * (${along(q, "goal")})); }
       else { f[${q}] = f[${opp(q)}] + ${6 * W[q]!} * (${along(q, "goal")}); }
     }`).join("\n    ")}
+    if (floorFace) {
+      // Reflect the straight link. Preserve each diagonal pair's sum, but set its
+      // tangential momentum to what left the cell less exactly the modelled shear.
+      f[${vertical}] = ${sent(opp(vertical), "at")};
+      ${traction("x", CX)}
+      ${traction("z", CZ)}
+    }
   }` : ""}
   var r = 0.0;
   var j = vec3f(0.0);
@@ -377,7 +395,7 @@ fn step(@builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_index) li: u
   }).join("\n  ")}
   let rho = 1.0 + r;
   var u = j / rho;
-  ${wall && !laminar ? `if (slides) {
+  ${wall && !laminar ? `if (slides && !floorFace) {
     // The cell keeps the momentum it has, less the wall's friction.
     u -= drag * along;
   }` : ""}

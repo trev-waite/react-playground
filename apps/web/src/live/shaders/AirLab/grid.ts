@@ -1201,7 +1201,10 @@ export function grow(mesh: Pick<Mesh, "xyz" | "part" | "rotors">, p: Plan) {
     // Air meets a surface where it faces the wind with nothing of it further upwind.
     for (let k = 0; k < total; k++) {
       if (records[k * WORDS + 5] === GROUND) {
-        run[k] = at[k * 3]!;
+        // Measure from the same leading edge and cell centre as the road speed, even beside a support.
+        const cell = records[k * WORDS + 13]!;
+        const x = (posX[cell >>> 6]! * 4 + (cell & 3) + 0.5) * L[levels[k]!]!.dx;
+        run[k] = p.belt ? at[k * 3]! : Math.max(0, x + p.origin[0] - p.bounds.lo[0] + p.length);
         continue;
       }
       if (rf[k * WORDS + 6]! > -0.3 || records[k * WORDS + 15] === 2) continue;

@@ -7,7 +7,7 @@ import { estimate } from "./estimate";
 import { AGAIN, ladder, nextSize, rungAt, work } from "./ladder";
 import { average, balance, readLoads, wild } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
-import { pack } from "./pack";
+import { FLOOR, pack, WALL } from "./pack";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import type { Loads } from "./solver";
 import { guess, orient, prepareSTL, readSTL } from "./stl";
@@ -431,5 +431,35 @@ test("a worker that takes over from a busy one is told the case first", () => {
     expect(sent).toEqual([[{ lay }], [{ lay, again: true }, { rung: 1, size: 0 }]]);
   } finally {
     globalThis.Worker = real;
+  }
+});
+
+test("only the fixed part of the road applies floor shear and counts distance from its leading edge", () => {
+  const mesh = ahmedMesh(25);
+  for (const belt of [false, true]) {
+    const p = layTunnel(mesh, { speed: 40, grid: 0, road: true, belt });
+    const tree = grow(mesh, p);
+    const { walls } = pack(tree, p);
+    const values = new Float32Array(walls.buffer);
+    let fixed = 0;
+    for (const g of tree.levels) for (const { part, start, end } of g.parts) {
+      for (let k = start; k < end; k++) {
+        const flagged = !!(walls[WALL * k]! & FLOOR);
+        if (part !== 255 || belt) {
+          expect(flagged).toBe(false);
+          continue;
+        }
+        const cell = tree.records[16 * k + 13]!;
+        const brick = tree.near[(cell >>> 6) * 28 + 27]!;
+        const x = p.origin[0] + (4 * (brick & 4095) + (cell & 3) + 0.5) * g.dx;
+        const distance = x - (p.bounds.lo[0] - p.length);
+        expect(values[WALL * k + 1]! * g.dx).toBeCloseTo(Math.max(0, distance), 5);
+        if (flagged) {
+          expect(distance).toBeGreaterThanOrEqual(0);
+          fixed++;
+        }
+      }
+    }
+    expect(fixed > 0).toBe(!belt);
   }
 });
