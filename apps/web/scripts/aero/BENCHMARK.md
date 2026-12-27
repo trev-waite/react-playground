@@ -42,9 +42,48 @@ A value inside a range counts as right, and one outside it is measured from the 
 
 *Held-out cases are in italics.* They were chosen before the new solver first ran and not run while anything was being changed. The rod's end caps were wound inside out at first, so its mesh was mended after one run and every solver ran it again.
 
-## Floor and slant checks
+## Stationary floor
 
-`bun run air:check Ahmed --slant --first=0,40,80,17` prints drag by part and five mean velocities from roof to base on the finest grids. The optional probe reads only the wall cells in the central fifth of the span. It projects their mean velocity onto the downhill direction and divides by inlet speed. A small diagnostic readback buffer is outside solver memory and timing. Normal climbs use no extra buffer.
+Compared with checkpoint `0c37c60f` in the same Chrome on the Radeon above, one GPU job at a time. The acceptance rule was lower drag and lift miss on the tuning climbs, a better bare floor, opposite flow directions at the lower slants from every start, and no unstable shape. It did not require the slant itself to improve. No reference, limit, error formula, climb or moving belt changed.
+
+| Measured across four starts | Checkpoint | New floor |
+|---|---:|---:|
+| Mean drag miss, ten shapes | 5.81% | 5.72% |
+| Mean lift miss, four shapes | 4.57% | 3.23% |
+| Worst drag / lift miss | 21.8% / 25.1% | 21.8% / 14.5% |
+| Readings inside the reported interval | 63/64 | 63/64 |
+| Mean solve seconds / peak buffer bytes | 50.68 / 138,555,352 | 50.80 / 138,555,352 |
+
+`bun run air:check --first=0,40,80,17` ran 36 tuning climbs. Drag miss fell from 6.34% to 6.22% and lift from 5.51% to 3.72%. The command still exits 1. The 0°, 4° and 8° wings and cube each missed drag once. Adding `--held` ran the other 12, covering 16/16. Which grids fit varies with timing. The floor cannot improve a wing in free air. Reusing checkpoint runs for all unchanged shapes puts the new overall means at 5.62% drag and 3.69% lift, an estimate. Treat the small drag gain cautiously. For comparison, applying the estimator from `origin/main` at `4d1d3a25` to the checkpoint grid readings gives 6.57% drag and 4.80% lift. That replay isolates the earlier weighting change.
+
+**Where the change comes from.** A diagnostic on the original floor integrated the modelled shear over the first metre for the final length of travel. On 14 mm cells this was 1.00 times the plate estimate while the velocity deficit gave 3.15. Enforcing the shear on both tangents, related to [momentum exchange wall models](https://wes.copernicus.org/articles/11/983/2026/index.html), brought the usual bare-floor readings to 1.07 and 1.06 at 14 and 7 mm. No extra solver buffers are needed.
+
+| Direct means at 168 cells during climbs, checkpoint → new | Nose Cd | Slant Cd | Base Cd | Cl | Lower slant speed / inlet |
+|---|---:|---:|---:|---:|---:|
+| 25° | .048 → .045 | .115 → .104 | .094 → .073 | .581 → .364 | .480 → .465 |
+| 35° | .048 → .045 | .100 → .089 | .097 → .080 | .403 → .205 | −.027 → −.023 |
+
+Projecting the slant force onto its normal gives an estimated pressure contribution of .109 → .099 at 25°, further from [Ahmed's .140 at a different Reynolds number](https://doc.comsol.com/5.6/doc/com.comsol.help.models.cfd.ahmed_body/models.cfd.ahmed_body.pdf). The separation between slant drags barely changed. Final 25° lift miss fell from 10.73% to 7.18%. At 35° the mean Cl rose from .046 to .116 against .004 in [Meile et al., Fig. 4](https://www.akademiabaru.com/submit/index.php/cfdl/article/download/3333/2364/15357#page=5). Their loads exclude the supports. On the finest climb grids supports contributed about .001 to Cl. This additional comparison is outside the score.
+
+**Measured airflow.** `--slant` also samples streamwise velocity on the symmetry plane at twelve [Becker, Lienhart and Stoots stations](https://github.com/yalcinkayaefe0/ahmed-body-cfd/blob/main/data/ercoftac/ahmed-25-y000-whole.dat). Interpolate between four cell centres on one level, skipping missing or solid samples. All twelve were available on the finest climbs. Mean absolute miss at 40 m/s went from 5.86 to 3.90 m/s. It fell from 3.72 to 0.79 ahead and 15.55 to 9.36 in the wake, but rose from 2.32 to 2.45 over the roof edge and slant.
+
+**Long runs from uniform flow.** `bun run air:bench Ahmed --only=new --slant --sizes=168,224,280 --until=14 --shift=0,0`, repeated at x shifts 0.3, 0.55 and 0.8. Averaged from five to fourteen lengths. These diagnostics took about 30, 85 and 166 seconds per run, outside the card budget. They preceded the final correction to the distance at the supports.
+
+| Cells | 25° Cl, checkpoint → new | 35° Cl | 25° / 35° slant Cd, new | 25° speed miss in m/s |
+|---|---:|---:|---:|---:|
+| 168 | .495 → .247 | .524 → .279 | .070 / .096 | 10.99 → 9.30 |
+| 224 | .265 → .179 | .209 → .130 | .077 / .090 | 7.60 → 6.94 |
+| 280 | .210 → .184 | .175 → .143 | .069 / .082 | 8.30 → 7.70 |
+
+At 280 cells the speed 12 mm before the tail and 278 mm above the road reached only 1.3 m/s against 23.3 measured. Longer, finer runs still lose the return flow.
+
+**Independent fastback.** Download and extract the [BARAM DrivAer geometry](https://baramcfd.org/en/tutorials-en/tutorial-barammesh-en/tutorial-mesh-drivaer-en/). Run `bun run air:check DrivAer --held --drivaer=/path/to/drivAer_mesh --first=0,40,80,17`. Smooth underbody, mirrors, fixed wheels and road, full size at 16 m/s, [2.16 m² area](https://www.simscale.com/docs/validation-cases/fastback-smooth-drivaer/). The half-domain and ground contact approximate the [stationary experiments in Table 2](https://www.mdpi.com/2311-5521/7/1/19). This case was reserved until the code was frozen.
+
+Four starts at 157 cells, about 54 seconds and 62,868,992 bytes peak in both versions. Mean Cd moved .224 → .248 against .254. Mean absolute drag miss fell from 11.8% to 6.2%. Mean Cl moved .511 → .053 against .010, with mean absolute error .501 → .045. The lift interval widened from ±.126 to ±.212. On the finest grids before combining loads the body itself contributed .645 → .250 lift and wheels together −.001 → .026. The final figure is substantially better than the raw flow suggests. In Chrome the live race car, a rapid speed change, Restart and dropping a block STL all produced readings without browser errors.
+
+## Floor and slant checks before the new floor
+
+`bun run air:check Ahmed --slant --first=0,40,80,17` prints drag by part and five mean velocities from roof to base on the finest grids. The wall probe reads cells in the central fifth of the span. It projects their mean velocity onto the downhill direction and divides by inlet speed. A small diagnostic readback buffer is outside solver memory and timing. Normal climbs use no extra buffer.
 
 Earlier climbs never populated the mean field from which the solver reads upstream pressure. They effectively referenced pressure to the outlet. This matters for an individual panel even when the pressure offsets cancel on a closed body. Climbs now update that field before reading loads, averaging over the sampling window. The card uses a shorter moving average. References and limits are unchanged.
 
@@ -57,7 +96,7 @@ Measured on six 168-cell grids per start, four starts per angle, with the correc
 
 The final fifth had opposite signs from every start. A wall cell samples the modelled layer. It cannot show whether flow first separated and returned upstream of that cell. The 25° slant is still short of 0.140. At 14 and 7 mm the bare floor took 3.13 and 1.96 times the plate estimate.
 
-The rule for changing the flow was within 25% on both floor grids, closer 25° slant drag, a wider gap between slants and no increase in either mean load miss over climbs. Once velocities were available both flow directions also had to hold. No variant passed. The final three rows of the dropped experiments in `NOTES.md` use the corrected pressure. Earlier rows and the historical tables below use the original reference.
+The rule for changing the flow was within 25% on both floor grids, closer 25° slant drag, a wider gap between slants and no increase in either mean load miss over climbs. Once velocities were available both flow directions also had to hold. No variant passed. The three outward-profile experiments in `NOTES.md` use the corrected pressure. Earlier rows and the historical tables below use the original reference.
 
 ## Weighting the climbs
 

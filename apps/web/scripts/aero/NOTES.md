@@ -4,25 +4,11 @@ What to know before changing the solver: what is still off, what was tried, and 
 
 ## What is still off
 
-**Air on a slanted tail.** On the Ahmed body air comes back to a 25° slant and leaves a 35° one. The 200-cell readings of 0.056 and 0.059 came from a test with the limiter eased over the road (see `61867f31:apps/web/scripts/aero/SLANT.md`). At 168 cells the current flow does distinguish the slants. Along the lower centre strip air moves downhill at 25° and slightly uphill at 35° from all four starts. That does not locate a separation bubble. See the pressure correction and velocity probe in `BENCHMARK.md`.
+**The floor improved, the slant is still wrong.** The fixed road used to report roughly the right friction while slowing the air far too much. The limiter contributes, but easing it is unnecessary. The velocity boundary could also take momentum. On a complete stationary floor face the solver now reflects the straight link and sets the difference of each diagonal pair so that only the wall law's shear leaves in that direction. The fixed section's length starts a model length before the nose. Moving belts, corners, slots without an open probe and laminar walls keep their old treatment.
 
-**A still floor's slow layer.** `bun run air:bench floor` reads the momentum a bare floor has taken a metre along, over a turbulent plate's. One is right.
+On 14 and 7 mm cells the momentum deficit a metre along a bare floor was 3.13 and 1.96 times a plate estimate. It is now 1.07 and 1.06. The denominator is a turbulent plate correlation, not a measurement.
 
-| Cells | Old | New | New, limiter eased by the floor |
-|---|---:|---:|---:|
-| 14 mm | 1.37 | 3.13 | 1.1 |
-| 7 mm | 1.04 | 1.96 | 0.9 |
-
-The flux limiter causes it. Beside a wall the reading of shear from the speeds around is always a little low, and what the limiter then holds back acts as extra viscosity. Letting the push reach twice that reading mends the floor, and any bound from 1.2 to 10 does as well. It is not in the app: over climbs the miss in lift went from 6.0% to 13.8%, as the lost floor lift no longer hides what the slant is missing.
-
-**So lift on the 25° body is right by luck.** Four climbs average 0.348 against 0.345, but on 280 cells the solver settles near 0.19. Drag is helped by errors that cancel too:
-
-| Drag by part, 25° | Nose | Slant | Base |
-|---|---:|---:|---:|
-| Measured by Ahmed, as [tabulated here](https://doc.comsol.com/5.6/doc/com.comsol.help.models.cfd.ahmed_body/models.cfd.ahmed_body.pdf) | 0.020 | 0.140 | 0.070 |
-| Four starts, finest grids at 168 cells, with friction and upstream pressure | 0.048 | 0.115 | 0.094 |
-
-Older part comparisons without a free-stream pressure reading overstate the nose error.
+**Lift still benefits from cancellation.** At 25° the measured coefficient is 0.345. Four climbs give 0.340, but on long 280-cell runs the mean is 0.184. Near the lower slant the flow nearly stops. At 35° measured lift is 0.004 and the climbs moved further away, from 0.046 to 0.116. The 25° base drag improved, but the slant itself lost more suction. See the part loads and measured velocity profiles in `BENCHMARK.md`.
 
 **Thin wings** read up to 22% low in drag. **Slots a few cells wide** can speed the air without end: once in eight positions under the race car's front wing at 300 cells along, never in twelve from 360. The cause is not known.
 
@@ -34,7 +20,7 @@ The 8° wing from position 17 gave drag of 0.0416 on the last grid but only 0.02
 
 ## Next
 
-Measure the centre strip again at finer resolution before assuming the 168-cell flow persists. Check the floor gap separately. On a 50 mm gap the first grid has fewer than three cells and two wall probes can reach across one another. Keeping only grids with room for both probes helped some floor variants but did not fix the slant. The gain was estimated by replaying saved loads, not a change to the app.
+Find out why the 25° shear layer survives repeated grid transfers and dies away in a long run. At the same 168 cells the speed along the lower wall is 47% of the inlet in climbs and 6% in a long run. Compare roof-edge velocity profiles from both histories before changing the wall law again. DrivAer has now been seen. Choose another geometry before the next independent test.
 
 ## How to judge a change
 
@@ -81,3 +67,8 @@ Measure the centre strip again at finer resolution before assuming the 168-cell 
 | Curve the outward profile only below friction speed | floor 1.06 and 0.85, finest 25° slant drag down to 0.107 |
 | Curve it only where wall speed reaches the equilibrium profile | finest lift 0.364 but 25° slant drag down to 0.102 |
 | Curve it where tangential speed exceeds outward speed and allow reversal | 35° flowed forward at the bottom from one start, finest slant drags 0.114 and 0.113 |
+| Mirror all the floor links locally, then stream the diagonals along the road, then use both sides of a gap | an experimental sideways link pointed the wrong way. These runs cannot establish whether full reflection works |
+| Ease the limiter as well, first near the road and then in the wake | same link error. The wake variant also gave forward flow down the 35° tail from one start |
+| Start one or two sizes finer, change the settling time, or limit the wall cell's own stress | inconclusive on the faulty reflection. The two-size jump also failed the climb test |
+| Reflect only when the full probe fits, change the normal velocity, or defer friction until after streaming | discarded with the mispaired diagonals. The retained correction derives both pairs from their directions |
+| Ignore loads when most of the gap spans less than three cells, keeping the airflow | with the corrected diagonals, 25° lift missed by 10.27% against 7.28% using all readings on the same climbs |
