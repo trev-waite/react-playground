@@ -28,12 +28,15 @@ function missed(name: string, found: Record<string, number>) {
   return v < lo ? 1 - v / lo : v > hi ? v / hi - 1 : 0;
 }
 
-await checkOut(old);
+if (!picked.length) throw Error("No matching flows");
+if (flags.only && !Object.hasOwn(solvers, flags.only)) throw Error("Use --only=old or --only=new");
+if (!flags.only || flags.only === "old") await checkOut(old);
 const out = resolve(import.meta.dir, flags.out ?? "results.json");
 await mkdir(dirname(out), { recursive: true });
 type Row = { solver: string; flow: string; size: number; shift?: string } & Omit<Result, "trace"> & { trace: Result["trace"] };
 const kept: Row[] = (await Bun.file(out).exists()) ? await Bun.file(out).json() : [];
 const browser = await chrome();
+let failed = false;
 for (const [name, dir] of Object.entries(solvers)) {
   if ((flags.only ?? name) !== name) continue;
   const page = await browser.open(dir);
@@ -44,8 +47,15 @@ for (const [name, dir] of Object.entries(solvers)) {
       const got = await page
         .evaluate(([n, s, h, u, probe]) => window.bench(n, s, h, u, probe), [f.name, size, shift, until, "slant" in flags] as const)
         .catch((e: Error) => (console.error(`${name} ${f.name} ${size}: ${e.message}`), null));
-      if (!got) continue;
-      kept.splice(0, kept.length, ...kept.filter(k => !(k.solver === name && k.flow === f.name && k.size === size && k.shift === flags.shift)), { solver: name, flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
+      const previous = kept.findIndex(k => k.solver === name && k.flow === f.name && k.size === size && k.shift === flags.shift);
+      if (previous >= 0) kept.splice(previous, 1);
+      if (!got || !Object.values(got.found).every(Number.isFinite)) {
+        if (got) console.error(`${name} ${f.name} ${size} produced a non-finite result`);
+        failed = true;
+        await Bun.write(out, JSON.stringify(kept));
+        continue;
+      }
+      kept.push({ solver: name, flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
       const values = Object.entries(got.found).map(([k, v]) => `${k} ${v.toPrecision(4)}`);
       const off = missed(f.name, got.found);
       console.log(`${name.padEnd(5)} ${f.name.padEnd(20)} ${String(size).padStart(4)}  ${values.join("  ")}  ${off === undefined ? "" : `off ${(100 * off).toFixed(1)}%  `}${(got.cells / 1e6).toFixed(2)}M cells  ${(got.memory / 2 ** 20).toFixed(1)} MB  ${got.seconds.toFixed(1)} s  ${(got.rate / 1e6).toFixed(0)}M/s`);
@@ -56,4 +66,4 @@ for (const [name, dir] of Object.entries(solvers)) {
   await page.close();
 }
 // Chrome can hang on its way out with a GPU device open. Leaving kills it.
-process.exit(0);
+process.exit(failed ? 1 : 0);

@@ -4,7 +4,18 @@ import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "../../../src/live/shad
 
 type P = [number, number, number];
 /** A published value: a range where sources differ, and how far past it `air:check` lets a climb end. */
-type Known = { of: string; range: [number, number]; within?: number };
+type Known = { of: string; range: [number, number]; within?: number; absolute?: true };
+
+/** Compare only finite readings. Near-zero references use coefficient units. */
+export function compareLoad({ of, range: [lo, hi], within, absolute }: Known, value: number, error: number) {
+  if (!Number.isFinite(value) || !Number.isFinite(error) || error < 0) throw Error(`Invalid ${of} reading ${value} ± ${error}`);
+  const off = value - Math.max(lo, Math.min(hi, value));
+  const share = lo === 0 || absolute ? null : off / Math.abs(off < 0 ? lo : hi);
+  const verdict = within === undefined ? "    " : Math.abs(share ?? off) > within ? "MISS" : "pass";
+  const difference = !off ? "in range" : share === null ? `${off.toFixed(4)} ${of}` : `${(100 * share).toFixed(1)}%`;
+  return { off, verdict, difference, covered: Math.abs(off) <= error };
+}
+
 type Flow = {
   name: string;
   kind: "vortex" | "cavity" | "step" | "floor" | "body" | "cylinder";
@@ -98,7 +109,8 @@ export const flows: Flow[] = [
   { name: "Sphere Re 100", kind: "body", re: 100, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [1.079, 1.1] }], sizes: [6, 8, 12, 16, 24, 32], from: 20, until: 25 },
   { name: "Sphere Re 200", kind: "body", held: true, re: 200, mesh: () => sphereMesh(1), known: [{ of: "Cd", range: [0.757, 0.81] }], sizes: [6, 8, 12, 16, 24, 32], from: 25, until: 30 },
   { name: "Ahmed 25", ...ahmed(25), known: [{ of: "Cd", range: [0.285, 0.299], within: 0.1 }, { of: "Cl", range: [0.345, 0.345], within: 0.15 }], sizes: [100, 145, 200, 290] },
-  { name: "Ahmed 35", ...ahmed(35), known: [{ of: "Cd", range: [0.257, 0.26], within: 0.1 }], sizes: [100, 145, 200, 290] },
+  // Meile et al. (2011), Fig. 4b. Report the near-zero lift in coefficient units, outside the original percentage score.
+  { name: "Ahmed 35", ...ahmed(35), known: [{ of: "Cd", range: [0.257, 0.26], within: 0.1 }, { of: "Cl", range: [0.004, 0.004], absolute: true }], sizes: [100, 145, 200, 290] },
   { name: "Wing 8", ...wing(8), known: [{ of: "Cd", range: [0.035, 0.037], within: 0.15 }, { of: "Cl", range: [0.6, 0.63], within: 0.15 }], sizes: [72, 100, 145, 200, 290] },
   { name: "Wing 4", ...wing(4), known: [{ of: "Cd", range: [0.017, 0.018], within: 0.15 }, { of: "Cl", range: [0.3, 0.315], within: 0.15 }], sizes: [72, 100, 145, 200, 290] },
   { name: "Wing 0", ...wing(0), known: [{ of: "Cd", range: [0.0118, 0.0118], within: 0.15 }, { of: "Cl", range: [0, 0] }], sizes: [72, 100, 145, 200, 290] },

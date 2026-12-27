@@ -9,7 +9,7 @@
  */
 import { resolve } from "node:path";
 import { orient, readSTL } from "../../../src/live/shaders/AirLab/stl";
-import { drivaer, flows, profileMiss } from "./cases";
+import { compareLoad, drivaer, flows, profileMiss } from "./cases";
 import { chrome, solvers } from "./chrome";
 
 const args = process.argv.slice(2);
@@ -19,10 +19,13 @@ const offered = flags.drivaer ? [...flows, drivaer] : flows;
 const picked = offered.filter(f => f.turbulent && (!words.length || words.some(w => f.name.toLowerCase().includes(w))) && !!f.held === "held" in flags);
 if (!picked.length) throw new Error(`No shape matches. Choose from: ${offered.filter(f => f.turbulent).map(f => f.name).join(", ")}`);
 
-/** How far a value is outside a range. */
-const outside = (v: number, [lo, hi]: [number, number]) => (v < lo ? v - lo : v > hi ? v - hi : 0);
 const out = resolve(import.meta.dir, flags.out ?? "results-climbs.json");
 const kept = [];
+const lift = new Map<string, number[]>();
+// Meile et al. Fig. 4, at 40 m/s with the support loads removed.
+const tunnel: Record<string, [number, number]> = { "Ahmed 25": [0.299, 0.345], "Ahmed 35": [0.279, 0.004] };
+const bodyErrors: [number, number][] = [];
+const mean = (values: number[]) => values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(4) : "—";
 const browser = await chrome();
 let missed = 0;
 const page = await browser.open(solvers.new);
@@ -49,18 +52,30 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
     const steps = await page.evaluate(([name, first, probe]) => window.climb(name, 2, first, probe), [f.name, first, "slant" in flags] as const);
     const path = await page.evaluate(steps => steps.map((_, k) => window.sum(steps.slice(0, k + 1))), steps);
     const end = path.at(-1)!;
-    for (const { of, range, within } of f.known) {
+    const elapsed = steps.reduce((s, step) => s + step.seconds + step.grown, 0);
+    const reference = tunnel[f.name];
+    for (const known of f.known) {
+      const { of, range } = known;
       const value = end.value[of]!,
         error = end.error[of]!;
-      const off = outside(value, range);
-      const share = off / Math.abs(off < 0 ? range[0] : range[1]);
-      const verdict = within === undefined ? "    " : range[0] && Math.abs(share) > within ? "MISS" : "pass";
+      const { off, verdict, difference, covered } = compareLoad(known, value, error);
+      if (of === "Cl" && reference) {
+        const errors = lift.get(f.name) ?? [];
+        errors.push(Math.abs(off));
+        lift.set(f.name, errors);
+      }
       if (verdict === "MISS") missed++;
-      console.log(`${verdict}  ${f.name.padEnd(16)} ${of} ${value.toFixed(4).padStart(8)} ± ${error.toFixed(4)}  published ${[...new Set(range)].join(" to ")}, ${off ? (range[0] ? `${(100 * share).toFixed(1)}%` : value.toFixed(4)) : "in range"}, ${Math.abs(off) <= error ? "inside" : "OUTSIDE"} its error  ${steps.length} grids to ${steps.at(-1)!.size.toFixed(0)} cells, ${(end.peak / 2 ** 20).toFixed(0)} MB, ${end.seconds.toFixed(0)} s`);
+      console.log(`${verdict}  ${f.name.padEnd(16)} ${of} ${value.toFixed(4).padStart(8)} ± ${error.toFixed(4)}  published ${[...new Set(range)].join(" to ")}, ${difference}, ${covered ? "inside" : "OUTSIDE"} its error  ${steps.length} grids to ${steps.at(-1)!.size.toFixed(0)} cells, ${(end.peak / 2 ** 20).toFixed(1)} MiB, ${end.seconds.toFixed(1)} s stepping, ${elapsed.toFixed(1)} s total`);
+    }
+    if (reference) {
+      const [dx, dy] = end.parts.Stilts!;
+      const cd = end.value.Cd! - dx, cl = end.value.Cl! - dy;
+      bodyErrors.push([Math.abs(cd - reference[0]), Math.abs(cl - reference[1])]);
+      console.log(`  Body without supports Cd ${cd.toFixed(4)}, Cl ${cl.toFixed(4)} against ${reference.join(", ")} at 40 m/s`);
     }
     if ("slant" in flags) {
       const finest = steps.filter(s => s.size === steps.at(-1)!.size);
-      const mean = (values: number[]) => values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(4) : "—";
+      console.log("  Finest grids before extrapolation, Cd", mean(finest.map(s => s.found.Cd!)), "Cl", mean(finest.map(s => s.found.Cl!)));
       const parts = Object.keys(finest[0]!.parts ?? {}).map(name => name + " " + mean(finest.map(s => s.parts![name]![0])));
       const speed = finest[0]!.slant?.map((_, i) => mean(finest.flatMap(s => s.slant?.[i] ?? [])));
       console.log("  Finest grids, Cd by part", parts.join(", "));
@@ -74,5 +89,8 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
     kept.push({ flow: f.name, first, path, steps });
     await Bun.write(out, JSON.stringify(kept));
   }
+if (lift.size > 1) lift.set("Both slopes", [...lift.values()].flat());
+for (const [name, errors] of lift) console.log(`${name} mean absolute lift error ${mean(errors)} Cl over ${errors.length} runs`);
+if (bodyErrors.length) console.log("Mean absolute error without supports, Cd", mean(bodyErrors.map(v => v[0])), "Cl", mean(bodyErrors.map(v => v[1])));
 // Chrome can hang on its way out with a GPU device open. Leaving kills it.
 process.exit(missed ? 1 : 0);

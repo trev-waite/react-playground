@@ -409,6 +409,8 @@ export async function createSolver(device: GPUDevice, p: Plan, t: Packed, pipes:
     /** Running mean per cell: velocity and density deviation as 16-bit whole numbers of 1/65534. */
     mean,
     memory: owned.reduce((a, b) => a + b.size, 0),
+    /** Temporary buffers alive alongside both solvers while the new grid inherits the flow. */
+    transferBytes: brief.reduce((a, b) => a + b.size, 0),
     /** Cell updates a level-0 step takes, with every finer level's share. */
     work: levels.reduce((sum, g, l) => sum + 2 ** l * sweep(g), 0),
     dispose,

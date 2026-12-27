@@ -3,6 +3,7 @@ import { createSolver, solverPipelines } from "air-solver/solver";
 import { pack, type Packed, WALL } from "../../../src/live/shaders/AirLab/pack";
 import { packCell } from "./packCell";
 import { estimate } from "../../../src/live/shaders/AirLab/estimate";
+import { average, type Sample, wild } from "../../../src/live/shaders/AirLab/loads";
 import { brief, ladder, nextSize, rungAt, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
@@ -34,9 +35,9 @@ export type Result = {
   trace: Trace;
 };
 /** One grid of a climb. `peak` is what it held while the grid before it was still there. */
-type Step = Result & { size: number; peak: number; grown: number };
+type Step = Result & { size: number; peak: number; transfer: number; grown: number };
 /** Each load's best estimate and error from every grid so far, the most memory held and the seconds taken. */
-type Sum = { value: Record<string, number>; error: Record<string, number>; peak: number; seconds: number };
+type Sum = { value: Record<string, number>; error: Record<string, number>; parts: Record<string, [number, number]>; peak: number; seconds: number };
 declare global {
   interface Window {
     climb(name: string, detail: number, first?: number, probe?: boolean): Promise<Step[]>;
@@ -366,6 +367,7 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
   const area = f.kind === "cylinder" ? p.size[2] * 4 * p.dx0 : (t?.area ?? frontalArea(mesh)) / (mesh.half ? 2 : 1);
   const unit = 1 / (0.5 * 1.225 * p.speed ** 2 * area);
   const trace: Trace = [];
+  const readings: Sample[] = [];
   const parts: NonNullable<Result["parts"]> = {};
   let read = 0,
     seconds = 0;
@@ -376,16 +378,20 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
     if (t >= f.from) {
       read++;
       // The card measures pressure relative to the upstream cell in the running mean.
-      if (keep || slant >= 0) {
+      if (isNew && f.turbulent) {
         const enc = made.device.createCommandEncoder();
         made.solver.average(enc, 1 / read);
         made.device.queue.submit([enc.finish()]);
       }
     }
     const got = await made.solver.loads();
+    if (!got || !got.parts.size || ![...got.parts.values()].every(l => [...l.force, ...l.moment].every(Number.isFinite))) {
+      throw Error(`${f.name} at ${size} cells has missing or invalid loads at ${t} lengths`);
+    }
+    if (keep && t >= f.from) readings.push({ t, loads: got.parts });
     let cd = 0,
       cl = 0;
-    for (const [part, l] of got!.parts) {
+    for (const [part, l] of got.parts) {
       if (part === 255) continue;
       cd += l.force[0] * unit;
       cl += l.force[1] * unit;
@@ -395,9 +401,10 @@ async function body(f: (typeof flows)[number], size: number, shift: number[] = [
       sum[1] += l.force[1] * unit;
     }
     trace.push({ t, seconds, cd, cl });
-    if (!Number.isFinite(cd)) break;
   }
   const late = trace.filter(s => s.t >= f.from);
+  if (!late.length || !late.every(s => Number.isFinite(s.cd) && Number.isFinite(s.cl))) throw Error(`${f.name} at ${size} cells has no usable load average`);
+  if (keep && wild(average(readings), p)) throw Error(`${f.name} at ${size} cells exceeded the card's stability limit`);
   const mean = (k: "cd" | "cl") => late.reduce((sum, s) => sum + s[k], 0) / late.length;
   const found: Record<string, number> = { Cd: mean("cd"), Cl: mean("cl") };
   if (f.known.some(k => k.of === "St")) {
@@ -482,7 +489,8 @@ window.climb = async (name, detail, first = 0, probe = false) => {
     const size = longest(mesh.xyz) / cell;
     const t0 = performance.now();
     const got = await body({ ...f, from: start, until }, size, seat, from, o => (from = o), probe);
-    out.push({ ...got, size, peak: held + got.memory, grown: (performance.now() - t0) / 1000 - got.seconds });
+    const transfer = from!.solver.transferBytes;
+    out.push({ ...got, size, transfer, peak: held + got.memory + transfer, grown: (performance.now() - t0) / 1000 - got.seconds });
     spent += got.seconds;
     pace = got.seconds / work(path, k, at);
     at = finer;
@@ -495,7 +503,16 @@ window.sum = steps => {
   const read = (of: string, size: number) => estimate(steps.map(s => s.size), steps.map(s => s.found[of]!), size);
   const drag = read("Cd", Math.abs(Cd!)),
     lift = read("Cl", Math.hypot(Cd!, Cl!));
-  return { value: { Cd: drag.value, Cl: lift.value }, error: { Cd: drag.error, Cl: lift.error }, peak: Math.max(...steps.map(s => s.peak)), seconds: steps.reduce((all, s) => all + s.seconds, 0) };
+  // As on the card, each part takes the whole model's weight on that grid.
+  const parts: Sum["parts"] = {};
+  steps.forEach((step, i) => {
+    for (const [name, [cd, cl]] of Object.entries(step.parts!)) {
+      const part = (parts[name] ??= [0, 0]);
+      part[0] += drag.weights[i]! * cd;
+      part[1] += lift.weights[i]! * cl;
+    }
+  });
+  return { value: { Cd: drag.value, Cl: lift.value }, error: { Cd: drag.error, Cl: lift.error }, parts, peak: Math.max(...steps.map(s => s.peak)), seconds: steps.reduce((all, s) => all + s.seconds, 0) };
 };
 window.bench = (name, size, shift, until, probe) => {
   const given = flow(name);
