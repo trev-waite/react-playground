@@ -31,8 +31,9 @@
 
 .picture svg {
   display: block;
-  width: 100%;
+  max-width: 100%;
   height: 100%;
+  margin-inline: auto;
   overflow: visible;
 }
 
@@ -178,6 +179,11 @@
   stroke: #d9dce4;
 }
 
+/* A phone too short for the ramp to fill the width keeps it clear of the arrows. */
+@container (width < 400px) {
+  .picture svg { margin-inline: 0; }
+}
+
 .slab {
   --top-lit: #6f8cf5;
   --near-lit: #2448d8;
@@ -242,6 +248,7 @@
 .picture .plot svg {
   position: absolute;
   inset: 0;
+  width: 100%;
 }
 
 .plot .guides {

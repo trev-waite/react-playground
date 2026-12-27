@@ -40,7 +40,7 @@ function seams(angle: number): string {
 /** The motion as a ramp, a slab for each frame. The furthest comes first, so nearer ones cover it. */
 export function Ramp() {
   return (
-    <svg viewBox="0 0 548 492" preserveAspectRatio="xMinYMid" role="img" aria-label="The motion as a ramp, one slab for each frame, with a ball riding up it">
+    <svg viewBox="0 0 548 492" role="img" aria-label="The motion as a ramp, one slab for each frame, with a ball riding up it">
       <path className={styles.target} d={`M${at(0, 0, tall(1)).join(" ")}L${at(FRAMES * PITCH, 0, tall(1)).join(" ")}`} />
       <g data-ramp="">
         {Array.from({ length: FRAMES }, (_, index) => (
