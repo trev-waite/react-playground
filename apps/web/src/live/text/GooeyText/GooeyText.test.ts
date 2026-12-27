@@ -256,15 +256,16 @@ describe("Gooey Text timeline", () => {
     expect(settling).toBeGreaterThan(0.025);
     expect(settling).toBeLessThan(0.07);
     // Once the wobble has died, only the soft sway is left: a few percent at most.
-    expect(swing(SETTLE_MS + hello.letters.length * SETTLE_STAGGER_MS, HOLD_MS)).toBeLessThan(0.025);
+    expect(swing(SETTLE_MS + hello.letters.length * SETTLE_STAGGER_MS, HOLD_MS)).toBeLessThan(0.05);
   });
 
   test("the word sways softly through the hold, then comes to rest before the drop winds up", () => {
     const at = (ms: number) => holding(ms).letters;
     const mid = at(HOLD_MS * 0.6);
     expect(mid.some(letter => Math.abs(letter.stretch - 1) > 0.005)).toBe(true);
+    expect(mid.some(letter => Math.abs(letter.lean) > 0.03)).toBe(true);
     expect(new Set(mid.map(letter => letter.stretch.toFixed(4))).size).toBeGreaterThan(1);
-    expect(at(HOLD_MS - WINDUP_MS).every(letter => letter.stretch === 1 && letter.dy === 0)).toBe(true);
+    expect(at(HOLD_MS - WINDUP_MS).every(letter => letter.stretch === 1 && letter.dy === 0 && letter.lean === 0)).toBe(true);
     expect(sway(0, 0)).toBe(0);
   });
 

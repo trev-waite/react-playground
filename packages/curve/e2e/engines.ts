@@ -325,6 +325,24 @@ export function recordsIn(engine: BrowserType) {
         expect(trace.end).toBe(0);
       }, 20_000);
 
+      test("time.until asks a page whose content security policy forbids eval, and hands its predicate what it was given", async () => {
+        await page.setContent(`<meta http-equiv="Content-Security-Policy" content="script-src 'none'">${BOX}`);
+        const evaluates = () => page.evaluate(() => new Promise<boolean>(resolve => setTimeout(() => {
+          try {
+            resolve(new Function("return true")() as boolean);
+          } catch {
+            resolve(false);
+          }
+        })));
+        expect(await evaluates()).toBe(false);
+        const box = await page.evaluateHandle(() => document.querySelector<HTMLElement>("#box")!);
+        const trace = await record(page, async time => {
+          await page.evaluate(() => void setTimeout(() => (document.querySelector<HTMLElement>("#box")!.style.width = "150px"), 45));
+          await time.until(({ box, width }) => (box as unknown as HTMLElement).offsetWidth === width, { box, width: 150 });
+        }, { tracks: BOX_X, tailMs: 0, frameMs: 10 });
+        expect(trace.actionEnd).toBe(50);
+      }, 20_000);
+
       test("time.until sees a finish event on its frame, even at the deadline", async () => {
         await page.setContent(BOX);
         const trace = await record(page, async time => {
@@ -431,6 +449,28 @@ export function recordsIn(engine: BrowserType) {
         );
         // Each engine orders the events of one frame its own way. Curve's copies are not the browser's, so not trusted.
         expect((await seen()).toSorted()).toEqual(["animationend fade 0.02 false", "finish 30 50", "finish CSSAnimation", "finish CSSTransition", "transitionend left 0.04 false"]);
+      }, 20_000);
+
+      test("an animation that finishes stands exactly at its end, whenever the recording ran", async () => {
+        await page.setContent(BOX);
+        for (let run = 0; run < 8; run++) {
+          await record(
+            page,
+            async time => {
+              await page.evaluate(() => {
+                const seen: string[] = [];
+                for (const ms of [16.7, 33.3, 47.123]) {
+                  const animation = document.querySelector("#box")!.animate([{ opacity: 1 }, { opacity: 0 }], ms);
+                  animation.onfinish = event => seen.push(`${ms} ${event.currentTime} ${animation.currentTime}`);
+                }
+                Object.assign(window, { seen });
+              });
+              await time.advance(80);
+            },
+            { tracks: BOX_X, tailMs: 0 },
+          );
+          expect(await seen()).toEqual(["16.7 16.7 16.7", "33.3 33.3 33.3", "47.123 47.123 47.123"]);
+        }
       }, 20_000);
 
       test("an animation's listener added before it plays hears each of its events once", async () => {

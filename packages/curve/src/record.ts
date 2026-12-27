@@ -78,11 +78,18 @@ export async function record(
   const time: Time = {
     advance: ms => move(() => page.evaluate(([id, by]) => (window as InPage).__curve!.advance(id, by), [recording, ms] as const)),
     async until(predicate, arg, { withinMs = UNTIL_MS } = {}) {
-      for (let waited = 0; ; waited += frameMs) {
-        await move(() => page.evaluate(([id, step]) => (window as InPage).__curve!.flush(id, step), [recording, waited ? "next-frame" : undefined] as const));
-        if (await page.evaluate(predicate, arg)) return;
-        if (waited >= withinMs) throw new Error(`Curve: time.until's predicate was still false after ${withinMs} ms of page time.`);
-      }
+      let found = false;
+      await move(async () => {
+        found = await page.evaluate(
+          ([id, source, given, within]) => {
+            // Evaluated as Playwright evaluates a function it is handed, so the page's content security policy allows it.
+            const asked = window.eval(`(${source})`) as (arg: unknown) => unknown;
+            return (window as InPage).__curve!.until(id, () => asked(given), within);
+          },
+          [recording, String(predicate), arg, withinMs] as const,
+        );
+      });
+      if (!found) throw new Error(`Curve: time.until's predicate was still false after ${withinMs} ms of page time.`);
     },
   };
   let watch: ReturnType<typeof setTimeout> | undefined;

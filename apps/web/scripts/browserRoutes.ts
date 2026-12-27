@@ -475,6 +475,25 @@ async function checkTinyWorlds(page: Page) {
   await scene("Survey");
   await button("Fly skiff").click();
   await card.locator('[data-driving="skiff"]').waitFor();
+  const heading = async () => parseInt((await model.locator("text", { hasText: "°" }).textContent()) ?? "", 10);
+  const drag = async (dx: number) => {
+    const view = await model.boundingBox();
+    if (!view) throw new Error("The skiff's view disappeared.");
+    const at = { x: view.x + view.width / 2, y: view.y + view.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + dx, at.y, { steps: 5 });
+    await page.mouse.up();
+  };
+  const before = await heading();
+  await drag(80);
+  expect(
+    await within(async () => {
+      const turned = ((await heading()) - before + 360) % 360;
+      return turned > 5 && turned < 180;
+    }),
+    "dragging right from inside a Tiny World should turn the view right",
+  );
   await model.press("Escape");
   await scene("Solstice");
   // Each world downloads when picked. Wait for Solstice's own control before walking in it.

@@ -277,8 +277,8 @@ describe("observeFit", () => {
 
   type Laid = { width: string; height: string; transform: string };
 
-  /** A card's preview on a fake DOM, driven the way the deck drives it. `canvas` gives it a canvas that takes the stage's size. */
-  async function flyingPreview({ canvas = false, mounted = "page" as "tile" | "page" } = {}) {
+  /** A card's preview on a fake DOM, driven the way the deck drives it. `canvas` gives it a canvas that takes the stage's size, marked `data-own-size` when "own". */
+  async function flyingPreview({ canvas = false as boolean | "own", mounted = "page" as "tile" | "page" } = {}) {
     const { observeFit } = await import("./fitPreview");
 
     const values: Record<string, string> = {};
@@ -303,8 +303,8 @@ describe("observeFit", () => {
           return layoutHeight();
         },
       },
-      querySelectorAll: () =>
-        canvas ? [{ get width() { return Math.round(layoutWidth()); }, get height() { return Math.round(layoutHeight()); } }] : [],
+      querySelectorAll: (selector: string) =>
+        canvas && !(canvas === "own" && selector.includes(":not([data-own-size])")) ? [{ get width() { return Math.round(layoutWidth()); }, get height() { return Math.round(layoutHeight()); } }] : [],
     };
     // The card as the deck lays it out, and the padding its stage has at each end: a tile's 16px, a page's chrome and footer.
     const cards = { tile: { width: 288, height: 288 }, page: { width: 1408, height: 868 } };
@@ -402,6 +402,11 @@ describe("observeFit", () => {
       if (frame > 0) expect(parseFloat(width)).toBeGreaterThan(parseFloat(widths(flying)[frame - 1]!));
     });
     expect(flying.at(-1)!.width).toBe("1360px");
+  });
+
+  test("a canvas that resizes for its own reasons leaves the preview laying out every frame", async () => {
+    const { fly } = await flyingPreview({ canvas: "own" });
+    expect(new Set(widths(fly(1).flying)).size).toBe(30);
   });
 
   test("the preview eases into its page layout before holding it", async () => {

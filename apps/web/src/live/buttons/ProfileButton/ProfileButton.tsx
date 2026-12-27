@@ -4,23 +4,12 @@ import { SegmentedControl } from "@/live/controls/SegmentedControl/SegmentedCont
 import { Switch } from "@/live/controls/Switch/Switch";
 import { CLOSE_RATE, MAX_PORTRAIT, OPEN_MS, geometry, tracks, type Geometry } from "./portal";
 import { HOVER_MS, TRACE_MARGIN, beadAt, gathered, meltIn, type Dot } from "./presence";
-import { ROOM_COLOR, paintSilhouette } from "./silhouette";
+import { ROOM_COLOR, paintSilhouette, shrinkInto } from "./silhouette";
 import styles from "./ProfileButton.module.css";
 
 type Profile = { name: string; handle: string };
 
 const VISIBILITY = ["Public", "Friends", "Only me"] as const;
-
-function Silhouette({ className, pixels }: { className?: string; pixels?: number }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useLayoutEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    paintSilhouette(canvas, pixels ?? Math.max(16, Math.round(canvas.clientWidth * dpr)));
-  }, [pixels]);
-  return <canvas ref={ref} className={className} aria-hidden="true" />;
-}
 
 type Flight = {
   animations: Animation[];
@@ -231,8 +220,19 @@ export function ProfileButton({ profile, size = 72 }: ProfileButtonProps) {
   const beadRef = useRef<SVGPathElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
   const cockpit = useRef<Cockpit>({ flight: null });
+  const faceRef = useRef<HTMLCanvasElement>(null);
+  const portraitFaceRef = useRef<HTMLCanvasElement>(null);
   const onlineId = useId();
   const [online, setOnline] = useState(true);
+
+  useLayoutEffect(() => {
+    const [face, portrait] = [faceRef.current, portraitFaceRef.current];
+    if (!face || !portrait) return;
+    const dpr = Math.max(2, Math.min(window.devicePixelRatio || 1, 3));
+    paintSilhouette(portrait, Math.round(MAX_PORTRAIT * dpr));
+    // One picture at two sizes, so nothing changes when the window's first frame replaces the button.
+    shrinkInto(face, portrait, Math.round(size * dpr));
+  }, [size]);
 
   function layers(): Layers | null {
     const [stage, avatar, portal, room, portrait, content, trace] = [
@@ -388,13 +388,13 @@ export function ProfileButton({ profile, size = 72 }: ProfileButtonProps) {
         onBlur={release}
         onClick={enter}
       >
-        <Silhouette className={styles.avatarFace} />
+        <canvas ref={faceRef} className={styles.avatarFace} aria-hidden="true" />
       </button>
       <span ref={presenceRef} className={styles.presence} data-online={online || undefined} aria-hidden="true" />
       <div ref={portalRef} className={styles.portal}>
         <div ref={roomRef} className={styles.room} role="dialog" aria-label={`${profile.name}'s profile`} inert={!open}>
           <div ref={portraitRef} className={styles.portrait}>
-            <Silhouette className={styles.portraitFace} pixels={MAX_PORTRAIT * 2} />
+            <canvas ref={portraitFaceRef} className={styles.portraitFace} aria-hidden="true" />
           </div>
           <div ref={contentRef} className={styles.content}>
             <button ref={backRef} type="button" className={styles.back} aria-label="Zoom back out" onClick={leave}>

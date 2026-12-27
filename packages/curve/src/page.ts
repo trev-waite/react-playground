@@ -14,8 +14,12 @@ export type InPageCurve = {
   start: (tracks: Track[], frameMs: number) => Promise<string>;
   /** Moves the page's time on by `ms`: due timers fire at their own times, and every frame it crosses runs and is sampled. */
   advance: (recording: string, ms: number) => Promise<void>;
-  /** Delivers input and observer reports at the current time, or one frame later after a read-only predicate. */
-  flush: (recording: string, step?: "next-frame") => Promise<void>;
+  /**
+   * Moves time on a frame at a time until the read-only `predicate` returns true, asking it first at the current time:
+   * each time after what the browser delivered by then, such as input, an observer's report or a finish event, has run.
+   * Resolves to whether it did within `withinMs` of page time. An error it throws rejects, and leaves the recording as it is.
+   */
+  until: (recording: string, predicate: () => unknown, withinMs: number) => Promise<boolean>;
   /** Advances `tailMs`, then hands the page's time back to the real clock and returns the trace for `parseTrace` to check. */
   finish: (recording: string, tailMs: number) => Promise<TraceData>;
   /** Ends the recording and hands time back, failing a start, advance or finish still running. */
@@ -46,7 +50,8 @@ function installCurve() {
   // How many of the page's tasks may run without its time moving on, as a loop of messages each posting the next would
   // forever. The browser's own clamp keeps a loop of timers moving.
   const STILL_TASKS = 10_000;
-  // How many pieces of the page's work Curve runs in one browser frame before going on in the next.
+  // How many pieces of the page's work Curve makes room for in a browser frame. Work that outgrows it goes on in the
+  // next, with twice the room each time, so a busy page renders part way through as rarely as it can.
   const SLOTS = 32;
 
   // Not every browser has idle callbacks, and a page that looks for them there should still find none.
@@ -65,6 +70,7 @@ function installCurve() {
     close: MessagePort.prototype.close,
     onmessage: Object.getOwnPropertyDescriptor(MessagePort.prototype, "onmessage")!,
     listen: EventTarget.prototype.addEventListener,
+    timelineTime: Object.getOwnPropertyDescriptor(AnimationTimeline.prototype, "currentTime")!,
     MutationObserver,
   };
   const onGrid = (time: number) => Math.round(time * GRID) / GRID;
@@ -199,6 +205,18 @@ function installCurve() {
     },
   });
 
+  // The document's timeline reads the time of the frame last rendered, as the browser's does. While time runs again after
+  // a recording, the browser's last frame may be from just before it was handed back, which must not show as a step back.
+  let framed = 0;
+  Object.defineProperty(AnimationTimeline.prototype, "currentTime", {
+    ...native.timelineTime,
+    get(this: AnimationTimeline) {
+      const time = native.timelineTime.get!.call(this) as CSSNumberish | null;
+      if (this !== document.timeline || typeof time !== "number") return time;
+      return held === null ? Math.max(framed, time - lag) : framed;
+    },
+  });
+
   performance.now = now;
   // Whole milliseconds, as the real Date gives them. Read once: the two real clocks drift apart by fractions of a
   // millisecond between reads, which held time must not show. A recording's start moves it so Date never jumps.
@@ -307,7 +325,7 @@ function installCurve() {
     const init = { bubbles: event.bubbles, cancelable: event.cancelable, composed: event.composed };
     if (event instanceof AnimationEvent) return new AnimationEvent(event.type, { ...init, animationName: event.animationName, elapsedTime: event.elapsedTime, pseudoElement: event.pseudoElement });
     if (event instanceof TransitionEvent) return new TransitionEvent(event.type, { ...init, propertyName: event.propertyName, elapsedTime: event.elapsedTime, pseudoElement: event.pseudoElement });
-    if (typeof AnimationPlaybackEvent === "function" && event instanceof AnimationPlaybackEvent) return new AnimationPlaybackEvent(event.type, { ...init, currentTime: event.currentTime, timelineTime: event.timelineTime === null ? null : now() });
+    if (typeof AnimationPlaybackEvent === "function" && event instanceof AnimationPlaybackEvent) return new AnimationPlaybackEvent(event.type, { ...init, currentTime: atRest(event.target as Animation, event.currentTime), timelineTime: event.timelineTime === null ? null : now() });
     return new Event(event.type, init);
   };
   const defer = (event: Event) => {
@@ -372,10 +390,20 @@ function installCurve() {
     finish: Animation.prototype.finish,
     updatePlaybackRate: Animation.prototype.updatePlaybackRate,
     rate: Object.getOwnPropertyDescriptor(Animation.prototype, "playbackRate")!,
+    time: Object.getOwnPropertyDescriptor(Animation.prototype, "currentTime")!,
   };
   const nativeRate = (animation: Animation) => nativeAnimation.rate.get!.call(animation) as number;
   const setNativeRate = (animation: Animation, rate: number) => nativeAnimation.rate.set!.call(animation, rate);
   const endOf = (animation: Animation) => Number(animation.effect?.getComputedTiming().endTime ?? 0);
+  // One that finishes goes back to its own clock, which works out where it stands from two real times, so it can come out
+  // a rounding error from the end it is at, by an amount that changes from run to run.
+  const atRest = (animation: Animation, time: CSSNumberish | null) => (typeof time === "number" ? ([0, endOf(animation)].find(end => Math.abs(time - end) < 1e-6) ?? time) : time);
+  Object.defineProperty(Animation.prototype, "currentTime", {
+    ...nativeAnimation.time,
+    get(this: Animation) {
+      return atRest(this, nativeAnimation.time.get!.call(this) as CSSNumberish | null);
+    },
+  });
   // The page time of the next frame, where an animation started now begins, as a browser starts it at its next frame.
   const upcoming = () => (recording ? onGrid(recording.since + (recording.count + 1) * recording.frameMs) : held!);
   /** A playback rate as the browser takes one: a finite number, or a TypeError. */
@@ -583,6 +611,7 @@ function installCurve() {
       holdIdle(id, idle);
     }
     setHeld(to);
+    framed = held!;
     intercept();
     for (const type of INPUT) native.listen.call(window, type, meetSoon, { capture: true });
     changed.observe(document, { subtree: true, childList: true, attributes: true });
@@ -612,7 +641,7 @@ function installCurve() {
   const scale = (style: CSSStyleDeclaration) => {
     const { a, b } = new DOMMatrixReadOnly(style.transform === "none" ? undefined : style.transform);
     const own = style.scale === "none" ? 1 : Number.parseFloat(style.scale);
-    return Math.hypot(a, b) * own;
+    return Math.hypot(a, b) * Math.abs(own);
   };
 
   // Group once, but resolve elements anew each frame so replacements and visibility changes show up.
@@ -712,7 +741,7 @@ function installCurve() {
             native.clearTimeout(timeout);
             // An animation this frame started, such as a transition the runner's input made, is held from here.
             if (held !== null) call(meet);
-            if (units) return frame(SLOTS);
+            if (units) return frame(count * 2);
             // A message posted from a frame is handled once that frame has rendered.
             void task().then(() => {
               if (rendering?.fail !== fail) return;
@@ -756,6 +785,7 @@ function installCurve() {
     }
     setHeld(until);
     if (!frame) return;
+    framed = held!;
     const asked = frames.size ? [...frames] : null;
     yield () => animate(until);
     if (!asked) return;
@@ -791,21 +821,29 @@ function installCurve() {
     still(current);
   };
 
-  const advanceBy = async (current: Recording, ms: number, afterInput = true) => {
+  /** The page's work up to the next frame and that frame, which moves the recording's time to it. */
+  function* nextFrame(current: Recording): Generator<Unit> {
+    current.elapsed = (current.count + 1) * current.frameMs;
+    yield* work(current, onGrid(current.since + current.elapsed), true);
+  }
+  /** Counts and samples the frame just rendered. */
+  const framePainted = (current: Recording) => {
+    still(current);
+    current.count++;
+    sample(current);
+    // Idle work asked for from here on waits for the next frame.
+    if (idles.size) current.owed = { ids: [...idles.keys()], until: upcoming() };
+  };
+
+  const advanceBy = async (current: Recording, ms: number) => {
     // What the browser does in its next frame after the runner's input, such as resize observers, happens at the time
     // the input came, before time moves on.
-    if (afterInput) await paint(current);
+    await paint(current);
     // Frames sit on a fixed grid from the start, so moving time in uneven steps never shifts one.
     const target = current.elapsed + ms;
     while ((current.count + 1) * current.frameMs <= target + 1e-9) {
-      current.elapsed = (current.count + 1) * current.frameMs;
-      const at = onGrid(current.since + current.elapsed);
-      await render(work(current, at, true));
-      still(current);
-      current.count++;
-      sample(current);
-      // Idle work asked for from here on waits for the next frame.
-      if (idles.size) current.owed = { ids: [...idles.keys()], until: upcoming() };
+      await render(nextFrame(current));
+      framePainted(current);
     }
     current.elapsed = Math.max(target, current.elapsed);
     const until = onGrid(current.since + current.elapsed);
@@ -839,16 +877,42 @@ function installCurve() {
     return moving(current, () => advanceBy(current, ms));
   };
 
-  const flush = async (id: string, step?: "next-frame") => {
+  const until = async (id: string, predicate: () => unknown, withinMs: number) => {
     const current = active(id);
-    return moving(current, async () => {
-      // Between polls the runner only read the page. The paint after the step still delivers finish and scroll events.
-      if (step === "next-frame") await advanceBy(current, current.frameMs, false);
+    if (!(withinMs >= 0 && Number.isFinite(withinMs))) throw new Error(`Curve: withinMs should be 0 or more; got ${withinMs}.`);
+    // Asked in a browser frame of its own turn, after the page's work due by then; when it says no, the next frame runs in
+    // that same browser frame, so waiting takes no more real time than advancing as far.
+    const answer: { found: boolean } | { error: unknown } = await moving(current, async () => {
       await paint(current);
-      // What that frame delivered, such as an observer's report, runs before the runner reads the page.
-      if (due(current, held!)) await render(work(current, held!, false));
-      still(current);
+      const from = current.elapsed;
+      // How long after its last frame it was asked: it is asked as long after each one that follows.
+      const past = from - current.count * current.frameMs;
+      for (;;) {
+        const target = current.count * current.frameMs + past;
+        let answered: { found: boolean } | { error: unknown } | undefined;
+        const step = function*(): Generator<Unit> {
+          current.elapsed = target;
+          yield* work(current, onGrid(current.since + target), false);
+          try {
+            const says = predicate();
+            if (typeof (says as PromiseLike<unknown> | null)?.then === "function") throw new Error("Curve: time.until's predicate returned a promise, which could only settle while time moves; return the answer itself.");
+            if (says) answered = { found: true };
+            else if (target - from >= withinMs - 1e-9) answered = { found: false };
+          } catch (error) {
+            answered = { error };
+          }
+          if (!answered) yield* nextFrame(current);
+        };
+        await render(step());
+        if (answered) {
+          still(current);
+          return answered;
+        }
+        framePainted(current);
+      }
     });
+    if ("error" in answer) throw answer.error;
+    return answer.found;
   };
 
   const finish = async (id: string, tailMs: number) => {
@@ -866,7 +930,7 @@ function installCurve() {
     if (recording?.id === id) end(recording);
   };
 
-  global.__curve = { start, advance, flush, finish, cancel };
+  global.__curve = { start, advance, until, finish, cancel };
 }
 
 /**

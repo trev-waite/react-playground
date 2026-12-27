@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { frames, glide, one, smooth, snapped, spring, still, trace, stalls, uneven, without } from "./fixtures.ts";
+import { frames, glide, one, pausedBack, smooth, snapped, spring, still, teleports, trace, stalls, uneven, without } from "./fixtures.ts";
 import { analyze, parseTrace, type Check } from "./index.ts";
 
 // What each check decides. How a finding reads is pinned in golden.test.ts.
@@ -44,6 +44,69 @@ describe("a stall part way", () => {
     expect(one(still, frames(600), check)).toMatchObject({ status: "fail", reason: "never-moved" });
     expect(one(still, [0, 200, 400], check)).toMatchObject({ status: "inconclusive", reason: "few-samples" });
     expect(one(still, frames(600, 120), check)).toMatchObject({ status: "inconclusive", reason: "coarse-frames" });
+  });
+});
+
+describe("a stall on the way back", () => {
+  const check: Check = { check: "stall", track: "x" };
+
+  test("fails a pause on the return of a motion out and back, and not a hold where it turned", () => {
+    expect(one(pausedBack, frames(1000), check)).toMatchObject({ status: "fail", reason: "stall" });
+    expect(one(t => 100 - pausedBack(t), frames(1000), check)).toMatchObject({ status: "fail", reason: "stall" });
+    const heldOut = (t: number) => 100 * smooth(Math.min(1, t / 300)) - 100 * smooth(Math.min(1, Math.max(0, (t - 700) / 300)));
+    expect(one(heldOut, frames(1200), check).status).toBe("pass");
+  });
+
+  test("counts only moves as big as the whole motion asks for, so a wobble as it lands is no pause", () => {
+    const wobbles = (t: number) => glide(t) + (t > 600 && t < 900 ? 4 * Math.sign(Math.sin(t / 40)) : 0);
+    expect(one(wobbles, frames(1200), check).status).toBe("pass");
+  });
+});
+
+describe("a jump anywhere", () => {
+  const check: Check = { check: "jump", track: "x" };
+
+  test("passes easings and springs, however quick their start, and a linear move's hard stop", () => {
+    const quint = (t: number) => 100 * (1 - (1 - Math.min(1, t / 200)) ** 5);
+    for (const motion of [glide, stalls, spring, quint, (t: number) => Math.min(100, t / 3)]) {
+      expect(one(motion, frames(900), check).status).toBe("pass");
+      expect(one(motion, frames(900, 1000 / 120), check).status).toBe("pass");
+    }
+  });
+
+  test("fails one part way, which no other check sees, saying when and how far", () => {
+    const others: Check[] = [{ check: "stall", track: "x" }, { check: "snap", track: "x", to: 100, within: 0.5 }, { check: "overshoot", track: "x", to: 100, max: 0.5 }, { check: "settle", track: "x", to: 100, within: 0.5 }];
+    expect(analyze(trace(teleports, frames(900), 520), others).map(({ status }) => status)).toEqual(["pass", "pass", "pass", "pass"]);
+    const finding = one(teleports, frames(900), check);
+    expect(finding).toMatchObject({ status: "fail", reason: "jump" });
+    expect(finding.at).toBeCloseTo(300, 6);
+    expect(finding.observed).toBeGreaterThan(40);
+  });
+
+  test("fails one at the start, one at the end, and a whole move made in one frame", () => {
+    const leaps = (t: number) => (t < 100 ? 0 : 40 + 0.6 * glide(t));
+    for (const motion of [leaps, snapped, (t: number) => (t < 200 ? 0 : 100)]) expect(one(motion, frames(900), check)).toMatchObject({ status: "fail", reason: "jump" });
+  });
+
+  test("fails a value that flashes away for one frame, though the frame beside each jump moved as far", () => {
+    const flashes = (t: number) => (t > 210 && t < 225 ? 0 : 100);
+    expect(one(t => glide(t) * (flashes(t) / 100), frames(900), check)).toMatchObject({ status: "fail", reason: "jump" });
+  });
+
+  test("takes a bigger step where the check allows one", () => {
+    expect(one(teleports, frames(900), { ...check, allowedShare: 0.5 }).status).toBe("pass");
+    expect(one(teleports, frames(900), { ...check, allowedSpeedup: 50 }).status).toBe("pass");
+  });
+
+  test("cannot tell where a dropped frame split the jump or hid the speed beside it, or a gap or an unwatched end could hold one", () => {
+    expect(one(teleports, without(frames(900), 299, 301), check)).toMatchObject({ status: "inconclusive", reason: "dropped-frame" });
+    expect(one(teleports, without(frames(900), 310, 320), check)).toMatchObject({ status: "inconclusive", reason: "dropped-frame" });
+    expect(one(teleports, without(frames(900), 260, 340), check)).toMatchObject({ status: "inconclusive", reason: "gap" });
+    expect(analyze(trace(glide, frames(600), 520, 700), [check])[0]).toMatchObject({ status: "inconclusive", reason: "gap" });
+    // Never moving more than a fiftieth of the way in a frame, it had no speed to jump with.
+    expect(one(t => Math.min(100, t / 10), without(frames(1200), 300, 400), check).status).toBe("pass");
+    expect(one(teleports, frames(900, 30), check)).toMatchObject({ status: "inconclusive", reason: "coarse-frames" });
+    expect(one(still, frames(600), check)).toMatchObject({ status: "fail", reason: "never-moved" });
   });
 });
 
@@ -265,6 +328,11 @@ describe("where each rule's edge lies", () => {
     const tight: Check = { check: "snap", track: "x", to: -1, within: 0, allowedStep: 0, allowedSpeedup: 1, windowMs: 8, maxGapMs: 45 };
     expect(judged(approach, 18, tight)).toBe("fail");
     expect(judged(approach, 18, tight, index => index !== 23)).not.toBe("pass");
+    // Dropped in the landing step, it hides the value slowing to a turn, from which it snapped back in.
+    const turns = [0, 4, 8, 10, 9.3, 8.93, 8.85, 8.803, 8.787, 8.794, 8.8165, 8.85, 8.9, 8.95, 9];
+    const back: Check = { check: "snap", track: "x", to: 9, within: 0.1836, allowedStep: 0, allowedSpeedup: 2, windowMs: 8 };
+    expect(judged(turns, 13, back)).toBe("fail");
+    expect(judged(turns, 13, back, index => index !== 9)).toBe("inconclusive");
     // Dropped just before the landing, the last step could have been half as big.
     const eased = [0, 10, 20, 30, 40, 50, 50, 51, 52, 52, 52];
     const soft: Check = { check: "snap", track: "x", to: 52, within: 0.5, allowedStep: 1, allowedSpeedup: 1, windowMs: 16 };

@@ -3,7 +3,7 @@ import { Stage } from "@/live/kit/Stage/Stage";
 import { useShowcaseSteps } from "@/live/kit/useShowcaseSteps";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { codeIn, digitsIn } from "./paste";
-import { BOX, DIGITS, FALL_MS, floors, lineStart, tick } from "./strokes";
+import { BOX, DIGITS, FALL_MS, floors, floorWeight, lineStart, shakeAt, tick } from "./strokes";
 import styles from "./CodeField.module.css";
 
 /** A whole code is left standing this long before it is judged, so its last digit is seen to land. */
@@ -58,6 +58,8 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   const hintId = useId();
 
   const right = state === "right";
+  /** Red holds until the next digit is typed. The words stay longer, to be read. */
+  const refused = state === "wrong" && !code;
   const hint = state === "failed" ? messages.failed ?? COULD_NOT_CHECK : messages[state === "checking" ? "asking" : state];
 
   useEffect(() => () => {
@@ -141,7 +143,7 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   return (
     <Stage className={styles.stage}>
       <div className={styles.layout}>
-        <div ref={rootRef} className={styles.field} data-state={state}>
+        <div ref={rootRef} className={styles.field} data-state={state} data-refused={refused || undefined}>
           <svg className={styles.lines} viewBox={`0 0 ${BOX.width} ${BOX.height}`} aria-hidden="true">
             <path ref={pathRef} />
           </svg>
@@ -161,7 +163,7 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
             autoComplete="one-time-code"
             aria-label={label}
             aria-busy={state === "checking"}
-            aria-invalid={state === "wrong"}
+            aria-invalid={refused}
             aria-describedby={hintId}
             value={code}
             onChange={event => onType(event.target.value)}
@@ -176,7 +178,7 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
             }}
           />
         </div>
-        <p id={hintId} className={styles.hint} role="status">
+        <p id={hintId} className={styles.hint} data-refused={refused || undefined} role="status">
           <span key={`${fallen.count}-${hint}`}>{hint}</span>
         </p>
       </div>
@@ -216,9 +218,10 @@ function startLines(root: HTMLElement, path: SVGPathElement) {
   let dropped = FALL_MS;
 
   function paint() {
-    const { path: d, weight } = folded > 0 ? tick(folded) : { path: floors(dropped), weight: tick(0).weight };
+    const { path: d, weight } = folded > 0 ? tick(folded) : { path: floors(dropped), weight: floorWeight(reduced.matches ? FALL_MS : dropped) };
     path.setAttribute("d", d);
     path.style.strokeWidth = String(weight);
+    root.style.setProperty("--shake", `${((shakeAt(dropped) / BOX.width) * 100).toFixed(3)}cqw`);
   }
 
   const loop = visibleLoop(root, (_, delta) => {

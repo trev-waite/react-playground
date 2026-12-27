@@ -43,7 +43,11 @@ const DISSOLVING_ATTR = "data-dissolving";
 const ALPHA_LEVELS = 12;
 const FAR_FADE_START = 10;
 const FAR_FADE_END = 70;
-const EDGE_FADE = 16;
+const FAR_FADE = 0.35;
+/** The canvas's room around the text at rest, in ems: enough for the idle hint. Dots that fly further widen it. */
+const BLEED_EM = 0.8;
+/** How much more room than a dot needs the canvas takes, so a burst widens it a few times, not every frame. */
+const BLEED_GROWTH = 1.5;
 const BRUSH_VELOCITY_DECAY = 0.72;
 const GRID_CELL = 24;
 const DIRTY_PAD = 2;
@@ -79,10 +83,13 @@ export class ParticleField {
   private hint: { x: number; y: number } | null = null;
   private hintBrush: Brush = { ...HINT_BRUSH, x: 0, y: 0, vx: 0, vy: 0 };
 
-  private originX = 0;
-  private originY = 0;
-  private canvasWidth = 0;
-  private canvasHeight = 0;
+  private textLeft = 0;
+  private textTop = 0;
+  private textWidth = 0;
+  private textHeight = 0;
+  private restBleed = 0;
+  private bleedX = 0;
+  private bleedY = 0;
   private painted: Box | null = null;
   private repaintAll = true;
 
@@ -108,6 +115,7 @@ export class ParticleField {
     text.addEventListener("pointerleave", this.onPointerLeave);
     text.addEventListener("pointerup", this.onPointerEnd);
     text.addEventListener("pointercancel", this.onPointerEnd);
+    text.addEventListener("touchmove", this.onTouchMove, { passive: false });
     elements.root.addEventListener("transitionend", this.onInkChange);
     this.resizeObserver.observe(elements.root);
     void document.fonts?.ready.then(() => this.refresh());
@@ -125,6 +133,7 @@ export class ParticleField {
     text.removeEventListener("pointerleave", this.onPointerLeave);
     text.removeEventListener("pointerup", this.onPointerEnd);
     text.removeEventListener("pointercancel", this.onPointerEnd);
+    text.removeEventListener("touchmove", this.onTouchMove);
     this.elements.root.removeEventListener("transitionend", this.onInkChange);
     this.setDissolving(false);
     this.clear();
@@ -171,6 +180,11 @@ export class ParticleField {
     this.brush = null;
     this.lastPointer = null;
     this.animate();
+  };
+
+  /** A finger sweeping the text blows its ink about, and never scrolls the page. */
+  private readonly onTouchMove = (event: TouchEvent) => {
+    if (event.touches.length === 1 && event.cancelable) event.preventDefault();
   };
 
   private beginPointer(event: PointerEvent) {
@@ -220,15 +234,32 @@ export class ParticleField {
 
   private relayout(force: boolean) {
     this.syncFill();
-    this.syncCanvasSize();
     this.rebuild(force);
-    const dpr = effectiveDpr();
-    const { text, canvas } = this.elements;
-    this.originX = Math.round((text.offsetLeft - canvas.offsetLeft) * dpr) / dpr;
-    this.originY = Math.round((text.offsetTop - canvas.offsetTop) * dpr) / dpr;
-    this.canvasWidth = canvas.clientWidth;
-    this.canvasHeight = canvas.clientHeight;
-    this.repaintAll = true;
+    const { text } = this.elements;
+    this.textLeft = text.offsetLeft;
+    this.textTop = text.offsetTop;
+    this.textWidth = text.offsetWidth;
+    this.textHeight = text.offsetHeight;
+    this.restBleed = this.bleedX = this.bleedY = Math.ceil(BLEED_EM * DESIGN_FONT_PX * this.unit);
+    this.placeCanvas();
+  }
+
+  /** Widens the canvas when a dot is about to leave it, so only the page around it ever cuts one off. */
+  private makeRoom(box: Box) {
+    const x = Math.max(-box.left, box.right - this.textWidth) + DIRTY_PAD;
+    const y = Math.max(-box.top, box.bottom - this.textHeight) + DIRTY_PAD;
+    // The hint never stops drawing, so once the dots are home it should not keep a burst's canvas on screen.
+    if (!this.brush && x <= this.restBleed && y <= this.restBleed) return this.giveBackRoom();
+    if (x <= this.bleedX && y <= this.bleedY) return;
+    if (x > this.bleedX) this.bleedX = Math.ceil(x * BLEED_GROWTH);
+    if (y > this.bleedY) this.bleedY = Math.ceil(y * BLEED_GROWTH);
+    this.placeCanvas();
+  }
+
+  private giveBackRoom() {
+    if (this.bleedX === this.restBleed && this.bleedY === this.restBleed) return;
+    this.bleedX = this.bleedY = this.restBleed;
+    this.placeCanvas();
   }
 
   private animate() {
@@ -244,6 +275,7 @@ export class ParticleField {
   private rest() {
     this.setDissolving(false);
     this.clear();
+    this.giveBackRoom();
   }
 
   private render(dtMs: number): boolean {
@@ -282,7 +314,6 @@ export class ParticleField {
   private draw(ink: InkAtlas, drawInk: boolean) {
     const ctx = this.ctx;
     const dpr = ink.dpr;
-    const { originX, originY, canvasWidth: width, canvasHeight: height } = this;
     const active = this.sim.activeIndices;
     const lifts = this.sim.lift;
     const cell = ink.step / dpr;
@@ -297,28 +328,27 @@ export class ParticleField {
         continue;
       }
       const particle = this.particles[i]!;
-      const x = originX + particle.x;
-      const y = originY + particle.y;
-      const homeX = originX + particle.homeX;
-      const homeY = originY + particle.homeY;
+      const { x, y, homeX, homeY } = particle;
       box.left = Math.min(box.left, x - dot, homeX - cell);
       box.top = Math.min(box.top, y - dot, homeY - cell);
       box.right = Math.max(box.right, x + dot, homeX + cell);
       box.bottom = Math.max(box.bottom, y + dot, homeY + cell);
       const far = smoothstep(FAR_FADE_START * unit, FAR_FADE_END * unit, particleDisplacement(particle));
-      const edge = smoothstep(0, EDGE_FADE * unit, Math.min(x, y, width - x, height - y));
-      const alpha = Math.min(1, 0.6 + 0.4 * lift) * (0.7 + particle.alpha * 0.3) * (1 - 0.6 * far) * edge;
+      const alpha = Math.min(1, 0.6 + 0.4 * lift) * (0.7 + particle.alpha * 0.3) * (1 - FAR_FADE * far);
       this.level[i] = Math.ceil(alpha * ALPHA_LEVELS);
     }
 
+    this.makeRoom(box);
+    const originX = this.bleedX;
+    const originY = this.bleedY;
     const clip = this.repaintAll ? null : this.union(box, this.painted);
     this.painted = box;
     this.repaintAll = false;
     const canvas = this.elements.canvas;
-    const left = clip ? Math.max(0, Math.floor((clip.left - DIRTY_PAD) * dpr)) : 0;
-    const top = clip ? Math.max(0, Math.floor((clip.top - DIRTY_PAD) * dpr)) : 0;
-    const right = clip ? Math.min(canvas.width, Math.ceil((clip.right + DIRTY_PAD) * dpr)) : canvas.width;
-    const bottom = clip ? Math.min(canvas.height, Math.ceil((clip.bottom + DIRTY_PAD) * dpr)) : canvas.height;
+    const left = clip ? Math.max(0, Math.floor((originX + clip.left - DIRTY_PAD) * dpr)) : 0;
+    const top = clip ? Math.max(0, Math.floor((originY + clip.top - DIRTY_PAD) * dpr)) : 0;
+    const right = clip ? Math.min(canvas.width, Math.ceil((originX + clip.right + DIRTY_PAD) * dpr)) : canvas.width;
+    const bottom = clip ? Math.min(canvas.height, Math.ceil((originY + clip.bottom + DIRTY_PAD) * dpr)) : canvas.height;
     if (right <= left || bottom <= top) return;
 
     ctx.save();
@@ -410,15 +440,18 @@ export class ParticleField {
     this.elements.text.toggleAttribute(DISSOLVING_ATTR, active);
   }
 
-  private syncCanvasSize() {
-    const canvas = this.elements.canvas;
+  private placeCanvas() {
+    const { canvas } = this.elements;
     const dpr = effectiveDpr();
-    const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
-    const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
+    const width = this.textWidth + 2 * this.bleedX;
+    const height = this.textHeight + 2 * this.bleedY;
+    canvas.style.left = `${this.textLeft - this.bleedX}px`;
+    canvas.style.top = `${this.textTop - this.bleedY}px`;
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+    canvas.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = Math.max(1, Math.round(height * dpr));
+    this.repaintAll = true;
   }
 
   private clear() {

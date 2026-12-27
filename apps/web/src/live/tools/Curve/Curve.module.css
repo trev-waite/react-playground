@@ -1,0 +1,283 @@
+.stage {
+  color-scheme: light;
+  display: grid;
+  place-items: center;
+  color: #16171b;
+  background: white;
+}
+
+.layout {
+  --blue: #2448d8;
+  --wrong: #c2410c;
+  --muted: #646977;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 264px;
+  align-items: center;
+  gap: var(--space-6, 48px);
+  width: min(100cqw - 64px, 920px);
+  user-select: none;
+}
+
+.scene {
+  position: relative;
+  height: clamp(208px, 76cqh, 544px);
+}
+
+.picture {
+  height: 100%;
+  cursor: crosshair;
+  touch-action: pan-y pinch-zoom;
+}
+
+.picture svg {
+  display: block;
+  max-width: 100%;
+  height: 100%;
+  margin-inline: auto;
+  overflow: visible;
+}
+
+/* Under the picture's lower right, which either view leaves empty. */
+.views {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+
+.view {
+  display: block;
+  width: 40px;
+  text-align: center;
+}
+
+.panel {
+  display: grid;
+  gap: var(--space-2, 16px);
+}
+
+.checks {
+  display: grid;
+}
+
+.check {
+  display: grid;
+  grid-template-columns: 1fr auto 16px;
+  align-items: center;
+  gap: var(--space-1, 8px);
+  height: 48px;
+  padding: 0 var(--space-2, 16px);
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.check[aria-pressed="true"] {
+  background: #fdf1ea;
+}
+
+.result {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.check svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.check[data-status="pass"] svg {
+  color: var(--blue);
+}
+
+.check[data-status="inconclusive"] svg {
+  color: var(--muted);
+}
+
+.check[data-status="fail"],
+.check[data-status="fail"] .result {
+  color: var(--wrong);
+}
+
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: var(--space-1, 8px);
+}
+
+.replay {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: white;
+  background: var(--blue);
+  cursor: pointer;
+}
+
+.source {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 48px;
+  padding: 0 var(--space-2, 16px);
+  border-radius: 12px;
+  color: white;
+  background: #16171b;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.source span {
+  text-decoration: underline 1px;
+  text-decoration-color: rgb(255 255 255 / 0.5);
+  text-underline-offset: 5px;
+}
+
+.source svg { fill: currentColor; }
+
+@media (hover: hover) {
+  .check:not([aria-pressed="true"]):hover { background: #f3f4f7; }
+  .replay:hover { background: #142b90; }
+  .source:hover span { text-decoration-color: currentColor; }
+}
+
+@container (width < 640px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3, 24px);
+    width: min(100cqw - 48px, 416px);
+  }
+
+  /* What the checks and the row under them leave, with 8px to spare at each end. */
+  .scene { height: clamp(160px, 100cqh - 324px, 336px); }
+  .check { height: 44px; }
+}
+
+/* The ramp hides all of it but where it is still short of its target. */
+.target {
+  fill: none;
+  stroke: #d9dce4;
+}
+
+/* A phone too short for the ramp to fill the width keeps it clear of the arrows. */
+@container (width < 400px) {
+  .picture svg { margin-inline: 0; }
+}
+
+.slab {
+  --top-lit: #6f8cf5;
+  --near-lit: #2448d8;
+  --side-lit: #1a349f;
+}
+
+.slab[data-state="ahead"] {
+  --top-lit: #eef1fc;
+  --near-lit: #dbe2f9;
+  --side-lit: #c8d2f4;
+}
+
+.slab[data-state="wrong"] {
+  --top-lit: #f6a173;
+  --near-lit: #d9551c;
+  --side-lit: #a63b0c;
+}
+
+.top { fill: var(--top-lit); }
+.near { fill: var(--near-lit); }
+.side { fill: var(--side-lit); }
+
+.ball { fill: #16171b; }
+.shadow { fill: rgb(10 16 48 / 0.3); }
+
+.seams {
+  fill: none;
+  stroke: white;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.graph {
+  --dot: clamp(3.5px, 0.62cqw, 6px);
+  --block: 56px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--block);
+  gap: var(--space-2, 16px);
+  height: 100%;
+  padding-block: var(--space-4, 32px) 80px;
+}
+
+@container (width < 640px) {
+  .graph {
+    --block: 40px;
+    padding-block: var(--space-1, 8px) 48px;
+  }
+}
+
+.plot path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: var(--dot);
+  vector-effect: non-scaling-stroke;
+}
+
+.plot {
+  position: relative;
+}
+
+.picture .plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+
+.plot .guides {
+  stroke: #d9dce4;
+  stroke-width: 1px;
+}
+
+.ahead { stroke: #cbd5f7; }
+
+.recorded { clip-path: inset(-20% calc(100% - var(--recorded, 102%)) -20% -20%); }
+
+.dots { stroke: var(--blue); }
+
+.blamed,
+.leaps { stroke: var(--wrong); }
+
+.plot .leaps { stroke-width: 1.5px; }
+
+.plot .blamed { stroke-width: calc(var(--dot) * 1.4); }
+
+.rail { position: relative; }
+
+.block {
+  position: absolute;
+  top: var(--at, 0%);
+  left: 0;
+  width: var(--block);
+  height: var(--block);
+  margin-top: calc(var(--block) / -2);
+  border-radius: 16px;
+  background: var(--blue);
+}

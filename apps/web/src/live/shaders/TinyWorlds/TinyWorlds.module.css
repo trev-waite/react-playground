@@ -244,6 +244,12 @@ button.action::after {
 button.action:active {
   transform: scale(0.96);
 }
+.navigation .boost {
+  position: absolute;
+  right: 16px;
+  bottom: 112px;
+  translate: 0 50%;
+}
 .stage:has([data-boost]) .boost {
   background: #fff;
   color: #16181f;
@@ -254,6 +260,9 @@ button.action:active {
 @container (width<540px) {
   .toolbar {
     inset: 8px 8px auto;
+  }
+  .navigation .boost {
+    right: 8px;
   }
   .action {
     height: 38px;

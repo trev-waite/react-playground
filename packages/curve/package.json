@@ -1,11 +1,13 @@
 {
   "name": "@react-playground/curve",
-  "version": "0.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Checks for how UI motion feels: record named values frame by frame, then check the shape of the motion.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./analyze": "./src/analyze.ts",
+    "./trace": "./src/trace.ts"
   },
   "scripts": {
     "test": "bun test --timeout 30000 --parallel",
