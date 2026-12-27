@@ -44,13 +44,16 @@ A value inside a range counts as right, and one outside it is measured from the 
 
 ## Branch against main
 
-The first set of saved climbs in [Weighting the climbs](#weighting-the-climbs) uses the same Air Lab code as `origin/main` at `d7502a33`. I applied main's estimator to those per-grid loads, including the held-out runs. The branch column uses the completed [stationary floor](#stationary-floor) runs. Both used Chrome on the Radeon above, four starts per shape and the same solve budget.
+The first set of saved climbs in [Weighting the climbs](#weighting-the-climbs) uses the same Air Lab code as `origin/main` at `1b8c05ba`. I applied main's estimator to those per-grid loads, including the held-out runs. The branch column uses the completed [stationary floor](#stationary-floor) runs. Both used Chrome on the Radeon above, four starts per shape and the same solve budget.
 
-**The original score improved, but both slopes together got worse.** The four-shape lift percentage covers three theoretical wing cases and the 25° body. It omits the nearly zero 35° lift. Use absolute coefficient errors for the two tails. The race car has no measured reference and counts only toward time and memory.
+**At the tunnel speed the branch is worse for drag and lift across the two Ahmed bodies.** The original drag comparison counts the supports and uses a different speed for the 35° reference. This reverses the result across ten shapes. The original four-shape lift percentage covers three theoretical wing cases and the 25° body, omitting the nearly zero 35° lift. The race car counts only toward time and memory.
 
 | Across 48 climbs | Main | Branch |
 |---|---:|---:|
-| Mean absolute drag miss, ten shapes | 6.77% | 5.72% |
+| Mean drag miss, ten shapes with Ahmed bodies at 40 m/s without supports | 6.46% | 7.39% |
+| Mean absolute Cd error, both bodies without supports | .0125 | .0308 |
+| Mean absolute Cl error, both bodies without supports | .0561 | .0679 |
+| Mean absolute drag miss, original ten-shape comparison | 6.77% | 5.72% |
 | Mean absolute lift miss, original four shapes | 4.81% | 3.23% |
 | Mean absolute Cl error, 25° / 35° | .040 / .072 | .025 / .112 |
 | Mean absolute Cl error, both slopes | .056 | .069 |
@@ -59,11 +62,11 @@ The first set of saved climbs in [Weighting the climbs](#weighting-the-climbs) u
 | Mean stepping time / total grid loop | 50.95 / 63.41 s | 50.80 / 63.13 s |
 | Peak solver buffers including transfer, reconstructed | 139,058,216 bytes | 139,058,216 bytes |
 
-The predicted lift change from 25° to 35° was .271 on main and .223 on the branch against .341 measured. Start 40 at 35° gave .174 ± .122 and missed the reference. The additional lift check has no percentage tolerance. All existing limits stand.
+With supports included, the predicted lift change from 25° to 35° was .271 on main and .223 on the branch against .341 measured. Start 40 at 35° gave .174 ± .122 and missed the reference. The additional lift check has no percentage tolerance. All existing limits stand.
 
-**Same-speed comparison.** [Meile et al., Fig. 4](https://www.akademiabaru.com/submit/index.php/cfdl/article/download/3333/2364/15357#page=5) measured Cd / Cl of .299 / .345 and .279 / .004 at 40 m/s after subtracting the supports. `air:check Ahmed --first=0,40,80,17 --slant` also subtracts the stilts using each grid’s whole-model weights for this comparison only. Across eight saved runs the mean absolute body errors rose from .0125 to .0308 in Cd and .0561 to .0679 in Cl. The tunnel blockage and inlet layer are not matched exactly.
+**Same-speed comparison.** [Meile et al., Fig. 4](https://www.akademiabaru.com/submit/index.php/cfdl/article/download/3333/2364/15357#page=5) measured Cd / Cl of .299 / .345 and .279 / .004 at 40 m/s after subtracting the supports. `air:check Ahmed --first=0,40,80,17 --slant` also subtracts the stilts using each grid’s whole-model weights for this comparison only. Mean Cd without the supports went from .295 to .267 at 25° and .270 to .249 at 35°. The other eight drag references are unchanged. Combine the new drag summaries from the tuning and held-out commands by run count (28 and 12). The tripped sphere remains a separate range check. The tunnel blockage and inlet layer are not matched exactly.
 
-An eight-climb rerun reproduced the branch errors above, including the missed 35° interval. Both shapes reached 168 cells in 12 grids. The grid loop averaged 58.9 s and solver buffers peaked at 59.5 MB for this pair. `--slant` now also reports the estimated pressure drag on the slope. Project the panel force onto its normal, take the streamwise component and average the finest grids within each start. The four-start means were .0990 and .0881.
+A repeat on the same eight starts and grids reproduced the branch errors above, including the missed 35° interval. It checks repeatability and adds no independent samples. Both shapes reached 168 cells in 12 grids. The grid loop averaged 58.9 s and solver buffers peaked at 59.5 MB for this pair. `--slant` now also reports the estimated pressure drag on the slope. Project the panel force onto its normal, take the streamwise component and average the finest grids within each start. The four-start means were .0990 and .0881.
 
 Replaying the branch estimator on main’s original airflow alone gives 6.02% drag and 4.58% lift on the original score. The remaining change includes variation in how many grids fit. The original peak of 138,555,352 bytes omitted 502,864 bytes during the largest transfer. I rebuilt all 1,092 transfers from the two sets of saved grid sizes and positions and checked the solved cell counts. This counts buffer sizes. Actual GPU residency was not measured. Historical tables below use stepping time and exclude temporary allocations.
 
