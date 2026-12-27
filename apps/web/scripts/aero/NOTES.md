@@ -20,7 +20,7 @@ The 8° wing from position 17 gave drag of 0.0416 on the last grid but only 0.02
 
 ## Next
 
-The wall law's filtered pressure gradient starts from zero on every grid. At 168 cells, clearing just that history restored 98% of the gap in lower slant speed between a normal climb and continuing the first fine grid. See the controlled comparison in `BENCHMARK.md`. The target is to keep the 25° flow attached even after the wall layer has settled, with 35° still separated. DrivAer has now been seen. Choose another geometry before the next independent test.
+The wall law's filtered pressure gradient starts from zero on every grid. At 168 cells, clearing just that history restored 98% of the gap in lower slant speed between a normal climb and continuing the first fine grid. Carrying it between equal-sized grids also slowed the flow on all four 25° climbs. See the controlled comparison in `BENCHMARK.md`. The target is to keep the 25° flow attached even after the wall layer has settled, with 35° still separated. DrivAer has now been seen. Choose another geometry before the next independent test.
 
 ## How to judge a change
 
@@ -83,3 +83,4 @@ The wall law's filtered pressure gradient starts from zero on every grid. At 168
 | Apply the floor's momentum correction to complete flat underside faces too | exit speed rose from 30.4 to 33.6 m/s against 42.8 measured, but 25° lift miss rose from 7.2% to 28.1% and slant Cd fell to .102 |
 | Fit a linear pressure field by [least squares](https://arxiv.org/abs/2111.02182) over the visible D3Q19 neighbours at each wall cell | floor 1.04 and 1.06, but 25° lift missed by 16.5%, speed miss rose to 4.07 m/s and one 35° start lost reverse flow. Slant Cd was .108 and .104 |
 | Reflect each outgoing floor diagonal locally and split shear between the two returning tangents, preserving each pair’s mass | floor .922 and .886 against 1.043 and 1.058 on the retained solver. Projected 25° slant Cd .0985 against .0990, 25° lift error .029 against .025. All 35° starts kept reverse flow |
+| Carry the filtered pressure gradient to the nearest similarly oriented wall cell of the same part when only grid position changes | across four starts, 25° speed at (−12, 278) mm fell from 23.07 to 13.95 m/s against 23.30 measured. Projected slant Cd fell from .0990 to .0836. Lift error rose from .025 to .054 at 25° and fell from .112 to .101 at 35°. Two 35° climbs fit one fewer grid |

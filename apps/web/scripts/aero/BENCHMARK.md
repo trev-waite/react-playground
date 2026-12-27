@@ -44,7 +44,7 @@ A value inside a range counts as right, and one outside it is measured from the 
 
 ## Branch against main
 
-The first set of saved climbs in [Weighting the climbs](#weighting-the-climbs) uses the same Air Lab code as `origin/main` at `4d1d3a25`. I applied main's estimator to those per-grid loads, including the held-out runs. The branch column uses the completed [stationary floor](#stationary-floor) runs. Both used Chrome on the Radeon above, four starts per shape and the same solve budget.
+The first set of saved climbs in [Weighting the climbs](#weighting-the-climbs) uses the same Air Lab code as `origin/main` at `d7502a33`. I applied main's estimator to those per-grid loads, including the held-out runs. The branch column uses the completed [stationary floor](#stationary-floor) runs. Both used Chrome on the Radeon above, four starts per shape and the same solve budget.
 
 **The original score improved, but both slopes together got worse.** The four-shape lift percentage covers three theoretical wing cases and the 25° body. It omits the nearly zero 35° lift. Use absolute coefficient errors for the two tails. The race car has no measured reference and counts only toward time and memory.
 
@@ -242,6 +242,17 @@ Finer vortices get worse because they turn more slowly here, and the slowest air
 Part of the gain on cylinders and spheres comes from walls the app does not use. In laminar flow the new solver places a wall where it cuts between two cells, and the old one halfway. With walls halfway in both, the new one comes within 5% on 6.4 MB for the cylinder and 12.2 MB for the sphere, where the old one takes 41.6 MB and does not get there by 46 MB.
 
 ## In the app
+
+One default start per angle on the branch in the 1440 × 900 card, Chromium 152 on the same Mac (AMD RDNA 1), one GPU job at a time. Both ran at 40 m/s on Auto and finished at 7.4 mm, about 141 cells along the body. Time runs from selecting the model to Complete. These are single runs in a different browser from the four-start benchmark.
+
+| Model | Time | Grids | Cd | Cl | Slant Cd |
+|---|---:|---:|---:|---:|---:|
+| Ahmed 25° | 51.5 s | 8 | .272 ± .061 | .236 ± .202 | .097 |
+| Ahmed 35° | 59.9 s | 10 | .273 ± .066 | .063 ± .251 | .073 |
+
+The 25° lift was 31% low. The loads combine grids. The picture holds the final grid’s running mean. Ten seconds after completion the displayed loads and both pressure traces were unchanged on each model. The race car produced fresh readings after six quick speed changes and again after Restart. A 200 mm block dropped as an STL produced loads. The 35° reference comparison fit at 375 × 667 and cleared on a speed change.
+
+### Earlier card
 
 Chrome in a window of 1440 by 900 on a 60 Hz screen.
 
