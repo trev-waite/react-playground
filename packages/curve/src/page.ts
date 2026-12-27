@@ -325,7 +325,7 @@ function installCurve() {
     const init = { bubbles: event.bubbles, cancelable: event.cancelable, composed: event.composed };
     if (event instanceof AnimationEvent) return new AnimationEvent(event.type, { ...init, animationName: event.animationName, elapsedTime: event.elapsedTime, pseudoElement: event.pseudoElement });
     if (event instanceof TransitionEvent) return new TransitionEvent(event.type, { ...init, propertyName: event.propertyName, elapsedTime: event.elapsedTime, pseudoElement: event.pseudoElement });
-    if (typeof AnimationPlaybackEvent === "function" && event instanceof AnimationPlaybackEvent) return new AnimationPlaybackEvent(event.type, { ...init, currentTime: event.currentTime, timelineTime: event.timelineTime === null ? null : now() });
+    if (typeof AnimationPlaybackEvent === "function" && event instanceof AnimationPlaybackEvent) return new AnimationPlaybackEvent(event.type, { ...init, currentTime: atRest(event.target as Animation, event.currentTime), timelineTime: event.timelineTime === null ? null : now() });
     return new Event(event.type, init);
   };
   const defer = (event: Event) => {
@@ -390,10 +390,20 @@ function installCurve() {
     finish: Animation.prototype.finish,
     updatePlaybackRate: Animation.prototype.updatePlaybackRate,
     rate: Object.getOwnPropertyDescriptor(Animation.prototype, "playbackRate")!,
+    time: Object.getOwnPropertyDescriptor(Animation.prototype, "currentTime")!,
   };
   const nativeRate = (animation: Animation) => nativeAnimation.rate.get!.call(animation) as number;
   const setNativeRate = (animation: Animation, rate: number) => nativeAnimation.rate.set!.call(animation, rate);
   const endOf = (animation: Animation) => Number(animation.effect?.getComputedTiming().endTime ?? 0);
+  // One that finishes goes back to its own clock, which works out where it stands from two real times, so it can come out
+  // a rounding error from the end it is at, by an amount that changes from run to run.
+  const atRest = (animation: Animation, time: CSSNumberish | null) => (typeof time === "number" ? ([0, endOf(animation)].find(end => Math.abs(time - end) < 1e-6) ?? time) : time);
+  Object.defineProperty(Animation.prototype, "currentTime", {
+    ...nativeAnimation.time,
+    get(this: Animation) {
+      return atRest(this, nativeAnimation.time.get!.call(this) as CSSNumberish | null);
+    },
+  });
   // The page time of the next frame, where an animation started now begins, as a browser starts it at its next frame.
   const upcoming = () => (recording ? onGrid(recording.since + (recording.count + 1) * recording.frameMs) : held!);
   /** A playback rate as the browser takes one: a finite number, or a TypeError. */
