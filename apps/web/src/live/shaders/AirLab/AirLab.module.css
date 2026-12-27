@@ -5,16 +5,16 @@
   width: 100%;
   height: 100%;
   color: #f4f5f5;
-  background: radial-gradient(ellipse at 50% 47%, #22282e 0%, #111418 64%);
-  font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  background: radial-gradient(ellipse at 50% 47%, #20272e 0%, #0d1014 68%);
+  font: 400 13px/1.35 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
   --pad: 16px;
   --bar: 40px;
   --track: 32px;
   --muted: #a3aab2;
-  --accent: #ff794a;
-  --panel: #15181deb;
-  --line: #ffffff21;
+  --accent: #ff986b;
+  --panel: #191e23ed;
+  --line: #ffffff2b;
   --chip: #ffffff24;
   --spring: linear(0, 0.14 3%, 0.5 10%, 0.85 19%, 1.03 28%, 1.05 35%, 1.04 42%, 1.01 54%, 0.998 68%, 1);
   /* Hidden would still let focus scroll it. */
@@ -29,9 +29,9 @@
 .root > :is(canvas, .marks) {
   position: absolute;
   left: 0;
-  top: 6%;
+  top: 1%;
   width: 100%;
-  height: 83%;
+  height: 88%;
 }
 
 .root > canvas {
@@ -121,70 +121,77 @@
   fill: none;
 }
 
-.root .pill {
-  display: flex;
-  align-items: center;
-  height: var(--bar);
-  border-radius: 999px;
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--line), 0 4px 16px #0003;
-  pointer-events: auto;
-}
-
-/* Results on the left, setup on the right, the model named above it and the way it is seen along the bottom. */
 .root .hud {
   position: absolute;
   inset: var(--pad);
   display: grid;
-  grid-template: "results subject tools" auto "results subject setup" 1fr "view view view" auto / 272px minmax(0, 1fr) 272px;
+  grid-template: "results subject solver" 1fr "view view view" auto "setup setup setup" auto / 1fr auto 1fr;
+  align-items: start;
   gap: 16px;
   pointer-events: none;
+  font-size: 12px;
 }
 
-.root .instruments {
-  position: relative;
-  isolation: isolate;
-  grid-area: results;
-  align-self: start;
-  min-width: 0;
-}
-
-.root .instruments:before,
-.root .setup:before {
-  content: "";
-  position: absolute;
-  inset: -20% -40%;
-  background: radial-gradient(ellipse, #111418 20%, #111418cc 44%, transparent 70%);
-  z-index: -1;
-}
-
+.root .instruments { grid-area: results; min-width: 0; }
 .root .main {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 138px));
+  gap: clamp(14px, 3cqw, 40px);
 }
-
+.root .main strong {
+  font-size: clamp(28px, 3.6cqw, 48px);
+  line-height: 1.35;
+  font-weight: 350;
+  letter-spacing: -0.05em;
+}
+.root .main strong small { font-size: .4em; margin-left: 6px; }
 .root .main p {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   color: var(--muted);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 11px;
 }
-
-.root .main p b {
-  color: #fff;
-  font-weight: 500;
-  white-space: nowrap;
+.root .main p b { color: #fff; font-weight: 500; }
+.root .label { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; color: var(--muted); }
+.root .label span { color: #d5d9dd; white-space: nowrap; }
+.root .breakdown {
+  position: relative;
+  width: fit-content;
+  margin-top: 4px;
 }
-
-.root .rest {
-  margin-top: 16px;
+.root .breakdown > button {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  height: 32px;
+  color: var(--muted);
 }
-
+.root .breakdown > button svg { width: 16px; transition: transform .2s; }
+.root .breakdown > button[aria-expanded=true] svg { transform: rotate(180deg); }
+.root .sheet, .root .list, .root .error {
+  position: absolute;
+  z-index: 4;
+  border-radius: 16px;
+  background: #15191e;
+  box-shadow: inset 0 0 0 1px var(--line), 0 12px 36px #0007;
+  pointer-events: auto;
+  animation: arrive .18s ease-out;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.root .sheet {
+  top: 100%;
+  left: 0;
+  width: min(320px, 100cqw - 2 * var(--pad));
+  max-height: calc(100cqh - var(--pad) * 2 - 145px);
+  padding: 14px 16px;
+  transform-origin: top left;
+}
+.root .against { color: var(--muted); margin-bottom: 6px; }
 .root .rest > div {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 0 8px;
   color: #c3c8cd;
   font-size: 12px;
   line-height: 24px;
@@ -210,34 +217,99 @@
   font-size: 12px;
 }
 
-.root .subject {
-  grid-area: subject;
+.root .subject, .root .solver, .root .view {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
   min-width: 0;
 }
+.root .subject { grid-area: subject; }
+.root .solver { grid-area: solver; align-items: end; }
+.root .pill, .root .opener, .root .toggle {
+  display: flex;
+  align-items: center;
+  height: var(--bar);
+  max-width: 100%;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.root .tool.tune { display: none; }
 
+.root .tools, .root .named, .root .place { padding: 0 4px; }
+.root .upload, .root .place button, .root .toggle, .root .opener {
+  gap: 6px;
+  padding: 0 14px;
+  transition: color .16s, background-color .16s;
+  color: #c2c8cf;
+}
+.root :is(.named, .context) .opener, .root .upload, .root .place button {
+  display: flex;
+  align-items: center;
+  height: calc(var(--bar) - 8px);
+  box-shadow: none;
+  background: none;
+  border-radius: 999px;
+}
+.root .opener { padding-right: 8px; }
+.root .named .opener { color: #fff; }
+.root .named .menu:after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 22%;
+  height: 56%;
+  width: 1px;
+  background: var(--line);
+}
+.root .upload svg, .root .toggle svg { width: 16px; height: 16px; }
+.root .place {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  border-radius: 999px;
+  background: var(--panel);
+  pointer-events: auto;
+}
+.root .place span { padding: 0 12px; color: var(--muted); }
+.root .progress { display: grid; grid-template-columns: auto auto; gap: 6px 12px; align-items: center; justify-items: end; margin-top: 4px; }
+.root .progress span + span { color: var(--muted); }
+.root .progress [role=status]:not(:has(+ span)) { grid-column: 1 / -1; }
+.root .progress [role=progressbar] {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 112px;
+  height: 2px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--line);
+}
+.root .progress [role=progressbar] span {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transform-origin: left;
+  transition: transform .35s;
+}
+.root .caution { color: var(--muted); text-decoration: underline dotted #ffffff55; text-underline-offset: 3px; padding: 5px 0; }
+.root .error {
+  top: calc(var(--bar) + 8px);
+  left: 50%;
+  translate: -50%;
+  width: min(340px, 100%);
+  max-height: 50%;
+  padding: 14px 18px;
+  text-align: center;
+  text-wrap: pretty;
+}
 .root .menu {
   position: relative;
   min-width: 0;
   max-width: 100%;
   pointer-events: auto;
-}
-
-.root .opener {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  height: var(--bar);
-  padding: 0 8px 0 16px;
-  border-radius: 999px;
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--line), 0 4px 16px #0003;
-  white-space: nowrap;
-  transition: background-color 0.2s;
 }
 
 .root .opener span {
@@ -264,35 +336,24 @@
   transform: rotate(180deg);
 }
 
-.root .subject .opener {
-  font-size: 15px;
-  font-weight: 600;
-}
-
 .root .list {
-  position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  z-index: 3;
   min-width: 100%;
-  padding: 8px;
-  border-radius: 16px;
-  background: #15181d;
-  box-shadow: inset 0 0 0 1px var(--line), 0 16px 48px #0008;
+  max-height: min(380px, 100cqh - 2 * var(--pad) - 200px);
+  padding: 6px;
   transform-origin: top;
-  animation: arrive 0.18s cubic-bezier(0.23, 1, 0.32, 1);
 }
-
+.root .subject .list {
+  width: min(310px, 100cqw - 2 * var(--pad));
+  left: 50%;
+  translate: -30%;
+  max-height: calc(100cqh - 2 * var(--pad) - var(--bar) - 12px);
+}
 .root .list[data-up] {
   top: auto;
   bottom: calc(100% + 8px);
   transform-origin: bottom;
-}
-
-.root .subject .list {
-  left: 50%;
-  width: max-content;
-  translate: -50%;
 }
 
 .root .list button {
@@ -301,11 +362,11 @@
   justify-content: space-between;
   gap: 16px;
   width: 100%;
-  height: 32px;
+  min-height: 38px;
   padding: 0 8px;
   border-radius: 8px;
   color: #dfe3e7;
-  white-space: nowrap;
+  text-align: left; overflow-wrap: anywhere;
 }
 
 .root .list small {
@@ -318,154 +379,25 @@
   color: #fff;
 }
 
-.root .list [role=menuitem] {
-  margin-top: 8px;
-}
-
-.root .list [role=menuitem]:before {
-  content: "";
-  position: absolute;
-  inset: -4px 8px auto;
-  height: 1px;
-  background: var(--line);
-}
-
-/* The streamlines straighten as the air does. */
-.root .progress {
-  width: min(320px, 100%);
-  text-align: center;
-}
-
-.root .progress p {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 13px;
-  line-height: 16px;
-  text-shadow: 0 0 4px #111418, 0 0 12px #111418;
-  white-space: nowrap;
-}
-
-.root .progress b {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-}
-
-/* What went wrong ends in what to do about it, so it is never cut short. */
-.root .progress[data-stage=still] b {
-  text-wrap: balance;
-  white-space: normal;
-}
-
-.root .progress span {
-  color: #c3c8cd;
-}
-
-.root .progress canvas {
-  position: static;
-  display: block;
-  width: 100%;
-  height: 32px;
-  margin-top: 8px;
-  mask-image: linear-gradient(90deg, transparent, #000 16% 84%, transparent);
-  pointer-events: none;
-  transition: opacity 1.2s 0.6s;
-}
-
-.root .progress[data-stage=steady] canvas {
-  opacity: 0;
-}
-
-.root .progress[data-stage=steady] b {
-  color: var(--muted);
-  font-weight: 500;
-}
-
-.root .progress[data-stage=still] canvas {
-  opacity: 0.4;
-}
-
-.root .error {
-  padding: 8px 16px;
-  border-radius: 16px;
-  background: #3a1714f0;
-  color: #ffd5cc;
-  font-size: 12px;
-}
-
-.root .tools {
-  grid-area: tools;
-  justify-self: end;
-  align-self: start;
-  padding: 0 4px;
-}
-
-.root .setup {
-  position: relative;
-  isolation: isolate;
-  grid-area: setup;
-  justify-self: end;
-  align-self: start;
-  display: grid;
-  gap: 8px;
-  width: 240px;
-}
-
-.root .setup > * {
-  pointer-events: auto;
-}
-
-.root .caution {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-.root :is(.named, .place) {
+.root .view { grid-area: view; }
+.root .meta, .root .eye {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 8px;
 }
-
-.root .named {
-  flex-wrap: wrap;
-  max-width: 100%;
-}
-
-.root .place button {
-  height: var(--bar);
-  padding: 0 16px;
-  border-radius: 999px;
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--line);
-  color: #ffffffbd;
-  white-space: nowrap;
-}
-
-.root .place b {
-  color: #fff;
-  font-weight: 600;
-}
-
-.root .place span {
-  margin-left: 4px;
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.root .view {
-  grid-area: view;
+.root .meta { width: 100%; }
+.root .setup {
+  grid-area: setup;
   display: grid;
-  justify-items: center;
-  gap: 8px;
-  min-width: 0;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(16px, 4cqw, 52px);
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
 }
-
+.root .setup label { pointer-events: auto; }
+.root .legend { margin-left: auto; width: min(310px, 28cqw); min-width: 0; pointer-events: auto; }
 /* What only this view can be set to. */
 .root .context {
   max-width: 100%;
@@ -505,35 +437,6 @@
   white-space: nowrap;
 }
 
-.root .meta {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-}
-
-.root .eye {
-  display: flex;
-  gap: 8px;
-}
-
-.root .legend {
-  justify-self: end;
-  width: min(304px, 100%);
-  min-width: 0;
-  pointer-events: auto;
-}
-
-.root .label {
-  display: flex;
-  justify-content: space-between;
-  color: #c3c8cd;
-  font-size: 13px;
-  line-height: 16px;
-  white-space: nowrap;
-}
-
 .root strong {
   display: block;
   font-size: 24px;
@@ -560,7 +463,7 @@
 
 .root .meter {
   position: relative;
-  height: 4px;
+  height: 2px;
   margin-top: 4px;
   border-radius: 2px;
   background: #ffffff1f;
@@ -593,8 +496,8 @@
 /* Where the last run stood, or the range published tests give. */
 .root .meter i {
   position: absolute;
-  top: -4px;
-  bottom: -4px;
+  top: -2px;
+  bottom: -2px;
   width: 2px;
   border-radius: 1px;
   background: var(--accent);
@@ -603,24 +506,6 @@
 .root .meter i[data-band] {
   width: auto;
   min-width: 2px;
-}
-
-.root .against {
-  margin-top: 16px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 16px;
-}
-
-/* Numbers that are still coming breathe with the model. */
-.root [data-settling] strong {
-  animation: breathe 2.6s ease-in-out infinite;
-}
-
-@keyframes breathe {
-  50% {
-    opacity: 0.5;
-  }
 }
 
 .root .parts {
@@ -640,11 +525,11 @@
 
 .root .parts button {
   display: grid;
-  grid-template-columns: 80px 1fr 40px;
+  grid-template-columns: 100px 1fr 44px;
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 24px;
+  height: 32px;
   color: #c3c8cd;
   font-size: 12px;
   text-align: left;
@@ -768,7 +653,7 @@
 }
 
 .root .seg button[aria-pressed=true] {
-  color: #121519;
+  color: #fff;
 }
 
 .root .seg svg {
@@ -783,65 +668,23 @@
   top: 4px;
   bottom: 4px;
   border-radius: 999px;
-  background: #f2f3f4;
+  background: linear-gradient(#ffffff2e, #ffffff0d);
+  box-shadow: inset 0 0 0 1px #ffffff70, 0 2px 8px #0002;
   transition: transform 0.5s var(--spring), width 0.5s var(--spring);
   pointer-events: none;
 }
 
-.root .toggle {
-  flex: none;
-  height: var(--bar);
-  padding: 0 16px;
-  border-radius: 999px;
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--line), 0 4px 16px #0003;
-  color: #ffffffbd;
-  transition: background-color 0.2s, color 0.2s;
-}
-
 .root .toggle[aria-pressed=true] {
-  background: #f2f3f4;
-  color: #121519;
+  background: #32373c;
+  box-shadow: inset 0 0 0 1px #ffffff70;
+  color: #fff;
 }
-
-.root .toggle:after {
-  content: "";
-  position: absolute;
-  inset: -4px 0;
-}
-
 @media (hover: hover) {
-  .root .tool:hover,
-  .root .seg button:not([aria-pressed=true]):hover,
-  .root .toggle:not([aria-pressed=true]):hover {
-    color: #fff;
-  }
-
-  .root .toggle:not([aria-pressed=true]):hover {
-    background: #22262c;
-  }
-
-  .root .tool:not([aria-expanded=true]):hover:before {
-    opacity: 0.45;
-  }
-
-  .root .parts button:hover {
-    color: #fff;
-  }
-
-  .root .parts button:hover .bar span {
-    background: var(--accent);
-  }
-
-  .root :is(.place, .list) button:hover {
-    color: #fff;
-  }
-
-  .root :is(.opener, .place button, .list button):hover {
-    background-color: #22262c;
-  }
+  .root :is(.tool, .toggle, .breakdown > button, .caution, .parts button, .seg button, .list button, .upload, .place button, .opener):hover { color: #fff; }
+  .root :is(.list button, .place button, .opener, .upload, .toggle):hover { background-color: var(--chip); }
+  .root .tool:hover:before { opacity: 1; }
+  .root .parts button:hover .bar span { background: var(--accent); }
 }
-
 .root .probe {
   position: absolute;
   left: 0;
@@ -1028,7 +871,7 @@
 
 .root .ramp {
   position: relative;
-  height: 8px;
+  height: 3px;
   margin: 4px 0;
   border-radius: 4px;
 }
@@ -1036,9 +879,9 @@
 .root .ramp span {
   position: absolute;
   top: -3px;
-  width: 4px;
-  height: 14px;
-  margin-left: -2px;
+  width: 2px;
+  height: 9px;
+  margin-left: -1px;
   border-radius: 2px;
   background: #fff;
   box-shadow: 0 0 0 2px #111418;
@@ -1053,7 +896,7 @@
 .root .ticks {
   position: relative;
   height: 16px;
-  color: #c3c8cd;
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
 }
@@ -1074,7 +917,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  color: #c3c8cd;
+  color: var(--muted);
   white-space: nowrap;
 }
 
@@ -1098,7 +941,7 @@
   margin: 0;
   appearance: none;
   -webkit-appearance: none;
-  background: linear-gradient(to right, #f2f3f4 var(--amount), #ffffff2e var(--amount)) center/100% 2px no-repeat;
+  background: linear-gradient(to right, #ffffff88 var(--amount), #ffffff2e var(--amount)) center/100% 2px no-repeat;
   cursor: pointer;
   touch-action: pan-y;
   outline: none;
@@ -1109,8 +952,8 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 4px #0009;
+  background: linear-gradient(#393e44, #1a1d21);
+  box-shadow: inset 0 0 0 1px #ffffff90, 0 2px 8px #0009;
   transition: box-shadow 0.18s, transform 0.18s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -1119,8 +962,8 @@
   height: 16px;
   border: 0;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 4px #0009;
+  background: linear-gradient(#393e44, #1a1d21);
+  box-shadow: inset 0 0 0 1px #ffffff90, 0 2px 8px #0009;
 }
 
 @media (hover: hover) {
@@ -1142,7 +985,7 @@
   position: absolute;
   right: var(--pad);
   top: calc(var(--pad) + var(--bar) + 8px);
-  z-index: 2;
+  z-index: 5;
   display: flex;
   flex-direction: column;
   width: min(400px, calc(100% - 2 * var(--pad)));
@@ -1164,6 +1007,8 @@
   justify-content: space-between;
   padding: 4px 4px 0 24px;
 }
+
+.root .notes > div:first-child b { overflow-wrap: anywhere; }
 
 .root .notes b {
   color: #fff;
@@ -1245,317 +1090,132 @@
 }
 
 @container lab (min-width: 561px) {
-  .root > * {
-    --pad: 24px;
-  }
+  .root > * { --pad: 24px; }
 }
 
 @container lab (min-width: 900px) {
-  .root > * {
-    --pad: 32px;
-  }
-
-  .root > :is(canvas, .marks) {
-    top: 1%;
-    height: 92%;
-  }
-
-  .root .main strong {
-    font-size: 36px;
-    line-height: 40px;
-  }
+  .root > * { --pad: 32px; }
 }
 
-/* Short of room, the words give way to the numbers. */
-@container lab (max-width: 1199px) {
-  .root .seg svg {
-    display: none;
-  }
-
-  .root .ends span {
-    display: none;
-  }
+@container lab (max-width: 1050px) {
+  .root .seg svg, .root .ends span { display: none; }
+  .root .main { gap: 16px; }
+  .root .subject .opener span { max-width: 104px; }
+  .root .legend { width: 24cqw; }
+  .root .setup { font-size: 13px; }
 }
 
-@container lab (min-width: 900px) and (max-height: 519px) {
-  .root > :is(canvas, .marks) {
-    top: 11%;
-    height: 82%;
-  }
-}
-
-@container lab (max-height: 519px) {
-  .root .parts [data-minor] {
-    display: none;
-  }
-}
-
-@container lab (max-width: 899px) {
+@container lab (max-width: 849px) {
   .root .hud {
-    grid-template: "results subject tools" auto ". . ." 1fr "view view view" auto "setup setup setup" auto / auto minmax(0, 1fr) auto;
+    grid-template: "subject solver" auto "results solver" 1fr "view view" auto "setup setup" auto / 1fr auto;
+    gap: 12px;
   }
-
-  .root :is(.rest, .parts, .caution) {
-    display: none;
-  }
-
-  .root .main {
-    grid-template-columns: repeat(2, 88px);
-  }
-
-  .root .setup {
-    display: flex;
-    gap: 24px;
-    width: 100%;
-  }
-
-  .root .setup > label {
-    flex: 1;
-  }
-
-  .root .meta {
-    grid-template-columns: 1fr auto;
-  }
-
-  .root .legend {
-    order: -1;
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-
-  .root .ends span {
-    display: inline;
-  }
+  .root .subject { flex-direction: row; justify-self: start; }
+  .root .subject .list { left: -4px; translate: 0; }
+  .root .meta { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+  .root .eye { grid-column: 1; grid-row: 1; }
+  .root .legend { grid-column: 2; grid-row: 1; width: min(300px,100%); }
+  .root .seg { grid-column: 1 / -1; justify-self: center; }
+  .root .seg svg { display: block; }
+  .root .setup { padding-top: 10px; gap: 20px; }
+  .root .sheet { max-height: calc(100cqh - 2 * var(--pad) - 195px); }
+  .root .place span { display: none; }
+  .root .list[data-up] { max-height: calc(100cqh - 2 * var(--pad) - 228px); }
+  .root .context .list[data-up] { max-height: calc(100cqh - 2 * var(--pad) - 270px); }
 }
 
 @container lab (max-width: 560px) {
-  .root > :is(canvas, .marks) {
-    top: 8%;
-  }
-
+  .root > * { --bar: 38px; }
+  .root > :is(canvas, .marks) { top: 12%; height: 65%; }
   .root .hud {
-    grid-template-areas: "results results tools" "subject subject subject" "view view view" "setup setup setup";
-    grid-template-rows: auto 1fr auto minmax(calc(32px + var(--track)), auto);
-    gap: 8px;
-  }
-
-  .root :is(.eye, .against, .main p) {
-    display: none;
-  }
-
-  .root .main {
-    grid-template-columns: repeat(2, minmax(0, 80px));
-    gap: 8px;
-  }
-
-  .root .subject {
-    gap: 8px;
-  }
-
-  .root .progress canvas {
-    height: 24px;
-    margin-top: 4px;
-  }
-
-  /* A phone has room for the view's own controls or the setup, not both. The tabs stay where they are. */
-  .root .view {
-    display: contents;
-  }
-
-  .root .context {
-    grid-area: setup;
-    align-self: center;
-    width: 100%;
-  }
-
-  .root .view:has(.context) ~ .setup {
-    display: none;
-  }
-
-  .root .context .menu ~ label output {
-    display: none;
-  }
-
-  .root .meta {
-    grid-area: view;
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-
-  .root .meta .strip {
-    flex: 1;
-    justify-content: space-between;
-  }
-
-  .root .setup {
-    flex-wrap: wrap;
-    gap: 8px 16px;
-  }
-
-  .root .setup > label:last-of-type {
-    flex: 1.5;
-  }
-
-  .root .setup .setting {
-    flex-direction: column;
-    gap: 0;
-    font-size: 12px;
-  }
-
-  .root .place span {
-    display: none;
-  }
-
-  .root .notes {
-    width: auto;
-    left: var(--pad);
-    max-height: calc(100% - 2 * var(--pad) - var(--bar) - 8px);
-  }
-}
-
-/* A short window keeps its height for the model. */
-@container lab (max-height: 400px) {
-  .root > :is(canvas, .marks) {
-    top: 13%;
-    height: 74%;
-  }
-
-  .root .hud {
-    gap: 8px;
-  }
-
-  .root :is(.rest, .parts, .against, .caution) {
-    display: none;
-  }
-
-  .root .main strong {
-    font-size: 24px;
-    line-height: 32px;
-  }
-
-  .root .subject {
-    gap: 8px;
-  }
-
-  .root .progress canvas {
-    height: 16px;
-    margin-top: 4px;
-  }
-}
-
-@container lab (max-width: 439px) and (max-height: 400px) {
-  .root > :is(canvas, .marks) {
-    top: 10%;
-    height: 68%;
-  }
-
-  .root .subject {
-    flex-flow: wrap;
-    align-content: flex-start;
-    align-items: flex-start;
-    justify-content: space-between;
-  }
-
-  .root .subject .list {
-    left: 0;
-    translate: none;
-  }
-
-  .root .progress {
-    flex: 0 1 160px;
-  }
-
-  .root .progress[data-stage=settling] b {
-    display: none;
-  }
-
-  .root .legend {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    column-gap: 8px;
+    grid-template: "subject solver" auto "main main" auto "breakdown progress" auto "place caution" auto ". ." 1fr "view view" auto "setup setup" auto / 1fr auto;
+    gap: 0 6px;
     align-items: center;
   }
-
-  .root .ends {
-    display: contents;
-  }
-
-  .root .ends span {
-    display: none;
-  }
-
-  .root .ramp,
-  .root .ends b {
-    grid-row: 1;
-  }
-
-  .root .ramp,
-  .root .ticks {
-    grid-column: 2;
-  }
+  .root :is(.subject, .solver, .instruments) { display: contents; }
+  .root .named { grid-area: subject; justify-self: start; min-width: 0; }
+  .root .tools { grid-area: solver; justify-self: end; }
+  .root .subject .opener span { max-width: 26cqw; }
+  .root .upload, .root .toggle, .root .opener { padding: 0 9px; gap: 3px; }
+  .root .upload span, .root .seg svg { display: none; }
+  .root .place { grid-area: place; justify-self: start; }
+  .root .place button { padding: 0 8px; }
+  .root .main { grid-area: main; margin-top: 12px; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .root .main strong { font-size: 30px; }
+  .root .breakdown { grid-area: breakdown; }
+  .root .progress { grid-area: progress; justify-self: end; gap: 4px 8px; font-size: 11px; }
+  .root .caution { grid-area: caution; justify-self: end; font-size: 11px; }
+  .root .setup { margin-top: 10px; }
+  .root .meta { width: 100%; gap: 8px; }
+  .root .eye { gap: 4px; }
+  .root .eye .opener { padding: 0 4px 0 10px; }
+  .root .eye .opener svg:first-child, .root .toggle svg { display: none; }
+  .root .legend { min-width: 0; }
+  .root .ends, .root .ticks { font-size: 10px; }
+  .root .seg, .root .strip, .root .context { width: 100%; }
+  .root .seg button { flex: 1; justify-content: center; padding: 0 5px; }
+  .root .setup { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; font-size: 12px; }
+  .root .setup label:nth-child(3) { grid-column: 1 / -1; }
+  .root .context .opener { padding: 0 0 0 5px; gap: 0; }
+  .root .context label { gap: 6px; margin: 0 0 0 4px; }
+  .root .context input { width: 0; }
+  .root .context .list[data-up] { max-height: calc(100cqh - 2 * var(--pad) - 320px); }
 }
 
-/* Wide enough for one row at the top, and for the scale beside the tabs. */
-@container lab (min-width: 440px) and (max-width: 560px) and (max-height: 400px) {
-  .root > :is(canvas, .marks) {
-    top: 6%;
-    height: 68%;
-  }
-
-  .root .hud {
-    grid-template-areas: "results subject tools" ". subject ." "view view view" "setup setup setup";
-  }
-
-  .root .progress {
-    width: 100%;
-  }
-
-  .root .meta {
-    grid-template-columns: 1fr auto;
-    gap: 16px;
-  }
-
-  .root .legend {
-    grid-column: 1;
-  }
-
-  .root :is(.ends span, .progress[data-stage=settling] b) {
-    display: none;
-  }
+@container lab (max-width: 375px) {
+  .root > * { --pad: 10px; }
+  .root .seg button { font-size: 11px; padding: 0 3px; }
+  .root .ends { display: none; }
+  .root .ticks { font-size: 9px; }
+  .root .context { font-size: 11px; }
 }
 
-/* On its side, a phone's page buttons cover the right edge. */
-@container lab (min-width: 900px) and (max-height: 400px) {
-  .root .hud {
-    right: 96px;
-    grid-template-columns: 272px minmax(0, 1fr) 400px;
-  }
+@container lab (max-height: 480px) {
+  .root > * { --pad: 12px; --track: 24px; --bar: 34px; }
+  .root .hud { column-gap: 6px; }
+  .root .main strong { font-size: 24px; }
+  .root .setup { gap: 10px; padding-top: 6px; font-size: 12px; }
+  .root .list[data-up] { max-height: max(90px, 100cqh - 198px); }
+  .root .notes { max-height: calc(100cqh - 72px); }
+}
 
-  .root .subject {
-    flex-direction: row;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 16px;
-  }
-
+@container lab (max-height: 500px) and (max-width: 849px) {
+  .root .tool.tune { display: grid; }
   .root .setup {
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 24px;
-    width: 100%;
+    position: absolute;
+    grid-area: auto;
+    top: calc(var(--bar) + 6px);
+    right: 0;
+    width: min(310px, 100%);
+    z-index: 5;
+    display: none;
+    grid-template-columns: 1fr;
+    grid-auto-flow: row;
+    max-height: calc(100cqh - 2 * var(--pad) - var(--bar) - 8px);
+    overflow: auto;
+    margin: 0;
+    padding: 16px;
+    background: #15191e;
+    box-shadow: inset 0 0 0 1px var(--line), 0 12px 36px #0007;
+    border: 0;
+    border-radius: 16px;
+    pointer-events: auto;
   }
+  .root .setup[data-open] { display: grid; }
+  .root .main { margin-top: 5px; }
+  .root .marks { display: none; }
+  .root .list[data-up], .root .context .list[data-up] { max-height: calc(100cqh - 2 * var(--pad) - 154px); }
+  .root .meta { gap: 5px; }
+  .root .view { gap: 5px; }
+  .root .subject .opener span { max-width: min(100px, 100cqw - 238px); }
+  .root .subject .list small { display: none; }
+  .root .sheet { max-height: calc(100cqh - 2 * var(--pad) - 150px); }
 }
 
-@media (pointer: coarse) {
-  .root {
-    --track: 40px;
-  }
+@container lab (max-height: 500px) and (max-width: 560px) {
+  .root > :is(canvas, .marks) { top: 23%; height: 65%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .root *,
-  .root *:before,
-  .root *:after {
-    transition: none !important;
-    animation: none !important;
-  }
+  .root *, .root *:before, .root *:after { transition: none !important; animation: none !important; }
 }

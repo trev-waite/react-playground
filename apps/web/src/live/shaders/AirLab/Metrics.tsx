@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { icon } from "./Controls";
 import styles from "./AirLab.module.css";
 import type { Case, published } from "./cases";
 import { fmt, miss, range } from "./format";
@@ -36,10 +37,20 @@ function differs(was: Case, now: Case) {
     .join(", ");
 }
 
-type Props = { figures: Figures | null; wheeled: boolean; known: Known; before: Before | null; now: Case; rough: boolean; ready: boolean; busy: boolean; settling: boolean } & Omit<PartsProps, "figures">;
+type Props = { figures: Figures | null; wheeled: boolean; known: Known; before: Before | null; now: Case; rough: boolean; ready: boolean; busy: boolean } & Omit<PartsProps, "figures">;
 
 /** The model's loads and what makes them, and how they compare with the last run or with published ones. */
-export function Metrics({ figures, wheeled, known, before, now, rough, ready, busy, settling, ...parts }: Props) {
+export function Metrics({ figures, wheeled, known, before, now, rough, ready, busy, ...parts }: Props) {
+  const [expanded, expand] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    const outside = (e: PointerEvent) => {
+      if (!toggle.current?.parentElement?.contains(e.target as Node)) expand(false);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [expanded]);
   const against = before && differs(before.case, now);
   const metrics = (wheeled ? vehicle : body(known)).map(m => {
     const by = m.by ?? 1;
@@ -54,18 +65,20 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
   });
   const pending = (value: number | null) => value === null || rough || undefined;
   return (
-    <section className={styles.instruments} aria-label="Loads" aria-busy={busy || undefined} data-settling={settling || undefined}>
+    <section className={styles.instruments} aria-label="Loads" aria-busy={busy || undefined}>
       <div className={styles.main}>
         {metrics.slice(0, 2).map(({ name, unit, digits, most, known: band, value, error, was, moved, text }) => {
           const share = (v: number) => 100 * Math.min(1, Math.max(0, v / most)) + "%";
           return (
             <div key={name} role="group" aria-label={name}>
-              <div className={styles.label}>{name}</div>
+              <div className={styles.label}>
+                {name}
+                {value !== null && <span title="Estimated 90% error range">± {fmt(error, digits)}</span>}
+              </div>
               <strong data-pending={pending(value)}>
                 {text}
                 <small>{unit}</small>
               </strong>
-              <p title="Nine times in ten the true value should lie this close">{value === null ? "\u00a0" : `± ${fmt(error, digits)}`}</p>
               <div className={styles.meter}>
                 <span style={{ transform: `scaleX(${value === null ? 0 : Math.min(1, Math.max(0, value / most))})` }} />
                 {value !== null && <u style={{ left: share(value - error), right: `calc(100% - ${share(value + error)})` }} />}
@@ -86,22 +99,35 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
           );
         })}
       </div>
-      {against && <div className={styles.against}>Compared with {against}</div>}
-      <div className={styles.rest}>
-        {metrics.slice(2).map(({ name, unit, digits, value, error, moved, text }) => (
-          <div key={name} role="group" aria-label={name}>
-            <span>{name}</span>
-            {moved && <span>{moved}</span>}
-            <strong data-pending={pending(value)}>
-              {text}
-              <small>
-                {value !== null && `± ${fmt(error, digits)}`} {unit}
-              </small>
-            </strong>
+      <div className={styles.breakdown} onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) expand(false); }} onKeyDown={e => {
+        if (expanded && e.key === "Escape") {
+          e.stopPropagation();
+          expand(false);
+          toggle.current?.focus();
+        }
+      }}>
+        <button type="button" ref={toggle} aria-expanded={expanded} onClick={() => expand(!expanded)}>
+          {figures?.parts.find(p => p.id === parts.chosen)?.name ?? (figures && figures.parts.length > 1 ? "Loads by part" : "More loads")} {icon("M7 10l5 5 5-5")}
+        </button>
+        {expanded && <div className={styles.sheet}>
+          {against && <div className={styles.against}>Compared with {against}</div>}
+          <div className={styles.rest}>
+            {metrics.slice(2).map(({ name, unit, digits, value, error, moved, text }) => (
+              <div key={name} role="group" aria-label={name}>
+                <span>{name}</span>
+                {moved && <span>{moved}</span>}
+                <strong data-pending={pending(value)}>
+                  {text}
+                  <small>
+                    {value !== null && `± ${fmt(error, digits)}`} {unit}
+                  </small>
+                </strong>
+              </div>
+            ))}
           </div>
-        ))}
+          {figures && figures.parts.length > 1 && <Parts figures={figures} wheeled={wheeled} {...parts} />}
+        </div>}
       </div>
-      {figures && figures.parts.length > 1 && <Parts figures={figures} wheeled={wheeled} {...parts} />}
     </section>
   );
 }
@@ -125,7 +151,7 @@ function Parts({ figures, wheeled, thin, note, chosen, onPoint, onChoose }: Part
       </div>
       <ul onPointerLeave={() => onPoint(-1)}>
         {shown.map(({ id, name, share }) => (
-          <li key={id} data-minor={Math.abs(share) < (sizes[3] ?? 0) || undefined}>
+          <li key={id}>
             <button type="button" aria-pressed={chosen === id} title={thin.includes(id) ? note : undefined} onPointerEnter={e => e.pointerType === "mouse" && onPoint(id)} onClick={() => onChoose(id)}>
               <span data-thin={thin.includes(id) || undefined}>{name}</span>
               <span className={styles.bar}>

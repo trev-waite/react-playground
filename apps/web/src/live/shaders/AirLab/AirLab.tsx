@@ -27,6 +27,8 @@ const glyph = {
   hold: "M9 6v12M15 6v12",
   restart: "M4.5 5v5h5M5 10a8 8 0 1 1 .9 6",
   camera: "M4 8h3.5L9 5.500h6L16.500 8H20v11H4zM12 16.500a3.250 3.250 0 1 0 0-6.500a3.250 3.250 0 0 0 0 6.500",
+  tune: "M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0m8 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0",
+  upload: "M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5",
   data: "M4 19V5m0 14h16M8 15l3.5-5 3 3L20 6",
 };
 // Drawn before their words in the switch between views.
@@ -67,16 +69,17 @@ function placeLabels(host: HTMLDivElement | null, canvas: HTMLCanvasElement | nu
   const w = canvas.clientWidth,
     h = canvas.clientHeight;
   const tops: { x: number; y: number }[] = [];
+  const header = (w < 560 ? 184 : 136) - host.offsetTop;
   places.forEach(({ x, y }, i) => {
     const label = host.children[i] as HTMLElement | undefined;
     if (!label) return;
-    let top = y * h - 40;
+    let top = Math.min(y * h - 40, Math.max(header + 40, 0.3 * h));
     for (const t of tops) if (Math.abs(t.x - x * w) < 136 && Math.abs(t.y - top) < 40) top = t.y - 40;
     tops.push({ x: x * w, y: top });
     label.style.translate = `${x * w}px ${y * h}px`;
     label.style.setProperty("--lift", y * h - top + "px");
-    label.toggleAttribute("data-flip", x > 0.72);
-    label.toggleAttribute("data-on", inFrame({ x, y }) && host.offsetTop + top > 128);
+    label.toggleAttribute("data-flip", x > 0.72 || (x < 0.5 && x * w > 120));
+    label.toggleAttribute("data-on", inFrame({ x, y }) && top >= header);
   });
 }
 
@@ -111,7 +114,8 @@ export function AirLab() {
   const [part, pick] = useState(-1);
   const [pointed, pointAt] = useState(-1);
   const [paused, pause] = useState(() => matches("(prefers-reduced-motion: reduce)"));
-  const [details, explain] = useState(false);
+  const [panel, setPanel] = useState<"settings" | "data" | null>(null);
+  const details = panel === "data";
   const [latest, setReport] = useState<Report>(idle);
   const [reading, setReading] = useState<Reading | null>(null);
   const [error, setError] = useState("");
@@ -188,11 +192,11 @@ export function AirLab() {
     [],
   );
   useEffect(() => {
-    if (!details) return;
-    const close = (e: KeyboardEvent) => e.key === "Escape" && explain(false);
+    if (!panel) return;
+    const close = (e: KeyboardEvent) => e.key === "Escape" && setPanel(null);
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
-  }, [details]);
+  }, [panel]);
 
   function focus(next: Region) {
     setRegion(next);
@@ -286,7 +290,7 @@ export function AirLab() {
           ? (["still", "Paused"] as const)
           : done
             ? (["steady", "Converged"] as const)
-            : (["settling", report.readings.length > 1 ? "Refining" : "Live"] as const);
+            : (["settling", report.readings.length > 1 ? "Refining" : "Solving"] as const);
   const sayMark = ({ kind, value }: Mark) => (kind === "vortex" ? `${fmt(value * turns, 0)} rev/s` : lens === "Pressure" ? `Cₚ ${value > 0 ? "+" : ""}${fmt(value, 1)}` : `${fmt(Math.max(0, value) * c.speed, 0)} km/h`);
 
   return (
@@ -355,7 +359,6 @@ export function AirLab() {
               rough={!done || report.sketchy}
               ready={ready}
               busy={!figures && !paused && report.phase !== "error"}
-              settling={stage === "building" || stage === "settling"}
               thin={report.thin}
               note={thinNote}
               chosen={part}
@@ -363,48 +366,54 @@ export function AirLab() {
               onChoose={id => pick(part === id ? -1 : id)}
             />
             <div className={styles.subject}>
-              <div className={styles.named}>
+              <div className={`${styles.pill} ${styles.named}`}>
                 <Menu
                   label="Model"
                   value={c.model}
                   options={models.filter(m => m !== "Your model" || c.raw).map(m => (m === "Your model" ? { value: m, text: c.name } : { value: m, hint: hints[m] }))}
-                  extra={{ text: "Open an STL…", hint: "Or drop one anywhere", onSelect: () => file.current?.click() }}
                   onSelect={choose}
                 />
-                {imported && (
-                  <div className={styles.place} role="group" aria-label="Model placement">
-                    <button type="button" onClick={() => turn({ up: (c.up + 1) % 3 })}>
-                      Up <b>{"XYZ"[c.up]}</b>
-                    </button>
-                    <button type="button" onClick={() => turn({ turns: (c.turns + 1) % 4 })}>
-                      Turn 90°
-                    </button>
-                    {laid && <span title={vehicle ? "The road moves and the wheels turn" : "The road stands still"}>{vehicle ? `${2 * laid.mesh.rotors.length} wheels` : "No wheels found"}</span>}
-                  </div>
-                )}
+                <button type="button" className={styles.upload} title="Open an STL or drop it anywhere" aria-label="Open an STL" onClick={() => file.current?.click()}>
+                  {icon(glyph.upload)} <span>Open STL</span>
+                </button>
               </div>
-              <Progress stage={stage} words={words} share={report.share} left={report.left} />
-              {error && (
-                <div className={styles.error} role="alert">
-                  {error}
+              {imported && (
+                <div className={styles.place} role="group" aria-label="Model placement">
+                  <button type="button" onClick={() => turn({ up: (c.up + 1) % 3 })}>
+                    Up <b>{"XYZ"[c.up]}</b>
+                  </button>
+                  <button type="button" onClick={() => turn({ turns: (c.turns + 1) % 4 })}>
+                    Turn 90°
+                  </button>
+                  {laid && <span title={vehicle ? "The road moves and the wheels turn" : "The road stands still"}>{vehicle ? `${2 * laid.mesh.rotors.length} wheels` : "No wheels found"}</span>}
                 </div>
               )}
             </div>
-            <div className={`${styles.pill} ${styles.tools}`}>
-              <button type="button" className={styles.tool} aria-label={paused ? "Run solver" : "Hold solver"} title={paused ? "Run" : "Hold"} onClick={() => pause(!paused)}>
-                {icon(paused ? glyph.play : glyph.hold)}
-              </button>
-              <button type="button" className={styles.tool} aria-label="Restart from still air" title="Restart"
-                onClick={() => {
-                  restart(runs + 1);
-                }}
-              >
-                {icon(glyph.restart)}
-              </button>
-              <button type="button" className={styles.tool} aria-label="Engineering data" aria-expanded={details} title="Engineering data" onClick={() => explain(!details)}>
-                {icon(glyph.data)}
-              </button>
+            <div className={styles.solver}>
+              <div className={`${styles.pill} ${styles.tools}`}>
+                <button type="button" className={`${styles.tool} ${styles.tune}`} aria-label="Tunnel settings" aria-expanded={panel === "settings"} onClick={() => setPanel(panel === "settings" ? null : "settings")}>
+                  {icon(glyph.tune)}
+                </button>
+                <button type="button" className={styles.tool} aria-label={paused ? "Run solver" : "Hold solver"} title={paused ? "Run" : "Hold"} onClick={() => pause(!paused)}>
+                  {icon(paused ? glyph.play : glyph.hold)}
+                </button>
+                <button type="button" className={styles.tool} aria-label="Restart from still air" title="Restart"
+                  onClick={() => {
+                    restart(runs + 1);
+                  }}
+                >
+                  {icon(glyph.restart)}
+                </button>
+                <button type="button" className={styles.tool} aria-label="Engineering data" aria-expanded={details} title="Engineering data" onClick={() => setPanel(details ? null : "data")}>
+                  {icon(glyph.data)}
+                </button>
+              </div>
+              {report.phase !== "error" && <Progress stage={stage} words={words} share={report.share} left={report.left} />}
+              {figures && caution && <button type="button" className={styles.caution} title={caution} onClick={() => setPanel("data")}>
+                {report.sketchy || report.thin.length ? "Thin parts · Check detail" : checked ? "No tunnel data" : "Outside test range"}
+              </button>}
             </div>
+            {(error || report.phase === "error") && <div className={styles.error} role="alert">{error || words}</div>}
             <div className={styles.view}>
               {cutting && (
                 <div className={`${styles.pill} ${styles.context}`}>
@@ -458,6 +467,7 @@ export function AirLab() {
                 </div>
               )}
               <div className={styles.meta}>
+                <Segmented label="View" options={lenses} icons={lensIcons} value={lens} onSelect={setLens} />
                 <div className={styles.eye}>
                   <Menu label="Camera" up glyph={glyph.camera} value={region} options={regions.map(value => ({ value }))} onSelect={focus} />
                   {lens !== "Airflow" && (
@@ -468,15 +478,14 @@ export function AirLab() {
                       aria-pressed={streaked[lens]}
                       onClick={() => setStreaked({ ...streaked, [lens]: !streaked[lens] })}
                     >
-                      Streaks
+                      {icon(glyph.airflow)} Streaks
                     </button>
                   )}
                 </div>
-                <Segmented label="View" options={lenses} icons={lensIcons} value={lens} onSelect={setLens} />
                 <Legend scale={scaleOf(lens, field, c.speed, spin, 60 * turns)} reading={reading} />
               </div>
             </div>
-            <div className={styles.setup}>
+            <div className={styles.setup} data-open={panel === "settings" || undefined}>
               <Slider
                 label="Air speed"
                 min={vehicle ? 100 : 36}
@@ -514,10 +523,9 @@ export function AirLab() {
                 onChange={setDetail}
                 onCommit={adjust}
               />
-              {figures && caution && <p className={styles.caution}>{caution}</p>}
             </div>
           </div>
-          {details && <EngineeringData title={title} model={c.model} report={report} figures={figures} vehicle={vehicle} caution={figures ? caution : ""} onClose={() => explain(false)} />}
+          {details && <EngineeringData title={title} model={c.model} report={report} figures={figures} vehicle={vehicle} caution={figures ? caution : ""} onClose={() => setPanel(null)} />}
         </>
       )}
     </div>
