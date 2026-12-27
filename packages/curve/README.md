@@ -4,7 +4,7 @@
 
 **[Try it in Trev’s Studio](https://studio.trevorwaite.com/tools/Curve)**: break a motion, or draw your own, and see what each check says.
 
-![Both panels grow from 0.8 to 1 and hold. The smooth panel eases into place. The other stalls for 117 ms starting at 133 ms, then jumps by 0.067 at 300 ms.](docs/smooth-vs-janky.svg)
+![Both panels grow from 0.8 to 1 and hold. The smooth panel eases into place. The other stalls for 117 ms starting at 133 ms, then snaps the last 0.067 into place at 300 ms.](docs/smooth-vs-janky.svg)
 
 Both panels pass `settle`. Only the smooth one passes `stall` and `snap`. Each marker is one frame of a synthetic motion. Curve produced these findings for the janky panel.
 
