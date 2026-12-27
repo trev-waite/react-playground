@@ -230,9 +230,9 @@ function layoutFor(fit: Fit, progress: Progress): FitLayout {
   return flightLayout(area, tile, page, fit.stepped ? stopAt(flightStops(tile, page), progress) : blend);
 }
 
-/** Each canvas's pixel size: an attribute, so reading it costs no layout. */
+/** Each canvas's pixel size: an attribute, so reading it costs no layout. One marked `data-own-size` resizes for its own reasons, not the layout's. */
 function canvasSizes(content: HTMLElement): string {
-  return Array.from(content.querySelectorAll("canvas"), canvas => `${canvas.width}x${canvas.height}`).join();
+  return Array.from(content.querySelectorAll<HTMLCanvasElement>("canvas:not([data-own-size])"), canvas => `${canvas.width}x${canvas.height}`).join();
 }
 
 /** A preview lays out every frame of a flight unless a canvas redraws with it; then it steps. */

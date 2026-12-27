@@ -83,8 +83,11 @@ export class ParticleField {
   private hint: { x: number; y: number } | null = null;
   private hintBrush: Brush = { ...HINT_BRUSH, x: 0, y: 0, vx: 0, vy: 0 };
 
+  private textLeft = 0;
+  private textTop = 0;
   private textWidth = 0;
   private textHeight = 0;
+  private restBleed = 0;
   private bleedX = 0;
   private bleedY = 0;
   private painted: Box | null = null;
@@ -233,9 +236,11 @@ export class ParticleField {
     this.syncFill();
     this.rebuild(force);
     const { text } = this.elements;
+    this.textLeft = text.offsetLeft;
+    this.textTop = text.offsetTop;
     this.textWidth = text.offsetWidth;
     this.textHeight = text.offsetHeight;
-    this.bleedX = this.bleedY = Math.ceil(BLEED_EM * DESIGN_FONT_PX * this.unit);
+    this.restBleed = this.bleedX = this.bleedY = Math.ceil(BLEED_EM * DESIGN_FONT_PX * this.unit);
     this.placeCanvas();
   }
 
@@ -262,6 +267,9 @@ export class ParticleField {
   private rest() {
     this.setDissolving(false);
     this.clear();
+    if (this.bleedX === this.restBleed && this.bleedY === this.restBleed) return;
+    this.bleedX = this.bleedY = this.restBleed;
+    this.placeCanvas();
   }
 
   private render(dtMs: number): boolean {
@@ -427,12 +435,12 @@ export class ParticleField {
   }
 
   private placeCanvas() {
-    const { text, canvas } = this.elements;
+    const { canvas } = this.elements;
     const dpr = effectiveDpr();
     const width = this.textWidth + 2 * this.bleedX;
     const height = this.textHeight + 2 * this.bleedY;
-    canvas.style.left = `${text.offsetLeft - this.bleedX}px`;
-    canvas.style.top = `${text.offsetTop - this.bleedY}px`;
+    canvas.style.left = `${this.textLeft - this.bleedX}px`;
+    canvas.style.top = `${this.textTop - this.bleedY}px`;
     canvas.style.width = `${width}px`;
     canvas.style.height = `${height}px`;
     canvas.width = Math.max(1, Math.round(width * dpr));
