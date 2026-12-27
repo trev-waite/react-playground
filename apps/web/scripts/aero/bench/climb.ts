@@ -8,6 +8,7 @@
  *   bun run air:check --first=0,40 a climb from each of these places on the list of seats
  */
 import { resolve } from "node:path";
+import { ahmedAt40 } from "../../../src/live/shaders/AirLab/cases";
 import { orient, readSTL } from "../../../src/live/shaders/AirLab/stl";
 import { compareLoad, drivaer, flows, pressureDrag, profileMiss } from "./cases";
 import { chrome, solvers } from "./chrome";
@@ -23,9 +24,8 @@ const out = resolve(import.meta.dir, flags.out ?? "results-climbs.json");
 const kept = [];
 const lift = new Map<string, number[]>();
 const pressure = new Map<string, number[]>();
-// Meile et al. Fig. 4, at 40 m/s with the support loads removed.
-const tunnel: Record<string, [number, number]> = { "Ahmed 25": [0.299, 0.345], "Ahmed 35": [0.279, 0.004] };
 const bodyErrors: [number, number][] = [];
+const matchedDrag: number[] = [];
 const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 const mean = (values: number[]) => values.length ? average(values).toFixed(4) : "—";
 const browser = await chrome();
@@ -55,12 +55,16 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
     const path = await page.evaluate(steps => steps.map((_, k) => window.sum(steps.slice(0, k + 1))), steps);
     const end = path.at(-1)!;
     const elapsed = steps.reduce((s, step) => s + step.seconds + step.grown, 0);
-    const reference = tunnel[f.name];
+    const reference = f.slant === undefined ? undefined : ahmedAt40[f.slant];
     for (const known of f.known) {
       const { of, range } = known;
       const value = end.value[of]!,
         error = end.error[of]!;
       const { off, verdict, difference, covered } = compareLoad(known, value, error);
+      // Preserve the original ten-shape set. The tripped sphere is a separate range check.
+      if (of === "Cd" && !reference && f !== drivaer && f.name !== "Sphere, tripped") {
+        matchedDrag.push(Math.abs(off) / (off < 0 ? range[0] : range[1]));
+      }
       if (of === "Cl" && reference) {
         const errors = lift.get(f.name) ?? [];
         errors.push(Math.abs(off));
@@ -72,6 +76,7 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
     if (reference) {
       const [dx, dy] = end.parts.Stilts!;
       const cd = end.value.Cd! - dx, cl = end.value.Cl! - dy;
+      matchedDrag.push(Math.abs(cd / reference[0] - 1));
       bodyErrors.push([Math.abs(cd - reference[0]), Math.abs(cl - reference[1])]);
       console.log(`  Body without supports Cd ${cd.toFixed(4)}, Cl ${cl.toFixed(4)} against ${reference.join(", ")} at 40 m/s`);
     }
@@ -102,6 +107,7 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
 if (lift.size > 1) lift.set("Both slopes", [...lift.values()].flat());
 for (const [name, errors] of lift) console.log(`${name} mean absolute lift error ${mean(errors)} Cl over ${errors.length} runs`);
 if (bodyErrors.length) console.log("Mean absolute error without supports, Cd", mean(bodyErrors.map(v => v[0])), "Cl", mean(bodyErrors.map(v => v[1])));
+if (matchedDrag.length) console.log(`Mean drag miss on ${matchedDrag.length} runs from the ten-shape set (Ahmed body only at 40 m/s): ${(100 * average(matchedDrag)).toFixed(3)}%`);
 for (const [name, readings] of pressure) console.log(`${name} mean estimated slant pressure Cd ${mean(readings)} over ${readings.length} runs`);
 // Chrome can hang on its way out with a GPU device open. Leaving kills it.
 process.exit(missed ? 1 : 0);

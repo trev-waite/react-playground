@@ -29,7 +29,7 @@ type Flow = {
   from: number;
   until: number;
   mesh?: () => Mesh;
-  slant?: number;
+  slant?: 25 | 35;
   /** Set for flows with turbulent layers, solved as the card solves them. */
   turbulent?: { speed: number; road: boolean; area?: number };
 };
@@ -92,7 +92,7 @@ function across() {
 }
 
 const wing = (deg: number) => ({ kind: "body" as const, re: 5.3e5, mesh: () => wingMesh(deg), turbulent: { speed: 40, road: false, area: 0.24 }, from: 11, until: 14 });
-const ahmed = (slant: number) => ({ kind: "body" as const, slant, re: 2.8e6, mesh: () => ahmedMesh(slant), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, from: 5, until: 10 });
+const ahmed = (slant: 25 | 35) => ({ kind: "body" as const, slant, re: 2.8e6, mesh: () => ahmedMesh(slant), turbulent: { speed: 40, road: true, area: 0.288 * 0.389 }, from: 5, until: 10 });
 
 /** Estimate the pressure drag from the component normal to the flat slant. */
 export function pressureDrag(degrees: number, [cd, cl]: [number, number]) {

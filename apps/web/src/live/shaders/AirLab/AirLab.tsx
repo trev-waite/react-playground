@@ -9,7 +9,7 @@ import { EngineeringData } from "./EngineeringData";
 import { fmt, mm } from "./format";
 import { finest, gridNames, measures, type Plan } from "./grid";
 import { Legend, scaleOf } from "./Legend";
-import { readLoads } from "./loads";
+import { readLoads, withoutStilts } from "./loads";
 import { Menu } from "./Menu";
 import { type Before, Metrics } from "./Metrics";
 import { aim, orbit, views } from "./orbit";
@@ -373,6 +373,7 @@ export function AirLab() {
               figures={figures}
               wheeled={vehicle}
               known={known}
+              bodyOnly={known?.body && figures && laid ? withoutStilts(figures, laid.area) : null}
               before={before}
               now={c}
               rough={!done || report.sketchy}

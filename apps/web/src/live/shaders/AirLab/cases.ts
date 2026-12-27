@@ -31,10 +31,13 @@ export function topDetail(model: Model, touch: boolean) {
 /** The speed each shape opens at, in km/h, as its published tests ran. */
 export const openingSpeed = (model: Model) => (isAhmed(model) || model === "Wing" ? 144 : model === "Sphere" ? 72 : 240);
 
-/** What published tunnel tests or theory give for the reference shapes. */
-export const published: Partial<Record<Model, { cd: [number, number]; cl?: [number, number]; absoluteLift?: true; from: string; theory?: true }>> = {
-  "Ahmed 25°": { cd: [0.285, 0.299], cl: [0.345, 0.345], from: "wind tunnels, Re 4.3M and 2.8M" },
-  "Ahmed 35°": { cd: [0.257, 0.26], cl: [0.004, 0.004], absoluteLift: true, from: "wind tunnels, Re 4.3M and 2.8M" },
+/** Meile et al., Fig. 4. Cd and Cl at 40 m/s with the support forces subtracted. */
+export const ahmedAt40: Record<25 | 35, [number, number]> = { 25: [0.299, 0.345], 35: [0.279, 0.004] };
+
+/** The original benchmark ranges and, separately, the body-only comparison at the opening speed. */
+export const published: Partial<Record<Model, { cd: [number, number]; cl?: [number, number]; absoluteLift?: true; from: string; theory?: true; body?: [number, number] }>> = {
+  "Ahmed 25°": { cd: [0.285, 0.299], cl: [0.345, 0.345], from: "Cd at Re 4.3M and 2.8M, Cl at 2.8M", body: ahmedAt40[25] },
+  "Ahmed 35°": { cd: [0.257, 0.26], cl: [0.004, 0.004], absoluteLift: true, from: "Cd at Re 4.3M, Cl at 2.8M", body: ahmedAt40[35] },
   Wing: { cd: [0.035, 0.037], cl: [0.6, 0.63], from: "lifting-line theory, aspect ratio 6, turbulent skin", theory: true },
   Sphere: { cd: [0.1, 0.2], from: "wind tunnel, turbulent boundary layer" },
 };

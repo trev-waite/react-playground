@@ -1,5 +1,5 @@
 import styles from "./AirLab.module.css";
-import type { Model } from "./cases";
+import { ahmedAt40, type Model } from "./cases";
 import { icon } from "./Controls";
 import { fmt, mm } from "./format";
 import { finest } from "./grid";
@@ -72,10 +72,10 @@ function TapChart({ taps }: { taps: Taps }) {
 
 // Stationary floor runs in BENCHMARK.md. Average each reading and its reported range over the four starts.
 const checks = [
-  ["Ahmed body 25°", "Cd", "0.279", "0.041", "0.285–0.299"],
-  ["", "Cl", "0.340", "0.103", "0.345"],
-  ["Ahmed body 35°", "Cd", "0.261", "0.052", "0.257–0.260"],
-  ["", "Cl", "0.116", "0.170", "0.004"],
+  ["Ahmed body 25°", "Cd", "0.267", "", fmt(ahmedAt40[25][0], 3)],
+  ["", "Cl", "0.338", "", fmt(ahmedAt40[25][1], 3)],
+  ["Ahmed body 35°", "Cd", "0.249", "", fmt(ahmedAt40[35][0], 3)],
+  ["", "Cl", "0.115", "", fmt(ahmedAt40[35][1], 3)],
   ["Wing 0°", "Cd", "0.011", "0.003", "0.012"],
   ["Wing 4°, theory", "Cl", "0.294", "0.031", "0.300–0.315"],
   ["", "Cd", "0.016", "0.004", "0.017–0.018"],
@@ -139,6 +139,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
         {report.readings.length > 0 && (
           <p>
             <b>What ± means.</b> Air Lab aims for a 90% range using how much the readings change as the grid gets finer and shifts around the model. All grids can share the same error. So far it has used {report.readings.length} {report.readings.length === 1 ? "grid" : "grids"}.
+            {model.startsWith("Ahmed") && " The range includes the stilts. It can miss errors caused by restarting the wall model on each grid."}
           </p>
         )}
         {plan && report.cells > 0 && (
@@ -157,7 +158,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           <b>Vortices.</b> Liutex, the rotating part of the velocity gradient with shear removed. Boundary layers do not show; only turning air does.
         </p>
         <p>
-          <b>How close are the results?</b> Each row shows the average of four runs and the typical ± for a single run. The wing comparisons use theory.
+          <b>How close are the results?</b> Each row averages four runs. The Ahmed tests at 144 km/h exclude the stilts, so we subtract their loads here and in the Body readings. The ± applies only to the whole model. The wing comparisons use theory.
         </p>
         <table>
           <thead>
@@ -173,7 +174,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
               <tr key={k}>
                 <td>{name}</td>
                 <td>{what}</td>
-                <td>{ours} <span className={styles.uncertainty}>± {error}</span></td>
+                <td>{ours}{error && <span className={styles.uncertainty}> ± {error}</span>}</td>
                 <td>{theirs}</td>
               </tr>
             ))}

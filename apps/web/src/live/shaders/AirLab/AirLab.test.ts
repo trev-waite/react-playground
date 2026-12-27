@@ -6,7 +6,7 @@ import { miss } from "./format";
 import { builder, type Job } from "./build";
 import { estimate } from "./estimate";
 import { AGAIN, ladder, nextSize, rungAt, work } from "./ladder";
-import { average, balance, readLoads, wild } from "./loads";
+import { average, balance, readLoads, wild, withoutStilts } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
 import { FLOOR, pack, WALL } from "./pack";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
@@ -301,6 +301,24 @@ test("loads mirror a half model and balance the axles", () => {
   expect(read.efficiency.value).toBeCloseTo(10, 6);
   expect(read.parts.map(p => p.id)).toEqual([0]);
   expect(readLoads({ laid, readings: [], samples })).toBeNull();
+});
+
+test("Ahmed tunnel comparisons remove the signed stilt forces with the whole model's grid weights", () => {
+  const laid = layOut({ model: "Ahmed 35°", speed: 144, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
+  const half = 0.5 * 1.225 * 40 ** 2 * laid.area / 2;
+  const readings = [80, 120, 168, 168].map((cells, i) => {
+    const loads: Loads = new Map([
+      [0, { force: [0.279 * half, 0.004 * half, 0], moment: [0, 0, 0] }],
+      [4, { force: [1 + i, -i, 0], moment: [0, 0, 0] }],
+    ]);
+    return { cells, loads };
+  });
+  const figures = readLoads({ laid, readings, samples: [] })!;
+  expect(figures.cd.value).toBeGreaterThan(0.279);
+  const [cd, cl] = withoutStilts(figures, laid.area)!;
+  expect(cd).toBeCloseTo(0.279, 10);
+  expect(cl).toBeCloseTo(0.004, 10);
+  expect(withoutStilts({ ...figures, parts: [] }, laid.area)).toBeNull();
 });
 
 test("loads no air could make are told from strong ones", () => {

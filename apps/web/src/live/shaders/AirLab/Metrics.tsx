@@ -37,10 +37,10 @@ function differs(was: Case, now: Case) {
     .join(", ");
 }
 
-type Props = { figures: Figures | null; wheeled: boolean; known: Known; before: Before | null; now: Case; rough: boolean; ready: boolean; busy: boolean } & Omit<PartsProps, "figures">;
+type Props = { figures: Figures | null; wheeled: boolean; known: Known; bodyOnly: [number, number] | null; before: Before | null; now: Case; rough: boolean; ready: boolean; busy: boolean } & Omit<PartsProps, "figures">;
 
 /** The model's loads and what makes them, and how they compare with the last run or with published ones. */
-export function Metrics({ figures, wheeled, known, before, now, rough, ready, busy, ...parts }: Props) {
+export function Metrics({ figures, wheeled, known, bodyOnly, before, now, rough, ready, busy, ...parts }: Props) {
   const [expanded, expand] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -61,7 +61,7 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
     return () => events.abort();
   }, [expanded]);
   const against = before && differs(before.case, now);
-  const metrics = (wheeled ? vehicle : body(known)).map(m => {
+  const metrics = (wheeled ? vehicle : body(known?.body ? undefined : known)).map(m => {
     const by = m.by ?? 1;
     const read = figures && m.of(figures);
     const value = read && read.value * by,
@@ -77,12 +77,12 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
   return (
     <section className={styles.instruments} aria-label="Loads" aria-busy={busy || undefined}>
       <div className={styles.main}>
-        {metrics.slice(0, 2).map(({ name, unit, digits, most, known: band, value, error, was, moved, text }) => {
+        {metrics.slice(0, 2).map(({ name, unit, digits, most, known: band, value, error, was, moved, text }, index) => {
           const share = (v: number) => 100 * Math.min(1, Math.max(0, v / most)) + "%";
           return (
             <div key={name} role="group" aria-label={name}>
               <div className={styles.label}>
-                {name}
+                {name}{now.model.startsWith("Ahmed") && " + stilts"}
                 {value !== null && <span title="Estimated 90% error range">± {fmt(error, digits)}</span>}
               </div>
               <strong data-pending={pending(value)}>
@@ -97,6 +97,8 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
               </div>
               {moved ? (
                 <p>{ready ? <b>{moved}</b> : moved}</p>
+              ) : known?.body ? (
+                <p>Body <b>{bodyOnly ? fmt(bodyOnly[index]!, 3) : "—"}</b> · Test {fmt(known.body[index]!, 3)}</p>
               ) : (
                 band && (
                   <p>

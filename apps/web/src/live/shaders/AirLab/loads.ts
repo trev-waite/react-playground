@@ -92,3 +92,10 @@ export function readLoads({ laid, readings, samples }: { laid?: Laid; readings: 
   };
 }
 export type Figures = NonNullable<ReturnType<typeof readLoads>>;
+
+/** Tunnel measurements exclude the stilts. Keep the whole model's weights on each grid. */
+export function withoutStilts({ parts, cd, cl, q }: Figures, area: number): [number, number] | null {
+  const supports = parts.find(p => p.name === "Stilts");
+  if (!supports) return null;
+  return [cd.value - supports.force[0] / (q * area), cl.value - supports.force[1] / (q * area)];
+}
