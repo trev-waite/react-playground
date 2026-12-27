@@ -3,7 +3,7 @@ import { ahmedAt40, type Model } from "./cases";
 import { icon } from "./Controls";
 import { fmt, mm } from "./format";
 import { finest } from "./grid";
-import type { Figures } from "./loads";
+import { type Figures, withoutStilts } from "./loads";
 import type { Taps } from "./renderer";
 import type { Report } from "./session";
 
@@ -72,10 +72,10 @@ function TapChart({ taps }: { taps: Taps }) {
 
 // Stationary floor runs in BENCHMARK.md. Average each reading and its reported range over the four starts.
 const checks = [
-  ["Ahmed body 25°", "Cd", "0.267", "", fmt(ahmedAt40[25][0], 3)],
-  ["", "Cl", "0.338", "", fmt(ahmedAt40[25][1], 3)],
-  ["Ahmed body 35°", "Cd", "0.249", "", fmt(ahmedAt40[35][0], 3)],
-  ["", "Cl", "0.115", "", fmt(ahmedAt40[35][1], 3)],
+  ["Ahmed body 25°", "Cd", "0.268", "0.037", fmt(ahmedAt40[25][0], 3)],
+  ["", "Cl", "0.338", "0.103", fmt(ahmedAt40[25][1], 3)],
+  ["Ahmed body 35°", "Cd", "0.252", "0.043", fmt(ahmedAt40[35][0], 3)],
+  ["", "Cl", "0.117", "0.168", fmt(ahmedAt40[35][1], 3)],
   ["Wing 0°", "Cd", "0.011", "0.003", "0.012"],
   ["Wing 4°, theory", "Cl", "0.294", "0.031", "0.300–0.315"],
   ["", "Cd", "0.016", "0.004", "0.017–0.018"],
@@ -93,6 +93,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
   const { mesh } = report.laid ?? {};
   const { plan } = report;
   const over = figures && report.laid ? figures.q * (vehicle ? 1 : report.laid.area) : 1;
+  const subtotal = figures && report.laid && withoutStilts(figures, report.laid.area);
   return (
     <aside className={styles.notes} aria-label="Engineering data">
       <div>
@@ -130,6 +131,14 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
                     <td>{vehicle ? fmt((100 * -force[1]) / figures.down.value, 0) + "%" : fmt(force[0], 1)}</td>
                   </tr>
                 ))}
+                {subtotal && (
+                  <tr>
+                    <td>Sum without stilts</td>
+                    <td>{fmt(subtotal[1], 3)}</td>
+                    <td>{fmt(subtotal[0], 3)}</td>
+                    <td>{fmt(subtotal[0] * over, 1)}</td>
+                  </tr>
+                )}
               </tbody>
             </table>
             <Spark samples={figures.history} value={figures.watched} label={vehicle ? "Downforce history in kilonewtons" : "Drag coefficient history"} />
@@ -139,7 +148,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
         {report.readings.length > 0 && (
           <p>
             <b>What ± means.</b> Air Lab aims for a 90% range using how much the readings change as the grid gets finer and shifts around the model. All grids can share the same error. So far it has used {report.readings.length} {report.readings.length === 1 ? "grid" : "grids"}.
-            {model.startsWith("Ahmed") && " The range includes the stilts. It can miss errors caused by restarting the wall model on each grid."}
+            {model.startsWith("Ahmed") && " The Body estimate leaves out the stilts on every grid and has its own range. Its grid weights can differ from the sum above. Both ranges can miss errors caused by restarting the wall model on each grid."}
           </p>
         )}
         {plan && report.cells > 0 && (
@@ -158,7 +167,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           <b>Vortices.</b> Liutex, the rotating part of the velocity gradient with shear removed. Boundary layers do not show; only turning air does.
         </p>
         <p>
-          <b>How close are the results?</b> Each row averages four runs. The Ahmed tests at 144 km/h exclude the stilts, so we subtract their loads here and in the Body readings. The ± applies only to the whole model. The wing comparisons use theory.
+          <b>How close are the results?</b> Each row averages four readings and their individual ranges. The Ahmed tests at 144 km/h exclude the stilts. The Body ranges covered 13 of 16 comparisons. The wing comparisons use theory.
         </p>
         <table>
           <thead>

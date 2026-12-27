@@ -26,11 +26,11 @@ export function average(samples: Sample[]): Loads {
 
 const ROAD = 255;
 /** The whole model's force and moment, both halves of a mirrored one, without the road's. */
-function total(loads: Loads, mesh: Mesh) {
+function total(loads: Loads, mesh: Mesh, exclude?: number) {
   const force: V3 = [0, 0, 0],
     moment: V3 = [0, 0, 0];
   for (const [part, l] of loads)
-    if (part !== ROAD)
+    if (part !== ROAD && part !== exclude)
       for (let a = 0; a < 3; a++) {
         force[a] = force[a]! + l.force[a]! * (mesh.half ? 2 : 1);
         moment[a] = moment[a]! + l.moment[a]! * (mesh.half ? 2 : 1);
@@ -55,6 +55,12 @@ export function balance(loads: Loads, mesh: Mesh) {
   return (moment[2] - axles.rear * force[1]) / (axles.front - axles.rear) / force[1];
 }
 
+/** Fit the body on its own so support forces cannot set its uncertainty. */
+export function estimateBody(cells: number[], body: [number, number][]): [Estimate, Estimate] {
+  const [cd, cl] = body[body.length - 1]!;
+  return [estimate(cells, body.map(v => v[0]), Math.abs(cd)), estimate(cells, body.map(v => v[1]), Math.hypot(cd, cl))];
+}
+
 /** What the page reads off a report: whole-model loads and each part's share, each with its error. */
 export function readLoads({ laid, readings, samples }: { laid?: Laid; readings: Loaded[]; samples: Sample[] }) {
   if (!laid || !readings.length) return null;
@@ -73,8 +79,14 @@ export function readLoads({ laid, readings, samples }: { laid?: Laid; readings: 
   const vehicle = !!mesh.axles;
   const measure = ([x, y]: V3) => (vehicle ? -y / 1000 : x / (q * area));
   const ids = [...readings[readings.length - 1]!.loads.keys()].filter(id => id !== ROAD).sort((a, b) => a - b);
+  const stilts = mesh.names.indexOf("Stilts");
+  const body = stilts < 0 ? null : estimateBody(cells, readings.map(({ loads }) => {
+    const { force } = total(loads, mesh, stilts);
+    return [force[0] / (q * area), force[1] / (q * area)];
+  }));
   return {
     q,
+    body,
     drag,
     down: scaled(lift, -1),
     cd: scaled(drag, 1 / (q * area)),

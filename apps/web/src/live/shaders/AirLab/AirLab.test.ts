@@ -321,6 +321,27 @@ test("Ahmed tunnel comparisons remove the signed stilt forces with the whole mod
   expect(withoutStilts({ ...figures, parts: [] }, laid.area)).toBeNull();
 });
 
+test("the body estimate and its ranges use each grid before adding stilts or road forces", () => {
+  const laid = layOut({ model: "Ahmed 25°", speed: 144, ride: 40, grid: 0, up: 1, turns: 0, length: 1 });
+  const half = 0.5 * 1.225 * 40 ** 2 * laid.area / 2;
+  const cells = [80, 120, 168, 168];
+  const cd = [0.36, 0.29, 0.26, 0.28], cl = [0.62, 0.31, 0.41, 0.33];
+  const readings = cells.map((n, i) => {
+    const loads: Loads = new Map([
+      [0, { force: [cd[i]! * half, cl[i]! * half, 0], moment: [0, 0, 0] }],
+      [4, { force: [i ** 2, -i, 0], moment: [0, 0, 0] }],
+      [255, { force: [100, 100, 0], moment: [0, 0, 0] }],
+    ]);
+    return { cells: n, loads };
+  });
+  const [drag, lift] = readLoads({ laid, readings, samples: [] })!.body!;
+  const x = estimate(cells, cd, 0.28), y = estimate(cells, cl, Math.hypot(0.28, 0.33));
+  expect(drag.value).toBeCloseTo(x.value, 10);
+  expect(drag.error).toBeCloseTo(x.error, 10);
+  expect(lift.value).toBeCloseTo(y.value, 10);
+  expect(lift.error).toBeCloseTo(y.error, 10);
+});
+
 test("loads no air could make are told from strong ones", () => {
   const plan = layTunnel(cube(), { speed: 20, grid: 0, road: false, belt: false });
   // A cube's whole front is 0.04 square metres, so a drag coefficient of one is 9.8 N.

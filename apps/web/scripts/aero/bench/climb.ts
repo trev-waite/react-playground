@@ -9,6 +9,7 @@
  */
 import { resolve } from "node:path";
 import { ahmedAt40 } from "../../../src/live/shaders/AirLab/cases";
+import { estimateBody } from "../../../src/live/shaders/AirLab/loads";
 import { orient, readSTL } from "../../../src/live/shaders/AirLab/stl";
 import { compareLoad, drivaer, flows, pressureDrag, profileMiss } from "./cases";
 import { chrome, solvers } from "./chrome";
@@ -25,6 +26,7 @@ const kept = [];
 const lift = new Map<string, number[]>();
 const pressure = new Map<string, number[]>();
 const bodyErrors: [number, number][] = [];
+let bodyCovered = 0;
 const matchedDrag: number[] = [];
 const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 const mean = (values: number[]) => values.length ? average(values).toFixed(4) : "—";
@@ -78,7 +80,17 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
       const cd = end.value.Cd! - dx, cl = end.value.Cl! - dy;
       matchedDrag.push(Math.abs(cd / reference[0] - 1));
       bodyErrors.push([Math.abs(cd - reference[0]), Math.abs(cl - reference[1])]);
-      console.log(`  Body without supports Cd ${cd.toFixed(4)}, Cl ${cl.toFixed(4)} against ${reference.join(", ")} at 40 m/s`);
+      console.log(`  Sum without stilts Cd ${cd.toFixed(4)}, Cl ${cl.toFixed(4)} against ${reference.join(", ")} at 40 m/s`);
+      const fit = estimateBody(steps.map(s => s.size), steps.map(s => {
+        const [x, y] = s.parts!.Stilts!;
+        return [s.found.Cd! - x, s.found.Cl! - y];
+      }));
+      const ranges = fit.map(({ value, error }, i) => {
+        const inside = Math.abs(value - reference[i]!) <= error;
+        if (inside) bodyCovered++;
+        return `${i ? "Cl" : "Cd"} ${value.toFixed(4)} ± ${error.toFixed(4)} ${inside ? "inside" : "OUTSIDE"}`;
+      });
+      console.log("  Body fitted separately", ranges.join(", "));
     }
     if ("slant" in flags) {
       const finest = steps.filter(s => s.size === steps.at(-1)!.size);
@@ -106,8 +118,11 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
   }
 if (lift.size > 1) lift.set("Both slopes", [...lift.values()].flat());
 for (const [name, errors] of lift) console.log(`${name} mean absolute lift error ${mean(errors)} Cl over ${errors.length} runs`);
-if (bodyErrors.length) console.log("Mean absolute error without supports, Cd", mean(bodyErrors.map(v => v[0])), "Cl", mean(bodyErrors.map(v => v[1])));
-if (matchedDrag.length) console.log(`Mean drag miss on ${matchedDrag.length} runs from the ten-shape set (Ahmed body only at 40 m/s): ${(100 * average(matchedDrag)).toFixed(3)}%`);
+if (bodyErrors.length) {
+  console.log("Mean absolute error of the sum without stilts, Cd", mean(bodyErrors.map(v => v[0])), "Cl", mean(bodyErrors.map(v => v[1])));
+  console.log(`Body fitted separately at 40 m/s, ${bodyCovered}/${2 * bodyErrors.length} inside the estimated ranges`);
+}
+if (matchedDrag.length) console.log(`Mean drag miss on ${matchedDrag.length} runs from the ten-shape set (Ahmed sum without stilts at 40 m/s): ${(100 * average(matchedDrag)).toFixed(3)}%`);
 for (const [name, readings] of pressure) console.log(`${name} mean estimated slant pressure Cd ${mean(readings)} over ${readings.length} runs`);
 // Chrome can hang on its way out with a GPU device open. Leaving kills it.
 process.exit(missed ? 1 : 0);

@@ -59,12 +59,15 @@ The first set of saved climbs in [Weighting the climbs](#weighting-the-climbs) u
 | Mean absolute Cl error, both slopes | .056 | .069 |
 | References within ±, original set | 63/64 | 63/64 |
 | References within ±, including 35° lift | 67/68 | 66/68 |
+| Body-only Cd and Cl within their own ± at 40 m/s | 16/16 | 13/16 |
 | Mean stepping time / total grid loop | 50.95 / 63.41 s | 50.80 / 63.13 s |
 | Peak solver buffers including transfer, reconstructed | 139,058,216 bytes | 139,058,216 bytes |
 
 With supports included, the predicted lift change from 25° to 35° was .271 on main and .223 on the branch against .341 measured. Start 40 at 35° gave .174 ± .122 and missed the reference. The additional lift check has no percentage tolerance. All existing limits stand.
 
 **Same-speed comparison.** [Meile et al., Fig. 4](https://www.akademiabaru.com/submit/index.php/cfdl/article/download/3333/2364/15357#page=5) measured Cd / Cl of .299 / .345 and .279 / .004 at 40 m/s after subtracting the supports. `air:check Ahmed --first=0,40,80,17 --slant` also subtracts the stilts using each grid’s whole-model weights for this comparison only. Mean Cd without the supports went from .295 to .267 at 25° and .270 to .249 at 35°. The other eight drag references are unchanged. Combine the new drag summaries from the tuning and held-out commands by run count (28 and 12). The tripped sphere remains a separate range check. The tunnel blockage and inlet layer are not matched exactly.
+
+**Body ranges.** To estimate the uncertainty in the body alone, subtract the stilt forces on every grid before estimating the load and its range. The card uses this fit for Body. At 25° the drag range missed .299 from starts 0 and 80 (.261 ± .035 and .267 ± .031). At 35° the lift range missed .004 from start 40 (.174 ± .119). These 16 comparisons reuse the climbs above. Fitting the body separately changes the ten-shape drag score to 6.56% on main and 7.27% on the branch. The part totals and the ten-shape score in the table retain the whole model’s grid weights.
 
 A repeat on the same eight starts and grids reproduced the branch errors above, including the missed 35° interval. It checks repeatability and adds no independent samples. Both shapes reached 168 cells in 12 grids. The grid loop averaged 58.9 s and solver buffers peaked at 59.5 MB for this pair. `--slant` now also reports the estimated pressure drag on the slope. Project the panel force onto its normal, take the streamwise component and average the finest grids within each start. The four-start means were .0990 and .0881.
 

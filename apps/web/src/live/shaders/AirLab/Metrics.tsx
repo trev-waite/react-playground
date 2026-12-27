@@ -37,10 +37,10 @@ function differs(was: Case, now: Case) {
     .join(", ");
 }
 
-type Props = { figures: Figures | null; wheeled: boolean; known: Known; bodyOnly: [number, number] | null; before: Before | null; now: Case; rough: boolean; ready: boolean; busy: boolean } & Omit<PartsProps, "figures">;
+type Props = { figures: Figures | null; wheeled: boolean; known: Known; before: Before | null; now: Case; rough: boolean; ready: boolean; busy: boolean } & Omit<PartsProps, "figures">;
 
 /** The model's loads and what makes them, and how they compare with the last run or with published ones. */
-export function Metrics({ figures, wheeled, known, bodyOnly, before, now, rough, ready, busy, ...parts }: Props) {
+export function Metrics({ figures, wheeled, known, before, now, rough, ready, busy, ...parts }: Props) {
   const [expanded, expand] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -79,6 +79,7 @@ export function Metrics({ figures, wheeled, known, bodyOnly, before, now, rough,
       <div className={styles.main}>
         {metrics.slice(0, 2).map(({ name, unit, digits, most, known: band, value, error, was, moved, text }, index) => {
           const share = (v: number) => 100 * Math.min(1, Math.max(0, v / most)) + "%";
+          const bare = figures?.body?.[index];
           return (
             <div key={name} role="group" aria-label={name}>
               <div className={styles.label}>
@@ -98,7 +99,10 @@ export function Metrics({ figures, wheeled, known, bodyOnly, before, now, rough,
               {moved ? (
                 <p>{ready ? <b>{moved}</b> : moved}</p>
               ) : known?.body ? (
-                <p>Body <b>{bodyOnly ? fmt(bodyOnly[index]!, 3) : "—"}</b> · Test {fmt(known.body[index]!, 3)}</p>
+                <p>
+                  Body <b>{bare && ready ? `${fmt(bare.value, 3)} ± ${fmt(bare.error, 3)}` : "—"}</b>
+                  <br />Test {fmt(known.body[index]!, 3)}
+                </p>
               ) : (
                 band && (
                   <p>
