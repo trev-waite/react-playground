@@ -447,7 +447,7 @@ void main(){
     const lags = slow || lagFrames === LAG_FRAMES;
     const dt = Math.min(60, elapsed);
     // Where frames are long, what glides still arrives on time.
-    const glide = Math.min(lags ? 250 : 60, elapsed);
+    const glideTime = Math.min(lags ? 250 : 60, elapsed);
     const { ride, view } = state;
     // The bodywork stays closed until what it covers has loaded.
     const opened = !!inside && (!state.drive || inside.build());
@@ -465,8 +465,8 @@ void main(){
       frontOpening = cockpit ? car.state.flap : (state.frontOpening ?? 0);
     // The rear flaps swing over between their two settings; the air goes straight to the new one.
     if (cockpit || reduced || flap < 0 || Math.abs(flap - opening) < 0.5) flap = opening;
-    else flap = mix(flap, opening, 1 - Math.exp(-glide / 90));
-    const factor = reduced ? 1 : 1 - Math.exp(-glide * 0.019);
+    else flap = mix(flap, opening, 1 - Math.exp(-glideTime / 90));
+    const factor = reduced ? 1 : 1 - Math.exp(-glideTime * 0.019);
     let moving = false;
     for (const key of ["yaw", "pitch", "zoom", "target", "panX", "panY", "panZ"] as const) {
       const delta = view[key] - camera[key];
@@ -501,7 +501,7 @@ void main(){
     setTone(state.tone);
     centre = approach(centre, aim);
     // The car turns no faster than the controls slide.
-    room = approach(room, busy ? 1 : state.room, 1 - Math.exp(-glide * 0.011));
+    room = approach(room, busy ? 1 : state.room, 1 - Math.exp(-glideTime * 0.011));
     lateralFocus = approach(lateralFocus, drive?.brakes ? (study === "Front axle" ? 0.559 : 0.496) : 0);
     seated = approach(seated, cockpit ? 1 : 0);
     turned = approach(turned, cockpit && drive?.perch === "Paddles" ? 1 : 0);
