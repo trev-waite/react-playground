@@ -72,19 +72,19 @@ function TapChart({ taps }: { taps: Taps }) {
 
 // Stationary floor runs in BENCHMARK.md. Average each reading and its reported range over the four starts.
 const checks = [
-  ["Ahmed body 25°", "Cd", "0.279 ± 0.041", "0.285–0.299"],
-  ["", "Cl", "0.340 ± 0.103", "0.345"],
-  ["Ahmed body 35°", "Cd", "0.261 ± 0.052", "0.257–0.260"],
-  ["Wing 0°", "Cd", "0.011 ± 0.003", "0.012"],
-  ["Wing 4°, theory", "Cl", "0.294 ± 0.031", "0.300–0.315"],
-  ["", "Cd", "0.016 ± 0.004", "0.017–0.018"],
-  ["Wing 8°, theory", "Cl", "0.601 ± 0.054", "0.600–0.630"],
-  ["", "Cd", "0.031 ± 0.007", "0.035–0.037"],
-  ["Cube", "Cd", "1.11 ± 0.17", "1.05"],
-  ["Disc", "Cd", "1.20 ± 0.12", "1.17"],
-  ["Square plate", "Cd", "1.22 ± 0.14", "1.18–1.28"],
-  ["Rod, end on", "Cd", "0.76 ± 0.10", "0.81–0.85"],
-  ["Sphere, tripped", "Cd", "0.14 ± 0.02", "0.10–0.20"],
+  ["Ahmed body 25°", "Cd", "0.279", "0.041", "0.285–0.299"],
+  ["", "Cl", "0.340", "0.103", "0.345"],
+  ["Ahmed body 35°", "Cd", "0.261", "0.052", "0.257–0.260"],
+  ["Wing 0°", "Cd", "0.011", "0.003", "0.012"],
+  ["Wing 4°, theory", "Cl", "0.294", "0.031", "0.300–0.315"],
+  ["", "Cd", "0.016", "0.004", "0.017–0.018"],
+  ["Wing 8°, theory", "Cl", "0.601", "0.054", "0.600–0.630"],
+  ["", "Cd", "0.031", "0.007", "0.035–0.037"],
+  ["Cube", "Cd", "1.11", "0.17", "1.05"],
+  ["Disc", "Cd", "1.20", "0.12", "1.17"],
+  ["Square plate", "Cd", "1.22", "0.14", "1.18–1.28"],
+  ["Rod, end on", "Cd", "0.76", "0.10", "0.81–0.85"],
+  ["Sphere, tripped", "Cd", "0.14", "0.02", "0.10–0.20"],
 ] as const;
 
 /** Where the numbers come from: pressure along the model, loads by part, the grid, and how the solver does on published shapes. */
@@ -168,11 +168,11 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
             </tr>
           </thead>
           <tbody>
-            {checks.map(([name, what, ours, theirs], k) => (
+            {checks.map(([name, what, ours, error, theirs], k) => (
               <tr key={k}>
                 <td>{name}</td>
                 <td>{what}</td>
-                <td>{ours}</td>
+                <td>{ours} <span className={styles.uncertainty}>± {error}</span></td>
                 <td>{theirs}</td>
               </tr>
             ))}

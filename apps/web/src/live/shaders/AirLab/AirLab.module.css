@@ -1058,6 +1058,9 @@
   color: #c9ced3;
 }
 
+.root :is(th, td) + :is(th, td) { padding-left: 6px; }
+.root .uncertainty { color: var(--muted); white-space: nowrap; }
+
 .root .spark {
   display: block;
   width: 100%;
@@ -1164,6 +1167,9 @@
 
 @container lab (max-width: 375px) {
   .root > * { --pad: 10px; }
+  .root .notes > div:first-child { padding-left: 14px; }
+  .root .notes > div:last-child { padding-inline: 14px; }
+  .root .uncertainty { display: block; }
   .root .seg button { font-size: 11px; padding: 0 3px; }
   .root .ends { display: none; }
   .root .ticks { font-size: 9px; }

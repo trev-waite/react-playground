@@ -48,7 +48,7 @@ const cuts: Record<Plane, number> = { Side: 0.02, Top: 0.06, Cross: 0.62 };
 
 const thinNote = "Some parts are thinner than three cells, so their loads are rough. Raise Detail.";
 const sketchNote = "Most of this model is thinner than three cells. Read its loads as a sketch only, and raise Detail.";
-const carNote = "No tunnel has tested this model. Trust how loads change more than how big they are.";
+const carNote = "Air Lab has no tunnel data for this model. Use the loads to compare setups.";
 const fastNote = "This is outside the speeds and sizes checked against tunnels, so the ± may be too narrow.";
 const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches;
 const idle: Report = { key: "", phase: "meshing", cells: 0, samples: [], readings: [], done: false, rate: 0, share: 0, left: null, memory: 0, all: 0, taps: [], swirl: 0, thin: [], sketchy: false };
