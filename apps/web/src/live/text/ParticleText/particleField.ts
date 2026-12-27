@@ -248,9 +248,17 @@ export class ParticleField {
   private makeRoom(box: Box) {
     const x = Math.max(-box.left, box.right - this.textWidth) + DIRTY_PAD;
     const y = Math.max(-box.top, box.bottom - this.textHeight) + DIRTY_PAD;
+    // The hint never stops drawing, so once the dots are home it should not keep a burst's canvas on screen.
+    if (!this.brush && x <= this.restBleed && y <= this.restBleed) return this.giveBackRoom();
     if (x <= this.bleedX && y <= this.bleedY) return;
     if (x > this.bleedX) this.bleedX = Math.ceil(x * BLEED_GROWTH);
     if (y > this.bleedY) this.bleedY = Math.ceil(y * BLEED_GROWTH);
+    this.placeCanvas();
+  }
+
+  private giveBackRoom() {
+    if (this.bleedX === this.restBleed && this.bleedY === this.restBleed) return;
+    this.bleedX = this.bleedY = this.restBleed;
     this.placeCanvas();
   }
 
@@ -267,9 +275,7 @@ export class ParticleField {
   private rest() {
     this.setDissolving(false);
     this.clear();
-    if (this.bleedX === this.restBleed && this.bleedY === this.restBleed) return;
-    this.bleedX = this.bleedY = this.restBleed;
-    this.placeCanvas();
+    this.giveBackRoom();
   }
 
   private render(dtMs: number): boolean {
