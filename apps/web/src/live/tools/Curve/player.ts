@@ -73,6 +73,7 @@ export function player(root: HTMLElement, view: View) {
     rested = frame;
     // Nothing winds back from the start, or for anyone who asked for less motion.
     run = frame === 0 || reducedMotion() ? REWIND_MS : 0;
+    if (run) paint(0);
     loop.wake();
   }
 

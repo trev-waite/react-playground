@@ -86,8 +86,13 @@ export function rampView(root: HTMLElement): View {
         if (slab.dataset.state !== state) slab.dataset.state = state;
       }
       const ground = tall(valueAt(values, frame * FRAME_MS));
-      // Wound back mid-air, it drops onto the ramp as it rolls.
-      ball = seconds > 0 && playing ? ride(ball, last, ground, seconds) : resting(ground + (seconds > 0 ? (ball.up - last) * Math.exp(-seconds * 16) : 0));
+      if (!seconds) ball = resting(ground);
+      else if (playing) ball = ride(ball, last, ground, seconds);
+      else {
+        // Wound back mid-air or mid-landing, it drops onto the ramp and rounds out as it rolls.
+        const left = Math.exp(-seconds * 16);
+        ball = { up: ground + (ball.up - last) * left, speed: 0, squash: ball.squash * left };
+      }
       last = ground;
 
       const time = frame * PITCH + THICK / 2;
