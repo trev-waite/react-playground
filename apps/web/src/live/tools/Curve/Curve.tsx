@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Pager, stepIndex } from "@/live/kit/Pager/Pager";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { useShowcaseSteps } from "@/live/kit/useShowcaseSteps";
@@ -24,6 +24,7 @@ type Stroke = Point & { id: number; drawing: boolean; crossed: boolean; startX: 
 
 export function Curve() {
   const root = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLDivElement>(null);
   const stroke = useRef<Stroke>(null);
   const [values, setValues] = useState<Motion>(smooth);
   const [flaw, setFlaw] = useState<CheckName | null>(null);
@@ -39,6 +40,17 @@ export function Curve() {
   useLayoutEffect(() => {
     playing.current!.show(values, blame, stroke.current !== null);
   }, [values, blame, view]);
+
+  useEffect(() => {
+    // A finger on the picture draws, whichever way it goes; one anywhere else on the card pages the deck. Safari gives it
+    // up only if every move is cancelled, from the first.
+    const element = picture.current!;
+    const keep = (event: TouchEvent) => {
+      if (event.touches.length === 1 && event.cancelable) event.preventDefault();
+    };
+    element.addEventListener("touchmove", keep, { passive: false });
+    return () => element.removeEventListener("touchmove", keep);
+  }, []);
 
   function pick(next: CheckName | null) {
     setFlaw(next);
@@ -57,9 +69,8 @@ export function Curve() {
     const from = stroke.current;
     if (from?.id !== event.pointerId) return;
     const to = playing.current!.place(event);
-    // A press plays, so a stroke starts once it moves: a finger's only when it goes across, as up or down pages the deck.
-    const [across, along] = [event.clientX - from.startX, event.clientY - from.startY];
-    if (!from.drawing && (event.pointerType === "touch" ? Math.abs(across) < 6 : Math.hypot(across, along) < 4)) return;
+    // A press plays, so a stroke starts once it moves.
+    if (!from.drawing && Math.hypot(event.clientX - from.startX, event.clientY - from.startY) < 6) return;
     // Straight up or down between two frames moves the nearest, until the stroke crosses one.
     const crossed = from.crossed || Math.floor(from.frame) !== Math.floor(to.frame);
     const nearest = { ...to, frame: Math.round(to.frame) };
@@ -84,6 +95,7 @@ export function Curve() {
       <div ref={root} className={styles.layout}>
         <div className={styles.scene}>
           <div
+            ref={picture}
             className={styles.picture}
             onPointerDown={event => {
               if (stroke.current || !event.isPrimary || event.button !== 0) return;
@@ -99,7 +111,7 @@ export function Curve() {
               if (stroke.current?.id === event.pointerId && !stroke.current.drawing) playing.current?.replay();
             }}
             onPointerCancel={event => {
-              // The finger turned out to be paging the deck.
+              // The browser took the finger, as it does for a pinch.
               const cancelled = stroke.current;
               if (cancelled?.id !== event.pointerId) return;
               stroke.current = null;
