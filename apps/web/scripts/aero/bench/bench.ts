@@ -58,7 +58,7 @@ for (const [name, dir] of Object.entries(solvers)) {
       kept.push({ solver: name, flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
       const values = Object.entries(got.found).map(([k, v]) => `${k} ${v.toPrecision(4)}`);
       const off = missed(f.name, got.found);
-      console.log(`${name.padEnd(5)} ${f.name.padEnd(20)} ${String(size).padStart(4)}  ${values.join("  ")}  ${off === undefined ? "" : `off ${(100 * off).toFixed(1)}%  `}${(got.cells / 1e6).toFixed(2)}M cells  ${(got.memory / 2 ** 20).toFixed(1)} MB  ${got.seconds.toFixed(1)} s  ${(got.rate / 1e6).toFixed(0)}M/s`);
+      console.log(`${name.padEnd(5)} ${f.name.padEnd(20)} ${String(size).padStart(4)}  ${values.join("  ")}  ${off === undefined ? "" : `off ${(100 * off).toFixed(1)}%  `}${(got.cells / 1e6).toFixed(2)}M cells  ${(got.memory / 2 ** 20).toFixed(1)} MiB  ${got.seconds.toFixed(1)} s  ${(got.rate / 1e6).toFixed(0)}M/s`);
       if (got.slant) console.log("  Slant Cd", got.parts?.Slant?.[0].toFixed(4), "speed / inlet", got.slant.map(u => u?.toFixed(3) ?? "—").join(" "));
       if (got.profile) console.log("  Mean speed miss", profileMiss(got.profile));
       await Bun.write(out, JSON.stringify(kept));

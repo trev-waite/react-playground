@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compareLoad, cube, flows } from "../../../../scripts/aero/bench/cases";
+import { compareLoad, cube, flows, pressureDrag } from "../../../../scripts/aero/bench/cases";
 import { atSpeed, finest, grow, layTunnel } from "./grid";
 import { layOut, planRung, published } from "./cases";
 import { miss } from "./format";
@@ -43,6 +43,15 @@ test("reference shapes are closed surfaces of the published size", () => {
   for (const mesh of [sphereMesh(), cube(), wingMesh(8)]) expect(openness(mesh)).toBeLessThan(1e-4);
   expect(extents(sphereMesh()).every(e => Math.abs(e - 0.1) < 1e-4)).toBe(true);
   expect(extents(ahmedMesh(25))[0]).toBeCloseTo(1.044, 3);
+});
+
+test("slant pressure drag excludes tangential friction", () => {
+  for (const degrees of [25, 35]) {
+    const angle = degrees * Math.PI / 180;
+    const x = Math.sin(angle), y = Math.cos(angle);
+    expect(pressureDrag(degrees, [y, -x])).toBeCloseTo(0, 12);
+    expect(pressureDrag(degrees, [x + y, y - x])).toBeCloseTo(x, 12);
+  }
 });
 
 test("the card and benchmark report near-zero lift in coefficient units", () => {

@@ -9,7 +9,7 @@
  */
 import { resolve } from "node:path";
 import { orient, readSTL } from "../../../src/live/shaders/AirLab/stl";
-import { compareLoad, drivaer, flows, profileMiss } from "./cases";
+import { compareLoad, drivaer, flows, pressureDrag, profileMiss } from "./cases";
 import { chrome, solvers } from "./chrome";
 
 const args = process.argv.slice(2);
@@ -22,10 +22,12 @@ if (!picked.length) throw new Error(`No shape matches. Choose from: ${offered.fi
 const out = resolve(import.meta.dir, flags.out ?? "results-climbs.json");
 const kept = [];
 const lift = new Map<string, number[]>();
+const pressure = new Map<string, number[]>();
 // Meile et al. Fig. 4, at 40 m/s with the support loads removed.
 const tunnel: Record<string, [number, number]> = { "Ahmed 25": [0.299, 0.345], "Ahmed 35": [0.279, 0.004] };
 const bodyErrors: [number, number][] = [];
-const mean = (values: number[]) => values.length ? (values.reduce((a, b) => a + b, 0) / values.length).toFixed(4) : "—";
+const average = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
+const mean = (values: number[]) => values.length ? average(values).toFixed(4) : "—";
 const browser = await chrome();
 let missed = 0;
 const page = await browser.open(solvers.new);
@@ -79,10 +81,18 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
       const parts = Object.keys(finest[0]!.parts ?? {}).map(name => name + " " + mean(finest.map(s => s.parts![name]![0])));
       const speed = finest[0]!.slant?.map((_, i) => mean(finest.flatMap(s => s.slant?.[i] ?? [])));
       console.log("  Finest grids, Cd by part", parts.join(", "));
+      const { slant } = f;
+      if (slant !== undefined) {
+        const projected = average(finest.map(s => pressureDrag(slant, s.parts!.Slant!)));
+        const starts = pressure.get(f.name) ?? [];
+        starts.push(projected);
+        pressure.set(f.name, starts);
+        console.log("  Estimated slant pressure Cd", projected.toFixed(4));
+      }
       if (speed) console.log("  Slant speed / inlet, roof to base", speed.join(" "));
       const profile = finest[0]!.profile?.map((_, i) => {
         const samples = finest.flatMap(s => s.profile?.[i] ?? []);
-        return samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : null;
+        return samples.length ? average(samples) : null;
       });
       if (profile) console.log("  Mean speed miss", profileMiss(profile));
     }
@@ -92,5 +102,6 @@ for (const first of (flags.first ?? "0").split(",").map(Number))
 if (lift.size > 1) lift.set("Both slopes", [...lift.values()].flat());
 for (const [name, errors] of lift) console.log(`${name} mean absolute lift error ${mean(errors)} Cl over ${errors.length} runs`);
 if (bodyErrors.length) console.log("Mean absolute error without supports, Cd", mean(bodyErrors.map(v => v[0])), "Cl", mean(bodyErrors.map(v => v[1])));
+for (const [name, readings] of pressure) console.log(`${name} mean estimated slant pressure Cd ${mean(readings)} over ${readings.length} runs`);
 // Chrome can hang on its way out with a GPU device open. Leaving kills it.
 process.exit(missed ? 1 : 0);

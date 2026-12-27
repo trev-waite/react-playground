@@ -63,7 +63,9 @@ The predicted lift change from 25° to 35° was .271 on main and .223 on the bra
 
 **Same-speed comparison.** [Meile et al., Fig. 4](https://www.akademiabaru.com/submit/index.php/cfdl/article/download/3333/2364/15357#page=5) measured Cd / Cl of .299 / .345 and .279 / .004 at 40 m/s after subtracting the supports. `air:check Ahmed --first=0,40,80,17 --slant` also subtracts the stilts using each grid’s whole-model weights for this comparison only. Across eight saved runs the mean absolute body errors rose from .0125 to .0308 in Cd and .0561 to .0679 in Cl. The tunnel blockage and inlet layer are not matched exactly.
 
-Replaying the branch estimator on main’s original airflow alone gives 6.02% drag and 4.58% lift on the original score. The remaining change includes variation in how many grids fit. The original peak of 138,555,352 bytes omitted 502,864 bytes during the largest transfer. I rebuilt all 1,092 transfers from the two sets of saved grid sizes and positions and checked the solved cell counts. This is buffer accounting, not a reading of physical GPU residency. Historical tables below use stepping time and exclude temporary allocations.
+An eight-climb rerun reproduced the branch errors above, including the missed 35° interval. Both shapes reached 168 cells in 12 grids. The grid loop averaged 58.9 s and solver buffers peaked at 59.5 MB for this pair. `--slant` now also reports the estimated pressure drag on the slope. Project the panel force onto its normal, take the streamwise component and average the finest grids within each start. The four-start means were .0990 and .0881.
+
+Replaying the branch estimator on main’s original airflow alone gives 6.02% drag and 4.58% lift on the original score. The remaining change includes variation in how many grids fit. The original peak of 138,555,352 bytes omitted 502,864 bytes during the largest transfer. I rebuilt all 1,092 transfers from the two sets of saved grid sizes and positions and checked the solved cell counts. This counts buffer sizes. Actual GPU residency was not measured. Historical tables below use stepping time and exclude temporary allocations.
 
 ## Stationary floor
 
