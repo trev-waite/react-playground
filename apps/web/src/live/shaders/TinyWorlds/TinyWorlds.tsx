@@ -908,7 +908,7 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
           <CornerButton
             className={styles.boost}
             label={`Hold to ${faster}`}
-            icon="M3 5l5 5-5 5M10 5l5 5-5 5"
+            icon="M4 5l5 5-5 5M11 5l5 5-5 5"
             aria-keyshortcuts="Shift"
             onPointerDown={event => {
               if (event.button !== 0) return;
