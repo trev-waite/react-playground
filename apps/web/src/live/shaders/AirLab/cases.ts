@@ -32,9 +32,9 @@ export function topDetail(model: Model, touch: boolean) {
 export const openingSpeed = (model: Model) => (isAhmed(model) || model === "Wing" ? 144 : model === "Sphere" ? 72 : 240);
 
 /** What published tunnel tests or theory give for the reference shapes. */
-export const published: Partial<Record<Model, { cd: [number, number]; cl?: [number, number]; from: string; theory?: true }>> = {
+export const published: Partial<Record<Model, { cd: [number, number]; cl?: [number, number]; absoluteLift?: true; from: string; theory?: true }>> = {
   "Ahmed 25°": { cd: [0.285, 0.299], cl: [0.345, 0.345], from: "wind tunnels, Re 4.3M and 2.8M" },
-  "Ahmed 35°": { cd: [0.257, 0.26], from: "wind tunnel, Re 4.3M" },
+  "Ahmed 35°": { cd: [0.257, 0.26], cl: [0.004, 0.004], absoluteLift: true, from: "wind tunnels, Re 4.3M and 2.8M" },
   Wing: { cd: [0.035, 0.037], cl: [0.6, 0.63], from: "lifting-line theory, aspect ratio 6, turbulent skin", theory: true },
   Sphere: { cd: [0.1, 0.2], from: "wind tunnel, turbulent boundary layer" },
 };

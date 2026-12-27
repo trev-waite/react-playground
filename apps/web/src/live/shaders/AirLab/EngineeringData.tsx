@@ -75,6 +75,7 @@ const checks = [
   ["Ahmed body 25°", "Cd", "0.279", "0.041", "0.285–0.299"],
   ["", "Cl", "0.340", "0.103", "0.345"],
   ["Ahmed body 35°", "Cd", "0.261", "0.052", "0.257–0.260"],
+  ["", "Cl", "0.116", "0.170", "0.004"],
   ["Wing 0°", "Cd", "0.011", "0.003", "0.012"],
   ["Wing 4°, theory", "Cl", "0.294", "0.031", "0.300–0.315"],
   ["", "Cd", "0.016", "0.004", "0.017–0.018"],
@@ -137,7 +138,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
         )}
         {report.readings.length > 0 && (
           <p>
-            <b>What ± means.</b> Air Lab estimates a range that should cover the true load about nine times in ten. It uses how much the readings change as the grid gets finer and shifts around the model. So far it has used {report.readings.length} {report.readings.length === 1 ? "grid" : "grids"}.
+            <b>What ± means.</b> Air Lab aims for a 90% range using how much the readings change as the grid gets finer and shifts around the model. All grids can share the same error. So far it has used {report.readings.length} {report.readings.length === 1 ? "grid" : "grids"}.
           </p>
         )}
         {plan && report.cells > 0 && (
@@ -179,7 +180,10 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           </tbody>
         </table>
         <p>
-          Lift on the 25° body looks close because errors cancel. On longer runs the air slows too much over the tail. At 35° the solver overpredicts lift. The race car has no measured data, so trust differences between setups more than its absolute loads.
+          Lift on the 25° body looks close because errors cancel. On longer runs the air slows too much over the tail. At 35° the solver overpredicts lift and understates how much changing the angle matters.
+        </p>
+        <p>
+          When the solve finishes, the view holds the final grid’s airflow. The load estimates combine readings from all grids.
         </p>
       </div>
     </aside>

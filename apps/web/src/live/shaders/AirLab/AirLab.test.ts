@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { cube } from "../../../../scripts/aero/bench/cases";
+import { compareLoad, cube, flows } from "../../../../scripts/aero/bench/cases";
 import { atSpeed, finest, grow, layTunnel } from "./grid";
-import { layOut, planRung } from "./cases";
+import { layOut, planRung, published } from "./cases";
+import { miss } from "./format";
 import { builder, type Job } from "./build";
 import { estimate } from "./estimate";
 import { AGAIN, ladder, nextSize, rungAt, work } from "./ladder";
@@ -42,6 +43,24 @@ test("reference shapes are closed surfaces of the published size", () => {
   for (const mesh of [sphereMesh(), cube(), wingMesh(8)]) expect(openness(mesh)).toBeLessThan(1e-4);
   expect(extents(sphereMesh()).every(e => Math.abs(e - 0.1) < 1e-4)).toBe(true);
   expect(extents(ahmedMesh(25))[0]).toBeCloseTo(1.044, 3);
+});
+
+test("the card and benchmark report near-zero lift in coefficient units", () => {
+  const body = published["Ahmed 35°"]!;
+  const lift = flows.find(f => f.name === "Ahmed 35")!.known.find(r => r.of === "Cl")!;
+  expect(body.cl).toEqual(lift.range);
+  expect(miss(body.cl!, 0.174, body.absoluteLift)).toBe("+0.170 Cl");
+  expect(compareLoad(lift, 0.174, 0.122)).toMatchObject({ covered: false, difference: "0.1700 Cl" });
+});
+
+test("invalid numbers never pass a benchmark or hide behind a wide interval", () => {
+  const drag = flows.find(f => f.name === "Ahmed 25")!.known[0]!;
+  for (const v of [NaN, Infinity, -Infinity]) {
+    expect(() => compareLoad(drag, v, 0.1)).toThrow();
+    expect(() => compareLoad(drag, 0.29, v)).toThrow();
+  }
+  expect(() => compareLoad(drag, 0.29, -0.1)).toThrow();
+  expect(compareLoad(drag, 0.2, 0.15)).toMatchObject({ verdict: "MISS", covered: true });
 });
 
 test("a brief climb stops where it has time to repeat a size, and goes on if the GPU gets up to speed", () => {

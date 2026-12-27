@@ -416,6 +416,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     run.counted = true;
     if (run.rung < last) return void next(turn).catch(give(turn));
     done = true;
+    sharpen();
     send("running");
   }
   // CSS pixels the canvas covers.
@@ -461,20 +462,20 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     const view = showing ? tile.view : live.current.view;
     const look = showing ? { ...live.current.look, ...tile.look, running: !still.matches } : live.current.look;
     const enc = device.createCommandEncoder();
-    const solving = look.running && !!run && !leaving && !swapping && !(scenery && done);
+    // Once the load samples end, keep the last field for probes and moving streaks.
+    const solving = look.running && !!run && !leaving && !swapping && !done;
     let spent = 0;
     if (run && !swapping) {
       const { solver, plan } = run;
       if (solving) {
-        // Once the climb is over there is nothing to hurry for, and the machine can run cooler.
-        const budget = Math.max(2e5, (Math.min(goal, scenery || away || done ? 8 : Infinity) - rest) / cost);
+        const budget = Math.max(2e5, (Math.min(goal, scenery || away ? 8 : Infinity) - rest) / cost);
         spent = solver.encode(enc, budget - debt, timer && { querySet: timer.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 });
         // Whole levels are run at a time; what one frame overspends the next gives back.
         debt = Math.min(budget, Math.max(0, debt + spent - budget));
       }
       // Fields show a running mean over about a quarter of a flow-through.
       const moved = solver.step - run.averaged;
-      if (moved > 0 && (!run.averaged || frames % 4 === 0)) {
+      if (moved > 0 && (!run.averaged || done || frames % 4 === 0)) {
         solver.average(enc, run.averaged ? Math.max(1 - Math.exp(-moved / (0.25 * plan.through)), moved / Math.max(1, solver.step)) : 1);
         run.averaged = solver.step;
         debt += 0.5 * solver.grid.solved;
@@ -535,8 +536,6 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     if (solving && dt < 0.25) {
       timed += dt;
       spentTotal += spent;
-    }
-    if (solving && dt < 0.25 && !done) {
       ran += dt;
       run!.seconds += dt;
     }

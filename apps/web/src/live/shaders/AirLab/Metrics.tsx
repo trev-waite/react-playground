@@ -66,10 +66,11 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
     const read = figures && m.of(figures);
     const value = read && read.value * by,
       error = read ? read.error * Math.abs(by) : 0;
-    const old = against && m.of(before.figures);
+    const old = against ? m.of(before.figures) : null;
     const was = old ? old.value * by : null;
     const change = value !== null && was !== null ? value - was : 0;
-    const moved = was === null ? "" : !ready ? `was ${fmt(was, m.digits)}` : Math.abs(change) < error ? "Too close to call" : `${change > 0 ? "▲" : "▼"} ${fmt(Math.abs(change), m.digits)}`;
+    const overlap = read && old && Math.abs(read.value - old.value) <= read.error + old.error;
+    const moved = was === null ? "" : !ready || !read ? `was ${fmt(was, m.digits)}` : overlap ? "Ranges overlap" : `${change > 0 ? "▲" : "▼"} ${fmt(Math.abs(change), m.digits)}`;
     return { ...m, value, error, was, moved, text: value === null ? "—" : fmt(value, m.digits) };
   });
   const pending = (value: number | null) => value === null || rough || undefined;
@@ -100,7 +101,7 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
                 band && (
                   <p>
                     {known!.theory ? "Theory" : "Tests"} {range(band, 3)}
-                    {value !== null && !rough && <b> {miss(band, value)}</b>}
+                    {value !== null && !rough && <b> {miss(band, value, known!.absoluteLift && unit === "Cl")}</b>}
                   </p>
                 )
               )}

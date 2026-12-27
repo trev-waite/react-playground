@@ -48,7 +48,7 @@ const cuts: Record<Plane, number> = { Side: 0.02, Top: 0.06, Cross: 0.62 };
 
 const thinNote = "Some parts are thinner than three cells, so their loads are rough. Raise Detail.";
 const sketchNote = "Most of this model is thinner than three cells. Read its loads as a sketch only, and raise Detail.";
-const carNote = "Air Lab has no tunnel data for this model. Use the loads to compare setups.";
+const carNote = "Air Lab has no tunnel data for this model. Even differences between setups can be wrong.";
 const fastNote = "This is outside the speeds and sizes checked against tunnels, so the ± may be too narrow.";
 const matches = (query: string) => typeof matchMedia === "function" && matchMedia(query).matches;
 const idle: Report = { key: "", phase: "meshing", cells: 0, samples: [], readings: [], done: false, rate: 0, share: 0, left: null, memory: 0, all: 0, taps: [], swirl: 0, thin: [], sketchy: false };
@@ -287,11 +287,16 @@ export function AirLab() {
     };
   }, []);
 
-  const known = published[c.model];
+  const known = c.speed === openingSpeed(c.model) ? published[c.model] : undefined;
   const spacing = report.plan && c.grid === draft.grid ? finest(report.plan) : laid ? measures(laid.mesh, draft.grid, laid.plan.road).cell : 0;
   // What the checks cover: half a Reynolds number of the smallest to twice the largest, and air that hardly compresses.
   const checked = !laid || (laid.plan.reynolds > 7e4 && laid.plan.reynolds < 6e6 && laid.plan.speed < 100);
-  const caution = report.sketchy ? sketchNote : report.thin.length ? thinNote : vehicle || (imported && checked) ? carNote : checked ? "" : fastNote;
+  const warnings = [
+    (report.sketchy || report.thin.length > 0) && { label: "Thin parts · Check detail", text: report.sketchy ? sketchNote : thinNote },
+    !checked && { label: "Outside test range", text: fastNote },
+    (vehicle || imported) && { label: "No tunnel data", text: carNote },
+  ].filter(w => !!w);
+  const caution = warnings.map(w => w.text).join(" ");
   // Liutex and vorticity are both twice the core's angular speed.
   const turns = laid ? laid.plan.speed / laid.plan.length / (4 * Math.PI) : 0;
   const spin = strength * turns;
@@ -423,8 +428,8 @@ export function AirLab() {
                 </button>
               </div>
               {report.phase !== "error" && <Progress stage={stage} words={words} share={report.share} left={report.left} />}
-              {figures && caution && <button type="button" className={styles.caution} title={caution} onClick={() => setPanel("data")}>
-                {report.sketchy || report.thin.length ? "Thin parts · Check detail" : checked ? "No tunnel data" : "Outside test range"}
+              {figures && warnings.length > 0 && <button type="button" className={styles.caution} title={caution} onClick={() => setPanel("data")}>
+                {warnings[0]!.label}
               </button>}
             </div>
             {(error || report.phase === "error") && <div className={styles.error} role="alert">{error || words}</div>}
