@@ -161,3 +161,16 @@ test("the back of the wheel faces the driver once it is turned round", () => {
   expect(facing(1, "straightLeft")).toBe(true);
   expect(controls.filter(c => isDial(c.id))).toHaveLength(9);
 });
+
+test("the car counts as touched from the first change until it is reset", () => {
+  const car = make();
+  run(car, 1);
+  expect(car.state.touched).toBe(false);
+  car.press("boost");
+  expect(car.state.touched).toBe(true);
+  car.reset();
+  expect(car.state.touched).toBe(false);
+  expect(car.state.boost).toBe(false);
+  car.set({ throttle: 0.5 });
+  expect([car.state.touched, car.state.auto]).toEqual([true, false]);
+});

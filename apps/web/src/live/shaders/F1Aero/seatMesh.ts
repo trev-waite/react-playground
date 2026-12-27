@@ -1,5 +1,5 @@
 import { station, type Surface } from "./bodywork";
-import { black, bright, cast, graphite, teal, titanium, weave } from "./materials";
+import { black, bright, cast, graphite, titanium, weave } from "./materials";
 import { clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import type { Mesher } from "./mesher";
 
@@ -98,26 +98,26 @@ export function seat({ grid, ellipsoid, tube }: Tools) {
   ellipsoid(titanium, [middle[0] - 0.002, middle[1] + 0.008, 0], 0.014, 0.005, 0.014);
 }
 
-// One arm of the headrest, from its tip on the cockpit's rim to its middle
+// One arm of the headrest, from its tip inside the cockpit's rim to its middle
 // behind the driver: inner and outer edge in plan, then bottom and top.
 const arm = [
-  [-2.2, 0.178, -2.2, 0.19, 0.64, 0.661],
-  [-2.12, 0.17, -2.12, 0.202, 0.638, 0.67],
-  [-2.02, 0.16, -2.02, 0.216, 0.63, 0.686],
-  [-1.92, 0.149, -1.92, 0.231, 0.61, 0.728],
-  [-1.82, 0.143, -1.82, 0.236, 0.6, 0.757],
-  [-1.71, 0.14, -1.7, 0.236, 0.59, 0.766],
-  [-1.62, 0.128, -1.59, 0.224, 0.58, 0.766],
-  [-1.56, 0.092, -1.52, 0.176, 0.575, 0.766],
-  [-1.54, 0.046, -1.487, 0.094, 0.57, 0.768],
+  [-2.17, 0.19, -2.17, 0.197, 0.596, 0.604],
+  [-2.08, 0.174, -2.08, 0.206, 0.578, 0.62],
+  [-1.99, 0.16, -1.99, 0.22, 0.565, 0.65],
+  [-1.91, 0.15, -1.91, 0.23, 0.56, 0.682],
+  [-1.82, 0.143, -1.82, 0.235, 0.555, 0.705],
+  [-1.71, 0.14, -1.7, 0.235, 0.55, 0.717],
+  [-1.62, 0.128, -1.595, 0.221, 0.55, 0.732],
+  [-1.56, 0.092, -1.527, 0.174, 0.55, 0.747],
+  [-1.54, 0.046, -1.497, 0.09, 0.55, 0.756],
 ];
 const collar = [
   ...arm.map(([a, b, c, d, low, top]) => [a, -b!, c, -d!, low, top]),
-  [-1.535, 0, -1.48, 0, 0.57, 0.769],
+  [-1.535, 0, -1.49, 0, 0.55, 0.758],
   ...arm.toReversed(),
 ] as number[][];
 
-/** The padded headrest that wraps the driver's helmet, resting on the cockpit's rim. */
+/** The padded headrest that wraps the driver's helmet, set into the top of the cockpit's opening. */
 export function headrest({ grid, ellipsoid }: Tools) {
   const round = (n: number, power: number) => Math.sign(n) * Math.abs(n) ** power;
   const pad = (u: number, v: number, lift = 0): V => {
@@ -140,17 +140,14 @@ export function headrest({ grid, ellipsoid }: Tools) {
         const p = pad(end, v),
           c = pad(end, 0),
           d = pad(end, 0.5);
-        return [p[0], mix(0.6505, p[1], u), mix((c[2] + d[2]) / 2, p[2], u)];
+        return [p[0], mix(0.6, p[1], u), mix((c[2] + d[2]) / 2, p[2], u)];
       },
       true,
     );
   for (const s of [-1, 1]) {
-    // McLaren's teal flash runs down the outside of each arm to its tip.
-    const flash: Surface = (u, v) => pad(s < 0 ? 0.01 + 0.2 * u : 0.99 - 0.2 * u, mix(0.06, 0.16, v) * (1 - 0.6 * u ** 2), 0.0012);
-    grid(teal, 40, 6, flash);
-    // The dished cover over each fixing.
-    const [x, y, z] = pad(s < 0 ? 0.28 : 0.72, 0.02);
-    ellipsoid(titanium, [x, y + 0.012, z - s * 0.001], 0.027, 0.013, 0.003);
+    // The dished cover over each fixing, on the inner face beside the helmet.
+    const [x, y, z] = pad(s < 0 ? 0.28 : 0.72, 0.5);
+    ellipsoid(graphite, [x, y + 0.01, z - s * 0.001], 0.027, 0.013, 0.003);
   }
   // The survival cell's rear wall closes the space behind the helmet, on one central bolt.
   const rise = [
@@ -158,7 +155,7 @@ export function headrest({ grid, ellipsoid }: Tools) {
     [-1.64, 0.61],
     [-1.595, 0.655],
     [-1.556, 0.7],
-    [-1.54, 0.75],
+    [-1.54, 0.74],
   ];
   const wall: Surface = (u, v) => {
     const [x, y] = station(rise, u) as [number, number];

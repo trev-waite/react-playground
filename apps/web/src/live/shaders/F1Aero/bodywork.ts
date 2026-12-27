@@ -29,15 +29,21 @@ export const tub = [
   [-3.33, 0.552, 0.262, 0.147, 0],
   [-2.88, 0.624, 0.249, 0.197, 0],
   [-2.7, 0.638, 0.16, 0.255, 0],
-  [-2.55, 0.644, 0.063, 0.282, 0],
-  [-2.435, 0.65, 0.025, 0.296, 0],
-  [-2.23, 0.655, 0.017, 0.313, 0.179],
-  [-2.045, 0.665, 0.017, 0.317, 0.192],
-  [-1.79, 0.685, 0.018, 0.312, 0.176],
-  [-1.484, 0.72, 0.019, 0.297, 0.129],
+  [-2.55, 0.643, 0.063, 0.282, 0],
+  [-2.435, 0.645, 0.025, 0.296, 0],
+  // The rim is low beside the wheel, then climbs beside the driver's head to carry the halo.
+  [-2.23, 0.648, 0.017, 0.313, 0.194],
+  [-2.1, 0.646, 0.017, 0.317, 0.21],
+  [-1.95, 0.678, 0.0175, 0.3165, 0.23],
+  [-1.8, 0.737, 0.018, 0.312, 0.24],
+  [-1.66, 0.757, 0.0185, 0.305, 0.239],
+  [-1.57, 0.752, 0.0188, 0.2995, 0.218],
+  [-1.515, 0.75, 0.019, 0.2975, 0.172],
+  [-1.484, 0.75, 0.019, 0.297, 0.105],
 ];
 
-function whereX(path: number[][], x: number, lo = 0) {
+/** How far along `path`, from 0 to 1, its x reaches `x`. */
+export function whereX(path: number[][], x: number, lo = 0) {
   let hi = path.length - 1;
   for (let i = 0; i < 13; i++) {
     const t = (lo + hi) / 2;
@@ -58,13 +64,20 @@ export function wallWidth(x: number, y: number, first = openingStart) {
   return width * (1 - h ** (2 / 0.78)) ** 0.36;
 }
 
+/** The height of the tub's upper skin at `x`, by its distance from the centreline. */
+export function tubShoulder(x: number, z: number) {
+  const [, top, base, width] = sectionAtX(tub, x, openingStart);
+  return mix(base, top, 0.59 + 0.41 * (1 - clamp(z / width) ** (2 / 0.72)) ** 0.39);
+}
+
 // Section of the survival cell. It follows the painted tub to the driver's back,
-// then closes on the rear bulkhead that carries the engine.
+// then closes on the rear bulkhead that carries the engine. Columns match the tub's.
 export const cellStations = [
-  ...tub.slice(4, 13).map(row => row.slice(0, 4)),
-  [-1.484, 0.7, 0.024, 0.29],
-  [-1.3, 0.672, 0.027, 0.284],
-  [-1.146, 0.655, 0.03, 0.276],
+  ...tub.slice(4, -2),
+  [-1.52, 0.735, 0.02, 0.294, 0.17],
+  [-1.46, 0.71, 0.024, 0.29, 0],
+  [-1.3, 0.672, 0.027, 0.284, 0],
+  [-1.146, 0.655, 0.03, 0.276, 0],
 ];
 
 export const cellWidth = (x: number) => sectionAtX(cellStations, x)[3];
@@ -74,8 +87,8 @@ type CoverSection = [number, number, number, number, number, number, number];
 
 // The cover carries on from the tub's last section, so the two read as one skin.
 export const engineCover = [
-  [-1.484, 0.4326, 0.2874, 0.4136, 0.297, 0.78, 0.72],
-  [-1.41, 0.43, 0.313, 0.412, 0.2975, 0.784, 0.74],
+  [-1.484, 0.4503, 0.2997, 0.4313, 0.297, 0.78, 0.72],
+  [-1.41, 0.4425, 0.3135, 0.4245, 0.2975, 0.784, 0.74],
   [-1.335, 0.428, 0.352, 0.41, 0.3, 0.794, 0.772],
   [-1.25, 0.426, 0.385, 0.407, 0.3025, 0.804, 0.8],
   [-1.15, 0.42, 0.396, 0.398, 0.3045, 0.81, 0.81],
@@ -104,28 +117,43 @@ export function crownLine(x: number) {
 
 export const coverCrown = (x: number, z: number) => crownLine(x)(z);
 
-// Centreline of the halo, from inside the engine cover to the pillar.
-export const haloRail = [
-  [-1.12, 0.7, 0.142],
-  [-1.29, 0.764, 0.18],
-  [-1.42, 0.79, 0.213],
-  [-1.55, 0.799, 0.242],
-  [-1.7, 0.806, 0.264],
-  [-1.87, 0.814, 0.274],
-  [-2.04, 0.826, 0.266],
-  [-2.17, 0.832, 0.235],
-  [-2.27, 0.824, 0.168],
-  [-2.335, 0.802, 0.084],
-  [-2.357, 0.788, 0],
+// The halo's fairing, from its foot in the chassis shoulder to the centreline: x, height, beam, half-width and half-height.
+// Scaled from side and overhead photos of the MCL40 raced from Baku.
+const haloRail = [
+  [-1.462, 0.622, 0.25, 0.008, 0.01],
+  [-1.53, 0.647, 0.255, 0.026, 0.026],
+  [-1.6, 0.677, 0.261, 0.037, 0.035],
+  [-1.7, 0.707, 0.267, 0.041, 0.037],
+  [-1.84, 0.74, 0.27, 0.04, 0.034],
+  [-1.99, 0.775, 0.266, 0.039, 0.031],
+  [-2.12, 0.802, 0.246, 0.039, 0.03],
+  [-2.225, 0.815, 0.203, 0.039, 0.03],
+  [-2.297, 0.817, 0.14, 0.039, 0.03],
+  [-2.332, 0.815, 0.07, 0.039, 0.03],
+  [-2.341, 0.814, 0, 0.039, 0.03],
 ];
+// The far side's first station, so that the two halves meet square to the centreline.
+const [acrossX, acrossY, acrossZ, ...acrossSize] = haloRail.at(-2)!;
+const haloHoop = [...haloRail, [acrossX!, acrossY!, -acrossZ!, ...acrossSize]];
 
-export const haloTop = haloRail.at(-1) as V;
+/** A station of the halo's fairing, from its foot at 0 to the centreline at 1. */
+export const haloAt = (u: number) => station(haloHoop, (u * (haloRail.length - 1)) / haloRail.length) as [number, number, number, number, number];
+
+/** The halo's pillar on the centreline, from inside the hoop to inside the chassis: the front edge's x and height, the back edge's, and its half-width. */
+export const haloPillar = [
+  [-2.366, 0.826, -2.316, 0.796, 0.115],
+  [-2.408, 0.806, -2.332, 0.758, 0.058],
+  [-2.468, 0.762, -2.378, 0.716, 0.026],
+  [-2.534, 0.706, -2.422, 0.68, 0.022],
+  [-2.578, 0.662, -2.44, 0.648, 0.024],
+  [-2.606, 0.622, -2.444, 0.61, 0.032],
+];
 
 // x, shoulder height, undercut height, outer beam, inner edge, downwash channel depth.
 export const podStations = [
-  [-2.13, 0.64, 0.436, 0.632, 0.324, 0.006],
-  [-1.99, 0.632, 0.366, 0.678, 0.323, 0.014],
-  [-1.71, 0.53, 0.284, 0.694, 0.324, 0.036],
+  [-2.13, 0.607, 0.426, 0.632, 0.324, 0],
+  [-1.99, 0.596, 0.362, 0.678, 0.323, 0.006],
+  [-1.71, 0.525, 0.284, 0.694, 0.324, 0.034],
   [-1.33, 0.438, 0.224, 0.69, 0.178, 0.05],
   [-1.05, 0.416, 0.208, 0.676, 0.167, 0.05],
   [-0.83, 0.408, 0.206, 0.652, 0.151, 0.042],
@@ -154,10 +182,10 @@ export function podSurface(u: number, v: number, s: number): V {
     [1, 0.838],
     [0.973, 0.974],
     [0.896, 1],
-    [0.74, 0.975 - (depth / h) * 0.43],
-    [0.46, 0.944 - depth / h],
-    [0.19, 0.974 - (depth / h) * 0.52 - (0.032 * join) / h],
-    [0.025, 0.98 - (0.047 * join) / h],
+    [0.74, mix(0.975, 1, join) - (depth / h) * 0.43],
+    [0.46, mix(0.944, 0.995, join) - depth / h],
+    [0.19, mix(0.974, 0.985, join) - (depth / h) * 0.52],
+    [0.025, mix(0.98, 0.9, join)],
     [0, 0.74],
     [0, 0.34],
     [0.05, 0.054],
@@ -206,22 +234,22 @@ export function podFoot(u: number, v: number, s: number): V {
 // level with the cockpit rim and a ledge off the tub below. Points match the
 // shoulder, crown and undercut landmarks on the outer shell.
 const mouth = [
-  [-2.262, 0.585, 0.468],
-  [-2.262, 0.615, 0.479],
-  [-2.27, 0.633, 0.482],
-  [-2.295, 0.64, 0.464],
-  [-2.335, 0.642, 0.432],
-  [-2.38, 0.642, 0.39],
-  [-2.42, 0.641, 0.32],
-  [-2.45, 0.632, 0.18],
-  [-2.44, 0.585, 0.2],
-  [-2.41, 0.505, 0.25],
-  [-2.415, 0.457, 0.27],
-  [-2.41, 0.438, 0.342],
+  [-2.262, 0.554, 0.468],
+  [-2.262, 0.578, 0.479],
+  [-2.27, 0.592, 0.482],
+  [-2.295, 0.597, 0.464],
+  [-2.335, 0.599, 0.432],
+  [-2.38, 0.599, 0.39],
+  [-2.42, 0.598, 0.32],
+  [-2.45, 0.578, 0.2],
+  [-2.44, 0.554, 0.2],
+  [-2.41, 0.49, 0.25],
+  [-2.415, 0.452, 0.27],
+  [-2.41, 0.437, 0.342],
   [-2.385, 0.433, 0.375],
-  [-2.335, 0.438, 0.405],
-  [-2.28, 0.465, 0.424],
-  [-2.26, 0.525, 0.445],
+  [-2.335, 0.437, 0.405],
+  [-2.28, 0.458, 0.424],
+  [-2.26, 0.506, 0.445],
 ];
 
 function inlet(v: number, s: number): V {

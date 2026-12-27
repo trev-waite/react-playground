@@ -25,19 +25,20 @@ export function DriverReadings({ car }: { car: RaceCar }) {
   );
 }
 
-export function DriverModes({ car }: { car: RaceCar }) {
-  const { auto, straight } = useRaceCar(car);
+/** The car laps by itself until the visitor moves a pedal or the wheel. This hands it back. */
+export function AutoLap({ car }: { car: RaceCar }) {
+  const { auto } = useRaceCar(car);
   return (
-    <>
-      <button type="button" className={`${styles.toggle} ${styles.compact}`} aria-label="Drive a lap" aria-pressed={auto} onClick={() => car.set({ auto: !auto })}>
-        {icon("M20 11a8 8 0 1 0-2 6M20 5v6h-6")}
-        <span>Drive a lap</span>
-      </button>
-      <button type="button" className={`${styles.toggle} ${styles.compact}`} aria-label="Straight mode" aria-pressed={straight} onClick={() => car.set({ straight: !straight })}>
-        {icon("M3 7h18M3 12h12M3 17h18")}
-        <span>Straight mode</span>
-      </button>
-    </>
+    <button
+      type="button"
+      className={`${styles.toggle} ${styles.words}`}
+      aria-pressed={auto}
+      title={auto ? "The car drives itself. Move a slider to take over" : "Let the car drive itself again"}
+      onClick={() => car.set({ auto: !auto })}
+    >
+      {icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M14.5 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0M3.4 10.5h6.5M20.6 10.5h-6.5M12 14.5V21")}
+      Auto lap
+    </button>
   );
 }
 

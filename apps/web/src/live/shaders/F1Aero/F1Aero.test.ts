@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { settle, wheelbase } from "./aeroPlatform";
 import { chassis } from "./bodyMesh";
-import { coverWidth, engineCover, intakePoint, podFoot, tub, wallWidth } from "./bodywork";
+import { coverWidth, engineCover, haloAt, intakePoint, openingStart, podFoot, sectionAtX, tub, wallWidth } from "./bodywork";
 import { baseline } from "./car";
 import { boundaryLayer, diffuserLayer } from "./boundaryLayer";
 import { measured } from "./bodyShapeData";
@@ -972,7 +972,7 @@ test("the floor's inlet opens forwards under a closed roof, with vanes only belo
   }
 });
 
-test("the headrest wraps the driver's helmet from the rim, under the halo", () => {
+test("the headrest wraps the driver's helmet inside the cockpit's opening, under the halo", () => {
   const body = mesher();
   headrest(body);
   const { vertices: v } = body;
@@ -981,13 +981,20 @@ test("the headrest wraps the driver's helmet from the rim, under the halo", () =
     const [x, y, z] = v.slice(k, k + 3) as Point;
     // At its widest the helmet reaches 12 cm round from the driver's eyes.
     if (y > .69 && Math.hypot(x - perches.Driver.eye[0], z) < .12) throw new Error(`Headrest inside the helmet at ${x}, ${y}, ${z}`);
+    if (x < -1.55 && Math.abs(z) > sectionAtX(tub, x, openingStart)[4]) throw new Error(`Headrest over the cockpit's rim at ${x}, ${y}, ${z}`);
     expect(y).toBeLessThan(.778);
-    if (y < .72) continue;
+    if (y < .69) continue;
     if (Math.abs(z) < .1 && x > -1.6) behind++;
     if (Math.abs(x + 1.75) < .05 && z > .14) right++;
     if (Math.abs(x + 1.75) < .05 && z < -.14) left++;
   }
   for (const count of [behind, left, right]) expect(count).toBeGreaterThan(0);
+});
+
+test("the halo's two halves meet in one smooth curve over the pillar", () => {
+  const [x, y] = haloAt(1), [beforeX, beforeY, beforeZ] = haloAt(.99);
+  expect(beforeZ).toBeGreaterThan(.003);
+  expect(Math.hypot(x - beforeX, y - beforeY) / beforeZ).toBeLessThan(.03);
 });
 
 test("the coolers, exhaust and crash structures stay under the bodywork", () => {

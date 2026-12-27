@@ -113,17 +113,17 @@ function mirror(car: Mesher, s: number, shell: Surface) {
       true,
     );
   }
-  stay(0.052, 0.19, 0.026, 0.008, [
-    [-2.13, 0.66, 0.628, 0.015, 0.005],
-    [-2.19, 0.688, 0.612, 0.014, 0.005],
-    [-2.228, 0.715, 0.603, 0.015, 0.006],
+  stay(0.034, 0.19, 0.02, 0.012, [
+    [-2.13, 0.625, 0.628, 0.015, 0.005],
+    [-2.19, 0.653, 0.612, 0.014, 0.005],
+    [-2.228, 0.68, 0.603, 0.015, 0.006],
   ]);
   stay(0.05, 0.4, 0.024, 0.011, [
-    [-2.12, 0.664, 0.372, 0.024, 0.008],
-    [-2.15, 0.683, 0.41, 0.023, 0.007],
-    [-2.185, 0.691, 0.462, 0.022, 0.007],
-    [-2.215, 0.697, 0.487, 0.022, 0.009],
-    [-2.232, 0.717, 0.499, 0.022, 0.012],
+    [-2.12, 0.629, 0.372, 0.024, 0.008],
+    [-2.15, 0.648, 0.41, 0.023, 0.007],
+    [-2.185, 0.656, 0.462, 0.022, 0.007],
+    [-2.215, 0.662, 0.487, 0.022, 0.009],
+    [-2.232, 0.682, 0.499, 0.022, 0.012],
   ]);
   const sections = [
     [-2.315, 0.0001, 0.0001],
@@ -139,7 +139,7 @@ function mirror(car: Mesher, s: number, shell: Surface) {
   const casing: Surface = (u, v) => {
     const [x, h, w] = station(sections, u) as V;
     const z = w * shape(Math.cos(tau * v));
-    return [x + 0.19 * z + 0.016 * (z / 0.112) ** 2, 0.735 + 0.03 * z + h * shape(Math.sin(tau * v)), s * (0.595 + z)];
+    return [x + 0.19 * z + 0.016 * (z / 0.112) ** 2, 0.7 + 0.03 * z + h * shape(Math.sin(tau * v)), s * (0.595 + z)];
   };
   grid(teal, 35, 64, casing, true);
   // The side light faces ahead from the housing's outer end.
@@ -155,23 +155,22 @@ function mirror(car: Mesher, s: number, shell: Surface) {
         const z = 0.071 + 0.02 * size * u * shape(Math.cos(tau * v));
         return [
           0.19 * z + 0.016 * (z / 0.112) ** 2 - 2.311 - out,
-          0.735 + 0.03 * z + 0.01 * size * u * shape(Math.sin(tau * v)),
+          0.7 + 0.03 * z + 0.01 * size * u * shape(Math.sin(tau * v)),
           s * (0.595 + z),
         ];
       },
       true,
     );
-  grid(
-    mirrorGlass,
-    10,
-    64,
-    (u, v) => {
-      const [x, y, z] = casing(1, v);
-      const bow = 0.016 * ((z - 0.595 * s) / 0.112) ** 2;
-      return [mix(-2.215, x, u) - bow * u * (1 - u), mix(0.735, y, u), mix(0.595 * s, z, u)];
-    },
-    true,
-  );
+  // Laid out in rows, not round a middle point, so what it reflects does not pinch there.
+  const [rim, tall, wide] = sections.at(-1) as V;
+  grid(mirrorGlass, 12, 24, (u, v) => {
+    const a = 2 * v - 1,
+      b = 2 * u - 1,
+      power = 2 / 0.38;
+    const round = Math.max(Math.abs(a), Math.abs(b)) / (Math.abs(a) ** power + Math.abs(b) ** power || 1) ** (1 / power);
+    const z = wide * a * round;
+    return [rim + 0.19 * z + 0.016 * (z / 0.112) ** 2, 0.7 + 0.03 * z + tall * b * round, s * (0.595 + z)];
+  });
 }
 
 export function sidepod(car: Mesher, s: number) {
@@ -190,8 +189,8 @@ export function sidepod(car: Mesher, s: number) {
     const t = (u * 60) / 72;
     const turn = smooth((t - 0.135) / 0.125);
     const [x, y, z] = shell(t, (7 - turn) / 16);
-    const blend = smooth((x + 2.2) / 0.12) * (1 - smooth((x + 0.785) / 0.29));
-    const h = y + mix(0.008, 0.031, turn) * v * v * blend;
+    const blend = smooth((x + 1.74) / 0.14) * (1 - smooth((x + 0.785) / 0.29));
+    const h = y + mix(0.002, 0.031, turn) * v * v * blend;
     const width = Math.max(x < -1.484 ? wallWidth(x, h) : 0, x > -1.64 ? coverWidth(x, h) : 0);
     return [x, h, s * mix(Math.abs(z), width - 0.003, blend * v * (2 - v))];
   });

@@ -714,7 +714,7 @@ void main(){
           for (const part of panels) {
             if (cockpit && part === panels.at(-1)) continue;
             const { role } = part;
-            if (role === "wheels" || role === "standIn" || (role === "headrest" && cockpit) || (role === "housing" && spread > 0.015)) continue;
+            if (role === "wheels" || role === "standIn" || (role === "housing" && spread > 0.015)) continue;
             const [x, y, z] = part.delta;
             gl.uniform3f(
               u.shift,

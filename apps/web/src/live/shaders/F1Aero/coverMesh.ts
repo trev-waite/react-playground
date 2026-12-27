@@ -1,4 +1,4 @@
-import { coverWidth, engineCover, station, type Surface } from "./bodywork";
+import { coverCrown, coverWidth, engineCover, station, type Surface, whereX } from "./bodywork";
 import { carbon, decal, graphite, orange, paint, pearl, teal, weave } from "./materials";
 import { mix, pi, smooth, tau, type V } from "./maths";
 import type { Mesher } from "./mesher";
@@ -7,9 +7,9 @@ const rounded = (n: number, power: number) => Math.sign(n) * Math.abs(n) ** powe
 
 // The airbox: an arch over a flat floor. Stations give x, floor, crown and half-width.
 const snout = [
-  [-1.5, 0.79, 0.965, 0.128],
-  [-1.4, 0.784, 0.968, 0.133],
-  [-1.25, 0.735, 0.956, 0.126],
+  [-1.5, 0.798, 0.965, 0.128],
+  [-1.4, 0.796, 0.968, 0.133],
+  [-1.25, 0.745, 0.956, 0.126],
   [-1.04, 0.68, 0.888, 0.1],
   [-0.718, 0.61, 0.757, 0.06],
   [-0.415, 0.5, 0.612, 0.03],
@@ -28,9 +28,39 @@ function arch(row: number[], v: number, shrink = 0): V {
 
 // Baku's airbox stands clear of the body on two struts. Two vanes split it into three ducts.
 function airbox({ grid, tube }: Mesher) {
-  const cowl = 0.4;
-  grid(teal, 16, 64, (u, v) => arch(station(snout, u * cowl), v), true);
-  grid(graphite, 24, 64, (u, v) => arch(station(snout, mix(cowl, 1, u)), v), true);
+  const cowl = 0.48;
+  grid(teal, 20, 64, (u, v) => arch(station(snout, u * cowl), v), true);
+  grid(pearl, 24, 64, (u, v) => arch(station(snout, mix(cowl, 1, u)), v), true);
+  // Bare carbon carries the struts' feet.
+  grid(weave, 16, 16, (u, v) => {
+    const x = mix(-1.482, -1.33, u),
+      z = 0.112 * (2 * v - 1) * Math.sqrt(1 - Math.abs(2 * u - 1) ** 3);
+    return [x, coverCrown(x, z) + 0.002, z];
+  });
+  // Behind the small opening under the airbox, its sides sweep down into the cover in one skin.
+  for (const s of [-1, 1])
+    grid(pearl, 64, 20, (along, v) => {
+      const u = along ** 2,
+        curl = 2 * v - 1,
+        x = mix(-1.37 - 0.03 * curl * curl, -0.78, u);
+      const [, floor, crown, half] = station(snout, whereX(snout, x)) as [number, number, number, number];
+      // It leaves the airbox's side here, above where the two would cross, and lands level with the cover.
+      const wall = mix(floor, crown, 0.2),
+        crossing = coverCrown(x, half) + mix(0.045, 0, smooth(u));
+      const top = (wall + crossing + Math.hypot(wall - crossing, 0.03 * (1 - u))) / 2,
+        waist = mix(floor, crown, 0.34),
+        rise = Math.max(0, (top - waist) / (crown - waist)) ** (1 / 0.92);
+      // Its nose is round, and starts under the airbox.
+      const nose = 0.07 * (1 - Math.min(1, along / 0.45)) ** 2.5;
+      const side = half * (1 - rise * rise) ** 0.46 - nose - 0.003,
+        landing = half + mix(0.085, 0.012, smooth(u)) - 1.6 * nose,
+        foot = coverCrown(x, landing),
+        slope = (coverCrown(x, landing - 0.004) - foot) / 0.004;
+      const a = (1 - v) ** 2,
+        b = 2 * v * (1 - v),
+        c = v * v;
+      return [x, a * top + b * Math.min(top, foot + slope * (landing - side)) + c * (foot - 0.002), s * ((a + b) * side + c * landing)];
+    });
   const lip = 0.011;
   grid(
     weave,
@@ -134,10 +164,13 @@ export function cover(car: Mesher) {
     const rise = Math.sin(tau * v);
     return [x, mid + ((rise > 0 ? up : down) - inset) * rounded(rise, tall) - (rise > 0 ? dip : 0), across];
   };
-  // Its front edge tucks in behind the chassis.
+  // Its front edge tucks in behind the chassis, and closes the cockpit's opening between the chassis's sides.
   grid(pearl, 60, 96, (u, v) => {
-    const [x, y, z] = skin(u, v);
-    return [u ? x : x - 0.006, y, z];
+    if (u) return skin(u, v);
+    const [, height, across] = skin(0, v);
+    const tuck = height > 0.7 ? smooth((Math.abs(across) - 0.1) / 0.03) : 1;
+    const [x, y, z] = skin(0, v, 0.004 * tuck);
+    return [x - 0.006 * tuck, y, z];
   }, true);
   grid(weave, 4, 96, (u, v) => skin(1 - 0.012 * u, v, 0.004 * Math.sin((pi / 2) * u)), true);
   grid(carbon, 12, 96, (u, v) => skin(0.988 - 0.17 * u, v, 0.004 + 0.02 * u), true);

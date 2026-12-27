@@ -23,12 +23,14 @@ uniform vec2 scale;
 uniform float ride;
 uniform float pitch;
 uniform float time;
+// The nearest it draws is 6 cm, which the headrest beside the driver's eyes needs on a wide stage.
+const float twiceNear=.12;
 // Metres rolled, metres rolled this frame, and whether to draw a track.
 uniform vec3 road;
 vec4 project(vec3 p){
   vec3 a=p-eye;
   float z=dot(a,forward);
-  return vec4(scale*vec2(dot(a,across),dot(a,up)),z*1.01-.20,z);
+  return vec4(scale*vec2(dot(a,across),dot(a,up)),z*1.01-twiceNear,z);
 }
 uniform vec4 lightFrame;
 vec3 lightSpace(vec3 p){
@@ -704,7 +706,7 @@ float distanceAt(ivec2 q){
   float d=texelFetch(sceneDepth,q,0).r;
   if(d>=1.)return far;
   float row=(float(q.y)+.5)/float(size.y)*2.-1.;
-  float z=.2/(2.01-2.*d);
+  float z=twiceNear/(2.01-2.*d);
   // Resolved depth loses precision with distance, and its sample sits up to half a pixel off centre, so the road's tolerance grows with both.
   return eye.y+z*(forward.y+up.y*row/scale.y)<.0015+z*max(.0012,up.y/(float(size.y)*scale.y))?far:z;
 }

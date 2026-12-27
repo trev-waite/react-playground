@@ -191,7 +191,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   };
   const hideReading = () => (probe.hidden = true);
   function moved() {
-    root.dataset.moved = "";
+    root.dataset.moved = root.dataset.away = "";
     hideReading();
     loop.wake();
   }
@@ -284,6 +284,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   }
   function recentre() {
     Object.assign(state.view, centred({ ...state.view, ...resting() }));
+    delete root.dataset.away;
     hideReading();
     loop.wake();
   }

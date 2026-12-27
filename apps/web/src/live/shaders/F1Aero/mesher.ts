@@ -11,7 +11,7 @@ export const bodyLayout = [3, 3, 1, 2, 1];
 export const stride = 10;
 
 /** What a panel is where the view opens the car up: a case that hides its works, the wheels, a plain shape the detailed cockpit replaces, or the pads around the driver's eyes. */
-type Role = "housing" | "wheels" | "standIn" | "headrest";
+type Role = "housing" | "wheels" | "standIn";
 type Panel = { start: number; end: number; delta: V; role?: Role };
 
 // Corner points of the surface under construction, reused by every surface.

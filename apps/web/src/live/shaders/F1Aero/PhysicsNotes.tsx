@@ -89,8 +89,8 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             a second ahead. The battery holds 4 MJ.
           </p>
           <p>
-            Straight mode opens both wings and closes them when you brake. On the real wheel its button sits behind
-            the rim. Click a dial to raise it. Shift-click, drag, scroll or use arrow keys to go either way.
+            Straight mode opens both wings and closes them when you brake. Its levers sit behind the rim, in the
+            Paddles view. Click a dial to raise it. Shift-click, drag, scroll or use arrow keys to go either way.
           </p>
         </div>
       ) : mode === "Power unit" ? (
