@@ -4,7 +4,7 @@ Air Lab solves the air around any closed shape on the GPU, in the browser. Nothi
 
 ## Original measurements before the floor and weighting changes
 
-See [BENCHMARK.md](BENCHMARK.md#stationary-floor) for the current scores, measured air speeds and the separate 35° lift comparison. The table below preserves the original checks.
+See [BENCHMARK.md](BENCHMARK.md#branch-against-main) for the current scores, measured air speeds and the separate 35° lift comparison. The table below preserves the original checks.
 
 `bun run air:check` solves each shape as the app does and compares its loads with published ones. The limits were set before the solver was first run against them. Each figure is the mean of four climbs that start from different grid positions, with the error one climb shows.
 
@@ -13,7 +13,7 @@ See [BENCHMARK.md](BENCHMARK.md#stationary-floor) for the current scores, measur
 | Ahmed body 25° | Cd | 0.307 ± 0.047 | 0.285 to 0.299 | +3% | 10% |
 | Ahmed body 25° | Cl | 0.348 ± 0.130 | 0.345 | +1%, by luck: see Limits | 15% |
 | Ahmed body 35° | Cd | 0.282 ± 0.065 | 0.257 to 0.260 | +8% | 10% |
-| Ahmed body 35° | Cl | 0.08 ± 0.24 | no source found | not judged | none set |
+| Ahmed body 35° | Cl | 0.08 ± 0.24 | 0.004 | unscored in original runs | none set |
 | Wing 8° | Cd | 0.031 ± 0.007 | 0.035 to 0.037 | -11% | 15% |
 | Wing 8° | Cl | 0.602 ± 0.052 | 0.600 to 0.630 | in range | 15% |
 | Wing 4° | Cd | 0.016 ± 0.004 | 0.017 to 0.018 | -7% | 15% |
@@ -54,7 +54,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 ## Sources
 
 - **Ahmed body, 25°.** Drag 0.285 is from Ahmed, Ramm and Faltin, SAE 840300 (1984). Drag 0.299 and lift 0.345 are from Meile et al. (2011), as tabulated with the same reference area in [AhmedML, Table 1](https://arxiv.org/html/2407.20801).
-- **Ahmed body, 35°.** Drag 0.257 to 0.260 is from Ahmed et al. (1984).
+- **Ahmed body, 35°.** Drag 0.257 to 0.260 is from Ahmed et al. (1984). [Meile et al. (2011), Fig. 4b](https://www.akademiabaru.com/submit/index.php/cfdl/article/download/3333/2364/15357#page=5) report lift 0.004 at 40 m/s. This reference was added after the original runs. Such small loads are compared in coefficient units.
 - **Wing.** Lift from lifting-line theory with a section slope of 0.105 to 0.11 a degree. Drag is section drag plus the induced share, Cl² / (π · 6 · 0.95). Section drag at no lift is 0.0118, from the fit to NACA 0012 tests with tripped layers in [McCroskey, NASA TM 100019](https://ntrs.nasa.gov/citations/19880002254). At this Reynolds number, 5.3 × 10⁵, that is slightly outside the tests it was fitted to. It rises by about 0.003 by a lift of 0.6, as measured in [NACA TR 586](https://ntrs.nasa.gov/citations/19930091662). An earlier version used values that include laminar flow, about 0.01 lower at 8°, and was changed after runs had missed them. Against those the 8° wing would read 11% high.
 - **Cube.** [1.05, face on](https://mechcodex.com/reference/drag-coefficients-common-shapes). Published values for bluff shapes commonly vary by about a tenth.
 - **Disc.** [1.17](https://aerospaceweb.org/question/aerodynamics/q0231.shtml).
@@ -74,7 +74,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 - **Fixed floor.** On a full floor face with room for the probe, pairs of diagonal links return the tangential momentum that reached the wall, less the friction predicted by the wall law. Moving roads keep the velocity boundary.
 - **Loads.** Wall pressure is taken from the open cells above each surface, and friction from the law of the wall. Pressure acts on the model's own surface area, each piece of it handed to the closest wall cell. This pressure is only read, never written back: writing it back adds and removes mass, which acts like a flap on a thin trailing edge.
 - **Vortices.** Liutex, the rotating part of the velocity gradient with shear removed.
-- **Where it runs.** A worker reads the shape and grows the grids. The GPU solves only while the card is on screen, and never spends more than a frame's worth of time on it.
+- **Where it runs.** A worker reads the shape and grows the grids. The GPU solves while the card is on screen. When the solve completes, it stops advancing the field. Probes and moving streaks use the final grid’s running mean. The load estimates combine all grids.
 
 ## Where it holds
 

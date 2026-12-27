@@ -8,7 +8,7 @@ What to know before changing the solver: what is still off, what was tried, and 
 
 On 14 and 7 mm cells the momentum deficit a metre along a bare floor was 3.13 and 1.96 times a plate estimate. It is now 1.07 and 1.06. The denominator is a turbulent plate correlation, not a measurement.
 
-**Lift still benefits from cancellation.** At 25° the measured coefficient is 0.345. Four climbs give 0.340, but on long 280-cell runs the mean is 0.184. Near the lower slant the flow nearly stops. At 35° measured lift is 0.004 and the climbs moved further away, from 0.046 to 0.116. The 25° base drag improved, but the slant itself lost more suction. See the part loads and measured velocity profiles in `BENCHMARK.md`.
+**The floor change failed the earlier joint floor and slant rule.** At 25° the measured lift coefficient is 0.345. Four climbs give 0.340, but on long 280-cell runs the mean is 0.184. Near the lower slant the flow nearly stops. At 35° measured lift is 0.004 and the climbs moved further away, from 0.046 at the preceding checkpoint to 0.116. Against main, mean absolute lift error on both slopes rose from .056 to .069. The 25° base drag improved, but the slant itself lost more suction. See `BENCHMARK.md` for the matched-speed comparison and the raw DrivAer drag regression.
 
 **Thin wings** read up to 22% low in drag. **Slots a few cells wide** can speed the air without end: once in eight positions under the race car's front wing at 300 cells along, never in twelve from 360. The cause is not known. A repeat at 300 cells found large differences in downforce but no runaway in the positions checked. See `BENCHMARK.md`.
 
@@ -26,7 +26,7 @@ The wall law's filtered pressure gradient starts from zero on every grid. At 168
 
 - **Set the rule first.** Write down what would make you drop it, then climb every tuning shape from places 0, 40, 80 and 17. A change that wins on single fine grids can lose over climbs.
 - **Never trust one grid position.** Where a surface cuts the cells sways a load as much as cell size does.
-- **Split loads by part** before believing a total. Judge the slant by its own drag on both bodies, never by lift.
+- **Split loads by part** before believing a total. Check raw loads as well as extrapolation. A joint fix must bring 25° slant pressure drag closer to .140, widen the drag gap, preserve opposite lower flow directions on all starts and keep the bare floor close. Check the 40 m/s body loads without supports at both angles and report both lift errors in coefficient units.
 - **Compare like with like:** the same shapes in both means, and the old solver on grids picked by how long they take.
 - **Keep the held-out shapes for last.** They are marked in `bench/cases.ts`.
 - **Try the card too.** The race car, a dropped-in STL and a quick change of speed each hid a bug the benchmark passed.
@@ -82,3 +82,4 @@ The wall law's filtered pressure gradient starts from zero on every grid. At 168
 | Integrate the log-layer velocity change with shear increasing linearly through an adverse pressure gradient | 25° slant Cd .110 but lift missed by 10.7%, one 35° start flowed downhill |
 | Apply the floor's momentum correction to complete flat underside faces too | exit speed rose from 30.4 to 33.6 m/s against 42.8 measured, but 25° lift miss rose from 7.2% to 28.1% and slant Cd fell to .102 |
 | Fit a linear pressure field by [least squares](https://arxiv.org/abs/2111.02182) over the visible D3Q19 neighbours at each wall cell | floor 1.04 and 1.06, but 25° lift missed by 16.5%, speed miss rose to 4.07 m/s and one 35° start lost reverse flow. Slant Cd was .108 and .104 |
+| Reflect each outgoing floor diagonal locally and split shear between the two returning tangents, preserving each pair’s mass | floor .922 and .886 against 1.043 and 1.058 on the retained solver. Projected 25° slant Cd .0985 against .0990, 25° lift error .029 against .025. All 35° starts kept reverse flow |

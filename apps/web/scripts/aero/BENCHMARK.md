@@ -21,7 +21,7 @@ bun run air:bench --held     # the same on the flows kept back
 
 The old solver is Air Lab before the climb, taken from git at `e8e4abc` with only the switches `baseline.ts` lists: a viscosity, a cell size, and laminar flow. With those off its shaders are the ones that shipped.
 
-Runs share the GPU with nothing else. Time is time spent solving; growing a grid happens in a worker while the grid before it solves. Memory is every buffer the solver holds. For a climb it is the most held at once, when two grids are.
+Run GPU jobs one at a time. The climb budget counts time stepping the solver. The new output also shows total time inside the grid loop, including setup, averaging, load reads and any probes. This is a serial benchmark. The card overlaps grid construction with solving and spends time drawing. Peak solver memory now includes the temporary transfer buffers alongside both grids. It excludes the renderer, browser and optional probe readback.
 
 ## References
 
@@ -36,29 +36,38 @@ A value inside a range counts as right, and one outside it is measured from the 
 | Cylinder, Re 100; *Re 40* | Cd 1.316 to 1.35, St 0.164 to 0.165; *Cd 1.49 to 1.54* | Re 100: spread of published values. Re 40: solutions on large domains or fitted grids, as gathered by [Gautier and others (2013)](https://arxiv.org/abs/1310.6641), whose own is 1.493 |
 | Sphere, Re 100; *Re 200* | Cd 1.079 to 1.10; *0.757 to 0.81* | spread of published values |
 | Ahmed body 25° | Cd 0.285 to 0.299, Cl 0.345 | see `AirLab.md` |
-| Ahmed body 35° | Cd 0.257 to 0.260 | see `AirLab.md` |
+| Ahmed body 35° | Cd 0.257 to 0.260, Cl 0.004 | see `AirLab.md`. Lift is a separate absolute check |
 | Wing at 0°, 4°, 8°; *6°* | Cd 0.0118, 0.017 to 0.018, 0.035 to 0.037; *0.0247 to 0.0267*. Cl 0, 0.300 to 0.315, 0.600 to 0.630; *0.450 to 0.4725* | theory, see `AirLab.md` |
 | Cube, disc; *square plate, rod end on* | Cd 1.05, 1.17; *1.18 to 1.28, 0.81 to 0.85* | tables of bluff shapes. Published values vary by about a tenth |
 
-*Held-out cases are in italics.* They were chosen before the new solver first ran and not run while anything was being changed. The rod's end caps were wound inside out at first, so its mesh was mended after one run and every solver ran it again.
+*Held-out cases are in italics.* These are now regression checks. They have been inspected in earlier rounds. The rod's end caps were wound inside out at first, so its mesh was mended after one run and every solver ran it again.
 
 ## Branch against main
 
 The first set of saved climbs in [Weighting the climbs](#weighting-the-climbs) uses the same Air Lab code as `origin/main` at `4d1d3a25`. I applied main's estimator to those per-grid loads, including the held-out runs. The branch column uses the completed [stationary floor](#stationary-floor) runs. Both used Chrome on the Radeon above, four starts per shape and the same solve budget.
 
+**The original score improved, but both slopes together got worse.** The four-shape lift percentage covers three theoretical wing cases and the 25° body. It omits the nearly zero 35° lift. Use absolute coefficient errors for the two tails. The race car has no measured reference and counts only toward time and memory.
+
 | Across 48 climbs | Main | Branch |
 |---|---:|---:|
 | Mean absolute drag miss, ten shapes | 6.77% | 5.72% |
-| Mean absolute lift miss, four shapes | 4.81% | 3.23% |
-| References within the displayed interval | 63/64 | 63/64 |
-| Mean solve time | 50.95 s | 50.80 s |
-| Peak solver buffers | 138,555,352 bytes | 138,555,352 bytes |
+| Mean absolute lift miss, original four shapes | 4.81% | 3.23% |
+| Mean absolute Cl error, 25° / 35° | .040 / .072 | .025 / .112 |
+| Mean absolute Cl error, both slopes | .056 | .069 |
+| References within ±, original set | 63/64 | 63/64 |
+| References within ±, including 35° lift | 67/68 | 66/68 |
+| Mean stepping time / total grid loop | 50.95 / 63.41 s | 50.80 / 63.13 s |
+| Peak solver buffers including transfer, reconstructed | 139,058,216 bytes | 139,058,216 bytes |
 
-Timing affects how many grids fit, so the differences include run-to-run variation. The load scores include wing theory. The race car counts only toward time and memory because it has no measured reference. A good total still hides errors on the slanted tail.
+The predicted lift change from 25° to 35° was .271 on main and .223 on the branch against .341 measured. Start 40 at 35° gave .174 ± .122 and missed the reference. The additional lift check has no percentage tolerance. All existing limits stand.
+
+**Same-speed comparison.** [Meile et al., Fig. 4](https://www.akademiabaru.com/submit/index.php/cfdl/article/download/3333/2364/15357#page=5) measured Cd / Cl of .299 / .345 and .279 / .004 at 40 m/s after subtracting the supports. `air:check Ahmed --first=0,40,80,17 --slant` also subtracts the stilts using each grid’s whole-model weights for this comparison only. Across eight saved runs the mean absolute body errors rose from .0125 to .0308 in Cd and .0561 to .0679 in Cl. The tunnel blockage and inlet layer are not matched exactly.
+
+Replaying the branch estimator on main’s original airflow alone gives 6.02% drag and 4.58% lift on the original score. The remaining change includes variation in how many grids fit. The original peak of 138,555,352 bytes omitted 502,864 bytes during the largest transfer. I rebuilt all 1,092 transfers from the two sets of saved grid sizes and positions and checked the solved cell counts. This is buffer accounting, not a reading of physical GPU residency. Historical tables below use stepping time and exclude temporary allocations.
 
 ## Stationary floor
 
-Compared with checkpoint `0c37c60f` in the same Chrome on the Radeon above, one GPU job at a time. The acceptance rule was lower drag and lift miss on the tuning climbs, a better bare floor, opposite flow directions at the lower slants from every start, and no unstable shape. It did not require the slant itself to improve. No reference, limit, error formula, climb or moving belt changed.
+Compared with checkpoint `0c37c60f` in the same Chrome on the Radeon above, one GPU job at a time. The acceptance rule was lower drag and lift miss on the tuning climbs, a better bare floor, opposite flow directions at the lower slants from every start, and no unstable shape. **The floor was kept for its bare-floor physics. It fails the earlier joint rule** requiring closer 25° slant drag and a wider gap between angles. The floor-specific rule omitted those requirements. No reference, limit, error formula, climb or moving belt changed.
 
 | Measured across four starts | Checkpoint | New floor |
 |---|---:|---:|
@@ -77,7 +86,7 @@ Compared with checkpoint `0c37c60f` in the same Chrome on the Radeon above, one 
 | 25° | .048 → .045 | .115 → .104 | .094 → .073 | .581 → .364 | .480 → .465 |
 | 35° | .048 → .045 | .100 → .089 | .097 → .080 | .403 → .205 | −.027 → −.023 |
 
-Projecting the slant force onto its normal gives an estimated pressure contribution of .109 → .099 at 25°, further from [Ahmed's .140 at a different Reynolds number](https://doc.comsol.com/5.6/doc/com.comsol.help.models.cfd.ahmed_body/models.cfd.ahmed_body.pdf). The separation between slant drags barely changed. Final 25° lift miss fell from 10.73% to 7.18%. At 35° the mean Cl rose from .046 to .116 against .004 in [Meile et al., Fig. 4](https://www.akademiabaru.com/submit/index.php/cfdl/article/download/3333/2364/15357#page=5). Their loads exclude the supports. On the finest climb grids supports contributed about .001 to Cl. This additional comparison is outside the score.
+Projecting the slant force onto its normal gives an estimated pressure contribution of .109 → .099 at 25°, further from [Ahmed's .140 at a different Reynolds number](https://doc.comsol.com/5.6/doc/com.comsol.help.models.cfd.ahmed_body/models.cfd.ahmed_body.pdf). The separation between slant drags barely changed. Final 25° lift miss fell from 10.73% to 7.18%. At 35° the mean Cl rose from .046 to .116 against .004 in [Meile et al., Fig. 4](https://www.akademiabaru.com/submit/index.php/cfdl/article/download/3333/2364/15357#page=5). Their loads exclude the supports. On the finest climb grids supports contributed about .001 to Cl. The original percentage score omits this comparison.
 
 **Measured airflow.** `--slant` also samples streamwise velocity on the symmetry plane at twelve [Becker, Lienhart and Stoots stations](https://github.com/yalcinkayaefe0/ahmed-body-cfd/blob/main/data/ercoftac/ahmed-25-y000-whole.dat). Interpolate between four cell centres on one level, skipping missing or solid samples. All twelve were available on the finest climbs. Mean absolute miss at 40 m/s went from 5.86 to 3.90 m/s. It fell from 3.72 to 0.79 ahead and 15.55 to 9.36 in the wake, but rose from 2.32 to 2.45 over the roof edge and slant.
 
@@ -93,7 +102,14 @@ At 280 cells the speed 12 mm before the tail and 278 mm above the road reached o
 
 **Independent fastback.** Download and extract the [BARAM DrivAer geometry](https://baramcfd.org/en/tutorials-en/tutorial-barammesh-en/tutorial-mesh-drivaer-en/). Run `bun run air:check DrivAer --held --drivaer=/path/to/drivAer_mesh --first=0,40,80,17`. Smooth underbody, mirrors, fixed wheels and road, full size at 16 m/s, [2.16 m² area](https://www.simscale.com/docs/validation-cases/fastback-smooth-drivaer/). The half-domain and ground contact approximate the [stationary experiments in Table 2](https://www.mdpi.com/2311-5521/7/1/19). This case was reserved until the code was frozen.
 
-Four starts at 157 cells, about 54 seconds and 62,868,992 bytes peak in both versions. Mean Cd moved .224 → .248 against .254. Mean absolute drag miss fell from 11.8% to 6.2%. Mean Cl moved .511 → .053 against .010, with mean absolute error .501 → .045. The lift interval widened from ±.126 to ±.212. On the finest grids before combining loads the body itself contributed .645 → .250 lift and wheels together −.001 → .026. The final figure is substantially better than the raw flow suggests. In Chrome the live race car, a rapid speed change, Restart and dropping a block STL all produced readings without browser errors.
+Four starts at 157 cells, about 54 seconds and 62,868,992 bytes peak in both versions. Mean estimated Cd moved .224 → .248 against .254. Mean absolute drag miss fell from 11.8% to 6.2%. **The better drag estimate came from extrapolation.** Direct drag on the finest grids got worse. This case does not show better drag physics.
+
+| Mean before extrapolation, six finest grids per start | Body Cd | Front wheels Cd | Rear wheels Cd | Total Cd | Total Cl |
+|---|---:|---:|---:|---:|---:|
+| Checkpoint | .398 | .026 | −.001 | .422 | .643 |
+| New floor | .375 | .055 | .041 | .471 | .276 |
+
+Mean estimated Cl moved .511 → .053 against .010, with mean absolute error .501 → .045. The lift interval widened from ±.126 to ±.212. On the finest grids the body itself contributed .645 → .250 lift and wheels together −.001 → .026.
 
 ### Why the 25° flow slows on long runs
 
