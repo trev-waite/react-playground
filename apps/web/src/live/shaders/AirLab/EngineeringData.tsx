@@ -70,19 +70,20 @@ function TapChart({ taps }: { taps: Taps }) {
   );
 }
 
+// Stationary floor runs in BENCHMARK.md. Average each reading and its reported range over the four starts.
 const checks = [
-  ["Ahmed body 25°", "Cd", "0.307 ± 0.047", "0.285–0.299"],
-  ["", "Cl", "0.35 ± 0.13", "0.345"],
-  ["Ahmed body 35°", "Cd", "0.282 ± 0.065", "0.257–0.260"],
+  ["Ahmed body 25°", "Cd", "0.279 ± 0.041", "0.285–0.299"],
+  ["", "Cl", "0.340 ± 0.103", "0.345"],
+  ["Ahmed body 35°", "Cd", "0.261 ± 0.052", "0.257–0.260"],
   ["Wing 0°", "Cd", "0.011 ± 0.003", "0.012"],
-  ["Wing 4°, theory", "Cl", "0.287 ± 0.029", "0.300–0.315"],
+  ["Wing 4°, theory", "Cl", "0.294 ± 0.031", "0.300–0.315"],
   ["", "Cd", "0.016 ± 0.004", "0.017–0.018"],
-  ["Wing 8°, theory", "Cl", "0.602 ± 0.052", "0.600–0.630"],
+  ["Wing 8°, theory", "Cl", "0.601 ± 0.054", "0.600–0.630"],
   ["", "Cd", "0.031 ± 0.007", "0.035–0.037"],
-  ["Cube", "Cd", "1.11 ± 0.16", "1.05"],
-  ["Disc", "Cd", "1.20 ± 0.11", "1.17"],
-  ["Square plate", "Cd", "1.21 ± 0.12", "1.18–1.28"],
-  ["Rod, end on", "Cd", "0.76 ± 0.09", "0.81–0.85"],
+  ["Cube", "Cd", "1.11 ± 0.17", "1.05"],
+  ["Disc", "Cd", "1.20 ± 0.12", "1.17"],
+  ["Square plate", "Cd", "1.22 ± 0.14", "1.18–1.28"],
+  ["Rod, end on", "Cd", "0.76 ± 0.10", "0.81–0.85"],
   ["Sphere, tripped", "Cd", "0.14 ± 0.02", "0.10–0.20"],
 ] as const;
 
@@ -136,7 +137,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
         )}
         {report.readings.length > 0 && (
           <p>
-            <b>Error.</b> The solve climbs from a coarse grid to a fine one, and each grid sits differently on the model. The figures weigh all {report.readings.length} so far. How well they agree, and how close such solves come to published shapes, sets the ±, which should hold the true value nine times in ten.
+            <b>What ± means.</b> Air Lab estimates a range that should cover the true load about nine times in ten. It uses how much the readings change as the grid gets finer and shifts around the model. So far it has used {report.readings.length} {report.readings.length === 1 ? "grid" : "grids"}.
           </p>
         )}
         {plan && report.cells > 0 && (
@@ -155,7 +156,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           <b>Vortices.</b> Liutex, the rotating part of the velocity gradient with shear removed. Boundary layers do not show; only turning air does.
         </p>
         <p>
-          <b>Checked against.</b>
+          <b>How close are the results?</b> Each row shows the average of four runs and the typical ± for a single run. The wing comparisons use theory.
         </p>
         <table>
           <thead>
@@ -178,7 +179,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           </tbody>
         </table>
         <p>
-          Each is the mean of four full solves, with the error one of them shows. Lift on the 25° body matches partly by luck: single solves end from 19% low to 25% high, and much finer cells settle near 0.19. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
+          Lift on the 25° body looks close because errors cancel. On longer runs the air slows too much over the tail. At 35° the solver overpredicts lift. The race car has no measured data, so trust differences between setups more than its absolute loads.
         </p>
       </div>
     </aside>

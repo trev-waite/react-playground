@@ -42,6 +42,20 @@ A value inside a range counts as right, and one outside it is measured from the 
 
 *Held-out cases are in italics.* They were chosen before the new solver first ran and not run while anything was being changed. The rod's end caps were wound inside out at first, so its mesh was mended after one run and every solver ran it again.
 
+## Branch against main
+
+The first set of saved climbs in [Weighting the climbs](#weighting-the-climbs) uses the same Air Lab code as `origin/main` at `4d1d3a25`. I applied main's estimator to those per-grid loads, including the held-out runs. The branch column uses the completed [stationary floor](#stationary-floor) runs. Both used Chrome on the Radeon above, four starts per shape and the same solve budget.
+
+| Across 48 climbs | Main | Branch |
+|---|---:|---:|
+| Mean absolute drag miss, ten shapes | 6.77% | 5.72% |
+| Mean absolute lift miss, four shapes | 4.81% | 3.23% |
+| References within the displayed interval | 63/64 | 63/64 |
+| Mean solve time | 50.95 s | 50.80 s |
+| Peak solver buffers | 138,555,352 bytes | 138,555,352 bytes |
+
+Timing affects how many grids fit, so the differences include run-to-run variation. The load scores include wing theory. The race car counts only toward time and memory because it has no measured reference. A good total still hides errors on the slanted tail.
+
 ## Stationary floor
 
 Compared with checkpoint `0c37c60f` in the same Chrome on the Radeon above, one GPU job at a time. The acceptance rule was lower drag and lift miss on the tuning climbs, a better bare floor, opposite flow directions at the lower slants from every start, and no unstable shape. It did not require the slant itself to improve. No reference, limit, error formula, climb or moving belt changed.

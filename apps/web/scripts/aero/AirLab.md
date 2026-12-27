@@ -2,7 +2,9 @@
 
 Air Lab solves the air around any closed shape on the GPU, in the browser. Nothing in the solver knows what the shape is. The same code and constants run every case below.
 
-## Measured against
+## Original measurements before the floor and weighting changes
+
+See [BENCHMARK.md](BENCHMARK.md#stationary-floor) for the current scores, measured air speeds and the separate 35° lift comparison. The table below preserves the original checks.
 
 `bun run air:check` solves each shape as the app does and compares its loads with published ones. The limits were set before the solver was first run against them. Each figure is the mean of four climbs that start from different grid positions, with the error one climb shows.
 
@@ -66,9 +68,10 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 - **Grid.** Bricks of 4³ cells in an octree. It refines where the surface bends, thins or nears another surface, past the edges air leaves, near the road and in the wake.
 - **The climb.** A solve starts on a grid coarse enough to answer in a second or two and moves to finer ones, each with twice the work. Every grid starts from the air the last one moved. A solve left to itself stops after about 55 seconds of solving, and leaves time for at least three more grids at the finest size it reaches.
 - **Where a grid sits.** No two grids of a climb sit alike on the model. Where a surface happens to cut the cells sways a load as much as their size does, so readings that differ in both average that away.
-- **The error.** All readings are weighed together. Their spread and their drift with cell size set the ±, with an allowance for what no grid can mend. It is meant to hold the true value nine times in ten. It held the published one 46 times in 48 on the shapes it was set on and 16 in 16 on the shapes kept back. It is wide, 19% and 13% of the load on average.
+- **The error.** The solver weighs the readings according to how fast their scatter falls as the cells shrink. It allows for both linear and quadratic decay. The scatter, drift with cell size and effective number of grids set the ±, with an allowance for what no grid can mend. It is meant to hold the true value nine times in ten.
 - **Turbulence.** Spalart–Allmaras delayed detached-eddy simulation: averaged near walls, resolved in wakes.
 - **Walls.** A cell at a wall aims for the speed the law of the wall gives it from a probe two cells out, or one where another wall is near. The pressure gradient along the wall is included so that layers can stall. That law holds only where the turbulent layer reaches the probe, so a thinner one pulls from its own edge. Its thickness is that of a layer that has run as far as the surface distance from where the air first met the shape. Past a sharp edge the layer has left the surface and is never thin.
+- **Fixed floor.** On a full floor face with room for the probe, pairs of diagonal links return the tangential momentum that reached the wall, less the friction predicted by the wall law. Moving roads keep the velocity boundary.
 - **Loads.** Wall pressure is taken from the open cells above each surface, and friction from the law of the wall. Pressure acts on the model's own surface area, each piece of it handed to the closest wall cell. This pressure is only read, never written back: writing it back adds and removes mass, which acts like a flap on a thin trailing edge.
 - **Vortices.** Liutex, the rotating part of the velocity gradient with shear removed.
 - **Where it runs.** A worker reads the shape and grows the grids. The GPU solves only while the card is on screen, and never spends more than a frame's worth of time on it.
@@ -81,7 +84,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 
 ## Limits
 
-- **Lift on the 25° Ahmed body is right by luck,** and its drag in part because errors cancel. A still floor's slow layer grows too fast, which adds drag and lift at the nose, and air does not come back to the slant, which loses them. On 280 cells lift settles near 0.19. The balance of a shape with a slanted tail is less certain than its drag.
+- **Lift on the 25° Ahmed body still benefits from errors cancelling.** The air slows too much over the slant on long runs. Each change of grid starts the wall's pressure history over, so a climb can look better than the settled flow. The balance of a shape with a slanted tail is less certain than its drag.
 - **Slots a few cells wide between facing walls** can speed the air without end. It happened once in eight positions under the race car's front wing at 300 cells along, and in none of twelve from 360. The cause is not known. A dropped-in model with such slots may show it.
 - The race car is a generic shape with no measurements. Its loads are plausible for the class but not validated, and floor and tyre-contact flow are the least certain part.
 - It needs WebGPU. Without it the card shows a still of the race car.
@@ -91,7 +94,7 @@ A detailed model shows where the grid runs out. At 67 m/s the climb ends on 15 m
 
 ## Use
 
-Drop an STL on the view, or choose Open an STL…. The file is read in the browser and never leaves it. It can hold up to 2 million triangles. The longest side is taken as the length, and both can be corrected. A mirror-symmetric model is solved as a half. Round treads standing on the road are found from the shape alone, so a car in one piece still gets a moving road and turning wheels.
+Drop an STL on the view or use **Open STL** beside the model name. The browser reads the file locally. It can hold up to 2 million triangles. The longest side sets the initial length. Use **Up** and **Turn 90°** to orient the model, then check its length in the tunnel settings. A mirror-symmetric model is solved as a half. Round treads standing on the road are found from the shape alone, so a car in one piece still gets a moving road and turning wheels.
 
 ```sh
 bun run air:check            # every shape, about a minute each
