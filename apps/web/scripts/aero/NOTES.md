@@ -81,3 +81,4 @@ The wall law's filtered pressure gradient starts from zero on every grid. At 168
 | Return the mass imbalance at stationary wall cells through the rest population | 25° nose Cd nearly doubled to .089, the slant fell to .069, and lift missed by 22% |
 | Integrate the log-layer velocity change with shear increasing linearly through an adverse pressure gradient | 25° slant Cd .110 but lift missed by 10.7%, one 35° start flowed downhill |
 | Apply the floor's momentum correction to complete flat underside faces too | exit speed rose from 30.4 to 33.6 m/s against 42.8 measured, but 25° lift miss rose from 7.2% to 28.1% and slant Cd fell to .102 |
+| Fit a linear pressure field by [least squares](https://arxiv.org/abs/2111.02182) over the visible D3Q19 neighbours at each wall cell | floor 1.04 and 1.06, but 25° lift missed by 16.5%, speed miss rose to 4.07 m/s and one 35° start lost reverse flow. Slant Cd was .108 and .104 |
