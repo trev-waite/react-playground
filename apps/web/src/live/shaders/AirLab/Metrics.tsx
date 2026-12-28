@@ -108,13 +108,13 @@ export function Metrics({ figures, wheeled, known, before, now, rough, ready, bu
             </div>
           );
         })}
+        {against && <p className={styles.against}>Compared with {against}</p>}
       </div>
       <div className={styles.breakdown}>
         <button type="button" ref={toggle} aria-expanded={expanded} onClick={() => expand(!expanded)}>
           {figures?.parts.find(p => p.id === parts.chosen)?.name ?? (figures && figures.parts.length > 1 ? "Loads by part" : "More loads")} {icon("M7 10l5 5 5-5")}
         </button>
         {expanded && <div className={styles.sheet}>
-          {against && <div className={styles.against}>Compared with {against}</div>}
           <div className={styles.rest}>
             {metrics.slice(2).map(({ name, unit, digits, value, error, moved, text }) => (
               <div key={name} role="group" aria-label={name}>

@@ -136,7 +136,7 @@
 .root .main {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 138px));
-  gap: clamp(14px, 3cqw, 40px);
+  column-gap: clamp(14px, 3cqw, 40px);
 }
 .root .main strong {
   font-size: clamp(28px, 3.6cqw, 48px);
@@ -186,7 +186,7 @@
   padding: 14px 16px;
   transform-origin: top left;
 }
-.root .against { color: var(--muted); margin-bottom: 6px; }
+.root .against { grid-column: 1 / -1; }
 .root .rest > div {
   display: flex;
   align-items: baseline;
@@ -1143,7 +1143,7 @@
   .root .upload span, .root .seg svg { display: none; }
   .root .place { grid-area: place; justify-self: start; }
   .root .place button { padding: 0 8px; }
-  .root .main { grid-area: main; margin-top: 12px; grid-template-columns: 1fr 1fr; gap: 22px; }
+  .root .main { grid-area: main; margin-top: 12px; grid-template-columns: 1fr 1fr; column-gap: 22px; }
   .root .main strong { font-size: 30px; }
   .root .breakdown { grid-area: breakdown; }
   .root .progress { grid-area: progress; justify-self: end; gap: 4px 8px; font-size: 11px; }
@@ -1221,6 +1221,10 @@
 @container lab (max-height: 500px) and (max-width: 560px) {
   /* Centre the model in the space between the readings and the view controls. */
   .root > :is(canvas, .marks) { top: calc(17.5% + 46px); height: 65%; }
+}
+
+@media (pointer: coarse) {
+  .root > * { --track: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

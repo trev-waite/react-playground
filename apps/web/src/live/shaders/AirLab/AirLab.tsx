@@ -73,13 +73,14 @@ function placeLabels(host: HTMLDivElement | null, canvas: HTMLCanvasElement | nu
   places.forEach(({ x, y }, i) => {
     const label = host.children[i] as HTMLElement | undefined;
     if (!label) return;
-    let top = Math.min(y * h - 40, Math.max(header + 40, 0.3 * h));
+    let top = y * h - 40;
     for (const t of tops) if (Math.abs(t.x - x * w) < 136 && Math.abs(t.y - top) < 40) top = t.y - 40;
-    tops.push({ x: x * w, y: top });
+    const visible = inFrame({ x, y }) && top >= header;
+    if (visible) tops.push({ x: x * w, y: top });
     label.style.translate = `${x * w}px ${y * h}px`;
     label.style.setProperty("--lift", y * h - top + "px");
     label.toggleAttribute("data-flip", x > 0.72 || (x < 0.5 && x * w > 120));
-    label.toggleAttribute("data-on", inFrame({ x, y }) && top >= header);
+    label.toggleAttribute("data-on", visible);
   });
 }
 
@@ -192,12 +193,14 @@ export function AirLab() {
       }),
     [],
   );
+  function closePanel() {
+    tools.current?.querySelector<HTMLButtonElement>("[aria-expanded=true]")?.focus({ preventScroll: true });
+    setPanel(null);
+  }
   useEffect(() => {
     if (!panel) return;
     const close = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      tools.current?.querySelector<HTMLButtonElement>("[aria-expanded=true]")?.focus({ preventScroll: true });
-      setPanel(null);
+      if (e.key === "Escape") closePanel();
     };
     const outside = (e: PointerEvent) => {
       if (!(e.target instanceof Element) || tools.current?.contains(e.target)) return;
@@ -429,7 +432,7 @@ export function AirLab() {
               </div>
               {report.phase !== "error" && <Progress stage={stage} words={words} share={report.share} left={report.left} />}
               {figures && warnings.length > 0 && <button type="button" className={styles.caution} title={caution} onClick={() => setPanel("data")}>
-                {warnings[0]!.label}
+                {warnings.length > 1 ? `${warnings.length} warnings` : warnings[0]!.label}
               </button>}
             </div>
             {(error || report.phase === "error") && <div className={styles.error} role="alert">{error || words}</div>}
@@ -544,7 +547,7 @@ export function AirLab() {
               />
             </div>
           </div>
-          {details && <EngineeringData title={title} model={c.model} report={report} figures={figures} vehicle={vehicle} caution={figures ? caution : ""} onClose={() => setPanel(null)} />}
+          {details && <EngineeringData title={title} model={c.model} report={report} figures={figures} vehicle={vehicle} caution={figures ? caution : ""} onClose={closePanel} />}
         </>
       )}
     </div>
