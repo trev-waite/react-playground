@@ -4,7 +4,7 @@
 
 ## Caching
 
-Every response keeps Cloudflare's default, `public, max-age=0, must-revalidate`: a browser stores the file, then asks on each visit whether it changed, and gets an empty 304 if not. `check:deploy` keeps `Cache-Control` out of `_headers`, because those rules match by URL alone. A year-long rule for `/assets/*` would also cover a missing file's 404, and one rule per file runs into Cloudflare's limit of 100.
+Every response keeps Cloudflare's default, `public, max-age=0, must-revalidate`: a browser checks every file with Cloudflare on each visit. An unchanged script, style or font answers with an empty 304. Pages carry no ETag, so they download again. `check:deploy` keeps `Cache-Control` out of `_headers`, because those rules match by URL alone. A year-long rule for `/assets/*` would also cover a missing file's 404, and one rule per file runs into Cloudflare's limit of 100.
 
 ## Undo a bad deploy
 
