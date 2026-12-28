@@ -53,6 +53,8 @@ export function iceberg(): Scene {
 
   /** The break being worked out, a slice a frame. */
   let cracking: Generator<undefined, void, undefined> | null = null;
+  /** A tap that came while the last was still being worked out. */
+  let next: (() => void) | null = null;
 
   /** Grows the next berg and lets it find its balance unseen, then snows on it. */
   function* readied(): Generator<undefined, Ice, undefined> {
@@ -178,12 +180,13 @@ export function iceberg(): Scene {
     };
     const free = bodies.findIndex((body, slot) => slot > 0 && !body);
     if (free < 0) return;
-    bodies[free] = broken(parts.piece, 0.55);
-    bodies[0] = broken(parts.rest, -0.05);
+    bodies[free] = broken(parts.piece, 0.95);
+    bodies[0] = broken(parts.rest, -0.12);
   }
 
   function start(view: View, at: Place | null, itself: boolean) {
-    if (bodies[0]) cracking ??= crack(bodies[0], view, at, itself);
+    if (cracking) next = () => start(view, at, itself);
+    else if (bodies[0]) cracking = crack(bodies[0], view, at, itself);
   }
 
   function* arrive(): Generator<undefined, void, undefined> {
@@ -202,8 +205,11 @@ export function iceberg(): Scene {
     },
 
     advance(time) {
-      if (cracking?.next().done) cracking = null;
-      else if (!cracking) prepare();
+      if (cracking?.next().done) {
+        cracking = null;
+        next?.();
+        next = null;
+      } else if (!cracking) prepare();
       owed += time;
       while (owed >= STEP) {
         step();
@@ -213,6 +219,7 @@ export function iceberg(): Scene {
     },
 
     tap(view, at) {
+      if (bodies.every(body => body)) return { said: "The sea is full of ice. A piece has to melt or drift off before the next can break.", stillAfter: SETTLED_AFTER };
       start(view, at, false);
       return { said: "A piece breaks off, and the iceberg rolls to find its new balance.", stillAfter: SETTLED_AFTER };
     },

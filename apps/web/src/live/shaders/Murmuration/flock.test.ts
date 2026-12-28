@@ -71,7 +71,7 @@ test("the falcon goes among the birds and is gone, and the flock splits, then cl
     split = Math.max(split, reach(flock) / reach(calm));
   }
   expect(nearest).toBeLessThan(6);
-  expect(split).toBeGreaterThan(1.1);
+  expect(split).toBeGreaterThan(1.15);
   run(flock, 11);
   run(calm, 11);
   expect(flock.falcon).toBeNull();

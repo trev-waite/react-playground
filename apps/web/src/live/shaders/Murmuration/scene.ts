@@ -11,7 +11,7 @@ const FEWEST_BIRDS = 3000;
 /** Seconds the flock flies before it is first seen, to find its shape. */
 const FORMING = 4.8;
 /** From the falcon's start to the flock at its most torn. */
-const SPLIT_AFTER = 3.4;
+const SPLIT_AFTER = 3.6;
 
 export function murmuration(): Scene {
   const box = boxOf(HALF, HALF * 5.2);

@@ -16,7 +16,7 @@ const SOURCES = {
 const INK = [0.1, 0.09, 0.14] as const;
 const HAZE = [0.62, 0.48, 0.46] as const;
 /** A falcon's wings are two and a half times a starling's, and it is drawn larger still, to be seen among so many. */
-const FALCON_LARGER = LARGER * 6;
+const FALCON_LARGER = LARGER * 8;
 /** The sky is so soft that this many pixels of it look the same as all of them, for a tenth of the work. */
 const SKY_PIXELS = 360_000;
 

@@ -31,6 +31,10 @@ const BOUNDS = [74, 62, 74] as const;
 
 const FALCON_SPEED = 46;
 const FEAR_REACH = 24;
+/** For a while after it strikes, birds go on leaving its path to either side: how hard, for how long, and how near to it. */
+const PARTING = 46;
+const PARTED_FOR = 1.5;
+const PARTED_WITHIN = 30;
 /** An alarmed bird rolls hard over and back. Neighbours that see it do so follow a moment later, a little less each time. */
 const ROLL_LASTS = 0.62;
 const ROLL_SEEN_AFTER = 0.05;
@@ -69,6 +73,8 @@ export function createFlock(count: number, random: () => number = Math.random) {
   const who = new Int32Array(MINDED);
   const drawn = new Float32Array(count * DRAWN);
   let falcon: Falcon | null = null;
+  /** The path it struck along: a place on it that moves on with the birds, the way up from it, and seconds since. */
+  let gap = { at: [0, 0, 0] as [number, number, number], up: [0, 1, 0] as readonly [number, number, number], since: Infinity };
   let seconds = random() * 100;
   let looked = false;
   let ahead = 0;
@@ -194,7 +200,13 @@ export function createFlock(count: number, random: () => number = Math.random) {
       falcon.vx += dx * toward;
       falcon.vy += dy * toward;
       falcon.vz += dz * toward;
-      if (far < 6 || dx * falcon.vx + dy * falcon.vy + dz * falcon.vz < 0) falcon.aim = null;
+      const past = dx * falcon.vx + dy * falcon.vy + dz * falcon.vz < 0;
+      if (far < 6 || (past && far < 20)) {
+        falcon.aim = null;
+        const flat = Math.hypot(falcon.vx, falcon.vz) || 1;
+        const steep = falcon.vy / FALCON_SPEED;
+        gap = { at: [falcon.x, falcon.y, falcon.z], up: [(-falcon.vx / flat) * steep, flat / FALCON_SPEED, (-falcon.vz / flat) * steep], since: 0 };
+      }
     } else falcon.vy += (falcon.y < 0 ? 60 : 24) * STEP;
     const speed = Math.hypot(falcon.vx, falcon.vy, falcon.vz);
     for (const axis of ["vx", "vy", "vz"] as const) falcon[axis] *= FALCON_SPEED / speed;
@@ -209,6 +221,9 @@ export function createFlock(count: number, random: () => number = Math.random) {
   function fly() {
     seconds += STEP;
     flyFalcon();
+    gap.since += STEP;
+    const parting = gap.since < PARTED_FOR ? PARTING * (1 - gap.since / PARTED_FOR) : 0;
+    if (parting) for (let i = 0; i < count * 3; i++) gap.at[i % 3]! += (way[i]! / count) * STEP;
     // The place over the roost they keep about, which wanders as they do.
     const homeX = 26 * Math.sin(seconds * 0.171) + 9 * Math.sin(seconds * 0.43);
     const homeY = 12 + 12 * Math.sin(seconds * 0.127 + 1);
@@ -265,6 +280,14 @@ export function createFlock(count: number, random: () => number = Math.random) {
       if (Math.abs(x) > BOUNDS[0]) ax -= Math.sign(x) * (Math.abs(x) - BOUNDS[0]) * 1.2;
       if (Math.abs(y) > BOUNDS[1]) ay -= Math.sign(y) * (Math.abs(y) - BOUNDS[1]) * 1.2;
       if (Math.abs(z) > BOUNDS[2]) az -= Math.sign(z) * (Math.abs(z) - BOUNDS[2]) * 1.2;
+
+      if (parting) {
+        const above = (x - gap.at[0]) * gap.up[0] + (y - gap.at[1]) * gap.up[1] + (z - gap.at[2]) * gap.up[2];
+        const push = Math.sign(above) * parting * Math.max(0, 1 - Math.abs(above) / PARTED_WITHIN);
+        ax += gap.up[0] * push;
+        ay += gap.up[1] * push;
+        az += gap.up[2] * push;
+      }
 
       const mind = i * 5;
       let since = mood[mind + 1]! + STEP;
@@ -415,6 +438,12 @@ export function createFlock(count: number, random: () => number = Math.random) {
       // Well inside the flock, not its edge.
       const { center } = this;
       const [ax, ay, az] = [0, 1, 2].map(axis => place[nearest * 3 + axis]! * 0.6 + center[axis]! * 0.4) as [number, number, number];
+      if (falcon) {
+        // The one already here wheels round for it.
+        falcon.aim = [ax, ay, az];
+        falcon.age = 0;
+        return;
+      }
       const [fx, fz] = [from[0] * 58, from[1] * 58];
       const drop = 58;
       const run = Math.hypot(fx, fz, drop);

@@ -92,7 +92,7 @@ const LOOKS = evenly(480);
 export type Blob = ReturnType<typeof createBlob>;
 
 /** A drop of ferrofluid adrift with no weight, and a round magnet that can be sent into it. */
-export function createBlob() {
+export function createBlob(random: () => number = Math.random) {
   const place: Point = [-0.2, 0.05, 0.15];
   const speed: Point = [0.1, 0.04, -0.06];
   const spin: Vector = [0.1, 0.22, 0.05];
@@ -233,8 +233,8 @@ export function createBlob() {
   function shedDrops(far: number) {
     const sizes = [0.19, 0.13, 0.1, 0.07, 0.055];
     while (shed < sizes.length && drops.length < DROPS && far > size * (1.35 + shed * 0.2)) {
-      const radius = sizes[shed]! * (0.85 + Math.random() * 0.3);
-      const aside: Vector = [Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5];
+      const radius = sizes[shed]! * (0.85 + random() * 0.3);
+      const aside: Vector = [random() - 0.5, random() - 0.5, random() - 0.5];
       const at: Point = [...place];
       push(at, leavingBy, surfaceAt(leavingBy) + radius * 1.6);
       push(at, aside, 0.12);

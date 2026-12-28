@@ -39,8 +39,8 @@ export function drawBox(table: Float32Array, view: View, scale: number, lit: (di
         const seen = see(table, view, point, second);
         return { x: seen.x * scale, y: seen.y * scale, swept: seen.swept, light: Math.min(1.6, strength * lightAt(point) * cornered(along)) };
       };
-      type Point = ReturnType<typeof at>;
-      const join = (from: number, a: Point, to: number, b: Point, depth: number) => {
+      type Bent = ReturnType<typeof at>;
+      const join = (from: number, a: Bent, to: number, b: Bent, depth: number) => {
         const middle = (from + to) / 2;
         const m = at(middle);
         const run = Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2);

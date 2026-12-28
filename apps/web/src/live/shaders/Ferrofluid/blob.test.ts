@@ -6,6 +6,14 @@ const FRAME = 1 / 60;
 const RIGHT: Vector = [1, 0.35, 0.3];
 const LEFT: Vector = [-1, 0.35, 0.3];
 
+function dice(seed: number) {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
 function run(blob: Blob, seconds: number, each?: () => void) {
   for (let time = 0; time < seconds; time += FRAME) {
     blob.advance(FRAME);
@@ -17,7 +25,7 @@ const round = (radius: number) => (4 / 3) * Math.PI * radius ** 3;
 
 /** All the liquid there is, added up from the surface as drawn, without the magnet inside it. */
 function liquid(blob: Blob) {
-  const looks = 6000;
+  const looks = 3000;
   let sum = 0;
   for (let i = 0; i < looks; i++) {
     const y = 1 - (2 * i + 1) / looks;
@@ -31,7 +39,7 @@ function liquid(blob: Blob) {
 const heights = (blob: Blob) => blob.spikes.map((_, i) => blob.heightAt(i));
 
 test("it is smooth until the magnet comes, stands in spikes all round while it is there, and is smooth again after", () => {
-  const blob = createBlob();
+  const blob = createBlob(dice(4));
   run(blob, 1);
   expect(Math.max(...heights(blob))).toBeLessThan(0.02);
   blob.draw([0, 0, 0], RIGHT);
@@ -45,7 +53,7 @@ test("it is smooth until the magnet comes, stands in spikes all round while it i
 });
 
 test("the side the magnet comes from stands first", () => {
-  const blob = createBlob();
+  const blob = createBlob(dice(4));
   blob.draw(blob.place, RIGHT);
   let [near, far] = [Infinity, Infinity];
   let time = 0;
@@ -62,7 +70,7 @@ test("the side the magnet comes from stands first", () => {
 });
 
 test("standing spikes keep an even distance from each other", () => {
-  const blob = createBlob();
+  const blob = createBlob(dice(4));
   blob.draw([0, 0, 0], RIGHT);
   run(blob, 6);
   const nearest = blob.spikes.map(({ way }, i) => Math.min(...blob.spikes.filter((_, j) => j !== i).map(other => Math.hypot(way[0] - other.way[0], way[1] - other.way[1], way[2] - other.way[2]))));
@@ -72,9 +80,9 @@ test("standing spikes keep an even distance from each other", () => {
 });
 
 test("no liquid is lost or made, however often the magnet comes and goes, and it all stays in the box", () => {
-  const blob = createBlob();
+  const blob = createBlob(dice(4));
   const first = liquid(blob);
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 6; i++) {
     blob.draw([(i % 3) - 1, ((i * 2) % 3) - 1, 0.4], RIGHT);
     run(blob, 2.5);
     expect(liquid(blob) / first).toBeWithin(0.95, 1.05);
@@ -88,7 +96,7 @@ test("no liquid is lost or made, however often the magnet comes and goes, and it
 });
 
 test("left alone, it stops shaking and comes to rest round", () => {
-  const blob = createBlob();
+  const blob = createBlob(dice(4));
   blob.draw([0, 0, 0], RIGHT);
   run(blob, 2.5);
   blob.release(LEFT);

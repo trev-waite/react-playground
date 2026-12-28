@@ -72,6 +72,7 @@ function* tiledNoise(): Generator<undefined, Uint8Array, undefined> {
 }
 
 export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, sea, seconds }: IceScene): Generator<undefined, Painter | null, undefined> {
+  if (gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) < GRID * SLOTS) return null;
   const programs = yield* linkPrograms(gl, SOURCES);
   if (!programs) return null;
   const rough = yield* tiledNoise();
