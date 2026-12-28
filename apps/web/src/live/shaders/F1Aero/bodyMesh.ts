@@ -47,6 +47,26 @@ function creases(x: number, y: number) {
   return out;
 }
 
+const [plateNose, plateTail] = [rearEndplate[0]![0]!, rearEndplate.at(-1)![0]!];
+const [plateBase, plateTop] = [0.256, 0.88];
+/** A point on the rear endplate, in x and height. Its rows run level, squeezed together where the edge cuts them off, so that the turn inboard stays smooth. */
+function endplatePoint(u: number, v: number) {
+  const [x, base, top] = sectionAtX(rearEndplate, mix(plateNose, plateTail, mix(u, smooth(u), 0.5)));
+  return [x, clamp(mix(plateBase, plateTop, v), base + 0.003 * v, top - 0.003 * (1 - v))] as const;
+}
+/** Where the endplate's painted outer face lies, on the z > 0 side. Its creases flatten out towards the plate's edges. */
+function outerFace(x: number, y: number, u: number, v: number) {
+  const edge = Math.min(1, 12 * u, 12 * (1 - u), 10 * v, 10 * (1 - v));
+  return endplateBeam(y) + 0.004 + smooth(edge) * creases(x, y);
+}
+/** The same at a point in x and height. */
+export function endplateFace(x: number, y: number) {
+  const along = clamp((x - plateNose) / (plateTail - plateNose));
+  let u = along;
+  for (let i = 0; i < 4; i++) u -= (mix(u, smooth(u), 0.5) - along) / (0.5 + 3 * u * (1 - u));
+  return outerFace(x, y, clamp(u), clamp((y - plateBase) / (plateTop - plateBase)));
+}
+
 /** Builds the whole car behind the flaps, one part between yields. */
 export function* chassisSteps(car: Mesher) {
   const { panel, fairing, grid, tube, lathe, laminate } = car;
@@ -184,15 +204,10 @@ export function* chassisSteps(car: Mesher) {
       },
       true,
     );
-    // Its rows run level, squeezed together where the edge cuts them off, so that the turn inboard stays smooth.
-    const plate = (u: number, v: number) => {
-      const [x, base, top] = sectionAtX(rearEndplate, mix(0.155, 0.735, mix(u, smooth(u), 0.5)));
-      return [x, clamp(mix(0.256, 0.88, v), base + 0.003 * v, top - 0.003 * (1 - v))] as const;
-    };
     laminate(
       weave,
       (u, v) => {
-        const [x, y] = plate(u, v);
+        const [x, y] = endplatePoint(u, v);
         return [x, y, s * endplateBeam(y)];
       },
       2,
@@ -202,9 +217,8 @@ export function* chassisSteps(car: Mesher) {
     );
     // The painted outer face is moulded with creases that sweep down towards the leading edge.
     grid(rearPaint, 80, 56, (u, v) => {
-      const [x, y] = plate(u, v),
-        edge = Math.min(1, 12 * u, 12 * (1 - u), 10 * v, 10 * (1 - v));
-      return [x, y, s * (endplateBeam(y) + 0.004 + smooth(edge) * creases(x, y))];
+      const [x, y] = endplatePoint(u, v);
+      return [x, y, s * outerFace(x, y, u, v)];
     });
     grid(
       weave,

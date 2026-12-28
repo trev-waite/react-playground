@@ -1,8 +1,9 @@
 // Run after changing the car's shape: "bun run aero:bake" measures its body, solves the air around it, and solves its
-// wake, which needs a C++17 compiler and about 4 minutes. "bun run aero:bake body" leaves the wake alone.
+// wake, which needs a C++17 compiler and about 10 minutes. "bun run aero:bake body" leaves the wake alone, and takes about 4.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { airShape, saveAirShape } from "./airShape";
 import { bodyField, packAir } from "./bodyField";
 import { bodyShape } from "./bodyShape";
 import { rolling, tunnelMask } from "./tunnelMask";
@@ -11,6 +12,9 @@ import { saveWakeShape, wakeShape } from "./wakeShape";
 const component = join(import.meta.dir, "../../src/live/shaders/F1Aero");
 const { parts, upwash } = bodyShape();
 console.log("body", parts, upwash);
+// Solved before anything is written, so a solve that fails leaves every file as it was.
+const solved = await airShape();
+const air = packAir(bodyField(console.log));
 await Bun.write(join(component, "bodyShapeData.ts"), `// Written by scripts/aero/bake.ts: the outside of the drawn car, in square metres and the height of its centre, and the
 // upward speed of the air it sends at each wing, over its own speed.
 export const measured = {
@@ -18,8 +22,9 @@ ${Object.entries(parts).map(([part, { area, height }]) => `  ${part}: { area: ${
 };
 `);
 await Bun.write(join(component, "airField.ts"), `// Written by scripts/aero/bake.ts: the solved air around the bodywork, for unpackAir in bodyAir.ts.
-export const airField = "${packAir(bodyField())}";
+export const airField = "${air}";
 `);
+await saveAirShape(solved);
 if (Bun.argv[2] === "body") process.exit();
 
 const corners = [18, 95].flatMap(ride => [0, 100].flatMap(front => [0, 100].map(rear => [ride, front, rear] as const)));

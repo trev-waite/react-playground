@@ -1,5 +1,6 @@
 import { basePressure } from "./car";
-import { carBox, fieldRide, velocityRange } from "./carField";
+import { airBoxes, airDims, blendCells, fieldRide, plateBox, velocityRange } from "./carField";
+import { rearPaint } from "./materials";
 
 // The two lifting surfaces' own induced velocity, tabulated in their sections.
 export const washSize = [64, 40] as const;
@@ -60,6 +61,8 @@ export function surfacePressure({ half, sweep, rise, rearHalf, tyres, floor, slo
     const text = Number.isInteger(v) ? v.toFixed(1) : String(v);
     return v < 0 ? `(${text})` : text;
   };
+  const vec = (values: readonly number[]) => `vec${values.length}(${values.map(f).join(",")})`;
+  const [whole, ...finer] = airBoxes as [(typeof airBoxes)[number], ...typeof airBoxes];
   const wash = washBoxes.map(b => `vec4(${f(b.x)},${f(b.y)},${f(b.width)},${f(b.height)})`);
   return `
 uniform highp sampler3D airField;
@@ -67,6 +70,7 @@ uniform highp sampler2D wingField;
 uniform highp sampler2D washField;
 uniform float floorField[${floorSamples}];
 uniform float solved;
+uniform float rearCirculation;
 in vec3 wingAt;
 const float wingSweep[${n}]=float[${n}](${list(sweep)});
 const float wingRise[${n}]=float[${n}](${list(rise)});
@@ -76,8 +80,26 @@ vec2 washAt(vec2 q,vec4 box,float layer){
   uv=clamp(uv,vec2(.01),vec2(.99));
   return texture(washField,vec2(uv.x,(uv.y+layer)*.5)).xy*edge.x*edge.y;
 }
-vec4 airAt(vec3 q){
-  return texture(airField,(q-vec3(${carBox.start.map(f).join(",")}))/vec3(${carBox.dims.map((d, i) => f(+(d * carBox.spacing[i]!).toFixed(4))).join(",")}));
+// A place in one of the grids the air is kept in, held off the slices of the next.
+vec4 airIn(vec3 q,vec3 start,vec3 spacing,vec3 dims,float layer){
+  vec3 cell=clamp((q-start)/spacing,vec3(.5),dims-.5);
+  return texture(airField,vec3(cell.xy,cell.z+layer)/${vec(airDims)});
+}
+// Five taps across the skin blend out the steps of a grid's cells.
+vec4 airOver(vec3 p,vec3 n,float off,float reach,vec3 start,vec3 spacing,vec3 dims,float layer){
+  vec3 side=normalize(cross(n,abs(n.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.)))*reach,over=cross(n,side);
+  vec4 air=vec4(0.);
+  for(int tap=0;tap<5;tap++){
+    vec3 at=p+n*off+(tap==1?side:tap==2?-side:tap==3?over:tap==4?-over:vec3(0.));
+    air+=.2*airIn(vec3(at.xy,abs(at.z)),start,spacing,dims,layer);
+  }
+  return air;
+}
+// How much of a point's air a finer grid gives. It fades in over its rim, which the road and the centreline are not.
+float airHold(vec3 q,vec3 start,vec3 spacing,vec3 dims){
+  vec3 cell=(q-start)/spacing-.5;
+  vec3 low=mix(cell,vec3(${f(blendCells)}),equal(start,vec3(0.))),high=dims-1.-cell;
+  return clamp(min(min(min(low.x,low.y),low.z),min(min(high.x,high.y),high.z))/${f(blendCells)},0.,1.);
 }
 float surfaceCp(vec3 p,vec3 n,int k,float lift,out int region){
   float z=abs(p.z);
@@ -91,14 +113,27 @@ float surfaceCp(vec3 p,vec3 n,int k,float lift,out int region){
     // Span loading scales suction, and never pushes pressure past stagnation.
     return min(texture(wingField,vec2(wingAt.x*${f((chordSamples - 1) / chordSamples)}+${f(0.5 / chordSamples)},(wingAt.y-.5)/${f(elementRows)})).r*wingAt.z,1.01);
   }
-  vec3 q=body+n*.024;
-  // Five taps across the skin blend out the steps of the solver's grid.
-  vec4 air=vec4(0.);
-  vec3 side=normalize(cross(n,abs(n.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.)))*.03,over=cross(n,side);
-  for(int tap=0;tap<5;tap++){
-    vec3 at=q+(tap==1?side:tap==2?-side:tap==3?over:tap==4?-over:vec3(0.));
-    air+=.2*airAt(vec3(at.x,at.y+${f(fieldRide / 1000)}*lift,abs(at.z)));
+  if(k==${rearPaint}&&p.x>.1&&z>.3&&n.z>.3){
+    // The endplate's creased face has its own fine map, which counts the rear wing's pull on the air outside it.
+    region=21;
+    vec2 at=clamp((body.xy-${vec(plateBox.start)})/${vec(plateBox.spacing)},vec2(.5),${vec(plateBox.dims)}-.5);
+    vec3 v=texture(airField,vec3(at,${f(plateBox.layer + 0.5)})/${vec(airDims)}).xyz*${f(velocityRange[1])}+${f(velocityRange[0])};
+    v+=rearCirculation*(texture(airField,vec3(at,${f(plateBox.layer + plateBox.sheets + 0.5)})/${vec(airDims)}).xyz*${f(velocityRange[1])}+${f(velocityRange[0])});
+    return (1.-dot(v,v))*solved;
   }
+  vec3 q=body+n*.024;
+  vec3 skin=vec3(body.x,body.y+${f(fieldRide / 1000)}*lift,z);
+  vec4 air=airOver(skin,n,.024,.03,${vec(whole.start)},${vec(whole.spacing)},${vec(whole.dims)},0.);
+${finer
+  .map(box => {
+    const cell = Math.cbrt(box.spacing[0] * box.spacing[1] * box.spacing[2]);
+    const place = [box.start, box.spacing, box.dims].map(vec).join(",");
+    return `  {
+    float hold=airHold(skin,${place});
+    if(hold>0.)air=mix(air,airOver(skin,n,${f(+(0.9 * cell).toFixed(4))},${f(+cell.toFixed(4))},${place},${f(box.layer)}),hold);
+  }`;
+  })
+  .join("\n")}
   vec3 v=air.xyz*${f(velocityRange[1])}+${f(velocityRange[0])};
   float s=min(q.z/${f(half)},1.)*${f(n - 1)};
   int i=int(min(s,${f(n - 2)}));

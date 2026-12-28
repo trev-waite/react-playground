@@ -1,16 +1,18 @@
 import { crownLine, mirrorStay, sectionAtX, tub } from "./bodywork";
 import { boundaryLayer } from "./boundaryLayer";
 import { frontAxle, type Setup } from "./car";
-import { boardBrace, deck, floorHalf, floorLanes, floorPlan, floorTop, podBase, shoulderTop } from "./floor";
+import { slotWall } from "./cornerMesh";
+import { boardBrace, deck, floorHalf, floorLanes, floorPlan, floorTop, podBase, shoulderTop, slotRoot } from "./floor";
 import { endplateCrown, endplateFlow, tipWidth } from "./frontEndplate";
 import { operatingLoads } from "./loads";
 import { bell, clamp, mix, pi, smooth, table, type V } from "./maths";
+import { tracePlate } from "./platePaths";
 import { podPaths, tracePod } from "./podPaths";
 import { turningPlate } from "./suspension";
 import { frontTyre, hubHeight, outboard, rearTyre, tyreWake, wheelCenter } from "./tyres";
 import type { Settings } from "./views";
 import { solvedWake } from "./wake";
-import { foil, frontHalf, frontPoint, frontRise, frontSections, rearBlade, rearLift, rearSections, rearStayHeight, sweep } from "./wings";
+import { chord, foil, frontHalf, frontPoint, frontRise, frontSections, rearBlade, rearLift, rearSections, rearStayHeight, sweep } from "./wings";
 
 export function* wakeTraces(setup: Settings, count: number, flow: ReturnType<typeof flowBuffer>) {
   const sample = solvedWake(setup);
@@ -854,17 +856,19 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
   if (air) {
     let traced = podPaths.get(air);
     if (traced?.count !== count) podPaths.set(air, (traced = { count, paths: yield* tracePod(air, count) }));
-    for (const { points, upper } of traced.paths) {
+    for (const { points, part } of traced.paths) {
       yield;
+      const under = part === "under";
       // The front wing's upwash bends the approach, and its wake arrives slower.
       const heights: number[] = [];
       let drop = 0,
-        side = 0;
+        side = 0,
+        staySide = 0;
       for (let k = points.length - 4; k >= 0; k -= 4) {
         const [x, y, z] = points.slice(k, k + 3) as V;
         const next = points[k + 4] ?? x;
         drop += frontWake(x, z).rise * (1 - smooth((x + 2.75) / 0.6)) * (next - x);
-        const thicker = (upper ? 1 : -1) * displacementChange * smooth((x + 2.1) / 1.2) * (1 - smooth((x + 0.4) / 0.4));
+        const thicker = (under ? -1 : 1) * displacementChange * smooth((x + 2.1) / 1.2) * (1 - smooth((x + 0.4) / 0.4));
         // The grid is too coarse to hold the rear wishbone's two legs. Ribbons off the crown ride over them, and the others
         // pass between them and the diffuser's shoulder, over its lip, then between the plate on the drum and the vane above.
         const beside = Math.abs(z);
@@ -874,22 +878,24 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
             ? (top - floor + climb * clamp((x - from) / (to - from))) * smooth((x + 0.06) / 0.1) * (1 - smooth((beside - outer - 0.035) / 0.05))
             : 0;
         const lip = 0.045 * smooth((x - 0.24) / 0.06) * (1 - smooth((beside - 0.355) / 0.04));
-        const under = Math.max(shoulderTop(x, beside) + lip, shoulderTop(x, beside - clamp(beside - podBase, 0, 0.04)), plate) + 0.008;
+        // The slats' lips across the floor's rear corner stand as high as the wall they start from.
+        const lips = beside > slotRoot(x) - 0.03 && x < -0.3 ? slotWall(x) : 0;
+        const least = Math.max(shoulderTop(x, beside) + lip, shoulderTop(x, beside - clamp(beside - podBase, 0, 0.04)), plate, lips) + 0.008;
         // Ahead of the drum they also duck below the brake duct's mouth.
         const mouth = 0.085 * smooth((beside - 0.43) / 0.025) * smooth((x + 0.38) / 0.09) * (1 - smooth((x + 0.12) / 0.12));
         const ceiling = mix(0.19, Math.min(0.19, 0.25 - floor - mouth), smooth((beside - inner + 0.03) / 0.03));
         const over =
-          (upper ? Math.max(0, Math.max(0.455, 0.36 + 0.36 * beside - floor) - y) : clamp(y, under, Math.max(ceiling, under)) - y) *
-          smooth((x + (upper ? 0.42 : 0.56)) / 0.13) *
-          (1 - smooth((x - (upper ? 0.14 : 0.29)) / 0.26));
+          (under ? clamp(y, least, Math.max(ceiling, least)) - y : Math.max(0, Math.max(0.455, 0.36 + 0.36 * beside - floor) - y)) *
+          smooth((x + (under ? 0.6 : 0.42)) / 0.13) *
+          (1 - smooth((x - (under ? 0.29 : 0.14)) / 0.26));
         // Nor does it hold the bargeboard's brace, which falls outboard from the tub.
         const height = y - drop + thicker + over;
         const above = height - boardBrace(z);
         const lift = Math.abs(above) < 0.03 ? (0.03 - above) * bell((x + 2.57) / 0.1) : 0;
-        // Nor the mirror's inboard stay.
+        // Nor the mirror's inboard stay, so each path keeps to the side it passes it on.
         const overStay = height - mirrorStayHeight(beside);
-        const hop =
-          Math.abs(overStay) < 0.02 && beside > 0.36 && beside < 0.51 ? (0.02 - overStay) * bell((x + 2.17) / 0.08) : 0;
+        if (!staySide && x < -2.1) staySide = Math.sign(overStay) || 1;
+        const hop = beside > 0.36 && beside < 0.51 ? staySide * Math.max(0, 0.02 - staySide * overStay) * bell((x + 2.17) / 0.08) : 0;
         // Nor the rear wing's thin stays, so each path keeps to the side it leaves them on.
         const gap = height - rearStayHeight(Math.abs(z));
         if (!side && x < 0.62) side = Math.sign(gap) || 1;
@@ -904,7 +910,19 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const { deficit } = frontWake(x, z);
         const speed = points[k + 3]! * (1 - deficit);
         if (k) travel += Math.hypot(x - points[k - 4]!, h - heights[k / 4 - 1]!, z - points[k - 2]!) / speed;
-        flow.sample(x, h, z, 1 - speed * speed - deficit, travel, smooth(k / 64));
+        flow.sample(x, h, z, 1 - speed * speed - deficit, travel, smooth(k / 64) * (part === "cockpit" ? smooth((points.length - 4 - k) / 80) : 1));
+      }
+      if (points[points.length - 4]! >= 0.75) flow.downstream(wakeField);
+      flow.end(base, true);
+    }
+    for (const points of tracePlate(air, Math.ceil(count / 2.5), (solution.cl * chord) / 2)) {
+      yield;
+      const base = flow.begin();
+      let travel = 0;
+      for (let k = 0; k < points.length; k += 4) {
+        const [x, y, z, speed] = points.slice(k, k + 4) as [number, number, number, number];
+        if (k) travel += Math.hypot(x - points[k - 4]!, y - points[k - 3]!, z - points[k - 2]!) / speed;
+        flow.sample(x, y + floor, z, 1 - speed * speed, travel, smooth(k / 80));
       }
       if (points[points.length - 4]! >= 0.75) flow.downstream(wakeField);
       flow.end(base, true);

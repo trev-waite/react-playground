@@ -18,20 +18,20 @@ const around = [
 // flow. Each passes through a seed spread across the crown, around the
 // shoulder or along the undercut. Stations hold x, height above the reference
 // plane, z and velocity over inlet speed.
-type PodPath = { points: number[]; upper: boolean };
+type PodPath = { points: number[]; part: "over" | "under" | "cockpit" };
 
 export function* tracePod(air: Uint32Array, count: number): Generator<void, PodPath[]> {
   const lift = fieldRide / 1000;
   const v: V = [0, 0, 0];
   const open = (x: number, y: number, z: number) => z > 0 && isAir(air, x, y + lift, z);
-  function trace([x, y, z]: V, step: number) {
+  function trace([x, y, z]: V, step: number, until = 0.75) {
     const points: number[] = [];
     for (let i = 0; i < 260 && open(x, y, z); i++) {
       sampleCarField(air, x, y + lift, z, v);
       const speed = Math.hypot(...v);
       if (speed < 0.12) break;
       points.push(x, y, z, speed);
-      if (step > 0 ? x >= 0.75 : x <= -2.8) break;
+      if (step > 0 ? x >= until : x <= -2.8) break;
       const half = step / speed / 2;
       sampleCarField(air, x + half * v[0], y + lift + half * v[1], z + half * v[2], v);
       const k = step / Math.hypot(...v);
@@ -52,13 +52,14 @@ export function* tracePod(air: Uint32Array, count: number): Generator<void, PodP
     return points;
   }
   const paths: PodPath[] = [];
-  function add(seed: V, upper: boolean) {
+  function add(seed: V, part: PodPath["part"]) {
     const back = trace(seed, -0.024),
-      ahead = trace(seed, 0.024);
+      // The solved air knows no rear wing, so the paths that would meet it stop short.
+      ahead = trace(seed, 0.024, part === "cockpit" ? -0.1 : 0.75);
     if (ahead.length < 4 * 40 || back.length < 4 * 20) return;
     const points: number[] = [];
     for (let k = back.length - 4; k > 0; k -= 4) points.push(...back.slice(k, k + 4));
-    paths.push({ points: points.concat(ahead), upper });
+    paths.push({ points: points.concat(ahead), part });
   }
   const over = Math.ceil(count * 0.7),
     under = Math.ceil(count / 4);
@@ -75,12 +76,19 @@ export function* tracePod(air: Uint32Array, count: number): Generator<void, PodP
     let gap = 0.01;
     const at = (d: number): V => [a[0], a[1] - (d * (b[2] - a[2])) / n, a[2] + (d * (b[1] - a[1])) / n];
     while (gap < 0.08 && !open(...at(gap))) gap += 0.004;
-    add(at(gap + 0.006 + 0.022 * (i % 2)), true);
+    add(at(gap + 0.006 + 0.022 * (i % 2)), "over");
   }
   for (let i = 0; i < under; i++) {
     yield;
     const f = (i + 0.5) / under;
-    add([-1.3, mix(0.1, 0.21, (i * 0.618034 + 0.3) % 1), mix(0.42, 0.62, f)], false);
+    add([-1.3, mix(0.1, 0.21, (i * 0.618034 + 0.3) % 1), mix(0.42, 0.62, f)], "under");
+  }
+  // Round the halo and the airbox, from seeds across the cockpit's rim and beside the roll hoop.
+  const above = Math.ceil(count / 3);
+  for (let i = 0; i < above; i++) {
+    yield;
+    const f = (i + 0.5) / above;
+    add([-1.5, mix(0.72, 0.98, (i * 0.618034 + 0.2) % 1), mix(0.1, 0.32, f)], "cockpit");
   }
   return paths;
 }

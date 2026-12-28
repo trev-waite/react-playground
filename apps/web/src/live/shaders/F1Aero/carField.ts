@@ -1,4 +1,5 @@
 import type { Batch } from "./batch";
+import type { V } from "./maths";
 import { multigrid } from "./multigrid";
 import { voxelize } from "./voxelize";
 
@@ -9,6 +10,20 @@ export const carBox = {
   spacing: [0.036, 0.022, 0.028],
   start: [-4.9, 0, 0],
 } as const;
+/** Finer grids inside the first, each around small parts it cannot hold. The baked field keeps them behind it, slice after slice. */
+const cockpitBox = { dims: [88, 46, 27], spacing: [0.018, 0.01, 0.012], start: [-2.78, 0.63, 0] } as const;
+const inletBox = { dims: [92, 47, 43], spacing: [0.018, 0.011, 0.014], start: [-2.74, 0.05, 0.27] } as const;
+export const airBoxes = [carBox, cockpitBox, inletBox].map((box, i, all) => ({
+  ...box,
+  layer: all.slice(0, i).reduce((sum, { dims }) => sum + dims[2], 0),
+}));
+/**
+ * The air along the rear endplate's creased outer face, in sheets at even steps from it. The first set is the air
+ * around the body, and the second what the rear wing adds for each unit of its circulation over the car's speed.
+ */
+export const plateBox = { dims: [74, 64], spacing: [0.008, 0.01], start: [0.152, 0.25], gap: 0.012, sheets: 5, layer: airBoxes.reduce((sum, { dims }) => sum + dims[2], 0) } as const;
+/** The baked field's size, as one block of cells. */
+export const airDims = [carBox.dims[0], carBox.dims[1], plateBox.layer + 2 * plateBox.sheets] as const;
 // Velocities pack into 10 bits over [-1.5, 2.5] times the inlet speed.
 export const velocityRange = [-1.5, 4] as const;
 // Ride height the bodywork flow is solved at, in mm. The field rides with the
@@ -195,42 +210,91 @@ export function* solveCarField(
   return { texels, iterations, residual };
 }
 
+const slice = carBox.dims[0] * carBox.dims[1];
+/** The solved field alone, with none of the finer grids behind it. */
+const plain = (texels: Uint32Array) => texels.length <= slice * carBox.dims[2];
+/** How far into a finer grid its own air takes over, in cells. */
+export const blendCells = 3;
+/** How much of the air at a point a finer grid gives: none on its rim, all of it further in. The road and the centreline are no rim. */
+function hold({ dims, spacing, start }: (typeof airBoxes)[number], x: number, y: number, z: number) {
+  let least = blendCells;
+  for (let axis = 0; axis < 3; axis++) {
+    const cell = ((axis === 0 ? x : axis === 1 ? y : z) - start[axis]!) / spacing[axis]!;
+    if (start[axis] !== 0) least = Math.min(least, cell - 0.5);
+    least = Math.min(least, dims[axis]! - 0.5 - cell);
+  }
+  return Math.max(0, least / blendCells);
+}
+
 // Whether a point lies in open air. Beyond the grid everything does.
 export function isAir(texels: Uint32Array, x: number, y: number, z: number) {
-  let q = 0,
+  const side = Math.abs(z);
+  let box = airBoxes[0]!;
+  if (!plain(texels)) for (const finer of airBoxes) if (finer.layer && hold(finer, x, y, side) >= 0.5) box = finer;
+  let q = box.layer * slice,
     stride = 1;
-  for (const [axis, p] of [x, y, Math.abs(z)].entries()) {
-    const cell = Math.floor((p - carBox.start[axis]!) / carBox.spacing[axis]!);
-    if (cell >= carBox.dims[axis]!) return true;
+  for (let axis = 0; axis < 3; axis++) {
+    const cell = Math.floor(((axis === 0 ? x : axis === 1 ? y : side) - box.start[axis]!) / box.spacing[axis]!);
+    if (cell >= box.dims[axis]!) return true;
     q += stride * Math.max(0, cell);
-    stride *= carBox.dims[axis]!;
+    stride = axis ? slice : carBox.dims[0];
   }
   return texels[q]! >>> 30 === 3;
 }
 
-// Trilinear velocity from the packed grid, written into out.
-export function sampleCarField(texels: Uint32Array, x: number, y: number, z: number, out: [number, number, number]) {
-  const { dims, spacing, start } = carBox;
-  const cell = [x, y, Math.abs(z)].map((p, axis) =>
-    Math.max(0, Math.min(dims[axis]! - 1.001, (p - start[axis]!) / spacing[axis]! - 0.5)),
-  );
-  const low = cell.map(Math.floor);
-  out[0] = out[1] = out[2] = 0;
+const low = [0, 0, 0],
+  part = [0, 0, 0];
+/** Adds a share of the eight cells round a place in the block, by how near each is. */
+function blendCell(texels: Uint32Array, layer: number, share: number, out: V) {
+  const q = low[0]! + low[1]! * carBox.dims[0] + (layer + low[2]!) * slice;
   for (let m = 0; m < 8; m++) {
-    let weight = 1,
-      q = 0,
-      stride = 1;
-    for (let axis = 0; axis < 3; axis++) {
-      const high = (m >> axis) & 1,
-        f = cell[axis]! - low[axis]!;
-      weight *= high ? f : 1 - f;
-      q += stride * (low[axis]! + high);
-      stride *= dims[axis]!;
-    }
-    const packed = texels[q]!;
+    const i = m & 1,
+      j = (m >> 1) & 1,
+      k = m >> 2;
+    const weight = share * (i ? part[0]! : 1 - part[0]!) * (j ? part[1]! : 1 - part[1]!) * (k ? part[2]! : 1 - part[2]!);
+    if (!weight) continue;
+    const packed = texels[q + i + j * carBox.dims[0] + k * slice]!;
     for (let axis = 0; axis < 3; axis++)
       out[axis]! += weight * (velocityRange[0] + (((packed >>> (10 * axis)) & 1023) / 1023) * velocityRange[1]);
   }
+}
+
+// Trilinear velocity from the packed grids, written into out.
+export function sampleCarField(texels: Uint32Array, x: number, y: number, z: number, out: V) {
+  const side = Math.abs(z);
+  out[0] = out[1] = out[2] = 0;
+  let left = 1;
+  for (let n = plain(texels) ? 0 : airBoxes.length - 1; n >= 0; n--) {
+    const box = airBoxes[n]!,
+      share = n ? left * hold(box, x, y, side) : left;
+    if (!share) continue;
+    left -= share;
+    for (let axis = 0; axis < 3; axis++) {
+      const cell = ((axis === 0 ? x : axis === 1 ? y : side) - box.start[axis]!) / box.spacing[axis]! - 0.5;
+      const held = Math.max(0, Math.min(box.dims[axis]! - 1.001, cell));
+      low[axis] = Math.floor(held);
+      part[axis] = held - low[axis]!;
+    }
+    blendCell(texels, box.layer, share, out);
+  }
   if (z < 0) out[2] = -out[2];
+  return out;
+}
+
+/** Velocity beside the rear endplate, `away` metres off its outer face, with the wing carrying that circulation. Heights are from the reference plane. */
+export function samplePlate(texels: Uint32Array, x: number, y: number, away: number, circulation: number, out: V) {
+  const { dims, spacing, start, gap, sheets, layer } = plateBox;
+  for (const [axis, cell, most] of [
+    [0, (x - start[0]) / spacing[0] - 0.5, dims[0]],
+    [1, (y - start[1]) / spacing[1] - 0.5, dims[1]],
+    [2, away / gap, sheets],
+  ] as const) {
+    const held = Math.max(0, Math.min(most - 1.001, cell));
+    low[axis] = Math.floor(held);
+    part[axis] = held - low[axis]!;
+  }
+  out[0] = out[1] = out[2] = 0;
+  blendCell(texels, layer, 1, out);
+  blendCell(texels, layer + sheets, circulation, out);
   return out;
 }

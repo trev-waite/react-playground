@@ -7,9 +7,9 @@ import type { Mesher } from "./mesher";
 /** Where the full-width floor hands over to the lip that ends at the first slot. */
 export const lipStart = -0.8;
 
-// The slots' inner wall climbs from the floor in one clean line, past the three lips to a peak ahead of the tyre.
 const peak = -0.312;
-const wallTop = table([
+/** The slots' inner wall climbs from the floor in one clean line, past the three lips to a peak ahead of the tyre. */
+export const slotWall = table([
   [floorPlan.cut, 0.058],
   [-0.622, 0.098],
   [-0.488, 0.109],
@@ -128,8 +128,8 @@ export function floorCorner(car: Mesher, s: number) {
     weave,
     (u, v) => {
       const x = mix(cut, peak, u);
-      const foot = step + (wallTop(x) - step) * smooth((x - corner) / (peak - corner)) * 0.9;
-      return [x, mix(foot, wallTop(x), v), s * (slotRoot(x) + 0.002)];
+      const foot = step + (slotWall(x) - step) * smooth((x - corner) / (peak - corner)) * 0.9;
+      return [x, mix(foot, slotWall(x), v), s * (slotRoot(x) + 0.002)];
     },
     2,
     0.0028,
@@ -142,7 +142,7 @@ export function floorCorner(car: Mesher, s: number) {
     const x = mix(cut, mix(-0.285, peak, share), u);
     const z = mix(podToe(x), slotRoot(x), share);
     const base = floorTop(x, z);
-    const height = wallTop(clamp(x + 0.027 * (1 - share) * -u, cut, peak));
+    const height = slotWall(clamp(x + 0.027 * (1 - share) * -u, cut, peak));
     const square = smooth(share / 0.16) * (0.93 + 0.07 * share);
     return [x, mix(base - 0.002 + 0.0024 * smooth(share / 0.02), height, mix(share ** 3, square, smooth((x + 0.5) / 0.19))), z];
   };

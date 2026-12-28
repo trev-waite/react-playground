@@ -251,16 +251,24 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
           </p>
           <p>
             <b>Pressure.</b> {real ? "Amber" : "Orange"} marks pressure above ambient and blue marks suction. Lines join equal pressure.
-            Point at any part to read it. The bodywork comes from a 3D potential solve around the whole car on a 36
-            × 22 × 28 mm grid, run once in your browser. The wings use their panel loads on every element, scaled
+            Point at any part to read it. The bodywork comes from a 3D potential solve around the whole car on an 18
+            × 11 × 14 mm grid, run ahead of time, with closer grids of about 10 mm round the cockpit and airbox and round the sidepod inlet and bargeboard. The wings use their panel loads on every element, scaled
             to match the lift shown above. Suction past Cₚ −3 is compressed. The floor uses its channel model. Tyres and steep rear faces take an
             estimated base pressure, since ideal flow cannot separate. Parts in another part’s wake, such as the
             rear tyres, see less pressure on a real car.
           </p>
           <p>
+            <b>Rear endplate.</b> The creases in its outer face are up to about a centimetre deep, too shallow for those grids, so a thin layer of
+            cells bent to the face solves the air within 5 cm of it. Air speeds up over each crease and slows behind it. Like the ripple beside
+            any wavy wall, this fades within a few centimetres. The rear wing’s load draws this air down the plate, and follows the setup. The slow
+            air next to the face, by Head’s method, softens the crests a little. The same method says air may lift off behind the
+            creases, over roughly a fifth of the plate, and that is not modelled. Nor are the wake of the tyre ahead, small
+            vortices along the creases, or a change in downforce.
+          </p>
+          <p>
             <b>Particles.</b> Blue indicates suction, {real ? "green ambient and red" : "grey ambient and orange"} higher pressure. Particle
-            spacing follows local speed in slow motion. Sidepod flow is traced through the same 3D solve as the pressure. Wing slots follow the moving blade surfaces. Nose, halo, floor-edge and cooling paths use
-            estimated deflection and losses. The base flow is steady. Full follows each tyre’s paired vortices into
+            spacing follows local speed in slow motion. Flow over the sidepods, past the cockpit and airbox and along the rear endplates is traced through the same 3D solve as the pressure. Wing slots follow the moving blade surfaces. Nose, floor-edge and cooling paths use
+            estimated deflection and losses. The solve seals every inlet and cooling exit, so no air passes through them. The base flow is steady. Full follows each tyre’s paired vortices into
             the same mean wake, carrying particle travel time across the transition. Outside Wake, colour represents
             pressure. Wake strength and unsteady motion are estimates. Combined loads include both wings, the
             floor and tyres, and drag from the bodywork and suspension. Flaps are independently adjustable. The front solution includes a
@@ -270,7 +278,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             <b>Body drag.</b> The bodywork and suspension are measured from the drawn car: the skin the air rubs along,
             the steep faces it separates behind and the suspension’s frontal area. Typical coefficients turn those
             into drag, so a change of shape changes it. Lift from the bodywork and the drag of cooling air
-            are not included. The 3D solve is too coarse to give either.
+            are not included. The 3D solve gives neither.
           </p>
           <p>
             Estimates for this geometry assume air density of {airDensity.toFixed(3)} kg/m³ and empirical floor losses

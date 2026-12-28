@@ -74,7 +74,7 @@ What the rear wing's motion rests on:
 - Checked: with those sizes the lever and link keep at least 25 mm clear of the flaps all the way round. The lever's tip passes through the gap between the two tabs on the trailing edge.
 - The load on an open wing leaves out the extra drag of blades running back to front, so its saving is on the high side.
 
-The creases in the endplates are only shape here. On the real car they steer the air off the rear tyre, but they are far too fine for this model's air to feel.
+The creases in the endplates shape the air beside them: `scripts/aero/endplateAir.ts` solves a thin layer along the painted face, so changing `creases`, `rearEndplate` or the rear wing's sections needs `bun run --cwd apps/web aero:bake body`. They change the pressure and the paths there, not the car's downforce. McLaren has not said what they are for.
 
 After changing the outside shape, run `bun run --cwd apps/web aero:bake`.
 
