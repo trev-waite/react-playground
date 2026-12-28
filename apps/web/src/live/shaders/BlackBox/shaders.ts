@@ -317,7 +317,8 @@ Sight look(vec2 q,float share,float ahead){
         }
         float dark=gathered+stuff;
         if(dark>=.0005){
-          float shift=sqrt(max(.02,1.-1.5*u))/(1.+sqrt(.5*u*u*u)*moment);
+          // Nothing orbits as close in as a star's stuff falls, where this would divide by nothing. The gas stays above the limit.
+          float shift=sqrt(max(.02,1.-1.5*u))/max(.3,1.+sqrt(.5*u*u*u)*moment);
           vec3 color=gathered*planck(heat*warmed*shift)*vec3(4.2,3.1,2.1);
           if(relief>0.) color+=gathered*vec3(1.,.4,.13)*lamp*textureLod(light,leant,max(0.,lod-1.)).r*relief*(.3+.7*shift*shift);
           if(stuff>0.) color+=stuff*planck(8800.*shift*pow(7./max(r,3.),.3))*vec3(1.7,2.1,3.);

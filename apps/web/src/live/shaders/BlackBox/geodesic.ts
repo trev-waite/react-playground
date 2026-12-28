@@ -77,7 +77,8 @@ export function spansWithin(table: Float32Array, radius: number): Float32Array {
       spans.set([nearest, nearest], row * 2);
       continue;
     }
-    const leaves = path.findIndex((value, column) => column > enters && (value < u || value >= 1));
+    // The straightest rays go from outside the radius to inside the hole within one column.
+    const leaves = path.findIndex((value, column) => value >= 1 || (column > enters && value < u));
     const end = leaves < 0 ? MOST_SWEPT : angleAt(row, leaves, path[leaves]! < u ? u : 1);
     spans.set([angleAt(row, enters, u), end], row * 2);
   }

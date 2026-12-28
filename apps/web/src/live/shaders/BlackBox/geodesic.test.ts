@@ -58,6 +58,7 @@ describe("paths of light", () => {
       expect(radiusAt(index, enters)).toBeCloseTo(radius, 3);
       expect(radiusAt(index, leaves)).toBeCloseTo(index < HALF_ROWS ? 1 : radius, 3);
     }
+    for (let index = 0; index < HALF_ROWS * 2; index++) expect(spans[index * 2 + 1]! - spans[index * 2]!).toBeWithin(0, MOST_SWEPT);
     const widest = HALF_ROWS * 2 - 1;
     expect(spans[widest * 2]).toBe(spans[widest * 2 + 1]!);
   });
