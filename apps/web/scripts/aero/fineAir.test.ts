@@ -100,3 +100,16 @@ test("packing a velocity rounds to the nearest kept level, and refuses one that 
   expect(Math.abs(sum / 1000)).toBeLessThan(0.03 * level);
   expect(() => pack([1, NaN, 0], 3)).toThrow("not a number");
 });
+
+test("a side is a wall where the air beyond has no potential", () => {
+  const flow = potentialFlow(rasterize([], boxOver([[0, 1], [0, 1], [0, 1]], [0.05, 0.05, 0.05]), 2, 0.1), (x, y) => (x > 0.99 && y < 0.5 ? null : -x));
+  expect(Math.abs(flow.velocity(0.975, 0.2, 0.5)![0])).toBeLessThan(0.3);
+  expect(flow.velocity(0.3, 0.8, 0.5)![0]).toBeGreaterThan(0.7);
+});
+
+test("a solve that cannot settle throws", () => {
+  expect(() => potentialFlow(rasterize([], boxOver([[0, 1], [0, 1], [0, 1]], [0.1, 0.1, 0.1]), 2, 0.2), x => (x > 0.99 ? NaN : -x))).toThrow("did not settle");
+  const face = new Float64Array(25);
+  const layer = wallLayer({ size: [5, 5], start: [0, 0], step: [0.01, 0.01], face, away: [0, 0.01, 0.02] });
+  expect(() => layer(() => NaN)).toThrow("did not settle");
+});

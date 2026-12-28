@@ -3,7 +3,7 @@ import { endplateFace } from "../../src/live/shaders/F1Aero/bodyMesh";
 import { measured } from "../../src/live/shaders/F1Aero/bodyShapeData";
 import { bodyAir } from "../../src/live/shaders/F1Aero/bodyAir";
 import { airField } from "../../src/live/shaders/F1Aero/airField";
-import { airBoxes, airDims, sampleCarField, samplePlate } from "../../src/live/shaders/F1Aero/carField";
+import { airBoxes, airDims, fieldRide, sampleCarField, samplePlate } from "../../src/live/shaders/F1Aero/carField";
 import type { V } from "../../src/live/shaders/F1Aero/maths";
 import { airShape, bakedAirShape } from "./airShape";
 import { airKinds, packAir, sealedCar } from "./bodyField";
@@ -53,11 +53,11 @@ test("the air just off the rear endplate moves about as fast as the whole car's 
   const air = await bodyAir(), v: V = [0, 0, 0];
   let gap = 0, count = 0;
   for (let x = 0.24; x < 0.66; x += 0.02) for (let y = 0.4; y < 0.82; y += 0.03) {
-    gap += samplePlate(air, x, y, 0.048, 0, v)[0] - sampleCarField(air, x, y, endplateFace(x, y) + 0.048, v)[0];
+    gap += samplePlate(air, x, y, 0.048, 0, v)[0] - sampleCarField(air, x, y + fieldRide / 1000, endplateFace(x, y) + 0.048, v)[0];
     count++;
   }
-  // The load on the plate, which only the closer solution has, slows this side by 0.06. A box with a wrong edge doubled that.
-  expect(Math.abs(gap / count)).toBeLessThan(0.09);
+  // The load on the plate, which only the closer solution has, slows this side by 0.09. A box with a wrong edge made that 0.15.
+  expect(Math.abs(gap / count)).toBeLessThan(0.12);
 });
 
 test("the air beside the rear endplate was solved from its creases and its wing as they are now", async () => {

@@ -28,7 +28,7 @@ const face = (x: number, y: number) => (within(x, y) > 0 ? endplateFace(x, y) : 
  * Particle paths over the rear endplate's creased outer face, for a wing with that circulation. Stations hold x, height
  * above the reference plane, z and velocity over inlet speed.
  */
-export function tracePlate(air: Uint32Array, count: number, circulation: number) {
+export function* tracePlate(air: Uint32Array, count: number, circulation: number): Generator<number[]> {
   const v: V = [0, 0, 0],
     near: V = [0, 0, 0];
   function velocity(x: number, y: number, z: number) {
@@ -60,7 +60,7 @@ export function tracePlate(air: Uint32Array, count: number, circulation: number)
     return points;
   }
   // Half pass the front edge, and half come down over the crown, as the wing's load draws them.
-  return Array.from({ length: count }, (_, i) => {
+  for (let i = 0; i < count; i++) {
     const f = (Math.floor(i / 2) + 0.5) / Math.ceil(count / 2);
     let x = mix(0.24, 0.68, f),
       y = 0.84;
@@ -72,6 +72,6 @@ export function tracePlate(air: Uint32Array, count: number, circulation: number)
     const back = trace(seed, -0.014),
       points: number[] = [];
     for (let k = back.length - 4; k > 0; k -= 4) points.push(...back.slice(k, k + 4));
-    return points.concat(trace(seed, 0.014));
-  });
+    yield points.concat(trace(seed, 0.014));
+  }
 }
