@@ -27,7 +27,7 @@ See [BENCHMARK.md](BENCHMARK.md#branch-against-main) for the current scores, mea
 | *Square plate* | Cd | 1.21 ± 0.12 | 1.18 to 1.28 | in range | |
 | *Rod end on* | Cd | 0.763 ± 0.094 | 0.81 to 0.85 | -6% | |
 
-Shapes in italics were kept back from all tuning. One climb can end further off than the mean of four: up to 22% in drag, and 25% in lift on the 25° body. [BENCHMARK.md](BENCHMARK.md) has every climb and the old solver beside it. [NOTES.md](NOTES.md) has what was tried and what to do next.
+Shapes in italics were held out in the original comparison. They have since been inspected. One climb can end further off than the mean of four: up to 22% in drag, and 25% in lift on the 25° body. [BENCHMARK.md](BENCHMARK.md) compares the four starts with the old solver. [NOTES.md](NOTES.md) has what was tried and what to do next.
 
 The references for wings are theory, not measurements.
 
