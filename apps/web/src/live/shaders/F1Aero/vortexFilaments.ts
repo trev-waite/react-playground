@@ -77,6 +77,19 @@ const smooth = (x: number) => {
 
 const peak = ({ strength, start, end, edge }: VortexSource) => strength(Math.min(end, start[0] + (edge?.length ?? 0)));
 
+// Leaving an edge, or being pushed clear of the bodywork, puts a corner in a path. Average it out, but never back into the car.
+function ease(points: number[], { start, edge }: VortexSource, open: (x: number, y: number, z: number) => boolean) {
+  let first = 0;
+  while (points[first]! < start[0] + 0.7 * (edge?.length ?? 0)) first += pointSize;
+  for (let pass = 0; pass < 12; pass++) {
+    const before = points.slice();
+    for (let p = first + pointSize; p + pointSize < points.length; p += pointSize) {
+      const [y, z] = [1, 2].map(k => (before[p - pointSize + k]! + 2 * before[p + k]! + before[p + pointSize + k]!) / 4) as [number, number];
+      if (open(points[p]!, y, z)) [points[p + 1], points[p + 2]] = [y, z];
+    }
+  }
+}
+
 // March every vortex downstream together. Each one drifts with the solved flow
 // around the bodywork and with the velocity all the others induce, including
 // their mirror images across the centreline and below the road.
@@ -159,6 +172,8 @@ export function* traceVortices(sources: VortexSource[], air: Uint32Array, ride: 
     });
     for (const [i, a] of active.entries()) [a.y, a.z] = next[i]!;
   }
+  yield;
+  for (const [i, filament] of filaments.entries()) ease(filament.points, sources[i]!, (x, y, z) => isAir(air, x, y - lift, z));
   return filaments.filter(({ points }) => points.length > 4 * pointSize);
 }
 

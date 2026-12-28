@@ -3,6 +3,9 @@ import { clamp, pi, tau, type V } from "./maths";
 /** Height of the tailpipe's axis, on the centreline. */
 export const tailpipeY = 0.435;
 
+/** Height of the turbocharger's shaft, on the centreline. */
+export const shaftY = 0.425;
+
 // The rules fix the engine's two mounting faces, 480 mm apart.
 export const engineFront = -1.148,
   engineRear = engineFront + 0.48;
@@ -75,11 +78,11 @@ export function crankPose(angle: number, pair: number, bank: number) {
 // The engine's mounts, half of them listed: height, distance from the
 // centreline, and the point of the bank whose leg reaches it.
 export const chassisMounts = [
-  [0.025, 0.27, 0.11, 0.12],
-  [0.27, 0.36, 0.29, 0.055],
-  [0.44, 0.19, 0.29, -0.055],
+  [0.025, 0.27, 0.07, 0.05],
+  [0.27, 0.36, 0.23, 0.055],
+  [0.44, 0.19, 0.23, -0.055],
 ] as const;
 export const gearboxMounts = [
   [0.025, 0.125, 0.06, 0.07],
-  [0.36, 0.265, 0.29, 0],
+  [0.36, 0.265, 0.238, 0],
 ] as const;

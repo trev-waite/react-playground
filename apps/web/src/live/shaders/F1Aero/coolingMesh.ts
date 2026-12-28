@@ -1,7 +1,7 @@
 import { intakePoint, podBed, podKeel, type Surface } from "./bodywork";
 import { bankPoint, camHeight, camOffset } from "./drivetrain";
 import { black, bright, carbon, cast, gold, rubber, steel, weave } from "./materials";
-import { mix, tau, type V } from "./maths";
+import { mix, smooth, tau, type V } from "./maths";
 import { type UnitMesher, X, Y } from "./unitTools";
 
 /** Fuel and oil, the radiators in the pods, and the airbox's three ducts to the turbo and the rear cooler. */
@@ -150,13 +150,15 @@ export function* cooling(kit: UnitMesher) {
       [-1.33, 0.868, 0],
       [-1.15, 0.803, 0],
       [-0.93, 0.705, 0],
-      [-0.755, 0.6, 0],
-      [-0.665, 0.48, 0],
-      [-0.612, 0.405, 0],
+      [-0.785, 0.625, 0],
+      [-0.716, 0.56, 0],
+      [-0.683, 0.495, 0],
+      [-0.669, 0.452, 0],
+      [-0.654, 0.431, 0],
+      [-0.634, 0.425, 0],
     ],
-    0.043,
+    u => mix(0.043, 0.036, smooth((u - 0.5) / 0.35)),
   );
-  drum(bright, [-0.63, 0.405, 0], X, 0.014, 0.05, 0.04, 36);
   for (const s of [-1, 1]) {
     yield;
     hose(
@@ -165,10 +167,27 @@ export function* cooling(kit: UnitMesher) {
         [-1.33, 0.858, s * 0.082],
         [-1.15, 0.788, s * 0.078],
         [-0.93, 0.688, s * 0.083],
-        [-0.77, 0.61, s * 0.088],
-        [-0.63, 0.566, s * 0.082],
+        [-0.78, 0.614, s * 0.088],
+        [-0.71, 0.587, s * 0.086],
       ],
       0.031,
+    );
+    // Each one spreads to feed its half of the cooler's front edge.
+    grid(
+      carbon,
+      16,
+      48,
+      (u, v) => {
+        const t = smooth(u);
+        const shape = (n: number) => Math.sign(n) * Math.abs(n) ** mix(1, 0.4, t);
+        const rise = mix(0.031, 0.025, t) * shape(Math.cos(tau * v));
+        return [
+          mix(-0.71, -0.63, u) + 0.36 * rise * (1 - t),
+          mix(0.587 - 0.03 * u, 0.554, t) + mix(0.933, 1, t) * rise,
+          s * (mix(0.086, 0.051, t) + mix(0.031, 0.048, t) * shape(Math.sin(tau * v))),
+        ];
+      },
+      true,
     );
     for (const [x, y] of [
       [-1.15, 0.788],
@@ -182,7 +201,7 @@ export function* cooling(kit: UnitMesher) {
     block(cast, [cooler[0], cooler[1], s * 0.1], 0.25, 0.052, 0.02);
     block(cast, [cooler[0] + s * 0.118, cooler[1], 0], 0.016, 0.052, 0.2);
     drum(bright, [cooler[0] + 0.09 * s, cooler[1] - 0.012, 0.108], [0, 0, 1], 0.02, 0.012, 0.007);
-    tube(weave, [cooler[0] + 0.06, cooler[1] - 0.02, s * 0.09], [cooler[0] + 0.08, 0.32, s * 0.105], 0.01);
+    tube(weave, [-0.42, cooler[1] - 0.02, s * 0.09], [-0.42, 0.305, s * 0.1], 0.009);
   }
   block(black, cooler, 0.226, 0.036, 0.186);
   for (let j = 0; j < 26; j++) block(steel, [cooler[0] - 0.105 + 0.0084 * j, cooler[1], 0], 0.0028, 0.046, 0.186);

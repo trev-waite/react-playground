@@ -1,4 +1,4 @@
-import { airboxFoot, coverCrown, coverSkin, coverTail, coverWidth, deck, flaredWidth, footStart, meet, sectionAtX, spineAt, type Surface } from "./bodywork";
+import { airboxFoot, cameraBar, coverCrown, coverSkin, coverTail, coverWidth, deck, flaredWidth, footStart, gillEdge, louvres, meet, sectionAtX, shoulderBlade, spineAt, type Surface } from "./bodywork";
 import { black, carbon, decal, graphite, orange, paint, pearl, weave } from "./materials";
 import { along, mix, pi, smooth, tau, type V } from "./maths";
 import type { Mesher } from "./mesher";
@@ -164,17 +164,17 @@ function airbox({ grid, fairing, ellipsoid }: Mesher) {
   // The camera is a wing section laid across the car, blunt in front and sharp behind.
   const section = (v: number, thick: number): [number, number] => {
     const c = (1 - Math.cos(tau * v)) / 2;
-    return [mix(-1.456, -1.268, c), Math.sign(0.5 - v) * thick * Math.sqrt(c) * (1 - c ** 1.8)];
+    return [mix(cameraBar.front, cameraBar.back, c), Math.sign(0.5 - v) * thick * Math.sqrt(c) * (1 - c ** 1.8)];
   };
   const bar: Surface = (u, v) => {
     const [x, y] = section(v, 0.043);
-    return [x, 1.05 + y, mix(-0.135, 0.135, u)];
+    return [x, cameraBar.height + y, cameraBar.reach * (2 * u - 1)];
   };
   grid(black, 4, 40, bar, true);
   for (const end of [0, 1])
     grid(black, 1, 40, (u, v) => {
       const [x, y, z] = bar(end, v);
-      return [x, mix(1.05, y, u), z];
+      return [x, mix(cameraBar.height, y, u), z];
     }, true);
   for (const end of [-1, 1]) grid(orange, 1, 24, (u, v) => [-1.4 - 0.035 * u * Math.cos(tau * v), 1.05 + 0.011 * u * Math.sin(tau * v), end * 0.1353], true);
   // Three aerials stand on it, the rear one a little lower.
@@ -202,9 +202,8 @@ function shoulderBlades({ laminate }: Mesher) {
     laminate(
       weave,
       (u, v) => {
-        const z = mix(0.07, 0.172, v);
-        const chord = mix(0.105, 0.062, smooth((v - 0.2) / 0.8));
-        return [-1.268 + 0.03 * v + chord * u, 0.957 - 0.03 * (1 - smooth(v / 0.45)) + 0.003 * v, s * z];
+        const [x, y, z] = shoulderBlade(u, v);
+        return [x, y, s * z];
       },
       1,
       0.0024,
@@ -234,15 +233,12 @@ function hollow(x: number, y: number, z: number) {
 
 // The carbon panel over each bank, with four louvres that grow taller towards the back.
 function outlets({ grid, fastener }: Mesher, s: number) {
-  const louvres = 4,
-    ahead = -1.476,
-    pitch = 0.0865;
+  const { count, ahead, pitch, foot, top } = louvres;
   const skin = (x: number, y: number, out = 0): V => [x, y, s * (coverWidth(x, y) + 0.0025 + out)];
-  const top = (x: number) => mix(0.553, 0.655, smooth((x + 1.45) / 0.5));
   // Its top edge follows the cover in as that narrows. The rest carries straight on and bulges out.
   const panel: Surface = (u, v) => {
     const x = mix(-1.425, -0.79, u) - 0.02 * u * v,
-      y = mix(mix(0.462, 0.452, u), top(x), v);
+      y = mix(mix(0.462, 0.452, u), top(x) + 0.016, v);
     const past = Math.max(0, x + 1.1),
       wide = coverWidth(x - (past * past) / (past + 0.08), y),
       z = mix(wide, Math.min(wide, flaredWidth(x, y)), smooth((x + 1.05) / 0.15) * v ** 4);
@@ -268,9 +264,9 @@ function outlets({ grid, fastener }: Mesher, s: number) {
   const louvre = (i: number, u: number, v: number): V => {
     const x = Math.max(-1.415, ahead + pitch * (i + 0.97 * u));
     const lift = 0.021 * u ** 1.4 * Math.min(1, 9 * v, 9 * (1 - v)) ** 0.6;
-    return skin(x - 0.012 * v, mix(0.47, top(x) - 0.016, v), 0.002 + lift);
+    return skin(x - 0.012 * v, mix(foot, top(x), v), 0.002 + lift);
   };
-  for (let i = 0; i < louvres; i++) {
+  for (let i = 0; i < count; i++) {
     grid(weave, 12, 20, (u, v) => louvre(i, u, v));
     grid(carbon, 1, 20, (u, v) => {
       const p = louvre(i, 1, v);
@@ -292,9 +288,8 @@ function outlets({ grid, fastener }: Mesher, s: number) {
 // Ahead of each cooling exit the flank ends in a raised edge, and air leaves through the slot behind it.
 function gill({ grid }: Mesher, s: number) {
   const edge = (u: number, v: number): V => {
-    const x = mix(-0.58, -0.262, u) - 0.02 * v,
-      y = mix(0.362, 0.5, v);
-    return [x, y, s * (flaredWidth(x, y) + 0.001 + 0.046 * smooth(u) * smooth(v / 0.45) * (1 - v ** 4))];
+    const [x, y, z] = gillEdge(u, v);
+    return [x, y, s * z];
   };
   grid(pearl, 16, 24, edge);
   grid(black, 1, 24, (u, v) => {

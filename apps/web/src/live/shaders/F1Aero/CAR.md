@@ -25,6 +25,7 @@ Photos from before Baku show older bodywork. **Check a photo's race before you c
 | Rear wing actuator | `flapMesh.ts` (`leverTop`), `bodyMesh.ts` (`pod`), `wings.ts` (`rearTurn`) | McLaren's "H-Wing", raced from **Monza**, September, and carried by the São Paulo wing | On the straights the two flaps turn right over, front edge down and back, trailing edge up and forwards, until they lie upside down as a shallow arch. They never just tilt. Red Bull's turns the same way; Ferrari's goes the other way, driven from an endplate, so do not copy its motion. A ram from the back of a tall domed pod swings a flat metal lever with a forked tip, and a long flat link from its top pushes on a bracket on the middle flap's front edge. The link stays over the same face of the flaps throughout, so it never crosses them. Older wings have a T-headed pod with a short link: do not copy those. The flaps' last few centimetres are fixed to the endplates and carry the bolts. Three pairs of black hooks stand on the mainplane and reach over the middle flap's front edge. |
 | Rear wing endplates | `wings.ts` (`rearEndplate`), `bodyMesh.ts` (`folds`) | **Zandvoort**, August, still on the car in São Paulo | Three moulded creases sweep down and forwards across the orange outer face. A bare carbon leading edge, carbon inside, and a black foot with a swallow-tail. The light strips stay dark on a dry track. |
 | Seat, belts, power unit, gearbox, coolers | `seatMesh.ts`, `cellMesh.ts`, `*Mesh.ts` | **Predicted** | No clear photos were found. They follow the rules' sizes and common practice. |
+| Turbocharger and exhaust | `turboMesh.ts` | **Predicted** | No photo of the 2026 Mercedes engine's layout was found, so the routes are a guess the rules allow. Compressor and turbine sit side by side on one shaft behind the engine (C5.3), 100 to 110 mm and 90 to 100 mm across and no more than 175 mm apart, so the split turbo of older Mercedes engines is gone. Each bank's three primaries join in one collector, whose pipe carries that bank's wastegate to the turbine (C15.8.7). Wastegate gas joins the tailpipe behind the turbine wheel (C5.1.14), and everything leaves by that one pipe (C5.8.2). |
 | Most of the underside | `floorMesh.ts` | **Predicted** | Teams do not publish it. |
 | Rear suspension | `suspension.ts`, `suspensionMesh.ts`, `bodyMesh.ts` | **Baku** | The upper arm climbs to the top of the upright. Carbon shrouds hide the driveshafts. |
 | Rear brake ducts and fins | `wheelMesh.ts` | **Zandvoort**, August, checked against Baku | A plate beside the diffuser turns down along the tyre, with two short fins under it. A steep vane and a stack of three fins stand above. |
@@ -76,6 +77,8 @@ What the rear wing's motion rests on:
 
 The creases in the endplates shape the air beside them: `scripts/aero/endplateAir.ts` solves a thin layer along the painted face, so changing `creases`, `rearEndplate` or the rear wing's sections needs `bun run --cwd apps/web aero:bake body`. They change the pressure and the paths there, not the car's downforce. McLaren has not said what they are for.
 
+The vortices off the halo blade, camera, shoulder blades, louvres, cooling exits and rear brake duct fins (`vortexSources.ts`) have estimated strengths, from the angle at which the solved flow meets each part. The louvres' and exits' pairs assume that air leaves there; the solve seals them. McLaren has published none of this.
+
 After changing the outside shape, run `bun run --cwd apps/web aero:bake`.
 
 ## Best photos
@@ -92,5 +95,7 @@ Local copies of the best ones, with an index, are in `~/Projects/mcl40-photos` i
 - Rear brake ducts and cooling exits before Baku: [The Race on Hungary's package](https://www.the-race.com/formula-1/mclaren-race-winning-f1-upgrade-explained/).
 - Cockpit, halo and headrest: McLaren's own 2026 galleries for Baku and Abu Dhabi.
 - Declared parts: [Baku](https://www.gpblog.com/en/breaking-news/red-bull-racing-and-mclaren-roll-out-new-update-package-for-baku) and [São Paulo](https://www.crash.net/f1/news/1109390/1/mclaren-reveals-major-upgrade-package-brazil-gp), from the FIA's documents.
+
+The engine's rules: [2026 Technical Regulations, Section C, issue 17](https://api.fia.com/system/files/documents/fia_2026_f1_regulations_-_section_c_technical_-_iss_17_-_2026-04-28.pdf).
 
 Look at photos while you work, but never commit them.

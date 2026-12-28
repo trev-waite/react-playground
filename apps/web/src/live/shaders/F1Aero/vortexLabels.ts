@@ -113,7 +113,7 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
     }
     // The strongest first, and of two alike the one closer to the camera.
     wanted.sort((a, b) => b.peak / b.near ** 2 - a.peak / a.near ** 2);
-    const limit = w < 700 ? 6 : 12;
+    const limit = w < 700 ? 6 : 18;
     const next: typeof shown = [];
     for (const { name, spin, turn, spots, peak } of wanted) {
       if (next.length >= limit) break;

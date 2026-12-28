@@ -4,7 +4,7 @@ import { shell } from "./cornerMesh";
 import { alloy, boardCarbon, carbon, graphite, orange, rubber, satin, sidewall, steel, titanium, weave, wheelRing } from "./materials";
 import { along, clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import { type Mesher, stride } from "./mesher";
-import { brakeOpening, rackHeight, rackX, type RunningPart, suspensionPose, turningPlate } from "./suspension";
+import { brakeOpening, finStack, rackHeight, rackX, type RunningPart, suspensionPose, turningPlate } from "./suspension";
 import { frontTyre, hubHeight, rearTyre, slickProfile, wheelCenter } from "./tyres";
 
 // Stationary carbon scroll, referenced to the upright rather than the rim.
@@ -192,7 +192,11 @@ function brakeDuct(car: Mesher, front: boolean, s: number, hub: V, mark: (kind: 
       mix(0.259 + 0.04 * (1 - v) ** 3, 0.342 + 0.012 * v, u),
       s * mix(0.388, 0.5, v),
     ];
-    const stack = [0.352, 0.374, 0.397].map((high): Surface => (u, v) => [mix(0.14, 0.27, u) + 0.03 * v, high + 0.012 * u * u, s * mix(0.418, 0.506, v)]);
+    const stack = finStack.heights.map((high): Surface => (u, v) => [
+      mix(finStack.from, finStack.to, u) + 0.03 * v,
+      high + 0.012 * u * u,
+      s * mix(finStack.inner, finStack.outer, v),
+    ]);
     shell(car, plate, 0.0018, 16, 28);
     for (const surface of lower) shell(car, surface, 0.0018, 2, 8);
     shell(car, vane, 0.0018, 10, 8);

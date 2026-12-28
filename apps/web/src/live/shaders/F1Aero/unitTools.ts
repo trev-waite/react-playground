@@ -115,7 +115,8 @@ export function unitMesher(car: Mesher) {
       true,
     );
   }
-  function hose(m: number, path: V[], radius: number) {
+  /** A round pipe along a path. Its radius may change on the way. */
+  function hose(m: number, path: V[], radius: number | ((u: number) => number)) {
     // Parallel transport keeps hose seams continuous through compound bends.
     const steps = (path.length - 1) * 6;
     let normal: V = [0, 1, 0];
@@ -136,7 +137,8 @@ export function unitMesher(car: Mesher) {
       16,
       (u, v) => {
         const { p, across, up } = frames[Math.round(u * steps)]!;
-        return p.map((x, i) => x + radius * (across[i]! * Math.sin(tau * v) + up[i]! * Math.cos(tau * v))) as V;
+        const r = typeof radius === "number" ? radius : radius(u);
+        return p.map((x, i) => x + r * (across[i]! * Math.sin(tau * v) + up[i]! * Math.cos(tau * v))) as V;
       },
       true,
     );

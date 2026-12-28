@@ -155,6 +155,22 @@ test("vortices keep their shed strength, spread, and stay clear of the car, road
   }
 });
 
+test("a vortex slides past the bodywork instead of stepping along it", () => {
+  const sources = vortexSources(setup);
+  const paths = complete(traceVortices(sources, car, setup.ride / 1000));
+  for (const [i, { name, points }] of paths.entries()) {
+    const { start, edge } = sources[i]!;
+    let corners = 0;
+    for (let p = 0; p + 18 < points.length; p += 6) {
+      if (points[p]! < start[0] + (edge?.length ?? 0)) continue;
+      const bend = [1, 2].map(k => points[p + k]! - 2 * points[p + 6 + k]! + points[p + 12 + k]!);
+      if (Math.hypot(...bend) / (points[p + 6]! - points[p]!) > .3) corners++;
+    }
+    // A path may still turn sharply where it meets a tyre or passes under the tub.
+    if (corners > 4) throw new Error(`${name} turns ${corners} corners`);
+  }
+});
+
 test("wing-tip circulation follows wing load, and only the front flap reaches the other wing", () => {
   const strength = (name: string, opening: number, frontOpening: number) => {
     const source = vortexSources({ ...setup, opening, frontOpening }).find(s => s.name === name)!;
@@ -183,6 +199,10 @@ test("every loaded free edge sheds a vortex that spins from its high-pressure fa
     "Floor edge": [1], "Diffuser": [1],
     // A board that turns air inboard sheds opposite vortices from crown and foot. The fences turn it outboard.
     "Bargeboard": [1], "Bargeboard foot": [-1], "Floor fences": [-1, -1],
+    // Air falls onto the halo's blade, the shoulder blades and the brake duct's fins, whose free tips point inboard. It climbs onto the camera.
+    "Halo blade": [1], "Shoulder blades": [1], "Brake duct fins": [-1], "Camera": [-1],
+    // Air pushed out through the side of the cover curls back in over the top and under the foot.
+    "Louvres": [-1, 1], "Cooling exit": [-1, 1],
     "Front tyre": [1, -1], "Front tyre shoulder": [1, -1], "Rear tyre": [1, -1], "Rear tyre shoulder": [1, -1],
   });
   // The two endplate edges together shed the whole tip load of each wing.

@@ -1,8 +1,24 @@
-import { crankY, crownRadius, diffCentre, driveRatio, engineRear, finalDrive, finalModule, gearboxMounts, gearFace, gearPitch, gearWidth, inputTeeth, outputY, selector } from "./drivetrain";
+import { sectionAtX, station } from "./bodywork";
+import { crankY, crownRadius, diffCentre, driveRatio, engineRear, finalDrive, finalModule, gearboxMounts, gearFace, gearPitch, gearWidth, inputTeeth, outputY, selector, shaftY } from "./drivetrain";
 import { black, bright, bronze, cast, steel, weave } from "./materials";
 import { mix, pi, smooth, tau, type V } from "./maths";
 import { suspensionPose } from "./suspension";
-import { type UnitMesher, X, Z } from "./unitTools";
+import { type UnitMesher, X, Y, Z } from "./unitTools";
+
+// The carbon casing: a tall mounting face, a waist at the clutch, and a drum about the final drive.
+const casing = [
+  [engineRear + 0.004, 0.178, 0, 0.158, 0.128],
+  [-0.6, 0.163, 0, 0.143, 0.13],
+  [-0.5, 0.175, 0, 0.155, 0.124],
+  [-0.42, 0.176, 0, 0.154, 0.121],
+  [-0.33, 0.179, 0, 0.155, 0.118],
+  [-0.2, 0.19, 0, 0.162, 0.119],
+  [-0.125, 0.203, 0, 0.163, 0.122],
+  [-0.06, 0.25, 0, 0.148, 0.126],
+  [-0.02, 0.274, 0, 0.132, 0.126],
+  [0.105, 0.28, 0, 0.12, 0.124],
+];
+const casingCorner = 0.55;
 
 /** The clutch, the eight forward gears, the final drive and differential, and the casing round them. */
 export function* gearbox(kit: UnitMesher) {
@@ -160,28 +176,50 @@ export function* gearbox(kit: UnitMesher) {
   }
   finish("gearbox");
   yield;
-  // The carbon casing: a tall mounting face, a waist at the clutch, and a drum about the final drive.
-  fairing(
-    weave,
-    [
-      [engineRear + 0.004, 0.178, 0, 0.158, 0.128],
-      [-0.6, 0.178, 0, 0.15, 0.13],
-      [-0.5, 0.184, 0, 0.154, 0.124],
-      [-0.33, 0.184, 0, 0.154, 0.118],
-      [-0.17, 0.215, 0, 0.144, 0.12],
-      [axle, axleY + 0.004, 0, 0.128, 0.126],
-      [0.105, 0.28, 0, 0.12, 0.124],
-    ],
-    1,
-    0.55,
-  );
+  fairing(weave, casing, 1, casingCorner);
+  /** The casing's skin at a height, `out` off its side. */
+  const flank = (x: number, y: number, s: number, out: number): V => {
+    const [, mid, , tall, wide] = sectionAtX(casing, x) as [number, number, number, number, number];
+    const rise = Math.min(1, Math.abs((y - mid) / tall)) ** (1 / casingCorner);
+    return [x, y, s * (wide * (1 - rise * rise) ** (casingCorner / 2) + out)];
+  };
+  // Bolted flanges join it to the engine and the crash structure.
+  for (const [x, face] of [
+    [engineRear + 0.004, 1],
+    [0.105, -1],
+  ] as const) {
+    const [, mid, , tall, wide] = station(casing, face > 0 ? 0 : 1) as [number, number, number, number, number];
+    const rim = (v: number, out: number, along: number): V => {
+      const round = (n: number) => Math.sign(n) * Math.abs(n) ** casingCorner;
+      return [x + face * along, mid + (tall + out) * round(Math.sin(tau * v)), (wide + out) * round(Math.cos(tau * v))];
+    };
+    const lip = [
+      [-0.004, 0],
+      [0.007, 0],
+      [0.009, 0.002],
+      [0.009, 0.008],
+      [0.007, 0.01],
+      [-0.004, 0.01],
+    ] as const;
+    grid(
+      cast,
+      5,
+      96,
+      (u, v) => {
+        const [along, out] = lip[Math.round(5 * u)]!;
+        return rim(v, out, along);
+      },
+      true,
+    );
+    for (let i = 0; i < 20; i++) pin(rim((i + 0.5) / 20, 0.0035, 0.01), [face, 0, 0], 0.0036);
+  }
   for (const s of [-1, 1]) {
     yield;
     const side: V = [0, 0, s];
     // Its arms reach the engine's mounts.
     for (const [y, z] of gearboxMounts) {
       drum(cast, [engineRear + 0.001, y, s * z], X, 0.022, 0.02, 0.007);
-      tube(weave, [engineRear + 0.016, y, s * z], [-0.545, mix(y, 0.18, 0.5), s * 0.112], 0.015, 0.028, 18);
+      tube(weave, [engineRear + 0.016, y, s * z], y > 0.2 ? [-0.6, 0.296, s * 0.108] : [-0.545, 0.1025, s * 0.112], 0.015, 0.026, 18);
       pin([engineRear + 0.023, y, s * z], X, 0.01);
     }
     tube(cast, [0.09, 0.29, s * 0.088], [0.134, 0.301, s * 0.096], 0.026, 0.019);
@@ -193,16 +231,19 @@ export function* gearbox(kit: UnitMesher) {
         side,
         0.004,
       );
-    for (const h of [0.12, 0.26]) tube(cast, [-0.52, h, s * 0.121], [-0.17, h, s * 0.116], 0.006);
-    for (let i = 0; i < 6; i++) {
-      const x = -0.49 + i * 0.056,
-        z = 0.12 - 0.0007 * i;
-      tube(steel, [x - 0.014, 0.12, s * z], [x + 0.014, 0.26, s * z], 0.005);
-      for (const k of [-1, 1]) {
-        const at: V = [x + 0.014 * k, 0.19 + 0.07 * k, s * (z - 0.011)];
-        drum(cast, at, side, 0.017, 0.011);
-        pin([at[0], at[1], s * (z + 0.006)], side);
-      }
+    // A strut on each side carries the turbocharger by its bearing housing.
+    tube(steel, [-0.5215, 0.31, s * 0.062], [-0.5215, shaftY - 0.02, s * 0.026], 0.006, 0.006, 12);
+    drum(cast, [-0.5215, 0.306, s * 0.063], Y, 0.014, 0.013);
+    // A bolted cover over the gear cluster.
+    const cover = (u: number, v: number, out: number) => {
+      const round = (n: number) => 0.5 + 0.5 * Math.sign(n) * Math.abs(n) ** 0.3;
+      const [c, d] = [Math.cos(tau * v) * u, Math.sin(tau * v) * u];
+      return flank(mix(-0.475, -0.175, round(c)), mix(0.105, 0.265, round(d)), s, out);
+    };
+    grid(cast, 9, 72, (u, v) => cover(Math.min(1, 1.125 * (1 - u)), v, u ? 0.0045 : 0), true);
+    for (let j = 0; j < 10; j++) {
+      const x = j < 8 ? -0.456 + 0.0873 * (j % 4) : j < 9 ? -0.466 : -0.184;
+      pin(flank(x, j < 8 ? (j < 4 ? 0.115 : 0.255) : 0.185, s, 0.0045), side, 0.004);
     }
   }
   finish("gearbox", true);

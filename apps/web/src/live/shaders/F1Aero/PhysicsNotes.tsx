@@ -187,12 +187,15 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             <b>Vortices.</b> Air spills round every free edge that carries load, from its high-pressure face to the low
             one, and winds up into a vortex. They form along the top edges and outer feet of the front endplates, off the endplate winglets,
             the flap roots when the flaps open, the bargeboards, floor edges, floor fences and diffuser walls, and
-            the rear endplates. Each tyre adds a pair at the road and a pair off its shoulders. Strength is the
+            the rear endplates. Smaller ones leave the halo’s blade, the camera, the blades on the airbox’s shoulders and the
+            fins beside the rear brakes. Air leaving the cover’s louvres and cooling exits pushes the stream outwards, and rolls
+            up a pair above and below. Each tyre adds a pair at the road and a pair off its shoulders. Strength is the
             change in load at the edge. Pick a dot to name its vortex. The number beside the name gives its strength in m²/s. The winglet load includes downwash from the front wing tip.
             Orange spins counterclockwise and blue clockwise, seen from behind. The arrow beside the name shows the
             turn from where you are looking. Cores widen along the edge that feeds them, then spread slowly
             downstream, drifting with the solved flow, each other and their reflections in the road. Streaks wind
-            at the real swirl rate. Core sizes, tyre and floor-fence strength, the splits between endplate edges and
+            at the real swirl rate. Core sizes, the strength of the tyres, floor fences
+            and those smaller parts, the splits between endplate edges and
             the share of floor leakage that rolls up are estimates. Breakdown and merging are not modelled.
           </p>
           <p>

@@ -1,7 +1,7 @@
 import { bankAngle, bankPoint, camBase, camHeight, camOffset, chassisMounts, crankPose, crankX, crankY, engineFront, engineRear, gearboxMounts, rodLength, timingModule, valveLift, valveSeat, valveTilt } from "./drivetrain";
-import type { Surface } from "./bodywork";
-import { black, bright, bronze, cast, copper, steel, titanium, weave } from "./materials";
-import { minus, pi, tau, type V } from "./maths";
+import { sectionAtX, station, type Surface } from "./bodywork";
+import { black, bright, cast, copper, steel, titanium, weave } from "./materials";
+import { clamp, minus, mix, pi, tau, type V } from "./maths";
 import { type UnitMesher, X, Y } from "./unitTools";
 
 function valveAxis(s: number, type: number): V {
@@ -14,6 +14,36 @@ function valvePoint(x: number, s: number, type: number, d: number): V {
   const center = bankPoint(x, s, camHeight, type * camOffset);
   return [x, center[1] - d * a[1], center[2] - d * a[2]];
 }
+
+// Half the outline of a bank's timing case, from the crank up past the cams: height up the bank and half-width.
+const timingOutline = [
+  [0.004, 0],
+  [0.0045, 0.016],
+  [0.016, 0.032],
+  [0.042, 0.0415],
+  [0.08, 0.0435],
+  [0.121, 0.0465],
+  [0.16, 0.045],
+  [0.196, 0.0465],
+  [0.222, 0.0545],
+  [0.25, 0.06],
+  [0.27, 0.0535],
+  [0.281, 0.036],
+  [0.2825, 0.016],
+  [0.2825, 0],
+];
+const plenum = [
+  [-1.092, 0.433, 0, 0.012, 0.05],
+  [-1.088, 0.434, 0, 0.03, 0.09],
+  [-1.075, 0.437, 0, 0.052, 0.128],
+  [-1.04, 0.443, 0, 0.07, 0.154],
+  [-0.96, 0.447, 0, 0.078, 0.164],
+  [-0.84, 0.447, 0, 0.077, 0.162],
+  [-0.77, 0.443, 0, 0.069, 0.151],
+  [-0.733, 0.438, 0, 0.052, 0.127],
+  [-0.72, 0.435, 0, 0.03, 0.089],
+  [-0.716, 0.434, 0, 0.012, 0.049],
+];
 
 /** The V6, from its crank to its plenum. */
 export function* engine(kit: UnitMesher) {
@@ -195,14 +225,49 @@ export function* engine(kit: UnitMesher) {
   }
   finish("engine");
   yield;
+  // A cast case, as wide as the gears it hides, closes the front of each bank.
   for (const s of [-1, 1]) {
     yield;
-    const base = bankPoint(-1.058, s, 0.144);
-    block(steel, base, 0.046, 0.256, 0.083, bankAngle(s));
-    for (const h of [0.047, 0.117, 0.19, 0.25]) {
-      const p = bankPoint(-1.082, s, h);
-      drum(cast, p, [-1, 0, 0], 0.006, 0.036);
-      drum(bronze, [p[0] - 0.006, p[1], p[2]], [-1, 0, 0], 0.004, 0.029);
+    const edge = (v: number, inset: number): [number, number] => {
+      const [h, w] = station(timingOutline, 1 - Math.abs(2 * v - 1)) as [number, number];
+      const [a, b] = [0.02, -0.02].map(d => station(timingOutline, clamp(1 - Math.abs(2 * v - 1) + d))) as [number[], number[]];
+      const along = Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
+      return [h - (inset * (b[1]! - a[1]!)) / along, (v < 0.5 ? -1 : 1) * Math.max(0, w - (inset * (a[0]! - b[0]!)) / along)];
+    };
+    const rows = [
+      [-1.0835, 0.03],
+      [-1.0835, 0.003],
+      [-1.0805, 0],
+      [-1.037, 0],
+      [-1.034, 0.003],
+      [-1.034, 0.03],
+    ];
+    grid(
+      cast,
+      5,
+      96,
+      (u, v) => {
+        const row = Math.round(5 * u),
+          [x, inset] = rows[row] as [number, number];
+        const [h, w] = edge(v, Math.min(inset, 0.003));
+        return bankPoint(x, s, h, row % 5 ? w : 0);
+      },
+      true,
+    );
+    for (let i = 0; i < 16; i++) {
+      const [h, w] = edge((i + 0.5) / 16, 0.0065);
+      pin(bankPoint(-1.0835, s, h, w), [-1, 0, 0], 0.0036);
+    }
+    for (const [h, w, r] of [
+      [0.0472, 0, 0.021],
+      [0.1214, 0, 0.024],
+      [0.1965, 0, 0.021],
+      [camHeight, -camOffset, 0.018],
+      [camHeight, camOffset, 0.018],
+    ] as const) {
+      const c = bankPoint(-1.0825, s, h, w);
+      drum(steel, c, [-1, 0, 0], 0.006, r, 0, 32);
+      drum(bright, [c[0] - 0.006, c[1], c[2]], [-1, 0, 0], 0.003, 0.008, 0, 6);
     }
   }
   // Split crankcase with webs tying each bearing bulkhead to the decks.
@@ -221,7 +286,11 @@ export function* engine(kit: UnitMesher) {
       const x = -0.872 + end * 0.183;
       block(cast, [x, 0.134, s * 0.048], 0.021, 0.177, 0.098);
       drum(steel, [x, 0.188, s * 0.067], [end, 0, 0], 0.019, 0.034, 0.021);
-      drum(bronze, [x + end * 0.018, 0.188, s * 0.067], [end, 0, 0], 0.006, 0.024);
+      drum(cast, [x + end * 0.018, 0.188, s * 0.067], [end, 0, 0], 0.005, 0.026);
+      for (let j = 0; j < 6; j++) {
+        const t = (tau * j) / 6;
+        pin([x + end * 0.022, 0.188 + 0.021 * Math.cos(t), s * 0.067 + 0.021 * Math.sin(t)], [end, 0, 0], 0.003);
+      }
     }
   }
   for (const s of [-1, 1]) {
@@ -234,52 +303,32 @@ export function* engine(kit: UnitMesher) {
     }
     block(steel, bankPoint(-0.87, s, 0.209), 0.37, 0.067, 0.146, bankAngle(s));
     block(steel, bankPoint(-0.87, s, 0.244), 0.382, 0.009, 0.152, bankAngle(s));
-    block(black, bankPoint(-0.87, s, 0.27), 0.36, 0.046, 0.122, bankAngle(s));
-    for (const w of [-0.058, 0.058]) {
-      block(bright, bankPoint(-0.87, s, 0.286, w), 0.355, 0.012, 0.008, bankAngle(s));
-      for (let j = 0; j < 7; j++) pin(bankPoint(-1.036 + j * 0.055, s, 0.293, w), axis);
+    block(cast, bankPoint(-0.861, s, 0.2505), 0.348, 0.005, 0.138, bankAngle(s));
+    for (const w of [-0.0655, 0.0655])
+      for (let j = 0; j < 7; j++) pin(bankPoint(-1.02 + j * 0.053, s, 0.252, w), axis, 0.0036);
+    // The cover rises over each camshaft, and the coils stand in the valley between.
+    grid(black, 28, 32, (u, v) => {
+      const w = 0.0618 * Math.sin(pi * (v - 0.5));
+      const x = mix(-1.034, -0.688, u);
+      const end = Math.sqrt(1 - (1 - clamp((-0.688 - x) / 0.012)) ** 2);
+      const hump = Math.sqrt(Math.max(0, 1 - ((Math.abs(w) - camOffset) / 0.034) ** 2));
+      return bankPoint(x, s, 0.252 + 0.031 * hump * end, w);
+    });
+    for (const w of [-camOffset, camOffset]) {
+      drum(cast, bankPoint(-0.69, s, camHeight + 0.004, w), X, 0.009, 0.0175, 0, 32);
+      pin(bankPoint(-0.681, s, camHeight + 0.004, w), X, 0.006);
     }
     for (let j = 0; j < 3; j++) {
       const x = crankX(j) + s * 0.0115;
-      drum(steel, bankPoint(x, s, 0.292), axis, 0.012, 0.018);
-      block(black, bankPoint(x, s, 0.306), 0.045, 0.018, 0.023, bankAngle(s));
-      hose(
-        black,
-        [bankPoint(x, s, 0.307), bankPoint(x + 0.026, s, 0.32, -0.013), bankPoint(x + 0.042, s, 0.305, -0.051)],
-        0.004,
-      );
-      hose(cast, [bankPoint(x, s, 0.218, -0.05), bankPoint(x, s, 0.262, -0.098), [x, 0.392, s * 0.1]], 0.024);
-      drum(bright, [x, 0.366, s * 0.112], [0, 1, -0.3 * s], 0.01, 0.027);
+      drum(steel, bankPoint(x, s, 0.262), axis, 0.016, 0.0125);
+      drum(black, bankPoint(x, s, 0.276), axis, 0.017, 0.0105);
+      block(black, bankPoint(x + 0.006, s, 0.2945), 0.034, 0.011, 0.018, bankAngle(s));
+      hose(cast, [bankPoint(x, s, 0.218, -0.05), bankPoint(x, s, 0.262, -0.098), [x - 0.014, 0.392, s * 0.1]], 0.024);
+      drum(bright, [x - 0.01, 0.366, s * 0.112], [0, 1, -0.3 * s], 0.01, 0.027);
     }
-    block(weave, bankPoint(-0.87, s, 0.303, 0.028), 0.34, 0.019, 0.047, bankAngle(s));
-    for (const end of [-1, 1]) {
-      const x = -0.87 + end * 0.166;
-      const side: V = [end, 0, 0];
-      drum(cast, bankPoint(x, s, 0.257), side, 0.029, 0.043);
-      drum(steel, bankPoint(x + end * 0.028, s, 0.257), side, 0.005, 0.037, 0.023);
-      drum(bronze, bankPoint(x + end * 0.029, s, 0.257), side, 0.006, 0.025);
-      for (let k = 0; k < 6; k++) {
-        const t = (tau * k) / 6;
-        pin(bankPoint(x + end * 0.033, s, 0.257 + 0.031 * Math.cos(t), 0.031 * Math.sin(t)), side, 0.003);
-      }
-    }
-    const rail = bankPoint(-0.87, s, 0.337, -0.031);
-    block(steel, rail, 0.372, 0.015, 0.023, bankAngle(s));
-    for (const side of [-1, 1]) {
-      const x = -0.87 + side * 0.176;
-      const boss = bankPoint(x, s, 0.337, -0.031);
-      tube(bright, boss, bankPoint(x - 0.064 * side, s, 0.295, 0.06), 0.014, 0.009, 12, 0.64);
-      tube(steel, boss, bankPoint(x, s, 0.266, -0.05), 0.012, 0.017);
-      drum(steel, boss, axis, 0.01, 0.014, 0.006);
-      pin(bankPoint(x, s, 0.347, -0.031), axis, 0.006);
-    }
+    tube(black, bankPoint(-1.02, s, 0.2945), bankPoint(-0.75, s, 0.2945), 0.0035);
     for (let j = 0; j < 3; j++) {
       const x = crankX(j) + s * 0.0115;
-      for (const k of [-1, 1]) {
-        const at = bankPoint(x + 0.034 * k, s, 0.314, 0.028);
-        drum(cast, at, axis, 0.004, 0.009);
-        pin(bankPoint(x + 0.034 * k, s, 0.318, 0.028), axis, 0.004);
-      }
       // One direct injector per cylinder, laid over at 70° to its bore.
       const feed = bankPoint(x, s, 0.212, -0.119),
         tip = bankPoint(x, s, 0.183, -0.039);
@@ -290,8 +339,6 @@ export function* engine(kit: UnitMesher) {
     }
     tube(steel, bankPoint(-1.052, s, 0.214, -0.125), bankPoint(-0.7, s, 0.214, -0.125), 0.0095);
     for (const x of [-1.054, -0.708]) drum(bright, bankPoint(x, s, 0.214, -0.125), X, 0.01, 0.0125, 0, 6);
-    for (const w of [-0.056, 0.056])
-      tube(steel, bankPoint(-1.047, s, 0.298, w), bankPoint(-0.695, s, 0.298, w), 0.006);
   }
   // One high-pressure pump, on the end of a single camshaft, feeds both rails.
   const pump = bankPoint(-1.085, 1, camHeight, -camOffset);
@@ -312,24 +359,22 @@ export function* engine(kit: UnitMesher) {
     );
   }
   // The carbon plenum spans the vee, over the inlet trumpets.
-  fairing(
-    weave,
-    [
-      [-1.082, 0.428, 0, 0.034, 0.1],
-      [-1.055, 0.436, 0, 0.062, 0.146],
-      [-0.96, 0.447, 0, 0.078, 0.164],
-      [-0.8, 0.447, 0, 0.076, 0.16],
-      [-0.7, 0.436, 0, 0.058, 0.137],
-      [-0.677, 0.428, 0, 0.038, 0.1],
-    ],
-    1,
-    0.56,
-  );
+  fairing(weave, plenum, 1, 0.56, weave);
   for (const s of [-1, 1]) {
     yield;
-    block(steel, [-0.877, 0.416, s * 0.165], 0.31, 0.012, 0.014);
-    for (let j = 0; j < 8; j++) pin([-1.007 + 0.037 * j, 0.422, s * 0.166], Y, 0.004);
-    tube(black, [-1.02, 0.5, s * 0.06], [-0.74, 0.496, s * 0.06], 0.006);
+    // Its two halves bolt together along this lip.
+    const lip = (x: number, out: number, y: number): V => [x, 0.418 + y, s * (sectionAtX(plenum, x)[4]! * 0.985 + out)];
+    grid(steel, 40, 4, (u, v) => {
+      const [out, y] = [
+        [-0.006, 0.0045],
+        [0.009, 0.0045],
+        [0.009, -0.0045],
+        [-0.006, -0.0045],
+        [-0.006, 0.0045],
+      ][Math.round(4 * v)] as [number, number];
+      return lip(mix(-1.06, -0.745, u), out, y);
+    });
+    for (let j = 0; j < 8; j++) pin(lip(-1.035 + 0.038 * j, 0.004, 0.0045), Y, 0.0036);
   }
   // Legs carry the block's loads out to the mounts the rules fix on both faces.
   for (const s of [-1, 1]) {
