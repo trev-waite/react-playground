@@ -37,23 +37,25 @@ describe("nearCards", () => {
 describe("nextToWarm", () => {
   test("warms the nearest page first, then works outward", () => {
     const warm = new Set([5]);
-    expect([4, 6]).toContain(nextToWarm(page(5), 40, index => warm.has(index))!);
+    const next = nextToWarm(page(5), 40, index => warm.has(index), 4);
+    expect(next.slice(0, 2).sort()).toEqual([4, 6]);
+    expect(next.slice(2).sort()).toEqual([3, 7]);
   });
 
   test("warms the grid card closest to the middle of the screen", () => {
-    const next = nextToWarm({ layout: "grid", grid: at(24) }, 40, () => false)!;
-    expect(Math.abs(rects[next]!.y - rects[24]!.y)).toBeLessThan(SCREEN.height);
+    const [next] = nextToWarm({ layout: "grid", grid: at(24) }, 40, () => false, 1);
+    expect(Math.abs(rects[next!]!.y - rects[24]!.y)).toBeLessThan(SCREEN.height);
   });
 
   test("works through every card in the end, wherever the reader is", () => {
     const warm = new Set<number>();
-    for (let step = 0; step < 40; step++) warm.add(nextToWarm(page(20), 40, index => warm.has(index))!);
+    for (let step = 0; step < 40; step++) warm.add(nextToWarm(page(20), 40, index => warm.has(index), 4)[0]!);
     expect(warm.size).toBe(40);
-    expect(nextToWarm(page(20), 40, index => warm.has(index))).toBeNull();
+    expect(nextToWarm(page(20), 40, index => warm.has(index), 4)).toEqual([]);
   });
 
   test("waits out a flight", () => {
-    expect(nextToWarm({ layout: "flight" }, 40, () => false)).toBeNull();
+    expect(nextToWarm({ layout: "flight" }, 40, () => false, 4)).toEqual([]);
   });
 });
 

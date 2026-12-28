@@ -76,6 +76,9 @@ const IDLE_FALLBACK_MS = 200;
  */
 const QUIET_AFTER_SCROLL_MS = 600;
 
+/** Cards to fetch at once while warming. One at a time, each would wait a round trip after the last had mounted. */
+const WARM_FETCHES = 4;
+
 /**
  * Runs `callback` in an idle moment when nothing is moving. Mounting a
  * preview can take several frames, so it waits out flights, glides, and
@@ -359,8 +362,9 @@ export function CardDeck({
   } else if (nearSlugs.some(slug => !warm.has(slug))) {
     setWarm(new Set([...warm, ...nearSlugs]));
   }
-  const warmNext = nextToWarm(place, cards.length, index => warm.has(cards[index]!.slug));
-  const warmNextSlug = warmNext === null ? null : cards[warmNext]!.slug;
+  const warmNext = nextToWarm(place, cards.length, index => warm.has(cards[index]!.slug), WARM_FETCHES);
+  const warmNextSlug = warmNext.length === 0 ? null : cards[warmNext[0]!]!.slug;
+  const warmFetches = warmNext.map(index => cards[index]!.slug).join(" ");
   const [nearFor, setNearFor] = useState({ activeIndex, layout });
   if (nearFor.activeIndex !== activeIndex || nearFor.layout !== layout) {
     setNearFor({ activeIndex, layout });
@@ -750,6 +754,11 @@ export function CardDeck({
     touch.current.mounted = true;
     setWarm(current => new Set(current).add(next.slug));
   }
+
+  useEffect(() => {
+    const slugs = new Set(warmFetches.split(" "));
+    for (const card of latest.current.cards) if (slugs.has(card.slug)) void loadCard(card);
+  }, [warmFetches]);
 
   useEffect(() => {
     const card = latest.current.cards.find(each => each.slug === warmNextSlug);
