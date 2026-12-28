@@ -104,7 +104,20 @@ On stationary sliding faces with upward normal component above .5, project the w
 
 A linear pressure gradient can contribute to this remainder. In a one-step calculation starting from rest, the modelled sliding rule on a flat face supplies 2/3 of the expected tangential acceleration. The road supplies 5/6. The number of missing directions varies along a slope. This calculation and the exchange above cannot establish a drag error or supply a correction to the reported forces.
 
-The three pressure trials at the end of `NOTES.md` used the same fresh-browser procedure as the main repeat. All 24 climbs took 12 grids to 168 cells. Mean grid loop times were 60.4 s for the body alone, 60.3 s for the combined change and 60.5 s for the road alone. Peak solver buffers stayed at 59,480,600 bytes. The earlier branch runs used one browser session, so small differences in time are inconclusive. All three failed the two-slope rule, so none advanced to the full tuning or held-out sets.
+The three pressure trials in `NOTES.md` used the same fresh-browser procedure as the main repeat. All 24 climbs took 12 grids to 168 cells. Mean grid loop times were 60.4 s for the body alone, 60.3 s for the combined change and 60.5 s for the road alone. Peak solver buffers stayed at 59,480,600 bytes. The earlier branch runs used one browser session, so small differences in time are inconclusive. All three failed the two-slope rule, so none advanced to the full tuning or held-out sets.
+
+**Replacement wall models.** Four starts per slope at 40 m/s, same Chrome, Radeon and time budget as the main repeat. The errors are mean absolute differences without supports. The first pair uses the separate body fit and the second uses whole-model weights. The pressure and base columns use the finest grids, averaged within each start.
+
+| Eight climbs each | Fitted Cd / Cl error | Weighted Cd / Cl error | Slant pressure Cd, 25° / 35° | Base Cd, 25° / 35° | Within fitted ranges |
+|---|---:|---:|---:|---:|---:|
+| Main repeat | .0140 / .0567 | .0125 / .0561 | .1093 / .0989 | .0937 / .0970 | 16/16 |
+| Branch repeat | .0291 / .0687 | .0308 / .0679 | .0990 / .0881 | .0731 / .0802 | 13/16 |
+| Two heights | .0298 / .2452 | .0302 / .2452 | .0972 / .1507 | .0551 / .0476 | 7/16 |
+| Virtual slip | .0405 / .2649 | .0409 / .2648 | .1003 / .1442 | .0648 / .0472 | 8/16 |
+
+Both experiments failed the 35° flow check on every start. The two-height model used our own quadratic term in place of the published data-derived mode. Rebuilding the 40 finest grids and checking interpolation weights showed that the two probes did not both draw over half their weight from open cells on 32.5% of sliding slant cells at 25° and 40.9% at 35°. The slip trial used a local plane for link lengths and kept the dedicated stationary road rule. Neither trial tests the published method in full.
+
+Both reached 168 cells and peaked at 59,480,208 solver buffer bytes. The two-height runs took 11 grids each and averaged 57.1 s in the grid loop. Slip took 11 grids on four runs and 12 on four, averaging 58.0 s. Both ran in fresh browsers. Fewer grids can shorten a run. Neither advanced to other shapes.
 
 **Measured airflow.** `--slant` also samples streamwise velocity on the symmetry plane at twelve [Becker, Lienhart and Stoots stations](https://github.com/yalcinkayaefe0/ahmed-body-cfd/blob/main/data/ercoftac/ahmed-25-y000-whole.dat). Interpolate between four cell centres on one level, skipping missing or solid samples. All twelve were available on the finest climbs. Mean absolute miss at 40 m/s went from 5.86 to 3.90 m/s. It fell from 3.72 to 0.79 ahead and 15.55 to 9.36 in the wake, but rose from 2.32 to 2.45 over the roof edge and slant.
 
