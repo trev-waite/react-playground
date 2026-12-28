@@ -31,6 +31,9 @@ export type Star = {
   /** x, z, vx, vz of each grain; before the star tears, its place about the centre. */
   grains: Float32Array;
   alive: Uint8Array;
+  /** How far in and out its grains lie, once it is torn. */
+  nearest: number;
+  furthest: number;
 };
 
 export function dropStar(angle: number, random: () => number = Math.random): Star {
@@ -55,6 +58,8 @@ export function dropStar(angle: number, random: () => number = Math.random): Sta
     vz: -inward * c - across * s,
     grains,
     alive: new Uint8Array(GRAINS).fill(1),
+    nearest: 0,
+    furthest: Infinity,
   };
 }
 
@@ -63,71 +68,79 @@ export function glowOf(star: Star): number {
   return Math.min(1, star.age / 0.9) * (star.torn < 0 ? 1 : Math.exp(-star.torn / FADE_SECONDS));
 }
 
-type Body = { x: number; z: number; vx: number; vz: number };
-
-/** Free fall in proper time: Newton's pull, and 3h²/c²r² more. `drag` is the share of the disc's own motion its gas gives the body meanwhile. */
-function fall(body: Body, seconds: number, drag: number) {
-  const r2 = body.x * body.x + body.z * body.z;
-  const r = Math.sqrt(r2);
-  const h = body.z * body.vx - body.x * body.vz;
-  const pull = (-PULL / (r2 * r)) * (1 + (1.5 * h * h) / (PULL * r2));
-  body.vx += body.x * pull * seconds;
-  body.vz += body.z * pull * seconds;
-  if (drag) {
-    const orbit = Math.sqrt(PULL / Math.max(1.6, r - 1.5));
-    const [ax, az] = [body.x / r, body.z / r];
-    const sink = 0.045 * orbit;
-    body.vx += (az * orbit - ax * sink - body.vx) * drag;
-    body.vz += (-ax * orbit - az * sink - body.vz) * drag;
-  }
-  body.x += body.vx * seconds;
-  body.z += body.vz * seconds;
-}
-
-const grain: Body = { x: 0, z: 0, vx: 0, vz: 0 };
+/** How hard the hole pulls at a distance, over that distance: Newton's pull, and 3h²/c²r² more for a body whose turning about the hole is h. */
+const pullAt = (r2: number, r: number, h: number) => (-PULL / (r2 * r)) * (1 + (1.5 * h * h) / (PULL * r2));
 
 /** Moves the star on, and says what share of it the hole swallowed meanwhile. */
 export function stepStar(star: Star, seconds: number): number {
   star.age += seconds;
+  const { grains, alive } = star;
   if (star.torn < 0) {
-    fall(star, seconds, 0);
+    const r2 = star.x * star.x + star.z * star.z;
+    const pull = pullAt(r2, Math.sqrt(r2), star.z * star.vx - star.x * star.vz);
+    star.vx += star.x * pull * seconds;
+    star.vz += star.z * pull * seconds;
+    star.x += star.vx * seconds;
+    star.z += star.vz * seconds;
     if (Math.hypot(star.x, star.z) > TEARS_AT) return 0;
     star.torn = 0;
     const speed = Math.hypot(star.vx, star.vz);
     const [ax, az] = [star.vx / speed, star.vz / speed];
-    for (let i = 0; i < star.grains.length; i += 4) {
-      const [x, z] = [star.grains[i]!, star.grains[i + 1]!];
+    for (let i = 0; i < grains.length; i += 4) {
+      const [x, z] = [grains[i]!, grains[i + 1]!];
       const ahead = x * ax + z * az;
       const beside = x * az - z * ax;
-      star.grains[i] = star.x + x;
-      star.grains[i + 1] = star.z + z;
-      star.grains[i + 2] = star.vx + ahead * STRETCH * ax - beside * SQUEEZE * az;
-      star.grains[i + 3] = star.vz + ahead * STRETCH * az + beside * SQUEEZE * ax;
+      grains[i] = star.x + x;
+      grains[i + 1] = star.z + z;
+      grains[i + 2] = star.vx + ahead * STRETCH * ax - beside * SQUEEZE * az;
+      grains[i + 3] = star.vz + ahead * STRETCH * az + beside * SQUEEZE * ax;
     }
     return 0;
   }
   star.torn += seconds;
+  // The share of the disc's own motion its gas gives a grain meanwhile, in the disc and beyond it.
   const settling = Math.min(1, Math.max(0, (star.torn - 2) / 9));
-  const [within, beyond] = [0.9, 0.315].map(thick => 1 - Math.exp(-settling * thick * seconds)) as [number, number];
+  const within = 1 - Math.exp(-settling * 0.9 * seconds);
+  const beyond = 1 - Math.exp(-settling * 0.315 * seconds);
   let swallowed = 0;
-  const { grains, alive } = star;
+  let nearest = Infinity;
+  let furthest = 0;
   for (let i = 0; i < GRAINS; i++) {
     if (!alive[i]) continue;
     const at = i * 4;
-    grain.x = grains[at]!;
-    grain.z = grains[at + 1]!;
-    grain.vx = grains[at + 2]!;
-    grain.vz = grains[at + 3]!;
-    fall(grain, seconds, grain.x * grain.x + grain.z * grain.z < 144 ? within : beyond);
-    if (grain.x * grain.x + grain.z * grain.z < SWALLOWED * SWALLOWED) {
+    let x = grains[at]!;
+    let z = grains[at + 1]!;
+    let vx = grains[at + 2]!;
+    let vz = grains[at + 3]!;
+    const r2 = x * x + z * z;
+    const r = Math.sqrt(r2);
+    const pull = pullAt(r2, r, z * vx - x * vz);
+    vx += x * pull * seconds;
+    vz += z * pull * seconds;
+    if (settling > 0) {
+      const drag = r2 < 144 ? within : beyond;
+      const orbit = Math.sqrt(PULL / Math.max(1.6, r - 1.5));
+      const [ax, az] = [x / r, z / r];
+      const sink = 0.045 * orbit;
+      vx += (az * orbit - ax * sink - vx) * drag;
+      vz += (-ax * orbit - az * sink - vz) * drag;
+    }
+    x += vx * seconds;
+    z += vz * seconds;
+    const now = x * x + z * z;
+    if (now < SWALLOWED * SWALLOWED) {
       alive[i] = 0;
       swallowed++;
       continue;
     }
-    grains[at] = grain.x;
-    grains[at + 1] = grain.z;
-    grains[at + 2] = grain.vx;
-    grains[at + 3] = grain.vz;
+    if (now < nearest) nearest = now;
+    if (now > furthest) furthest = now;
+    grains[at] = x;
+    grains[at + 1] = z;
+    grains[at + 2] = vx;
+    grains[at + 3] = vz;
   }
+  star.nearest = Math.sqrt(nearest);
+  star.furthest = Math.sqrt(furthest);
   return swallowed / GRAINS;
 }

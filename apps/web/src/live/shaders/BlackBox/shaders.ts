@@ -2,8 +2,8 @@ import { CAMERA_DISTANCE, COLUMNS, CRITICAL, HALF_ROWS, MOST_SWEPT, WIDEST } fro
 import { INNER_SPIN } from "./star";
 
 /** The disc is worked out on a map of angle by log radius, whose cells are square everywhere in the disc. */
-const MAP_NEAR = 1.2;
-const MAP_FAR = 16;
+export const MAP_NEAR = 1.2;
+export const MAP_FAR = 16;
 export const MAP_WIDTH = 1280;
 export const MAP_HEIGHT = Math.round((MAP_WIDTH * Math.log(MAP_FAR / MAP_NEAR)) / (2 * Math.PI));
 export const LIGHT_WIDTH = MAP_WIDTH / 2;
@@ -98,7 +98,9 @@ void main(){
     float wave=sin(age*3.14159265);
     vec2 at=vec2(uv.x-spin*(age-.35)*LIFE/TAU,uv.y)+fract(seed*vec2(.618034,.414214));
     float wind=1.5*spin*abs(age-.35)*LIFE;
-    vec4 n=textureGrad(noise,at,vec2(1./${MAP_WIDTH}.,0.),vec2(wind*.35/${MAP_WIDTH}.,1./${MAP_HEIGHT}.));
+    // Blurred to the longer way one cell of the map reaches across the noise: along the orbit, or outward and wound round it.
+    float lod=.5*log2(max(${float((NOISE_WIDTH / MAP_WIDTH) ** 2)},wind*wind*${float((0.35 * NOISE_WIDTH) ** 2 / MAP_WIDTH ** 2)}+${float((NOISE_HEIGHT / MAP_HEIGHT) ** 2)}));
+    vec4 n=textureLod(noise,at,lod);
     sum+=wave*wave*(n-.5);
   }
   vec4 n=.5+sum*.9428;
@@ -183,6 +185,8 @@ uniform vec4 bodies[${MOST_BODIES}];
 uniform vec4 stretch[${MOST_BODIES}];
 uniform int bodyCount;
 uniform bool torn;
+// How far up the map torn stars' grains lie: the middle, and how far either side of it.
+uniform vec2 band;
 // Seconds since the gas was mapped.
 uniform float since;
 // 1 on a screen whose pixels are big enough to show the steps, 0 on a dense one.
@@ -227,15 +231,31 @@ float cloudAt(vec4 g,float y,float dy){
   return g.r*(1.-smoothstep(.55-soft,1.+soft,abs(y)/h));
 }
 
+// The direction a turn on from another, given that one and the one a quarter round from it. Cheaper than sin and cos, and good to a few millionths up to a quarter turn.
+vec3 wayAt(vec3 from,vec3 quarter,float turn){
+  float t=turn*turn;
+  float s=turn*(1.+t*(-1./6.+t*(1./120.+t*(-1./5040.+t/362880.))));
+  float c=1.+t*(-.5+t*(1./24.+t*(-1./720.+t*(1./40320.-t/3628800.))));
+  return from*c+quarter*s;
+}
+// Which way a direction points across the plane, in turns.
+float turnOf(vec2 way){
+  vec2 a=abs(way);
+  float t=min(a.x,a.y)/max(max(a.x,a.y),1e-6),s=t*t;
+  float turn=t*(.1591313+s*(-.0525378+s*(.0285588+s*(-.0134006+s*.0032499))));
+  if(a.x>a.y) turn=.25-turn;
+  if(way.y<0.) turn=.5-turn;
+  return way.x<0.?-turn:turn;
+}
+
 struct Sight { vec3 color; float clear; float at; float by; };
 
 // Takes a share of the usual steps, starting a part of a step early, so several looks at a pixel fall between one another's steps.
 Sight look(vec2 q,float share,float ahead){
   Sight s=Sight(vec3(0.),1.,0.,0.);
   float tangent=max(length(q),1e-5);
-  float sine=tangent/sqrt(1.+tangent*tangent);
+  float sine=tangent*inversesqrt(1.+tangent*tangent);
   float b=sine*${float(CAMERA_DISTANCE / Math.sqrt(1 - 1 / CAMERA_DISTANCE))};
-  if(b>OUT+1.) return s;
   vec3 aside=(right*q.x+up*q.y)/tangent;
   float row=rowOf(b);
   float slope=length(vec2(toward.y,aside.y));
@@ -244,7 +264,9 @@ Sight look(vec2 q,float share,float ahead){
   float reach=asin(min(1.,CONE/slope));
   float wide=smoothstep(.3,.8,reach);
   float moment=b*cross(toward,aside).y;
-  float pixel=1./(scale*D);
+  // How many cells a pixel spans at the hole's distance, and how many a step may, both squared.
+  float fine=CELLS/(scale*D),rough=CELLS*mix(.48,.6,coarse);
+  fine*=fine; rough*=rough;
   float warmed=1.+.12*flare,lamp=1.+1.6*flare;
   float lean=asin(sine);
   // Where round the hole it is within the disc's edge.
@@ -254,13 +276,18 @@ Sight look(vec2 q,float share,float ahead){
     float first=max(inside.x,middle-reach);
     float last=min(middle+reach,inside.y);
     if(first>=last) continue;
-    float steps=max(6.,(crossing>0?20.:mix(mix(20.,32.,smoothstep(.1,.4,reach)),36.,coarse))*share);
+    // Light that has gone further round is blurred more, so it needs fewer.
+    float steps=max(6.,(crossing>0?14.:mix(mix(20.,32.,smoothstep(.1,.4,reach)),36.,coarse))*share);
     // A steep ray needs its steps close to the plane, where the inner disc is thin; one that skims needs them evenly along its way.
     float x0=tan(clamp(first+lean,.06,PI-.06)-.5*PI),x1=tan(clamp(last+lean,.06,PI-.06)-.5*PI);
     bool even=last+lean<PI-.06;
     float before=first,uBefore=inverseRadius(first,row);
-    vec3 wayBefore=toward*cos(before)+aside*sin(before);
     if(uBefore>=1.) break;
+    // Which way the hole sees the ray cross the plane, and a quarter turn on. The steps go no further than that from it.
+    float c0=cos(middle),s0=sin(middle);
+    vec3 crossed=toward*c0+aside*s0,onward=aside*c0-toward*s0;
+    vec3 wayBefore=wayAt(crossed,onward,first-middle);
+    float outBefore=1./clamp(uBefore,.05,1.);
     for(float i=1.-ahead;i<steps+1.;i++){
       float t=min(1.,i/steps);
       float after;
@@ -274,22 +301,24 @@ Sight look(vec2 q,float share,float ahead){
       float turned=after-before;
       if(turned<1e-5) continue;
       float uAfter=inverseRadius(after,row);
-      vec3 wayAfter=toward*cos(after)+aside*sin(after);
+      vec3 wayAfter=wayAt(crossed,onward,after-middle);
+      float outAfter=1./clamp(uAfter,.05,1.);
       float u=.5*(uBefore+uAfter);
       if(u>=1.){ s.clear=0.; break; }
       {
         float r=1./u;
-        float dr=1./clamp(uAfter,.05,1.)-1./clamp(uBefore,.05,1.);
-        float run=sqrt(dr*dr+r*r*turned*turned);
+        float dr=outAfter-outBefore;
+        float far=dr*dr+r*r*turned*turned,run=sqrt(far);
         vec3 way=wayBefore+wayAfter;
-        vec2 uv=vec2(atan(way.x,way.z)/TAU,log(r/NEAR)/SPAN);
+        vec2 uv=vec2(turnOf(way.xz),-log(u*NEAR)/SPAN);
         float y=.5*way.y,dy=wayAfter.y-wayBefore.y;
         // Blurred to whichever is longer, a pixel's reach across the gas or the step just taken along it, so neither skips detail.
         float grazing=min(12.,run/max(.004,abs(dy)*r));
-        float lod=max(0.,log2(CELLS*max(pixel*(D+r)*u*sqrt(grazing),run*u*mix(.48,.6,coarse))))+float(crossing)*1.5;
+        float reached=D*u+1.;
+        float lod=max(0.,.5*log2(max(fine*reached*reached*grazing,rough*far*u*u)))+(crossing>0?float(crossing)*1.5-.5:0.);
         float outer=smoothstep(4.2,7.5,r);
         float gathered=0.,stuff=0.,heat=0.,relief=0.;
-        if(torn){
+        if(torn&&abs(uv.y-band.x)<band.y+exp2(lod)*${float(3 / MAP_HEIGHT)}){
           stuff=textureLod(thread,uv,lod).r;
           // The star's stuff keeps to a thread about as deep as it is wide.
           if(stuff>0.) stuff*=.7*run*within(wayBefore.y,wayAfter.y,.3*u);
@@ -330,7 +359,7 @@ Sight look(vec2 q,float share,float ahead){
           if(s.clear<.01) break;
         }
       }
-      before=after; wayBefore=wayAfter; uBefore=uAfter;
+      before=after; wayBefore=wayAfter; uBefore=uAfter; outBefore=outAfter;
     }
     if(s.clear<.01) break;
   }
@@ -342,39 +371,43 @@ Sight look(vec2 q,float share,float ahead){
   return s;
 }
 
+// The light of a whole star, whose middle may be behind what is seen here.
+vec3 shine(vec2 q,vec4 body,vec4 drawn,float seen,float clear){
+  vec2 away=q-body.xy;
+  float lengthwise=dot(away,drawn.xy);
+  // How far out in its own widths, which are longer the way it is drawn out, squared.
+  float d2=max(0.,dot(away,away)-lengthwise*lengthwise*drawn.z)*body.z;
+  float ball=0.,halo=.02/(1.+d2*1.4);
+  if(d2<100.){
+    float d=sqrt(d2);
+    ball=(1.-smoothstep(.72,1.,d))*(1.1-.45*d2);
+    halo+=.055*exp(-1.5*d);
+  }
+  return body.w*(drawn.w<seen?1.:clear)*(ball*vec3(5.2,6.2,8.4)+halo*vec3(2.6,3.6,6.4));
+}
+
 void main(){
   vec2 q=(gl_FragCoord.xy-center)/scale;
   float b=length(q)*D;
-  Sight s;
   // The light that circles the hole makes a ring thinner than a pixel, so pixels there take four looks, and the disc's bright rim two.
   int looks=abs(b-CRITICAL-.12)<.3+1.5*D/scale?4:abs(b-3.6)<1.?2:1;
-  if(looks>1){
-    s=Sight(vec3(0.),0.,0.,0.);
-    float part=1./float(looks);
-    for(int i=0;i<looks;i++){
-      vec2 o=looks==2?vec2(float(i)*.5-.25):vec2(float(i&1)-.5,float(i>>1)-.5)*mat2(.5,-.25,.25,.5);
-      Sight one=look(q+o/scale,looks==2?.6:.4,float(i)*part);
-      s.color+=part*squeeze(one.color);
-      s.clear+=part*one.clear; s.at+=one.at; s.by+=one.by;
-    }
-    s.color=release(s.color);
-  } else {
-    // Every other pixel starts half a step on, so the steps leave no bands across the gas.
-    ivec2 cell=ivec2(gl_FragCoord.xy);
-    s=look(q,1.,.5*float((cell.x+cell.y)&1));
+  float part=1./float(looks),share=looks==1?1.:looks==2?.6:.4;
+  // Elsewhere every other pixel starts half a step on, so the steps leave no bands across the gas.
+  ivec2 cell=ivec2(gl_FragCoord.xy);
+  float ahead=looks==1?.5*float((cell.x+cell.y)&1):0.;
+  Sight s=Sight(vec3(0.),0.,0.,0.);
+  if(b>OUT+1.){ s.clear=1.; looks=0; }
+  for(int i=0;i<looks;i++){
+    vec2 o=looks==1?vec2(0.):looks==2?vec2(float(i)*.5-.25):vec2(float(i&1)-.5,float(i>>1)-.5)*mat2(.5,-.25,.25,.5);
+    Sight one=look(q+o/scale,share,ahead+float(i)*part);
+    s.color+=part*squeeze(one.color);
+    s.clear+=part*one.clear; s.at+=one.at; s.by+=one.by;
   }
+  s.color=release(s.color);
   float seen=s.by>.004?s.at/s.by:9.;
   vec3 color=s.color;
-  for(int i=0;i<bodyCount;i++){
-    vec2 away=q-bodies[i].xy;
-    vec2 lengthwise=stretch[i].xy;
-    away=vec2(dot(away,lengthwise),dot(away,vec2(-lengthwise.y,lengthwise.x)))/vec2(stretch[i].z,1.);
-    float d=length(away)/bodies[i].z;
-    float ball=(1.-smoothstep(.72,1.,d))*(1.1-.45*d*d);
-    float halo=.055*exp(-1.5*d)+.02/(1.+d*d*1.4);
-    float over=bodies[i].w*(stretch[i].w<seen?1.:s.clear);
-    color+=over*(ball*vec3(5.2,6.2,8.4)+halo*vec3(2.6,3.6,6.4));
-  }
+  // Written out one by one, since looking a uniform up by a loop's count doubles what this costs.
+${Array.from({ length: MOST_BODIES }, (_, i) => `  if(bodyCount>${i}) color+=shine(q,bodies[${i}],stretch[${i}],seen,s.clear);`).join("\n")}
   result=vec4(squeeze(color),s.clear);
   depth=vec4(seen,0.,0.,1.);
 }`;

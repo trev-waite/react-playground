@@ -17,7 +17,6 @@ export const MOST_SWEPT = 3.25 * Math.PI;
 const ROWS = HALF_ROWS * 2;
 const FELL = 2;
 const ESCAPED = -0.1;
-const SUBSTEPS = 2;
 /** sin of a ray's angle at the camera, per unit of its impact parameter. */
 const SINE = Math.sqrt(1 - 1 / CAMERA_DISTANCE) / CAMERA_DISTANCE;
 
@@ -32,28 +31,26 @@ const bend = (u: number) => 1.5 * u * u - u;
 
 export function tracePaths(): Float32Array {
   const table = new Float32Array(ROWS * COLUMNS);
-  const h = MOST_SWEPT / (COLUMNS - 1) / SUBSTEPS;
+  const h = MOST_SWEPT / (COLUMNS - 1);
   for (let row = 0; row < ROWS; row++) {
     const impact = IMPACTS[row]!;
+    const end = (row + 1) * COLUMNS;
     let u = 1 / CAMERA_DISTANCE;
     let v = Math.sqrt(1 / (impact * impact) - u * u * (1 - u));
-    let end = 0;
-    for (let column = 0; column < COLUMNS; column++) {
-      table[row * COLUMNS + column] = end || u;
-      for (let step = 0; step < SUBSTEPS && !end; step++) {
-        const a1 = bend(u);
-        const v2 = v + (h / 2) * a1;
-        const a2 = bend(u + (h / 2) * v);
-        const v3 = v + (h / 2) * a2;
-        const a3 = bend(u + (h / 2) * v2);
-        const v4 = v + h * a3;
-        const a4 = bend(u + h * v3);
-        u += (h / 6) * (v + 2 * v2 + 2 * v3 + v4);
-        v += (h / 6) * (a1 + 2 * a2 + 2 * a3 + a4);
-        if (u >= FELL) end = FELL;
-        else if (u <= ESCAPED) end = ESCAPED;
-      }
+    let at = row * COLUMNS;
+    while (at < end && u < FELL && u > ESCAPED) {
+      table[at++] = u;
+      const a1 = bend(u);
+      const v2 = v + (h / 2) * a1;
+      const a2 = bend(u + (h / 2) * v);
+      const v3 = v + (h / 2) * a2;
+      const a3 = bend(u + (h / 2) * v2);
+      const v4 = v + h * a3;
+      const a4 = bend(u + h * v3);
+      u += (h / 6) * (v + 2 * v2 + 2 * v3 + v4);
+      v += (h / 6) * (a1 + 2 * a2 + 2 * a3 + a4);
     }
+    table.fill(u >= FELL ? FELL : ESCAPED, at, end);
   }
   return table;
 }
@@ -65,22 +62,24 @@ export function tracePaths(): Float32Array {
 export function spansWithin(table: Float32Array, radius: number): Float32Array {
   const spans = new Float32Array(ROWS * 2);
   const u = 1 / radius;
-  const angleAt = (row: number, column: number, value: number) => {
-    const [before, after] = [table[row * COLUMNS + column - 1]!, table[row * COLUMNS + column]!];
-    return ((column - 1 + (value - before) / (after - before)) / (COLUMNS - 1)) * MOST_SWEPT;
+  const angleAt = (at: number, value: number) => {
+    const [before, after] = [table[at - 1]!, table[at]!];
+    return (((at % COLUMNS) - 1 + (value - before) / (after - before)) / (COLUMNS - 1)) * MOST_SWEPT;
   };
   for (let row = 0; row < ROWS; row++) {
-    const path = table.subarray(row * COLUMNS, (row + 1) * COLUMNS);
-    const enters = path.findIndex(value => value > u);
-    if (enters < 0) {
-      const nearest = (path.indexOf(Math.max(...path)) / (COLUMNS - 1)) * MOST_SWEPT;
-      spans.set([nearest, nearest], row * 2);
+    const start = row * COLUMNS;
+    const end = start + COLUMNS;
+    let at = start;
+    let nearest = start;
+    for (; at < end && table[at]! <= u; at++) if (table[at]! > table[nearest]!) nearest = at;
+    if (at === end) {
+      spans.fill(((nearest - start) / (COLUMNS - 1)) * MOST_SWEPT, row * 2, row * 2 + 2);
       continue;
     }
+    spans[row * 2] = angleAt(at, u);
     // The straightest rays go from outside the radius to inside the hole within one column.
-    const leaves = path.findIndex((value, column) => value >= 1 || (column > enters && value < u));
-    const end = leaves < 0 ? MOST_SWEPT : angleAt(row, leaves, path[leaves]! < u ? u : 1);
-    spans.set([angleAt(row, enters, u), end], row * 2);
+    while (at < end && table[at]! >= u && table[at]! < 1) at++;
+    spans[row * 2 + 1] = at === end ? MOST_SWEPT : angleAt(at, table[at]! < u ? u : 1);
   }
   return spans;
 }
