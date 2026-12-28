@@ -1219,7 +1219,8 @@
 }
 
 @container lab (max-height: 500px) and (max-width: 560px) {
-  .root > :is(canvas, .marks) { top: 23%; height: 65%; }
+  /* Centre the model in the space between the readings and the view controls. */
+  .root > :is(canvas, .marks) { top: calc(17.5% + 46px); height: 65%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
