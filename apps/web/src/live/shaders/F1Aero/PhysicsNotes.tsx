@@ -262,7 +262,7 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             cells bent to the face solves the air within 5 cm of it. Air speeds up over each crease and slows behind it. Like the ripple beside
             any wavy wall, this fades within a few centimetres. The rear wing’s load draws this air down the plate, and follows the setup. The slow
             air next to the face, by Head’s method, softens the crests a little. The same method says air may lift off behind the
-            creases, over roughly a quarter of the plate, and that is not modelled. Nor are the wake of the tyre ahead, small
+            creases, over roughly a fifth of the plate, and that is not modelled. Nor are the wake of the tyre ahead, small
             vortices along the creases, or a change in downforce.
           </p>
           <p>

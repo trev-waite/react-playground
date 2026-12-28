@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
-import { fieldRide } from "../../src/live/shaders/F1Aero/carField";
+import { fieldRide, velocityRange } from "../../src/live/shaders/F1Aero/carField";
 import type { V } from "../../src/live/shaders/F1Aero/maths";
+import { pack, tunnel } from "./bodyField";
+import { rearSpans } from "./endplateAir";
 import { boxOver, potentialFlow, rasterize } from "./fineAir";
 import { wallLayer } from "./wallLayer";
 
@@ -54,7 +56,7 @@ test("the fine solver finds the flow past a ball, closer as its cells shrink, an
   const solve = (h: number) => potentialFlow(rasterize(parts, boxOver([[-1.2, 1.2], [0, 2.4], [0, 1.2]], [h, h, h]), 2, 2 * h), past);
   const [coarse, fine] = [solve(0.06), solve(0.03)];
   const nested = potentialFlow(rasterize(parts, boxOver([[-0.48, 0.48], [height - 0.48, height + 0.48], [0, 0.48]], [0.015, 0.015, 0.015]), 2, 0.03), fine.potential);
-  expect(fine.residual).toBeLessThan(1e-4);
+  expect(fine.moved).toBeLessThan(0.004);
   expect(miss(coarse)).toBeLessThan(0.12);
   expect(miss(fine)).toBeLessThan(0.7 * miss(coarse));
   expect(miss(nested)).toBeLessThan(0.7 * miss(fine));
@@ -77,4 +79,24 @@ test("air along a wall of shallow swells speeds up over their crests as thin aer
     expect(sign * gain).toBeLessThan(1.2 * swell * k);
   }
   expect(at(48, 4, 0.045)![0] - 1).toBeLessThan(0.2 * swell * k);
+});
+
+test("an empty road keeps its even wind through the car's tunnel and the box nested at its back", () => {
+  const whole = potentialFlow(rasterize([], boxOver(tunnel, [0.072, 0.044, 0.056]), 2, 0.1), x => -x);
+  const rear = potentialFlow(rasterize([], boxOver(rearSpans, [0.072, 0.044, 0.056]), 2, 0.1), whole.potential);
+  for (const x of [-1.4, 0.2, 0.7, 2.3]) for (const y of [0.1, 0.6, 1.4]) expect(rear.velocity(x, y, 0.55)![0]).toBeCloseTo(1, 2);
+  expect(() => whole.potential(tunnel[0][1] + 0.1, 0.6, 0.55)).toThrow("outside the box");
+});
+
+test("packing a velocity rounds to the nearest kept level, and refuses one that is not a number", () => {
+  const level = velocityRange[1] / 511.5;
+  let sum = 0;
+  for (let i = 0; i < 1000; i++) {
+    const v = -1 + 0.003 * i,
+      back = velocityRange[0] + ((pack([v, 0, 0], 3) & 1023) / 1023) * velocityRange[1];
+    expect(Math.abs(back - v)).toBeLessThan(0.501 * level);
+    sum += back - v;
+  }
+  expect(Math.abs(sum / 1000)).toBeLessThan(0.03 * level);
+  expect(() => pack([1, NaN, 0], 3)).toThrow("not a number");
 });

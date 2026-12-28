@@ -87,15 +87,18 @@ export function openShare({ box, split, air }: Raster, from: V, to: V) {
   return open / all;
 }
 
+/** A solve is done once another pass moves the air nowhere by more than this share of the car's speed: half the step the page keeps. */
+const settled = 0.004;
+
 /** How far the potential steps up from one point to a neighbour across a vortex sheet, or 0 where none lies between. */
 export type Sheet = (x: number, y: number, z: number, axis: Axis, next: number) => number;
 export type Flow = ReturnType<typeof potentialFlow>;
 
 /**
  * Steady potential flow in a raster's box. The road at y = 0 and the centreline at z = 0 are walls. Every other side
- * takes its potential from `edge`: undisturbed air, or a wider solution.
+ * takes its potential from `edge`: undisturbed air, or a wider solution. Where that has none, in a pocket of the bodywork, it is a wall.
  */
-export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: number, z: number) => number, sheet?: Sheet) {
+export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: number, z: number) => number | null, sheet?: Sheet) {
   const n = box.dims as V,
     h = box.spacing as V;
   const row = n[0] + 2,
@@ -135,17 +138,20 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
           if (!free) continue;
           const p = 1 + cell[0] + (cell[1] + 1) * row + (cell[2] + 1) * slab;
           const share = (area * free) / split ** 2;
-          open[axis][p] = share;
           const at = cell.map((c, k) => centre(k, c)) as V;
           if (i < 0 || i === n[axis] - 1) {
-            at[axis] += h[axis] / 2;
+            at[axis] = box.start[axis]! + (i + 1) * h[axis];
+            const beyond = edge(...at);
+            if (beyond === null) continue;
             const into = i < 0 ? p + strides[axis] : p,
               pull = (2 * share) / h[axis];
             outlets[into]! += pull;
-            right[into]! += pull * edge(...at);
+            right[into]! += pull * beyond;
+            open[axis][p] = share;
           } else {
             const pull = share / h[axis];
             drops[axis][p] = pull;
+            open[axis][p] = share;
             const step = sheet?.(...at, axis, at[axis] + h[axis]);
             if (!step) continue;
             steps[axis]!.set(p, step);
@@ -155,7 +161,33 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
         }
   }
   const [a, b, c] = drops;
-  const { phi, iterations, residual } = finish(multigrid({ n: [...n], row, slab, a, b, c }, h, outlets, right, 2e-5));
+  // One pass leaves the air in thin gaps, such as the one under the floor, well short of settled. Each pass after it solves
+  // for what the last left over, reckoned in double precision.
+  const sum = new Float64Array(total);
+  let rest = right,
+    passes = 0,
+    moved = Infinity;
+  while (moved > settled && passes < 8) {
+    const { phi: more } = finish(multigrid({ n: [...n], row, slab, a, b, c }, h, outlets, rest, 2e-5));
+    for (let p = 0; p < total; p++) sum[p]! += more[p]!;
+    const left = Float64Array.from(right, (r, p) => r - outlets[p]! * sum[p]!);
+    moved = 0;
+    for (const axis of axes) {
+      const drop = drops[axis],
+        s = strides[axis];
+      for (let p = 0; p < total - s; p++) {
+        if (!drop[p]) continue;
+        const flow = drop[p]! * (sum[p]! - sum[p + s]!);
+        left[p]! -= flow;
+        left[p + s]! += flow;
+        moved = Math.max(moved, Math.abs(more[p]! - more[p + s]!) / h[axis]);
+      }
+    }
+    rest = Float32Array.from(left);
+    passes++;
+  }
+  if (!(moved <= settled)) throw new Error(`The flow did not settle: pass ${passes} still moved the air by ${moved} of the car's speed.`);
+  const phi = Float32Array.from(sum);
 
   // Each cell's velocity averages the flow through its two faces along each axis by how open they are.
   const velocity = [make(), make(), make()] as const,
@@ -175,7 +207,7 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
       const side = (end: 0 | 1) => {
         const at = [i, j, k].map((c, m) => centre(m, c)) as V;
         at[axis] = box.start[axis]! + end * n[axis] * h[axis];
-        return edge(...at);
+        return edge(...at)!;
       };
       const into = !near ? 0 : place ? drops[axis][p - s]! * (phi[p - s]! - phi[p]! + (steps[axis]!.get(p - s) ?? 0)) : ((2 * near) / h[axis]) * (side(0) - phi[p]!);
       const on = !far ? 0 : place < n[axis] - 1 ? drops[axis][p]! * (phi[p]! - phi[p + s]! + (steps[axis]!.get(p) ?? 0)) : ((2 * far) / h[axis]) * (phi[p]! - side(1));
@@ -195,12 +227,14 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
     });
     for (const p of reached) known[p] = 1;
   }
-  /** Trilinear between the cells that hold a value. */
+  /** Trilinear between the cells that hold a value. A point outside the box has none, and the nearest cell's would be wrong. */
   function sample(from: readonly Float32Array[], at: V) {
     const low = [0, 0, 0] as V,
       part = [0, 0, 0] as V;
     for (const axis of axes) {
-      const c = clamp((at[axis] - box.start[axis]!) / h[axis] - 0.5, 0, n[axis] - 1.001);
+      const past = (at[axis] - box.start[axis]!) / h[axis];
+      if (!(past > -1e-6 && past < n[axis] + 1e-6)) throw new Error(`(${at.join(", ")}) is outside the box this flow was solved in.`);
+      const c = clamp(past - 0.5, 0, n[axis] - 1.001);
       low[axis] = Math.floor(c);
       part[axis] = c - low[axis];
     }
@@ -217,9 +251,11 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
     return sum > 1e-6 ? out.map(v => v / sum) : null;
   }
   return {
-    iterations,
-    residual,
-    potential: (x: number, y: number, z: number) => sample([phi], [x, y, z])?.[0] ?? 0,
+    /** How many passes it took, and the most the last one moved the air anywhere, over the car's speed. */
+    passes,
+    moved,
+    /** Null deep inside the bodywork. */
+    potential: (x: number, y: number, z: number) => sample([phi], [x, y, z])?.[0] ?? null,
     /** Null deep inside the bodywork. */
     velocity: (x: number, y: number, z: number) => sample(velocity, [x, y, z]) as V | null,
   };

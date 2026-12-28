@@ -4,7 +4,7 @@ const [across, up] = airDims;
 /** Where each packed grid sits in the block of cells, and its size. */
 const grids = [...airBoxes, { ...plateBox, dims: [...plateBox.dims, 2 * plateBox.sheets] }];
 /** The bits of a velocity level the data keeps: 9 of 10. Half a step is 0.4% of the car's speed. */
-const dropped = 1;
+export const dropped = 1;
 /** Still air, as a level. It stands in for cells deep inside the bodywork. */
 const stillLevel = 384 >> dropped;
 const magnitudes = Uint8Array.from({ length: 2048 }, (_, i) => Math.min(15, Math.floor(1.8 * Math.log2(1 + i))));

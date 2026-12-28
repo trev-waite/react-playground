@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { airBoxes, fieldRide, plateBox, velocityRange } from "../../src/live/shaders/F1Aero/carField";
 import { endplateShape } from "./endplateAir";
 
 const record = join(import.meta.dir, "airShape.json");
@@ -8,11 +9,11 @@ const programs = [
   ...["boundaryLayer.ts", "bulkheads.ts", "multigrid.ts", "voxelize.ts"].map(file => join(component, file)),
 ];
 
-/** What the baked air was solved from beyond the cells of its own grids: the endplate's creases and the wing's load, in tenths of a millimetre, and the programs. */
+/** What the baked air was solved from beyond the cells of its own grids: the endplate's creases and the wing's load, in tenths of a millimetre, the grids and scale it is kept in, and the programs. */
 export async function airShape() {
   const solver = new Bun.CryptoHasher("sha256");
   for (const file of programs) solver.update(await Bun.file(file).text());
-  return { solver: solver.digest("hex"), plate: endplateShape().map(v => Math.round(1e4 * v)) };
+  return { solver: solver.digest("hex"), kept: JSON.stringify({ airBoxes, plateBox, velocityRange, fieldRide }), plate: endplateShape().map(v => Math.round(1e4 * v)) };
 }
 type AirShape = Awaited<ReturnType<typeof airShape>>;
 

@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
+import { endplateFace } from "../../src/live/shaders/F1Aero/bodyMesh";
 import { measured } from "../../src/live/shaders/F1Aero/bodyShapeData";
 import { bodyAir } from "../../src/live/shaders/F1Aero/bodyAir";
 import { airField } from "../../src/live/shaders/F1Aero/airField";
-import { airBoxes, airDims, samplePlate } from "../../src/live/shaders/F1Aero/carField";
+import { airBoxes, airDims, sampleCarField, samplePlate } from "../../src/live/shaders/F1Aero/carField";
 import type { V } from "../../src/live/shaders/F1Aero/maths";
 import { airShape, bakedAirShape } from "./airShape";
 import { airKinds, packAir, sealedCar } from "./bodyField";
@@ -15,11 +16,11 @@ const rounding = 25;
 test("the wake was solved around the car as it is now", async () => {
   const [now, baked] = [await wakeShape(), await bakedWakeShape()];
   const moved = Math.max(...now.masks.map((mask, i) => mask.reduce((sum, cell, k) => sum + (cell === baked.masks[i]![k] ? 0 : 1), 0)));
-  if (moved > rounding) throw new Error(`The car has changed shape since its wake was solved (${moved} cells). Run "bun run --cwd apps/web aero:bake", about 6 minutes.`);
-  if (now.solver !== baked.solver) throw new Error('wake.cpp or bake.ts has changed since the wake was solved. Run "bun run --cwd apps/web aero:bake", about 6 minutes.');
+  if (moved > rounding) throw new Error(`The car has changed shape since its wake was solved (${moved} cells). Run "bun run --cwd apps/web aero:bake", about 10 minutes.`);
+  if (now.solver !== baked.solver) throw new Error('wake.cpp or bake.ts has changed since the wake was solved. Run "bun run --cwd apps/web aero:bake", about 10 minutes.');
 });
 
-const again = 'Run "bun run --cwd apps/web aero:bake body", about 2 minutes.';
+const again = 'Run "bun run --cwd apps/web aero:bake body", about 4 minutes.';
 
 test("the air around the bodywork was solved around the car as it is now", async () => {
   const baked = await bodyAir();
@@ -48,11 +49,23 @@ test("the air beside the rear endplate runs faster over its creases than between
   expect(ripple(speeds(0.048))).toBeLessThan(0.4 * ripple(speeds(0)));
 });
 
+test("the air just off the rear endplate moves about as fast as the whole car's solution has it there", async () => {
+  const air = await bodyAir(), v: V = [0, 0, 0];
+  let gap = 0, count = 0;
+  for (let x = 0.24; x < 0.66; x += 0.02) for (let y = 0.4; y < 0.82; y += 0.03) {
+    gap += samplePlate(air, x, y, 0.048, 0, v)[0] - sampleCarField(air, x, y, endplateFace(x, y) + 0.048, v)[0];
+    count++;
+  }
+  // The load on the plate, which only the closer solution has, slows this side by 0.06. A box with a wrong edge doubled that.
+  expect(Math.abs(gap / count)).toBeLessThan(0.09);
+});
+
 test("the air beside the rear endplate was solved from its creases and its wing as they are now", async () => {
   const [now, solved] = [await airShape(), await bakedAirShape()];
   expect(now.plate.length).toBe(solved.plate.length);
   const moved = now.plate.filter((v, i) => Math.abs(v - solved.plate[i]!) > 2).length;
   if (moved) throw new Error(`The rear endplate or its wing has changed since the air beside it was solved (${moved} places). ${again}`);
+  if (now.kept !== solved.kept) throw new Error(`The grids or the scale the air is kept in have changed since it was packed. ${again}`);
   if (now.solver !== solved.solver) throw new Error(`The programs that solve the air around the bodywork have changed since they last ran. ${again}`);
 });
 
@@ -60,11 +73,11 @@ test("the body's drag and the air it sends at the wings are reckoned from the ca
   const { parts: now, upwash } = bodyShape();
   for (const wing of ["front", "rear"] as const)
     if (Math.abs(upwash[wing] - measured.upwash[wing]) > 0.004)
-      throw new Error(`The car sends air at its ${wing} wing at ${upwash[wing]}, not ${measured.upwash[wing]}. Run "bun run --cwd apps/web aero:bake body", about 2 minutes.`);
+      throw new Error(`The car sends air at its ${wing} wing at ${upwash[wing]}, not ${measured.upwash[wing]}. Run "bun run --cwd apps/web aero:bake body", about 4 minutes.`);
   for (const part of ["skin", "base", "struts"] as const)
     for (const size of ["area", "height"] as const)
       if (Math.abs(now[part][size] / measured[part][size] - 1) > 0.01)
-        throw new Error(`The car's ${part} ${size} is ${now[part][size]}, not ${measured[part][size]}. Run "bun run --cwd apps/web aero:bake body", about 2 minutes.`);
+        throw new Error(`The car's ${part} ${size} is ${now[part][size]}, not ${measured[part][size]}. Run "bun run --cwd apps/web aero:bake body", about 4 minutes.`);
   // The drawn car is about 5 m long. Its outside cannot be much more or less than this.
   expect(now.skin.area).toBeGreaterThan(12);
   expect(now.skin.area).toBeLessThan(25);

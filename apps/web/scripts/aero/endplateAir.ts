@@ -88,7 +88,10 @@ export function endplateShape() {
     const [, foot, top] = sectionAtX(rearEndplate, x);
     return y > foot! && y < top! ? endplateFace(x, y) : 0;
   });
-  return [...faces, circulation, ...panels.flatMap(({ x, y }) => [x, y, bound(x)])];
+  // The wing's sheet from its front edge to its back, at five places across the span, and the plate it ends on.
+  const sheet = Array.from({ length: 45 }, (_, q) => sheetHeight(mix(sections[0]!.x, wingEnd, (q % 9) / 8), (Math.floor(q / 9) * span) / 8));
+  const beam = Array.from({ length: stations }, (_, i) => endplateBeam(level(i)));
+  return [...faces, ...sheet, ...beam, circulation, ...panels.flatMap(({ x, y }) => [x, y, bound(x)])];
 }
 
 /** What a flow gives along the plate: velocity by column and row of `plateBox`, and distance off the face. */
@@ -164,9 +167,19 @@ function displacement(speedAt: (i: number, j: number) => V | null) {
   return { thicker, lifted: lifted / all };
 }
 
+/** The potential beside the plate, where there is always air. */
+function beside(flow: Flow, x: number, y: number, z: number) {
+  const found = flow.potential(x, y, z);
+  if (found === null) throw new Error(`(${x}, ${y}, ${z}) is inside the bodywork, not beside the endplate.`);
+  return found;
+}
+
+/** The box round the back of the car, with room behind for the wakes. */
+export const rearSpans = [[-1.5, 2.4], [0, 1.45], [0, 1.18]] as const;
+
 /** The air along the endplate's outer face, from the flow around the whole car and the car's shape. */
 export function endplateAir(parts: Batch[], around: Flow, { cell = 0.011, viscous = true } = {}) {
-  const rear = rasterize(parts, boxOver([[-1.5, 2.4], [0, 1.45], [0, 1.18]], [0.036, 0.022, 0.028]), 2, 0.02);
+  const rear = rasterize(parts, boxOver(rearSpans, [0.036, 0.022, 0.028]), 2, 0.02);
   const close = rasterize(parts, boxOver([[-0.1, 1.06], [0.15, 1.15], [0.3, 0.84]], [cell, cell, 0.6 * cell]), 3, 0.007);
   /** The flow round the back of the car, once the endplate's back edge carries what the air there does, then close to the plate. */
   function nested(edge: Flow["potential"], load: number) {
@@ -178,7 +191,7 @@ export function endplateAir(parts: Batch[], around: Flow, { cell = 0.011, viscou
         const y = level(i),
           x = backEdge(y) - 0.02,
           z = endplateBeam(y);
-        return mix(held, flow.potential(x, y + lift, z - 0.022) - flow.potential(x, y + lift, z + 0.022), stride);
+        return mix(held, beside(flow, x, y + lift, z - 0.022) - beside(flow, x, y + lift, z + 0.022), stride);
       });
       flow = potentialFlow(rear, edge, wake(load, carried));
     }
@@ -191,7 +204,7 @@ export function endplateAir(parts: Batch[], around: Flow, { cell = 0.011, viscou
   const along = (thicker: (x: number, y: number) => number) => {
     const past = outerFace(thicker);
     return flows.map((flow): Beside => {
-      const at = past((x, y, z) => flow.potential(x, y + lift, z));
+      const at = past((x, y, z) => beside(flow, x, y + lift, z));
       return (i, j, off) => {
         const sum: V = [0, 0, 0];
         for (let a = 0; a < split; a++) for (let b = 0; b < split; b++) {
@@ -214,5 +227,5 @@ export function endplateAir(parts: Batch[], around: Flow, { cell = 0.011, viscou
     lifted = layer.lifted;
     [body, wash] = along(layer.thicker);
   }
-  return { body, wash, wing: wing.wide, circulation, lifted, residual: Math.max(...flows.map(flow => flow.residual)) };
+  return { body, wash, wing: wing.wide, circulation, lifted, moved: Math.max(...flows.map(flow => flow.moved)) };
 }

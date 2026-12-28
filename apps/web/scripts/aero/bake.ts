@@ -1,5 +1,5 @@
 // Run after changing the car's shape: "bun run aero:bake" measures its body, solves the air around it, and solves its
-// wake, which needs a C++17 compiler and about 6 minutes. "bun run aero:bake body" leaves the wake alone, and takes about 2.
+// wake, which needs a C++17 compiler and about 10 minutes. "bun run aero:bake body" leaves the wake alone, and takes about 4.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

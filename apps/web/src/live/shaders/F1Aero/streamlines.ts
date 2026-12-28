@@ -862,7 +862,8 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
       // The front wing's upwash bends the approach, and its wake arrives slower.
       const heights: number[] = [];
       let drop = 0,
-        side = 0;
+        side = 0,
+        staySide = 0;
       for (let k = points.length - 4; k >= 0; k -= 4) {
         const [x, y, z] = points.slice(k, k + 3) as V;
         const next = points[k + 4] ?? x;
@@ -891,10 +892,10 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const height = y - drop + thicker + over;
         const above = height - boardBrace(z);
         const lift = Math.abs(above) < 0.03 ? (0.03 - above) * bell((x + 2.57) / 0.1) : 0;
-        // Nor the mirror's inboard stay.
+        // Nor the mirror's inboard stay, so each path keeps to the side it passes it on.
         const overStay = height - mirrorStayHeight(beside);
-        const hop =
-          Math.abs(overStay) < 0.02 && beside > 0.36 && beside < 0.51 ? (0.02 - overStay) * bell((x + 2.17) / 0.08) : 0;
+        if (!staySide && x < -2.1) staySide = Math.sign(overStay) || 1;
+        const hop = beside > 0.36 && beside < 0.51 ? staySide * Math.max(0, 0.02 - staySide * overStay) * bell((x + 2.17) / 0.08) : 0;
         // Nor the rear wing's thin stays, so each path keeps to the side it leaves them on.
         const gap = height - rearStayHeight(Math.abs(z));
         if (!side && x < 0.62) side = Math.sign(gap) || 1;

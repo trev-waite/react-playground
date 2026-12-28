@@ -1,8 +1,8 @@
-import { codeAir } from "../../src/live/shaders/F1Aero/bodyAir";
+import { codeAir, dropped } from "../../src/live/shaders/F1Aero/bodyAir";
 import { chassis } from "../../src/live/shaders/F1Aero/bodyMesh";
 import { bulkheads } from "../../src/live/shaders/F1Aero/bulkheads";
 import { airBoxes, airDims, plateBox, velocityRange } from "../../src/live/shaders/F1Aero/carField";
-import type { V } from "../../src/live/shaders/F1Aero/maths";
+import { clamp, type V } from "../../src/live/shaders/F1Aero/maths";
 import { mesher } from "../../src/live/shaders/F1Aero/mesher";
 import { slices } from "../../src/live/shaders/F1Aero/slices";
 import { endplateAir, endplateFill } from "./endplateAir";
@@ -18,8 +18,10 @@ export function sealedCar() {
 }
 
 type Parts = ReturnType<typeof sealedCar>;
-/** The whole car in a tunnel, in cells half the size the page keeps. */
-const wholeCar = (parts: Parts) => rasterize(parts, boxOver([[-5.476, 1.436], [0, 1.76], [0, 1.568]], [0.018, 0.011, 0.014]), 2, 0.02);
+/** The tunnel the whole car is solved in. Every closer box must fit inside it. */
+export const tunnel = [[-5.476, 2.588], [0, 1.76], [0, 1.568]] as const;
+/** In cells half the size the page keeps. */
+const wholeCar = (parts: Parts) => rasterize(parts, boxOver(tunnel, [0.018, 0.011, 0.014]), 2, 0.02);
 // Round each finer grid: the box it is solved in, wider than the part the page keeps, and its cells.
 const closeUps = [
   { spans: [[-3.1, -0.86], [0.4, 1.4], [0, 0.6]], spacing: [0.01, 0.0065, 0.008] },
@@ -36,8 +38,12 @@ export function* airKinds(parts: Parts, rasters: Raster[] = [wholeCar(parts), ..
     }
 }
 
-const pack = (velocity: V, kind: number) =>
-  velocity.reduce((packed, v, axis) => packed | (Math.max(0, Math.min(1023, Math.round(((v - velocityRange[0]) / velocityRange[1]) * 1023))) << (10 * axis)), kind << 30) >>> 0;
+/** Rounds to the levels `codeAir` keeps. */
+export function pack(velocity: V, kind: number) {
+  if (!velocity.every(Number.isFinite)) throw new Error("The solve left a velocity that is not a number.");
+  const level = (v: number) => clamp(Math.round((((v - velocityRange[0]) / velocityRange[1]) * 1023) / 2 ** dropped), 0, 1023 >> dropped) << dropped;
+  return velocity.reduce((packed, v, axis) => packed | (level(v) << (10 * axis)), kind << 30) >>> 0;
+}
 
 /** The air around the drawn car's bodywork. One solution rides with the body in every setup. */
 export function bodyField(note: (line: string) => void) {
@@ -46,13 +52,13 @@ export function bodyField(note: (line: string) => void) {
   const place = (i: number, j: number, k: number) => i + airDims[0] * (j + airDims[1] * k);
   const wide = wholeCar(parts),
     whole = potentialFlow(wide, x => -x);
-  note(`whole car: ${whole.iterations} rounds, residual ${whole.residual.toExponential(1)}`);
+  note(`whole car: ${whole.passes} passes, the last moved the air ${whole.moved.toExponential(1)}`);
   const flows: Flow[] = [whole],
     rasters = [wide];
   for (const box of closeUps) {
     const raster = closeRaster(parts, box),
       flow = potentialFlow(raster, whole.potential);
-    note(`close up: ${flow.iterations} rounds, residual ${flow.residual.toExponential(1)}`);
+    note(`close up: ${flow.passes} passes, the last moved the air ${flow.moved.toExponential(1)}`);
     flows.push(flow);
     rasters.push(raster);
   }
@@ -73,7 +79,7 @@ export function bodyField(note: (line: string) => void) {
       texels[place(i, j, layer + k)] = count ? pack(sum.map(v => v / count) as V, kind || 1) : 0;
     }
   const plate = endplateAir(parts, whole);
-  note(`endplate: residual ${plate.residual.toExponential(1)}, air lifts off ${Math.round(100 * plate.lifted)}% of it`);
+  note(`endplate: the last pass moved the air ${plate.moved.toExponential(1)}, air lifts off ${Math.round(100 * plate.lifted)}% of it`);
   const [across, up] = plateBox.dims;
   for (const [set, beside] of [plate.body, plate.wash].entries())
     for (let sheet = 0; sheet < plateBox.sheets; sheet++) {

@@ -99,8 +99,8 @@ export function wallLayer({ size: [nx, ny], start, step, face, away }: Wall) {
     scale();
     const direction = scaled.slice();
     let energy = dot(left, scaled);
-    const enough = 1e-10 * energy;
-    for (let round = 0; round < 1000 && energy > enough; round++) {
+    const enough = 1e-16 * energy;
+    for (let round = 0; round < 3000 && energy > enough; round++) {
       apply(direction, image);
       const length = energy / dot(direction, image);
       for (let id = 0; id < total; id++) {
@@ -112,6 +112,7 @@ export function wallLayer({ size: [nx, ny], start, step, face, away }: Wall) {
       energy = dot(left, scaled);
       for (let id = 0; id < total; id++) direction[id] = scaled[id]! + (energy / previous) * direction[id]!;
     }
+    if (!(energy <= enough)) throw new Error("The air along the wall did not settle.");
     /** Velocity in the middle of a patch of the wall, that far off it, or null where there is no wall. */
     return (i: number, j: number, off: number): V | null => {
       const q = i + j * nx;
