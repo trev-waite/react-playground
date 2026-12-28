@@ -25,7 +25,7 @@ const commit = revision(flags);
 const starts = ("first" in flags ? flags.first ?? "" : "0").split(",").map(v => v.trim() ? Number(v) : NaN);
 if (new Set(starts).size !== starts.length || starts.some(v => !Number.isSafeInteger(v) || v < 0)) throw Error("Use distinct grid starts, e.g. --first=0,40,80,17");
 const out = resolve(import.meta.dir, flags.out ?? (commit ? `results-climbs-${commit}.json` : "results-climbs.json"));
-if (commit && await Bun.file(out).exists()) throw Error(`Refusing to replace ${out}. Choose a fresh --out file.`);
+if ((commit || "out" in flags) && await Bun.file(out).exists()) throw Error(`Refusing to replace ${out}. Choose a fresh --out file.`);
 const kept = [];
 const lift = new Map<string, { whole: number; body: number }[]>();
 const pressure = new Map<string, number[]>();

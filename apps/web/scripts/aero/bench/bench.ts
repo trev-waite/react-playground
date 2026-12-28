@@ -39,9 +39,13 @@ type Row = { solver: string; flow: string; size: number; shift?: string; run: Ru
 const kept: Row[] = (await Bun.file(out).exists()) ? await Bun.file(out).json() : [];
 if (kept.some(r => !r.run || (r.solver === "new" && r.run.source !== (commit ?? "working tree")))) throw Error("Missing or different solver revision in --out. Choose a fresh file.");
 const browser = await chrome(commit);
+const selected = Object.entries(solvers).filter(([name]) => !flags.only || flags.only === name);
+for (const [name, dir] of selected) {
+  const { hash } = await browser.prepare(dir);
+  if (kept.some(r => r.run.chrome !== browser.version || (r.solver === name && r.run.bundle !== hash))) throw Error("Different solver bundle or browser in --out. Choose a fresh file.");
+}
 let failed = false;
-for (const [name, dir] of Object.entries(solvers)) {
-  if ((flags.only ?? name) !== name) continue;
+for (const [name, dir] of selected) {
   const { page, info } = await browser.open(dir);
   for (const f of picked)
     for (const size of flags.sizes ? flags.sizes.split(",").map(Number) : f.sizes) {
@@ -51,7 +55,7 @@ for (const [name, dir] of Object.entries(solvers)) {
         .evaluate(([n, s, h, u, probe]) => window.bench(n, s, h, u, probe), [f.name, size, shift, until, "slant" in flags] as const)
         .catch((e: Error) => (console.error(`${name} ${f.name} ${size}: ${e.message}`), null));
       const run = await info();
-      if (kept.some(r => r.run.chrome !== run.chrome || r.run.adapter !== run.adapter || (r.solver === name && r.run.bundle !== run.bundle))) throw Error("Different solver bundle, browser or GPU in --out. Choose a fresh file.");
+      if (kept.some(r => r.run.adapter !== run.adapter)) throw Error("Different GPU in --out. Choose a fresh file.");
       const previous = kept.findIndex(k => k.solver === name && k.flow === f.name && k.size === size && k.shift === flags.shift);
       if (previous >= 0) kept.splice(previous, 1);
       if (!got || !Object.values(got.found).every(Number.isFinite)) {

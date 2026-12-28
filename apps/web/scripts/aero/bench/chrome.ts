@@ -52,10 +52,25 @@ async function bundle(dir: string, commit?: string) {
 /** Chrome on the real GPU. `open` gives a page that has one of the solvers loaded. */
 export async function chrome(commit?: string) {
   const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--enable-unsafe-webgpu", "--enable-gpu"] });
+  const version = browser.version();
+  const harness = git("rev-parse", "HEAD").trim();
+  const dirty = !!git("status", "--porcelain", "--", ".", solvers.new);
+  // Execute the exact scripts checked against the saved results, even on a long run.
+  const scripts = new Map<string, { script: string; hash: string }>();
+  const prepare = async (dir: string) => {
+    if (commit && dir !== solvers.new) throw Error("--ref requires --only=new");
+    const cached = scripts.get(dir);
+    if (cached) return cached;
+    const script = await bundle(dir, commit);
+    const built = { script, hash: new Bun.CryptoHasher("sha256").update(script).digest("hex") };
+    scripts.set(dir, built);
+    return built;
+  };
   return {
+    version,
+    prepare,
     async open(dir: string) {
-      if (commit && dir !== solvers.new) throw Error("--ref requires --only=new");
-      const script = await bundle(dir, commit);
+      const { script, hash } = await prepare(dir);
       const page = await browser.newPage();
       page.on("pageerror", e => console.error(e.message));
       page.on("console", m => m.type() === "error" && console.error(m.text()));
@@ -65,11 +80,11 @@ export async function chrome(commit?: string) {
       await page.addScriptTag({ content: script });
       const run = {
         source: commit ?? (dir === old ? "e8e4abc" : "working tree"),
-        harness: git("rev-parse", "HEAD").trim(),
-        dirty: !!git("status", "--porcelain", "--", ".", solvers.new),
+        harness,
+        dirty,
         args: process.argv.slice(2).filter(a => !a.startsWith("--out=") && !a.startsWith("--drivaer=")),
-        bundle: new Bun.CryptoHasher("sha256").update(script).digest("hex"),
-        chrome: browser.version(),
+        bundle: hash,
+        chrome: version,
       };
       let adapter: string | undefined;
       const info = async (): Promise<Run> => {
