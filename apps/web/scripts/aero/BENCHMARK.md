@@ -112,10 +112,10 @@ The three pressure trials in `NOTES.md` used the same fresh-browser procedure as
 |---|---:|---:|---:|---:|---:|
 | Main repeat | .0140 / .0567 | .0125 / .0561 | .1093 / .0989 | .0937 / .0970 | 16/16 |
 | Branch repeat | .0291 / .0687 | .0308 / .0679 | .0990 / .0881 | .0731 / .0802 | 13/16 |
-| Two heights | .0298 / .2452 | .0302 / .2452 | .0972 / .1507 | .0551 / .0476 | 7/16 |
-| Virtual slip | .0405 / .2649 | .0409 / .2648 | .1003 / .1442 | .0648 / .0472 | 8/16 |
+| Two heights | .0298 / .2452 | .0302 / .2452 | .0972 / .1507 | .0550 / .0476 | 7/16 |
+| Virtual slip | .0405 / .2649 | .0409 / .2648 | .1003 / .1442 | .0648 / .0471 | 8/16 |
 
-Both experiments failed the 35° flow check on every start. The two-height model used our own quadratic term in place of the published data-derived mode. Rebuilding the 40 finest grids and checking interpolation weights showed that the two probes did not both draw over half their weight from open cells on 32.5% of sliding slant cells at 25° and 40.9% at 35°. The slip trial used a local plane for link lengths and kept the dedicated stationary road rule. Neither trial tests the published method in full.
+Both experiments failed the 35° flow check on every start. The two-height model used our own quadratic term in place of the published data-derived mode. Rebuilding the 40 finest grids and checking interpolation weights showed that the two probes did not both draw over half their weight from open cells on 32.5% of sliding slant cells at 25° and 40.9% at 35°. The slip trial used a local plane for link lengths and kept the dedicated stationary road rule. On the body it also removed pressure history and the correction for thin layers. Nose Cd rose from about .045 to .066–.067. This trial cannot isolate the cause. Neither trial tests the published method in full.
 
 Both reached 168 cells and peaked at 59,480,208 solver buffer bytes. The two-height runs took 11 grids each and averaged 57.1 s in the grid loop. Slip took 11 grids on four runs and 12 on four, averaging 58.0 s. Both ran in fresh browsers. Fewer grids can shorten a run. Neither advanced to other shapes.
 
