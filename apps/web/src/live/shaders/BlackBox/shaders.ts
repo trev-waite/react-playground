@@ -458,45 +458,18 @@ void main(){
   result=vec4(c+grain/255.,1.);
 }`;
 
-export const STROKE_VERTEX = `#version 300 es
-layout(location=0) in vec4 ends;
-layout(location=1) in vec4 look;
-uniform vec2 size;
-uniform vec2 center;
-uniform float dpr;
-out float across;
-out float bright;
-out float around;
-out vec2 uv;
-flat out float halfWidth;
-void main(){
-  vec2 a=ends.xy*dpr,b=ends.zw*dpr;
-  vec2 run=b-a;
-  vec2 way=run/max(length(run),1e-4);
-  vec2 side=vec2(-way.y,way.x);
-  float t=float(gl_VertexID&1),s=float(gl_VertexID>>1)*2.-1.;
-  halfWidth=.5*look.w*max(dpr,1.);
-  float pad=halfWidth+1.;
-  vec2 p=mix(a,b,t)+way*(t*2.-1.)*.5+side*s*pad;
-  across=s*pad;
-  bright=mix(look.y,look.z,t);
-  around=look.x;
-  gl_Position=vec4((p+center)/(.5*size)-1.,0.,1.);
-  uv=gl_Position.xy*.5+.5;
-}`;
-
 export const STROKE_FRAGMENT = `${HEAD}
 uniform sampler2D picture;
 uniform sampler2D depth;
 uniform vec3 tint;
 in float across;
 in float bright;
-in float around;
+in float mark;
 in vec2 uv;
 flat in float halfWidth;
 out vec4 result;
 void main(){
   float cover=clamp(halfWidth+.5-abs(across),0.,1.);
-  float hidden=textureLod(depth,uv,0.).r<around?textureLod(picture,uv,0.).a:1.;
+  float hidden=textureLod(depth,uv,0.).r<mark?textureLod(picture,uv,0.).a:1.;
   result=vec4(tint*bright*cover*hidden,1.);
 }`;

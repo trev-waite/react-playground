@@ -1,0 +1,80 @@
+import { expect, test } from "bun:test";
+import { createFlock, DRAWN, MINDED, STEP, type Flock } from "./flock";
+
+function dice(seed: number) {
+  let state = seed;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+const run = (flock: Flock, seconds: number) => {
+  for (let time = 0; time < seconds; time += STEP) flock.advance(STEP);
+};
+/** Where a bird was when it last looked about, which is what it chose its neighbours from. */
+const placeOf = (flock: Flock, bird: number) => flock.drawn.subarray(bird * DRAWN, bird * DRAWN + 3);
+const between = (a: ArrayLike<number>, b: ArrayLike<number>) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+const reach = (flock: Flock) => {
+  const { center } = flock;
+  return Math.sqrt(Array.from({ length: flock.count }, (_, i) => between(placeOf(flock, i), center) ** 2).reduce((sum, far) => sum + far, 0) / flock.count);
+};
+
+test("each bird minds exactly its nearest seven, whatever the flock has been through", () => {
+  const flock = createFlock(500, dice(5));
+  for (const seconds of [STEP, 3, 1.5]) {
+    run(flock, seconds);
+    for (let bird = 0; bird < flock.count; bird += 7) {
+      const far = Array.from({ length: flock.count }, (_, other) => (other === bird ? Infinity : between(placeOf(flock, other), placeOf(flock, bird)))).toSorted((a, b) => a - b);
+      const minded = flock.neighboursOf(bird).map(other => between(placeOf(flock, other), placeOf(flock, bird)));
+      expect(new Set(flock.neighboursOf(bird)).size).toBe(MINDED);
+      minded.toSorted((a, b) => a - b).forEach((distance, i) => expect(distance).toBeCloseTo(far[i]!, 4));
+    }
+    flock.stoop(...flock.center, [1, 0]);
+  }
+});
+
+test("an alarm passes from bird to bird, to many the falcon never came near", () => {
+  const flock = createFlock(1500, dice(6));
+  run(flock, 5);
+  expect(flock.alarmed).toBe(0);
+  flock.stoop(...flock.center, [1, 0]);
+  const near = new Set<number>();
+  const rolled = new Set<number>();
+  for (let time = 0; time < 4; time += STEP) {
+    flock.advance(STEP);
+    const { falcon } = flock;
+    for (let bird = 0; bird < flock.count; bird++) {
+      const [roll, own] = flock.drawn.subarray(bird * DRAWN + 9, (bird + 1) * DRAWN) as unknown as [number, number];
+      if (falcon && between(placeOf(flock, bird), [falcon.x, falcon.y, falcon.z]) < 27) near.add(own);
+      if (Math.abs(roll) > 1.15) rolled.add(own);
+    }
+  }
+  expect([...rolled].filter(own => !near.has(own)).length).toBeGreaterThan(300);
+  expect(rolled.size).toBeGreaterThan(flock.count * 0.7);
+});
+
+test("the falcon goes among the birds and is gone, and the flock splits, then closes as if it had not come", () => {
+  const flock = createFlock(1200, dice(7));
+  // The same flock left alone, since one spreads and gathers by itself too.
+  const calm = createFlock(1200, dice(7));
+  run(flock, 6);
+  run(calm, 6);
+  flock.stoop(90, 90, 90, [0, 1]);
+  let nearest = Infinity;
+  let split = 0;
+  for (let time = 0; time < 5; time += STEP) {
+    flock.advance(STEP);
+    calm.advance(STEP);
+    const { falcon } = flock;
+    if (falcon) for (let bird = 0; bird < flock.count; bird++) nearest = Math.min(nearest, between(placeOf(flock, bird), [falcon.x, falcon.y, falcon.z]));
+    split = Math.max(split, reach(flock) / reach(calm));
+  }
+  expect(nearest).toBeLessThan(6);
+  expect(split).toBeGreaterThan(1.1);
+  run(flock, 11);
+  run(calm, 11);
+  expect(flock.falcon).toBeNull();
+  expect(reach(flock) / reach(calm)).toBeLessThan(1.15);
+  for (let bird = 0; bird < flock.count; bird++) expect(Math.max(...Array.from(placeOf(flock, bird), Math.abs))).toBeLessThan(100);
+});

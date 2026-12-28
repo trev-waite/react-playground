@@ -1,0 +1,13 @@
+.studio {
+  --mark: #5c616b;
+  color: #2a2d33;
+  background: #ffffff;
+}
+
+.dish {
+  width: 44cqmin;
+  aspect-ratio: 3;
+  border: 2px solid #aeb4bb;
+  border-radius: 50%;
+  background: #0b0b0d;
+}

@@ -46,5 +46,8 @@ export const cardOrder: readonly string[] = [
   "shaders/AirLab",
   "shaders/TinyWorlds",
   "shaders/BlackBox",
+  "shaders/Ferrofluid",
+  "shaders/Murmuration",
+  "shaders/Iceberg",
   "buttons/SwellButton",
 ];
