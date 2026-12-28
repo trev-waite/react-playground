@@ -311,7 +311,7 @@ export function F1Aero() {
             )}
           </div>
           <div className={styles.estimate} data-hint={cockpit || undefined} data-overlay>
-            <span ref={status} className={styles.status} hidden={!!drive || !(pressure || vortices || (focus === "Volume" && show))} />
+            <span ref={status} className={styles.status} hidden={!!drive || !(pressure || vortices || ((focus === "Volume" || focus === "Sidepod") && show))} />
             {cockpit
               ? "Press, turn or drag any control"
               : drive

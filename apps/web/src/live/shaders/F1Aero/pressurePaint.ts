@@ -1,5 +1,5 @@
 import { bodyAir } from "./bodyAir";
-import { carBox } from "./carField";
+import { airDims } from "./carField";
 import { floorPlan } from "./floor";
 import { operatingLoads } from "./loads";
 import { mix, smooth } from "./maths";
@@ -8,6 +8,7 @@ import { slices } from "./slices";
 import { chordSamples, decodePressure, elementRows, floorSamples, washBoxes, washSize } from "./surfacePressure";
 import type { Settings } from "./views";
 import { wingCoordinates, wingPressures, wingWash } from "./wingPressure";
+import { chord } from "./wings";
 
 type Skin = { mesh: MeshBuffer; vertices: Float32Array };
 
@@ -15,7 +16,8 @@ type Skin = { mesh: MeshBuffer; vertices: Float32Array };
 export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, body: Skin, wings: Skin, drawCar: () => void) {
   const paintMode = gl.getUniformLocation(solid, "paintMode"),
     solvedAmount = gl.getUniformLocation(solid, "solved"),
-    floorField = gl.getUniformLocation(solid, "floorField[0]");
+    floorField = gl.getUniformLocation(solid, "floorField[0]"),
+    rearCirculation = gl.getUniformLocation(solid, "rearCirculation");
   let air: Uint32Array | undefined,
     airState: "idle" | "loading" | "failed" = "idle";
   function sampler(name: string, unit: number, target: number) {
@@ -35,7 +37,7 @@ export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, b
     sampler("washField", 10, gl.TEXTURE_2D),
   ];
   gl.activeTexture(gl.TEXTURE8);
-  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGB10_A2, ...carBox.dims);
+  gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGB10_A2, ...airDims);
   const floorCurve = new Float32Array(floorSamples);
   let key = "",
     revealed = 0;
@@ -96,6 +98,7 @@ export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, b
         gl.activeTexture(gl.TEXTURE10);
         const [w, h] = washSize;
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, w, h * washBoxes.length, 0, gl.RG, gl.FLOAT, wingWash(solution));
+        gl.uniform1f(rearCirculation, (solution.cl * chord) / 2);
         const { lead, exit } = floorPlan;
         for (let i = 0; i < floorSamples; i++) floorCurve[i] = solution.floorCp(mix(lead, exit, i / (floorSamples - 1)));
         gl.uniform1fv(floorField, floorCurve);
@@ -103,7 +106,7 @@ export function pressurePaint(gl: WebGL2RenderingContext, solid: WebGLProgram, b
       if (!revealed) {
         if (!air) return;
         gl.activeTexture(gl.TEXTURE8);
-        gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, ...carBox.dims, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV, air);
+        gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, ...airDims, gl.RGBA, gl.UNSIGNED_INT_2_10_10_10_REV, air);
       }
       revealed = reduced ? 1 : Math.min(1, revealed + dt / 420);
     },
