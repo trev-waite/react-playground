@@ -1,5 +1,5 @@
 // Run after changing the car's shape: "bun run aero:bake" measures its body, solves the air around it, and solves its
-// wake, which needs a C++17 compiler and about 10 minutes. "bun run aero:bake body" leaves the wake alone, and takes about 4.
+// wake, which needs a C++17 compiler and about 5 minutes. "bun run aero:bake body" leaves the wake alone, and takes about one.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ const { parts, upwash } = bodyShape();
 console.log("body", parts, upwash);
 // Solved before anything is written, so a solve that fails leaves every file as it was.
 const solved = await airShape();
-const air = packAir(bodyField(console.log));
+const air = packAir(await bodyField(console.log));
 await Bun.write(join(component, "bodyShapeData.ts"), `// Written by scripts/aero/bake.ts: the outside of the drawn car, in square metres and the height of its centre, and the
 // upward speed of the air it sends at each wing, over its own speed.
 export const measured = {

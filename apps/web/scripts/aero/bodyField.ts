@@ -1,3 +1,4 @@
+import { Worker } from "node:worker_threads";
 import { codeAir, dropped } from "../../src/live/shaders/F1Aero/bodyAir";
 import { chassis } from "../../src/live/shaders/F1Aero/bodyMesh";
 import { bulkheads } from "../../src/live/shaders/F1Aero/bulkheads";
@@ -5,8 +6,9 @@ import { airBoxes, airDims, plateBox, velocityRange } from "../../src/live/shade
 import { clamp, type V } from "../../src/live/shaders/F1Aero/maths";
 import { mesher } from "../../src/live/shaders/F1Aero/mesher";
 import { slices } from "../../src/live/shaders/F1Aero/slices";
+import type { Job, Replies } from "./airWorker";
 import { endplateAir, endplateFill } from "./endplateAir";
-import { boxOver, type Flow, openShare, potentialFlow, type Raster, rasterize } from "./fineAir";
+import { boxOver, openShare, potentialFlow, type Raster, rasterize, sampled, type Solved } from "./fineAir";
 
 /** The car's bodywork with its openings sealed. */
 export function sealedCar() {
@@ -23,11 +25,11 @@ export const tunnel = [[-5.476, 2.588], [0, 1.76], [0, 1.568]] as const;
 /** In cells half the size the page keeps. */
 const wholeCar = (parts: Parts) => rasterize(parts, boxOver(tunnel, [0.018, 0.011, 0.014]), 2, 0.02);
 // Round each finer grid: the box it is solved in, wider than the part the page keeps, and its cells.
-const closeUps = [
+export const closeUps = [
   { spans: [[-3.1, -0.86], [0.4, 1.4], [0, 0.6]], spacing: [0.01, 0.0065, 0.008] },
   { spans: [[-3.06, -0.78], [0, 1.2], [0.12, 1.1]], spacing: [0.012, 0.008, 0.01] },
 ] as const;
-const closeRaster = (parts: Parts, { spans, spacing }: (typeof closeUps)[number]) => rasterize(parts, boxOver(spans, spacing), 2, 0.009);
+export const closeRaster = (parts: Parts, { spans, spacing }: (typeof closeUps)[number]) => rasterize(parts, boxOver(spans, spacing), 2, 0.009);
 
 /** Every cell of the finer solutions' own rasters, as the page will read them: 3 in open air, 0 in the bodywork. */
 export function* airKinds(parts: Parts, rasters: Raster[] = [wholeCar(parts), ...closeUps.map(box => closeRaster(parts, box))]) {
@@ -45,24 +47,40 @@ export function pack(velocity: V, kind: number) {
   return velocity.reduce((packed, v, axis) => packed | (level(v) << (10 * axis)), kind << 30) >>> 0;
 }
 
+/** Starts a solve in a thread of its own. What each gives depends on its inputs alone, never on which ends first. */
+function start<J extends Job>(job: J) {
+  const worker = new Worker(new URL("./airWorker.ts", import.meta.url), { workerData: job });
+  const reply = new Promise<Replies[J]>((done, fail) => {
+    worker.once("message", done);
+    worker.once("error", fail);
+    worker.once("exit", () => fail(new Error(`The solve of the ${job} ended without an answer.`)));
+  });
+  return { worker, reply };
+}
+
 /** The air around the drawn car's bodywork. One solution rides with the body in every setup. */
-export function bodyField(note: (line: string) => void) {
+export async function bodyField(note: (line: string) => void) {
+  // Everything but the wing's flow needs the whole car's around it, and gets its own box ready meanwhile.
+  const wing = start("wing"),
+    car = start("car"),
+    cockpit = start("cockpit"),
+    inlet = start("inlet");
+  const replies = Promise.all([cockpit.reply, inlet.reply, car.reply, wing.reply]);
   const parts = sealedCar();
   const texels = new Uint32Array(airDims[0] * airDims[1] * airDims[2]);
   const place = (i: number, j: number, k: number) => i + airDims[0] * (j + airDims[1] * k);
   const wide = wholeCar(parts),
     whole = potentialFlow(wide, x => -x);
-  note(`whole car: ${whole.passes} passes, the last moved the air ${whole.moved.toExponential(1)}`);
-  const flows: Flow[] = [whole],
-    rasters = [wide];
-  for (const box of closeUps) {
-    const raster = closeRaster(parts, box),
-      flow = potentialFlow(raster, whole.potential);
-    note(`close up: ${flow.passes} passes, the last moved the air ${flow.moved.toExponential(1)}`);
-    flows.push(flow);
-    rasters.push(raster);
-  }
-  const kinds = airKinds(parts, rasters);
+  const report = (name: string, { passes, rounds, moved }: Solved) => note(`${name}: ${passes} passes of up to ${rounds} rounds, the last moved the air ${moved.toExponential(1)}`);
+  report("whole car", whole.solved);
+  for (const { worker } of [car, cockpit, inlet]) worker.postMessage({ ...whole.solved, velocity: [] });
+  const [cockpitAir, inletAir, carAir, wingAir] = await replies;
+  report("cockpit", cockpitAir.solved);
+  report("sidepod inlet", inletAir.solved);
+  report("endplate, car", carAir);
+  report("endplate, wing", wingAir);
+  const flows = [whole, sampled(cockpitAir.solved), sampled(inletAir.solved)];
+  const kinds = airKinds(parts, [wide, cockpitAir.raster, inletAir.raster]);
   for (const [n, { dims, spacing, start, layer }] of airBoxes.entries())
     for (let k = 0; k < dims[2]; k++) for (let j = 0; j < dims[1]; j++) for (let i = 0; i < dims[0]; i++) {
       const kind = kinds.next().value!;
@@ -78,8 +96,8 @@ export function bodyField(note: (line: string) => void) {
       }
       texels[place(i, j, layer + k)] = count ? pack(sum.map(v => v / count) as V, kind || 1) : 0;
     }
-  const plate = endplateAir(parts, whole);
-  note(`endplate: the last pass moved the air ${plate.moved.toExponential(1)}, air lifts off ${Math.round(100 * plate.lifted)}% of it`);
+  const plate = endplateAir(sampled(carAir), sampled(wingAir));
+  note(`endplate: air lifts off ${Math.round(100 * plate.lifted)}% of it`);
   const [across, up] = plateBox.dims;
   for (const [set, beside] of [plate.body, plate.wash].entries())
     for (let sheet = 0; sheet < plateBox.sheets; sheet++) {

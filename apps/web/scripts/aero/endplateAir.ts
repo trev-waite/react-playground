@@ -177,12 +177,12 @@ function beside(flow: Flow, x: number, y: number, z: number) {
 /** The box round the back of the car, with room behind for the wakes. */
 export const rearSpans = [[-1.5, 2.4], [0, 1.45], [0, 1.18]] as const;
 
-/** The air along the endplate's outer face, from the flow around the whole car and the car's shape. */
-export function endplateAir(parts: Batch[], around: Flow, { cell = 0.011, viscous = true } = {}) {
+/** Shapes the boxes round the back of the car, for any flow around it. */
+export function endplateBoxes(parts: Batch[]) {
   const rear = rasterize(parts, boxOver(rearSpans, [0.036, 0.022, 0.028]), 2, 0.02);
-  const close = rasterize(parts, boxOver([[-0.1, 1.06], [0.15, 1.15], [0.3, 0.84]], [cell, cell, 0.6 * cell]), 3, 0.007);
+  const close = rasterize(parts, boxOver([[-0.1, 1.06], [0.15, 1.15], [0.3, 0.84]], [0.011, 0.011, 0.0066]), 3, 0.007);
   /** The flow round the back of the car, once the endplate's back edge carries what the air there does, then close to the plate. */
-  function nested(edge: Flow["potential"], load: number) {
+  return (edge: Flow["potential"], load: number) => {
     let carried = Array.from({ length: stations }, () => 0),
       flow = potentialFlow(rear, edge, wake(load, carried));
     // Each round alone closes a little under half of what is left. A long step after every short one closes nearly all of it.
@@ -195,12 +195,13 @@ export function endplateAir(parts: Batch[], around: Flow, { cell = 0.011, viscou
       });
       flow = potentialFlow(rear, edge, wake(load, carried));
     }
-    return { wide: flow, near: potentialFlow(close, flow.potential, wake(load, carried)) };
-  }
-  // The car's flow, and what one unit of the wing's circulation adds to it.
-  const car = nested(around.potential, 0),
-    wing = nested(() => 0, 1);
-  const flows = [car.near, wing.near] as const;
+    return potentialFlow(close, flow.potential, wake(load, carried));
+  };
+}
+
+/** The air along the endplate's outer face, from the car's flow close to it, and what one unit of the wing's circulation adds to that. */
+export function endplateAir(car: Flow, wing: Flow) {
+  const flows = [car, wing];
   const along = (thicker: (x: number, y: number) => number) => {
     const past = outerFace(thicker);
     return flows.map((flow): Beside => {
@@ -216,16 +217,13 @@ export function endplateAir(parts: Batch[], around: Flow, { cell = 0.011, viscou
       };
     }) as [Beside, Beside];
   };
-  let [body, wash] = along(() => 0),
-    lifted = 0;
-  for (let pass = 0; viscous && pass < 1; pass++) {
-    const layer = displacement((i, j) => {
-      const v = body(i, j, 0),
-        w = wash(i, j, 0);
-      return v && w ? [v[0] + circulation * w[0], v[1] + circulation * w[1], v[2] + circulation * w[2]] : null;
-    });
-    lifted = layer.lifted;
-    [body, wash] = along(layer.thicker);
-  }
-  return { body, wash, wing: wing.wide, circulation, lifted, moved: Math.max(...flows.map(flow => flow.moved)) };
+  const [ideal, idealWash] = along(() => 0);
+  const speeds = Array.from({ length: across * up }, (_, q): V | null => {
+    const v = ideal(q % across, Math.floor(q / across), 0),
+      w = idealWash(q % across, Math.floor(q / across), 0);
+    return v && w ? [v[0] + circulation * w[0], v[1] + circulation * w[1], v[2] + circulation * w[2]] : null;
+  });
+  const { thicker, lifted } = displacement((i, j) => (i < 0 || j < 0 || i >= across || j >= up ? null : speeds[i + j * across]!));
+  const [body, wash] = along(thicker);
+  return { body, wash, lifted };
 }
