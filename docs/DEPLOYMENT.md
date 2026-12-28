@@ -2,6 +2,10 @@
 
 `.github/workflows/ci.yml` checks every pull request and deploys `main` to [studio.trevorwaite.com](https://studio.trevorwaite.com), a Cloudflare Worker that serves only static assets.
 
+## Caching
+
+Every response keeps Cloudflare's default, `public, max-age=0, must-revalidate`: a browser checks every file with Cloudflare on each visit. An unchanged script, style or font answers with an empty 304. Pages carry no ETag, so they download again. `check:deploy` keeps `Cache-Control` out of `_headers`, because those rules match by URL alone. A year-long rule for `/assets/*` would also cover a missing file's 404, and one rule per file runs into Cloudflare's limit of 100.
+
 ## Undo a bad deploy
 
 Find the last good version under Workers → `react-playground` → Deployments and run `bunx wrangler rollback <version-id>` in `apps/web`. Without an ID, Wrangler picks the previous deployment, which may be the same bad build deployed earlier.

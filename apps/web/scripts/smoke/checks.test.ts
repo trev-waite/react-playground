@@ -6,7 +6,7 @@ import { type Fetch, type Outcome, report, smoke } from "./checks";
 
 const ORIGIN = "https://studio.example.com";
 const LOCAL = "http://127.0.0.1:8787";
-const SECURITY = { "content-security-policy": "default-src 'self'" };
+const HEADERS = { "content-security-policy": "default-src 'self'", "cache-control": "public, max-age=0, must-revalidate" };
 const APP = (siteUrl: string, title = "Trev’s Studio") =>
   `<!doctype html><title>${title}</title><meta property="og:url" content="${siteUrl}/" /><div id="root"></div><script type="module" src="/assets/index-AbCd1234.js"></script>`;
 const SWITCH = "Controls · Trev’s Studio";
@@ -27,16 +27,16 @@ function site(siteUrl = ORIGIN): (url: URL) => Response {
   return url => {
     if (url.pathname === "/" || url.pathname === "/controls/Switch") {
       const title = url.pathname === "/" ? undefined : SWITCH;
-      return new Response(APP(siteUrl, title), { headers: { "content-type": "text/html; charset=utf-8", ...SECURITY } });
+      return new Response(APP(siteUrl, title), { headers: { "content-type": "text/html; charset=utf-8", ...HEADERS } });
     }
     if (url.pathname === "/sitemap.xml") {
       return new Response(`<urlset><url><loc>${siteUrl}/</loc></url></urlset>`, { headers: { "content-type": "application/xml" } });
     }
     if (url.pathname === "/assets/index-AbCd1234.js") {
-      return new Response("", { headers: { "content-type": "text/javascript", "cache-control": "public, immutable" } });
+      return new Response("", { headers: { "content-type": "text/javascript", etag: '"a"', ...HEADERS } });
     }
     if (url.pathname === "/og.png") return new Response("", { headers: { "content-type": "image/png" } });
-    return new Response("Nothing at this address", { status: 404, headers: { "content-type": "text/html", ...SECURITY } });
+    return new Response("Nothing at this address", { status: 404, headers: { "content-type": "text/html", ...HEADERS } });
   };
 }
 
@@ -87,7 +87,20 @@ describe("smoke checks", () => {
     const brokenScripts = (url: URL) =>
       url.pathname.startsWith("/assets/index-") ? new Response("", { status: 500 }) : site()(url);
     const { statuses } = await run(brokenScripts);
-    expect(statuses["hashed scripts load and are cached as immutable"]).toBe("fail");
+    expect(statuses["hashed scripts load, and browsers check for a newer one"]).toBe("fail");
+  });
+
+  test("a script or a 404 that browsers would keep without checking fails", async () => {
+    const kept = (url: URL) => {
+      const response = site()(url);
+      if (url.pathname.startsWith("/assets/")) response.headers.set("cache-control", "public, max-age=31536000, immutable");
+      return response;
+    };
+    const { outcomes } = await run(kept);
+    expect(outcomes.filter(outcome => outcome.status === "fail").map(outcome => outcome.name)).toEqual([
+      "hashed scripts load, and browsers check for a newer one",
+      "a missing script is a 404 that browsers check again, never the app",
+    ]);
   });
 
   test("og:url must name the site the build was made for, wherever it is served", async () => {

@@ -19,6 +19,8 @@ type Context = { origin: string; siteUrl: string; dist: string; get: (url: strin
 type Check = { name: string; run: (context: Context) => Promise<void> };
 
 const REQUEST_TIMEOUT_MS = 5_000;
+/** Cloudflare's default: a browser keeps its copy, and asks whether it is still current before each use. */
+const REVALIDATE = "public, max-age=0, must-revalidate";
 const PROBES = ["/smoke-test-unknown-slug", "/.env", "/.git/config"];
 
 const checks: Check[] = [
@@ -35,7 +37,7 @@ const checks: Check[] = [
     },
   },
   {
-    name: "hashed scripts load and are cached as immutable",
+    name: "hashed scripts load, and browsers check for a newer one",
     async run({ origin, dist, get }) {
       const html = await Bun.file(path.join(dist, "index.html")).text();
       const scripts = new Set(html.match(/\/assets\/[A-Za-z0-9_-]+\.js/g));
@@ -47,7 +49,8 @@ const checks: Check[] = [
           response.headers.get("content-type")?.includes("javascript") === true,
           `${script} content-type ${response.headers.get("content-type")}`,
         );
-        expect(response.headers.get("cache-control")?.includes("immutable") === true, `${script} is not immutable`);
+        expect(response.headers.has("etag"), `${script} has no ETag to check against`);
+        expect(response.headers.get("cache-control") === REVALIDATE, `${script} cache-control ${response.headers.get("cache-control")}`);
       }
     },
   },
@@ -83,11 +86,11 @@ const checks: Check[] = [
     }),
   ),
   {
-    name: "a missing script is a 404 that browsers won't keep, never the app",
+    name: "a missing script is a 404 that browsers check again, never the app",
     async run({ origin, get }) {
       const response = await get(`${origin}/assets/smoke-missing-AbCd1234.js`);
       expect(response.status === 404, `status ${response.status}`);
-      expect(!response.headers.get("cache-control")?.includes("immutable"), "the 404 is cached as immutable");
+      expect(response.headers.get("cache-control") === REVALIDATE, `cache-control ${response.headers.get("cache-control")}`);
       expect(!(await response.text()).includes('<div id="root">'), "served the app in place of a script");
     },
   },
