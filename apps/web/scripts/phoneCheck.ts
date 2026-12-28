@@ -27,8 +27,6 @@ const STILL = { ...PHONE, reducedMotion: "reduce" } as const;
 /** For fingers on a WebGL scene: they land the same on coarser pixels, which such a runner draws in a fraction of the time. */
 const COARSE = { ...PHONE, deviceScaleFactor: 1 };
 const SETTLE_TIMEOUT_MS = 10_000;
-/** Longer than Particle Text's dots take to fly out and come home. */
-const BURST_MS = 1500;
 /** Text sets in the runner's fallback font, a few percent wider than a phone's, so only a real shrink fails. */
 const MIN_SCALE = 0.9;
 const DRAG = { x: 40, y: 30 };
@@ -744,28 +742,25 @@ async function checkGestures() {
   const sweep = await dragger(page, send)({ x: name.x + name.width / 2, y: name.y + name.height / 2 + 60 }, 0, 120);
   if (!sweep.kept || sweep.paged) failures.push("A finger sweeping down from Particle Text's name should blow its dots about, not page the deck.");
   const canvas = await particles.locator("canvas").elementHandle();
-  const beyond = () =>
-    page.waitForFunction(
-      ({ canvas, edge }) => {
-        if (!(canvas instanceof HTMLCanvasElement)) return false;
-        const box = canvas.getBoundingClientRect();
-        const from = Math.round(((edge - box.top) * canvas.height) / box.height);
-        if (from >= canvas.height) return false;
-        const { data } = canvas.getContext("2d")!.getImageData(0, from, canvas.width, canvas.height - from);
-        return data.some((value, index) => index % 4 === 3 && value > 0);
-      },
-      { canvas, edge: name.y + 2 * name.height },
-      { timeout: BURST_MS },
-    ).then(() => true, () => false);
-  // A slow runner spaces the taps out, and dots already flown are not there to burst, so it bursts again until some fly far enough.
-  let flown = false;
-  for (const giveUp = performance.now() + SETTLE_TIMEOUT_MS; !flown && performance.now() < giveUp; ) {
-    for (let tap = 0; tap < 3; tap++) {
-      await send("touchStart", { x: name.x + name.width / 2, y: name.y + name.height / 2 });
-      await send("touchEnd");
-    }
-    flown = await beyond();
-  }
+  const beyond = page.waitForFunction(
+    ({ canvas, edge }) => {
+      if (!(canvas instanceof HTMLCanvasElement)) return false;
+      const box = canvas.getBoundingClientRect();
+      const from = Math.round(((edge - box.top) * canvas.height) / box.height);
+      if (from >= canvas.height) return false;
+      const { data } = canvas.getContext("2d")!.getImageData(0, from, canvas.width, canvas.height - from);
+      return data.some((value, index) => index % 4 === 3 && value > 0);
+    },
+    { canvas, edge: name.y + 2 * name.height },
+    { timeout: SETTLE_TIMEOUT_MS },
+  ).then(() => true, () => false);
+  // One press cannot throw a dot that far. Three in one task can, however slow the runner: no frame comes between them to carry the dots out from under the next.
+  await particles.locator("h1").getByText("Trevor Waite").evaluate((text, at) => {
+    const press = { bubbles: true, pointerId: 1, pointerType: "mouse", ...at };
+    for (let i = 0; i < 3; i++) text.dispatchEvent(new PointerEvent("pointerdown", press));
+    text.dispatchEvent(new PointerEvent("pointerup", press));
+  }, { clientX: name.x + name.width / 2, clientY: name.y + name.height / 2 });
+  const flown = await beyond;
   if (!flown) failures.push("Particle Text's dots should stay in sight a full line below its name, not vanish at the edge of a box.");
 
   await page.close();
