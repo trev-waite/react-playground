@@ -796,7 +796,7 @@ async function checkWorldGestures() {
 /** The cards that turn a measured box, and what each one's button is called. */
 const BOXES = [
   ["Black Box", "shaders/BlackBox", /^A black hole in a measured box/],
-  ["Ferrofluid", "shaders/Ferrofluid", /^A dish of magnetic liquid in a measured box/],
+  ["Ferrofluid", "shaders/Ferrofluid", /^A drop of magnetic liquid afloat with no weight in a measured box/],
   ["Murmuration", "shaders/Murmuration", /^A flock of starlings at dusk in a measured box/],
   ["Iceberg", "shaders/Iceberg", /^An iceberg afloat in a measured box/],
 ] as const;

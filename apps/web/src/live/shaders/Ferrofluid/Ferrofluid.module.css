@@ -4,10 +4,9 @@
   background: #ffffff;
 }
 
-.dish {
-  width: 44cqmin;
-  aspect-ratio: 3;
-  border: 2px solid #aeb4bb;
+.drop {
+  width: 30cqmin;
+  aspect-ratio: 1;
   border-radius: 50%;
-  background: #0b0b0d;
+  background: radial-gradient(circle at 42% 24%, #5a5e66, #0b0b0d 42%);
 }

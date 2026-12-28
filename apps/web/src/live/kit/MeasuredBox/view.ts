@@ -37,3 +37,10 @@ export function onPlane(view: View, distance: number, place: Place, height = 0):
   const reach = (height - view.toward[1] * distance) / sight[1];
   return { x: view.toward[0] * distance + sight[0] * reach, z: view.toward[2] * distance + sight[2] * reach };
 }
+
+/** Where the line of sight through a place in the picture passes, as deep in the box as a point. */
+export function levelWith(view: View, distance: number, place: Place, point: Vector): Vector {
+  const sight = sightThrough(view, place);
+  const depth = distance - dot(point, view.toward);
+  return [view.toward[0] * distance + sight[0] * depth, view.toward[1] * distance + sight[1] * depth, view.toward[2] * distance + sight[2] * depth];
+}

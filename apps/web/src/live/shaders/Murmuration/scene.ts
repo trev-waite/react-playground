@@ -1,7 +1,7 @@
 import { meanwhile } from "@/live/kit/MeasuredBox/meanwhile";
 import { boxOf } from "@/live/kit/MeasuredBox/outline";
 import type { Scene } from "@/live/kit/MeasuredBox/startBox";
-import { sightThrough, type Place, type View } from "@/live/kit/MeasuredBox/view";
+import { levelWith, type Place, type View } from "@/live/kit/MeasuredBox/view";
 import { createFlock } from "./flock";
 import { buildRenderer } from "./renderer";
 import { HALF } from "./shaders";
@@ -22,11 +22,8 @@ export function murmuration(): Scene {
 
   /** Where in the flock's own depth a line of sight passes. */
   function through(view: View, at: Place): readonly [number, number, number] {
-    const sight = sightThrough(view, at);
-    const eye = view.toward.map(axis => axis * box.distance) as [number, number, number];
-    const center = flock.center;
-    const reach = view.toward.reduce((sum, axis, i) => sum + axis * (eye[i]! - center[i]!), 0);
-    const held = (axis: 0 | 1 | 2) => Math.max(-HALF * 0.8, Math.min(HALF * 0.8, eye[axis] + sight[axis] * reach));
+    const found = levelWith(view, box.distance, at, flock.center);
+    const held = (axis: 0 | 1 | 2) => Math.max(-HALF * 0.8, Math.min(HALF * 0.8, found[axis]));
     return [held(0), held(1), held(2)];
   }
 

@@ -7,10 +7,10 @@ export function Ferrofluid() {
     <MeasuredBox
       scene={ferrofluid}
       side="5 cm"
-      label="A dish of magnetic liquid in a measured box, 5 centimetres on each side. Drag or use the arrow keys to turn it. Tap, or press Space, to bring up a magnet, and again to drop it away."
-      hint="Tap to raise or drop the magnet"
+      label="A drop of magnetic liquid afloat with no weight in a measured box, 5 centimetres on each side. Drag or use the arrow keys to turn it. Tap, or press Space, to send in a magnet, and again to send it out."
+      hint="Tap to send a magnet in or out"
       className={styles.studio!}
-      still={<span className={styles.dish} />}
+      still={<span className={styles.drop} />}
     />
   );
 }

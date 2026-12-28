@@ -1,88 +1,67 @@
-import { AWAY, DISH_RADIUS, NEAR, SIDE, SPACING, SPAN, SPIKE } from "./pool";
+import { DROPS, FLANK, HALF, REACH, SPIKES, TIP } from "./blob";
 
-/** Where things stand in the box, whose middle is the origin, in centimetres. */
-export const HALF = 2.5;
-export const LIQUID = -0.42;
-export const DISH = { bottom: LIQUID - NEAR + 0.02, rim: LIQUID + 0.2, wall: 0.07 } as const;
-export const MAGNET = { radius: 0.95, tall: HALF - AWAY - 0.02 + LIQUID } as const;
-/** Texels along each side of the surface's own map. */
-export const SKIN = 384;
+/** Texels along each side of the map of the surface. */
+export const SKIN = 288;
+/** The magnet, and then each loose drop. */
+export const BEADS = DROPS + 1;
 
 const float = (value: number) => (Number.isInteger(value) ? `${value}.` : `${value}`);
 
 const HEAD = `#version 300 es
 precision highp float;
 precision highp sampler2D;
-const float SPAN=${float(SPAN)};
-const float RADIUS=${float(DISH_RADIUS)};
-const float LIQUID=${float(LIQUID)};
+const float HALF=${float(HALF)};
 const float FLOOR=${float(-HALF)};
 `;
 
-/**
- * The surface over the whole dish, from the pattern: how far each point has moved, and which way it faces. Points are
- * drawn in toward each tip, so the sides are hollow and the tip is sharp, and out from the magnet, as its field leans.
- */
-export const SKIN_FRAGMENT = `${HEAD}
-uniform sampler2D surface;
-uniform vec3 magnet;
-uniform vec4 field;
-uniform float level;
-layout(location=0) out vec4 moved;
-layout(location=1) out vec4 facing;
-const int SIDE=${SIDE};
-float cell(ivec2 p){ return texelFetch(surface,clamp(p,ivec2(0),ivec2(SIDE-1)),0).r; }
+/** Every way out from the drop's middle, folded flat onto a square. */
+const FOLD = `
+vec2 flatten(vec3 n){
+  n/=abs(n.x)+abs(n.y)+abs(n.z);
+  vec2 p=n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x<0.?-1.:1.,n.z<0.?-1.:1.);
+  return p*${float(0.5 - 1 / SKIN)}+.5;
+}
+vec3 unfold(vec2 uv){
+  vec2 p=(uv-.5)/${float(0.5 - 1 / SKIN)};
+  vec3 n=vec3(p.x,1.-abs(p.x)-abs(p.y),p.y);
+  if(n.y<0.) n.xz=(1.-abs(n.zx))*vec2(n.x<0.?-1.:1.,n.z<0.?-1.:1.);
+  return normalize(n);
+}
+`;
+
+/** The surface all the way round, worked out once a frame: which way it faces, and how far out it is. */
+export const SKIN_FRAGMENT = `${HEAD}${FOLD}
+uniform vec4 spikes[${SPIKES}];
+uniform vec4 reach;
+uniform float body;
+uniform float egg[6];
+uniform float pear[10];
+out vec4 skin;
 void main(){
-  vec2 uv=gl_FragCoord.xy/${float(SKIN)};
-  vec2 x=(uv-.5)*SPAN;
-  // A cubic spline through the pattern, with its slope and how that bends.
-  vec2 g=uv*float(SIDE)-.5;
-  ivec2 base=ivec2(floor(g))-1;
-  vec2 f=fract(g),f2=f*f,f3=f2*f,r=1.-f;
-  vec4 wx=vec4(r.x*r.x*r.x,3.*f3.x-6.*f2.x+4.,-3.*f3.x+3.*f2.x+3.*f.x+1.,f3.x)/6.;
-  vec4 wy=vec4(r.y*r.y*r.y,3.*f3.y-6.*f2.y+4.,-3.*f3.y+3.*f2.y+3.*f.y+1.,f3.y)/6.;
-  vec4 dx=vec4(-r.x*r.x,3.*f2.x-4.*f.x,-3.*f2.x+2.*f.x+1.,f2.x)*.5;
-  vec4 dy=vec4(-r.y*r.y,3.*f2.y-4.*f.y,-3.*f2.y+2.*f.y+1.,f2.y)*.5;
-  vec4 bx=vec4(r.x,3.*f.x-2.,1.-3.*f.x,f.x),by=vec4(r.y,3.*f.y-2.,1.-3.*f.y,f.y);
-  float u=0.; vec2 du=vec2(0.); vec3 ddu=vec3(0.);
-  for(int j=0;j<4;j++){
-    vec4 row=vec4(cell(base+ivec2(0,j)),cell(base+ivec2(1,j)),cell(base+ivec2(2,j)),cell(base+ivec2(3,j)));
-    float a=dot(row,wx),b=dot(row,dx),c=dot(row,bx);
-    u+=a*wy[j]; du+=vec2(b*wy[j],a*dy[j]); ddu+=vec3(c*wy[j],b*dy[j],a*by[j]);
+  vec3 n=unfold(gl_FragCoord.xy/${float(SKIN)});
+  float far=body;
+  vec3 slope=vec3(0.);
+  for(int i=0;i<${SPIKES};i++){
+    float turned=2.-2.*dot(n,spikes[i].xyz);
+    if(turned>.8) continue;
+    float s=sqrt(max(0.,turned)+${float(TIP * TIP)});
+    float h=spikes[i].w*exp((${float(TIP)}-s)*${float(1 / FLANK)});
+    far+=h;
+    slope+=spikes[i].xyz*(h*${float(1 / FLANK)}/s);
   }
-  const float per=float(SIDE)/SPAN;
-  du*=per; ddu*=per*per;
-
-  // The pull here, and its slope.
-  vec2 away=x-magnet.xy;
-  float reach2=field.x*field.x,spread=1.+dot(away,away)/reach2;
-  float pull=field.y/(spread*spread*spread);
-  vec2 dpull=-6.*pull/(spread*reach2)*away;
-
-  float share=max(0.,u+${float(SPIKE.floor)})/${float(SPIKE.top)};
-  float tall=sqrt(pull)*${float(SPIKE.tall)};
-  float s=pow(share,${float(SPIKE.power)});
-  float s1=share>0.?s*${float(SPIKE.power / SPIKE.top)}/share:0.;
-  float s2=share>1e-3?s1*${float((SPIKE.power - 1) / SPIKE.top)}/share:0.;
-  float h=tall*s+${float(SPIKE.mound)}*pull+level;
-  vec2 dh=tall*s1*du+(tall*s*.5/max(pull,1e-6)+${float(SPIKE.mound)})*dpull;
-  vec3 ddh=tall*(s1*ddu+s2*vec3(du.x*du.x,du.x*du.y,du.y*du.y));
-
-  // The wall holds the liquid's edge a little way up it.
-  float out_=length(x),near=exp(min(0.,out_-RADIUS)/.07);
-  vec2 way=x/max(out_,1e-4);
-  float still=1.-smoothstep(RADIUS-.35,RADIUS-.05,out_);
-  h+=.05*near; dh+=way*.05/.07*near;
-
-  // Never so far that the surface would fold over at a tip.
-  const float bend=${float((2 * Math.PI) / SPACING)}*${float((2 * Math.PI) / SPACING)};
-  float draw=still*min(.0125,.62/(bend*max(tall,.05)));
-  float lean=.16*still*max(0.,h-level);
-  vec2 shift=draw*dh+lean*away;
-  moved=vec4(shift.x,h,shift.y,share);
-  vec3 px=vec3(1.+draw*ddh.x+lean,dh.x,draw*ddh.y);
-  vec3 pz=vec3(draw*ddh.y,dh.y,1.+draw*ddh.z+lean);
-  facing=vec4(normalize(cross(pz,px)),h);
+  float s=sqrt(max(0.,2.-2.*dot(n,reach.xyz))+${float(REACH.tip ** 2)});
+  float h=reach.w*exp((${float(REACH.tip)}-s)*${float(1 / REACH.flank)});
+  far+=h;
+  slope+=reach.xyz*(h*${float(1 / REACH.flank)}/s);
+  vec3 q=n*n;
+  far+=dot(vec3(egg[0],egg[1],egg[2]),q)+egg[3]*n.x*n.y+egg[4]*n.x*n.z+egg[5]*n.y*n.z;
+  slope+=vec3(2.*egg[0]*n.x+egg[3]*n.y+egg[4]*n.z,2.*egg[1]*n.y+egg[3]*n.x+egg[5]*n.z,2.*egg[2]*n.z+egg[4]*n.x+egg[5]*n.y);
+  far+=pear[0]*q.x*n.x+pear[1]*q.y*n.y+pear[2]*q.z*n.z+pear[3]*q.x*n.y+pear[4]*q.x*n.z+pear[5]*q.y*n.x+pear[6]*q.y*n.z+pear[7]*q.z*n.x+pear[8]*q.z*n.y+pear[9]*n.x*n.y*n.z;
+  slope+=vec3(3.*pear[0]*q.x+2.*pear[3]*n.x*n.y+2.*pear[4]*n.x*n.z+pear[5]*q.y+pear[7]*q.z+pear[9]*n.y*n.z,
+    3.*pear[1]*q.y+pear[3]*q.x+2.*pear[5]*n.y*n.x+2.*pear[6]*n.y*n.z+pear[8]*q.z+pear[9]*n.x*n.z,
+    3.*pear[2]*q.z+pear[4]*q.x+pear[6]*q.y+2.*pear[7]*n.z*n.x+2.*pear[8]*n.z*n.y+pear[9]*n.x*n.y);
+  slope-=n*dot(slope,n);
+  skin=vec4(normalize(n*far-slope),far);
 }`;
 
 /** The camera, for anything drawn in the round. */
@@ -115,7 +94,8 @@ vec3 studio(vec3 p,vec3 d){
   vec3 back=-normalize(vec3(toward.x,0.,toward.z));
   float up_=d.y;
   vec3 c=mix(vec3(.4,.4,.41),vec3(.07,.073,.08),smoothstep(-.05,.6,up_));
-  if(up_<0.) c=mix(vec3(.4),vec3(.5),smoothstep(0.,-.6,up_));
+  // Straight down is the liquid's own shadow.
+  if(up_<0.) c=mix(vec3(.4),vec3(.1),smoothstep(0.,-.85,up_));
   if(up_>.02){
     vec3 hit=p+d*(LIGHT_Y-p.y)/up_;
     vec2 q=vec2(dot(hit,right),dot(hit,back)-2.6);
@@ -139,136 +119,123 @@ vec3 shown(vec3 c){
 }
 `;
 
-export const LIQUID_VERTEX = `${HEAD}${CAMERA}
-layout(location=0) in vec2 place;
-uniform sampler2D moved;
-centroid out vec2 home;
-centroid out vec3 point;
-void main(){
-  home=place;
-  vec3 m=textureLod(moved,place/SPAN+.5,0.).xyz;
-  point=vec3(place.x+m.x,LIQUID+m.y,place.y+m.z);
-  gl_Position=seen(point);
-}`;
-
-export const LIQUID_FRAGMENT = `${HEAD}${STUDIO}
-uniform vec3 eye;
-uniform sampler2D moved;
-uniform sampler2D facing;
-centroid in vec2 home;
-centroid in vec3 point;
-out vec4 result;
-void main(){
-  vec2 uv=home/SPAN+.5;
-  vec3 n=normalize(textureLod(facing,uv,0.).xyz);
-  vec3 v=normalize(eye-point);
+/** What a black liquid mirrors, but for `clear`, the share of it that is not more of the same liquid. */
+const INKY = `
+vec3 inky(vec3 p,vec3 n,vec3 v,float clear){
   float front=dot(n,v);
   // Edge on, a surface mirrors all it sees, in a line thinner than a pixel that would break into dots.
   if(front<.13) n=normalize(n+v*(.13-front));
-  vec3 d=reflect(-v,n);
-  // What it mirrors is often another spike, which is as black as it is.
-  float clear=1.;
-  float reach=.05;
-  for(int i=0;i<7;i++){
-    vec3 q=point+d*reach;
-    if(q.y>LIQUID+1.6||dot(q.xz,q.xz)>RADIUS*RADIUS) break;
-    float over=q.y-LIQUID-textureLod(moved,q.xz/SPAN+.5,0.).y;
-    clear=min(clear,smoothstep(-.09,.05+.1*reach,over));
-    reach*=1.55;
+  vec3 c=studio(p,reflect(-v,n))*mix(.1,1.,clear);
+  return c*mirror(dot(n,v),.05)+vec3(.0016,.0015,.0018);
+}
+`;
+
+/** Points are drawn in toward each tip, where the surface bends most. */
+export const LIQUID_VERTEX = `${HEAD}${FOLD}${CAMERA}
+layout(location=0) in vec3 way;
+uniform vec4 spikes[${SPIKES}];
+uniform vec3 middle;
+uniform sampler2D skin;
+centroid out vec3 point;
+void main(){
+  vec3 drawn=vec3(0.);
+  for(int i=0;i<${SPIKES};i++){
+    float c=dot(way,spikes[i].xyz);
+    if(c>.7) drawn+=(spikes[i].xyz-way*c)*exp((c-1.)*22.)*min(1.,spikes[i].w*4.);
   }
-  vec3 c=studio(point,d)*mix(.1,1.,clear);
-  float f=mirror(dot(n,v),.05);
-  result=vec4(shown(c*f+vec3(.0016,.0015,.0018)),1.);
+  vec3 n=normalize(way+drawn*.55);
+  point=n*textureLod(skin,flatten(n),0.).w;
+  gl_Position=seen(middle+point);
 }`;
 
-/** A turned shape: each vertex is a radius and a height, with which way it faces, swept round. */
-export const LATHE_VERTEX = `${HEAD}${CAMERA}
-layout(location=0) in vec4 outline;
-layout(location=1) in float turn;
-uniform vec3 origin;
-centroid out vec3 point;
-centroid out vec3 normal;
+export const LIQUID_FRAGMENT = `${HEAD}${FOLD}${STUDIO}${INKY}
+uniform vec3 eye;
+uniform vec3 middle;
+uniform sampler2D skin;
+centroid in vec3 point;
+out vec4 result;
 void main(){
-  vec2 way=vec2(cos(turn),sin(turn));
-  point=origin+vec3(way.x*outline.x,outline.y,way.y*outline.x);
-  normal=vec3(way.x*outline.z,outline.w,way.y*outline.z);
+  vec3 n=normalize(textureLod(skin,flatten(normalize(point)),0.).xyz);
+  vec3 v=normalize(eye-middle-point),d=reflect(-v,n);
+  // What it mirrors is often another spike, which is as black as it is.
+  float clear=1.,reach=.05;
+  for(int i=0;i<6;i++){
+    vec3 q=point+d*reach;
+    float out_=length(q);
+    clear=min(clear,smoothstep(-.09,.05+.1*reach,out_-textureLod(skin,flatten(q/out_),0.).w));
+    reach*=1.6;
+  }
+  result=vec4(shown(inky(middle+point,n,v,clear)),1.);
+}`;
+
+export const BEAD_VERTEX = `${HEAD}${CAMERA}
+layout(location=0) in vec3 way;
+uniform vec4 beads[${BEADS}];
+centroid out vec3 normal;
+centroid out vec3 point;
+flat out int which;
+void main(){
+  vec4 bead=beads[gl_InstanceID];
+  which=gl_InstanceID;
+  normal=way;
+  point=bead.xyz+way*bead.w;
   gl_Position=seen(point);
 }`;
 
-/** Clear glass: seen by its edges and what it mirrors. Below the liquid's edge, what is behind it is black. */
-export const GLASS_FRAGMENT = `${HEAD}${STUDIO}
+/** The loose drops, and the magnet: a polished steel ball, which comes and goes at the box's sides. */
+export const BEAD_FRAGMENT = `${HEAD}${STUDIO}${INKY}
 uniform vec3 eye;
-uniform sampler2D moved;
-uniform bool filled;
-centroid in vec3 point;
+uniform vec4 beads[${BEADS}];
+uniform vec4 drop;
 centroid in vec3 normal;
+centroid in vec3 point;
+flat in int which;
 out vec4 result;
 void main(){
-  vec3 n=normalize(normal),v=normalize(eye-point);
-  float facing=abs(dot(n,v));
-  if(dot(n,v)<0.) n=-n;
-  if(facing<.2) n=normalize(n+v*(.2-facing));
-  float f=mirror(facing,.045);
-  vec3 c=studio(point,reflect(-v,n))*f;
-  float level=filled?LIQUID+textureLod(moved,normalize(point.xz)*(RADIUS-.012)/SPAN+.5,0.).y:0.;
-  float full=filled?smoothstep(.012,-.012,point.y-level)*smoothstep(${float(DISH.bottom + 0.05)},${float(DISH.bottom + 0.075)},point.y):0.;
-  // Glass seen along itself is grey-green and hides more.
-  float body=mix(.05,.5,pow(1.-facing,2.5));
-  vec3 lit=shown(c+vec3(.52,.58,.57)*body*.6);
-  float cover=clamp(body+f*1.4+dot(c,vec3(.2)),0.,1.);
-  vec3 dark=shown(c*.45+vec3(.002));
-  result=mix(vec4(lit*cover,cover),vec4(dark,1.),full);
-}`;
-
-/** Nickel plate, darker the closer it lies under the dish. */
-export const MAGNET_FRAGMENT = `${HEAD}${STUDIO}
-uniform vec3 eye;
-uniform float under;
-centroid in vec3 point;
-centroid in vec3 normal;
-out vec4 result;
-void main(){
-  vec3 n=normalize(normal),v=normalize(eye-point);
-  vec3 d=reflect(-v,n);
+  vec3 n=normalize(normal),v=normalize(eye-point),d=reflect(-v,n);
+  // The big drop, as a round thing in the way of what this mirrors.
+  vec3 to=drop.xyz-point;
+  float along=dot(to,d),past=length(to-d*max(along,0.));
+  float clear=along>0.?smoothstep(drop.w*.85,drop.w*1.15,past):1.;
+  if(which>0){ result=vec4(shown(inky(point,n,v,clear)),1.); return; }
   vec3 c=studio(point,d);
-  // The dish and what it holds stand between the magnet and the light overhead.
-  float hidden=smoothstep(${float(DISH_RADIUS + 0.5)},${float(DISH_RADIUS - 0.5)},length(point.xz+d.xz*max(0.,${float(DISH.bottom)}-point.y)/max(d.y,.05)));
-  c=mix(c,vec3(.05),d.y>0.?hidden*.93:0.);
-  if(d.y<0.){
-    // Its side mirrors the floor: dark close in, where the dish's shadow lies, and white beyond.
-    vec2 floor_=point.xz+d.xz*(FLOOR-point.y)/min(d.y,-.02);
-    c=mix(vec3(.05,.052,.058),vec3(1.05),smoothstep(1.,3.6,length(floor_)));
-  }
-  c*=mix(.55,1.,smoothstep(0.,1.2,under))*mix(.6,1.,smoothstep(FLOOR,FLOOR+.25,point.y+.12));
-  result=vec4(shown(c*vec3(.72,.7,.67)*mix(.8,1.,mirror(dot(n,v),0.))),1.);
+  if(d.y<0.) c=mix(vec3(.42),vec3(1.),smoothstep(0.,-.5,d.y));
+  c=mix(vec3(.01),c*vec3(.6,.61,.63),clear)*mix(.62,1.,smoothstep(0.,.8,dot(n,v)));
+  vec3 out_=abs(beads[0].xyz)-HALF;
+  float there=1.-smoothstep(0.,.55,max(out_.x,max(out_.y,out_.z)));
+  result=vec4(shown(c),1.)*there;
 }`;
 
 export const FLOOR_VERTEX = `${HEAD}${CAMERA}
 out vec2 place;
 void main(){
-  place=(vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.)*${float(HALF)};
+  place=(vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.)*HALF;
   gl_Position=seen(vec3(place.x,FLOOR,place.y));
 }`;
 
-/** The soft shadows that the dish and the magnet leave on the box's floor. */
+/** The soft shadows that all of it leaves on the box's floor, fainter and wider the higher it floats. */
 export const FLOOR_FRAGMENT = `${HEAD}
-uniform vec3 magnet;
+uniform vec4 drop;
+uniform vec4 beads[${BEADS}];
 uniform vec2 thrown;
 in vec2 place;
 out vec4 result;
-float disc(vec2 p,float radius,float soft){ return 1.-smoothstep(radius-soft,radius+soft,length(p)); }
+float shade(vec4 ball){
+  if(ball.w<=0.) return 0.;
+  float high=max(0.,ball.y-FLOOR-ball.w*.8),soft=.12+.42*high,wide=ball.w*ball.w;
+  vec2 off=place-ball.xz-thrown*high;
+  return .66*wide/(wide+soft*soft)*exp(-dot(off,off)/(wide+soft*soft));
+}
 void main(){
-  float up_=magnet.z;
-  float dark=.13*disc(place-thrown*2.2,RADIUS,1.05)+.1*disc(place-thrown,RADIUS,.6);
-  float touch=mix(.62,.2,smoothstep(0.,1.1,up_));
-  dark=1.-(1.-dark)*(1.-touch*disc(place-magnet.xy-thrown*up_*.6,${float(MAGNET.radius)},.09+.5*up_));
+  float light=1.-shade(drop);
+  for(int i=0;i<${BEADS};i++) light*=1.-shade(beads[i]);
   // Gone before the box's own edges, which would otherwise cut it off.
   vec2 edge=smoothstep(${float(HALF)},${float(HALF - 0.7)},abs(place));
-  dark*=edge.x*edge.y;
+  float dark=(1.-light)*edge.x*edge.y;
   result=vec4(vec3(.03,.035,.05)*dark,dark);
 }`;
 
-/** Lays the smoothed picture of the dish on the page. */
+/** Lays the smoothed picture on the page. */
 export const LAY_FRAGMENT = `${HEAD}
 uniform sampler2D picture;
 uniform vec4 frame;
