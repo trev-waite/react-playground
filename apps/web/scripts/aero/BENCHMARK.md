@@ -23,6 +23,27 @@ The old solver is Air Lab before the climb, taken from git at `e8e4abc` with onl
 
 Run GPU jobs one at a time. The climb budget counts time stepping the solver. The new output also shows total time inside the grid loop, including setup, averaging, load reads and any probes. This is a serial benchmark. The card overlaps grid construction with solving and spends time drawing. Peak solver memory now includes the temporary transfer buffers alongside both grids. It excludes the renderer, browser and optional probe readback.
 
+### Compare with main
+
+From the repository root, close other GPU jobs and run these in order. Use the same machine and Chrome throughout. The first pair measures the bare floor. The second pair takes about 16 minutes. A tolerance miss sets exit code 1. Look for `Completed 8 climbs` in each log to distinguish a completed comparison from a crash. Keep every miss.
+
+```sh
+git fetch origin main
+base=$(git rev-parse origin/main)
+out=$(mktemp -d)
+echo "$out"
+bun run --cwd apps/web air:bench Floor --only=new --sizes=71,143 --ref="$base" --out="$out/main-floor.json"
+bun run --cwd apps/web air:bench Floor --only=new --sizes=71,143 --out="$out/trial-floor.json"
+bun run --cwd apps/web air:check Ahmed --first=0,40,80,17 --slant --ref="$base" --out="$out/main.json"
+bun run --cwd apps/web air:check Ahmed --first=0,40,80,17 --slant --out="$out/trial.json"
+```
+
+`--ref` reads a compatible solver, grid ladder and estimator from Git. Omit it for edits in the working tree. Both use this benchmark’s shapes, references, upstream pressure reading, safety check and support subtraction. Older compatible solvers get a counter for temporary transfer buffers. This assumes matching module paths and the same solve budget. If changing `loads.ts` itself, check that the shared measurement code still compares the intended versions.
+
+Use fresh output paths. Each row records the source, benchmark commit, local edit flag, run options, bundled script fingerprint, browser and adapter information Chrome discloses. Save the patch for uncommitted trials. Discard runs interrupted by other GPU work. Reverse the order on a repeat before trusting a small difference.
+
+Compare the two body error summaries, fitted ranges, individual slope loads and speeds, grid loop time and peak bytes. If the [physics checks](NOTES.md#how-to-judge-a-change) hold, repeat both climb commands without `Ahmed` for all tuning shapes. Run both with `--held` last. Use separate files for each set. Test the card and run `bun run check` and `bun run check:built` after the GPU benchmarks.
+
 ## References
 
 A value inside a range counts as right, and one outside it is measured from the nearer end.
@@ -72,6 +93,8 @@ With supports included, the predicted lift change from 25° to 35° was .271 on 
 A repeat on the same eight starts and grids reproduced the branch errors above, including the missed 35° interval. It checks repeatability and adds no independent samples. Both shapes reached 168 cells in 12 grids. The grid loop averaged 58.9 s and solver buffers peaked at 59.5 MB for this pair. `--slant` now also reports the estimated pressure drag on the slope. Project the panel force onto its normal, take the streamwise component and average the finest grids within each start. The four-start means were .0990 and .0881.
 
 **Pressure reference check.** The historical main benchmark read pressure relative to the outlet. I repeated the eight Ahmed climbs with main’s solver and estimator using the card’s upstream reading on both versions. Each new main climb ran in a fresh Chrome process. A one-second check discarded and restarted climbs if it detected another Chromium GPU process. This cannot rule out every source of contention. Main also reached 168 cells in 12 grids, averaging 60.1 s in the loop with the same peak buffer size. Its slant pressure Cd was .1093 and .0989. Substituting just the eight new climbs in the historical ten-shape comparison moved main’s drag miss from 6.455% to 6.453% without stilts. The two body errors in the table were unchanged to four decimals.
+
+**Git comparison repeat.** Using `--ref`, main `3a551391` ran first, then branch `608380be`, eight Ahmed climbs each in one browser per version. Both reached 168 cells in 12 grids every time. Mean grid loops took 59.1 and 58.7 s respectively with the same peak of 59,480,600 solver buffer bytes. Main missed four original limits and the branch missed none. With the supports removed before fitting, main still had lower mean absolute Cd / Cl errors (.0140 / .0567 against .0291 / .0687) and covered 16/16 measurements against 13/16. With whole-model weights the errors were .0125 / .0561 and .0308 / .0678. This repeats the two bodies only.
 
 Replaying the branch estimator on main’s original airflow alone gives 6.02% drag and 4.58% lift on the original score. The remaining change includes variation in how many grids fit. The original peak of 138,555,352 bytes omitted 502,864 bytes during the largest transfer. I rebuilt all 1,092 transfers from the two sets of saved grid sizes and positions and checked the solved cell counts. This counts buffer sizes. Actual GPU residency was not measured. Historical tables below use stepping time and exclude temporary allocations.
 

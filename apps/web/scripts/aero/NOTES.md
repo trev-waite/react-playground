@@ -2,6 +2,12 @@
 
 What to know before changing the solver: what is still off, what was tried, and how to judge the next idea. `AirLab.md` has the method and `BENCHMARK.md` the numbers.
 
+## Resume here
+
+**Keep this branch for experiments.** At `608380be` the floor was closer, but the ten-shape drag miss was 7.39% against 6.46% on main when comparing the Ahmed bodies at 40 m/s without supports. Fitting the bodies separately also favoured main. See [Branch against main](BENCHMARK.md#branch-against-main) for why the original score looks better.
+
+Start each round with a fresh main comparison using [the same benchmark](BENCHMARK.md#compare-with-main). Keep the last useful checkpoint as a second control so a load improvement cannot quietly undo the floor fix. Write the proposed mechanism, what it should change in the air and the rejection rule before running. Keep one change at a time. Record the commits, machine and measurements here or in `BENCHMARK.md` so the next round can start without old chat or local files.
+
 ## What is still off
 
 **The floor improved, the slant is still wrong.** The fixed road used to report roughly the right friction while slowing the air far too much. The limiter contributes, but easing it is unnecessary. The velocity boundary could also take momentum. On a complete stationary floor face the solver now reflects the straight link and sets the difference of each diagonal pair so that only the wall law's shear leaves in that direction. The fixed section's length starts a model length before the nose. Moving belts, corners, slots without an open probe and laminar walls keep their old treatment.
@@ -20,6 +26,8 @@ The 8° wing from position 17 gave drag of 0.0416 on the last grid but only 0.02
 
 ## Next
 
+**Untested lead.** Check the thin layer of fast air leaving the roof before changing the wall again. Measure its speed and thickness at the edge and over the slope across starts. Compare the 25° speeds with the seven measured stations over the edge and slope separately from the wake. Test whether a change in how the solver damps that layer moves the speeds toward the measurements while preserving reverse flow low on the 35° slope. A better wake average alone can hide a worse slope.
+
 The wall law's filtered pressure gradient starts from zero on every grid. At 168 cells, clearing just that history restored 98% of the gap in lower slant speed between a normal climb and continuing the first fine grid. Carrying it between equal-sized grids also slowed the flow on all four 25° climbs. See the controlled comparison in `BENCHMARK.md`. The target is to keep the 25° flow attached even after the wall layer has settled, with 35° still separated. DrivAer has now been seen. Choose another geometry before the next independent test.
 
 ## How to judge a change
@@ -27,6 +35,7 @@ The wall law's filtered pressure gradient starts from zero on every grid. At 168
 - **Set the rule first.** Write down what would make you drop it, then climb every tuning shape from places 0, 40, 80 and 17. A change that wins on single fine grids can lose over climbs.
 - **Never trust one grid position.** Where a surface cuts the cells sways a load as much as cell size does.
 - **Split loads by part** before believing a total. Check raw loads as well as extrapolation. A joint fix must bring 25° slant pressure drag closer to .140 (measured at a higher Reynolds number), widen the drag gap, preserve opposite lower flow directions on all starts and keep the bare floor close. Check the 40 m/s body loads without supports at both angles and report both lift errors in coefficient units.
+- **Before proposing a merge**, beat fresh main on both bodies together for drag and lift error with both ways of removing the supports. Keep the floor ratio within .90–1.10 at both sizes. Confirm lower ten-shape drag miss without trading away lift, error coverage or stability. Check the time, grids reached and peak solver buffers against main. Keep the same budget, references and tolerances. A passing site build cannot establish accuracy.
 - **Compare like with like:** the same shapes in both means, and the old solver on grids picked by how long they take.
 - **Keep the held-out shapes for last.** They are marked in `bench/cases.ts`.
 - **Try the card too.** The race car, a dropped-in STL and a quick change of speed each hid a bug the benchmark passed.
