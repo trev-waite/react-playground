@@ -11,15 +11,13 @@ type Props<T extends string> = {
   glyph?: string;
   /** Opens above the button, for one near the bottom edge. */
   up?: boolean;
-  /** One more line under the choices, that does something else. */
-  extra?: { text: string; hint: string; onSelect: () => void };
   onSelect: (value: T) => void;
 };
 
 const chevron = "M8 10l4 4 4-4";
 
 /** One choice of several, folded into a button that shows the current one. */
-export function Menu<T extends string>({ label, value, options, glyph, up, extra, onSelect }: Props<T>) {
+export function Menu<T extends string>({ label, value, options, glyph, up, onSelect }: Props<T>) {
   const box = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const text = options.find(o => o.value === value)?.text ?? value;
@@ -82,19 +80,6 @@ export function Menu<T extends string>({ label, value, options, glyph, up, extra
               {o.hint && <small>{o.hint}</small>}
             </button>
           ))}
-          {extra && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                close();
-                extra.onSelect();
-              }}
-            >
-              {extra.text}
-              <small>{extra.hint}</small>
-            </button>
-          )}
         </div>
       )}
     </div>
