@@ -11,7 +11,9 @@ import {
   LIGHT_FRAGMENT,
   LIGHT_HEIGHT,
   LIGHT_WIDTH,
+  MAP_FAR,
   MAP_HEIGHT,
+  MAP_NEAR,
   MAP_WIDTH,
   MOST_BODIES,
   NOISE_FRAGMENT,
@@ -29,6 +31,9 @@ const GLOW_LEVELS = 6;
 const GRAIN_SIZE = 0.17;
 /** The gas is mapped this often. In between, the trace turns the map as each orbit turns. */
 const GAS_SECONDS = 0.06;
+/** How far up the gas map a radius lies, as a share. */
+const upMap = (radius: number) => Math.log(Math.min(MAP_FAR, Math.max(MAP_NEAR, radius)) / MAP_NEAR) / Math.log(MAP_FAR / MAP_NEAR);
+const grainSize = (star: Star) => GRAIN_SIZE + Math.min(0.4, star.torn * 0.035);
 /** How far from the hole the picture shows any gas, in tangents. */
 const DISC_REACH = (DISC_EDGE + 1) / Math.sqrt(CAMERA_DISTANCE ** 2 - (DISC_EDGE + 1) ** 2);
 
@@ -117,7 +122,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
     gas: uniformsOf(gl, programs.gas, ["noise", "seconds"]),
     light: uniformsOf(gl, programs.light, ["gas"]),
     grain: uniformsOf(gl, programs.grain, ["glow", "size"]),
-    trace: uniformsOf(gl, programs.trace, ["paths", "spans", "gas", "light", "center", "scale", "toward", "right", "up", "flare", "bodies", "stretch", "bodyCount", "torn", "thread", "since", "coarse"]),
+    trace: uniformsOf(gl, programs.trace, ["paths", "spans", "gas", "light", "center", "scale", "toward", "right", "up", "flare", "bodies", "stretch", "bodyCount", "torn", "band", "thread", "since", "coarse"]),
     shrink: uniformsOf(gl, programs.shrink, ["picture", "texel", "first"]),
     grow: uniformsOf(gl, programs.grow, ["picture", "size", "texel", "weight"]),
     finish: uniformsOf(gl, programs.finish, ["picture", "glow", "size"]),
@@ -268,7 +273,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
       gl.bindBuffer(gl.ARRAY_BUFFER, aliveBuffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, star.alive);
       gl.uniform1f(uniforms.grain.glow, (16 * glowOf(star)) / GRAINS);
-      gl.uniform1f(uniforms.grain.size, GRAIN_SIZE + Math.min(0.4, star.torn * 0.035));
+      gl.uniform1f(uniforms.grain.size, grainSize(star));
       gl.drawArraysInstanced(gl.POINTS, 0, GRAINS, 2);
     }
     gl.disable(gl.BLEND);
@@ -322,11 +327,16 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
       const count = Math.min(MOST_BODIES, bodies.length);
       for (let i = 0; i < count; i++) {
         const body = bodies[i]!;
-        bodyData.set([body.x, body.y, body.radius, body.strength], i * 4);
-        stretchData.set([body.along[0], body.along[1], body.length, body.swept], i * 4);
+        bodyData.set([body.x, body.y, 1 / body.radius ** 2, body.strength], i * 4);
+        stretchData.set([body.along[0], body.along[1], 1 - 1 / body.length ** 2, body.swept], i * 4);
       }
       gl.uniform1i(at.bodyCount, count);
       gl.uniform1i(at.torn, torn.length > 0 ? 1 : 0);
+      if (torn.length > 0) {
+        const low = upMap(Math.min(...torn.map(star => star.nearest - grainSize(star))));
+        const high = upMap(Math.max(...torn.map(star => star.furthest + grainSize(star))));
+        gl.uniform2f(at.band, (low + high) / 2, (high - low) / 2 + 2 / MAP_HEIGHT);
+      }
       gl.uniform1f(at.since, seconds - mapped);
       gl.uniform1f(at.coarse, Math.min(1, Math.max(0, (1.5 - size.pixelWidth / size.width) * 2)));
       if (count > 0) {
