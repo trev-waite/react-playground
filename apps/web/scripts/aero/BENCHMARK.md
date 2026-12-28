@@ -100,6 +100,16 @@ The main run used benchmark `ed2fada1` before it recorded its own commit. The br
 
 Replaying the branch estimator on main’s original airflow alone gives 6.02% drag and 4.58% lift on the original score. The remaining change includes variation in how many grids fit. The original peak of 138,555,352 bytes omitted 502,864 bytes during the largest transfer. I rebuilt all 1,092 transfers from the two sets of saved grid sizes and positions and checked the solved cell counts. This counts buffer sizes. Actual GPU residency was not measured. Historical tables below use stepping time and exclude temporary allocations.
 
+### Roof and time step trials
+
+Fresh Chrome 159 runs on the same Radeon compared main `1a62b263` with `8d0aac8d` and one change at a time. Four starts at each slope, 40 m/s. Main and the branch took 58.8 and 59.0 s on average and both peaked at 59.5 MB of solver buffers. With the whole model’s weights, mean absolute body Cd / Cl errors were .0125 / .0561 and .0308 / .0679. The last rows of the dropped table in `NOTES.md` use these weights unless stated otherwise. Runs interrupted by another detected Chromium GPU process were discarded.
+
+Fitting the body separately, main’s air scored .0140 / .0567 with its estimator and .0202 / .0623 with the branch estimator. Branch air scored .0300 / .0638 with main’s estimator and .0291 / .0687 with its own. The choice of estimator explains some of the gap. Main wins with either one held fixed.
+
+For the branch and trials, temporary probes sampled mean streamwise speed every 5 mm vertically above the centreline at the roof edge and 50, 100 and 150 mm along the slope. On the branch the first sample reaching 36 m/s in the average over finest grids and starts was at 10, 25, 40 and 50 mm for 25° and 10, 40, 65 and 90 mm for 35°. These heights are vertical, not wall distances or measured layer thicknesses. Main lacked these extra probes. At the seven published stations around the 25° roof and slant the mean absolute miss was 2.32 m/s on main and 2.45 on the branch, averaging the finest grids within each start before scoring.
+
+With the minimum lattice speed lowered from .08 to .06, the lower 25° flow on the 168-cell grids in the first ten grids fell from .466 to .328 of inlet speed. The bare floor test sets its own lattice speed of .08 and its own grid. It cannot verify changes to tunnel layout, time step or climb schedule.
+
 ## Stationary floor
 
 Compared with checkpoint `0c37c60f` in the same Chrome on the Radeon above, one GPU job at a time. The acceptance rule was lower drag and lift miss on the tuning climbs, a better bare floor, opposite flow directions at the lower slants from every start, and no unstable shape. **The floor was kept for its bare-floor physics. It fails the earlier joint rule** requiring closer 25° slant drag and a wider gap between angles. The floor-specific rule omitted those requirements. No reference, limit, error formula, climb or moving belt changed.
