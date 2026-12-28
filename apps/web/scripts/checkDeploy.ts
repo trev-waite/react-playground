@@ -164,8 +164,9 @@ export async function deployProblems(dist: string, publicDir: string, cards: rea
   if (rules.length > MAX_HEADER_RULES) {
     problems.push(`dist/_headers has ${rules.length} rules; Cloudflare applies only ${MAX_HEADER_RULES}`);
   }
-  if (rules.some(rule => rule.trim() === "/assets/*")) {
-    problems.push("dist/_headers caches all of /assets/*, so a missing file's 404 would be kept for a year");
+  // `_headers` matches by URL alone, so a rule meant for a file also covers the 404 served while that file is missing.
+  if (/^\s+(?:!\s*)?cache-control\b/im.test(headers)) {
+    problems.push("dist/_headers sets Cache-Control, which a missing file's 404 would get too");
   }
 
   for (const file of distFiles) {

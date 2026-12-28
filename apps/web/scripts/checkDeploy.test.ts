@@ -227,9 +227,22 @@ describe("deploy allowlist", () => {
     expect(problems).toContain("public/favicon.svg is not a regular file");
   });
 
-  test("refuses caching all of /assets/* and more header rules than Cloudflare applies", async () => {
-    const blanket = await build({ _headers: "/*\n  X-Content-Type-Options: nosniff\n\n/assets/*\n  Cache-Control: immutable\n" });
-    expect(blanket).toEqual(["dist/_headers caches all of /assets/*, so a missing file's 404 would be kept for a year"]);
+  test("refuses any cache rule in _headers, which a missing file's 404 would get too", async () => {
+    for (const rule of [
+      "/assets/*\n  Cache-Control: immutable",
+      "/*\n  cache-control: public, max-age=60",
+      "/assets/index-AbCd1234.js\n\tCache-Control: immutable",
+      "/assets/*\n  ! Cache-Control",
+    ]) {
+      expect(await build({ _headers: `/*\n  X-Content-Type-Options: nosniff\n\n${rule}\n` })).toEqual([
+        "dist/_headers sets Cache-Control, which a missing file's 404 would get too",
+      ]);
+    }
+    const shipped = await Bun.file(path.join(import.meta.dir, "../public/_headers")).text();
+    expect(await build({ _headers: shipped })).toEqual([]);
+  });
+
+  test("refuses more header rules than Cloudflare applies", async () => {
     const tooMany = await build({ _headers: Array.from({ length: 101 }, (_, i) => `/a${i}\n  X: y\n`).join("") });
     expect(tooMany).toEqual(["dist/_headers has 101 rules; Cloudflare applies only 100"]);
   });
