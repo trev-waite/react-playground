@@ -3,7 +3,7 @@ import { createSolver, solverPipelines } from "air-solver/solver";
 import { pack, type Packed, WALL } from "../../../src/live/shaders/AirLab/pack";
 import { packCell } from "./packCell";
 import { estimate } from "../../../src/live/shaders/AirLab/estimate";
-import { average, type Sample, wild } from "../../../src/live/shaders/AirLab/loads";
+import { average, estimateBody, type Sample, wild } from "../../../src/live/shaders/AirLab/loads";
 import { brief, ladder, nextSize, rungAt, work } from "../../../src/live/shaders/AirLab/ladder";
 import { frontalArea } from "../../../src/live/shaders/AirLab/mesh";
 import { boxTree } from "./box";
@@ -40,6 +40,8 @@ type Step = Result & { size: number; peak: number; transfer: number; grown: numb
 type Sum = { value: Record<string, number>; error: Record<string, number>; parts: Record<string, [number, number]>; peak: number; seconds: number };
 declare global {
   interface Window {
+    adapter: string;
+    fitBody(steps: Step[]): ReturnType<typeof estimateBody>;
     climb(name: string, detail: number, first?: number, probe?: boolean): Promise<Step[]>;
     /** What the app would show after these grids. */
     sum(steps: Step[]): Sum;
@@ -51,6 +53,8 @@ let gpu: Promise<GPUDevice> | undefined;
 const open = () =>
   (gpu ??= (async () => {
     const adapter = (await navigator.gpu.requestAdapter({ powerPreference: "high-performance" }))!;
+    const { vendor, architecture, device: id, description } = adapter.info;
+    window.adapter = [vendor, architecture, id, description].filter(Boolean).join(" ") || "undisclosed";
     const { maxStorageBufferBindingSize, maxBufferSize, maxStorageBuffersPerShaderStage } = adapter.limits;
     const device = await adapter.requestDevice({
       requiredFeatures: (["shader-f16"] as const).filter(f => adapter.features.has(f)),
@@ -490,6 +494,7 @@ window.climb = async (name, detail, first = 0, probe = false) => {
     const t0 = performance.now();
     const got = await body({ ...f, from: start, until }, size, seat, from, o => (from = o), probe);
     const transfer = from!.solver.transferBytes;
+    if (!Number.isFinite(transfer)) throw Error("Missing transfer buffer size");
     out.push({ ...got, size, transfer, peak: held + got.memory + transfer, grown: (performance.now() - t0) / 1000 - got.seconds });
     spent += got.seconds;
     pace = got.seconds / work(path, k, at);
@@ -498,6 +503,10 @@ window.climb = async (name, detail, first = 0, probe = false) => {
   from?.solver.dispose();
   return out;
 };
+window.fitBody = steps => estimateBody(steps.map(s => s.size), steps.map(s => {
+  const [x, y] = s.parts!.Stilts!;
+  return [s.found.Cd! - x, s.found.Cl! - y];
+}));
 window.sum = steps => {
   const { Cd, Cl } = steps[steps.length - 1]!.found;
   const read = (of: string, size: number) => estimate(steps.map(s => s.size), steps.map(s => s.found[of]!), size);

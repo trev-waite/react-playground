@@ -13,7 +13,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { checkOut } from "./baseline";
 import { flows, profileMiss } from "./cases";
-import { chrome, old, solvers } from "./chrome";
+import { chrome, old, revision, solvers } from "./chrome";
 import type { Result } from "./page";
 
 const flags = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith("--")).map(a => a.slice(2).split("=") as [string, string]));
@@ -29,17 +29,20 @@ function missed(name: string, found: Record<string, number>) {
 }
 
 if (!picked.length) throw Error("No matching flows");
+const commit = revision(flags);
+if (commit && flags.only !== "new") throw Error("Use --only=new with --ref");
 if (flags.only && !Object.hasOwn(solvers, flags.only)) throw Error("Use --only=old or --only=new");
 if (!flags.only || flags.only === "old") await checkOut(old);
-const out = resolve(import.meta.dir, flags.out ?? "results.json");
+const out = resolve(import.meta.dir, flags.out ?? (commit ? `results-${commit}.json` : "results.json"));
 await mkdir(dirname(out), { recursive: true });
-type Row = { solver: string; flow: string; size: number; shift?: string } & Omit<Result, "trace"> & { trace: Result["trace"] };
+type Row = { solver: string; flow: string; size: number; shift?: string; run?: { source: string } } & Result;
 const kept: Row[] = (await Bun.file(out).exists()) ? await Bun.file(out).json() : [];
-const browser = await chrome();
+if (kept.some(r => r.solver === "new" && (r.run?.source ?? "working tree") !== (commit ?? "working tree"))) throw Error("Different solver revision in --out. Choose a fresh file.");
+const browser = await chrome(commit);
 let failed = false;
 for (const [name, dir] of Object.entries(solvers)) {
   if ((flags.only ?? name) !== name) continue;
-  const page = await browser.open(dir);
+  const { page, info } = await browser.open(dir);
   for (const f of picked)
     for (const size of flags.sizes ? flags.sizes.split(",").map(Number) : f.sizes) {
       const shift = flags.shift?.split(",").map(Number) as [number, number] | undefined;
@@ -55,7 +58,7 @@ for (const [name, dir] of Object.entries(solvers)) {
         await Bun.write(out, JSON.stringify(kept));
         continue;
       }
-      kept.push({ solver: name, flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
+      kept.push({ solver: name, run: await info(), flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
       const values = Object.entries(got.found).map(([k, v]) => `${k} ${v.toPrecision(4)}`);
       const off = missed(f.name, got.found);
       console.log(`${name.padEnd(5)} ${f.name.padEnd(20)} ${String(size).padStart(4)}  ${values.join("  ")}  ${off === undefined ? "" : `off ${(100 * off).toFixed(1)}%  `}${(got.cells / 1e6).toFixed(2)}M cells  ${(got.memory / 2 ** 20).toFixed(1)} MiB  ${got.seconds.toFixed(1)} s  ${(got.rate / 1e6).toFixed(0)}M/s`);
