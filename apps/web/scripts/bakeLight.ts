@@ -23,6 +23,7 @@ const worlds: Record<string, World> = {
   halftone: { file: "halftone", name: "halftone", sky: [0.62, 0.38, 0.62], sun: [1.05, 0.62, 0.52] },
   survey: { file: "survey", name: "survey", sky: [0.72, 0.76, 0.8], sun: [1.2, 1.04, 0.84] },
   onsen: { file: "onsen", name: "onsen", sky: [0.72, 0.74, 0.8], sun: [1.15, 1.0, 0.84] },
+  cay: { file: "cay", name: "cay", sky: [0.18, 0.32, 0.58], sun: [0.38, 0.61, 0.92] },
   solstice: { file: "solstice", name: "solstice", sky: [0.74, 0.74, 0.76], sun: [1.2, 1.0, 0.78] },
 };
 

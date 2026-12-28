@@ -1,3 +1,4 @@
+import { person } from "./person";
 import { describe, expect, test } from "bun:test";
 import { packGeometry, STATIC_BYTES } from "./geometry";
 import { Mesh, STRIDE } from "./mesh";
@@ -5,7 +6,7 @@ import { PLINTH, SKY_PANEL } from "./horizon";
 import { openWorld, worlds as catalog } from "./worlds";
 import { solstice } from "./solstice";
 import { halftone } from "./halftone";
-import { actionClock, framing, openingView, viewScale, type Diorama } from "./scene";
+import { actionClock, framing, openingView, viewScale, type Camera, type Diorama } from "./scene";
 import { route, town } from "./town";
 import { flight, ride, trails, vehicles } from "./traffic";
 
@@ -386,4 +387,22 @@ test("cockpits fit the reusable scratch mesh on consecutive vehicle changes", ()
     expect(vertices.length).toBeGreaterThan(0);
     expect(vertices.every(Number.isFinite)).toBe(true);
   }
+});
+
+test("Noël Cay keeps the distant ocean moving on foot, within the reusable animation buffer", () => {
+  const island = worlds.find(world => world.name === "Noël Cay")!;
+  const water = new Mesh(4800);
+  const buffer = water.vertices().buffer;
+  function extent(view: Camera) {
+    water.clear();
+    island.animate!(water, 2, 0, view);
+    const points = water.vertices();
+    let farthest = 0;
+    for (let i = 0; i < points.length; i += STRIDE) farthest = Math.max(farthest, Math.hypot(points[i]!, points[i + 2]!));
+    return farthest;
+  }
+  const view = openingView(island);
+  expect(extent(view)).toBeLessThan(13);
+  expect(extent({ ...view, inside: person(island.walk!) })).toBeGreaterThan(100);
+  expect(water.vertices().buffer).toBe(buffer);
 });

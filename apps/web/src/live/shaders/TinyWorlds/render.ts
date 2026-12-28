@@ -339,6 +339,7 @@ uniform bool mirror;
 uniform sampler2D reflected;
 uniform bool depthOnly;
 uniform vec2 resolution;
+uniform float seconds;
 ${art.fragment}
 void main() {
   if (backdrop) { result = vec4(background(worldPos.xy), 1.); return; }
@@ -402,6 +403,7 @@ void main() {
         "mirror",
         "reflected",
         "resolution",
+        "seconds",
       ] as const);
       const post = uniformsOf(gl, finish, [
         "size",
@@ -812,6 +814,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.enable(gl.DEPTH_TEST);
     gl.bindTexture(gl.TEXTURE_2D, depth.map);
     gl.uniform1f(camera.action, action);
+    gl.uniform1f(camera.seconds, seconds);
     gl.uniform1i(camera.sun, 0);
     gl.uniform1i(camera.overhead, 1);
     gl.uniform1i(camera.grain, 2);

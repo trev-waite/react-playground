@@ -15,4 +15,5 @@ export const worlds: readonly [Diorama, ...World[]] = [
   { name: "Survey", load: () => import("./survey").then(module => module.survey) },
   { name: "Onsen", load: () => import("./onsen").then(module => module.onsen) },
   { name: "Solstice", load: () => import("./solstice").then(module => module.solstice) },
+  { name: "Noël Cay", load: () => import("./cay").then(module => module.cay) },
 ];
