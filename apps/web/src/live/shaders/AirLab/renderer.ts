@@ -368,7 +368,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
         vortexGroup = null;
       }
       // Camera orbiting the model centre; short, tall and wide models fill the frame alike.
-      const size = Math.max(hi[0] - lo[0], 1.9 * (hi[1] - lo[1]), (hi[2] - (mesh.half ? -hi[2] : lo[2])) * 0.9);
+      const size = Math.max(hi[0] - lo[0], 2.65 * (hi[1] - lo[1]), (hi[2] - (mesh.half ? -hi[2] : lo[2])) * 0.9);
       const center: V3 = [(lo[0] + hi[0]) / 2 + view.pan[0] * L, (p.road ? hi[1] * 0.35 : (lo[1] + hi[1]) / 2) + view.pan[1] * L, 0];
       const dist = (1.55 * size * Math.max(1, 1.5 / (W / H))) / view.zoom;
       eye = [

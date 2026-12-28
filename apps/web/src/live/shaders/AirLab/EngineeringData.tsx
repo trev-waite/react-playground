@@ -71,19 +71,19 @@ function TapChart({ taps }: { taps: Taps }) {
 }
 
 const checks = [
-  ["Ahmed body 25°", "Cd", "0.307 ± 0.047", "0.285–0.299"],
-  ["", "Cl", "0.35 ± 0.13", "0.345"],
-  ["Ahmed body 35°", "Cd", "0.282 ± 0.065", "0.257–0.260"],
-  ["Wing 0°", "Cd", "0.011 ± 0.003", "0.012"],
-  ["Wing 4°, theory", "Cl", "0.287 ± 0.029", "0.300–0.315"],
-  ["", "Cd", "0.016 ± 0.004", "0.017–0.018"],
-  ["Wing 8°, theory", "Cl", "0.602 ± 0.052", "0.600–0.630"],
-  ["", "Cd", "0.031 ± 0.007", "0.035–0.037"],
-  ["Cube", "Cd", "1.11 ± 0.16", "1.05"],
-  ["Disc", "Cd", "1.20 ± 0.11", "1.17"],
-  ["Square plate", "Cd", "1.21 ± 0.12", "1.18–1.28"],
-  ["Rod, end on", "Cd", "0.76 ± 0.09", "0.81–0.85"],
-  ["Sphere, tripped", "Cd", "0.14 ± 0.02", "0.10–0.20"],
+  ["Ahmed body 25°", "Cd", "0.307", "0.047", "0.285–0.299"],
+  ["", "Cl", "0.35", "0.13", "0.345"],
+  ["Ahmed body 35°", "Cd", "0.282", "0.065", "0.257–0.260"],
+  ["Wing 0°", "Cd", "0.011", "0.003", "0.012"],
+  ["Wing 4°, theory", "Cl", "0.287", "0.029", "0.300–0.315"],
+  ["", "Cd", "0.016", "0.004", "0.017–0.018"],
+  ["Wing 8°, theory", "Cl", "0.602", "0.052", "0.600–0.630"],
+  ["", "Cd", "0.031", "0.007", "0.035–0.037"],
+  ["Cube", "Cd", "1.11", "0.16", "1.05"],
+  ["Disc", "Cd", "1.20", "0.11", "1.17"],
+  ["Square plate", "Cd", "1.21", "0.12", "1.18–1.28"],
+  ["Rod, end on", "Cd", "0.76", "0.09", "0.81–0.85"],
+  ["Sphere, tripped", "Cd", "0.14", "0.02", "0.10–0.20"],
 ] as const;
 
 /** Where the numbers come from: pressure along the model, loads by part, the grid, and how the solver does on published shapes. */
@@ -136,13 +136,13 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
         )}
         {report.readings.length > 0 && (
           <p>
-            <b>Error.</b> The solve climbs from a coarse grid to a fine one, and each grid sits differently on the model. The figures weigh all {report.readings.length} so far. How well they agree, and how close such solves come to published shapes, sets the ±, which should hold the true value nine times in ten.
+            <b>What ± means.</b> Air Lab aims for a 90% range using how much the readings change as the grid gets finer and shifts around the model. All grids can share the same error. So far it has used {report.readings.length} {report.readings.length === 1 ? "grid" : "grids"}.
           </p>
         )}
         {plan && report.cells > 0 && (
           <p>
             <b>Grid.</b> {(report.cells / 1e6).toFixed(1)}M cells in {plan.levels} levels, {mm(finest(plan))} at the finest, placed where the surface bends, near the road and in the wake.{" "}
-            {Math.round(report.memory / 2 ** 20)} MB for the air, {Math.round(report.all / 2 ** 20)} MB with everything drawn, {Math.round(report.rate / 1e6)}M cell updates a second, Re {(plan.reynolds / 1e6).toFixed(1)}M, Mach{" "}
+            {Math.round(report.memory / 1e6)} MB for this grid, {Math.round(report.all / 1e6)} MB including the view, {Math.round(report.rate / 1e6)}M cell updates a second during the solve, Re {(plan.reynolds / 1e6).toFixed(1)}M, Mach{" "}
             {(plan.speed / 343).toFixed(2)}.
           </p>
         )}
@@ -155,7 +155,7 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
           <b>Vortices.</b> Liutex, the rotating part of the velocity gradient with shear removed. Boundary layers do not show; only turning air does.
         </p>
         <p>
-          <b>Checked against.</b>
+          <b>How close are the results?</b> Each Air Lab value averages four solves. The ± comes from one solve. Wing references come from theory.
         </p>
         <table>
           <thead>
@@ -167,18 +167,21 @@ export function EngineeringData({ title, model, report, figures, vehicle, cautio
             </tr>
           </thead>
           <tbody>
-            {checks.map(([name, what, ours, theirs], k) => (
+            {checks.map(([name, what, ours, error, theirs], k) => (
               <tr key={k}>
                 <td>{name}</td>
                 <td>{what}</td>
-                <td>{ours}</td>
+                <td>{ours}<span className={styles.uncertainty}> ± {error}</span></td>
                 <td>{theirs}</td>
               </tr>
             ))}
           </tbody>
         </table>
         <p>
-          Each is the mean of four full solves, with the error one of them shows. Lift on the 25° body matches partly by luck: single solves end from 19% low to 25% high, and much finer cells settle near 0.19. The race car is a generic shape with no measured data, so trust differences between setups more than its absolute loads.
+          The Ahmed loads include the stilts. On the 25° body, individual lift readings ranged from 19% low to 25% high. The race car has no measured reference.
+        </p>
+        <p>
+          Loads combine readings from all grids. The view can keep moving after the final load reading.
         </p>
       </div>
     </aside>
