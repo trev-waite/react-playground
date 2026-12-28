@@ -318,7 +318,8 @@ Sight look(vec2 q,float share,float ahead){
         float lod=max(0.,.5*log2(max(fine*reached*reached*grazing,rough*far*u*u)))+(crossing>0?float(crossing)*1.5-.5:0.);
         float outer=smoothstep(4.2,7.5,r);
         float gathered=0.,stuff=0.,heat=0.,relief=0.;
-        if(torn&&abs(uv.y-band.x)<band.y+exp2(lod)*${float(3 / MAP_HEIGHT)}){
+        // Closer in than the map goes, its lowest row is what is read.
+        if(torn&&abs(max(0.,uv.y)-band.x)<band.y+exp2(lod)*${float(3 / MAP_HEIGHT)}){
           stuff=textureLod(thread,uv,lod).r;
           // The star's stuff keeps to a thread about as deep as it is wide.
           if(stuff>0.) stuff*=.7*run*within(wayBefore.y,wayAfter.y,.3*u);
