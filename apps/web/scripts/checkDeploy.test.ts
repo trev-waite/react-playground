@@ -85,12 +85,6 @@ describe("deploy allowlist", () => {
     ]);
   });
 
-  test("a component route cannot put HTML under the immutable asset rule", async () => {
-    const card = { ...CONTROLS, members: [...CONTROLS.members, { slug: "assets/Switch" }] };
-    const problems = await build({ "assets/Switch.html": page(MEMBER) }, {}, undefined, [card]);
-    expect(problems).toEqual(["dist/assets/Switch.html is not on the allowlist"]);
-  });
-
   test("refuses any page that is not a route's, even an exact copy of the app", async () => {
     expect(await build({ "admin.html": "<h1>admin</h1>", "controls/Dial.html": INDEX })).toEqual([
       "dist/admin.html is not on the allowlist",
@@ -233,19 +227,19 @@ describe("deploy allowlist", () => {
     expect(problems).toContain("public/favicon.svg is not a regular file");
   });
 
-  test("refuses a blanket asset rule without the 404 Worker, including for direct visits", async () => {
-    const blanket = await build({ _headers: "/*\n  X-Content-Type-Options: nosniff\n\n/assets/*\n  Cache-Control: immutable\n" });
-    expect(blanket).toEqual(["dist/_headers caches /assets/* without routing missing files and navigations to the 404 Worker"]);
-    const config = await Bun.file(path.join(import.meta.dir, "../wrangler.json")).json();
-    const headers = await Bun.file(path.join(import.meta.dir, "../public/_headers")).text();
-    const check = (settings: object) =>
-      build({ _headers: headers }, {}, async dist => {
-        await writeFile(path.join(dist, "../wrangler.json"), JSON.stringify(settings));
-      });
-    expect(await check({ ...config, compatibility_flags: [] })).toEqual(blanket);
-    expect(await check({ ...config, main: undefined })).toEqual(blanket);
-    expect(await check({ ...config, assets: { ...config.assets, run_worker_first: true } })).toEqual(blanket);
-    expect(await check(config)).toEqual([]);
+  test("refuses any cache rule in _headers, which a missing file's 404 would get too", async () => {
+    for (const rule of [
+      "/assets/*\n  Cache-Control: immutable",
+      "/*\n  cache-control: public, max-age=60",
+      "/assets/index-AbCd1234.js\n\tCache-Control: immutable",
+      "/assets/*\n  ! Cache-Control",
+    ]) {
+      expect(await build({ _headers: `/*\n  X-Content-Type-Options: nosniff\n\n${rule}\n` })).toEqual([
+        "dist/_headers sets Cache-Control, which a missing file's 404 would get too",
+      ]);
+    }
+    const shipped = await Bun.file(path.join(import.meta.dir, "../public/_headers")).text();
+    expect(await build({ _headers: shipped })).toEqual([]);
   });
 
   test("refuses more header rules than Cloudflare applies", async () => {

@@ -41,19 +41,6 @@ const LEAKS: [RegExp, string][] = [
   [/data-prototype-versions/, "a prototype card that still shows several versions (pick one with `bun run --cwd apps/web prototype pick`)"],
 ];
 
-async function routesMissesToWorker(dist: string): Promise<boolean> {
-  const config = Bun.file(path.join(dist, "../wrangler.json"));
-  if (!(await config.exists())) return false;
-  const { main, assets, compatibility_flags } = await config.json();
-  return (
-    main === "./worker.ts" &&
-    assets?.binding === "ASSETS" &&
-    assets.not_found_handling === "404-page" &&
-    !assets.run_worker_first &&
-    compatibility_flags?.includes("assets_navigation_has_no_effect")
-  );
-}
-
 /** Every entry under `root`. Anything but a plain file or folder (a symlink above all) is `irregular`: uploads follow links. */
 async function listFiles(root: string, prefix = ""): Promise<{ files: string[]; irregular: string[] }> {
   const entries = await readdir(path.join(root, prefix), { withFileTypes: true }).catch(() => []);
@@ -177,8 +164,9 @@ export async function deployProblems(dist: string, publicDir: string, cards: rea
   if (rules.length > MAX_HEADER_RULES) {
     problems.push(`dist/_headers has ${rules.length} rules; Cloudflare applies only ${MAX_HEADER_RULES}`);
   }
-  if (rules.some(rule => rule.trim() === "/assets/*") && !(await routesMissesToWorker(dist))) {
-    problems.push("dist/_headers caches /assets/* without routing missing files and navigations to the 404 Worker");
+  // `_headers` matches by URL alone, so a rule meant for a file also covers the 404 served while that file is missing.
+  if (/^\s+(?:!\s*)?cache-control\b/im.test(headers)) {
+    problems.push("dist/_headers sets Cache-Control, which a missing file's 404 would get too");
   }
 
   for (const file of distFiles) {
@@ -192,10 +180,7 @@ export async function deployProblems(dist: string, publicDir: string, cards: rea
       continue;
     }
     const route = pages.get(file);
-    const allowed = file.startsWith("assets/")
-      ? HASHED_ASSET.test(file)
-      : route || shipped.includes(file) || code.includes(file) || GENERATED_FILES.includes(file);
-    if (!allowed) {
+    if (!route && !shipped.includes(file) && !code.includes(file) && !GENERATED_FILES.includes(file) && !HASHED_ASSET.test(file)) {
       problems.push(`dist/${file} is not on the allowlist`);
       continue;
     }
