@@ -185,6 +185,8 @@ uniform int bodyCount;
 uniform bool torn;
 // Seconds since the gas was mapped.
 uniform float since;
+// 1 on a screen whose pixels are big enough to show the steps, 0 on a dense one.
+uniform float coarse;
 layout(location=0) out vec4 result;
 layout(location=1) out vec4 depth;
 const float PI=3.14159265359;
@@ -252,7 +254,7 @@ Sight look(vec2 q,float share,float ahead){
     float first=max(inside.x,middle-reach);
     float last=min(middle+reach,inside.y);
     if(first>=last) continue;
-    float steps=max(6.,(crossing>0?20.:mix(20.,32.,smoothstep(.1,.4,reach)))*share);
+    float steps=max(6.,(crossing>0?20.:mix(mix(20.,32.,smoothstep(.1,.4,reach)),36.,coarse))*share);
     // A steep ray needs its steps close to the plane, where the inner disc is thin; one that skims needs them evenly along its way.
     float x0=tan(clamp(first+lean,.06,PI-.06)-.5*PI),x1=tan(clamp(last+lean,.06,PI-.06)-.5*PI);
     bool even=last+lean<PI-.06;
@@ -284,7 +286,7 @@ Sight look(vec2 q,float share,float ahead){
         float y=.5*way.y,dy=wayAfter.y-wayBefore.y;
         // Blurred to whichever is longer, a pixel's reach across the gas or the step just taken along it, so neither skips detail.
         float grazing=min(12.,run/max(.004,abs(dy)*r));
-        float lod=max(0.,log2(CELLS*max(pixel*(D+r)*u*sqrt(grazing),run*u*.48)))+float(crossing)*1.5;
+        float lod=max(0.,log2(CELLS*max(pixel*(D+r)*u*sqrt(grazing),run*u*mix(.48,.6,coarse))))+float(crossing)*1.5;
         float outer=smoothstep(4.2,7.5,r);
         float gathered=0.,stuff=0.,heat=0.,relief=0.;
         if(torn){

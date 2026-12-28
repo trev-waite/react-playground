@@ -117,7 +117,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
     gas: uniformsOf(gl, programs.gas, ["noise", "seconds"]),
     light: uniformsOf(gl, programs.light, ["gas"]),
     grain: uniformsOf(gl, programs.grain, ["glow", "size"]),
-    trace: uniformsOf(gl, programs.trace, ["paths", "spans", "gas", "light", "center", "scale", "toward", "right", "up", "flare", "bodies", "stretch", "bodyCount", "torn", "thread", "since"]),
+    trace: uniformsOf(gl, programs.trace, ["paths", "spans", "gas", "light", "center", "scale", "toward", "right", "up", "flare", "bodies", "stretch", "bodyCount", "torn", "thread", "since", "coarse"]),
     shrink: uniformsOf(gl, programs.shrink, ["picture", "texel", "first"]),
     grow: uniformsOf(gl, programs.grow, ["picture", "size", "texel", "weight"]),
     finish: uniformsOf(gl, programs.finish, ["picture", "glow", "size"]),
@@ -328,6 +328,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
       gl.uniform1i(at.bodyCount, count);
       gl.uniform1i(at.torn, torn.length > 0 ? 1 : 0);
       gl.uniform1f(at.since, seconds - mapped);
+      gl.uniform1f(at.coarse, Math.min(1, Math.max(0, (1.5 - size.pixelWidth / size.width) * 2)));
       if (count > 0) {
         gl.uniform4fv(at.bodies, bodyData);
         gl.uniform4fv(at.stretch, stretchData);
