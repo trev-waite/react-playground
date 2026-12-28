@@ -298,8 +298,8 @@ function gill({ grid }: Mesher, s: number) {
   });
 }
 
-/** The engine cover, from the airbox to the two cooling exits either side of the tailpipe. */
-export function cover(car: Mesher) {
+/** The engine cover, from the airbox to the two cooling exits either side of the tailpipe, one part between yields. */
+export function* cover(car: Mesher) {
   const { grid } = car;
   const skin = (x: number, v: number, inset = 0, cap?: number): V => {
     const p = coverSkin(x, angle(v), cap),
@@ -338,6 +338,7 @@ export function cover(car: Mesher) {
     },
     true,
   );
+  yield;
   // A strip behind the seam shows through where the three surfaces' facets part.
   grid(pearl, 1, columns, (u, v) => skin(airboxFoot + 0.0003 + 0.006 * u, v, 0.0008), true);
   const tail = coverTail,
@@ -355,6 +356,7 @@ export function cover(car: Mesher) {
     true,
   );
   for (const s of [-1, 1]) {
+    yield;
     outlets(car, s);
     gill(car, s);
     // Along the shut line, which the paint draws.
@@ -365,6 +367,7 @@ export function cover(car: Mesher) {
     ] as const)
       car.fastener([x, y, s * coverWidth(x, y)], s, 0.004);
   }
+  yield;
   // The fin grows out of the spine's ridge and thins to a trailing edge that leans back towards its foot, with one small step.
   grid(paint, 48, 64, (u, v) => {
     const around = 2 * v - 1,

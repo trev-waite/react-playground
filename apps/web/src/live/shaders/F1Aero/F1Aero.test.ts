@@ -953,6 +953,9 @@ test("power unit ranges partition the mesh and every vertex has a valid rigid tr
     expect(p.end).toBeGreaterThan(first);
     expect(p.end % 3).toBe(0);
     first = p.end;
+    // The shade of a part that turns is drawn again every frame, and the rest of it only once.
+    expect(p.turning % 3).toBe(0);
+    for (let i = p.start; i < p.end; i++) if (car.vertices[car.indices[i]! * 10 + 9]! > 0 !== i >= p.turning) throw new Error(`The ${p.part} mixes what turns with what stands still`);
   }
   expect(first).toBe(car.indices.length);
   let highest = 0;

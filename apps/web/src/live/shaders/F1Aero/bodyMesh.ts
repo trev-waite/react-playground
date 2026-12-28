@@ -80,8 +80,9 @@ export function* chassisSteps(car: Mesher) {
     panel([0, 0.21, 1.02 * s]);
     yield;
   }
-  cover(car);
+  yield* cover(car);
   panel([0.4, 0.8, 0]);
+  yield;
   // The gearbox casing's belly rises along the diffuser's roof.
   fairing(
     weave,
@@ -191,6 +192,7 @@ export function* chassisSteps(car: Mesher) {
   );
   car.removable = true;
   for (const s of [-1, 1]) {
+    yield;
     // Swept pylons from the gearbox to the mainplane. At their feet they close in to stand either side of the tailpipe.
     grid(
       weave,

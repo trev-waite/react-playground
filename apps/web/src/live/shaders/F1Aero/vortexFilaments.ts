@@ -82,10 +82,20 @@ function ease(points: number[], { start, edge }: VortexSource, open: (x: number,
   let first = 0;
   while (points[first]! < start[0] + 0.7 * (edge?.length ?? 0)) first += pointSize;
   for (let pass = 0; pass < 12; pass++) {
-    const before = points.slice();
+    // The station before, from ahead of this pass.
+    let lastY = points[first + 1]!,
+      lastZ = points[first + 2]!;
     for (let p = first + pointSize; p + pointSize < points.length; p += pointSize) {
-      const [y, z] = [1, 2].map(k => (before[p - pointSize + k]! + 2 * before[p + k]! + before[p + pointSize + k]!) / 4) as [number, number];
-      if (open(points[p]!, y, z)) [points[p + 1], points[p + 2]] = [y, z];
+      const oldY = points[p + 1]!,
+        oldZ = points[p + 2]!;
+      const y = (lastY + 2 * oldY + points[p + pointSize + 1]!) / 4,
+        z = (lastZ + 2 * oldZ + points[p + pointSize + 2]!) / 4;
+      lastY = oldY;
+      lastZ = oldZ;
+      // Asking about the bodywork costs the most, and a nudge under 0.1 mm cannot reach it.
+      if (Math.abs(y - oldY) + Math.abs(z - oldZ) > 1e-4 && !open(points[p]!, y, z)) continue;
+      points[p + 1] = y;
+      points[p + 2] = z;
     }
   }
 }
@@ -172,8 +182,10 @@ export function* traceVortices(sources: VortexSource[], air: Uint32Array, ride: 
     });
     for (const [i, a] of active.entries()) [a.y, a.z] = next[i]!;
   }
-  yield;
-  for (const [i, filament] of filaments.entries()) ease(filament.points, sources[i]!, (x, y, z) => isAir(air, x, y - lift, z));
+  for (const [i, filament] of filaments.entries()) {
+    yield;
+    ease(filament.points, sources[i]!, (x, y, z) => isAir(air, x, y - lift, z));
+  }
   return filaments.filter(({ points }) => points.length > 4 * pointSize);
 }
 

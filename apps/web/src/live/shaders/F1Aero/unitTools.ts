@@ -13,7 +13,8 @@ type Motion = (
 
 type UnitPart = "exhaust" | "cooling" | "engine" | "battery" | "gearbox" | "cell" | "seat" | "frame";
 
-export type UnitRange = { part: UnitPart; caseSide: number; start: number; end: number };
+/** One part's triangles, those that stand still ahead of those from `turning` on, which follow a joint. */
+export type UnitRange = { part: UnitPart; caseSide: number; start: number; turning: number; end: number };
 
 export const X: V = [1, 0, 0],
   Y: V = [0, 1, 0],
@@ -25,29 +26,35 @@ export function unitMesher(car: Mesher) {
   const motion: Motion[] = [() => [0, 0, 0, 0]];
   const parts: UnitRange[] = [];
   let first = 0;
+  /** Moves the triangles that fail a test behind the ones that pass, each in its own order, and returns where they start. */
+  function sort(from: number, ahead: (a: number, b: number, c: number) => boolean) {
+    const behind: number[] = [];
+    let split = from;
+    for (let i = from; i < indices.length; i += 3) {
+      const a = indices[i]!,
+        b = indices[i + 1]!,
+        c = indices[i + 2]!;
+      if (!ahead(a * stride, b * stride, c * stride)) {
+        behind.push(a, b, c);
+        continue;
+      }
+      indices[split++] = a;
+      indices[split++] = b;
+      indices[split++] = c;
+    }
+    for (let i = 0; i < behind.length; i++) indices[split + i] = behind[i]!;
+    return split;
+  }
   function finish(part: UnitPart, caseOnly = false) {
     // Both shells have a tessellation seam at z = 0. Sort their triangles
     // once so the near half can be removed without a fragment discard.
     if (caseOnly && part !== "battery") {
-      const right: number[] = [];
-      let split = first;
-      for (let i = first; i < indices.length; i += 3) {
-        const a = indices[i]!,
-          b = indices[i + 1]!,
-          c = indices[i + 2]!;
-        if (vertices[a * stride + 2]! + vertices[b * stride + 2]! + vertices[c * stride + 2]! > 0)
-          right.push(a, b, c);
-        else {
-          indices[split++] = a;
-          indices[split++] = b;
-          indices[split++] = c;
-        }
-      }
-      parts.push({ part, caseSide: -1, start: first, end: split });
+      const split = sort(first, (a, b, c) => vertices[a + 2]! + vertices[b + 2]! + vertices[c + 2]! <= 0);
+      parts.push({ part, caseSide: -1, start: first, turning: split, end: split });
       first = split;
-      for (const index of right) indices[split++] = index;
     }
-    parts.push({ part, caseSide: caseOnly ? (part === "battery" ? 2 : 1) : 0, start: first, end: indices.length });
+    const turning = caseOnly ? indices.length : sort(first, a => !vertices[a + 9]);
+    parts.push({ part, caseSide: caseOnly ? (part === "battery" ? 2 : 1) : 0, start: first, turning, end: indices.length });
     first = indices.length;
   }
   /** What follows turns with this joint. */
