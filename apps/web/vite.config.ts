@@ -41,6 +41,8 @@ export default defineConfig(({ mode }) => {
             groups: [
               // One cache rule for preview styles, while the shell paints on its own.
               { name: "preview-styles", test: /\/src\/live\/.*\.css$/ },
+              // The camera and geometry helpers load together. Share one cache rule across them.
+              { name: "worlds", test: /\/shaders\/TinyWorlds\/(camera|craft|mesh)\.ts$/ },
               {
                 name: "vendor",
                 test: /node_modules\/(react|react-dom|scheduler)\//,
