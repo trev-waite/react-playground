@@ -1,6 +1,8 @@
 # Deployment
 
-`.github/workflows/ci.yml` checks every pull request and deploys `main` to [studio.trevorwaite.com](https://studio.trevorwaite.com), a Cloudflare Worker that serves only static assets.
+`.github/workflows/ci.yml` checks every pull request and deploys `main` to [studio.trevorwaite.com](https://studio.trevorwaite.com), a Cloudflare Worker with static assets.
+
+Cloudflare serves matching files directly. The build allows only content-hashed scripts, styles and fonts under `/assets/`, so they share one year-long cache rule. Missing URLs invoke `apps/web/worker.ts`, which returns the site's 404 page with `Cache-Control: no-store`. The `assets_navigation_has_no_effect` flag makes direct visits to missing files take that same path. Only misses count toward Worker requests.
 
 ## Undo a bad deploy
 

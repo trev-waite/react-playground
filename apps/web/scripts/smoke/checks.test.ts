@@ -27,16 +27,23 @@ function site(siteUrl = ORIGIN): (url: URL) => Response {
   return url => {
     if (url.pathname === "/" || url.pathname === "/controls/Switch") {
       const title = url.pathname === "/" ? undefined : SWITCH;
-      return new Response(APP(siteUrl, title), { headers: { "content-type": "text/html; charset=utf-8", ...SECURITY } });
+      return new Response(APP(siteUrl, title), {
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=0, must-revalidate", ...SECURITY },
+      });
     }
     if (url.pathname === "/sitemap.xml") {
       return new Response(`<urlset><url><loc>${siteUrl}/</loc></url></urlset>`, { headers: { "content-type": "application/xml" } });
     }
     if (url.pathname === "/assets/index-AbCd1234.js") {
-      return new Response("", { headers: { "content-type": "text/javascript", "cache-control": "public, immutable" } });
+      return new Response("", {
+        headers: { "content-type": "text/javascript", "cache-control": "public, max-age=31536000, immutable", ...SECURITY },
+      });
     }
     if (url.pathname === "/og.png") return new Response("", { headers: { "content-type": "image/png" } });
-    return new Response("Nothing at this address", { status: 404, headers: { "content-type": "text/html", ...SECURITY } });
+    return new Response("Nothing at this address", {
+      status: 404,
+      headers: { "content-type": "text/html", "cache-control": "no-store", ...SECURITY },
+    });
   };
 }
 
@@ -87,7 +94,24 @@ describe("smoke checks", () => {
     const brokenScripts = (url: URL) =>
       url.pathname.startsWith("/assets/index-") ? new Response("", { status: 500 }) : site()(url);
     const { statuses } = await run(brokenScripts);
-    expect(statuses["hashed scripts load and are cached as immutable"]).toBe("fail");
+    expect(statuses["hashed assets load and are cached as immutable"]).toBe("fail");
+  });
+
+  test("a cacheable 404 on direct navigation fails even when script requests are protected", async () => {
+    const serve = site();
+    const outcomes = await smoke({
+      origin: LOCAL,
+      siteUrl: ORIGIN,
+      dist,
+      fetch: async (url, init) => {
+        const response = serve(new URL(url));
+        if (new Headers(init.headers).get("Sec-Fetch-Mode") === "navigate" && response.status === 404) {
+          response.headers.set("cache-control", "public, max-age=31536000, immutable");
+        }
+        return response;
+      },
+    });
+    expect(outcomes.filter(result => result.status === "fail").map(result => result.reason)).toEqual(["navigate 404 is cacheable"]);
   });
 
   test("og:url must name the site the build was made for, wherever it is served", async () => {

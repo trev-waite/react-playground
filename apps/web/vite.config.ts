@@ -3,7 +3,6 @@ import { fileURLToPath } from "node:url";
 import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
-import { assetHeadersPlugin } from "./vite/assetHeadersPlugin.ts";
 import { liveCatalogPlugin } from "./vite/liveCatalogPlugin.ts";
 import { liveRoutesPlugin } from "./vite/liveRoutesPlugin.ts";
 import { liveSourcePlugin } from "./vite/liveSourcePlugin.ts";
@@ -26,7 +25,6 @@ export default defineConfig(({ mode }) => {
       themeTogglePlugin(env),
       liveRoutesPlugin(env),
       vgpuGatePlugin(),
-      assetHeadersPlugin(),
     ],
     resolve: {
       alias: {
@@ -39,9 +37,9 @@ export default defineConfig(({ mode }) => {
           codeSplitting: {
             // React changes less often than the app, so it keeps its cache across deploys.
             groups: [
-              // One cache rule for preview styles, while the shell paints on its own.
+              // Keep preview styles together so the shell can paint on its own.
               { name: "preview-styles", test: /\/src\/live\/.*\.css$/ },
-              // The camera and geometry helpers load together. Share one cache rule across them.
+              // The camera and geometry helpers load together in every Tiny World.
               { name: "worlds", test: /\/shaders\/TinyWorlds\/(camera|craft|mesh)\.ts$/ },
               {
                 name: "vendor",

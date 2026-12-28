@@ -15,7 +15,7 @@ type SmokeOptions = {
 
 export type Outcome = { name: string; status: "ok" | "fail"; reason?: string };
 
-type Context = { origin: string; siteUrl: string; dist: string; get: (url: string) => Promise<Response> };
+type Context = { origin: string; siteUrl: string; dist: string; get: (url: string, headers?: HeadersInit) => Promise<Response> };
 type Check = { name: string; run: (context: Context) => Promise<void> };
 
 const REQUEST_TIMEOUT_MS = 5_000;
@@ -29,25 +29,28 @@ const checks: Check[] = [
       expect(response.status === 200, `status ${response.status}`);
       expect(isHtml(response), `content-type ${response.headers.get("content-type")}`);
       expect(response.headers.has("content-security-policy"), "no Content-Security-Policy header");
+      expect(response.headers.get("cache-control")?.includes("max-age=0") === true, "HTML does not revalidate");
       const html = await response.text();
       expect(html.includes('<div id="root">'), "no #root element");
       expect(html.includes(`<meta property="og:url" content="${siteUrl}/"`), `og:url is not ${siteUrl}/`);
     },
   },
   {
-    name: "hashed scripts load and are cached as immutable",
+    name: "hashed assets load and are cached as immutable",
     async run({ origin, dist, get }) {
       const html = await Bun.file(path.join(dist, "index.html")).text();
-      const scripts = new Set(html.match(/\/assets\/[A-Za-z0-9_-]+\.js/g));
-      expect(scripts.size > 0, "no /assets script in dist/index.html");
-      for (const script of scripts) {
-        const response = await get(`${origin}${script}`);
-        expect(response.status === 200, `${script} status ${response.status}`);
-        expect(
-          response.headers.get("content-type")?.includes("javascript") === true,
-          `${script} content-type ${response.headers.get("content-type")}`,
-        );
-        expect(response.headers.get("cache-control")?.includes("immutable") === true, `${script} is not immutable`);
+      const assets = new Set(html.match(/\/assets\/[A-Za-z0-9_-]+\.js/g));
+      expect(assets.size > 0, "no /assets script in dist/index.html");
+      for (const file of new Glob("assets/*").scanSync({ cwd: dist })) assets.add(`/${file}`);
+      for (const asset of assets) {
+        const response = await get(`${origin}${asset}`);
+        expect(response.status === 200, `${asset} status ${response.status}`);
+        const type = response.headers.get("content-type");
+        const expected = asset.endsWith(".js") ? "javascript" : asset.endsWith(".css") ? "text/css" : "font/woff2";
+        expect(type?.includes(expected) === true, `${asset} content-type ${type}`);
+        expect(response.headers.get("cache-control") === "public, max-age=31536000, immutable", `${asset} has the wrong cache policy`);
+        expect(response.headers.has("content-security-policy"), `${asset} has no Content-Security-Policy header`);
+        await response.body?.cancel();
       }
     },
   },
@@ -85,10 +88,14 @@ const checks: Check[] = [
   {
     name: "a missing script is a 404 that browsers won't keep, never the app",
     async run({ origin, get }) {
-      const response = await get(`${origin}/assets/smoke-missing-AbCd1234.js`);
-      expect(response.status === 404, `status ${response.status}`);
-      expect(!response.headers.get("cache-control")?.includes("immutable"), "the 404 is cached as immutable");
-      expect(!(await response.text()).includes('<div id="root">'), "served the app in place of a script");
+      for (const mode of ["cors", "no-cors", "navigate"]) {
+        const response = await get(`${origin}/assets/smoke-missing-AbCd1234.js`, { "Sec-Fetch-Mode": mode });
+        expect(response.status === 404, `${mode} status ${response.status}`);
+        expect(response.headers.get("cache-control") === "no-store", `${mode} 404 is cacheable`);
+        expect(response.headers.has("content-security-policy"), `${mode} 404 has no Content-Security-Policy header`);
+        const page = await response.text();
+        expect(page.includes("Nothing at this address") && !page.includes('<div id="root">'), `${mode} did not serve the 404 page`);
+      }
     },
   },
   {
@@ -134,7 +141,7 @@ export async function smoke(options: SmokeOptions): Promise<Outcome[]> {
     origin: options.origin.replace(/\/+$/, ""),
     siteUrl: options.siteUrl.replace(/\/+$/, ""),
     dist: options.dist,
-    get: url => send(url, { redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }),
+    get: (url, headers) => send(url, { headers, redirect: "manual", signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }),
   };
   const outcomes: Outcome[] = [];
   for (const check of checks) outcomes.push(await runCheck(check, context));
