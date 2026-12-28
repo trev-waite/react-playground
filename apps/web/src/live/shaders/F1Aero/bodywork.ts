@@ -128,6 +128,16 @@ export function coverWidth(x: number, y: number) {
   return half * (1 - clamp(Math.abs(y - mid) / (y > mid ? up : down)) ** (2 / tall)) ** (wide / 2);
 }
 
+/** Each bank's louvres: how many, where the first starts, their spacing, and the height they run between. */
+export const louvres = { count: 4, ahead: -1.476, pitch: 0.0865, foot: 0.47, top: (x: number) => mix(0.537, 0.639, smooth((x + 1.45) / 0.5)) };
+/** The camera's wing section, laid across the car above the airbox. */
+export const cameraBar = { front: -1.456, back: -1.268, height: 1.05, reach: 0.135 };
+/** The small blade over the airbox's shoulder, front to back and out to its free tip. */
+export function shoulderBlade(u: number, v: number): V {
+  const chord = mix(0.105, 0.062, smooth((v - 0.2) / 0.8));
+  return [-1.268 + 0.03 * v + chord * u, 0.957 - 0.03 * (1 - smooth(v / 0.45)) + 0.003 * v, mix(0.07, 0.172, v)];
+}
+
 const crownOf = ([, mid, up, , half, tall, wide]: CoverSection, z: number) =>
   mid + up * (1 - clamp(Math.abs(z) / half) ** (2 / wide)) ** (tall / 2);
 export const coverCrown = (x: number, z: number) => crownOf(coverAt(x), z);
@@ -256,6 +266,13 @@ export function flaredWidth(x: number, y: number) {
     else high = angle;
   }
   return coverSkin(x, low)[2];
+}
+
+/** The raised edge ahead of a cooling exit, front to back and foot to top. */
+export function gillEdge(u: number, v: number): V {
+  const x = mix(-0.58, -0.262, u) - 0.02 * v,
+    y = mix(0.362, 0.5, v);
+  return [x, y, flaredWidth(x, y) + 0.001 + 0.046 * smooth(u) * smooth(v / 0.45) * (1 - v ** 4)];
 }
 
 // The halo's fairing, from its foot in the chassis shoulder to the centreline: x, height, beam, half-width and half-height.

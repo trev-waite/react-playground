@@ -1,8 +1,10 @@
+import { cameraBar, coverWidth, gillEdge, haloAt, louvres, shoulderBlade } from "./bodywork";
 import { frontAxle, type Setup } from "./car";
 import { boardCirculation, boardLine, fencePoint, floorFences, floorHalf, floorPlan } from "./floor";
 import { diveSection, diveTip } from "./frontEndplate";
 import { operatingLoads } from "./loads";
 import { clamp, mix, table, type V } from "./maths";
+import { finStack } from "./suspension";
 import { frontTyre, rearTyre, tyreCirculation, wheelCenter } from "./tyres";
 import type { VortexSource } from "./vortexFilaments";
 import { chord, endplateBeam, flapRoot, foil, frontChord, frontPoint, plateFoot, rearEndplate, tipEdges } from "./wings";
@@ -114,6 +116,35 @@ export function vortexSources(setup: Setup, solution = operatingLoads(setup)): V
   const fenced = floorFences.reduce((sum, fence) => sum + length(fence), 0);
   for (const fence of floorFences)
     along("Floor fences", (-0.04 * length(fence)) / fenced, trace(u => fencePoint(fence, u, 1)), 1.2);
+  // The parts below are too small for the solved flow to load well. Each strength is half its chord times a lift
+  // coefficient, estimated from the angle at which that flow meets it.
+  // Air sinks behind the halo's crown onto the blade above it, which has two free tips.
+  const [bladeX, bladeY, bladeZ, , rail] = haloAt(0.52);
+  shed("Halo blade", 0.016, [bladeX, bladeY + rail + 0.009, bladeZ + 0.012], 0.01, -0.6);
+  // The camera's bar sits in the air that climbs over the airbox.
+  const { front, back, height, reach } = cameraBar;
+  along("Camera", -0.016, trace(u => [mix(mix(front, back, 0.3), back, u), height, reach]), 0.6);
+  along("Shoulder blades", 0.014, trace(u => shoulderBlade(u, 1)), 0.9);
+  // Air leaving through the side of the cover pushes the stream outwards, which closes in again above and below it.
+  // A raised edge ahead of each cooling exit does the same.
+  const { ahead, pitch, count, foot: low, top } = louvres;
+  for (const upper of [true, false]) {
+    const turn = upper ? -1 : 1;
+    along(
+      "Louvres",
+      0.032 * turn,
+      trace(u => {
+        const x = mix(ahead, ahead + pitch * count, mix(1 / count, 1, u)),
+          y = upper ? top(x) : low;
+        return [x, y, coverWidth(x, y) + 0.018];
+      }),
+      0.9,
+    );
+    along("Cooling exit", 0.028 * turn, trace(u => gillEdge(u, upper ? 0.85 : 0.2)), 1.4);
+  }
+  // Falling air meets the three fins beside the rear drum, which end in free tips towards the car.
+  const { inner: tipZ, heights, from, to } = finStack;
+  along("Brake duct fins", -0.045, trace(u => [mix(from, to, u), heights[1]! + 0.012 * u * u, tipZ]), 1.8);
   // The endplate spreads the rear tip load between its two free edges. The
   // wing sits close to the upper one. The split is an estimate.
   const rear = (cl * chord) / 2;

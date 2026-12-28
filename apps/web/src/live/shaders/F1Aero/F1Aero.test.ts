@@ -8,7 +8,7 @@ import { measured } from "./bodyShapeData";
 import { bodyAir } from "./bodyAir";
 import { isAir } from "./carField";
 import { draft } from "./draft";
-import { crankPose, crankY, crownRadius, diffCentre, driveRatio, engineFront, gearFace, gearWidth, outputY, selector, valveLift } from "./drivetrain";
+import { bankPoint, crankPose, crankX, crankY, crownRadius, diffCentre, driveRatio, engineFront, gearFace, gearWidth, outputY, selector, tailpipeY, valveLift } from "./drivetrain";
 import { flaps, leverFoot, leverTop, linkEnd, wingBuffer } from "./flapMesh";
 import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ramp } from "./floor";
 import { loads, operatingLoads, platform } from "./loads";
@@ -953,6 +953,9 @@ test("power unit ranges partition the mesh and every vertex has a valid rigid tr
     expect(p.end).toBeGreaterThan(first);
     expect(p.end % 3).toBe(0);
     first = p.end;
+    // The shade of a part that turns is drawn again every frame, and the rest of it only once.
+    expect(p.turning % 3).toBe(0);
+    for (let i = p.start; i < p.end; i++) if (car.vertices[car.indices[i]! * 10 + 9]! > 0 !== i >= p.turning) throw new Error(`The ${p.part} mixes what turns with what stands still`);
   }
   expect(first).toBe(car.indices.length);
   let highest = 0;
@@ -1027,6 +1030,53 @@ test("the survival cell and crash structures stay inside the painted skin", () =
     if (x < -3.55) nose++;
   }
   expect(nose).toBeGreaterThan(0);
+});
+
+test("the turbo's pipes, the engine and the gearbox meet, and nothing turns through the casing", () => {
+  const mesh = mesher();
+  const { parts, pose } = complete(powerUnitSteps(mesh));
+  const vertices = (part: string, found: (p: [number, number, number], ride: number) => void, cased?: boolean) => {
+    for (const range of parts) if (range.part === part && (cased === undefined || cased === (range.caseSide !== 0)))
+      for (let j = range.start; j < range.end; j++) {
+        const k = mesh.indices[j]! * 10;
+        found([mesh.vertices[k]!, mesh.vertices[k + 1]!, mesh.vertices[k + 2]!], mesh.vertices[k + 9]!);
+      }
+  };
+  // Every port has a primary, and the gas has one way out, along the tailpipe.
+  for (const s of [-1, 1]) for (let pair = 0; pair < 3; pair++) {
+    const port = bankPoint(crankX(pair) + s * .0115, s, .204, .054);
+    let gap = Infinity;
+    vertices("exhaust", p => { gap = Math.min(gap, Math.hypot(...p.map((n, i) => n - port[i]!))); });
+    expect(gap).toBeLessThan(.03);
+  }
+  let aft = -Infinity, sides = 0;
+  vertices("exhaust", ([x, y, z]) => {
+    aft = Math.max(aft, x);
+    if (x > -.25) sides = Math.max(sides, Math.hypot(y - tailpipeY, z));
+  });
+  expect(aft).toBeGreaterThan(0);
+  expect(sides).toBeLessThan(.065);
+  const joints = pose(0, 1, 1);
+  // The gear cluster stays inside the casing around it.
+  const casing = new Map<number, { low: number; high: number }>();
+  const slice = (x: number) => Math.round(x / .02);
+  vertices("gearbox", ([x, y, z]) => {
+    if (Math.abs(z) > .13) return;
+    for (const at of [slice(x) - 1, slice(x), slice(x) + 1]) {
+      const c = casing.get(at) ?? { low: 9, high: 0 };
+      casing.set(at, { low: Math.min(c.low, y), high: Math.max(c.high, y) });
+    }
+  }, true);
+  vertices("gearbox", ([x, y, z], ride) => {
+    const [ahead, height] = joints.subarray(16 * ride + 12) as unknown as [number, number];
+    // The suspension's mounts stand still outside it, and the differential turns about the wheels' axis.
+    if (!height || joints[16 * ride + 1] || x + ahead < -.48 || x + ahead > -.12) return;
+    // What turns sweeps a full circle about its shaft.
+    const reach = Math.hypot(y, z);
+    const c = casing.get(slice(x + ahead))!;
+    for (const at of [height - reach, height + reach])
+      if (at < c.low || at > c.high) throw new Error(`The gearbox shows through its casing at ${x + ahead}, ${at}`);
+  }, false);
 });
 
 test("the cockpit shows the seat with the bodywork on", () => {

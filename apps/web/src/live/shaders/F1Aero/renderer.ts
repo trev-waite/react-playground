@@ -93,9 +93,11 @@ void main(){
   yield;
   const car = mesher();
   yield* chassisSteps(car);
+  yield;
   const { panels, axleParts } = car,
-    shell = pack(car),
-    shadow = shadowRanges(shell);
+    shell = pack(car);
+  yield;
+  const shadow = shadowRanges(shell);
   yield;
   const shadowStart = shell.indices.length,
     shadowSplit = shadowStart + shadow.split;
@@ -708,7 +710,7 @@ void main(){
           const steered = cockpit && front && steeredParts.has(kind);
           const wheel = kind === "rim" || kind === "tread" || kind === "carcass";
           if (axle && (front !== (study === "Front axle") || (drive!.cutaway && (wheel || kind === "drum")))) return;
-          if (assembling) {
+          if (pass !== "all") {
             const moving = kind === "rim" || kind === "tread" || kind === "halfshaft" || kind === "hub" || kind === "brake" || steered;
             if ((pass === "shell" && moving) || (pass === "mechanism" && !moving)) return;
           }
@@ -763,7 +765,7 @@ void main(){
           inside.wheel.draw();
           gl.uniformMatrix4fv(u.joints, false, transforms);
         }
-        if (pass !== "shell") {
+        if (depth || pass !== "shell") {
           const shut = assembling && spread <= 0.01;
           for (const piece of assembly.parts) {
             if (shut && !showsShut(piece)) continue;
@@ -775,7 +777,11 @@ void main(){
               (study === "Battery" && piece.part === "battery") ||
               ((study === "Gearbox" || study === "Rear axle") && piece.part === "gearbox") ||
               (study === "Front axle" && !drive.brakes && piece.part === "cell");
-            if (visible) inside.unitMesh.draw(piece.start, piece.end);
+            if (!visible) continue;
+            // Only the parts that turn need their shade drawn again.
+            const start = depth && pass === "mechanism" ? piece.turning : piece.start,
+              end = pass === "shell" ? piece.turning : piece.end;
+            if (start < end) inside.unitMesh.draw(start, end);
           }
         }
       }
@@ -799,7 +805,7 @@ void main(){
         gl.uniform1f(shadowUniforms.ride, (settled ? lastRide : shownRide) * 0.001);
         gl.uniform1f(shadowUniforms.pitch, settled ? lastPitch : shownPitch);
         if (assembling) {
-          const shade = [cockpit, spread, lift, drive?.cutaway, shownRide, shownPitch, flap, frontOpening].join("/");
+          const shade = [cockpit, spread, lift, drive?.cutaway, Math.sign(across[0]), shownRide, shownPitch, flap, frontOpening].join("/");
           if (shade !== shellShade) {
             shellShade = shade;
             gl.bindFramebuffer(gl.FRAMEBUFFER, shellShadows.target);
@@ -811,14 +817,15 @@ void main(){
           const size = [0, 0, resolution, resolution] as const;
           gl.blitFramebuffer(...size, ...size, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
           drawAssembly(true, "mechanism");
-        } else gl.clear(gl.DEPTH_BUFFER_BIT);
-        if (drive) {
-          if (!assembling) drawAssembly(true);
-        } else if (light && !scissored) body.drawDraft(); // Too close to the full one's shadow to tell apart.
-        else if (!scissored) body.draw(0, shadowStart);
-        else if (front) body.draw(shadowStart, shadowSplit);
-        else body.draw(shadowSplit);
-        if (!drive) wingMesh.draw();
+        } else {
+          gl.clear(gl.DEPTH_BUFFER_BIT);
+          if (drive) drawAssembly(true);
+          else if (light && !scissored) body.drawDraft(); // Too close to the full one's shadow to tell apart.
+          else if (!scissored) body.draw(0, shadowStart);
+          else if (front) body.draw(shadowStart, shadowSplit);
+          else body.draw(shadowSplit);
+          if (!drive) wingMesh.draw();
+        }
         gl.useProgram(skin.program);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindTexture(gl.TEXTURE_2D, shadows.depth);
@@ -859,14 +866,15 @@ void main(){
         wingMesh.draw();
         gl.uniform1i(skin.flaps, 0);
       }
-      if (!orbit && !reuseShell) cache.resolve();
+      // Under the bodywork nothing reads the finished picture back, so it goes straight to the canvas.
+      if (!orbit && !drive) cache.resolve();
       if (partial) gl.disable(gl.SCISSOR_TEST);
       lastFrame = frame;
     }
     if (drive) {
       labels.place(state, shot, []);
       if (volumeKey) stopVolume();
-      show(reuseShell);
+      show(!orbit);
       // Restore the complete shadow atlas after leaving component inspection.
       lastRide = -1;
       return orbit || flap !== opening || running;

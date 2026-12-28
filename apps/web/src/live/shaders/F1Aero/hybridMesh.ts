@@ -1,6 +1,6 @@
 import { crankY, engineFront } from "./drivetrain";
 import { black, bright, bronze, cast, copper, hv, steel, weave } from "./materials";
-import { pi, tau } from "./maths";
+import { mix, pi, tau, type V } from "./maths";
 import { type UnitMesher, X, Y } from "./unitTools";
 
 // The motor-generator lies ahead of the engine, in a recess in the back of the
@@ -12,7 +12,7 @@ const motorZ = -0.1222,
 
 /** The motor-generator and its gear train, the energy store and its power electronics. */
 export function* hybrid(kit: UnitMesher) {
-  const { tube, finish, joint, still, block, drum, hose, pin, gear } = kit;
+  const { grid, tube, finish, joint, still, block, drum, hose, pin, gear } = kit;
   joint(a => [0, crankY, 0, a]);
   gear(42, train, 0.014, 0.0026, 0.023);
   drum(cast, [train - 0.001, 0, 0], X, 0.016, 0.031, 0.02);
@@ -35,14 +35,35 @@ export function* hybrid(kit: UnitMesher) {
     block(steel, [train - 0.07, 0.03, motorZ + s * 0.032], 0.118, 0.014, 0.013);
     pin([train - 0.022, 0.037, motorZ + s * 0.032], Y);
   }
-  for (let i = 0; i < 12; i++) {
-    const a = (i * tau) / 12;
-    for (const x of [train - 0.122, train - 0.032])
-      drum(copper, [x, crankY + 0.046 * Math.cos(a), motorZ + 0.046 * Math.sin(a)], X, 0.012, 0.009, 0, 10);
+  // The stator's steel stack and copper windings, with a window cut to show the rotor.
+  const window = [0.35, 1.75] as const;
+  const round = (x: number, r: number, v: number): V => {
+    const a = mix(window[1], window[0] + tau, v);
+    return [x, crankY + r * Math.cos(a), motorZ + r * Math.sin(a)];
+  };
+  const stack = [
+    [-0.108, 0.0385],
+    ...Array.from({ length: 25 }, (_, i) => [-0.108 + 0.003 * i, i % 2 ? 0.0488 : 0.05]),
+    [-0.036, 0.0385],
+    [-0.108, 0.0385],
+  ];
+  const ring = (u: number, v: number) => {
+    const [x, r] = stack[Math.round(u * (stack.length - 1))] as [number, number];
+    return round(train + x, r, v);
+  };
+  grid(steel, stack.length - 1, 64, ring);
+  for (const end of [0, 1]) grid(steel, 1, 12, (u, v) => round(train + mix(-0.108, -0.036, v), mix(0.0385, 0.0494, u), end));
+  for (const x of [train - 0.114, train - 0.03]) {
+    const winding = (u: number, v: number, out = 1) => {
+      const bulge = (0.0072 + 0.0008 * Math.cos(110 * v)) * out;
+      return round(x + bulge * Math.cos(tau * u), 0.0445 + bulge * 0.8 * Math.sin(tau * u), v);
+    };
+    grid(copper, 12, 160, winding);
+    for (const end of [0, 1]) grid(copper, 1, 16, (u, v) => winding(v, end, u));
   }
   finish("battery");
   yield;
-  drum(black, [train - 0.123, crankY, motorZ], X, 0.106, 0.058, 0.038, 36);
+  drum(black, [train - 0.123, crankY, motorZ], X, 0.106, 0.058, 0.053, 36);
   for (let i = 0; i < 8; i++) drum(steel, [train - 0.119 + i * 0.013, crankY, motorZ], X, 0.005, 0.061, 0.056, 36);
   for (const [z, r] of [
     [0, 0.061],
