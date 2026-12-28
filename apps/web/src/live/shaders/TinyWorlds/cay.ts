@@ -229,7 +229,7 @@ function roof(m: Mesh) {
   }
 }
 
-const porch = stairs(4, 2.905, .516, .385, .19, .42, .098);
+const porch = stairs(4, 2.905, .779, .385, .12, .42, .098);
 function bungalow(m: Mesh) {
   m.place(3.1, -1.07);
   m.material = timber;
@@ -376,7 +376,7 @@ export const cay: Diorama = {
       if (inland(x, z) < .31 || Math.hypot(x + 3.77, z) < .84) return;
       const dx = Math.abs(x - 3.1);
       if (dx < 2.94 && z > -3.55 && z < 1.58) {
-        if (z < .41 || dx > 2.39) return;
+        if (z < .41 || dx > 2.39 || (z >= 1.29 && dx >= .92)) return;
         return 1.357;
       }
       if (dx < .96 && z >= 1.58) return Math.max(ground(x, z), porch.floor(z) ?? 0);

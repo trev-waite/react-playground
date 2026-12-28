@@ -64,6 +64,29 @@ describe("First-person exploration", () => {
       expect(p.eye[1]!).toBeCloseTo(walk.floor(p.eye[0]!, p.eye[2]!)! + walk.height, 4);
     });
   }
+  test("Noël Cay has four exposed treads from the beach to the deck", () => {
+    const { floor } = worlds.find(scene => scene.name === "Noël Cay")!.walk!;
+    for (const x of [2.3, 3.1, 3.9]) {
+      let previous = floor(x, 3.13)!;
+      for (const z of [2.905, 2.52, 2.135, 1.75, 1.5]) {
+        const step = floor(x, z)!;
+        expect(step - previous).toBeGreaterThan(0.07);
+        expect(step - previous).toBeLessThan(0.16);
+        previous = step;
+      }
+    }
+  });
+
+  test("the porch rails on Noël Cay stop a walker before the deck edge", () => {
+    const walk = worlds.find(scene => scene.name === "Noël Cay")!.walk!;
+    for (const x of [1.6, 4.6]) {
+      const p = person({ ...walk, start: [x, 0.8], toward: [x, 1, 3] });
+      for (let i = 0; i < 60; i++) p.advance(1 / 60, true, 0, 1);
+      expect(p.eye[2]!).toBeGreaterThan(1);
+      expect(p.eye[2]!).toBeLessThan(1.09);
+    }
+  });
+
   test("the survey flight returns to its landing pose", () => {
     const a = flight(0, 0),
       b = flight(9, 1);
