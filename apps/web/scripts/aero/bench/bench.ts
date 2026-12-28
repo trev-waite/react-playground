@@ -13,7 +13,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { checkOut } from "./baseline";
 import { flows, profileMiss } from "./cases";
-import { chrome, old, revision, solvers } from "./chrome";
+import { chrome, old, revision, type Run, solvers } from "./chrome";
 import type { Result } from "./page";
 
 const flags = Object.fromEntries(process.argv.slice(2).filter(a => a.startsWith("--")).map(a => a.slice(2).split("=") as [string, string]));
@@ -35,9 +35,9 @@ if (flags.only && !Object.hasOwn(solvers, flags.only)) throw Error("Use --only=o
 if (!flags.only || flags.only === "old") await checkOut(old);
 const out = resolve(import.meta.dir, flags.out ?? (commit ? `results-${commit}.json` : "results.json"));
 await mkdir(dirname(out), { recursive: true });
-type Row = { solver: string; flow: string; size: number; shift?: string; run?: { source: string } } & Result;
+type Row = { solver: string; flow: string; size: number; shift?: string; run: Run } & Result;
 const kept: Row[] = (await Bun.file(out).exists()) ? await Bun.file(out).json() : [];
-if (kept.some(r => r.solver === "new" && (r.run?.source ?? "working tree") !== (commit ?? "working tree"))) throw Error("Different solver revision in --out. Choose a fresh file.");
+if (kept.some(r => !r.run || (r.solver === "new" && r.run.source !== (commit ?? "working tree")))) throw Error("Missing or different solver revision in --out. Choose a fresh file.");
 const browser = await chrome(commit);
 let failed = false;
 for (const [name, dir] of Object.entries(solvers)) {
@@ -50,6 +50,8 @@ for (const [name, dir] of Object.entries(solvers)) {
       const got = await page
         .evaluate(([n, s, h, u, probe]) => window.bench(n, s, h, u, probe), [f.name, size, shift, until, "slant" in flags] as const)
         .catch((e: Error) => (console.error(`${name} ${f.name} ${size}: ${e.message}`), null));
+      const run = await info();
+      if (kept.some(r => r.run.chrome !== run.chrome || r.run.adapter !== run.adapter || (r.solver === name && r.run.bundle !== run.bundle))) throw Error("Different solver bundle, browser or GPU in --out. Choose a fresh file.");
       const previous = kept.findIndex(k => k.solver === name && k.flow === f.name && k.size === size && k.shift === flags.shift);
       if (previous >= 0) kept.splice(previous, 1);
       if (!got || !Object.values(got.found).every(Number.isFinite)) {
@@ -58,7 +60,7 @@ for (const [name, dir] of Object.entries(solvers)) {
         await Bun.write(out, JSON.stringify(kept));
         continue;
       }
-      kept.push({ solver: name, run: await info(), flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
+      kept.push({ solver: name, run, flow: f.name, ...(flags.shift && { shift: flags.shift }), ...got, size });
       const values = Object.entries(got.found).map(([k, v]) => `${k} ${v.toPrecision(4)}`);
       const off = missed(f.name, got.found);
       console.log(`${name.padEnd(5)} ${f.name.padEnd(20)} ${String(size).padStart(4)}  ${values.join("  ")}  ${off === undefined ? "" : `off ${(100 * off).toFixed(1)}%  `}${(got.cells / 1e6).toFixed(2)}M cells  ${(got.memory / 2 ** 20).toFixed(1)} MiB  ${got.seconds.toFixed(1)} s  ${(got.rate / 1e6).toFixed(0)}M/s`);

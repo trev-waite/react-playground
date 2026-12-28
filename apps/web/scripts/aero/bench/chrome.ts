@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 const here = import.meta.dir;
 export const old = resolve(here, ".baseline");
 export const solvers = { old, new: resolve(here, "../../../src/live/shaders/AirLab") };
+export type Run = { source: string; harness: string; dirty: boolean; args: string[]; bundle: string; chrome: string; adapter: string };
 
 function git(...args: string[]) {
   const result = Bun.spawnSync(["git", ...args], { cwd: here });
@@ -43,7 +44,8 @@ async function bundle(dir: string, commit?: string) {
       });
     },
   };
-  const built = await Bun.build({ entrypoints: [here + "/page.ts"], target: "browser", format: "iife", plugins: [solver] });
+  // Drop Bun's file comments, which depend on the launch directory and change the fingerprint.
+  const built = await Bun.build({ entrypoints: [here + "/page.ts"], target: "browser", format: "iife", minify: { whitespace: true }, plugins: [solver] });
   return built.outputs[0]!.text();
 }
 
@@ -63,11 +65,14 @@ export async function chrome(commit?: string) {
       await page.addScriptTag({ content: script });
       const run = {
         source: commit ?? (dir === old ? "e8e4abc" : "working tree"),
+        harness: git("rev-parse", "HEAD").trim(),
+        dirty: !!git("status", "--porcelain", "--", ".", solvers.new),
+        args: process.argv.slice(2).filter(a => !a.startsWith("--out=") && !a.startsWith("--drivaer=")),
         bundle: new Bun.CryptoHasher("sha256").update(script).digest("hex"),
         chrome: browser.version(),
       };
       let adapter: string | undefined;
-      const info = async () => {
+      const info = async (): Promise<Run> => {
         if (!adapter) {
           adapter = await page.evaluate(() => window.adapter);
           console.log("Run", JSON.stringify({ ...run, adapter }));

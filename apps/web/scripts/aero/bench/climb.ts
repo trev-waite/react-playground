@@ -22,11 +22,12 @@ const picked = offered.filter(f => f.turbulent && (!words.length || words.some(w
 if (!picked.length) throw new Error(`No shape matches. Choose from: ${offered.filter(f => f.turbulent).map(f => f.name).join(", ")}`);
 
 const commit = revision(flags);
-const starts = (flags.first ?? "0").split(",").map(Number);
+const starts = ("first" in flags ? flags.first ?? "" : "0").split(",").map(v => v.trim() ? Number(v) : NaN);
 if (new Set(starts).size !== starts.length || starts.some(v => !Number.isSafeInteger(v) || v < 0)) throw Error("Use distinct grid starts, e.g. --first=0,40,80,17");
 const out = resolve(import.meta.dir, flags.out ?? (commit ? `results-climbs-${commit}.json` : "results-climbs.json"));
+if (commit && await Bun.file(out).exists()) throw Error(`Refusing to replace ${out}. Choose a fresh --out file.`);
 const kept = [];
-const lift = new Map<string, number[]>();
+const lift = new Map<string, { whole: number; body: number }[]>();
 const pressure = new Map<string, number[]>();
 const bodyErrors: [number, number][] = [];
 const fittedErrors: [number, number][] = [];
@@ -72,17 +73,15 @@ for (const first of starts)
       if (of === "Cd" && !reference && f !== drivaer && f.name !== "Sphere, tripped") {
         matchedDrag.push(Math.abs(off) / (off < 0 ? range[0] : range[1]));
       }
-      if (of === "Cl" && reference) {
-        const errors = lift.get(f.name) ?? [];
-        errors.push(Math.abs(off));
-        lift.set(f.name, errors);
-      }
       if (verdict === "MISS") missed++;
       console.log(`${verdict}  ${f.name.padEnd(16)} ${of} ${value.toFixed(4).padStart(8)} ± ${error.toFixed(4)}  published ${[...new Set(range)].join(" to ")}, ${difference}, ${covered ? "inside" : "OUTSIDE"} its error  ${steps.length} grids to ${steps.at(-1)!.size.toFixed(0)} cells, ${(end.peak / 2 ** 20).toFixed(1)} MiB, ${end.seconds.toFixed(1)} s stepping, ${elapsed.toFixed(1)} s total`);
     }
     if (reference && fit) {
       const [dx, dy] = end.parts.Stilts!;
       const cd = end.value.Cd! - dx, cl = end.value.Cl! - dy;
+      const errors = lift.get(f.name) ?? [];
+      errors.push({ whole: Math.abs(end.value.Cl! - reference[1]), body: Math.abs(cl - reference[1]) });
+      lift.set(f.name, errors);
       matchedDrag.push(Math.abs(cd / reference[0] - 1));
       bodyErrors.push([Math.abs(cd - reference[0]), Math.abs(cl - reference[1])]);
       console.log(`  Sum without stilts Cd ${cd.toFixed(4)}, Cl ${cl.toFixed(4)} against ${reference.join(", ")} at 40 m/s`);
@@ -103,9 +102,9 @@ for (const first of starts)
       const { slant } = f;
       if (slant !== undefined) {
         const projected = average(finest.map(s => pressureDrag(slant, s.parts!.Slant!)));
-        const starts = pressure.get(f.name) ?? [];
-        starts.push(projected);
-        pressure.set(f.name, starts);
+        const readings = pressure.get(f.name) ?? [];
+        readings.push(projected);
+        pressure.set(f.name, readings);
         console.log("  Estimated slant pressure Cd", projected.toFixed(4));
       }
       if (speed) console.log("  Slant speed / inlet, roof to base", speed.join(" "));
@@ -119,7 +118,7 @@ for (const first of starts)
     await Bun.write(out, JSON.stringify(kept));
   }
 if (lift.size > 1) lift.set("Both slopes", [...lift.values()].flat());
-for (const [name, errors] of lift) console.log(`${name} mean absolute lift error ${mean(errors)} Cl over ${errors.length} runs`);
+for (const [name, errors] of lift) console.log(`${name} mean absolute lift error over ${errors.length} runs, Cl ${mean(errors.map(v => v.whole))} with stilts, ${mean(errors.map(v => v.body))} without`);
 if (bodyErrors.length) {
   console.log("Mean absolute error of the sum without stilts, Cd", mean(bodyErrors.map(v => v[0])), "Cl", mean(bodyErrors.map(v => v[1])));
   console.log("Mean absolute error of the fitted body, Cd", mean(fittedErrors.map(v => v[0])), "Cl", mean(fittedErrors.map(v => v[1])));
@@ -128,5 +127,6 @@ if (bodyErrors.length) {
 if (matchedDrag.length) console.log(`Mean drag miss on ${matchedDrag.length} runs from the ten-shape set (Ahmed sum without stilts at 40 m/s): ${(100 * average(matchedDrag)).toFixed(3)}%`);
 for (const [name, readings] of pressure) console.log(`${name} mean estimated slant pressure Cd ${mean(readings)} over ${readings.length} runs`);
 console.log(`Mean grid loop ${mean(kept.map(r => r.steps.reduce((sum, s) => sum + s.seconds + s.grown, 0)))} s, peak solver buffers ${Math.max(...kept.map(r => r.path.at(-1)!.peak))} bytes`);
+console.log(`Completed ${kept.length} climbs with ${missed} tolerance misses. Results in ${out}`);
 // Chrome can hang on its way out with a GPU device open. Leaving kills it.
 process.exit(missed ? 1 : 0);
