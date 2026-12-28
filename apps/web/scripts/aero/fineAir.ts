@@ -1,9 +1,9 @@
 import type { Batch } from "../../src/live/shaders/F1Aero/batch";
 import { fieldRide } from "../../src/live/shaders/F1Aero/carField";
 import { clamp, type V } from "../../src/live/shaders/F1Aero/maths";
-import { multigrid } from "../../src/live/shaders/F1Aero/multigrid";
 import { slices } from "../../src/live/shaders/F1Aero/slices";
 import { voxelize } from "../../src/live/shaders/F1Aero/voxelize";
+import { pocketGrid } from "./pocketGrid";
 
 // The bake's own potential flow solver. Next to the browser's it takes any box, counts how open each cut face is on a
 // raster of any fineness, nests inside a coarser solution and can hold vortex sheets.
@@ -92,7 +92,7 @@ const settled = 0.004;
 
 /** How far the potential steps up from one point to a neighbour across a vortex sheet, or 0 where none lies between. */
 export type Sheet = (x: number, y: number, z: number, axis: Axis, next: number) => number;
-export type Flow = ReturnType<typeof potentialFlow>;
+export type Flow = ReturnType<typeof sampled>;
 
 /**
  * Steady potential flow in a raster's box. The road at y = 0 and the centreline at z = 0 are walls. Every other side
@@ -109,7 +109,7 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
   const open = [make(), make(), make()] as const,
     drops = [make(), make(), make()] as const,
     outlets = make(),
-    right = make();
+    right = new Float64Array(total);
   const steps = axes.map(() => new Map<number, number>());
   const fx = n[0] * split,
     ahead = [1, fx, fx * n[1] * split] as V;
@@ -138,8 +138,9 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
           if (!free) continue;
           const p = 1 + cell[0] + (cell[1] + 1) * row + (cell[2] + 1) * slab;
           const share = (area * free) / split ** 2;
-          const at = cell.map((c, k) => centre(k, c)) as V;
+          const middle = () => cell.map((c, k) => centre(k, c)) as V;
           if (i < 0 || i === n[axis] - 1) {
+            const at = middle();
             at[axis] = box.start[axis]! + (i + 1) * h[axis];
             const beyond = edge(...at);
             if (beyond === null) continue;
@@ -152,7 +153,9 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
             const pull = share / h[axis];
             drops[axis][p] = pull;
             open[axis][p] = share;
-            const step = sheet?.(...at, axis, at[axis] + h[axis]);
+            if (!sheet) continue;
+            const at = middle(),
+              step = sheet(...at, axis, at[axis] + h[axis]);
             if (!step) continue;
             steps[axis]!.set(p, step);
             right[p]! -= pull * step;
@@ -162,15 +165,17 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
   }
   const [a, b, c] = drops;
   // One pass leaves the air in thin gaps, such as the one under the floor, well short of settled. Each pass after it solves
-  // for what the last left over, reckoned in double precision.
+  // for what the last left over.
   const sum = new Float64Array(total);
+  const solve = pocketGrid({ n, row, slab, a, b, c }, outlets);
   let rest = right,
     passes = 0,
+    rounds = 0,
     moved = Infinity;
   while (moved > settled && passes < 8) {
-    const { phi: more } = finish(multigrid({ n: [...n], row, slab, a, b, c }, h, outlets, rest, 2e-5));
+    const { phi: more, rounds: took } = solve(rest, 2e-5);
     for (let p = 0; p < total; p++) sum[p]! += more[p]!;
-    const left = Float64Array.from(right, (r, p) => r - outlets[p]! * sum[p]!);
+    const left = right.map((r, p) => r - outlets[p]! * sum[p]!);
     moved = 0;
     for (const axis of axes) {
       const drop = drops[axis],
@@ -183,8 +188,9 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
         moved = Math.max(moved, Math.abs(more[p]! - more[p + s]!) / h[axis]);
       }
     }
-    rest = Float32Array.from(left);
+    rest = left;
     passes++;
+    rounds = Math.max(rounds, took);
   }
   if (!(moved <= settled)) throw new Error(`The flow did not settle: pass ${passes} still moved the air by ${moved} of the car's speed.`);
   const phi = Float32Array.from(sum);
@@ -227,6 +233,19 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
     });
     for (const p of reached) known[p] = 1;
   }
+  return sampled({ box, passes, rounds, moved, known, phi, velocity });
+}
+
+/** What a solve leaves, in plain arrays that can pass between threads. `rounds` is the most any pass took, and `moved` the most the last one moved the air anywhere, over the car's speed. */
+export type Solved = { box: Box; passes: number; rounds: number; moved: number; known: Uint8Array; phi: Float32Array; velocity: readonly Float32Array[] };
+
+/** Reads a solved flow at any point in its box. */
+export function sampled(solved: Solved) {
+  const { box, known, phi, velocity } = solved;
+  const n = box.dims as V,
+    h = box.spacing as V;
+  const row = n[0] + 2,
+    slab = row * (n[1] + 2);
   /** Trilinear between the cells that hold a value. A point outside the box has none, and the nearest cell's would be wrong. */
   function sample(from: readonly Float32Array[], at: V) {
     const low = [0, 0, 0] as V,
@@ -251,9 +270,7 @@ export function potentialFlow({ box, split, air }: Raster, edge: (x: number, y: 
     return sum > 1e-6 ? out.map(v => v / sum) : null;
   }
   return {
-    /** How many passes it took, and the most the last one moved the air anywhere, over the car's speed. */
-    passes,
-    moved,
+    solved,
     /** Null deep inside the bodywork. */
     potential: (x: number, y: number, z: number) => sample([phi], [x, y, z])?.[0] ?? null,
     /** Null deep inside the bodywork. */

@@ -56,7 +56,7 @@ test("the fine solver finds the flow past a ball, closer as its cells shrink, an
   const solve = (h: number) => potentialFlow(rasterize(parts, boxOver([[-1.2, 1.2], [0, 2.4], [0, 1.2]], [h, h, h]), 2, 2 * h), past);
   const [coarse, fine] = [solve(0.06), solve(0.03)];
   const nested = potentialFlow(rasterize(parts, boxOver([[-0.48, 0.48], [height - 0.48, height + 0.48], [0, 0.48]], [0.015, 0.015, 0.015]), 2, 0.03), fine.potential);
-  expect(fine.moved).toBeLessThan(0.004);
+  expect(fine.solved.moved).toBeLessThan(0.004);
   expect(miss(coarse)).toBeLessThan(0.12);
   expect(miss(fine)).toBeLessThan(0.7 * miss(coarse));
   expect(miss(nested)).toBeLessThan(0.7 * miss(fine));
@@ -112,4 +112,26 @@ test("a solve that cannot settle throws", () => {
   const face = new Float64Array(25);
   const layer = wallLayer({ size: [5, 5], start: [0, 0], step: [0.01, 0.01], face, away: [0, 0.01, 0.02] });
   expect(() => layer(() => NaN)).toThrow("did not settle");
+});
+
+test("air shut in rooms behind single-cell doors settles at the potential of the air outside its door", () => {
+  // Rooms of 7 × 7 × 7 cells behind walls one cell thick, so every coarser grid has cells that straddle a wall.
+  const cells = 40,
+    air = new Uint8Array(cells ** 3).fill(1);
+  const wall = (c: number) => c % 8 === 4;
+  const at = (i: number, j: number, k: number) => i + cells * (j + cells * k);
+  const roomed = (c: number) => c >= 4 && c <= 36;
+  for (let k = 0; k < cells; k++)
+    for (let j = 4; j <= 36; j++)
+      for (let i = 4; i <= 36; i++) if (roomed(k) && (wall(i) || wall(j) || wall(k))) air[at(i, j, k)] = 0;
+  // A door from the top of each upper room, and from each lower room into the one above.
+  for (const i of [9, 17, 25, 33]) for (const k of [9, 17, 25, 33]) for (const j of [12, 20, 28, 36]) air[at(i, j, k)] = 1;
+  const h = 0.025;
+  const flow = potentialFlow({ box: { dims: [cells, cells, cells], spacing: [h, h, h], start: [0, 0, 0] }, split: 1, air }, x => -x);
+  // Coarse cells that mixed the air of two rooms would need 43.
+  expect(flow.solved.rounds).toBeLessThan(30);
+  for (const i of [9, 17, 25, 33]) {
+    const outside = flow.potential((i + 0.5) * h, 37.5 * h, 17.5 * h)!;
+    for (const j of [8, 16, 24, 32]) expect(flow.potential((i + 0.5) * h, (j + 0.5) * h, 17.5 * h)!).toBeCloseTo(outside, 4);
+  }
 });

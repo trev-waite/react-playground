@@ -16,11 +16,11 @@ const rounding = 25;
 test("the wake was solved around the car as it is now", async () => {
   const [now, baked] = [await wakeShape(), await bakedWakeShape()];
   const moved = Math.max(...now.masks.map((mask, i) => mask.reduce((sum, cell, k) => sum + (cell === baked.masks[i]![k] ? 0 : 1), 0)));
-  if (moved > rounding) throw new Error(`The car has changed shape since its wake was solved (${moved} cells). Run "bun run --cwd apps/web aero:bake", about 10 minutes.`);
-  if (now.solver !== baked.solver) throw new Error('wake.cpp or bake.ts has changed since the wake was solved. Run "bun run --cwd apps/web aero:bake", about 10 minutes.');
+  if (moved > rounding) throw new Error(`The car has changed shape since its wake was solved (${moved} cells). Run "bun run --cwd apps/web aero:bake", about 5 minutes.`);
+  if (now.solver !== baked.solver) throw new Error('wake.cpp or bake.ts has changed since the wake was solved. Run "bun run --cwd apps/web aero:bake", about 5 minutes.');
 });
 
-const again = 'Run "bun run --cwd apps/web aero:bake body", about 4 minutes.';
+const again = 'Run "bun run --cwd apps/web aero:bake body", about a minute.';
 
 test("the air around the bodywork was solved around the car as it is now", async () => {
   const baked = await bodyAir();
@@ -73,11 +73,11 @@ test("the body's drag and the air it sends at the wings are reckoned from the ca
   const { parts: now, upwash } = bodyShape();
   for (const wing of ["front", "rear"] as const)
     if (Math.abs(upwash[wing] - measured.upwash[wing]) > 0.004)
-      throw new Error(`The car sends air at its ${wing} wing at ${upwash[wing]}, not ${measured.upwash[wing]}. Run "bun run --cwd apps/web aero:bake body", about 4 minutes.`);
+      throw new Error(`The car sends air at its ${wing} wing at ${upwash[wing]}, not ${measured.upwash[wing]}. Run "bun run --cwd apps/web aero:bake body", about a minute.`);
   for (const part of ["skin", "base", "struts"] as const)
     for (const size of ["area", "height"] as const)
       if (Math.abs(now[part][size] / measured[part][size] - 1) > 0.01)
-        throw new Error(`The car's ${part} ${size} is ${now[part][size]}, not ${measured[part][size]}. Run "bun run --cwd apps/web aero:bake body", about 4 minutes.`);
+        throw new Error(`The car's ${part} ${size} is ${now[part][size]}, not ${measured[part][size]}. Run "bun run --cwd apps/web aero:bake body", about a minute.`);
   // The drawn car is about 5 m long. Its outside cannot be much more or less than this.
   expect(now.skin.area).toBeGreaterThan(12);
   expect(now.skin.area).toBeLessThan(25);
