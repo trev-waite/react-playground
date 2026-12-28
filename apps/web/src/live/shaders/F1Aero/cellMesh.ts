@@ -38,6 +38,32 @@ export function* cell(kit: UnitMesher) {
       for (const end of [0, 1]) grid(m, 72, 1, (u, v) => wall(mix(bow, stern, u), mix(a, b, v), end, s));
   }
   finish("cell", true);
+  // What bolts to the wall is cut away with it. Six studs carry the engine as a stressed member.
+  for (const s of [-1, 1])
+    for (const [y, z] of chassisMounts) {
+      const root = Math.min(z, 0.25);
+      tube(cast, [stern - 0.1, mix(y, 0.27, 0.18), s * root], [stern - 0.004, y, s * z], 0.026, 0.017, 18);
+      drum(cast, [stern - 0.006, y, s * z], X, 0.007, 0.021);
+      drum(steel, [stern - 0.02, y, s * z], X, 0.06, 0.0065);
+    }
+  for (const s of [-1, 1]) {
+    yield;
+    // Side impact tubes, crushed end outboard.
+    for (const [x, y, r, end] of [
+      [-1.975, 0.452, 0.05, 0.6],
+      [-1.99, 0.1, 0.04, 0.56],
+    ] as const) {
+      const root = cellWidth(x) - 0.012;
+      tube(weave, [x, y, s * root], [x + 0.03, y, s * end], r, r * 0.66, 28, 0.74);
+      tube(satin, [x + 0.03, y, s * end], [x + 0.03, y, s * (end + 0.002)], r * 0.66, 0.001, 28, 0.74);
+      drum(cast, [x, y, s * (root + 0.004)], [0, 0, s], 0.01, r * 1.22, r * 0.9, 28);
+      for (let i = 0; i < 6; i++) {
+        const a = (tau * i) / 6;
+        pin([x + r * 1.1 * Math.cos(a), y + r * 1.1 * Math.sin(a), s * (root + 0.01)], [0, 0, s], 0.004);
+      }
+    }
+  }
+  finish("frame", true);
   yield;
   // Ring frames sit under each load path: suspension legs, dash, seat back, engine.
   const frame = (m: number, x: number, depth: number, thick: number, solid = false) => {
@@ -50,7 +76,7 @@ export function* cell(kit: UnitMesher) {
         return [x + dx, q[1], q[2]];
       };
       for (const side of [-1, 1]) grid(m, 1, 40, (u, v) => at(v, u, (side * thick) / 2));
-      if (!solid) grid(m, 1, 40, (u, v) => at(v, 1, (u - 0.5) * thick));
+      for (const inner of solid ? [0] : [0, 1]) grid(m, 1, 40, (u, v) => at(v, inner, (u - 0.5) * thick));
     }
   };
   frame(cast, bow + 0.01, 0, 0.018, true);
@@ -78,7 +104,7 @@ export function* cell(kit: UnitMesher) {
     drum(steel, pedal, [0, 0, 1], 0.03, 0.009);
     tube(cast, pedal, [-3.25, 0.43, s * 0.05], 0.009, 0.007, 12, 0.6);
     block(black, [-3.246, 0.432, s * 0.05], 0.009, 0.074, 0.056, 0);
-    tube(steel, [-3.61, 0.236, s * 0.06], [-3.64, 0.236, s * 0.06], 0.007);
+    tube(steel, [-3.61, 0.27, s * 0.06], [-3.64, 0.27, s * 0.06], 0.007);
     tube(steel, [-3.61, 0.398, s * 0.066], [-3.64, 0.398, s * 0.066], 0.007);
   }
   // Rack, pinion and jointed column.
@@ -95,9 +121,10 @@ export function* cell(kit: UnitMesher) {
     [rackX + 0.06, 0.352, 0],
     [-2.87, 0.424, 0],
     [-2.36, 0.46, 0],
+    [-2.243, 0.4895, 0],
   ];
-  for (let i = 0; i < 2; i++) tube(steel, joints[i]!, joints[i + 1]!, 0.0115, 0.0115, 18);
-  for (const p of joints) {
+  for (let i = 0; i < 3; i++) tube(steel, joints[i]!, joints[i + 1]!, 0.0115, 0.0115, 18);
+  for (const p of joints.slice(0, 3)) {
     ellipsoid(bright, p, 0.017, 0.014, 0.014);
     drum(cast, [p[0] + 0.018, p[1] + 0.002, 0], [1, 0.08, 0], 0.02, 0.0165);
   }
@@ -109,14 +136,6 @@ export function* cell(kit: UnitMesher) {
   frame(satin, -1.64, 0.036, 0.022);
   // The last frame is open: the oil tank and the motor-generator sit in its recess.
   frame(satin, stern - 0.012, 0.046, 0.024);
-  // Six studs carry the engine as a stressed member.
-  for (const s of [-1, 1])
-    for (const [y, z] of chassisMounts) {
-      const root = Math.min(z, 0.25);
-      tube(cast, [stern - 0.1, mix(y, 0.27, 0.18), s * root], [stern - 0.004, y, s * z], 0.026, 0.017, 18);
-      drum(cast, [stern - 0.006, y, s * z], X, 0.007, 0.021);
-      drum(steel, [stern - 0.02, y, s * z], X, 0.06, 0.0065);
-    }
   yield;
   // Titanium halo and roll hoop. The painted fairings lift away from them.
   const bent = (m: number, rows: number, at: (u: number) => V, r: number, s: number) =>
@@ -153,20 +172,6 @@ export function* cell(kit: UnitMesher) {
     tube(titanium, [-1.45, 0.87, s * 0.096], [-1.19, 0.64, s * 0.15], 0.013, 0.015, 16);
     drum(cast, [-1.42, 0.65, s * 0.188], Y, 0.016, 0.034);
     drum(cast, [-1.18, 0.638, s * 0.151], Y, 0.014, 0.028);
-    // Side impact tubes, crushed end outboard.
-    for (const [x, y, r, end] of [
-      [-1.975, 0.452, 0.05, 0.6],
-      [-1.99, 0.1, 0.04, 0.56],
-    ] as const) {
-      const root = cellWidth(x) - 0.012;
-      tube(weave, [x, y, s * root], [x + 0.03, y, s * end], r, r * 0.66, 28, 0.74);
-      tube(satin, [x + 0.03, y, s * end], [x + 0.03, y, s * (end + 0.002)], r * 0.66, 0.001, 28, 0.74);
-      drum(cast, [x, y, s * (root + 0.004)], [0, 0, s], 0.01, r * 1.22, r * 0.9, 28);
-      for (let i = 0; i < 6; i++) {
-        const a = (tau * i) / 6;
-        pin([x + r * 1.1 * Math.cos(a), y + r * 1.1 * Math.sin(a), s * (root + 0.01)], [0, 0, s], 0.004);
-      }
-    }
   }
   bent(titanium, 24, u => {
     const [frontX, front, backX, back] = station(haloPillar, mix(0, 0.86, u)) as [number, number, number, number];

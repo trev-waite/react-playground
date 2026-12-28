@@ -7,11 +7,17 @@ import type { Filament } from "./vortexFilaments";
 /** How far from a dot a tap still finds it. */
 const REACH = 24;
 
+type Sighted = { name: string; spin: number; turn: number; spots: { x: number; y: number }[]; peak: number; near: number };
+
 /** Marks each vortex with a dot near where it forms, on the side facing the camera. Tapping a dot opens its name, one at a time. Dots go in `tags`, over the canvas. */
 export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
   let placed = "[]";
   let shown: { name: string; spin: number; turn: number; x: number; y: number; flip: boolean; peak: string }[] = [];
   let open: string | undefined;
+  // Rays through the bodywork find what is in sight, so a still view keeps what they found.
+  let lookedFrom = "",
+    lookedAt: Filament[] | undefined,
+    wanted: Sighted[] = [];
   const dots = new Map<string, HTMLButtonElement>();
   // A lost WebGL context builds this again over the same layer.
   tags.replaceChildren();
@@ -52,29 +58,10 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
     }
     return found;
   }
-  function place(state: Settings, shot: Shot, filaments: Filament[], field?: Uint32Array) {
-    if (!filaments.length) {
-      if (open) toggle();
-      if (!shown.length) return;
-    }
-    const { clientWidth: w, clientHeight: h, offsetTop } = canvas;
+  /** The vortices the bodywork leaves in view and the open places for their dots, the ones to name first at the front. */
+  function inSight(state: Settings, shot: Shot, filaments: Filament[], field: Uint32Array, w: number, h: number) {
+    const wanted: Sighted[] = [];
     const named = new Set<string>();
-    // Names keep clear of the readouts and controls over the model.
-    const frame = onPage();
-    const boxes = Array.from(
-      tags.parentElement!.querySelectorAll("[data-overlay]"),
-      panel => {
-        const { left, top, width, height } = panel.getBoundingClientRect();
-        const half = height / 2 / frame.scale;
-        return {
-          x: (left - frame.left) / frame.scale,
-          y: (top - frame.top) / frame.scale + half - offsetTop,
-          width: width / frame.scale,
-          reach: half + 12,
-        };
-      },
-    );
-    const wanted = [];
     const side = shot.eye[2] < 0 ? -1 : 1;
     const ground = state.ride / 1000 - fieldRide / 1000;
     // Whether the bodywork leaves a clear line from a point to the camera.
@@ -83,7 +70,7 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
       const range = Math.hypot(...toward);
       const ray = toward.map(v => v / range) as V;
       for (let d = 0.08; d < 2; d += 0.05)
-        if (!isAir(field!, at[0] + ray[0] * d, at[1] + ray[1] * d - ground, at[2] + ray[2] * d)) return false;
+        if (!isAir(field, at[0] + ray[0] * d, at[1] + ray[1] * d - ground, at[2] + ray[2] * d)) return false;
       return true;
     }
     for (const { name, spin, points } of filaments) {
@@ -113,7 +100,36 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
     }
     // The strongest first, and of two alike the one closer to the camera.
     wanted.sort((a, b) => b.peak / b.near ** 2 - a.peak / a.near ** 2);
-    const limit = w < 700 ? 6 : 12;
+    return wanted;
+  }
+  function place(state: Settings, shot: Shot, filaments: Filament[], field?: Uint32Array) {
+    if (!filaments.length) {
+      if (open) toggle();
+      if (!shown.length) return;
+    }
+    const { clientWidth: w, clientHeight: h, offsetTop } = canvas;
+    // Names keep clear of the readouts and controls over the model.
+    const frame = onPage();
+    const boxes = Array.from(
+      tags.parentElement!.querySelectorAll("[data-overlay]"),
+      panel => {
+        const { left, top, width, height } = panel.getBoundingClientRect();
+        const half = height / 2 / frame.scale;
+        return {
+          x: (left - frame.left) / frame.scale,
+          y: (top - frame.top) / frame.scale + half - offsetTop,
+          width: width / frame.scale,
+          reach: half + 12,
+        };
+      },
+    );
+    const view = [shot.eye, shot.forward, shot.scale, shot.aspect, state.ride, state.speed, w, h].join();
+    if (view !== lookedFrom || filaments !== lookedAt) {
+      lookedFrom = view;
+      lookedAt = filaments;
+      wanted = inSight(state, shot, filaments, field!, w, h);
+    }
+    const limit = w < 700 ? 6 : 18;
     const next: typeof shown = [];
     for (const { name, spin, turn, spots, peak } of wanted) {
       if (next.length >= limit) break;

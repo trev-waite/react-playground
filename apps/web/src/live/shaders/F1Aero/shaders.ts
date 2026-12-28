@@ -487,7 +487,7 @@ void main(){
       if(part==44||part==46){ink=vec3(.77,.322,.118);rough=.23;}
       if(part==45){ink=vec3(1.,.405,.043);rough=.22;shine=.29;}
       if(part==47){
-        float heat=(1.-smoothstep(.31,.78,uv.x))*step(p.x,-.5);
+        float heat=(1.-smoothstep(.31,.78,uv.x))*step(p.x,-.62);
         ink=mix(vec3(.114,.102,.098),vec3(.279,.191,.123),heat*.76);
         ink=mix(ink,vec3(.167,.146,.19),soft(heat-.55,.25));
         rough=.33;shine=.42;

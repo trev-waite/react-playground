@@ -5,6 +5,8 @@ import { frontTyre, hubHeight, rearTyre, rollingRatio, wheelCenter } from "./tyr
 
 /** The plate that hangs behind the rear axle and turns down along the tyre: its edges across the car, its height at the front, how much it climbs, and where it runs. */
 export const turningPlate = { inner: 0.372, outer: 0.45, top: 0.222, climb: 0.022, from: 0.05, to: 0.29 };
+/** The three fins above it, from the drum in to their free tips. */
+export const finStack = { inner: 0.418, outer: 0.506, heights: [0.352, 0.374, 0.397], from: 0.14, to: 0.27 };
 
 export const jointLimit = 62;
 
