@@ -50,7 +50,7 @@ const INK = [0.84, 0.91, 0.95] as const;
 /** Pieces of ice there can be at once. */
 export const SLOTS = 7;
 /** Most pixels for the box, before frames that come late lower it. */
-const MOST_PIXELS = 1_500_000;
+const MOST_PIXELS = 1_300_000;
 /** On a screen with big pixels, this many across each CSS pixel, so far-off cracks do not shimmer. */
 const FINEST = 1.5;
 /** How large the pictures of mirrored ice, of sunk ice, and of the sun's beams are, as shares of the box's own. */
@@ -69,8 +69,8 @@ const ICY = ["turn", "place", "heart", "snow", "way"] as const;
 const UNITS = { noise: 0, sea: 1, sunlit: 2, shafts: 3, mirrored: 4, sunk: 5, mist: 6 } as const;
 
 /** `melted` is how far its surface has drawn in. */
-export type Ice = Body & { melted: number; mesh: Mesh };
-type IceScene = { bodies: readonly (Ice | null)[]; sea: Sea; seconds: () => number };
+export type DrawnIce = Body & { melted: number; mesh: Mesh };
+type IceScene = { bodies: readonly (DrawnIce | null)[]; sea: Sea; seconds: () => number };
 
 export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, sea, seconds }: IceScene): Generator<undefined, Painter | null, undefined> {
   const programs = yield* linkPrograms(gl, SOURCES);
@@ -170,7 +170,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, s
     return { x, y, width, height };
   }
 
-  function use(name: keyof typeof places, frame: Frame, part: ReturnType<typeof crop>, wide: number, high: number) {
+  function aim(name: keyof typeof places, frame: Frame, part: ReturnType<typeof crop>, wide: number, high: number) {
     const [spot, { size, view, scale, center }] = [places[name], frame];
     const dpr = size.pixelWidth / size.width;
     gl.useProgram(programs![name]);
@@ -194,7 +194,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, s
   }
 
   /** Draws every piece of ice, or those `chosen`, with the program in use. */
-  function drawIce(spot: Record<(typeof ICY)[number], WebGLUniformLocation | null>, way: number, chosen: (body: Ice) => boolean = () => true) {
+  function drawIce(spot: Record<(typeof ICY)[number], WebGLUniformLocation | null>, way: number, chosen: (body: DrawnIce) => boolean = () => true) {
     gl.uniform1i(spot.way, way);
     bodies.forEach((body, slot) => {
       const skin = skins[slot]!;
@@ -216,7 +216,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, s
   }
 
   /** Whether one of the box's sides may saw through it. */
-  const sawn = ({ place, shape }: Ice) => [place[0], place[1] + SEA, place[2]].some(axis => Math.abs(axis) + shape.radius > box.half);
+  const sawn = ({ place, shape }: DrawnIce) => [place[0], place[1] + SEA, place[2]].some(axis => Math.abs(axis) + shape.radius > box.half);
 
   function into(target: { frame: WebGLFramebuffer }, width: number, height: number, clears: number) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
@@ -248,11 +248,11 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, s
     gl.clearColor(0, 0, 0, 0);
 
     into(sunlit, SUNVIEW, SUNVIEW, gl.DEPTH_BUFFER_BIT);
-    use("shade", frame, part, 1, 1);
+    aim("shade", frame, part, 1, 1);
     drawIce(places.shade, STRAIGHT);
 
     const [wide, high] = [Math.max(1, Math.round(width * MIRROR_SHARE)), Math.max(1, Math.round(height * MIRROR_SHARE))];
-    use("ice", frame, part, wide, high);
+    aim("ice", frame, part, wide, high);
     into(held.sunk, wide, high, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     drawIce(places.ice, SUNK);
     into(held.mirrored, wide, high, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -264,17 +264,17 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, s
     gl.disable(gl.CULL_FACE);
     const [few, low] = [Math.max(1, Math.round(width * SHAFTS_SHARE)), Math.max(1, Math.round(height * SHAFTS_SHARE))];
     into(held.shafts, few, low, 0);
-    use("shafts", frame, part, few, low);
+    aim("shafts", frame, part, few, low);
     store.cover();
 
     into(held.picture, width, height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-    use("sides", frame, part, width, height);
+    aim("sides", frame, part, width, height);
     gl.bindVertexArray(store.empty);
     gl.drawArrays(gl.TRIANGLES, 0, 36);
 
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
-    use("ice", frame, part, width, height);
+    aim("ice", frame, part, width, height);
     drawIce(places.ice, STRAIGHT);
     if (bodies.some(body => body && sawn(body))) {
       // Marks each cut, so that the sea's surface is not drawn inside the ice.
@@ -282,7 +282,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, s
       gl.stencilFunc(gl.ALWAYS, 1, 255);
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
       gl.cullFace(gl.FRONT);
-      use("cut", frame, part, width, height);
+      aim("cut", frame, part, width, height);
       drawIce(places.cut, STRAIGHT, sawn);
       gl.cullFace(gl.BACK);
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
@@ -290,13 +290,13 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, s
     }
     gl.disable(gl.CULL_FACE);
     gl.bindVertexArray(store.empty);
-    use("sea", frame, part, width, height);
+    aim("sea", frame, part, width, height);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SQUARES + 1) * 2, SQUARES);
     gl.disable(gl.STENCIL_TEST);
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    use("rim", frame, part, width, height);
+    aim("rim", frame, part, width, height);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SQUARES + 1) * 2, 4);
     gl.disable(gl.BLEND);
 

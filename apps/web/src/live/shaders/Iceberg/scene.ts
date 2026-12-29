@@ -5,7 +5,7 @@ import type { Scene } from "@/live/kit/MeasuredBox/startBox";
 import { sightThrough, type Place, type Vector, type View } from "@/live/kit/MeasuredBox/view";
 import { afloat, float, frost, HALF, nudge, snowOn, swing, toShape, wayToBox, wayToShape, type Body } from "./floating";
 import { carve, wrap, type Mesh } from "./mesh";
-import { buildRenderer, SLOTS, type Ice as Drawn } from "./renderer";
+import { buildRenderer, SLOTS, type DrawnIce } from "./renderer";
 import { createSea } from "./sea";
 import { SEA } from "./shaders";
 import { distanceAt, growBerg, REACH, slopeAt, split, type Shape } from "./shape";
@@ -33,7 +33,7 @@ const STEP = 1 / 60;
 /** From a break to the berg lying nearly still, with the piece not yet gone. */
 const SETTLED_AFTER = 9;
 
-type Ice = Drawn & {
+type Ice = DrawnIce & {
   /** The whole berg's roughened surface, which its pieces share. */
   crust: Float32Array;
   age: number;

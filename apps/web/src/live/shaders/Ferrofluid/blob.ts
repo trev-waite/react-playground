@@ -109,7 +109,9 @@ export function createBlob(random: () => number = Math.random) {
   ];
   const magnet = { place: [0, 0, 0] as Point, speed: [0, 0, 0] as Point, goal: [0, 0, 0] as Point, state: "away" as "away" | "coming" | "held" | "leaving" };
   let leavingBy: Vector = [1, 0, 0];
+  /** How many drops it has shed this time, and the sizes of all it may. */
   let shed = 0;
+  const sheds = [0.19, 0.13, 0.1, 0.07, 0.055];
   /** How big a round drop it would make, and the round part of its surface as it is, under whatever stands on it. */
   let size = RADIUS;
   let body = RADIUS;
@@ -231,9 +233,8 @@ export function createBlob(random: () => number = Math.random) {
 
   /** The magnet, on its way out, draws the liquid after it until that breaks into drops. */
   function shedDrops(far: number) {
-    const sizes = [0.19, 0.13, 0.1, 0.07, 0.055];
-    while (shed < sizes.length && drops.length < DROPS && far > size * (1.35 + shed * 0.2)) {
-      const radius = sizes[shed]! * (0.85 + random() * 0.3);
+    while (shed < sheds.length && drops.length < DROPS && far > size * (1.35 + shed * 0.2)) {
+      const radius = sheds[shed]! * (0.85 + random() * 0.3);
       const aside: Vector = [random() - 0.5, random() - 0.5, random() - 0.5];
       const at: Point = [...place];
       push(at, leavingBy, surfaceAt(leavingBy) + radius * 1.6);
@@ -316,14 +317,16 @@ export function createBlob(random: () => number = Math.random) {
       return magnet.state === "coming" || magnet.state === "held";
     },
 
-    /** Sends the magnet to a place in the box, from outside it, the way given. */
+    /** Sends the magnet to a place in the box, from outside it, the way given. One still on its way out turns back from where it is. */
     draw(goal: Vector, from: Vector) {
       this.lead(goal);
+      const back = magnet.state === "leaving";
+      magnet.state = "coming";
+      if (back) return;
       const way = unit(from);
       const out = Math.min(...[0, 1, 2].map(axis => (HALF + 0.6 - goal[axis]! * Math.sign(way[axis]!)) / Math.max(1e-3, Math.abs(way[axis]!))));
       magnet.place = [goal[0] + way[0] * out, goal[1] + way[1] * out, goal[2] + way[2] * out];
       magnet.speed = [way[0] * -4, way[1] * -4, way[2] * -4];
-      magnet.state = "coming";
     },
 
     lead(goal: Vector) {
@@ -333,9 +336,12 @@ export function createBlob(random: () => number = Math.random) {
     /** Sends the magnet off the way given. */
     release(way: Vector) {
       if (magnet.state === "away") return;
+      const held = magnet.state === "held";
       magnet.state = "leaving";
       leavingBy = unit(way);
-      shed = 0;
+      // It takes none of the liquid with it unless it was in it.
+      shed = held ? 0 : sheds.length;
+      if (!held) return;
       strike(leavingBy, 7);
       push(speed, leavingBy, 0.25);
     },

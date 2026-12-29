@@ -95,7 +95,7 @@ vec3 studio(vec3 p,vec3 d){
   float up_=d.y;
   vec3 c=mix(vec3(.4,.4,.41),vec3(.07,.073,.08),smoothstep(-.05,.6,up_));
   // Straight down is the liquid's own shadow.
-  if(up_<0.) c=mix(vec3(.4),vec3(.1),smoothstep(0.,-.85,up_));
+  if(up_<0.) c=mix(vec3(.4),vec3(.1),smoothstep(0.,.85,-up_));
   if(up_>.02){
     vec3 hit=p+d*(LIGHT_Y-p.y)/up_;
     vec2 q=vec2(dot(hit,right),dot(hit,back)-2.6);
@@ -199,7 +199,7 @@ void main(){
   float clear=along>0.?smoothstep(drop.w*.85,drop.w*1.15,past):1.;
   if(which>0){ result=vec4(shown(inky(point,n,v,clear)),1.); return; }
   vec3 c=studio(point,d);
-  if(d.y<0.) c=mix(vec3(.42),vec3(1.),smoothstep(0.,-.5,d.y));
+  if(d.y<0.) c=mix(vec3(.42),vec3(1.),smoothstep(0.,.5,-d.y));
   c=mix(vec3(.01),c*vec3(.6,.61,.63),clear)*mix(.62,1.,smoothstep(0.,.8,dot(n,v)));
   vec3 out_=abs(beads[0].xyz)-HALF;
   float there=1.-smoothstep(0.,.55,max(out_.x,max(out_.y,out_.z)));

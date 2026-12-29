@@ -1,8 +1,7 @@
 import { beginLink } from "./glCanvas";
 
 /** Something to draw into, and any buffers it has besides its picture. */
-type Surface = { frame: WebGLFramebuffer; width: number; height: number; texture?: WebGLTexture; buffers?: readonly WebGLRenderbuffer[] };
-export type Target = Surface & { texture: WebGLTexture };
+export type Target = { frame: WebGLFramebuffer; width: number; height: number; texture: WebGLTexture; buffers?: readonly WebGLRenderbuffer[] };
 
 /**
  * Links shaders one at a time, yielding while each is still at it off the page's thread, where the browser can. Given
@@ -70,16 +69,6 @@ export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Recor
     return made;
   }
 
-  /** Gives the bound frame a buffer of its own, with `looks` samples to a pixel. */
-  function attach(attachment: number, format: number, width: number, height: number, looks: number): WebGLRenderbuffer {
-    const made = gl.createRenderbuffer();
-    rendered.add(made);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, made);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, looks, format, width, height);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, made);
-    return made;
-  }
-
   return {
     /** With nothing in it, for a program whose vertices need only their number. */
     empty,
@@ -108,7 +97,12 @@ export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Recor
     /** The same target, with depth and stencil. */
     withDepth(target: Target): Target {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
-      return { ...target, buffers: [attach(gl.DEPTH_STENCIL_ATTACHMENT, gl.DEPTH24_STENCIL8, target.width, target.height, 0)] };
+      const made = gl.createRenderbuffer();
+      rendered.add(made);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, made);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, target.width, target.height);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, made);
+      return { ...target, buffers: [made] };
     },
 
     /** Only depth, as a texture. */
@@ -120,13 +114,6 @@ export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Recor
       gl.drawBuffers([gl.NONE]);
       gl.readBuffer(gl.NONE);
       return { texture: made, frame: into, width, height };
-    },
-
-    /** Color, depth, and stencil with several looks to a pixel, which smooths edges. It has no texture: copy it into a target to use it. */
-    looks(width: number, height: number, looks: number): Surface {
-      const into = frame();
-      const buffers = [attach(gl.COLOR_ATTACHMENT0, gl.RGBA8, width, height, looks), attach(gl.DEPTH_STENCIL_ATTACHMENT, gl.DEPTH24_STENCIL8, width, height, looks)];
-      return { frame: into, buffers, width, height };
     },
 
     buffer(): WebGLBuffer {
@@ -141,11 +128,9 @@ export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Recor
       return made;
     },
 
-    release({ texture, frame, buffers = [] }: Surface) {
-      if (texture) {
-        gl.deleteTexture(texture);
-        textures.delete(texture);
-      }
+    release({ texture, frame, buffers = [] }: Target) {
+      gl.deleteTexture(texture);
+      textures.delete(texture);
       gl.deleteFramebuffer(frame);
       frames.delete(frame);
       for (const buffer of buffers) {

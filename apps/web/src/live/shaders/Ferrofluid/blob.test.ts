@@ -107,3 +107,20 @@ test("left alone, it stops shaking and comes to rest round", () => {
   expect(early).toBeGreaterThan(0.05);
   expect(swell()).toBeLessThan(early * 0.1);
 });
+
+test("sent off before it arrives it takes no liquid with it, and called back it turns round where it is", () => {
+  const blob = createBlob(dice(4));
+  blob.draw([0, 0, 0], RIGHT);
+  run(blob, 0.1);
+  expect(blob.magnet.state).toBe("coming");
+  const drops = blob.drops.length;
+  blob.release(LEFT);
+  run(blob, 0.1);
+  expect(blob.drops.length).toBeLessThanOrEqual(drops);
+  const before = [...blob.magnet.place];
+  blob.draw([0, 0, 0], RIGHT);
+  blob.advance(FRAME);
+  expect(Math.hypot(...blob.magnet.place.map((part, axis) => part - before[axis]!))).toBeLessThan(0.3);
+  run(blob, 3);
+  expect(blob.magnet.state).toBe("held");
+});

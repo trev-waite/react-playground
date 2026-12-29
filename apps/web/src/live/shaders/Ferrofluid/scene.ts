@@ -14,8 +14,6 @@ const LEASH = 1;
 export function ferrofluid(): Scene {
   const box = boxOf(HALF, HALF * 5);
   const blob = createBlob();
-  /** A mouse leads the magnet only once it has been put there by hand. */
-  let led = false;
 
   function under(view: View, at: Place): Vector {
     const [x, y, z] = levelWith(view, box.distance, at, blob.place);
@@ -47,11 +45,9 @@ export function ferrofluid(): Scene {
     tap(view, at) {
       if (blob.drawn) {
         blob.release(across(view, -1));
-        led = false;
         return { said: "The magnet flies out and the liquid pulls itself round again, shedding drops.", stillAfter: ROUND_AFTER };
       }
       bring(view, at ? under(view, at) : blob.place);
-      led = at !== null;
       return { said: "A magnet flies in, and the liquid closes round it and stands in spikes.", stillAfter: STANDING_AFTER };
     },
 
@@ -61,7 +57,7 @@ export function ferrofluid(): Scene {
     },
 
     hover(view, at) {
-      if (led && at) blob.lead(under(view, at));
+      if (blob.drawn && at) blob.lead(under(view, at));
     },
   };
 }

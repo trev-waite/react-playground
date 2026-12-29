@@ -16,7 +16,7 @@ const ROUGH = 0.16;
 const LUMP = 0.8;
 
 /** A rough plane the ice broke along. The side kept is where `side` times `pastOf` is below 0. */
-export type Cut = { way: Vector; edge: number; seed: number; side: 1 | -1 };
+type Cut = { way: Vector; edge: number; seed: number; side: 1 | -1 };
 
 export type Shape = {
   /** Distance for each cell: x fastest, then y, then z. */
