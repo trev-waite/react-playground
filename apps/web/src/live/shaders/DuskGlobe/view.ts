@@ -14,6 +14,8 @@ export const RIM = Math.sqrt((GLASS.inner - LEVEL) / (GLASS.inner + LEVEL));
 export const CROWD = 0.9;
 /** Where the light over the table comes from. */
 export const SUN = unit([-0.4, 0.92, -0.1]);
+/** How far from the middle of the ball the table is shaded by it. */
+export const SHADED = 1.66;
 export const EYE_DISTANCE = 5.2;
 /** How far the eye looks down on the ball: at first, and from the lowest it goes to the highest. */
 export const PITCH = Math.PI / 4;

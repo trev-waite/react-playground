@@ -10,11 +10,13 @@ export const PICTURE_SOURCES = {
   table: [TABLE_SHAPE, TABLE_TOP],
   ball: [BALL_SHAPE, BALL],
 } as const;
-const SHADE_CELLS = 128;
-const INPUTS = ["uStray", "uSky", "uSwell", "uRings", "uShade", "uSunken"] as const;
+/** The shade is seen small in the glass, and nearer to full size through the water. */
+const MIRRORED = 96;
+const SUNKEN = 224;
+const INPUTS = ["uStray", "uSky", "uSwell", "uRings", "uShade", "uSunken", "uCaustic"] as const;
 
 /** Draws the ball over the shade it throws. All else is the bare table, which costs nothing. */
-export function framePicture(gl: WebGL2RenderingContext, store: GlStore, programs: Record<keyof typeof PICTURE_SOURCES, WebGLProgram>) {
+export function framePicture(gl: WebGL2RenderingContext, store: GlStore, programs: Record<keyof typeof PICTURE_SOURCES, WebGLProgram>, caustic: WebGLTexture) {
   const part = (program: WebGLProgram) => {
     gl.useProgram(program);
     INPUTS.forEach((name, unit) => gl.uniform1i(gl.getUniformLocation(program, name), unit));
@@ -23,9 +25,8 @@ export function framePicture(gl: WebGL2RenderingContext, store: GlStore, program
   const shade = part(programs.shade);
   const table = part(programs.table);
   const ball = part(programs.ball);
-  gl.useProgram(shade.program);
-  gl.uniform2f(shade.at.uSize, SHADE_CELLS, SHADE_CELLS);
-  const shades = [store.target(SHADE_CELLS, SHADE_CELLS, gl.RGBA16F), store.target(SHADE_CELLS, SHADE_CELLS, gl.RGBA16F)] as const;
+  const mirrored = store.target(MIRRORED, MIRRORED, gl.RGBA16F);
+  const sunken = store.target(SUNKEN, SUNKEN, gl.RGBA16F);
   const [red, green, blue] = TABLE.map(channel => channel / 255) as [number, number, number];
   /** The sky the shades were last worked out from. */
   let shaded = -1;
@@ -33,12 +34,15 @@ export function framePicture(gl: WebGL2RenderingContext, store: GlStore, program
   function shadeFrom({ stray, ramp, moves, stirred }: Liquid) {
     if (shaded === moves) return;
     shaded = moves;
-    shades.forEach((target, sunken) => {
+    for (const target of [mirrored, sunken]) {
       store.bind(shade.program, target, [stray, ramp]);
-      gl.uniform1f(shade.at.uGrounded, 1 - sunken);
+      gl.activeTexture(gl.TEXTURE0 + INPUTS.indexOf("uCaustic"));
+      gl.bindTexture(gl.TEXTURE_2D, caustic);
+      gl.uniform2f(shade.at.uSize, target.width, target.height);
+      gl.uniform1f(shade.at.uGrounded, Number(target === mirrored));
       gl.uniform1i(shade.at.uStirred, Number(stirred));
       store.cover();
-    });
+    }
   }
 
   /** Draws into a target or, given null, a canvas this large. `focus` is how many pixels wide a CSS pixel of the ring round the ball is, or 0 without it. */
@@ -46,7 +50,7 @@ export function framePicture(gl: WebGL2RenderingContext, store: GlStore, program
     shadeFrom(liquid);
     const { x, y, radius } = ballIn(width, height, view);
     const turned = [...view.right, ...view.up, ...view.forward];
-    const inputs = [liquid.stray, liquid.ramp, liquid.swell, liquid.rings, shades[0].texture, shades[1].texture];
+    const inputs = [liquid.stray, liquid.ramp, liquid.swell, liquid.rings, mirrored.texture, sunken.texture, caustic];
     gl.bindFramebuffer(gl.FRAMEBUFFER, into?.frame ?? null);
     gl.clearColor(red, green, blue, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);

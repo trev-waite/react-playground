@@ -3,12 +3,13 @@ import { canGlow, createStore, linkPrograms, type GlStore, type Target } from "@
 import { createPace } from "@/live/kit/pace";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
+import { CAUSTIC_SOURCES, castCaustic } from "./caustic";
 import { LIQUID_SOURCES, pourLiquid, type Drop, type Liquid, type Puff, type Stir } from "./liquid";
 import { createOrbit, type Point, type Stroke } from "./orbit";
 import { framePicture, PICTURE_SOURCES } from "./picture";
 import { ballIn, type Aim } from "./view";
 
-const SOURCES = { ...LIQUID_SOURCES, ...PICTURE_SOURCES } as const;
+const SOURCES = { ...LIQUID_SOURCES, ...CAUSTIC_SOURCES, ...PICTURE_SOURCES } as const;
 const REACH = 0.075;
 /** The fastest the hand drags the sky, in maps a second. */
 const MAX_SPEED = 1.5;
@@ -51,7 +52,14 @@ function* build(gl: WebGL2RenderingContext): Generator<undefined, Scene | null, 
   const programs = yield* linkPrograms(gl, SOURCES);
   if (!programs) return null;
   const store = createStore(gl, programs);
-  return { store, liquid: pourLiquid(gl, store, programs), paint: framePicture(gl, store, programs) };
+  let built: Scene | null = null;
+  try {
+    const caustic = yield* castCaustic(gl, store, programs.caustic);
+    built = { store, liquid: pourLiquid(gl, store, programs), paint: framePicture(gl, store, programs, caustic) };
+    return built;
+  } finally {
+    if (!built) store.dispose();
+  }
 }
 
 export function startGlobe({ root, surface, canvas }: GlobeParts) {

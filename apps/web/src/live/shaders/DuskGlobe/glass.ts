@@ -1,11 +1,9 @@
 import { CORNER } from "./disc";
 import { HEIGHT } from "./flow";
-import { EYE_DISTANCE, GLASS, LEVEL, OUTLINE, RIM, SUN, type Vector } from "./view";
+import { EYE_DISTANCE, GLASS, LEVEL, OUTLINE, RIM, SHADED, SUN, type Vector } from "./view";
 
 /** #f4f2ee, the table and the card around it. */
 export const TABLE = [0xf4, 0xf2, 0xee] as const;
-/** How far from the middle of the ball the table is shaded by it. */
-const SHADED = 1.66;
 
 function direction(way: Vector): string {
   const size = Math.hypot(...way);
@@ -18,6 +16,8 @@ precision highp float;
 precision highp sampler2D;
 uniform sampler2D uStray;
 uniform sampler2D uSky;
+/** Where the glass and the water gather the light they let on to the table, from none at 0 to as much as falls beside the ball at 1. */
+uniform sampler2D uCaustic;
 /** Whether any color has strayed. At rest none has, and the picture need not look. */
 uniform bool uStirred;
 /** The middle of the ball on the picture, and its radius, in pixels. */
@@ -70,18 +70,20 @@ vec3 passing(vec2 at) {
 vec3 table(vec2 at, float grounded) {
   vec3 passed = passing(at);
   float touch = dot(at, at);
-  vec3 bare = TABLE * (1.0 - grounded * (0.62 * exp(-touch * 9.0) + 0.16 * exp(-touch * 1.6)));
-  float shade = smoothstep(1.06, 0.8, length(passed));
+  vec3 bare = TABLE * (1.0 - grounded * (0.62 * exp(-touch * 9.0) + 0.16 * max(0.0, exp(-touch * 1.6) - ${Math.exp(-1.6 * SHADED ** 2).toFixed(4)})));
+  // An edge of the shadow is sharp where the ball is near the table, and softens with the way the light has yet to fall.
+  float soft = mix(0.05, 0.3, smoothstep(-0.8, 1.6, dot(at, LEANS.xz)));
+  float shade = smoothstep(1.04, 1.04 - soft, length(passed));
   if (shade == 0.0) return bare;
   vec2 q = vec2(dot(passed, ASIDE), passed.y / 0.6) * 0.96;
   // Each spot shows the wall as someone standing in the light would see it, on the side the light leaves by.
   vec2 spot = onSky(INNER * (ASIDE * q.x + vec3(0.0, max(q.y, LEVEL), 0.0) + LEANS * sqrt(max(0.0, 1.0 - dot(q, q)))));
   vec3 thrown = lightAt(spot, strayAt(spot));
   thrown = mix(vec3(0.36, 0.5, 0.6), thrown, smoothstep(LEVEL - mix(0.5, 0.1, grounded), LEVEL + mix(0.4, 0.08, grounded), q.y));
-  // The glass gathers what it lets through toward the middle of its shadow, and starves the edge.
-  float gathered = exp(-dot(q - vec2(0.0, -0.05), q - vec2(0.0, -0.05)) * 5.0);
+  float gathered = textureLod(uCaustic, at / ${(2 * SHADED).toFixed(2)} + 0.5, 1.0).r;
+  gathered /= 1.0 + 0.28 * gathered;
   float open = 0.35 * (1.0 - grounded);
-  return bare * mix(vec3(1.0), thrown * (0.5 + open + 0.75 * gathered) / TABLE, shade * (0.82 - open));
+  return bare * mix(vec3(1.0), thrown * (0.5 + open + 0.68 * gathered) / TABLE, shade * (0.86 - open));
 }
 
 /** The way of the light to the eye through a pixel this far from the middle of the ball, in its radiuses. */
@@ -167,6 +169,10 @@ uniform float uFocus;
 
 /** Half of a glazing bar, against the ball's radius. */
 const float BAR = 0.09;
+
+/** How far the water climbs the glass, and the light that shines in the curl of it. */
+const float CLIMBS = 0.016;
+const vec3 CURL = vec3(0.3, 0.29, 0.28);
 
 /** Level, from the ball back toward the eye. */
 vec2 toEye;
@@ -337,7 +343,7 @@ vec3 ball(vec3 at, vec3 way, float spread) {
       vec3 away = refract(turned, -leaves, BEND);
       if (dot(away, away) < 0.5) away = turned;
       again = daylight(leaves, away, blur);
-      if (enters.b < 1.0) held = (room(uShade, leaves, away) + again) * vec3(0.76, 0.8, 0.82) * (1.0 - enters);
+      if (enters.b < 1.0) held = (room(uShade, leaves, away) + again) * vec3(0.5, 0.54, 0.58) * (1.0 - enters);
     }
     if (enters.r > 0.0) {
       vec3 inside = refract(inGlass, normal, min(BEND / AIR, 0.998 / length(cross(inGlass, normal))));
@@ -346,11 +352,16 @@ vec3 ball(vec3 at, vec3 way, float spread) {
       float dry = clamp((back.y - LEVEL) * max(0.12, -dot(inside, normal)) / (spread * 2.0) + 0.5, 0.0, 1.0);
       vec3 air = vec3(0.0);
       if (dry > 0.0) air = sky(vec3(back.x, max(back.y, LEVEL + 0.002), back.z), inside) * dry;
+      // Water climbs the glass a little way, and the curl of it shines. On the far wall it is seen from above, on the near one from the side.
+      float plain = min(1.0, -3.0 * dot(inside, normal));
+      if (dry > 0.0) air += CURL * dry * smoothstep(CLIMBS, 0.0, back.y - LEVEL) * plain;
       if (dry < 1.0) air += pool(inner + inside * ((LEVEL - inner.y) / min(inside.y, -0.001)), inside, spread) * (1.0 - dry);
       // The far wall is a hollow mirror: it gives the windows back small and upside down, and they cross the ball the other way.
       vec3 hollow = reflect(inside, -back / INNER);
       if (dry > 0.0 && lit(hollow) && back.y + hollow.y * leaving(back, hollow, INNER) > LEVEL) air += daylight(back, hollow, blur * 2.0) * 0.05 * dry;
       air += again * schlick(-dot(inside, normal), 0.04);
+      float climbed = (inner.y - LEVEL) / CLIMBS;
+      if (climbed < 1.0) air = mix(air, air * 0.72 + CURL * 1.2 * smoothstep(0.2, 0.9, climbed), smoothstep(1.0, 0.75, climbed) * plain);
       held += air * enters;
     }
   }
