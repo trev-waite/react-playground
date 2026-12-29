@@ -1,5 +1,5 @@
 import { HEIGHT } from "./flow";
-import { EYE_DISTANCE, GLASS, LEVEL, OUTLINE, PITCH, RIM, SUN, viewFrom, type Vector } from "./view";
+import { EYE_DISTANCE, GLASS, LEVEL, OUTLINE, RIM, SUN, type Vector } from "./view";
 
 /** #f4f2ee, the table and the card around it. */
 const TABLE = [0xf4, 0xf2, 0xee] as const;
@@ -7,12 +7,6 @@ const TABLE = [0xf4, 0xf2, 0xee] as const;
 function direction(way: Vector): string {
   const size = Math.hypot(...way);
   return `vec3(${way.map(v => (v / size).toFixed(5)).join(", ")})`;
-}
-
-/** A direction as the opening view sees it, from its right, up, and toward the eye, in the room's own. */
-function placed([x, y, z]: Vector): string {
-  const { right, up, forward } = viewFrom(0, PITCH);
-  return direction([0, 1, 2].map(axis => right[axis]! * x + up[axis]! * y - forward[axis]! * z) as unknown as Vector);
 }
 
 /**
@@ -46,10 +40,8 @@ const vec3 TABLE = pow((CARD + 0.055) / 1.055, vec3(2.4));
 const vec3 SUN = ${direction(SUN)};
 const vec3 ASIDE = ${direction([-SUN[2], 0, SUN[0]])};
 const vec3 LEANS = ${direction([-SUN[0], 0, -SUN[2]])};
-const vec3 WINDOW = ${placed([-0.66, 0.74, 0.02])};
-const vec3 WINDOW_ACROSS = ${placed([0.746, 0.665, 0])};
-const vec3 STRIP = ${placed([0.944, 0.06, -0.3])};
-const vec3 STRIP_ACROSS = ${placed([-0.3, 0, -0.95])};
+/** Half of a glazing bar, against the ball's radius. */
+const float BAR = 0.09;
 
 /** Level, from the ball back toward the eye. */
 vec2 toEye;
@@ -87,16 +79,33 @@ float meeting(vec3 from, vec3 way, float wide) {
   return -b - sqrt(max(0.0, b * b - dot(from, from) + wide * wide));
 }
 
-/** How much of a lamp with soft edges is seen looking one way. */
-float lamp(vec3 way, vec3 at, vec3 across, vec2 reach, float soft) {
-  float facing = dot(way, at);
-  if (facing <= 0.0) return 0.0;
-  vec2 spot = abs(vec2(dot(way, across), dot(way, cross(at, across))) / facing) - reach;
-  return smoothstep(soft, -soft, length(max(spot, 0.0)) + min(max(spot.x, spot.y), 0.0));
+/** How much of a spot this wide is past the bars and the frame, from how far it is to the middle of the nearest. */
+vec2 clearOf(vec2 bar, float wide) {
+  return 1.0 - max(vec2(0.0), min(bar + wide, BAR) - max(bar - wide, -BAR)) / (2.0 * wide);
 }
 
-float window(vec3 way, float soft) {
-  return lamp(way, WINDOW, WINDOW_ACROSS, vec2(0.52, 0.34), soft);
+/** An upright window in a wall of the room, \`toward\` it from the ball, its middle \`far\` off and \`high\` up. \`blur\` is how far apart the rays of one pixel lean. */
+float window(vec3 from, vec3 way, vec2 toward, float far, float high, vec2 reach, vec2 panes, float blur) {
+  float facing = dot(way.xz, toward);
+  if (facing < 0.02) return 0.0;
+  float gone = (far - dot(from.xz, toward)) / facing;
+  vec2 spot = vec2(dot(from.xz + way.xz * gone, vec2(-toward.y, toward.x)), from.y + way.y * gone - high);
+  float wide = min(blur * gone, 2.0) + 0.02;
+  vec2 past = abs(spot) - reach;
+  if (max(past.x, past.y) > wide) return 0.0;
+  vec2 within = clamp(0.5 - past / (2.0 * wide), 0.0, 1.0);
+  vec2 pane = reach * 2.0 / panes;
+  vec2 bar = abs(fract((spot + reach) / pane + 0.5) - 0.5) * pane;
+  vec2 open = clearOf(bar, wide) * within;
+  // Bright sky at the top, and duller toward the ground outside.
+  float outside = mix(0.3, 1.0, smoothstep(-1.1, 0.7, spot.y / reach.y));
+  return open.x * open.y * outside;
+}
+
+/** The daylight a ray meets in the room: the window the shadow falls away from, and a narrower one across from it. */
+vec3 daylight(vec3 from, vec3 way, float blur) {
+  return vec3(1.0, 0.985, 0.96) * 10.0 * window(from, way, -LEANS.xz, 8.0, 9.0, vec2(3.7, 5.4), vec2(3.0, 4.0), blur)
+    + vec3(0.94, 0.97, 1.0) * 5.0 * window(from, way, vec2(0.94, -0.342), 13.0, 8.0, vec2(1.6, 5.6), vec2(1.0, 4.0), blur);
 }
 
 /** The light of a place on the map whose color strayed this far. What leaves the horizon's dusk warms as it goes. */
@@ -154,14 +163,14 @@ vec3 table(vec2 at, float grounded) {
   return bare * mix(vec3(1.0), thrown * (0.5 + open + 0.75 * gathered) / TABLE, shade * (0.82 - open));
 }
 
-/** All that is outside the ball: a white table and backdrop, a dark room behind the eye, a window, and a thin lamp. */
+/** All that is outside the ball but its windows: a white table and backdrop, and a dark room behind the eye. */
 vec3 room(vec3 from, vec3 way, float grounded) {
   vec3 seen = TABLE * mix(0.9, 0.05, smoothstep(-0.35, 0.3, dot(way, vec3(toEye * 0.95, 0.3).xzy)));
   if (way.y < -0.02) {
     vec2 at = from.xz - way.xz * (from.y + 1.0) / way.y;
     return mix(table(at, grounded), seen, smoothstep(1.5, 7.0, length(at)));
   }
-  return seen + vec3(1.0, 0.98, 0.95) * window(way, 0.03) * 7.0 + vec3(0.93, 0.97, 1.0) * lamp(way, STRIP, STRIP_ACROSS, vec2(0.035, 0.85), 0.025) * 5.0;
+  return seen;
 }
 
 /** The sky on the far wall. Its folds stand off the glass toward the eye, and catch the light like cloth. */
@@ -216,7 +225,9 @@ vec3 pool(vec3 at, vec3 way, float spread) {
 /** What a ray sees of the ball where it meets the outside of the glass. */
 vec3 ball(vec3 at, vec3 way, float spread) {
   float shine = schlick(-dot(way, at), 0.04);
-  vec3 seen = room(at, reflect(way, at), 1.0) * shine;
+  float blur = 2.0 * spread / max(0.1, -dot(way, at));
+  vec3 mirrored = reflect(way, at);
+  vec3 seen = (room(at, mirrored, 1.0) + daylight(at, mirrored, blur)) * shine;
   vec3 inGlass = refract(way, at, 1.0 / BEND);
   vec3 inner = at + inGlass * meeting(at, inGlass, INNER);
   vec3 normal = inner / INNER;
@@ -227,13 +238,13 @@ vec3 ball(vec3 at, vec3 way, float spread) {
     // How far out a ray gets into the air at all. Each color gives out at its own place, which fringes the wall's edge.
     float out_ = length(cross(way, at));
     vec3 enters = clamp((AIR * INNER * vec3(1.0015, 1.0, 0.9985) - out_) / spread + 0.5, 0.0, 1.0);
-    if (enters.b < 1.0) {
-      // Too far round to get in, the light turns off the wall's inside and back out into the room.
-      vec3 turned = reflect(inGlass, normal);
-      vec3 leaves = inner + turned * leaving(inner, turned, 1.0);
-      vec3 away = refract(turned, -leaves, BEND);
-      held = room(leaves, dot(away, away) > 0.5 ? away : turned, 1.0) * vec3(0.76, 0.8, 0.82) * (1.0 - enters);
-    }
+    // The wall's inner side turns some light back out into the room, and all of it from too far round to get in.
+    vec3 turned = reflect(inGlass, normal);
+    vec3 leaves = inner + turned * leaving(inner, turned, 1.0);
+    vec3 away = refract(turned, -leaves, BEND);
+    if (dot(away, away) < 0.5) away = turned;
+    vec3 again = daylight(leaves, away, blur);
+    if (enters.b < 1.0) held = (room(leaves, away, 1.0) + again) * vec3(0.76, 0.8, 0.82) * (1.0 - enters);
     if (enters.r > 0.0) {
       vec3 inside = refract(inGlass, normal, min(BEND / AIR, 0.998 / length(cross(inGlass, normal))));
       vec3 back = inner - inside * 2.0 * dot(inner, inside);
@@ -242,13 +253,14 @@ vec3 ball(vec3 at, vec3 way, float spread) {
       vec3 air = vec3(0.0);
       if (dry > 0.0) air = sky(vec3(back.x, max(back.y, LEVEL + 0.002), back.z), inside) * dry;
       if (dry < 1.0) air += pool(inner + inside * ((LEVEL - inner.y) / min(inside.y, -0.001)), inside, spread) * (1.0 - dry);
+      // The far wall is a hollow mirror: it gives the windows back small and upside down, and they cross the ball the other way.
+      vec3 hollow = reflect(inside, -back / INNER);
+      if (dry > 0.0 && back.y + hollow.y * leaving(back, hollow, INNER) > LEVEL) air += daylight(back, hollow, blur * 2.0) * 0.05 * dry;
+      air += again * schlick(-dot(inside, normal), 0.04);
       held += air * enters;
     }
   }
   if (wet > 0.0) held = mix(held, under(inner, refract(inGlass, normal, BEND / WATER)), wet);
-  // The wall's inner side gives the lamps back a second time, fainter and a little apart: the thickness of the glass.
-  vec3 twice = reflect(way, normalize(normal + 0.12 * (normal - at) / (1.0 - INNER)));
-  held += vec3(1.0, 0.98, 0.95) * window(twice, 0.05) * 0.1;
   return seen + held * (1.0 - shine);
 }
 
