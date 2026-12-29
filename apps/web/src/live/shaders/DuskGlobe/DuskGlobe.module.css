@@ -1,0 +1,66 @@
+.stage {
+  background: none;
+}
+
+.root {
+  position: absolute;
+  inset: 0;
+}
+
+.surface {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  touch-action: pan-y pinch-zoom;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The focus ring is drawn round the globe itself, on the canvas. */
+.surface:focus-visible {
+  outline: none;
+}
+
+/* Only the ball and the table its light reaches, so a wide card spends no pixels on its empty sides. */
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: min(100%, 116cqmin);
+  height: min(100%, 116cqmin);
+  margin: auto;
+  pointer-events: none;
+}
+
+.still {
+  position: absolute;
+  inset: 0;
+  display: none;
+  width: 64cqmin;
+  height: 64cqmin;
+  margin: auto;
+  border-radius: 50%;
+  background: radial-gradient(82% 66% at 50% 67%, #9fb0be, #b9c1c4 40%, #cdb9ae 49%, #7d7176 50%, #d9937e 54%, #f0ae86 59%, #efcea8 68%, #d9d5ce 79%, #b8c0cc 92%, #a4b3c5);
+  translate: -4cqmin -8cqmin;
+}
+
+.root[data-still] .still {
+  display: block;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .surface[data-over] {
+    cursor: grab;
+  }
+
+  .surface[data-over]:active {
+    cursor: grabbing;
+  }
+}
