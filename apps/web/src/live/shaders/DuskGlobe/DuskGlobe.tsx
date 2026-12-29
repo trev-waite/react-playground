@@ -153,7 +153,7 @@ export function DuskGlobe() {
           Drag or use the arrow keys to turn it and stir the colors. Drag beside it to turn it alone. Press to send warm light up through them.
         </span>
         <div className={styles.look}>
-          <span className={styles.name} role="status" data-waiting={shown === wanted ? undefined : ""}>
+          <span className={styles.name} role="status" data-waiting={trouble || shown === wanted ? undefined : ""}>
             {trouble || (wanted === "cloud" ? "Cloud" : "Liquid")}
           </span>
           <button
