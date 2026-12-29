@@ -31,7 +31,7 @@ import { glowOf, GRAINS, type Star } from "./star";
 
 const GLOW_LEVELS = 6;
 const GRAIN_SIZE = 0.17;
-/** The gas is mapped this often. In between, the trace turns the map as each orbit turns. */
+/** The gas is mapped this often, and less so at less detail. In between, the trace turns the map as each orbit turns. */
 const GAS_SECONDS = 0.06;
 /** How far up the gas map a radius lies, as a share. */
 const upMap = (radius: number) => Math.log(Math.min(MAP_FAR, Math.max(MAP_NEAR, radius)) / MAP_NEAR) / Math.log(MAP_FAR / MAP_NEAR);
@@ -181,8 +181,8 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
     gl.generateMipmap(gl.TEXTURE_2D);
   }
 
-  function drawGas(seconds: number) {
-    if (seconds >= mapped && seconds - mapped < GAS_SECONDS) return;
+  function drawGas(seconds: number, detail: number) {
+    if (seconds >= mapped && seconds - mapped < GAS_SECONDS / detail ** 3) return;
     mapped = seconds;
     bind("gas", gas, [noise.texture]);
     gl.uniform1i(uniforms.gas.noise, 0);
@@ -242,7 +242,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
     draw({ size, scale, center, detail, view, seconds, flare, stars, bodies, strokes }) {
       const share = shareOf(size, MOST_PIXELS, detail);
       const { picture, depth, blends, anew } = fit(Math.max(1, Math.round(size.pixelWidth * share)), Math.max(1, Math.round(size.pixelHeight * share)));
-      drawGas(seconds);
+      drawGas(seconds, detail);
       const torn = stars.filter(star => star.torn >= 0);
       if (torn.length > 0) drawThread(torn);
 

@@ -173,7 +173,7 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
       return;
     }
     const step = Math.min(elapsed / 1000, 0.05);
-    if (elapsed > 0 && elapsed < 200) pace.frame(elapsed);
+    if (elapsed > 0) pace.frame(elapsed);
     scene.advance(step);
     if (!grip) {
       const back = Math.exp(-EASE_BACK * step);
@@ -188,7 +188,7 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
       untilShow = scene.unasked.every;
       scene.show(viewFrom(yaw, pitch));
     }
-    draw();
+    if (pace.due()) glCanvas?.afterLayout(draw);
     return true;
   }
 

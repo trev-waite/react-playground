@@ -38,4 +38,28 @@ describe("detail that follows the frame rate", () => {
     run(pace, 10, () => 8.3);
     expect(pace.detail).toBe(1);
   });
+
+  test("lets one long pause pass, but drops for a machine whose every frame is that late", () => {
+    const pace = createPace();
+    run(pace, 1, () => 16.7);
+    pace.frame(900);
+    run(pace, 1, () => 16.7);
+    expect(pace.detail).toBe(1);
+    run(pace, 3, () => 300);
+    expect(pace.detail).toBeLessThan(0.5);
+  });
+
+  test("sits frames out only once the least detail still crawls, and draws every one again when it can", () => {
+    const drawnOf = (pace: ReturnType<typeof createPace>, frames: number) => Array.from({ length: frames }, () => pace.due()).filter(Boolean).length;
+    const late = createPace();
+    run(late, 5, () => 30);
+    expect(late.detail).toBeLessThan(0.5);
+    expect(drawnOf(late, 12)).toBe(12);
+    const crawling = createPace();
+    run(crawling, 5, () => 120);
+    expect(drawnOf(crawling, 12)).toBe(3);
+    run(crawling, 60, () => 16.7);
+    expect(crawling.detail).toBe(1);
+    expect(drawnOf(crawling, 12)).toBe(12);
+  });
 });
