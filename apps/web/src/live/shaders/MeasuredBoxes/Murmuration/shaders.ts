@@ -248,9 +248,6 @@ void main(){
   vec2 at=vec2(corner==1||corner>3?1.:0.,corner==2||corner==3||corner==5?1.:-1.);
   vec3 middle=mix(was,now,share);
   gl_Position=vec4(2.,2.,0.,1.);
-  vec3 past=abs(middle)-HALF;
-  float there=1.-smoothstep(0.,22.,max(past.x,max(past.y,past.z)));
-  if(there<=0.) return;
   float ripple=0.;
   if(mirrored){
     // Only where the line of sight to it goes in through the box's floor.
@@ -291,8 +288,8 @@ void main(){
   // The width of a part is what its breadth shows, from here, across its length.
   float broadA=abs(dot(seen(a+wideA).xy-A.xy,sideways)),broadB=abs(dot(seen(b+wideB).xy-B.xy,sideways));
   float drawnLength=max(length_,1.);
-  cover=there*length_/drawnLength;
-  if(part==4) cover=max(cover,.4*there);
+  cover=length_/drawnLength;
+  if(part==4) cover=max(cover,.4);
   shape=vec3(.5*broadA,.5*broadB,part==4?-drawnLength:drawnLength);
   float reach=max(.5,.5*max(broadA,broadB))+.75;
   across=vec2(at.y*reach,at.x*(drawnLength+1.5)-.75);

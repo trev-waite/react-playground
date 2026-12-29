@@ -4,7 +4,7 @@ import { outlineBox, type Box } from "@/live/shaders/MeasuredBoxes/outline";
 import { shareOf, type Frame, type Painter } from "@/live/shaders/MeasuredBoxes/startBox";
 import { createStrokes, INK_FRAGMENT, STROKE_VERTEX } from "@/live/shaders/MeasuredBoxes/strokes";
 import { dot, project, type Vector } from "@/live/shaders/MeasuredBoxes/view";
-import { BALL, SPIKES, type Blob } from "./blob";
+import { SPIKES, type Blob } from "./blob";
 import {
   BEAD_FRAGMENT,
   BEAD_VERTEX,
@@ -158,7 +158,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob)
       if (height > 0.02) tallest = Math.max(tallest, blob.surfaceAt(way));
     });
     beads.fill(0);
-    if (blob.magnet.state !== "away") beads.set([...blob.magnet.place, BALL]);
+    beads.set([...blob.magnet.place, blob.girth]);
     blob.drops.forEach((drop, i) => beads.set([...drop.place, drop.radius], (i + 1) * 4));
 
     gl.disable(gl.BLEND);

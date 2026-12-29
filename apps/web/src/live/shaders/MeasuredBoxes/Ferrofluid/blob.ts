@@ -11,6 +11,17 @@ const RADIUS = 0.95;
 const round = (radius: number) => (4 / 3) * Math.PI * radius ** 3;
 const LIQUID = round(RADIUS);
 export const BALL = 0.3;
+/** The magnet comes from this far outside the box's sides, and grows from nothing over the way in from there; out again, it shrinks to nothing. */
+const BEYOND = 1.2;
+const GROWN_BY = 1.5;
+/** How fast it glides in, how much faster the liquid draws it once near, and how fast it goes out. */
+const COMES = 8;
+const DRAWN_IN = 4;
+const GOES = 9;
+/** How hard it is sent off, and how hard and how thickly it is held to its goal. */
+const SENT = 34;
+const HOLDS = 90;
+const STEADIES = 17;
 export const SPIKES = 60;
 export const DROPS = 11;
 
@@ -107,7 +118,7 @@ export function createBlob(random: () => number = Math.random) {
     { place: [0.9, -1.35, 0.9], speed: [0.02, 0.05, -0.05], radius: 0.085 },
     { place: [-1.2, 1.35, -0.6], speed: [0.05, -0.03, 0.03], radius: 0.065 },
   ];
-  const magnet = { place: [0, 0, 0] as Point, speed: [0, 0, 0] as Point, goal: [0, 0, 0] as Point, state: "away" as "away" | "coming" | "held" | "leaving" };
+  const magnet = { place: [HALF + BEYOND, 0, 0] as Point, speed: [0, 0, 0] as Point, goal: [0, 0, 0] as Point, state: "away" as "away" | "coming" | "held" | "leaving" };
   let leavingBy: Vector = [1, 0, 0];
   /** How many drops it has shed this time, and the sizes of all it may. */
   let shed = 0;
@@ -207,6 +218,16 @@ export function createBlob(random: () => number = Math.random) {
     drops.splice(drops.indexOf(drop), 1);
   }
 
+  /** Nothing would hold liquid in the box but this: near a side it is slowed, and turned gently back. */
+  function keepIn(at: Point, going: Point, radius: number, time: number) {
+    for (const axis of [0, 1, 2] as const) {
+      const side = Math.sign(at[axis]);
+      const room = HALF - 0.1 - radius - Math.abs(at[axis]);
+      if (room < 0.5) going[axis] -= (side * 0.25 * (0.5 - room) + Math.max(0, going[axis] * side) * side * 9) * time;
+      if (room < 0) at[axis] += room * side;
+    }
+  }
+
   function carryDrops(time: number) {
     for (const drop of drops.slice()) {
       if (magnet.state !== "away" && magnet.state !== "leaving") {
@@ -218,13 +239,7 @@ export function createBlob(random: () => number = Math.random) {
       const quick = length(drop.speed);
       if (quick > 0.12) push(drop.speed, drop.speed, -0.9 * (1 - 0.12 / quick) * time);
       push(drop.place, drop.speed, time);
-      // Nothing would hold a drop in the box but this: near a side it is slowed, and turned gently back.
-      for (const axis of [0, 1, 2] as const) {
-        const side = Math.sign(drop.place[axis]);
-        const room = HALF - 0.1 - drop.radius - Math.abs(drop.place[axis]);
-        if (room < 0.5) drop.speed[axis] -= (side * 0.25 * (0.5 - room) + Math.max(0, drop.speed[axis] * side) * side * 9) * time;
-        if (room < 0) drop.place[axis] += room * side;
-      }
+      keepIn(drop.place, drop.speed, drop.radius, time);
       const out = minus(drop.place, place);
       const way = unit(out);
       if (length(out) < surfaceAt(way) + drop.radius * 0.3) gather(drop, way);
@@ -256,12 +271,17 @@ export function createBlob(random: () => number = Math.random) {
     const far = length(toward);
     const way = unit(toward);
     if (magnet.state === "leaving") {
-      push(magnet.speed, leavingBy, 34 * time);
+      push(magnet.speed, leavingBy, SENT * time);
+      push(magnet.speed, magnet.speed, (-SENT / GOES) * time);
       shedDrops(far);
-      if (Math.max(...magnet.place.map(Math.abs)) > HALF + 0.7) magnet.state = "away";
+      if (Math.max(...magnet.place.map(Math.abs)) > HALF + BEYOND) magnet.state = "away";
     } else {
       const drift: Vector = [Math.sin(seconds * 0.9) * 0.12, Math.sin(seconds * 0.7 + 1) * 0.14, Math.sin(seconds * 0.8 + 2) * 0.12];
-      for (const axis of [0, 1, 2] as const) magnet.speed[axis] += (90 * (magnet.goal[axis] + drift[axis] - magnet.place[axis]) - 17 * magnet.speed[axis]) * time;
+      const off = minus(magnet.goal, magnet.place);
+      push(off, drift, 1);
+      const most = magnet.state === "held" ? Infinity : STEADIES * (COMES + DRAWN_IN * ease(size * 2, size, far));
+      push(magnet.speed, off, Math.min(HOLDS, most / length(off)) * time);
+      push(magnet.speed, magnet.speed, -STEADIES * time);
       if (magnet.state === "coming" && far < size * 0.8) {
         magnet.state = "held";
         strike(way, -3.2);
@@ -289,6 +309,7 @@ export function createBlob(random: () => number = Math.random) {
       for (const axis of [0, 1, 2] as const) speed[axis] += (0.8 * (to[axis] - place[axis]) - 1.3 * speed[axis]) * time;
     }
     push(place, speed, time);
+    keepIn(place, speed, size, time);
     egg.step(size, held, time);
     pear.step(size, held, time);
     arrange(time);
@@ -305,6 +326,11 @@ export function createBlob(random: () => number = Math.random) {
     pear: pear.at,
     drops: drops as readonly { readonly place: Vector; readonly radius: number }[],
     magnet: magnet as { readonly place: Vector; readonly state: string },
+    /** How big the magnet is where it has got to, so that it turns back at any size without a jump. */
+    get girth() {
+      const t = Math.min(1, Math.max(0, (HALF + BEYOND - Math.max(...magnet.place.map(Math.abs))) / GROWN_BY));
+      return BALL * t * (2 - t);
+    },
     surfaceAt,
     get size() {
       return size;
@@ -324,9 +350,9 @@ export function createBlob(random: () => number = Math.random) {
       magnet.state = "coming";
       if (back) return;
       const way = unit(from);
-      const out = Math.min(...[0, 1, 2].map(axis => (HALF + 0.6 - goal[axis]! * Math.sign(way[axis]!)) / Math.max(1e-3, Math.abs(way[axis]!))));
+      const out = Math.min(...[0, 1, 2].map(axis => (HALF + BEYOND - goal[axis]! * Math.sign(way[axis]!)) / Math.max(1e-3, Math.abs(way[axis]!))));
       magnet.place = [goal[0] + way[0] * out, goal[1] + way[1] * out, goal[2] + way[2] * out];
-      magnet.speed = [way[0] * -4, way[1] * -4, way[2] * -4];
+      magnet.speed = [way[0] * -COMES, way[1] * -COMES, way[2] * -COMES];
     },
 
     lead(goal: Vector) {

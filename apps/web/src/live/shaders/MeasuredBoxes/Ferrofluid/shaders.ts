@@ -270,9 +270,8 @@ void main(){
     if(along>0.) c*=mix(.03,1.,smoothstep(drop.w*.92,drop.w*1.08,past));
   }
   if(which!=0){ result=vec4(shown(c*mirror(dot(n,v))+vec3(.0012,.001,.0009)),1.); return; }
-  // The magnet is polished steel, and comes and goes at the box's sides.
-  vec3 out_=abs(beads[0].xyz)-HALF;
-  result=vec4(shown(c*vec3(.60,.61,.63)+.02),1.)*(1.-smoothstep(.2,.6,max(out_.x,max(out_.y,out_.z))));
+  // The magnet is polished steel.
+  result=vec4(shown(c*vec3(.60,.61,.63)+.02),1.);
 }`;
 
 /** The way the light that throws the sharper shadow comes down, leaning a little toward the camera. */

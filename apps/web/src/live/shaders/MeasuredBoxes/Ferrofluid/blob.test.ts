@@ -124,3 +124,30 @@ test("sent off before it arrives it takes no liquid with it, and called back it 
   run(blob, 3);
   expect(blob.magnet.state).toBe("held");
 });
+
+test("the magnet comes from nothing and goes to nothing, a little at a time, even when it is turned back on its way", () => {
+  for (const turnedAfter of [0.1, 0.3, 0.6, 0.9, 1.2]) {
+    const blob = createBlob(dice(4));
+    let [size, whole] = [blob.girth, 0];
+    const watch = () => {
+      expect(Math.abs(blob.girth - size)).toBeLessThan(BALL * 0.15);
+      size = blob.girth;
+      if (size > BALL * 0.9) whole += FRAME;
+    };
+    expect(size).toBe(0);
+    blob.draw(blob.place, RIGHT);
+    run(blob, 0.1, watch);
+    expect(size).toBeGreaterThan(BALL * 0.2);
+    for (let time = 0; time < 3 && blob.magnet.state === "coming"; time += FRAME) run(blob, FRAME, watch);
+    expect(blob.magnet.state).toBe("held");
+    expect(whole).toBeGreaterThan(0.3);
+    blob.release(LEFT);
+    run(blob, turnedAfter, watch);
+    blob.draw(blob.place, RIGHT);
+    run(blob, 2, watch);
+    expect(size).toBe(BALL);
+    blob.release(LEFT);
+    run(blob, 2, watch);
+    expect(size).toBe(0);
+  }
+});

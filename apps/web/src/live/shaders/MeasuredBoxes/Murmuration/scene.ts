@@ -11,13 +11,13 @@ const FEWEST_BIRDS = 3000;
 /** Seconds the flock flies before it is first seen, to find its shape. */
 const FORMING = 4.8;
 /** From the falcon's start to the flock at its most torn. */
-const SPLIT_AFTER = 3.6;
+const SPLIT_AFTER = 3.8;
 
 export function murmuration(): Scene {
   const box = boxOf(HALF, HALF * 5.2);
   // A phone's screen is small enough that fewer birds fill it as well.
   const small = window.matchMedia("(max-width: 50rem), (pointer: coarse)").matches;
-  const flock = createFlock(small ? FEWEST_BIRDS : MOST_BIRDS);
+  const flock = createFlock(small ? FEWEST_BIRDS : MOST_BIRDS, HALF);
   let seconds = 0;
 
   /** Where in the flock's own depth a line of sight passes. */
@@ -30,8 +30,7 @@ export function murmuration(): Scene {
   function stoop(view: View, at: Place | null) {
     const [x, y, z] = at ? through(view, at) : flock.center;
     // Across the picture from the left or right, so its dive is seen from the side.
-    const side = Math.random() < 0.5 ? -1 : 1;
-    flock.stoop(x, y, z, [view.right[0] * side, view.right[2] * side]);
+    flock.stoop(x, y, z, [view.right[0], view.right[2]]);
   }
 
   function* form(): Generator<undefined, void, undefined> {
