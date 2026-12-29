@@ -793,24 +793,33 @@ async function checkWorldGestures() {
   await page.close();
 }
 
-async function checkBoxGestures() {
+/** The boxes Measured Boxes holds, and what each one's button is called. */
+const BOXES = [
+  ["Black Hole", /^A black hole in a measured box/],
+  ["Ferrofluid", /^A drop of magnetic liquid afloat with no weight in a measured box/],
+  ["Starlings", /^A flock of starlings at dusk in a measured box/],
+  ["Iceberg", /^An iceberg afloat in a measured box/],
+] as const;
+
+async function checkBoxGestures([title, name]: (typeof BOXES)[number]) {
   // Still, it is drawn only when something turns it.
   const page = await browser.newPage({ ...COARSE, reducedMotion: "reduce" });
   const dragFrom = dragger(page, await fingers(page));
-  const card = await openPage(page, "shaders/BlackBox");
-  const surface = card.getByRole("button", { name: /^A black hole in a measured box/ });
+  const card = await openPage(page, "shaders/MeasuredBoxes");
+  await card.getByRole("radio", { name: title, exact: true }).check();
+  const surface = card.getByRole("button", { name });
   await surface.and(page.locator(":enabled")).waitFor({ timeout: SETTLE_TIMEOUT_MS });
   const bounds = await surface.boundingBox();
-  if (!bounds) throw new Error("Black Box should show its box.");
+  if (!bounds) throw new Error(`${title} should show its box.`);
   const middle = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
   const pose = () => surface.locator("span[style*='transform']").evaluateAll(marks => marks.map(mark => mark.getAttribute("style")).join());
   await watchMoves(page);
   for (const distance of [160, -160]) {
     const before = await pose();
     const drag = await dragFrom(middle, 0, distance);
-    if (!drag.kept || drag.paged || (await pose()) === before) failures.push(`A finger going ${distance > 0 ? "down" : "up"} on Black Box's box should tip it, not page the deck.`);
+    if (!drag.kept || drag.paged || (await pose()) === before) failures.push(`A finger going ${distance > 0 ? "down" : "up"} on ${title}'s box should tip it, not page the deck.`);
   }
-  if ((await dragFrom({ x: middle.x, y: bounds.y + bounds.height * 0.14 }, 0, -80)).kept) failures.push("A finger swiping up above Black Box's box should be free to page the deck.");
+  if ((await dragFrom({ x: middle.x, y: bounds.y + bounds.height * 0.14 }, 0, -80)).kept) failures.push(`A finger swiping up above ${title}'s box should be free to page the deck.`);
   await page.close();
 }
 
@@ -1290,7 +1299,7 @@ const parts: Part[] = [
   ["grid", checkGallery],
   cardShare(2),
   ["collapsed toolbars", checkCollapsedToolbars],
-  ["Black Box under a finger", checkBoxGestures],
+  ...BOXES.map((box): Part => [`${box[0]} under a finger`, () => checkBoxGestures(box)]),
   ["compact hologram", checkCompactHologram],
   ["Letterpress", checkLetterpress],
   cardShare(3),
@@ -1312,4 +1321,4 @@ if (failures.length > 0) {
   console.error(`Phone or standalone checks failed.\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Curve, Particle Text, Letterpress, Tiny Worlds, Black Box, and F1 Aero, Tactile Controls' menu opens clear of its neighbors, and the hologram fits compact screens, large text, and a standalone host.`);
+console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Curve, Particle Text, Letterpress, Tiny Worlds, the four measured boxes, and F1 Aero, Tactile Controls' menu opens clear of its neighbors, and the hologram fits compact screens, large text, and a standalone host.`);

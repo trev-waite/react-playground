@@ -4,12 +4,12 @@ import { INNER_SPIN } from "./star";
 /** The disc is worked out on a map of angle by log radius, whose cells are square everywhere in the disc. */
 export const MAP_NEAR = 1.2;
 export const MAP_FAR = 16;
-export const MAP_WIDTH = 1280;
+export const MAP_WIDTH = 1536;
 export const MAP_HEIGHT = Math.round((MAP_WIDTH * Math.log(MAP_FAR / MAP_NEAR)) / (2 * Math.PI));
 export const LIGHT_WIDTH = MAP_WIDTH / 2;
 export const LIGHT_HEIGHT = Math.round(MAP_HEIGHT / 2);
-export const NOISE_WIDTH = 1024;
-export const NOISE_HEIGHT = 512;
+export const NOISE_WIDTH = 2048;
+export const NOISE_HEIGHT = 1024;
 /** No gas reaches further out than this. */
 export const DISC_EDGE = 13.4;
 /** Stars at once, each with a second image. */
@@ -75,7 +75,7 @@ void main(){
   float threads=.5+.9*fbm(bent,vec2(7.,22.),3.,.62);
   float clouds=1.-1.9*billow(uv+warp*.035,vec2(18.,9.),71.);
   float drifts=.5+.9*fbm(uv,vec2(4.,3.),113.,.5);
-  float fine=.5+.9*fbm(bent,vec2(20.,64.),151.,.7);
+  float fine=.5+.9*fbm(bent,vec2(22.,72.),151.,.74);
   result=vec4(threads,clouds,drifts,fine);
 }`;
 
@@ -107,12 +107,12 @@ void main(){
   float ragged=r+(n.b-.5)*7.5+(n.g-.5)*3.;
   float body=smoothstep(2.35,3.5,r+(n.r-.5)*.9)*(1.-smoothstep(9.4,13.,ragged));
   float outer=smoothstep(4.5,9.5,r);
-  float lanes=smoothstep(.3,.72,n.r*.62+n.a*.38);
-  float clouds=smoothstep(.3,.74,n.g*.72+n.b*.28+(n.a-.5)*.16);
-  float density=body*mix(.12+1.5*lanes*lanes,.03+1.9*clouds*(.4+.8*lanes)*(.3+1.1*smoothstep(.34,.62,n.b)),outer);
-  float warmth=.84+.34*lanes+.1*(n.a-.5);
+  float lanes=smoothstep(.34,.68,n.r*.52+n.a*.48);
+  float clouds=smoothstep(.32,.70,n.g*.70+n.b*.30+(n.a-.5)*.42);
+  float density=body*mix(.08+1.7*lanes*lanes,.03+1.9*clouds*(.4+.8*lanes)*(.3+1.1*smoothstep(.34,.62,n.b)),outer);
+  float warmth=.80+.34*lanes+.22*(n.a-.5);
   float height=mix(.022,.105,outer)*(.3+1.2*mix(lanes*.8,clouds,outer))*sqrt(body);
-  result=vec4(density,4500.*pow(3./r,.6)*warmth,0.,height);
+  result=vec4(density,5250.*pow(3./r,.66)*warmth,0.,height);
 }`;
 
 /** How much of the glow from the middle skims over the gas to light each place. */
@@ -135,7 +135,7 @@ void main(){
   // A slope that rises outward faces the glow; one that falls away from it is dark.
   float lift=textureLod(gas,uv+vec2(0.,.006),1.).a-textureLod(gas,uv-vec2(0.,.006),1.).a;
   float facing=clamp(.5+17.*lift,.06,1.9);
-  result=vec4(26./(r*r)*(.05+1.5*open*facing),0.,0.,1.);
+  result=vec4(30./(r*r)*(.05+1.5*open*facing),0.,0.,1.);
 }`;
 
 export const GRAIN_VERTEX = `#version 300 es
@@ -189,8 +189,9 @@ uniform bool torn;
 uniform vec2 band;
 // Seconds since the gas was mapped.
 uniform float since;
-// 1 on a screen whose pixels are big enough to show the steps, 0 on a dense one.
-uniform float coarse;
+// Where in its pixel each ray goes this frame, and how far along a step it starts. Both change every frame, and the frames are blended.
+uniform vec2 nudge;
+uniform float phase;
 layout(location=0) out vec4 result;
 layout(location=1) out vec4 depth;
 const float PI=3.14159265359;
@@ -265,7 +266,7 @@ Sight look(vec2 q,float share,float ahead){
   float wide=smoothstep(.3,.8,reach);
   float moment=b*cross(toward,aside).y;
   // How many cells a pixel spans at the hole's distance, and how many a step may, both squared.
-  float fine=CELLS/(scale*D),rough=CELLS*mix(.48,.6,coarse);
+  float fine=.7*CELLS/(scale*D),rough=CELLS*.2;
   fine*=fine; rough*=rough;
   float warmed=1.+.12*flare,lamp=1.+1.6*flare;
   float lean=asin(sine);
@@ -277,7 +278,7 @@ Sight look(vec2 q,float share,float ahead){
     float last=min(middle+reach,inside.y);
     if(first>=last) continue;
     // Light that has gone further round is blurred more, so it needs fewer.
-    float steps=max(6.,(crossing>0?14.:mix(mix(20.,32.,smoothstep(.1,.4,reach)),36.,coarse))*share);
+    float steps=max(6.,(crossing>0?10.:mix(14.,23.,smoothstep(.1,.4,reach)))*share);
     // A steep ray needs its steps close to the plane, where the inner disc is thin; one that skims needs them evenly along its way.
     float x0=tan(clamp(first+lean,.06,PI-.06)-.5*PI),x1=tan(clamp(last+lean,.06,PI-.06)-.5*PI);
     bool even=last+lean<PI-.06;
@@ -349,8 +350,8 @@ Sight look(vec2 q,float share,float ahead){
         if(dark>=.0005){
           // Nothing orbits as close in as a star's stuff falls, where this would divide by nothing. The gas stays above the limit.
           float shift=sqrt(max(.02,1.-1.5*u))/max(.3,1.+sqrt(.5*u*u*u)*moment);
-          vec3 color=gathered*planck(heat*warmed*shift)*vec3(4.2,3.1,2.1);
-          if(relief>0.) color+=gathered*vec3(1.,.4,.13)*lamp*textureLod(light,leant,max(0.,lod-1.)).r*relief*(.3+.7*shift*shift);
+          vec3 color=gathered*planck(heat*warmed*shift)*(crossing>0?vec3(4.4,3.0,2.0)*1.5:vec3(4.4,3.0,2.0));
+          if(relief>0.) color+=gathered*mix(vec3(1.,.46,.17),vec3(1.,.27,.055),smoothstep(5.,12.,r))*lamp*textureLod(light,leant,max(0.,lod-1.)).r*relief*(.3+.7*shift*shift);
           if(stuff>0.) color+=stuff*planck(8800.*shift*pow(7./max(r,3.),.3))*vec3(1.7,2.1,3.);
           float passed=exp(-dark);
           float hid=s.clear*(1.-passed);
@@ -390,17 +391,16 @@ vec3 shine(vec2 q,vec4 body,vec4 drawn,float seen,float clear){
 void main(){
   vec2 q=(gl_FragCoord.xy-center)/scale;
   float b=length(q)*D;
-  // The light that circles the hole makes a ring thinner than a pixel, so pixels there take four looks, and the disc's bright rim two.
-  int looks=abs(b-CRITICAL-.12)<.3+1.5*D/scale?4:abs(b-3.6)<1.?2:1;
-  float part=1./float(looks),share=looks==1?1.:looks==2?.6:.4;
-  // Elsewhere every other pixel starts half a step on, so the steps leave no bands across the gas.
-  ivec2 cell=ivec2(gl_FragCoord.xy);
-  float ahead=looks==1?.5*float((cell.x+cell.y)&1):0.;
+  // The light that circles the hole makes a ring thinner than a pixel, so pixels there take four looks.
+  int looks=abs(b-CRITICAL-.12)<.3+1.5*D/scale?4:1;
+  float part=1./float(looks),share=looks==1?1.:.6;
+  // Each pixel starts its steps somewhere else, so they leave no bands across the gas.
+  float ahead=fract(phase+52.982919*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   Sight s=Sight(vec3(0.),0.,0.,0.);
   if(b>OUT+1.){ s.clear=1.; looks=0; }
   for(int i=0;i<looks;i++){
-    vec2 o=looks==1?vec2(0.):looks==2?vec2(float(i)*.5-.25):vec2(float(i&1)-.5,float(i>>1)-.5)*mat2(.5,-.25,.25,.5);
-    Sight one=look(q+o/scale,share,ahead+float(i)*part);
+    vec2 o=looks==1?nudge:nudge*.5+vec2(float(i&1)-.5,float(i>>1)-.5)*mat2(.5,-.25,.25,.5);
+    Sight one=look(q+o/scale,share,fract(ahead+float(i)*part));
     s.color+=part*squeeze(one.color);
     s.clear+=part*one.clear; s.at+=one.at; s.by+=one.by;
   }
@@ -411,6 +411,25 @@ void main(){
 ${Array.from({ length: MOST_BODIES }, (_, i) => `  if(bodyCount>${i}) color+=shine(q,bodies[${i}],stretch[${i}],seen,s.clear);`).join("\n")}
   result=vec4(squeeze(color),s.clear);
   depth=vec4(seen,0.,0.,1.);
+}`;
+
+/** Blends this frame's picture into those before it, held to what lies around each pixel now so that nothing leaves a trail. */
+export const BLEND_FRAGMENT = `${HEAD}
+uniform sampler2D picture;
+uniform sampler2D before;
+uniform float fresh;
+// Nothing moved since the picture before, so all of it holds.
+uniform bool still;
+out vec4 result;
+void main(){
+  ivec2 at=ivec2(gl_FragCoord.xy);
+  vec4 now=texelFetch(picture,at,0);
+  if(fresh>=1.){ result=now; return; }
+  if(still){ result=mix(texelFetch(before,at,0),now,fresh); return; }
+  vec4 a=texelFetch(picture,at+ivec2(1,0),0),b=texelFetch(picture,at-ivec2(1,0),0),c=texelFetch(picture,at+ivec2(0,1),0),d=texelFetch(picture,at-ivec2(0,1),0);
+  vec4 mean=(now+a+b+c+d)*.2,far=abs(now-mean)+abs(a-mean)+abs(b-mean)+abs(c-mean)+abs(d-mean);
+  vec4 old=clamp(texelFetch(before,at,0),mean-far,mean+far);
+  result=mix(old,now,fresh);
 }`;
 
 export const SHRINK_FRAGMENT = `${HEAD}${SQUEEZE}uniform sampler2D picture;
@@ -444,45 +463,23 @@ void main(){
 }`;
 
 export const FINISH_FRAGMENT = `${HEAD}${SQUEEZE}uniform sampler2D picture;
+uniform sampler2D blended;
 uniform sampler2D glow;
 uniform vec2 size;
+// The part of the picture that frames are blended in.
+uniform vec4 part;
 out vec4 result;
 void main(){
-  const float glowing=.028;
   vec2 uv=gl_FragCoord.xy/size;
-  vec3 c=release(textureLod(picture,uv,0.).rgb)+textureLod(glow,uv,0.).rgb*glowing;
-  c=1.-exp(-c*1.05);
-  c=mix(c,c*c*(3.-2.*c),.35);
-  c=pow(c,vec3(1./2.2));
+  bool within=all(greaterThan(uv,part.xy))&&all(lessThan(uv,part.zw));
+  vec3 c=release((within?textureLod(blended,uv,0.):textureLod(picture,uv,0.)).rgb)+textureLod(glow,uv,0.).rgb*vec3(.050,.043,.040);
+  if(max(c.r,max(c.g,c.b))>.0002){
+    c*=.56;
+    c=c*(2.51*c+.02)/(c*(2.43*c+.59)+.14);
+    c=pow(clamp(c,0.,1.),vec3(1./2.2));
+  }
   float grain=fract(52.982919*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
   result=vec4(c+grain/255.,1.);
-}`;
-
-export const STROKE_VERTEX = `#version 300 es
-layout(location=0) in vec4 ends;
-layout(location=1) in vec4 look;
-uniform vec2 size;
-uniform vec2 center;
-uniform float dpr;
-out float across;
-out float bright;
-out float around;
-out vec2 uv;
-flat out float halfWidth;
-void main(){
-  vec2 a=ends.xy*dpr,b=ends.zw*dpr;
-  vec2 run=b-a;
-  vec2 way=run/max(length(run),1e-4);
-  vec2 side=vec2(-way.y,way.x);
-  float t=float(gl_VertexID&1),s=float(gl_VertexID>>1)*2.-1.;
-  halfWidth=.5*look.w*max(dpr,1.);
-  float pad=halfWidth+1.;
-  vec2 p=mix(a,b,t)+way*(t*2.-1.)*.5+side*s*pad;
-  across=s*pad;
-  bright=mix(look.y,look.z,t);
-  around=look.x;
-  gl_Position=vec4((p+center)/(.5*size)-1.,0.,1.);
-  uv=gl_Position.xy*.5+.5;
 }`;
 
 export const STROKE_FRAGMENT = `${HEAD}
@@ -491,12 +488,12 @@ uniform sampler2D depth;
 uniform vec3 tint;
 in float across;
 in float bright;
-in float around;
+in float mark;
 in vec2 uv;
 flat in float halfWidth;
 out vec4 result;
 void main(){
   float cover=clamp(halfWidth+.5-abs(across),0.,1.);
-  float hidden=textureLod(depth,uv,0.).r<around?textureLod(picture,uv,0.).a:1.;
+  float hidden=textureLod(depth,uv,0.).r<mark?textureLod(picture,uv,0.).a:1.;
   result=vec4(tint*bright*cover*hidden,1.);
 }`;

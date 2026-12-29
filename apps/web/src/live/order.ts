@@ -45,6 +45,6 @@ export const cardOrder: readonly string[] = [
   "inputs/WaveTrim",
   "shaders/AirLab",
   "shaders/TinyWorlds",
-  "shaders/BlackBox",
+  "shaders/MeasuredBoxes",
   "buttons/SwellButton",
 ];

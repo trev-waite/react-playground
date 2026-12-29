@@ -1,17 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { drawBox, EDGE_COUNT, extent, HALF, STROKE_FLOATS, type Label } from "./box";
+import { blankLabels, extent, STROKE_FLOATS } from "@/live/shaders/MeasuredBoxes/outline";
+import { onPlane, viewFrom } from "@/live/shaders/MeasuredBoxes/view";
+import { BOX, drawBox } from "./box";
 import { CAMERA_DISTANCE, CRITICAL, tracePaths } from "./geodesic";
-import { onPlane, see, viewFrom } from "./view";
+import { see } from "./view";
 
 const table = tracePaths();
+const HALF = BOX.half;
 /** The frame fills at most this much of the canvas with the box as straight light would show it. */
 const ROOM = { side: 1 / 0.9, height: 1 / 0.82 };
-const labelsFor = (): Label[] => Array.from({ length: EDGE_COUNT }, () => ({ x: 0, y: 0, before: 0, strength: 0, upright: false }));
 
 describe("the box", () => {
   test("stays inside the room the frame leaves at any turn and tip, bent corners and all", () => {
     for (const pitch of [0.08, 0.28, 0.7, 1.2]) {
-      const { top, bottom, side } = extent(pitch);
+      const { top, bottom, side } = extent(BOX, pitch);
       for (let yaw = 0; yaw < Math.PI / 2; yaw += 0.13) {
         for (const x of [-HALF, HALF]) for (const y of [-HALF, HALF]) for (const z of [-HALF, HALF]) {
           const seen = see(table, viewFrom(yaw, pitch), [x, y, z]);
@@ -35,7 +37,7 @@ describe("the box", () => {
   test("shows at most one label for each side it can be measured along, and only finite strokes", () => {
     for (let yaw = 0; yaw < Math.PI * 2; yaw += 0.21) {
       for (const pitch of [0.08, 0.28, 0.9]) {
-        const labels = labelsFor();
+        const labels = blankLabels();
         const strokes = drawBox(table, viewFrom(yaw, pitch), 900, () => 1, labels);
         expect(strokes.length % STROKE_FLOATS).toBe(0);
         expect(strokes.every(Number.isFinite)).toBe(true);
@@ -50,7 +52,7 @@ describe("the box", () => {
     for (const pitch of [0.08, 0.28, 0.9]) {
       let last: number[] = [];
       for (let yaw = 0; yaw < Math.PI / 2; yaw += turn) {
-        const labels = labelsFor();
+        const labels = blankLabels();
         drawBox(table, viewFrom(yaw, pitch), 900, () => 1, labels);
         const lefts = labels.map(label => (label.strength > 0.05 ? label.x - label.before * width : NaN));
         lefts.forEach((left, index) => {
@@ -68,7 +70,7 @@ describe("the box", () => {
     for (const pitch of [0, 0.08, 0.28, 0.46, Math.atan(0.05 * Math.SQRT1_2)]) {
       for (const off of [0, 1e-9, -1e-6, 1e-4, -1e-3, 0.01]) {
         for (const scale of [250, 900, 3000]) {
-          const strokes = drawBox(table, viewFrom(behind + off, pitch), scale, () => 1, labelsFor());
+          const strokes = drawBox(table, viewFrom(behind + off, pitch), scale, () => 1, blankLabels());
           let nearest = Infinity;
           for (let i = 0; i < strokes.length; i += STROKE_FLOATS) {
             const [x0, y0, x1, y1, swept] = strokes.slice(i, i + 5) as [number, number, number, number, number];
@@ -86,7 +88,7 @@ describe("the box", () => {
   test("a point exactly on the line of sight still leaves the hole clear", () => {
     const view = { toward: [Math.SQRT1_2, 0, Math.SQRT1_2], right: [Math.SQRT1_2, 0, -Math.SQRT1_2], up: [0, 1, 0] } as const;
     expect(see(table, view, [-HALF, 0, -HALF]).x).toBe(0);
-    const strokes = drawBox(table, view, 900, () => 1, labelsFor());
+    const strokes = drawBox(table, view, 900, () => 1, blankLabels());
     for (let i = 0; i < strokes.length; i += STROKE_FLOATS) {
       if (strokes[i + 4]! > Math.PI / 2) expect(Math.hypot(strokes[i]!, strokes[i + 1]!)).toBeGreaterThan(0);
     }
@@ -98,7 +100,7 @@ describe("the box", () => {
     const depth = 80 - (place[0] * view.toward[0] + place[2] * view.toward[2]);
     const x = (place[0] * view.right[0] + place[2] * view.right[2]) / depth;
     const y = (place[0] * view.up[0] + place[2] * view.up[2]) / depth;
-    const found = onPlane(view, x, y)!;
+    const found = onPlane(view, CAMERA_DISTANCE, { x, y })!;
     expect(found.x).toBeCloseTo(place[0], 5);
     expect(found.z).toBeCloseTo(place[2], 5);
   });
