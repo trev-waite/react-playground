@@ -18,6 +18,7 @@ export const cardOrder: readonly string[] = [
   "navigation/ProjectRail",
   "inputs/DayRange",
   "svgs/BlobPet",
+  "shaders/DuskGlobe",
   "text/ParticleText",
   "text/Letterpress",
   "inputs/ReorderList",
