@@ -160,7 +160,7 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
       clock += seconds;
       if (showing) untilShow -= seconds;
       if (showing && untilShow <= 0) {
-        orbit.play(SHOWN[shown++ % SHOWN.length]!);
+        orbit.sweep(SHOWN[shown++ % SHOWN.length]!);
         untilShow = SHOW_EVERY;
       }
       scene.liquid.roll(clock);
@@ -284,7 +284,7 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     if (event.repeat && orbit.stroking) return;
     const [x, y] = arrow;
     hand = last = null;
-    orbit.play({ from: [-x * 0.4, 0.45 - y * 0.2], to: [x * 0.4, 0.45 + y * 0.2], bow: 0.12, seconds: 0.7 });
+    orbit.sweep({ from: [-x * 0.4, 0.45 - y * 0.2], to: [x * 0.4, 0.45 + y * 0.2], bow: 0.12, seconds: 0.7 });
     loop.wake();
   }, options);
   for (const change of ["focus", "blur"]) surface.addEventListener(change, draw, options);
@@ -299,7 +299,7 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
   return {
     open() {
       opened = true;
-      if (!reduced.matches) orbit.play(OPENING);
+      if (!reduced.matches) orbit.sweep(OPENING);
       loop.wake();
     },
     stop() {

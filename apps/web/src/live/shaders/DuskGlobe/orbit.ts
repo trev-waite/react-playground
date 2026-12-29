@@ -86,7 +86,7 @@ export function createOrbit(opening: Stroke | null) {
       bound.pitch = tilt(pitch.at + pitch.speed / GLIDE);
     },
 
-    play(next: Stroke) {
+    sweep(next: Stroke) {
       cut();
       stroke = { ...next, share: 0 };
     },

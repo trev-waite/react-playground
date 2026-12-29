@@ -18,7 +18,7 @@ describe("Turning the globe", () => {
   test("the opening stroke ends at the view the ball was composed for", () => {
     const orbit = createOrbit(OPENING);
     expect(pitchOf(orbit)).not.toBeCloseTo(PITCH, 1);
-    orbit.play(OPENING);
+    orbit.sweep(OPENING);
     run(orbit, 6);
     expect(orbit.stroking).toBe(false);
     expect(pitchOf(orbit)).toBeCloseTo(PITCH, 2);
@@ -27,7 +27,7 @@ describe("Turning the globe", () => {
 
   test("a hand that comes over the ball midway still leaves it at that view", () => {
     const orbit = createOrbit(OPENING);
-    orbit.play(OPENING);
+    orbit.sweep(OPENING);
     run(orbit, 0.4);
     orbit.cut();
     expect(orbit.stroking).toBe(false);
@@ -38,7 +38,7 @@ describe("Turning the globe", () => {
 
   test("so does a tap", () => {
     const orbit = createOrbit(OPENING);
-    orbit.play(OPENING);
+    orbit.sweep(OPENING);
     run(orbit, 0.3);
     orbit.hold();
     run(orbit, 0.1);
@@ -51,7 +51,7 @@ describe("Turning the globe", () => {
   test("a stroke that follows close on another adds to it", () => {
     const orbit = createOrbit(null);
     for (let press = 0; press < 3; press++) {
-      orbit.play(RIGHT);
+      orbit.sweep(RIGHT);
       run(orbit, 0.2, true);
     }
     run(orbit, 1, true);
@@ -61,7 +61,7 @@ describe("Turning the globe", () => {
 
   test("a stroke ends without motion too, and turns the ball by as much as it moved", () => {
     const orbit = createOrbit(null);
-    orbit.play(RIGHT);
+    orbit.sweep(RIGHT);
     run(orbit, 1, true);
     expect(orbit.stroking).toBe(false);
     expect(yawOf(orbit)).toBeCloseTo(-0.8);
