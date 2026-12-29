@@ -2,16 +2,23 @@ import { expect, test } from "bun:test";
 import { CAUSTIC_CELLS, SEEN_CELLS } from "./light";
 import { SHADED, SUN } from "./view";
 
-test("all of the ball's shadow is among the cells whose light is worked out", () => {
-  const [left, top, width, height] = SEEN_CELLS;
-  expect(left + width).toBeLessThanOrEqual(CAUSTIC_CELLS);
-  expect(top + height).toBeLessThanOrEqual(CAUSTIC_CELLS);
-  for (let x = 0; x < CAUSTIC_CELLS; x += 4) {
-    for (let z = 0; z < CAUSTIC_CELLS; z += 4) {
-      const at = [((x + 0.5) / CAUSTIC_CELLS - 0.5) * 2 * SHADED, -1, ((z + 0.5) / CAUSTIC_CELLS - 0.5) * 2 * SHADED] as const;
-      const along = at[0] * SUN[0] + at[1] * SUN[1] + at[2] * SUN[2];
-      const shaded = Math.hypot(at[0] - SUN[0] * along, at[1] - SUN[1] * along, at[2] - SUN[2] * along) < 1.04;
-      if (shaded) expect(x > left && x < left + width - 1 && z > top && z < top + height - 1).toBe(true);
+test("the ball's whole shadow is among the cells whose light is worked out, and a cell more on each side", () => {
+  const placeOf = (cell: number) => ((cell + 0.5) / CAUSTIC_CELLS - 0.5) * 2 * SHADED;
+  const shaded = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+  for (let row = 0; row < CAUSTIC_CELLS; row++) {
+    for (let column = 0; column < CAUSTIC_CELLS; column++) {
+      const [x, z] = [placeOf(column), placeOf(row)];
+      const along = x * SUN[0] - SUN[1] + z * SUN[2];
+      if (Math.hypot(x - SUN[0] * along, -1 - SUN[1] * along, z - SUN[2] * along) >= 1.04) continue;
+      shaded.left = Math.min(shaded.left, column);
+      shaded.right = Math.max(shaded.right, column);
+      shaded.top = Math.min(shaded.top, row);
+      shaded.bottom = Math.max(shaded.bottom, row);
     }
   }
+  const [left, top, width, height] = SEEN_CELLS;
+  expect(left).toBeLessThan(shaded.left);
+  expect(top).toBeLessThan(shaded.top);
+  expect(left + width - 1).toBeGreaterThan(shaded.right);
+  expect(top + height - 1).toBeGreaterThan(shaded.bottom);
 });
