@@ -148,7 +148,8 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
   }
 
   const loop = visibleLoop(surface, (_, delta) => {
-    if (building) return prepare();
+    // Not before the ball's size is known, or its first picture would be left to a resize that may come off screen.
+    if (building) return size !== null && prepare();
     if (!scene || !opened) return;
     if (delta > 0) pace.frame(delta);
     owed += delta;
