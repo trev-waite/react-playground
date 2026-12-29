@@ -1,6 +1,7 @@
+import { station } from "./bodywork";
 import { bankPoint, crankX, shaftY, tailpipeY } from "./drivetrain";
 import { black, bright, bronze, cast, steel } from "./materials";
-import { clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
+import { clamp, cross, dot, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import { type UnitMesher, X, Y } from "./unitTools";
 
 /** Where each wheel's volute lies along the shaft. */
@@ -55,9 +56,18 @@ const feeds: { s: number; path: V[] }[] = [
   },
 ];
 
+/** The tailpipe leaves the turbine's outlet and swells, as it rises, to the size of the car's own pipe. */
+const outletX = -0.402,
+  pipeX = -0.215;
+const swell = (x: number) => smooth((x - outletX) / (pipeX - outletX));
+export const tailpipe = (x: number): Bore => [[x, mix(shaftY, tailpipeY, swell(x)), 0], mix(0.0465, 0.0504, swell(x))];
+
+/** A point on a pipe's axis, and the pipe's radius there. */
+type Bore = [V, number];
+
 /** The exhaust primaries, the turbocharger behind the engine, the wastegates, the charge cooler and the tailpipe. */
 export function* turbo(kit: UnitMesher) {
-  const { grid, lathe, tube, finish, joint, still, block, drum, hose, pin } = kit;
+  const { grid, lathe, finish, joint, still, block, drum, hose, pin } = kit;
   const shaft: V = [0, shaftY, 0];
 
   /** Two half clamps round a joint between flanges. */
@@ -70,6 +80,49 @@ export function* turbo(kit: UnitMesher) {
     const lug = p.map((x, i) => x + (r + 0.009) * side[i]!) as V;
     const across = cross(e, side);
     drum(steel, lug.map((x, i) => x - 0.011 * across[i]!) as V, across, 0.022, 0.0035, 0, 12);
+  }
+
+  /** A pipe's end, from its ring at `p` along `axis`, flared into the side of the pipe it is welded to. `nearest` finds that pipe's axis. */
+  function weld(p: V, axis: V, r: number, nearest: (q: V) => Bore) {
+    const e = unit(axis),
+      a = unit(cross(e, Y)),
+      b = cross(e, a);
+    const sides = 32,
+      rows = 8;
+    const flares = Array.from({ length: sides + 1 }, (_, i) => {
+      const turn = (tau * i) / sides;
+      const out = a.map((x, k) => Math.cos(turn) * x + Math.sin(turn) * b[k]!) as V;
+      const from = (t: number) => p.map((x, k) => x + r * out[k]! + t * e[k]!) as V;
+      let reach = 0;
+      for (let step = 0, gap = 1; step < 40 && gap > 1e-5; step++) {
+        const q = from(reach),
+          [c, bore] = nearest(q);
+        gap = Math.hypot(...minus(q, c)) - bore;
+        reach += gap;
+      }
+      const foot = from(reach),
+        normal = unit(minus(foot, nearest(foot)[0]));
+      const lean = dot(out, normal);
+      const along = unit(out.map((x, k) => x - lean * normal[k]!) as V);
+      const fillet = Math.min(0.007, 0.8 * reach);
+      const edge = foot.map((x, k) => x + fillet * along[k]!) as V;
+      // The flare ends a hair under the skin, so no edge shows.
+      const [c, bore] = nearest(edge);
+      const rim = unit(minus(edge, c)).map((x, k) => c[k]! + (bore - 0.0002) * x) as V;
+      return [from(0), from(reach - fillet), foot, rim] as const;
+    });
+    grid(
+      bronze,
+      rows,
+      sides,
+      (u, v) => {
+        const [ring, start, foot, rim] = flares[Math.round(v * sides)]!;
+        if (u === 0) return [...ring];
+        const t = (u * rows - 1) / (rows - 1);
+        return start.map((x, k) => mix(mix(x, foot[k]!, t), mix(foot[k]!, rim[k]!, t), t)) as V;
+      },
+      true,
+    );
   }
 
   /** A spiral tube round the shaft. `turn` runs with the wheel, from the driver's left over the top. */
@@ -224,7 +277,11 @@ export function* turbo(kit: UnitMesher) {
     const from = path[s > 0 ? 2 : 1]!;
     const axis = unit([0.5, s > 0 ? 0.12 : 0.3, s * 0.85]);
     const at = (d: number) => from.map((x, i) => x + d * axis[i]!) as V;
-    tube(bronze, at(0.006), at(0.034), 0.017, 0.0165, 24);
+    const spine = Array.from({ length: 91 }, (_, i) => station(path, i / 180) as V);
+    weld(at(0.036), minus([0, 0, 0], axis), 0.0165, q => {
+      const gaps = spine.map(c => Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]));
+      return [spine[gaps.indexOf(Math.min(...gaps))]!, secondary];
+    });
     clampRing(at(0.036), axis, 0.0165);
     drum(cast, at(0.041), axis, 0.026, 0.0195, 0, 32);
     for (let i = 0; i < 3; i++) drum(cast, at(0.046 + 0.007 * i), axis, 0.003, 0.0225, 0.015, 32);
@@ -239,41 +296,45 @@ export function* turbo(kit: UnitMesher) {
       pin(at(0.0665).map((x, k) => x + 0.0225 * (Math.cos(a) * e[k]! + Math.sin(a) * f[k]!)) as V, minus([0, 0, 0], axis), 0.0032);
     }
     const exit = at(0.024);
+    // It comes in from the side and below, straight at the tailpipe's axis, leaning back with the flow.
+    const [entry, bore] = tailpipe(-0.32),
+      rise = s > 0 ? 0.2 : 0.6;
+    const inward: V = [0, Math.sin(rise), -s * Math.cos(rise)],
+      heading = unit([1, inward[1], inward[2]]);
+    const back = (t: number) => entry.map((x, k) => x - bore * inward[k]! - t * heading[k]!) as V;
     hose(
       bronze,
       [
         [exit[0] + 0.008, exit[1], exit[2]],
         [exit[0] + 0.036, exit[1] + 0.002, exit[2] - s * 0.002],
-        [-0.372, mix(exit[1], 0.42, 0.45), s * 0.112],
-        [-0.334, 0.425, s * 0.069],
-        [-0.296, 0.4335, s * 0.036],
+        back(0.072),
+        back(0.024),
       ],
       0.0145,
     );
+    weld(back(0.027), heading, 0.0147, q => tailpipe(q[0]));
     const seam: V = [exit[0] + 0.034, exit[1] + 0.002, exit[2] - s * 0.002];
     clampRing(seam, X, 0.0145);
   }
 
-  // One tailpipe takes it all. It swells over the car's own pipe, whose front end the clamp hides.
-  const bore = 0.0512;
-  hose(
+  // One tailpipe takes it all. The car's own pipe starts inside it, under the clamp.
+  grid(
     bronze,
-    [
-      [-0.402, shaftY, 0],
-      [-0.372, shaftY + 0.001, 0],
-      [-0.335, tailpipeY - 0.004, 0],
-      [-0.3, tailpipeY, 0],
-      [-0.255, tailpipeY, 0],
-    ],
-    u => mix(0.0465, bore, smooth(u / 0.6)),
+    24,
+    64,
+    (u, v) => {
+      const [c, r] = tailpipe(mix(outletX, pipeX, u));
+      return [c[0], c[1] + r * Math.sin(tau * v), r * Math.cos(tau * v)];
+    },
+    true,
   );
-  clampRing([-0.255, tailpipeY, 0], X, bore);
+  clampRing([pipeX, tailpipeY, 0], X, 0.0504);
   lathe(
     bronze,
     [0, tailpipeY, 0],
     0,
     [
-      [-0.255, 0.0475],
+      [pipeX, 0.0475],
       [0.144, 0.0475],
       [0.147, 0.046],
       [0.144, 0.0445],
