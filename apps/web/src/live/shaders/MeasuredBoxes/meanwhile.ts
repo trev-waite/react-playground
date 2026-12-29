@@ -1,5 +1,5 @@
 /** The most of each frame the other work may take, so the page is never held. */
-const BUDGET_MS = 9;
+const BUDGET_MS = 12;
 
 /** Builds a painter while other work it does not wait on, such as growing what it will draw, goes on beside it. Done when both are; null as soon as it cannot be built. */
 export function* meanwhile<Built extends { dispose(): void }>(building: Generator<undefined, Built | null, undefined>, other: Generator<undefined, void, undefined>): Generator<undefined, Built | null, undefined> {

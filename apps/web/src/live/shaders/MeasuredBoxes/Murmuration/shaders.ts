@@ -33,6 +33,7 @@ float noise(vec3 p){
 
 /** The whole sky as it is seen from the middle of the water, drawn once, a strip at a time. */
 export const SKY_FRAGMENT = `${HEAD}${DUSK}${NOISE}
+uniform vec2 size;
 out vec4 result;
 float drifts(vec3 p,int octaves){
   float sum=0.,weight=.5;
@@ -50,7 +51,7 @@ float sheet(vec2 p,int octaves){
   return smoothstep(.66,1.,puffs+gaps*.42)*gaps;
 }
 void main(){
-  vec2 uv=gl_FragCoord.xy/vec2(${SKY[0]}.,${SKY[1]}.);
+  vec2 uv=gl_FragCoord.xy/size;
   float compass=uv.x*TURN,high=uv.y*uv.y*1.5707963;
   vec2 level=vec2(sin(compass),cos(compass));
   vec3 d=vec3(level.x*cos(high),sin(high),level.y*cos(high));

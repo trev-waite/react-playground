@@ -19,7 +19,8 @@ const INK = [0.1, 0.09, 0.14] as const;
 const HAZE = [0.62, 0.48, 0.46] as const;
 /** A falcon's wings are two and a half times a starling's, and it is drawn larger still, to be seen among so many. */
 const FALCON_LARGER = LARGER * 8;
-/** The sky is drawn this many strips at a time, so that none holds up the page. */
+/** The box is first shown under a sky this share of its full size. That one is drawn over the next frames, a strip in each, so that none holds up the page. */
+const FIRST_SKY = 1 / 3;
 const STRIPS = 24;
 /** How dark birds are in the water, beside those in the air. */
 const MIRRORED = 0.5;
@@ -31,6 +32,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
   if (!programs) return null;
   const store = createStore(gl, programs);
   const at = {
+    sky: uniformsOf(gl, programs.sky, ["size"]),
     box: uniformsOf(gl, programs.box, ["sky", "shore", "ripples", "seconds", "center", "scale", "toward", "right", "up", "distant"]),
     bird: uniformsOf(gl, programs.bird, ["share", "seconds", "larger", "toward", "right", "up", "distant", "window", "pixels", "strength", "haze", "mirrored"]),
     stroke: uniformsOf(gl, programs.stroke, ["ink"]),
@@ -65,15 +67,20 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
   gl.bindTexture(gl.TEXTURE_2D, ripples.texture);
   gl.generateMipmap(gl.TEXTURE_2D);
   yield;
-  const sky = store.target(...SKY, gl.RGB10_A2, gl.REPEAT);
-  for (let strip = 0; strip < STRIPS; strip++) {
-    store.bind(programs.sky, sky);
+  const skies = [FIRST_SKY, 1].map(share => store.target(SKY[0] * share, SKY[1] * share, gl.RGB10_A2, gl.REPEAT)) as [Target, Target];
+  let strips = 0;
+
+  /** Draws strip `strip` of `strips` that make up a sky. */
+  function drawSky(sky: Target, strip: number, strips: number) {
+    store.bind(programs!.sky, sky);
+    gl.uniform2f(at.sky.size, sky.width, sky.height);
     gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(0, (strip * SKY[1]) / STRIPS, SKY[0], SKY[1] / STRIPS);
+    gl.scissor(0, (strip * sky.height) / strips, sky.width, sky.height / strips);
     store.cover();
     gl.disable(gl.SCISSOR_TEST);
-    yield;
   }
+  drawSky(skies[0], 0, 1);
+  yield;
 
   let coarse: Target | null = null;
 
@@ -101,6 +108,8 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
     const strokes = outlineBox(box, view, scale, labels);
 
     gl.disable(gl.BLEND);
+    if (strips < STRIPS) drawSky(skies[1], strips++, STRIPS);
+    const sky = skies[strips < STRIPS ? 0 : 1];
     const share = shareOf(size, MOST_PIXELS, detail);
     const evening = share < 1 ? fit(Math.max(1, Math.round(size.pixelWidth * share)), Math.max(1, Math.round(size.pixelHeight * share))) : null;
     const dpr = (evening?.width ?? size.pixelWidth) / size.width;
@@ -156,6 +165,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
     gl.useProgram(programs!.stroke);
     lines.draw(strokes.before, size, center);
     gl.disable(gl.BLEND);
+    return strips < STRIPS;
   }
 
   return { draw, dispose: store.dispose };
