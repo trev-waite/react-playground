@@ -4,9 +4,11 @@ import { pi } from "./maths";
 import type { RaceCar } from "./raceCar";
 import { wheelLock } from "./raceCar";
 import { useRaceCar } from "./RaceControls";
+import { circuitPath, mapPosition } from "./silverstone";
 
 export function DriverReadings({ car }: { car: RaceCar }) {
-  const { speed, battery } = useRaceCar(car);
+  const { speed, battery, distance } = useRaceCar(car);
+  const { x, y, name } = mapPosition(distance);
   return (
     <>
       <div>
@@ -20,6 +22,13 @@ export function DriverReadings({ car }: { car: RaceCar }) {
         <strong>
           {battery.toFixed(1)} <small>MJ</small>
         </strong>
+      </div>
+      <div className={styles.circuit}>
+        <svg viewBox="260 200 405 625" aria-hidden="true">
+          <path d={circuitPath} stroke="currentColor" opacity=".7" strokeWidth="14" />
+          <circle cx={x} cy={y} r="32" fill="var(--accent)" stroke="var(--paper-bottom)" strokeWidth="10" />
+        </svg>
+        <div className={styles.label}>{name}</div>
       </div>
     </>
   );

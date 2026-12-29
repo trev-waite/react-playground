@@ -1,7 +1,8 @@
 import { clamp } from "./maths";
+import { lapLength, raceLaps, station, steering } from "./silverstone";
 
 // What the driver's controls do: a point-mass car with a hybrid power unit,
-// driven around a short lap by hand or by an autopilot.
+// driven around Silverstone by hand or by an autopilot.
 const ease = (from: number, to: number, dt: number, time: number) => from + (to - from) * (1 - Math.exp(-dt / time));
 
 type Kind = "button" | "toggle" | "dial" | "thumb" | "paddle" | "lever" | "screen";
@@ -53,43 +54,6 @@ export const pageName = (car: RaceCar) => pages[car.state.page]!;
 /** How far the wheel turns either way, in radians. */
 export const wheelLock = 1.2;
 
-// Lap distance in metres, corner speed in km/h and steering direction.
-const lap = [
-  [880, 0, 0],
-  [90, 96, 1],
-  [70, 0, 0],
-  [80, 118, -1],
-  [420, 0, 0],
-  [170, 205, 1],
-  [260, 0, 0],
-  [110, 132, -1],
-  [760, 0, 0],
-  [80, 88, -1],
-  [330, 0, 0],
-  [220, 246, 1],
-  [190, 0, 0],
-  [130, 158, 1],
-  [510, 0, 0],
-  [100, 110, -1],
-] as const;
-function section(at: number) {
-  let start = 0;
-  for (const [i, [length]] of lap.entries()) {
-    if (at < start + length) return { i, start };
-    start += length;
-  }
-  return { i: 0, start: 0 };
-}
-// How hard the lap turns at a distance around it. Positive bends right.
-function bendAt(distance: number) {
-  const at = distance % lapLength,
-    { i, start } = section(at),
-    [length, corner, side] = lap[i]!;
-  return corner && side * Math.sin((Math.PI * (at - start)) / length) * clamp(115 / Math.max(80, corner), 0.2, 1.3);
-}
-export const roadPoints = 10;
-export const roadSpacing = 20; // m
-const lapLength = lap.reduce((sum, [length]) => sum + length, 0);
 export const batterySize = 4; // MJ
 const fieldBase = [7.52, 4.31, 0, 2.77, 3.68];
 
@@ -115,10 +79,12 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
     steer: 0,
     // Where the drawn wheel points. It waits while a control is being used.
     wheel: 0,
-    distance: 120,
+    distance: 0,
+    offset: 0,
+    heading: 0,
     lapNumber: 12,
-    lapTime: 2.1,
-    lastLap: 78.431,
+    lapTime: 0,
+    lastLap: 92.431,
     delta: -0.05,
     battery: 2.6,
     motor: 0,
@@ -159,7 +125,7 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
   const car = fresh();
   type Car = typeof car;
   let clipping = false,
-    following = 1,
+    direction: number | null = null,
     gripped = false,
     sampled = 0,
     held = 0,
@@ -301,28 +267,28 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
   }
   // Brake for whichever corner ahead asks for it first.
   function autopilot(dt: number) {
-    const at = car.distance % lapLength;
-    const { i, start } = section(at);
-    const [length, corner] = lap[i]!;
-    let target = corner ? corner / 3.6 : 120,
-      ahead = start + length - at;
-    for (let k = 1; k < 5; k++) {
-      const [next, speed] = lap[(i + k) % lap.length]!;
-      if (speed) target = Math.min(target, Math.sqrt((speed / 3.6) ** 2 + 2 * 33 * ahead));
-      ahead += next;
-    }
+    const road = station(car.distance);
+    let target = road.limit;
     if (car.limiter) target = Math.min(target, 80 / 3.6);
     const error = target - car.speed;
     car.throttle = ease(car.throttle, clamp(0.35 + error * 0.32), dt, 0.09);
     car.brake = ease(car.brake, clamp(-error * 0.34 - 0.12), dt, 0.06);
-    car.steer = ease(car.steer, bendAt(at), dt, 0.12);
+    car.steer = ease(car.steer, steering(car.distance + 0.12 * car.speed), dt, 0.12);
     // The wings open on the straights and close before the brakes.
     if (!car.limiter) {
-      if (car.brake > 0.05 || corner) car.straight = false;
-      else if (length > 400 && at - start > 60 && car.throttle > 0.9) car.straight = true;
+      if (car.brake > 0.05 || !road.straight) car.straight = false;
+      else if (car.throttle > 0.9) car.straight = true;
     }
     if (car.stalled) restart();
-    if (car.clock < held || car.clutch) return;
+  }
+  function takeOver() {
+    if (!car.auto) return;
+    car.auto = false;
+    car.throttle = car.brake = 0;
+    direction = 0;
+  }
+  function shiftAutomatically() {
+    if (car.clock < held || car.clutch || car.stalled || car.launch || (!car.auto && car.gear === 0)) return;
     if (car.gear === 0) car.gear = 1;
     while (car.gear < 8 && rpmIn(car.gear) > 11900) car.gear++;
     while (car.gear > 1 && rpmIn(car.gear - 1) < (car.gear === 2 ? 7600 : 11000)) car.gear--;
@@ -330,8 +296,13 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
   function advance(dt: number) {
     car.clock += dt;
     if (car.auto) autopilot(dt);
+    else if (direction !== null) {
+      const lock = clamp(48 / Math.max(1, car.speed), 0.45, 1.25);
+      car.steer = ease(car.steer, direction * lock, dt, direction ? 0.27 : 0.12);
+    }
+    shiftAutomatically();
     if (!gripped) car.wheel = ease(car.wheel, car.steer, dt, 0.05);
-    following = ease(following, car.auto ? 1 : 0, dt, 0.4);
+
     if (car.brake > 0.05) car.straight = false;
     car.flap = Math.abs(car.flap - (car.straight ? 100 : 0)) < 0.5 ? (car.straight ? 100 : 0) : ease(car.flap, car.straight ? 100 : 0, dt, 0.09);
     const kmh = car.speed * 3.6,
@@ -386,19 +357,29 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
     const engine = driven ? 400 * throttle : 0;
     const drive = Math.min(((engine + Math.max(car.motor, throttle > 0.5 ? car.motor : 0)) * 1000) / Math.max(car.speed, 9), 0.6 * grip);
     const coasting = driven && throttle < 0.05 ? 60 * car.dials.engineBrake : 0;
-    const slow = q * drag + car.brake * grip + (car.speed > 0.1 ? 180 + coasting : 0);
+    const runoff = clamp(Math.abs(car.offset) - 7);
+    const slow = runoff * car.speed * 200 + q * drag + car.brake * grip + (car.speed > 0.1 ? 180 + coasting : 0);
     car.speed = Math.max(0, car.speed + ((drive - slow) / mass) * dt);
     if (car.speed < 0.15 && car.throttle < 0.02) car.speed = 0;
     const idle = car.stalled ? 0 : car.launch ? 10800 : driven ? 4200 : 4200 + 8000 * car.throttle;
     car.rpm = ease(car.rpm, driven ? Math.max(idle, wheelRpm) : idle, dt, 0.045);
-    car.distance += car.speed * dt;
+    // Heading relative to the tangent. Assist damps yaw and catches the car
+    // on the runoff, while steering still changes its line through a turn.
+    const step = car.speed * dt;
+    const road = station(car.distance);
+    const target = car.auto
+      ? (station(car.distance + 14).line - car.offset) / 14
+      : (car.steer - steering(car.distance)) * 0.32 - car.offset * 0.012;
+    car.heading = ease(car.heading, clamp(target, -0.38, 0.38), dt * clamp(car.speed / 10), 0.115);
+    car.offset = clamp(car.offset + step * Math.sin(car.heading), -9, 9);
+    car.distance += step * Math.cos(car.heading) / (1 - car.offset * road.bend);
     car.lapTime += dt;
     if (car.distance >= lapLength) {
       car.distance -= lapLength;
       car.delta = car.lapTime - car.lastLap;
       car.lastLap = car.lapTime;
       car.lapTime = car.deployed = car.harvested = 0;
-      car.lapNumber = (car.lapNumber % 57) + 1;
+      car.lapNumber = (car.lapNumber % raceLaps) + 1;
     }
     const share = frontShare() / 100,
       load = Math.abs(car.steer) * clamp(car.speed / 60);
@@ -420,14 +401,24 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
     aero(next: Shapes) {
       shape = next;
     },
+    keys(next: number | null) {
+      if (next !== null && car.auto) {
+        takeOver();
+        changed();
+      }
+      direction = next;
+      if (next === null && !car.auto) car.steer = 0;
+    },
     set(next: Partial<Pick<Car, "throttle" | "brake" | "steer" | "gap" | "auto">>) {
-      if ("throttle" in next || "brake" in next || "steer" in next) car.auto = false;
+      if (next.auto === false || "throttle" in next || "brake" in next || "steer" in next) takeOver();
       Object.assign(car, next);
+      if (next.auto || "steer" in next) direction = null;
       if ("steer" in next) car.wheel = car.steer;
       if (next.auto) car.clutch = car.launch = false;
       changed();
     },
     reset() {
+      direction = null;
       Object.assign(car, fresh());
       held = reply = told = sampled = 0;
       clipping = false;
@@ -448,21 +439,6 @@ export function raceCar(ratio: (gear: number) => number, wheelRadius: number) {
     },
     overtaking,
     frontShare,
-    // The road ahead as pairs of sideways offset in metres and curvature.
-    // By hand, it bends the way the driver steers.
-    road() {
-      const points = new Float32Array(2 * roadPoints),
-        step = roadSpacing / 5;
-      let heading = 0,
-        offset = 0;
-      for (let i = 0; i < 5 * roadPoints; i++) {
-        const bend = 0.024 * (following * bendAt(car.distance + i * step) + (1 - following) * car.steer);
-        if (i % 5 === 0) points.set([offset, bend], (2 * i) / 5);
-        offset -= (heading + (bend * step) / 2) * step;
-        heading += bend * step;
-      }
-      return points;
-    },
     // The gaps the display lists, relative to this car.
     field: () => fieldBase.map((gap, i) => (i === 1 ? car.gap : gap + 0.12 * Math.sin(car.clock * 0.13 + i))),
     subscribe(listener: () => void) {

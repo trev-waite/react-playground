@@ -84,9 +84,15 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             rules.
           </p>
           <p>
-            The car follows a made-up lap using this model's own drag and downforce, 400 kW from the engine and up to
+            Silverstone’s 5.891 km lap follows the FIA circuit map. The flat track, scenery, racing line and corner speeds
+            are approximations. Steering assist damps swings and keeps you within the runoff, where grass slows the car.
+            The car uses this model's own drag and downforce, 400 kW from the engine and up to
             350 kW from the motor. Motor power fades above 290 km/h, or 337 km/h in overtake, which needs a car within
             a second ahead. The battery holds 4 MJ.
+          </p>
+          <p>
+            W accelerates, S brakes and A and D steer. Use Q to shift down and E to shift up.
+            The sound simulates six exhaust pulses every two crankshaft turns, with turbo whine and wind noise.
           </p>
           <p>
             Straight mode opens both wings and closes them when you brake. Its levers sit behind the rim, in the
@@ -221,13 +227,13 @@ export function PhysicsNotes({ mode, real, setup, platform, rise, anchor, onClos
             field stays fixed for a given shape. Playback only changes animation time.
           </p>
           <p>
-            <b>Wing.</b> Only the top front flap moves. Opening it alone matches the partial mode used on wet tracks. It rotates up to 18° about its leading hinge, and the rear pair up to 28° about
-            its trailing hinge. A vortex panel model estimates circulation and finite-span induced drag. The endplates and the
+            <b>Wing.</b> Only the top front flap moves. Opening it alone matches the partial mode used on wet tracks. It rotates up to 18° about its leading hinge. The rear pair turns over together through an estimated 165°.
+            The real car has two rear settings. In between, the slider shows the transition, blending the loads and flow from the two settings. A vortex panel model estimates circulation and finite-span induced drag. The endplates and the
             road hold the tip vortices off, which the model works out from the drawn outline. Its lift slope
             is within 12% of NASA’s tests on short wings near the ground (TN D-926). Slotted flaps keep 80% of their ideal turning, as measured.
             The bodywork sends air down onto the rear wing at about {Math.round((Math.atan(-measured.upwash.rear) * 180) / pi)}°, and the front wing’s wake turns part of that back up. Three
             sections per fixed diveplane contribute to the loads and guide flow on both faces. Footplate flow uses a
-            variable-area channel and an estimated turn around the tyre. Intermediate positions let you inspect the transition. {!real && "The flap you last moved glows orange at its trailing edge, and so does its slider. "}Near-surface traces on both wings and the diffuser use Head’s
+            variable-area channel and an estimated turn around the tyre. {!real && "The flap you last moved glows orange at its trailing edge, and so does its slider. "}Near-surface traces on both wings and the diffuser use Head’s
             turbulent boundary-layer model. They leave the surface at predicted separation. Wing separation affects
             the traces only.
           </p>

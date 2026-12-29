@@ -2,6 +2,7 @@ import { startGlCanvas, type GlCanvas } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { airDensity } from "./car";
+import { engineSound } from "./engineSound";
 import { signed } from "./Controls";
 import { keepOnCar, panTo, pivotOf } from "./framing";
 import { clamp, dot, type V } from "./maths";
@@ -30,12 +31,22 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   let building: ReturnType<typeof slices<Pipeline | null>> | undefined;
   let surface: GlCanvas | null = null;
   let showing = false;
+  let engine: ReturnType<typeof engineSound> | undefined;
+  let heard = 0;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   /** Milliseconds the picture is behind, until the next paint. */
   let owed = 0;
   function paint() {
     if (!pipeline) return;
     if (!pipeline.paint(state, owed, reduced.matches, showing)) loop.sleep();
+    if (engine) {
+      const car = state.car.state;
+      if (state.paused || showing || document.hidden || !loop.visible || !seated()) engine.pause();
+      else if (car.clock !== heard) {
+        heard = car.clock;
+        engine.update(car);
+      }
+    }
     owed = 0;
   }
   const loop = visibleLoop(
@@ -49,7 +60,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     {
       initiallyVisible: false,
       onVisibleChange(visible) {
-        if (!visible) return;
+        if (!visible) return engine?.pause();
         // Whatever moved the view while nobody could see it, there is no glide to show.
         pipeline?.face(state.view);
         if (surface) return;
@@ -66,6 +77,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
             loop.wake();
           },
           lost() {
+            engine?.pause();
             pipeline?.dispose();
             pipeline = building = undefined;
             delete root.dataset.ready;
@@ -327,17 +339,30 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     surface.addEventListener("gesturestart", pinch, { signal });
     surface.addEventListener("gesturechange", pinch, { signal });
   }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) engine?.pause();
+  }, { signal });
   canvas.addEventListener("keydown", keys, { signal });
   canvas.addEventListener("dblclick", recentre, { signal });
   reduced.addEventListener("change", motion, { signal });
   return {
     wake: loop.wake,
+    sound(enabled: boolean) {
+      if (!enabled) {
+        engine?.dispose();
+        engine = undefined;
+      } else if (!engine && typeof AudioContext !== "undefined") {
+        engine = engineSound();
+        heard = state.car.state.clock;
+      }
+    },
     prepare() {
       pipeline?.prepare();
       loop.wake();
     },
     openUp,
     dispose() {
+      engine?.dispose();
       events.abort();
       unwatch();
       loop.stop();

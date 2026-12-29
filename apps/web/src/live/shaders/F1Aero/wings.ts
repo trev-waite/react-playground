@@ -99,10 +99,12 @@ export const rearRise = (x: number, z: number) =>
   0.057 * ((z / (span / 2)) ** 2 - 1 / 3) * (1 - clamp((x - 0.42) / (wingEnd - 0.42)) ** 3);
 
 /** The same for the air beside an open wing: turning the flaps over turns their sag into an arch. */
-export function rearLift(x: number, z: number, open: boolean) {
-  if (!open || x < 0.41) return rearRise(x, z);
+export function rearLift(x: number, z: number, opening: number) {
+  const sag = rearRise(x, z);
+  if (!opening || x < 0.41) return sag;
   const arch = Math.cos(rearRotation(100)) * rearRise(2 * boltX - x, z) * (1 - smooth((x - 0.7) / 0.4));
-  return mix(rearRise(0.41, z), arch, smooth((x - 0.41) / 0.05));
+  const turnedLift = mix(rearRise(0.41, z), arch, smooth((x - 0.41) / 0.05));
+  return mix(sag, turnedLift, opening / 100);
 }
 
 export const frontSections = [

@@ -1,7 +1,6 @@
 import { airboxFoot, deck } from "./bodywork";
 import { frontAxle, throatX } from "./car";
 import { floorPlan, slotRoot } from "./floor";
-import { roadPoints, roadSpacing } from "./raceCar";
 import { particleRate, phasePeriod } from "./streamlines";
 import { surfacePressure } from "./surfacePressure";
 import { jointLimit } from "./suspension";
@@ -26,8 +25,7 @@ uniform float pitch;
 uniform float time;
 // The nearest it draws is 6 cm, which the headrest beside the driver's eyes needs on a wide stage.
 const float twiceNear=.12;
-// Metres rolled, metres rolled this frame, and whether to draw a track.
-uniform vec3 road;
+uniform bool cockpit;
 vec4 project(vec3 p){
   vec3 a=p-eye;
   float z=dot(a,forward);
@@ -86,14 +84,11 @@ void main(){
   mat4 frame=frameOf(travel);
   lift=travel<0.?1.:travel;
   P=(frame*vec4(pos,1.)).xyz+shift;
-  if(kind==11.&&road.z>0.)P.xz*=40.;
   P.y+=(ride+pitch*(P.x+${-throatX}))*lift;
   N=mat3(frame)*normal;
   part=kind>50.&&kind<60.?(int(kind)==50+selectedGear?46:41):int(kind);
   uv=tex;
   gl_Position=project(P);
-  // The track runs past the far plane, behind everything else.
-  if(kind==11.&&road.z>0.)gl_Position.z=.9999*gl_Position.w;
 }`;
 
 // Ambient skin keeps the surface tone. Suction cools to ice and pressure
@@ -129,8 +124,6 @@ uniform vec2 tireSpin;
 uniform sampler2D marks;
 uniform sampler2D art;
 uniform sampler2D dash;
-// The track's sideways offset and curvature at even distances ahead.
-uniform vec2 lane[${roadPoints}];
 uniform sampler2DShadow depthMap;
 in vec3 P,N;
 in float lift;
@@ -223,33 +216,6 @@ void main(){
     float shade=painted?(.46+.54*lit)*(1.-.68*contact)*(1.-.51*pool):
       (1.-.38*(1.-lit)*(1.-smoothstep(1.4,2.6,length(vec2(p.x+1.72,p.z)))))*(1.-.5*contact)*(1.-.1*pool);
     vec3 ground=backdrop();
-    if(road.z>0.){
-      float ahead=max(0.,-1.8-p.x),along=road.x-1.8-p.x,at=min(ahead/${roadSpacing}.,${roadPoints - 1.01}),t=fract(at);
-      vec2 from=lane[int(at)],to=lane[int(at)+1];
-      float offset=mix(from.x,to.x,t)+${roadSpacing ** 2 / 2}.*mix(from.y,to.y,t)*t*(1.-t);
-      float wide=abs(p.z-offset),px=fwidth(wide)+.01;
-      // Marks across the road blur over the distance rolled in one frame.
-      float blur=max(fwidth(along)*1.5,road.y);
-      float stripe=clamp((abs(fract(along/2.)-.5)-.25)*2./max(blur,.02)+.5,0.,1.);
-      stripe=mix(stripe,.5,smoothstep(.9,2.4,blur));
-      float seam=(1.-smoothstep(.04,.04+blur*.5+px,abs(fract(along/12.)-.5)*12.))*.12/(.12+blur);
-      float edge=1.-smoothstep(.09,.09+px,abs(wide-5.6));
-      float kerb=smoothstep(5.7,5.7+px,wide)*(1.-smoothstep(6.7,6.7+px,wide))*smoothstep(.001,.004,abs(mix(from.y,to.y,t)));
-      float verge=smoothstep(6.7,6.7+px,wide)*(1.-kerb);
-      float rubber=exp(-sq((abs(p.z-offset)-.78)/.42));
-      float grit=(hash(floor(vec2(along*3.,p.z*22.)))-.5)*(1.-smoothstep(.05,.5,max(blur*.6,px*6.)));
-      float haze=exp(-sq(length(p.xz-eye.xz)/95.));
-      if(painted){
-        vec3 tone=vec3(.92,1.,1.08)*(.15-.045*rubber+.03*grit-.05*seam-.07*verge);
-        tone=mix(tone,vec3(.62),edge);
-        tone=mix(tone,mix(vec3(.86,.36,.04),vec3(.7),stripe),kerb);
-        color=vec4(tone*shade*haze,haze);return;
-      }
-      float tone=.09+.05*rubber+.03*grit+.05*seam-.05*verge;
-      tone=mix(tone,.5,edge*.8);
-      vec3 mark=mix(mix(ground,inkTone,tone),mix(vec3(1.,.42,.12),surfaceTone,stripe),kerb*.85);
-      color=vec4(mix(ground,mark*shade,haze),1.);return;
-    }
     if(painted){
       float value=(.16+.035*max(line.x,line.y)+.07*pool)*shade;
       color=vec4(vec3(.92,1.,1.08)*value*fade,fade);return;
@@ -506,7 +472,7 @@ void main(){
     }
     vec3 c=ink*diffuse+env*(shine+.33*fresnel)*(part>=40?.55+.45*sun:.31+.69*sun);
     // Daylight fills the open cockpit.
-    if(road.z>0.&&k!=1&&(k<13||k>18||k==16))c=c*1.3+ink*.14;
+    if(cockpit&&k!=1&&(k<13||k>18||k==16))c=c*1.3+ink*.14;
     c+=vec3(.26,.315,.407)*fresnel*(1.-rough*.64);
     if(k==1||k==13||k==14||k==15||k==18){
       float lacquer=1.-smoothstep(.31,.62,rough);

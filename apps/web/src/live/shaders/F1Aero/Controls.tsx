@@ -113,7 +113,6 @@ export function Slider({
   step,
   value,
   unit,
-  ends,
   disabled,
   title,
   accent,
@@ -126,15 +125,13 @@ export function Slider({
   step: number;
   value: number;
   unit: string;
-  /** What to call its two settings, where it has no others. */
-  ends?: readonly [string, string];
   disabled?: boolean;
   title?: string;
   accent?: boolean;
   onChange: (value: number) => void;
   onScrub?: (scrubbing: boolean) => void;
 }) {
-  const shown = unit === "rpm" ? value.toLocaleString("en-US") : unit === "s" ? value.toFixed(1) : ends ? ends[value === max ? 1 : 0] : String(value);
+  const shown = unit === "rpm" ? value.toLocaleString("en-US") : unit === "s" ? value.toFixed(1) : String(value);
   const joined = unit === "%" || unit === "°" || !unit;
   const at = (value: number) => (value - min) / (max - min);
   const from = clamp(0, min, max);

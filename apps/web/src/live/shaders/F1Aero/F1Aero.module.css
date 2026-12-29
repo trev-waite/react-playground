@@ -295,6 +295,24 @@
   gap: 24px;
 }
 
+.root .circuit {
+  display: none;
+}
+
+@container rig (min-width: 1080px) {
+  .root .circuit {
+    display: flex;
+    align-items: center;
+    margin-left: -24px;
+    gap: 10px;
+  }
+
+  .root .circuit svg {
+    width: 38px;
+    height: 58px;
+  }
+}
+
 .root .label .figure {
   margin-left: 8px;
 }
@@ -352,6 +370,12 @@
 
 .root .figure[data-plank] {
   color: var(--accent);
+}
+
+@media (pointer: coarse) {
+  .root .shortcuts {
+    display: none;
+  }
 }
 
 .root .tools {
