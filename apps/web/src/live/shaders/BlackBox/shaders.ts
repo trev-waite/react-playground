@@ -418,11 +418,14 @@ export const BLEND_FRAGMENT = `${HEAD}
 uniform sampler2D picture;
 uniform sampler2D before;
 uniform float fresh;
+// Nothing moved since the picture before, so all of it holds.
+uniform bool still;
 out vec4 result;
 void main(){
   ivec2 at=ivec2(gl_FragCoord.xy);
   vec4 now=texelFetch(picture,at,0);
   if(fresh>=1.){ result=now; return; }
+  if(still){ result=mix(texelFetch(before,at,0),now,fresh); return; }
   vec4 a=texelFetch(picture,at+ivec2(1,0),0),b=texelFetch(picture,at-ivec2(1,0),0),c=texelFetch(picture,at+ivec2(0,1),0),d=texelFetch(picture,at-ivec2(0,1),0);
   vec4 mean=(now+a+b+c+d)*.2,far=abs(now-mean)+abs(a-mean)+abs(b-mean)+abs(c-mean)+abs(d-mean);
   vec4 old=clamp(texelFetch(before,at,0),mean-far,mean+far);
