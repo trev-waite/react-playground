@@ -28,12 +28,12 @@
   outline: none;
 }
 
-/* Only the square the globe needs, so a wide card spends no pixels on its empty sides. */
+/* Only the ball and the table its light reaches, so a wide card spends no pixels on its empty sides. */
 .canvas {
   position: absolute;
   inset: 0;
-  width: 100cqmin;
-  height: 100cqmin;
+  width: min(100%, 140cqmin);
+  height: min(100%, 140cqmin);
   margin: auto;
   pointer-events: none;
 }
@@ -42,11 +42,12 @@
   position: absolute;
   inset: 0;
   display: none;
-  width: 88cqmin;
-  height: 88cqmin;
+  width: 64cqmin;
+  height: 64cqmin;
   margin: auto;
   border-radius: 50%;
-  background: linear-gradient(#95a6bc, #b8c0cc 21%, #d9d5ce 36%, #efcea8 50%, #f0ae86 57%, #d9937e 60%, #7d7176 65%, #6f6a68 65%, #827265 80%, #302223);
+  background: radial-gradient(82% 66% at 50% 67%, #9fb0be, #b9c1c4 40%, #cdb9ae 49%, #7d7176 50%, #d9937e 54%, #f0ae86 59%, #efcea8 68%, #d9d5ce 79%, #b8c0cc 92%, #a4b3c5);
+  translate: -4cqmin -8cqmin;
 }
 
 .root[data-still] .still {

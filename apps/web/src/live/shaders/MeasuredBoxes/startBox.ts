@@ -1,9 +1,9 @@
 import { createFlick } from "@/live/kit/flick";
 import { showLive, startGlCanvas, type CanvasSize } from "@/live/kit/glCanvas";
+import { createPace } from "@/live/kit/pace";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { blankLabels, extent, type Box, type Label } from "./outline";
-import { createPace } from "./pace";
 import { viewFrom, type Place, type View } from "./view";
 
 const TURN_PER_PIXEL = 0.0065;

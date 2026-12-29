@@ -1,118 +1,197 @@
-import type { createStore, Target } from "@/live/kit/glStore";
-import { uniformsOf } from "@/live/kit/glCanvas";
+import type { GlStore, Target } from "@/live/kit/glStore";
+import { FULLSCREEN_VERTEX, uniformsOf } from "@/live/kit/glCanvas";
+import { EVEN, FLOW, GATHER, PILE, PRESSURE, RINGS, SPREAD, STRAY, SWELL } from "./flow";
 import { SKY_SHADES, skyRamp } from "./sky";
 
 const FLOW_CELLS = 192;
 const STRAY_CELLS = 640;
-const PRESSURE_ROUNDS = 22;
-/** How hard a color is pulled back to its own height, for each globe's width it is away, a second a second. */
-const PULL = 5.5;
-const DRAG = 0.6;
+const RING_CELLS = 128;
+const SWELL_CELLS = 256;
+/** Broad pushes are found on fewer, wider cells, in many quick rounds, and a few plain rounds then sharpen them. */
+const BROAD_CELLS = 48;
+const BROAD_ROUNDS = 18;
+const FINE_ROUNDS = 4;
+/** How slowly plain rounds would settle the wide cells: the nearer 1, the farther each round leaps. */
+const STUBBORN = 0.985;
+/** How hard a color is pulled back to its own height, when it is the whole sky's height away, a second a second. */
+const PULL = 3.6;
+const DRAG = 0.7;
 /** Keeps small eddies turning that the grid would otherwise smooth away. */
-const CURL = 1.2;
+const CURL = 0.25;
 /** How fast colors that mixed come apart again, a second, just after a stir and once it has long been left alone. */
-const HEAL = 0.1;
+const HEAL = 0.22;
 const HEAL_LATE = 0.9;
 const HEAL_AFTER = 4.5;
-/** Left alone this long, the sky is back where it was. */
+/** Left alone this long, the sky is back where it was, and the water flat. */
 const CALM_SECONDS = 15;
+const RINGS_SECONDS = 5;
+/** Rings run at one speed however fast the screen draws. */
+const RING_STEP = 1 / 60;
 
 export type Stir = {
-  /** Where the hand was and is, across the globe from 0 to 1, and how fast it moves, in globes a second. */
+  /** Where the hand was and is on the sky's map, and how fast it crosses it, in maps a second. */
   from: readonly [number, number];
   to: readonly [number, number];
   speed: readonly [number, number];
+  /** How much of the hand's speed the liquid under it takes on, from 0 to 1. */
   grip: number;
   reach: number;
 };
 export type Puff = { at: readonly [number, number]; size: number; speed: number };
+export type Drop = { at: readonly [number, number]; size: number; depth: number };
 
-type Programs = Record<"flow" | "divergence" | "pressure" | "settle" | "stray", WebGLProgram>;
+export const LIQUID_SOURCES = {
+  flow: [FULLSCREEN_VERTEX, FLOW],
+  pile: [FULLSCREEN_VERTEX, PILE],
+  gather: [FULLSCREEN_VERTEX, GATHER],
+  spread: [FULLSCREEN_VERTEX, SPREAD],
+  pressure: [FULLSCREEN_VERTEX, PRESSURE],
+  even: [FULLSCREEN_VERTEX, EVEN],
+  stray: [FULLSCREEN_VERTEX, STRAY],
+  rings: [FULLSCREEN_VERTEX, RINGS],
+  swell: [FULLSCREEN_VERTEX, SWELL],
+} as const;
+
 type Pair = { now: Target; next: Target };
 
-export function pourLiquid(gl: WebGL2RenderingContext, store: ReturnType<typeof createStore>, programs: Programs) {
+/** How far each round of pressure leaps past the one before the last, after Chebyshev. */
+export function leaps(rounds: number): number[] {
+  const slow = STUBBORN * STUBBORN;
+  const found = [1, 2 / (2 - slow)];
+  while (found.length < rounds) found.push(4 / (4 - slow * found.at(-1)!));
+  return found.slice(0, rounds);
+}
+
+const LEAPS = leaps(BROAD_ROUNDS);
+
+/** The liquid in the ball: a sky that flows and heals, and water that rings and rolls. Each part rests once it is calm. */
+export function pourLiquid(gl: WebGL2RenderingContext, store: GlStore, programs: Record<keyof typeof LIQUID_SOURCES, WebGLProgram>) {
   const pair = (cells: number, format: number): Pair => ({ now: store.target(cells, cells, format), next: store.target(cells, cells, format) });
   const flow = pair(FLOW_CELLS, gl.RG16F);
-  const pressure = pair(FLOW_CELLS, gl.R16F);
-  const divergence = store.target(FLOW_CELLS, FLOW_CELLS, gl.R16F);
+  const pressure = pair(FLOW_CELLS, gl.RGBA16F);
+  const broad = pair(BROAD_CELLS, gl.RGBA16F);
   const stray = pair(STRAY_CELLS, gl.R16F);
+  const rings = pair(RING_CELLS, gl.RG16F);
+  const swell = store.target(SWELL_CELLS, SWELL_CELLS, gl.RG16F, gl.REPEAT, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
   const ramp = store.texture(gl.CLAMP_TO_EDGE, gl.LINEAR);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, SKY_SHADES, 1, 0, gl.RGBA, gl.FLOAT, skyRamp());
 
-  const flowUniforms = uniformsOf(gl, programs.flow, ["uFlow", "uStray", "uSeconds", "uPull", "uDrag", "uCurl", "uHand", "uPush", "uReach", "uPuff"]);
-  const divergenceUniforms = uniformsOf(gl, programs.divergence, ["uFlow"]);
-  const pressureUniforms = uniformsOf(gl, programs.pressure, ["uPressure", "uDivergence"]);
-  const settleUniforms = uniformsOf(gl, programs.settle, ["uPressure", "uFlow"]);
-  const strayUniforms = uniformsOf(gl, programs.stray, ["uFlow", "uStray", "uSeconds", "uHeal"]);
-  let alone = Infinity;
+  const at = {
+    flow: uniformsOf(gl, programs.flow, ["uFlow", "uStray", "uSeconds", "uPull", "uKept", "uCurl", "uHand", "uPush", "uReach", "uPuff"]),
+    pressure: uniformsOf(gl, programs.pressure, ["uLeap"]),
+    stray: uniformsOf(gl, programs.stray, ["uSeconds", "uKept"]),
+    rings: uniformsOf(gl, programs.rings, ["uDrop", "uReach"]),
+    swell: uniformsOf(gl, programs.swell, ["uTime"]),
+  };
+  // Which texture each input is on never changes, so it is said once.
+  for (const [name, second] of [["flow", "uStray"], ["pile", "uPressure"], ["spread", "uBroad"], ["even", "uFlow"], ["stray", "uStray"]] as const) {
+    gl.useProgram(programs[name]);
+    gl.uniform1i(gl.getUniformLocation(programs[name], second), 1);
+  }
+  gl.useProgram(programs.flow);
+  gl.uniform1f(at.flow.uPull, PULL);
+  gl.uniform1f(at.flow.uCurl, CURL);
+  gl.useProgram(programs.gather);
+  gl.uniform1f(gl.getUniformLocation(programs.gather, "uCells"), BROAD_CELLS);
+
+  /** Seconds since the sky, and the water, were last touched; endless once at rest. */
+  let skyAlone = Infinity;
+  let waterAlone = Infinity;
+  let ringsOwed = 0;
 
   function swap(of: Pair) {
     [of.now, of.next] = [of.next, of.now];
   }
 
-  function still() {
+  function empty(...pairs: Pair[]) {
     gl.clearColor(0, 0, 0, 0);
-    for (const target of [flow.now, flow.next, pressure.now, pressure.next, stray.now, stray.next]) {
+    for (const target of pairs.flatMap(of => [of.now, of.next])) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
       gl.clear(gl.COLOR_BUFFER_BIT);
     }
-    alone = Infinity;
   }
-  still();
+  empty(flow, pressure, broad, stray, rings);
+
+  /** Runs a program into the half of `of` that waits, and turns it over. */
+  function run(program: WebGLProgram, of: Pair, inputs: readonly WebGLTexture[], set?: () => void) {
+    store.bind(program, of.next, inputs);
+    set?.();
+    store.cover();
+    swap(of);
+  }
+
+  function round(of: Pair, leap: number) {
+    run(programs.pressure, of, [of.now.texture], () => gl.uniform1f(at.pressure.uLeap, leap));
+  }
+
+  function flowOn(seconds: number, stir: Stir | null, puff: Puff | null) {
+    run(programs.flow, flow, [flow.now.texture, stray.now.texture], () => {
+      gl.uniform1f(at.flow.uSeconds, seconds);
+      gl.uniform1f(at.flow.uKept, Math.exp(-DRAG * seconds));
+      gl.uniform4f(at.flow.uHand, stir?.from[0] ?? 0, stir?.from[1] ?? 0, stir?.to[0] ?? 0, stir?.to[1] ?? 0);
+      gl.uniform3f(at.flow.uPush, stir?.speed[0] ?? 0, stir?.speed[1] ?? 0, stir?.grip ?? 0);
+      gl.uniform1f(at.flow.uReach, stir?.reach ?? 1);
+      gl.uniform4f(at.flow.uPuff, puff?.at[0] ?? 0, puff?.at[1] ?? 0, puff?.size ?? 1, puff?.speed ?? 0);
+    });
+    run(programs.pile, pressure, [flow.now.texture, pressure.now.texture]);
+    run(programs.gather, broad, [pressure.now.texture]);
+    for (const leap of LEAPS) round(broad, leap);
+    run(programs.spread, pressure, [pressure.now.texture, broad.now.texture]);
+    for (let left = FINE_ROUNDS; left > 0; left--) round(pressure, 1);
+    run(programs.even, flow, [pressure.now.texture, flow.now.texture]);
+    run(programs.stray, stray, [flow.now.texture, stray.now.texture], () => {
+      const heal = HEAL + (HEAL_LATE - HEAL) * Math.min(1, skyAlone / HEAL_AFTER) ** 2;
+      gl.uniform1f(at.stray.uSeconds, seconds);
+      gl.uniform1f(at.stray.uKept, Math.exp(-heal * seconds));
+    });
+  }
 
   return {
     ramp,
+    swell: swell.texture,
     get stray() {
       return stray.now.texture;
     },
+    get rings() {
+      return rings.now.texture;
+    },
     get calm() {
-      return alone === Infinity;
+      return skyAlone === Infinity && waterAlone === Infinity;
     },
 
-    step(seconds: number, stir: Stir | null, puff: Puff | null) {
-      if (stir || puff) alone = 0;
-      else alone += seconds;
-      if (alone === Infinity) return;
-      if (alone > CALM_SECONDS) {
-        still();
+    /** Rolls the open water on to a time. */
+    roll(time: number) {
+      store.bind(programs.swell, swell);
+      gl.uniform1f(at.swell.uTime, time);
+      store.cover();
+      gl.bindTexture(gl.TEXTURE_2D, swell.texture);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    },
+
+    step(seconds: number, stir: Stir | null, puff: Puff | null, drop: Drop | null) {
+      skyAlone = stir || puff ? 0 : skyAlone + seconds;
+      if (skyAlone <= CALM_SECONDS) {
+        flowOn(seconds, stir, puff);
+      } else if (skyAlone < Infinity) {
+        empty(flow, pressure, stray);
+        skyAlone = Infinity;
+      }
+
+      waterAlone = drop ? 0 : waterAlone + seconds;
+      if (waterAlone > RINGS_SECONDS) {
+        if (waterAlone < Infinity) empty(rings);
+        waterAlone = Infinity;
         return;
       }
-
-      store.bind(programs.flow, flow.next, [flow.now.texture, stray.now.texture]);
-      gl.uniform1i(flowUniforms.uStray, 1);
-      gl.uniform1f(flowUniforms.uSeconds, seconds);
-      gl.uniform1f(flowUniforms.uPull, PULL);
-      gl.uniform1f(flowUniforms.uDrag, DRAG);
-      gl.uniform1f(flowUniforms.uCurl, CURL);
-      gl.uniform4f(flowUniforms.uHand, stir?.from[0] ?? 0, stir?.from[1] ?? 0, stir?.to[0] ?? 0, stir?.to[1] ?? 0);
-      gl.uniform3f(flowUniforms.uPush, stir?.speed[0] ?? 0, stir?.speed[1] ?? 0, stir?.grip ?? 0);
-      gl.uniform1f(flowUniforms.uReach, stir?.reach ?? 1);
-      gl.uniform4f(flowUniforms.uPuff, puff?.at[0] ?? 0, puff?.at[1] ?? 0, puff?.size ?? 1, puff?.speed ?? 0);
-      store.cover();
-      swap(flow);
-
-      store.bind(programs.divergence, divergence, [flow.now.texture]);
-      gl.uniform1i(divergenceUniforms.uFlow, 0);
-      store.cover();
-
-      for (let round = 0; round < PRESSURE_ROUNDS; round++) {
-        store.bind(programs.pressure, pressure.next, [pressure.now.texture, divergence.texture]);
-        gl.uniform1i(pressureUniforms.uDivergence, 1);
-        store.cover();
-        swap(pressure);
+      ringsOwed = drop ? Math.max(ringsOwed + seconds, RING_STEP) : ringsOwed + seconds;
+      for (let due = drop; ringsOwed >= RING_STEP; due = null) {
+        ringsOwed -= RING_STEP;
+        run(programs.rings, rings, [rings.now.texture], () => {
+          gl.uniform3f(at.rings.uDrop, due?.at[0] ?? 0, due?.at[1] ?? 0, due?.depth ?? 0);
+          gl.uniform1f(at.rings.uReach, due?.size ?? 1);
+        });
       }
-
-      store.bind(programs.settle, flow.next, [pressure.now.texture, flow.now.texture]);
-      gl.uniform1i(settleUniforms.uFlow, 1);
-      store.cover();
-      swap(flow);
-
-      store.bind(programs.stray, stray.next, [flow.now.texture, stray.now.texture]);
-      gl.uniform1i(strayUniforms.uStray, 1);
-      gl.uniform1f(strayUniforms.uSeconds, seconds);
-      gl.uniform1f(strayUniforms.uHeal, HEAL + (HEAL_LATE - HEAL) * Math.min(1, alone / HEAL_AFTER) ** 2);
-      store.cover();
-      swap(stray);
     },
   };
 }

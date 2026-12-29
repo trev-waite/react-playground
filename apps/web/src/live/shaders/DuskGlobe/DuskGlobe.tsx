@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { startGlobe } from "./globe";
 import styles from "./DuskGlobe.module.css";
@@ -7,6 +7,7 @@ export function DuskGlobe() {
   const rootRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const helpId = useId();
   const opened = useRef(false);
   const scene = useRef<ReturnType<typeof startGlobe>>(undefined);
 
@@ -38,11 +39,15 @@ export function DuskGlobe() {
           type="button"
           className={styles.surface}
           disabled
-          aria-label="A glass globe with a dusk sky inside. Move through it or use the arrow keys to stir the colors; press to send warm light up through them."
+          aria-label="Glass globe with a dusk sky inside"
+          aria-describedby={helpId}
         >
           <span className={styles.still} aria-hidden="true" />
           <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
         </button>
+        <span id={helpId} hidden>
+          Drag or use the arrow keys to turn it and stir the colors. Press to send warm light up through them.
+        </span>
       </div>
     </Stage>
   );
