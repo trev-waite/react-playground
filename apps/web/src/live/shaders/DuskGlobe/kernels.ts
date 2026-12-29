@@ -2,7 +2,7 @@ import { MARCH } from "./air";
 import { computeKernel, drawKernel } from "./device";
 import { COLORS, EVEN, PILE, PRESS, PUSH } from "./cloudFlow";
 import { BALL, TABLE_TOP } from "./cloudGlass";
-import { CAUSTIC, CAUSTIC_SAMPLES, FADE, SHADE, THROWN } from "./light";
+import { CAUSTIC, CAUSTIC_SAMPLES, GATHER, SHADE, THROWN } from "./light";
 import { DRIFT, SPECKS, UNCROWD } from "./motes";
 import { RINGS, SWELL } from "./water";
 
@@ -20,16 +20,15 @@ export async function kernels(device: GPUDevice, format: GPUTextureFormat) {
   const waves = { swell: flat, tiled: "sampler", rings: flat };
   const table = { thrown: flat, caustic: flat };
   const over: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
-  const added: GPUBlendComponent = { srcFactor: "constant", dstFactor: "one" };
-  const faded: GPUBlendComponent = { srcFactor: "zero", dstFactor: "one-minus-constant" };
-  const [swell, drift, specks, march, thrown, caustic, fade, mirrored, sunken, top, ball, ring, push, pile, press, pressOdd, even, colors, uncrowd] = await Promise.all([
+  const added: GPUBlendComponent = { srcFactor: "one", dstFactor: "one" };
+  const [swell, drift, specks, march, thrown, caustic, gather, mirrored, sunken, top, ball, ring, push, pile, press, pressOdd, even, colors, uncrowd] = await Promise.all([
     computeKernel(device, "swell", { frame, level: written }, SWELL),
     computeKernel(device, "motes", { frame, flow: volume, smooth_, motes: "storage, read_write: array<vec4f>", crowd: "storage, read_write: array<atomic<u32>>" }, DRIFT),
     drawKernel(device, "specks", { frame, sky: flat, rings: flat, smooth_, motes: "storage, read: array<vec4f>" }, SPECKS, { format: "rgba8unorm", blend: { color: over, alpha: over } }, "point-list"),
     computeKernel(device, "air", { frame, colors: volume, sky: flat, smooth_, ...waves, front: written, mirror: written }, MARCH),
     computeKernel(device, "thrown", { frame, colors: volume, sky: flat, smooth_, thrown: written }, THROWN),
     drawKernel(device, "caustic", { smooth_, ...waves }, CAUSTIC, { format: "r16float", blend: { color: added, alpha: added } }, "triangle-list", CAUSTIC_SAMPLES),
-    drawKernel(device, "fade", {}, FADE, { format: "r16float", blend: { color: faded, alpha: faded } }, "triangle-list", CAUSTIC_SAMPLES),
+    drawKernel(device, "gather", { casts: "texture_2d_array<f32>" }, GATHER, { format: "r16float" }, "triangle-list"),
     computeKernel(device, "shade", { smooth_, ...table, shade_: written }, SHADE),
     computeKernel(device, "sunken", { smooth_, ...table, shade_: written }, SHADE, { grounded: 0 }),
     drawKernel(device, "table", { frame, smooth_, ...table }, TABLE_TOP, { format }, "triangle-strip"),
@@ -43,5 +42,5 @@ export async function kernels(device: GPUDevice, format: GPUTextureFormat) {
     computeKernel(device, "colors", { frame, flow: volume, colors: volume, smooth_, carried: written3 }, COLORS),
     computeKernel(device, "uncrowd", { crowd: "storage, read_write: array<u32>" }, UNCROWD),
   ]);
-  return { swell, drift, specks, march, thrown, caustic, fade, mirrored, sunken, top, ball, ring, push, pile, press, pressOdd, even, colors, uncrowd };
+  return { swell, drift, specks, march, thrown, caustic, gather, mirrored, sunken, top, ball, ring, push, pile, press, pressOdd, even, colors, uncrowd };
 }

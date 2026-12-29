@@ -4,7 +4,7 @@ import { ballIn, type Vector, type View } from "./view";
 import type { Kernel } from "./device";
 import { CORNERS } from "./cloudGlass";
 import { kernels } from "./kernels";
-import { CAST, CAUSTIC_CELLS, CAUSTIC_SAMPLES, netCorners, RENEWS, SPOTS, THROWN_CELLS } from "./light";
+import { CAST, CASTS, CAUSTIC_CELLS, CAUSTIC_SAMPLES, netCorners, SEEN_CELLS, THROWN_CELLS } from "./light";
 import { MOTE_GROUPS, MOTES, scatter } from "./motes";
 import { COLOR_CELLS, FLOW_CELLS } from "./space";
 import { RING_CELLS, SWELL_CELLS, SWELL_LEVELS } from "./water";
@@ -58,6 +58,7 @@ export async function pourCloud(device: GPUDevice, format: GPUTextureFormat) {
   const swell = own(texture([SWELL_CELLS, SWELL_CELLS], STORAGE_BINDING, "rgba16float", SWELL_LEVELS));
   const thrown = own(texture([THROWN_CELLS, THROWN_CELLS]));
   const caustic = own(texture([CAUSTIC_CELLS, CAUSTIC_CELLS], RENDER_ATTACHMENT, "r16float"));
+  const casts = own(texture({ width: CAUSTIC_CELLS, height: CAUSTIC_CELLS, depthOrArrayLayers: CASTS }, RENDER_ATTACHMENT, "r16float"));
   const parts = own(device.createTexture({ size: [CAUSTIC_CELLS, CAUSTIC_CELLS], format: "r16float", usage: RENDER_ATTACHMENT, sampleCount: CAUSTIC_SAMPLES }));
   const mirroredShade = own(texture([MIRRORED_CELLS, MIRRORED_CELLS]));
   const sunkenShade = own(texture([SUNKEN_CELLS, SUNKEN_CELLS]));
@@ -92,8 +93,8 @@ export async function pourCloud(device: GPUDevice, format: GPUTextureFormat) {
   /** The flow and the light through the water take turns, a frame each, so no frame does the work of both. */
   let turn = 0;
   let flowOwed = 0;
-  /** The next spot on the light to cast from. */
-  let spot = 0;
+  /** The next cast to make again. */
+  let next = 0;
   const values = new Float32Array(FRAME_FLOATS);
 
   type Pass = GPUComputePassEncoder | GPURenderPassEncoder;
@@ -183,22 +184,23 @@ export async function pourCloud(device: GPUDevice, format: GPUTextureFormat) {
       }
       if (lights) {
         // The light through the water is a frame behind it, as turning between drawing and working things out costs more than either.
-        const cast = encoder.beginRenderPass({ colorAttachments: [{ view: parts.createView(), resolveTarget: caustic.createView(), loadOp: "load", storeOp: "store" }] });
-        // Its first picture is made whole, and each after renews a part of it.
-        const renews = primed ? RENEWS : 1;
-        const casts = primed ? CAST : SPOTS;
+        for (let left = primed ? 1 : CASTS; left > 0; left--) {
+          const cast = encoder.beginRenderPass({
+            colorAttachments: [{ view: parts.createView(), resolveTarget: casts.createView({ dimension: "2d", baseArrayLayer: next, arrayLayerCount: 1 }), loadOp: "clear", storeOp: "discard" }],
+          });
+          bind(cast, run.caustic, ring, () => ({ smooth_, swell, tiled, rings: rings[ring]! }));
+          cast.setScissorRect(...SEEN_CELLS);
+          cast.setIndexBuffer(net, "uint16");
+          cast.drawIndexed(corners.length, CAST * 2, 0, 0, next * CAST * 2);
+          cast.end();
+          next = (next + 1) % CASTS;
+        }
         primed = true;
-        cast.setBlendConstant([renews, renews, renews, renews]);
-        // It is given nothing, and Safari has no group to bind for that.
-        cast.setPipeline(run.fade.pipeline as GPURenderPipeline);
-        cast.draw(3);
-        const each = renews / casts;
-        cast.setBlendConstant([each, each, each, each]);
-        bind(cast, run.caustic, ring, () => ({ smooth_, swell, tiled, rings: rings[ring]! }));
-        cast.setIndexBuffer(net, "uint16");
-        cast.drawIndexed(corners.length, casts * 2, 0, 0, spot * 2);
-        spot = (spot + casts) % SPOTS;
-        cast.end();
+        const gather = encoder.beginRenderPass({ colorAttachments: [{ view: caustic.createView(), loadOp: "clear", storeOp: "store" }] });
+        bind(gather, run.gather, 0, () => ({ casts }));
+        gather.setScissorRect(...SEEN_CELLS);
+        gather.draw(3);
+        gather.end();
       }
 
       const pass = encoder.beginComputePass();
