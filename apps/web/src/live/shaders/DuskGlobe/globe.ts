@@ -89,7 +89,7 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
   function drawnOn(gl: WebGL2RenderingContext, { store }: Scene, { pixelWidth, pixelHeight }: CanvasSize): Target | null {
     const width = Math.round(pixelWidth * pace.detail);
     const height = Math.round(pixelHeight * pace.detail);
-    if (smaller && (smaller.width !== width || smaller.height !== height)) {
+    if (smaller && (pace.detail === 1 || smaller.width !== width || smaller.height !== height)) {
       store.release(smaller);
       smaller = null;
     }
@@ -152,7 +152,7 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     if (!scene || !opened) return;
     if (delta > 0) pace.frame(delta);
     owed += delta;
-    const idle = scene.liquid.calm && !hand && !puff && !drop && orbit.idle;
+    const idle = scene.liquid.calm && !hand?.moved && !puff && !drop && orbit.idle;
     if (!pace.due() || (idle && owed < IDLE_MS)) return true;
     const seconds = Math.min(1 / 20, Math.max(1 / 240, owed / 1000));
     owed = 0;
@@ -188,6 +188,7 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     },
     lost: () => {
       scene = null;
+      building?.return(null);
       building = null;
       smaller = null;
       letGo();
@@ -235,6 +236,7 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     if (press) orbit.release(!press.moved);
     press = null;
     hand = null;
+    loop.wake();
   }
 
   surface.addEventListener("pointerdown", event => {
@@ -263,7 +265,7 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     if (!press.moved) touch(orbit.under(press.at));
     letGo();
   }, options);
-  surface.addEventListener("pointercancel", letGo, options);
+  for (const ended of ["pointercancel", "lostpointercapture"]) surface.addEventListener(ended, letGo, options);
   surface.addEventListener("pointerleave", () => {
     if (!press) letGo();
   }, options);
@@ -281,10 +283,10 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     if (!arrow || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     event.stopPropagation();
-    if (event.repeat && orbit.stroking) return;
+    if (event.repeat && (orbit.stroking || reduced.matches)) return;
     const [x, y] = arrow;
     hand = last = null;
-    orbit.sweep({ from: [-x * 0.4, 0.45 - y * 0.2], to: [x * 0.4, 0.45 + y * 0.2], bow: 0.12, seconds: 0.7 });
+    orbit.sweep({ from: [-x * 0.4, 0.45 - y * 0.2], to: [x * 0.4, 0.45 + y * 0.2], bow: 0.12, seconds: reduced.matches ? 0 : 0.7 });
     loop.wake();
   }, options);
   for (const change of ["focus", "blur"]) surface.addEventListener(change, draw, options);

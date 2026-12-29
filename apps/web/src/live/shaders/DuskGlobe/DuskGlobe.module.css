@@ -17,6 +17,7 @@
   padding: 0;
   border: 0;
   background: none;
+  touch-action: pan-y pinch-zoom;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
   user-select: none;
