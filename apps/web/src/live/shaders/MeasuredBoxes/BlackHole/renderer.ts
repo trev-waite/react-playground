@@ -49,6 +49,8 @@ const AT_ONCE = 12;
 const TURNED = 0.03;
 /** A turn this far between still pictures leaves nothing worth blending. */
 const LEAP = 0.1;
+/** Seconds between pictures of one run of time, at most: a box that sits frames out still draws within this. */
+const GAP = 0.25;
 const TINT = [0.86, 0.9, 1] as const;
 
 /** A whole star in the picture: where, how wide, which way it is drawn out, and how bright. */
@@ -70,7 +72,7 @@ type Frame = {
   strokes: readonly number[];
 };
 
-type Renderer = { draw(frame: Frame): void; dispose(): void };
+type Renderer = { draw(frame: Frame): boolean; dispose(): void };
 
 const SOURCES = {
   noise: [FULLSCREEN_VERTEX, NOISE_FRAGMENT],
@@ -153,6 +155,8 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
   let last: { seconds: number; toward: Vector } | null = null;
   /** Whether time runs from picture to picture, so the next will add to this one. */
   let running = false;
+  /** Whether the still picture was only glanced at as it turned, and owes its looks once it stops. */
+  let rough = false;
 
   function fit(width: number, height: number): { picture: Target; depth: Target; blends: [Target, Target]; anew: boolean } {
     if (picture && depth && blends && picture.width === width && picture.height === height) return { picture, depth, blends, anew: false };
@@ -284,10 +288,11 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
       const passed = last ? seconds - last.seconds : 0;
       const turned = last ? Math.acos(Math.min(1, dot(last.toward, view.toward))) : 0;
       // A resize draws again in the same moment, which says nothing of whether time runs.
-      if (passed !== 0) running = passed > 0 && passed <= 0.1;
-      const lost = anew || !last || passed < 0 || passed > 0.1 || (!running && turned > LEAP);
-      const still = !running && (lost || (passed === 0 && turned < 1e-6));
+      if (passed !== 0) running = passed > 0 && passed <= GAP;
+      const lost = anew || !last || passed < 0 || passed > GAP || (!running && (turned > LEAP || (rough && turned < 1e-6)));
+      const still = !running && (lost || turned < 1e-6);
       const looks = !still ? 1 : lost ? AT_ONCE : 0;
+      rough = !running && !still;
       last = { seconds, toward: view.toward };
       gl.enable(gl.SCISSOR_TEST);
       for (let look = 0; look < looks; look++) {
@@ -336,6 +341,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
       lines.draw(strokes, size, center);
       gl.blendEquation(gl.FUNC_ADD);
       gl.disable(gl.BLEND);
+      return rough;
     },
     dispose: store.dispose,
   };

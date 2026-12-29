@@ -49,7 +49,8 @@ export type Frame = {
   labels: Label[];
 };
 
-export type Painter = { draw(frame: Frame): void; dispose(): void };
+/** `draw` gives true when a picture that keeps still is owed another drawing. */
+export type Painter = { draw(frame: Frame): boolean | void; dispose(): void };
 
 /** What a tap did, in words for a screen reader, and how many seconds later a picture that keeps still shows it best. */
 type Outcome = { said: string; stillAfter: number };
@@ -173,10 +174,10 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
     return on.painter !== null;
   }
 
-  function draw() {
-    if (!size || !glCanvas?.ready || !prepared()) return;
+  function draw(): boolean {
+    if (!size || !glCanvas?.ready || !prepared()) return false;
     const { scale, center, hint, roomy } = framing(size);
-    on.painter!.draw({ size, view: viewFrom(on.yaw, on.pitch), scale, center, detail: on.pace.detail, labels });
+    const owed = on.painter!.draw({ size, view: viewFrom(on.yaw, on.pitch), scale, center, detail: on.pace.detail, labels });
     const { height } = size;
     labels.forEach((label, index) => {
       const mark = marks[index]!;
@@ -187,6 +188,7 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
       mark.style.transform = `translate(${x.toFixed(2)}px, ${(height - center[1] - label.y).toFixed(2)}px) translate(${inside ? 0 : (-100 * label.before).toFixed(1)}%, -50%)`;
     });
     prompt.style.transform = `translate(-50%, ${hint.toFixed(1)}px)`;
+    return owed === true;
   }
 
   /** Runs time on toward the still picture, a slice a frame so the page is never held. True while there is more. */
@@ -208,9 +210,7 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
       return on.building !== null || on.painter !== null;
     }
     if (reduced.matches) {
-      if (settle()) return true;
-      draw();
-      return;
+      return settle() || draw();
     }
     if (elapsed > 0) on.pace.frame(elapsed);
     on.scene.advance(step);

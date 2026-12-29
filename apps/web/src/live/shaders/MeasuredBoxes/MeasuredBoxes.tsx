@@ -20,6 +20,8 @@ export function MeasuredBoxes() {
   const [shown, setShown] = useState(boxes[0]);
   const [picked, setPicked] = useState(shown.name);
   const latest = useRef(picked);
+  /** The box on screen, or fading in. */
+  const arriving = useRef(picked);
 
   useEffect(() => {
     const root = rootRef.current;
@@ -45,12 +47,14 @@ export function MeasuredBoxes() {
     // The last pick wins. If its box cannot download, the picker returns to the one on screen.
     box.load().then(
       scene => {
-        if (latest.current === name) session.current?.show(scene, () => setShown(box));
+        if (latest.current !== name) return;
+        arriving.current = name;
+        session.current?.show(scene, () => setShown(box));
       },
       () => {
         if (latest.current !== name) return;
-        latest.current = shown.name;
-        setPicked(shown.name);
+        latest.current = arriving.current;
+        setPicked(arriving.current);
       },
     );
   }

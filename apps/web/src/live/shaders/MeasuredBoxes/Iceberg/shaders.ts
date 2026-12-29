@@ -518,7 +518,7 @@ void main(){
 /** The mist behind it all, as shown, and so with no more to work out. */
 export const MIST_FRAGMENT = `${HEAD}${SHOWN}
 out vec4 result;
-// The card's own color, which the mist has thinned to before the picture ends, so it has no edge. preview.tsx gives it as shown.
+// The card's own color, which the mist has thinned to before the picture ends, so it has no edge. --ground, for .sea in MeasuredBoxes.module.css, gives it as shown.
 const vec3 GROUND=vec3(.05602,.08612,.11148);
 void main(){
   vec2 at=gl_FragCoord.xy/128.;

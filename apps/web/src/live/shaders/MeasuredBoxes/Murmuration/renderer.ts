@@ -1,7 +1,7 @@
 import { FULLSCREEN_VERTEX, uniformsOf } from "@/live/kit/glCanvas";
-import { createStore, linkPrograms } from "@/live/kit/glStore";
+import { createStore, linkPrograms, type Target } from "@/live/kit/glStore";
 import { outlineBox, type Box } from "@/live/shaders/MeasuredBoxes/outline";
-import type { Frame, Painter } from "@/live/shaders/MeasuredBoxes/startBox";
+import { shareOf, type Frame, type Painter } from "@/live/shaders/MeasuredBoxes/startBox";
 import { createStrokes, INK_FRAGMENT, STROKE_VERTEX } from "@/live/shaders/MeasuredBoxes/strokes";
 import { DRAWN, type Flock } from "./flock";
 import { BIRD_FRAGMENT, BIRD_VERTEX, BOX_FRAGMENT, LARGER, RIPPLES, RIPPLES_FRAGMENT, SHORE, SHORE_FRAGMENT, SKY, SKY_FRAGMENT, STROKES } from "./shaders";
@@ -23,6 +23,8 @@ const FALCON_LARGER = LARGER * 8;
 const STRIPS = 24;
 /** How dark birds are in the water, beside those in the air. */
 const MIRRORED = 0.5;
+/** Most pixels for the evening, before frames that come late lower it. The birds and edges are always as fine as the screen. */
+const MOST_PIXELS = 5_000_000;
 
 export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Flock, clock: () => number): Generator<undefined, Painter | null, undefined> {
   const programs = yield* linkPrograms(gl, SOURCES);
@@ -73,6 +75,14 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
     yield;
   }
 
+  let coarse: Target | null = null;
+
+  function fit(width: number, height: number) {
+    if (coarse?.width === width && coarse.height === height) return coarse;
+    if (coarse) store.release(coarse);
+    return (coarse = store.target(width, height, gl.RGBA8));
+  }
+
   function drawBirds(mirrored: boolean) {
     const dark = mirrored ? MIRRORED : 1;
     gl.uniform1i(at.bird.mirrored, mirrored ? 1 : 0);
@@ -87,13 +97,15 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
     gl.drawArraysInstanced(gl.TRIANGLES, 0, STROKES * 6, 1);
   }
 
-  function draw({ size, view, scale, center, labels }: Frame) {
+  function draw({ size, view, scale, center, detail, labels }: Frame) {
     const strokes = outlineBox(box, view, scale, labels);
 
-    const dpr = size.pixelWidth / size.width;
     gl.disable(gl.BLEND);
+    const share = shareOf(size, MOST_PIXELS, detail);
+    const evening = share < 1 ? fit(Math.max(1, Math.round(size.pixelWidth * share)), Math.max(1, Math.round(size.pixelHeight * share))) : null;
+    const dpr = (evening?.width ?? size.pixelWidth) / size.width;
     gl.viewport(0, 0, size.pixelWidth, size.pixelHeight);
-    store.bind(programs!.box, null, [sky.texture, shore.texture, ripples.texture]);
+    store.bind(programs!.box, evening, [sky.texture, shore.texture, ripples.texture]);
     gl.uniform1i(at.box.sky, 0);
     gl.uniform1i(at.box.shore, 1);
     gl.uniform1i(at.box.ripples, 2);
@@ -105,6 +117,12 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
     gl.uniform3f(at.box.up, ...view.up);
     gl.uniform1f(at.box.distant, box.distance);
     store.cover();
+    if (evening) {
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+      gl.blitFramebuffer(0, 0, evening.width, evening.height, 0, 0, size.pixelWidth, size.pixelHeight, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, size.pixelWidth, size.pixelHeight);
+    }
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

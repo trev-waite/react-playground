@@ -85,7 +85,7 @@ export function blackHole(): Scene {
       return {
         draw({ view, scale, labels, ...frame }) {
           const strokes = drawBox(paths, view, scale, lit, labels);
-          renderer.draw({ ...frame, view, scale, seconds, flare, stars, bodies: bodiesOf(view), strokes });
+          return renderer.draw({ ...frame, view, scale, seconds, flare, stars, bodies: bodiesOf(view), strokes });
         },
         dispose: renderer.dispose,
       };
