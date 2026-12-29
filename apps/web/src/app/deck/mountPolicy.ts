@@ -56,16 +56,15 @@ function distance(place: DeckPlace, index: number): number {
 }
 
 /**
- * The nearest card not mounted yet, to mount in the next quiet moment; null
- * in flight, or once every card is. Every card warms in the end, so later
- * swipes and flights never pay for a first render.
+ * The `limit` nearest cards not mounted yet, nearest first; none in flight, or
+ * once every card is. The first mounts in the next quiet moment, and the rest
+ * fetch meanwhile. Every card warms in the end, so later swipes and flights
+ * never pay for a first render.
  */
-export function nextToWarm(place: DeckPlace, count: number, isWarm: (index: number) => boolean): number | null {
-  if (place.layout === "flight") return null;
-  let best: number | null = null;
-  for (let index = 0; index < count; index++) {
-    if (isWarm(index)) continue;
-    if (best === null || distance(place, index) < distance(place, best)) best = index;
-  }
-  return best;
+export function nextToWarm(place: DeckPlace, count: number, isWarm: (index: number) => boolean, limit: number): number[] {
+  if (place.layout === "flight") return [];
+  return Array.from({ length: count }, (_, index) => index)
+    .filter(index => !isWarm(index))
+    .sort((a, b) => distance(place, a) - distance(place, b))
+    .slice(0, limit);
 }

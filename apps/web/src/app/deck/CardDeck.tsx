@@ -6,6 +6,7 @@ import { SPRING } from "../motion/transitions";
 import { CardMotions, jumpCard, moveCard, nearPose, type CardMotion } from "./cardMotion";
 import { DeckCard } from "./DeckCard";
 import { nearCards, nextToWarm, pagesAhead, type DeckPlace, type GridWindow } from "./mountPolicy";
+import { loadCard, WARM_QUEUE, warmCards } from "./warmCards";
 import { useDocumentScroll } from "./useDocumentScroll";
 import { commitDistance, EDGE_PULL, PageScroll } from "./pageScroll";
 import { placeUnseen } from "./placeUnseen";
@@ -68,52 +69,11 @@ const SCROLL_SETTLE_MS = 120;
 const INSTANT = { duration: 0 } as const;
 /** The open card's way back from its overshoot: as long as the morph spring takes, starting and ending at rest. */
 const SETTLE = { duration: 0.5, ease: (progress: number) => progress * progress * (3 - 2 * progress) } as const;
-/** Fallback for browsers without requestIdleCallback. */
-const IDLE_FALLBACK_MS = 200;
 /**
  * A scroll this recent still counts as the reader moving. Longer than the
  * pause between quick flicks, so a mount never starts where the next one lands.
  */
 const QUIET_AFTER_SCROLL_MS = 600;
-
-/**
- * Runs `callback` in an idle moment when nothing is moving. Mounting a
- * preview can take several frames, so it waits out flights, glides, and
- * scrolls rather than stalling them.
- */
-function whenQuiet(isMoving: () => boolean, callback: () => void): () => void {
-  let cancel = () => {};
-  const wait = () => {
-    const run = () => (isMoving() ? wait() : callback());
-    if ("requestIdleCallback" in window) {
-      const id = window.requestIdleCallback(run);
-      cancel = () => window.cancelIdleCallback(id);
-    } else {
-      const id = setTimeout(run, IDLE_FALLBACK_MS);
-      cancel = () => clearTimeout(id);
-    }
-  };
-  wait();
-  return () => cancel();
-}
-
-/** Fetches `card`'s previews once; settles when every one has arrived or failed. */
-function loadCard(card: LiveCard): Promise<unknown> {
-  return Promise.allSettled(card.members.map(member => member.load()));
-}
-
-/** Mounts `card` once its code has arrived and nothing is moving, so the mount never waits on the network mid-motion. */
-function warmWhenReady(card: LiveCard, isMoving: () => boolean, mount: () => void): () => void {
-  let stopped = false;
-  let stopWaiting = () => {};
-  void loadCard(card).then(() => {
-    if (!stopped) stopWaiting = whenQuiet(isMoving, mount);
-  });
-  return () => {
-    stopped = true;
-    stopWaiting();
-  };
-}
 
 /**
  * Holds the page still under a flying camera. A cancelled touchmove, not
@@ -359,8 +319,8 @@ export function CardDeck({
   } else if (nearSlugs.some(slug => !warm.has(slug))) {
     setWarm(new Set([...warm, ...nearSlugs]));
   }
-  const warmNext = nextToWarm(place, cards.length, index => warm.has(cards[index]!.slug));
-  const warmNextSlug = warmNext === null ? null : cards[warmNext]!.slug;
+  const warmNext = nextToWarm(place, cards.length, index => warm.has(cards[index]!.slug), WARM_QUEUE);
+  const warmQueue = warmNext.map(index => cards[index]!.slug).join(" ");
   const [nearFor, setNearFor] = useState({ activeIndex, layout });
   if (nearFor.activeIndex !== activeIndex || nearFor.layout !== layout) {
     setNearFor({ activeIndex, layout });
@@ -752,10 +712,9 @@ export function CardDeck({
   }
 
   useEffect(() => {
-    const card = latest.current.cards.find(each => each.slug === warmNextSlug);
-    if (!card) return;
-    return warmWhenReady(card, isMoving, () => startTransition(() => setWarm(current => new Set(current).add(card.slug))));
-  }, [warmNextSlug, isMoving]);
+    const queue = warmQueue.split(" ").flatMap(slug => latest.current.cards.find(card => card.slug === slug) ?? []);
+    return warmCards(queue, isMoving, card => startTransition(() => setWarm(current => new Set(current).add(card.slug))));
+  }, [warmQueue, isMoving]);
 
   const restingTop = () => latest.current.activeIndex * step;
   const pageHost = () => scrollHost(latest.current.scrollsDocument, scrollerRef.current);
