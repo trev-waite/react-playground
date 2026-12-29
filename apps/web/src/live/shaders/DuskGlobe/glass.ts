@@ -1,30 +1,29 @@
+import { CORNER } from "./disc";
 import { HEIGHT } from "./flow";
 import { EYE_DISTANCE, GLASS, LEVEL, OUTLINE, RIM, SUN, type Vector } from "./view";
 
 /** #f4f2ee, the table and the card around it. */
-const TABLE = [0xf4, 0xf2, 0xee] as const;
+export const TABLE = [0xf4, 0xf2, 0xee] as const;
+/** How far from the middle of the ball the table is shaded by it. */
+const SHADED = 1.66;
 
 function direction(way: Vector): string {
   const size = Math.hypot(...way);
   return `vec3(${way.map(v => (v / size).toFixed(5)).join(", ")})`;
 }
 
-/**
- * The ball on its table. Each pixel follows its light back from the eye: off the polished glass, through its clear
- * wall, and on to the sky that lines the far side, or the pool, and down through the water to the table under it.
- */
-export const BALL = /* glsl */ `#version 300 es
+/** What the ball and the table under it are both drawn with. */
+const SHARED = /* glsl */ `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D uStray;
 uniform sampler2D uSky;
-uniform sampler2D uSwell;
-uniform sampler2D uRings;
+/** Whether any color has strayed. At rest none has, and the picture need not look. */
+uniform bool uStirred;
+/** The middle of the ball on the picture, and its radius, in pixels. */
 uniform vec3 uBall;
 uniform vec2 uSize;
 uniform mat3 uView;
-/** Pixels to a CSS pixel while the ring round the ball shows, else 0. */
-uniform float uFocus;
 out vec4 color;
 
 const float INNER = ${GLASS.inner};
@@ -40,17 +39,6 @@ const vec3 TABLE = pow((CARD + 0.055) / 1.055, vec3(2.4));
 const vec3 SUN = ${direction(SUN)};
 const vec3 ASIDE = ${direction([-SUN[2], 0, SUN[0]])};
 const vec3 LEANS = ${direction([-SUN[0], 0, -SUN[2]])};
-/** Half of a glazing bar, against the ball's radius. */
-const float BAR = 0.09;
-
-/** Level, from the ball back toward the eye. */
-vec2 toEye;
-
-float hash(vec2 p) {
-  vec3 q = fract(vec3(p.xyx) * 0.1031);
-  q += dot(q, q.yzx + 33.33);
-  return fract((q.x + q.y) * q.z);
-}
 
 vec3 light(float height) {
   return textureLod(uSky, vec2((clamp(height, 0.0, 1.0) * 255.0 + 0.5) / 256.0, 0.5), 0.0).rgb;
@@ -58,80 +46,13 @@ vec3 light(float height) {
 
 ${HEIGHT}
 float strayAt(vec2 q) {
-  return textureLod(uStray, q * 0.5 + 0.5, 0.0).r;
-}
-
-float schlick(float facing, float least) {
-  float away = 1.0 - clamp(facing, 0.0, 1.0);
-  float squared = away * away;
-  return least + (1.0 - least) * squared * squared * away;
-}
-
-/** How far along a ray from inside a ball this wide it is to the wall. */
-float leaving(vec3 from, vec3 way, float wide) {
-  float b = dot(from, way);
-  return sqrt(max(0.0, b * b - dot(from, from) + wide * wide)) - b;
-}
-
-/** How far along a ray from outside. */
-float meeting(vec3 from, vec3 way, float wide) {
-  float b = dot(from, way);
-  return -b - sqrt(max(0.0, b * b - dot(from, from) + wide * wide));
-}
-
-/** How much of a spot this wide is past the bars and the frame, from how far it is to the middle of the nearest. */
-vec2 clearOf(vec2 bar, float wide) {
-  return 1.0 - max(vec2(0.0), min(bar + wide, BAR) - max(bar - wide, -BAR)) / (2.0 * wide);
-}
-
-/** An upright window in a wall of the room, \`toward\` it from the ball, its middle \`far\` off and \`high\` up. \`blur\` is how far apart the rays of one pixel lean. */
-float window(vec3 from, vec3 way, vec2 toward, float far, float high, vec2 reach, vec2 panes, float blur) {
-  float facing = dot(way.xz, toward);
-  if (facing < 0.02) return 0.0;
-  float gone = (far - dot(from.xz, toward)) / facing;
-  vec2 spot = vec2(dot(from.xz + way.xz * gone, vec2(-toward.y, toward.x)), from.y + way.y * gone - high);
-  float wide = min(blur * gone, 2.0) + 0.02;
-  vec2 past = abs(spot) - reach;
-  if (max(past.x, past.y) > wide) return 0.0;
-  vec2 within = clamp(0.5 - past / (2.0 * wide), 0.0, 1.0);
-  vec2 pane = reach * 2.0 / panes;
-  vec2 bar = abs(fract((spot + reach) / pane + 0.5) - 0.5) * pane;
-  vec2 open = clearOf(bar, wide) * within;
-  // Bright sky at the top, and duller toward the ground outside.
-  float outside = mix(0.3, 1.0, smoothstep(-1.1, 0.7, spot.y / reach.y));
-  return open.x * open.y * outside;
-}
-
-/** The daylight a ray meets in the room: the window the shadow falls away from, and a narrower one across from it. */
-vec3 daylight(vec3 from, vec3 way, float blur) {
-  return vec3(1.0, 0.985, 0.96) * 10.0 * window(from, way, -LEANS.xz, 8.0, 9.0, vec2(3.7, 5.4), vec2(3.0, 4.0), blur)
-    + vec3(0.94, 0.97, 1.0) * 5.0 * window(from, way, vec2(0.94, -0.342), 13.0, 8.0, vec2(1.6, 5.6), vec2(1.0, 4.0), blur);
+  return uStirred ? textureLod(uStray, q * 0.5 + 0.5, 0.0).r : 0.0;
 }
 
 /** The light of a place on the map whose color strayed this far. What leaves the horizon's dusk warms as it goes. */
 vec3 lightAt(vec2 q, float stray) {
   float far = abs(stray);
   return light(heightAt(q) + stray + 0.055 * far / (0.15 + far));
-}
-
-/** The stray smoothed over its texels from four looks, in x, and how it leans across the map. */
-vec3 smoothAt(vec2 q) {
-  vec2 cells = vec2(textureSize(uStray, 0));
-  vec2 at = (q * 0.5 + 0.5) * cells - 0.5;
-  vec2 f = fract(at);
-  vec2 g = 1.0 - f;
-  vec2 near = (4.0 - 3.0 * f * f * (2.0 - f)) / 6.0;
-  vec2 low = g * g * g / 6.0 + near;
-  vec2 a = (floor(at) - 0.5 + near / low) / cells;
-  vec2 b = (floor(at) + 1.5 + f * f * f / 6.0 / (1.0 - low)) / cells;
-  float below = textureLod(uStray, a, 0.0).r;
-  float right = textureLod(uStray, vec2(b.x, a.y), 0.0).r;
-  float left = textureLod(uStray, vec2(a.x, b.y), 0.0).r;
-  float above = textureLod(uStray, b, 0.0).r;
-  float foot = mix(right, below, low.x);
-  float head = mix(above, left, low.x);
-  vec2 wide = (b - a) * 2.0;
-  return vec3(mix(head, foot, low.y), mix(above - left, right - below, low.y) / wide.x, (head - foot) / wide.y);
 }
 
 /** Where a place on the wall is on the sky's map. \`onSky\` in view.ts finds the same place for a hand. */
@@ -163,19 +84,186 @@ vec3 table(vec2 at, float grounded) {
   return bare * mix(vec3(1.0), thrown * (0.5 + open + 0.75 * gathered) / TABLE, shade * (0.82 - open));
 }
 
-/** All that is outside the ball but its windows: a white table and backdrop, and a dark room behind the eye. */
-vec3 room(vec3 from, vec3 way, float grounded) {
-  vec3 seen = TABLE * mix(0.9, 0.05, smoothstep(-0.35, 0.3, dot(way, vec3(toEye * 0.95, 0.3).xzy)));
-  if (way.y < -0.02) {
-    vec2 at = from.xz - way.xz * (from.y + 1.0) / way.y;
-    return mix(table(at, grounded), seen, smoothstep(1.5, 7.0, length(at)));
+/** The way of the light to the eye through a pixel this far from the middle of the ball, in its radiuses. */
+vec3 wayTo(vec2 q) {
+  return normalize(uView[2] + (uView[0] * q.x + uView[1] * q.y) * OUTLINE);
+}
+
+/** The table a ray from the eye comes down on, fading to the card's own color at the edges of the picture. */
+vec3 beside(vec3 way, float kept) {
+  if (way.y >= -0.02) return TABLE;
+  return mix(TABLE, table((-uView[2] * FAR + way * (FAR * -uView[2].y + 1.0) / -way.y).xz, 1.0), kept);
+}
+
+/** How far a pixel is from the edges of the picture, from 0 to 1. */
+float keptAt() {
+  vec2 side = min(gl_FragCoord.xy, uSize - gl_FragCoord.xy) / min(uSize.x, uSize.y);
+  return smoothstep(0.0, 0.08, min(side.x, side.y));
+}
+
+/** Light as the screen takes it, with the steps between its shades broken up. */
+vec3 shownAs(vec3 seen, float kept) {
+  vec3 root = sqrt(seen);
+  // The sRGB curve to a tenth of a step, without its slow powers.
+  vec3 shown = -0.03229 + root * (1.3962 + root * (-0.77186 + root * (0.6196 - 0.21201 * root)));
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  return shown + (grain - 0.5) * kept * 1.5 / 255.0;
+}
+`;
+
+/** The light of the table with the ball's shade on it, so what mirrors or bends the table need not work it out again. */
+export const SHADE = /* glsl */ `${SHARED}
+uniform float uGrounded;
+void main() {
+  color = vec4(table((gl_FragCoord.xy / uSize - 0.5) * ${(2 * SHADED).toFixed(2)}, uGrounded), 1.0);
+}`;
+
+/** The part of the picture the ball is in, and the ring round it while that shows. */
+export const BALL_SHAPE = /* glsl */ `#version 300 es
+uniform vec3 uBall;
+uniform vec2 uSize;
+uniform float uFocus;
+${CORNER}
+void main() {
+  gl_Position = vec4((uBall.xy + corner() * (uBall.z + 1.0 + 7.0 * uFocus)) / uSize * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+/** The part of the picture where the ball shades the table. */
+export const TABLE_SHAPE = /* glsl */ `#version 300 es
+uniform vec3 uBall;
+uniform vec2 uSize;
+uniform mat3 uView;
+${CORNER}
+void main() {
+  vec2 on = corner() * ${SHADED};
+  vec3 seen = (vec3(on.x, -1.0, on.y) + uView[2] * ${EYE_DISTANCE.toFixed(1)}) * uView;
+  gl_Position = vec4((uBall.xy + seen.xy / seen.z * uBall.z / ${OUTLINE.toFixed(6)}) / uSize * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+export const TABLE_TOP = /* glsl */ `${SHARED}
+void main() {
+  vec2 q = (gl_FragCoord.xy - uBall.xy) / uBall.z;
+  // The ball is drawn over the rest.
+  if (dot(q, q) < 0.98) {
+    color = vec4(CARD, 1.0);
+    return;
   }
-  return seen;
+  float kept = keptAt();
+  color = vec4(shownAs(beside(wayTo(q), kept), kept), 1.0);
+}`;
+
+/**
+ * The ball. Each pixel follows its light back from the eye: off the polished glass, through its clear wall, and on to
+ * the sky that lines the far side, or the pool, and down through the water to the table under it.
+ */
+export const BALL = /* glsl */ `${SHARED}
+uniform sampler2D uSwell;
+uniform sampler2D uRings;
+/** The table with the ball's shade on it, as it is and as the water shows it. */
+uniform sampler2D uShade;
+uniform sampler2D uSunken;
+/** Pixels to a CSS pixel while the ring round the ball shows, else 0. */
+uniform float uFocus;
+
+/** Half of a glazing bar, against the ball's radius. */
+const float BAR = 0.09;
+
+/** Level, from the ball back toward the eye. */
+vec2 toEye;
+
+float schlick(float facing, float least) {
+  float away = 1.0 - clamp(facing, 0.0, 1.0);
+  float squared = away * away;
+  return least + (1.0 - least) * squared * squared * away;
+}
+
+/** How far along a ray from inside a ball this wide it is to the wall. */
+float leaving(vec3 from, vec3 way, float wide) {
+  float b = dot(from, way);
+  return sqrt(max(0.0, b * b - dot(from, from) + wide * wide)) - b;
+}
+
+/** How far along a ray from outside. */
+float meeting(vec3 from, vec3 way, float wide) {
+  float b = dot(from, way);
+  return -b - sqrt(max(0.0, b * b - dot(from, from) + wide * wide));
+}
+
+/** How much of a spot this wide is past the bars and the frame, from how far it is to the middle of the nearest. */
+vec2 clearOf(vec2 bar, float wide) {
+  return 1.0 - max(vec2(0.0), min(bar + wide, BAR) - max(bar - wide, -BAR)) / (2.0 * wide);
+}
+
+/** The room's two upright windows: the one the shadow falls away from, and across from it a narrower one. */
+struct Window {
+  /** The way to it from the ball, level. */
+  vec2 toward;
+  float far;
+  float high;
+  /** Half its width and height. */
+  vec2 reach;
+  vec2 panes;
+  vec3 light;
+};
+const Window WIDE = Window(-LEANS.xz, 8.0, 9.0, vec2(3.7, 5.4), vec2(3.0, 4.0), vec3(10.0, 9.85, 9.6));
+const Window NARROW = Window(vec2(0.94, -0.342), 13.0, 8.0, vec2(1.6, 5.6), vec2(1.0, 4.0), vec3(4.7, 4.85, 5.0));
+const vec3 TO_WIDE = ${direction([SUN[0] * 8 / Math.hypot(SUN[0], SUN[2]), 9, SUN[2] * 8 / Math.hypot(SUN[0], SUN[2])])};
+const vec3 TO_NARROW = ${direction([0.94 * 13, 8, -0.342 * 13])};
+
+/** Whether a ray this way could meet a window, give or take what the ball's own size and glass turn it by. */
+bool lit(vec3 way) {
+  return dot(way, TO_WIDE) > 0.7 || dot(way, TO_NARROW) > 0.83;
+}
+
+/** The daylight a ray meets in the room. \`blur\` is how far apart the rays of one pixel lean. */
+vec3 daylight(vec3 from, vec3 way, float blur) {
+  Window at = WIDE;
+  if (way.x > 0.0) at = NARROW;
+  float gone = (at.far - dot(from.xz, at.toward)) / max(0.02, dot(way.xz, at.toward));
+  vec2 spot = vec2(dot(from.xz + way.xz * gone, vec2(-at.toward.y, at.toward.x)), from.y + way.y * gone - at.high);
+  float wide = min(blur * gone, 2.0) + 0.02;
+  vec2 past = abs(spot) - at.reach;
+  if (max(past.x, past.y) > wide) return vec3(0.0);
+  vec2 within = clamp(0.5 - past / (2.0 * wide), 0.0, 1.0);
+  vec2 pane = at.reach * 2.0 / at.panes;
+  vec2 bar = abs(fract((spot + at.reach) / pane + 0.5) - 0.5) * pane;
+  vec2 open = clearOf(bar, wide) * within;
+  // Bright sky at the top, and duller toward the ground outside.
+  return at.light * open.x * open.y * mix(0.3, 1.0, smoothstep(-1.1, 0.7, spot.y / at.reach.y));
+}
+
+/** The stray smoothed over its texels from four looks, in x, and how it leans across the map. */
+vec3 smoothAt(vec2 q) {
+  vec2 cells = vec2(textureSize(uStray, 0));
+  vec2 at = (q * 0.5 + 0.5) * cells - 0.5;
+  vec2 f = fract(at);
+  vec2 g = 1.0 - f;
+  vec2 near = (4.0 - 3.0 * f * f * (2.0 - f)) / 6.0;
+  vec2 low = g * g * g / 6.0 + near;
+  vec2 a = (floor(at) - 0.5 + near / low) / cells;
+  vec2 b = (floor(at) + 1.5 + f * f * f / 6.0 / (1.0 - low)) / cells;
+  float below = textureLod(uStray, a, 0.0).r;
+  float right = textureLod(uStray, vec2(b.x, a.y), 0.0).r;
+  float left = textureLod(uStray, vec2(a.x, b.y), 0.0).r;
+  float above = textureLod(uStray, b, 0.0).r;
+  float foot = mix(right, below, low.x);
+  float head = mix(above, left, low.x);
+  vec2 wide = (b - a) * 2.0;
+  return vec3(mix(head, foot, low.y), mix(above - left, right - below, low.y) / wide.x, (head - foot) / wide.y);
+}
+
+/** All that is outside the ball but its windows: a white table with \`shade\` on it, a backdrop, and a dark room behind the eye. */
+vec3 room(sampler2D shade, vec3 from, vec3 way) {
+  vec3 seen = TABLE * mix(0.9, 0.05, smoothstep(-0.35, 0.3, dot(way, vec3(toEye * 0.95, 0.3).xzy)));
+  if (way.y >= -0.02) return seen;
+  vec2 at = from.xz - way.xz * (from.y + 1.0) / way.y;
+  return mix(textureLod(shade, at / ${(2 * SHADED).toFixed(2)} + 0.5, 0.0).rgb, seen, smoothstep(1.5, 7.0, length(at)));
 }
 
 /** The sky on the far wall. Its folds stand off the glass toward the eye, and catch the light like cloth. */
 vec3 sky(vec3 at, vec3 way) {
   vec2 q = onSky(at);
+  if (!uStirred) return light(heightAt(q));
   float lifted = abs(strayAt(q));
   q = onSky(INNER * normalize(at - way * 0.12 * lifted / (0.5 + lifted)));
   vec3 stray = smoothAt(q);
@@ -194,7 +282,7 @@ vec3 under(vec3 from, vec3 way) {
   vec3 through = exp(-vec3(0.95, 0.72, 0.6) * (far + 0.1));
   vec2 net = abs(textureLod(uSwell, end.xz * 0.3, 3.0).xy);
   float gathered = exp(-net.x * 7.0) + exp(-net.y * 7.0);
-  vec3 below = room(end, normalize(way + vec3(0.0, -0.05, 0.0)), 0.0);
+  vec3 below = room(uSunken, end, normalize(way + vec3(0.0, -0.05, 0.0)));
   return below * through * (0.8 + 0.3 * gathered) + vec3(0.13, 0.165, 0.2) * (1.0 - through);
 }
 
@@ -227,7 +315,10 @@ vec3 ball(vec3 at, vec3 way, float spread) {
   float shine = schlick(-dot(way, at), 0.04);
   float blur = 2.0 * spread / max(0.1, -dot(way, at));
   vec3 mirrored = reflect(way, at);
-  vec3 seen = (room(at, mirrored, 1.0) + daylight(at, mirrored, blur)) * shine;
+  vec3 seen = room(uShade, at, mirrored);
+  bool bright = lit(mirrored);
+  if (bright) seen += daylight(at, mirrored, blur);
+  seen *= shine;
   vec3 inGlass = refract(way, at, 1.0 / BEND);
   vec3 inner = at + inGlass * meeting(at, inGlass, INNER);
   vec3 normal = inner / INNER;
@@ -238,13 +329,16 @@ vec3 ball(vec3 at, vec3 way, float spread) {
     // How far out a ray gets into the air at all. Each color gives out at its own place, which fringes the wall's edge.
     float out_ = length(cross(way, at));
     vec3 enters = clamp((AIR * INNER * vec3(1.0015, 1.0, 0.9985) - out_) / spread + 0.5, 0.0, 1.0);
-    // The wall's inner side turns some light back out into the room, and all of it from too far round to get in.
-    vec3 turned = reflect(inGlass, normal);
-    vec3 leaves = inner + turned * leaving(inner, turned, 1.0);
-    vec3 away = refract(turned, -leaves, BEND);
-    if (dot(away, away) < 0.5) away = turned;
-    vec3 again = daylight(leaves, away, blur);
-    if (enters.b < 1.0) held = (room(leaves, away, 1.0) + again) * vec3(0.76, 0.8, 0.82) * (1.0 - enters);
+    vec3 again = vec3(0.0);
+    if (bright || enters.b < 1.0) {
+      // The wall's inner side turns some light back out into the room, and all of it from too far round to get in.
+      vec3 turned = reflect(inGlass, normal);
+      vec3 leaves = inner + turned * leaving(inner, turned, 1.0);
+      vec3 away = refract(turned, -leaves, BEND);
+      if (dot(away, away) < 0.5) away = turned;
+      again = daylight(leaves, away, blur);
+      if (enters.b < 1.0) held = (room(uShade, leaves, away) + again) * vec3(0.76, 0.8, 0.82) * (1.0 - enters);
+    }
     if (enters.r > 0.0) {
       vec3 inside = refract(inGlass, normal, min(BEND / AIR, 0.998 / length(cross(inGlass, normal))));
       vec3 back = inner - inside * 2.0 * dot(inner, inside);
@@ -255,7 +349,7 @@ vec3 ball(vec3 at, vec3 way, float spread) {
       if (dry < 1.0) air += pool(inner + inside * ((LEVEL - inner.y) / min(inside.y, -0.001)), inside, spread) * (1.0 - dry);
       // The far wall is a hollow mirror: it gives the windows back small and upside down, and they cross the ball the other way.
       vec3 hollow = reflect(inside, -back / INNER);
-      if (dry > 0.0 && back.y + hollow.y * leaving(back, hollow, INNER) > LEVEL) air += daylight(back, hollow, blur * 2.0) * 0.05 * dry;
+      if (dry > 0.0 && lit(hollow) && back.y + hollow.y * leaving(back, hollow, INNER) > LEVEL) air += daylight(back, hollow, blur * 2.0) * 0.05 * dry;
       air += again * schlick(-dot(inside, normal), 0.04);
       held += air * enters;
     }
@@ -266,32 +360,19 @@ vec3 ball(vec3 at, vec3 way, float spread) {
 
 void main() {
   vec2 q = (gl_FragCoord.xy - uBall.xy) / uBall.z;
-  float pixel = 1.0 / uBall.z;
-  toEye = -normalize(uView[2].xz);
   float r = length(q);
-  vec3 eye = -uView[2] * FAR;
-  vec3 way = normalize(uView[2] + (uView[0] * q.x + uView[1] * q.y) * OUTLINE);
-
   float inside = clamp((1.0 - r) * uBall.z + 0.5, 0.0, 1.0);
-  bool down = way.y < -0.02;
-  vec2 at = down ? (eye - way * (eye.y + 1.0) / way.y).xz : vec2(9.0);
-  float ring = uFocus == 0.0 ? 0.0 : 1.0 - smoothstep(0.75, 1.5, abs((r - 1.0) * uBall.z / uFocus - 5.0));
-  // Most of the picture is bare table, which is the card's own color.
-  if (inside + ring == 0.0 && dot(at, at) > 4.0 && length(passing(at)) > 1.06) {
-    color = vec4(CARD, 1.0);
-    return;
-  }
+  float kept = keptAt();
+  vec3 way = wayTo(q);
   vec3 seen = vec3(0.0);
-  if (inside > 0.0) seen = ball(normalize(eye + way * meeting(eye, way, 1.0)), way, pixel);
-  vec2 side = min(gl_FragCoord.xy, uSize - gl_FragCoord.xy) / min(uSize.x, uSize.y);
-  float kept = smoothstep(0.0, 0.08, min(side.x, side.y));
-  // Lamps brighter than white roll off to it instead of clipping.
-  seen = min(seen, 0.85) + 0.15 * (1.0 - exp(-max(seen - 0.85, 0.0) / 0.15));
-  if (inside < 1.0) {
-    vec3 beside = down ? table(at, 1.0) : TABLE;
-    seen = mix(mix(TABLE, beside, kept), seen, inside);
+  if (inside > 0.0) {
+    toEye = -normalize(uView[2].xz);
+    vec3 eye = -uView[2] * FAR;
+    seen = ball(normalize(eye + way * meeting(eye, way, 1.0)), way, 1.0 / uBall.z);
+    // Lamps brighter than white roll off to it instead of clipping.
+    seen = min(seen, 0.85) + 0.15 * (1.0 - exp(-max(seen - 0.85, 0.0) / 0.15));
   }
-  vec3 shown = mix(seen * 12.92, 1.055 * pow(max(seen, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, seen));
-  shown += (hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 71.3) - 1.0) * kept * 1.5 / 255.0;
-  color = vec4(mix(shown, vec3(0.09, 0.106, 0.137), ring), 1.0);
+  if (inside < 1.0) seen = mix(beside(way, kept), seen, inside);
+  float ring = uFocus == 0.0 ? 0.0 : 1.0 - smoothstep(0.75, 1.5, abs((r - 1.0) * uBall.z / uFocus - 5.0));
+  color = vec4(mix(shownAs(seen, kept), vec3(0.09, 0.106, 0.137), ring), 1.0);
 }`;

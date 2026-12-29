@@ -1,5 +1,6 @@
 import type { GlStore, Target } from "@/live/kit/glStore";
 import { FULLSCREEN_VERTEX, uniformsOf } from "@/live/kit/glCanvas";
+import { DISC, fillRound } from "./disc";
 import { EVEN, FLOW, GATHER, PILE, PRESSURE, RINGS, SPREAD, STRAY, SWELL } from "./flow";
 import { SKY_SHADES, skyRamp } from "./sky";
 
@@ -7,10 +8,9 @@ const FLOW_CELLS = 192;
 const STRAY_CELLS = 640;
 const RING_CELLS = 128;
 const SWELL_CELLS = 256;
-/** Broad pushes are found on fewer, wider cells, in many quick rounds, and a few plain rounds then sharpen them. */
+/** Broad pushes are found on fewer, wider cells, in many quick rounds, and four plain rounds then sharpen them: one as they are spread, two together, and one as the flow is evened. */
 const BROAD_CELLS = 48;
 const BROAD_ROUNDS = 18;
-const FINE_ROUNDS = 4;
 /** How slowly plain rounds would settle the wide cells: the nearer 1, the farther each round leaps. */
 const STUBBORN = 0.985;
 /** How hard a color is pulled back to its own height, when it is the whole sky's height away, a second a second. */
@@ -22,8 +22,8 @@ const CURL = 0.25;
 const HEAL = 0.22;
 const HEAL_LATE = 0.9;
 const HEAL_AFTER = 4.5;
-/** Left alone this long, the sky is back where it was, and the water flat. */
-const CALM_SECONDS = 15;
+/** Left alone this long, the sky is back where it was, to less than a shade, and the water flat. */
+const CALM_SECONDS = 11;
 const RINGS_SECONDS = 5;
 /** Rings run at one speed however fast the screen draws. */
 const RING_STEP = 1 / 60;
@@ -41,14 +41,14 @@ export type Puff = { at: readonly [number, number]; size: number; speed: number 
 export type Drop = { at: readonly [number, number]; size: number; depth: number };
 
 export const LIQUID_SOURCES = {
-  flow: [FULLSCREEN_VERTEX, FLOW],
+  flow: [DISC, FLOW],
   pile: [FULLSCREEN_VERTEX, PILE],
   gather: [FULLSCREEN_VERTEX, GATHER],
   spread: [FULLSCREEN_VERTEX, SPREAD],
   pressure: [FULLSCREEN_VERTEX, PRESSURE],
-  even: [FULLSCREEN_VERTEX, EVEN],
-  stray: [FULLSCREEN_VERTEX, STRAY],
-  rings: [FULLSCREEN_VERTEX, RINGS],
+  even: [DISC, EVEN],
+  stray: [DISC, STRAY],
+  rings: [DISC, RINGS],
   swell: [FULLSCREEN_VERTEX, SWELL],
 } as const;
 
@@ -63,6 +63,8 @@ export function leaps(rounds: number): number[] {
 }
 
 const LEAPS = leaps(BROAD_ROUNDS);
+
+export type Liquid = ReturnType<typeof pourLiquid>;
 
 /** The liquid in the ball: a sky that flows and heals, and water that rings and rolls. Each part rests once it is calm. */
 export function pourLiquid(gl: WebGL2RenderingContext, store: GlStore, programs: Record<keyof typeof LIQUID_SOURCES, WebGLProgram>) {
@@ -79,7 +81,7 @@ export function pourLiquid(gl: WebGL2RenderingContext, store: GlStore, programs:
 
   const at = {
     flow: uniformsOf(gl, programs.flow, ["uFlow", "uStray", "uSeconds", "uPull", "uKept", "uCurl", "uHand", "uPush", "uReach", "uPuff"]),
-    pressure: uniformsOf(gl, programs.pressure, ["uLeap"]),
+    pressure: uniformsOf(gl, programs.pressure, ["uLeaps"]),
     stray: uniformsOf(gl, programs.stray, ["uSeconds", "uKept"]),
     rings: uniformsOf(gl, programs.rings, ["uDrop", "uReach"]),
     swell: uniformsOf(gl, programs.swell, ["uTime"]),
@@ -99,10 +101,9 @@ export function pourLiquid(gl: WebGL2RenderingContext, store: GlStore, programs:
   let skyAlone = Infinity;
   let waterAlone = Infinity;
   let ringsOwed = 0;
-
-  function swap(of: Pair) {
-    [of.now, of.next] = [of.next, of.now];
-  }
+  let moves = 0;
+  /** The wide cells are smoothed between, so the pressure is found past the rim too; nothing else is wanted there. */
+  const round = new Set([programs.flow, programs.even, programs.stray, programs.rings]);
 
   function empty(...pairs: Pair[]) {
     gl.clearColor(0, 0, 0, 0);
@@ -117,12 +118,13 @@ export function pourLiquid(gl: WebGL2RenderingContext, store: GlStore, programs:
   function run(program: WebGLProgram, of: Pair, inputs: readonly WebGLTexture[], set?: () => void) {
     store.bind(program, of.next, inputs);
     set?.();
-    store.cover();
-    swap(of);
+    if (round.has(program)) fillRound(gl, store);
+    else store.cover();
+    [of.now, of.next] = [of.next, of.now];
   }
 
-  function round(of: Pair, leap: number) {
-    run(programs.pressure, of, [of.now.texture], () => gl.uniform1f(at.pressure.uLeap, leap));
+  function twoRounds(of: Pair, first: number, second: number) {
+    run(programs.pressure, of, [of.now.texture], () => gl.uniform2f(at.pressure.uLeaps, first, second));
   }
 
   function flowOn(seconds: number, stir: Stir | null, puff: Puff | null) {
@@ -136,9 +138,9 @@ export function pourLiquid(gl: WebGL2RenderingContext, store: GlStore, programs:
     });
     run(programs.pile, pressure, [flow.now.texture, pressure.now.texture]);
     run(programs.gather, broad, [pressure.now.texture]);
-    for (const leap of LEAPS) round(broad, leap);
+    for (let done = 0; done < BROAD_ROUNDS; done += 2) twoRounds(broad, LEAPS[done]!, LEAPS[done + 1]!);
     run(programs.spread, pressure, [pressure.now.texture, broad.now.texture]);
-    for (let left = FINE_ROUNDS; left > 0; left--) round(pressure, 1);
+    twoRounds(pressure, 1, 1);
     run(programs.even, flow, [pressure.now.texture, flow.now.texture]);
     run(programs.stray, stray, [flow.now.texture, stray.now.texture], () => {
       const heal = HEAL + (HEAL_LATE - HEAL) * Math.min(1, skyAlone / HEAL_AFTER) ** 2;
@@ -156,6 +158,14 @@ export function pourLiquid(gl: WebGL2RenderingContext, store: GlStore, programs:
     get rings() {
       return rings.now.texture;
     },
+    /** Whether any of the sky is away from where it belongs. */
+    get stirred() {
+      return skyAlone < Infinity;
+    },
+    /** Counts the sky's changes. */
+    get moves() {
+      return moves;
+    },
     get calm() {
       return skyAlone === Infinity && waterAlone === Infinity;
     },
@@ -171,6 +181,7 @@ export function pourLiquid(gl: WebGL2RenderingContext, store: GlStore, programs:
 
     step(seconds: number, stir: Stir | null, puff: Puff | null, drop: Drop | null) {
       skyAlone = stir || puff ? 0 : skyAlone + seconds;
+      if (skyAlone < Infinity) moves++;
       if (skyAlone <= CALM_SECONDS) {
         flowOn(seconds, stir, puff);
       } else if (skyAlone < Infinity) {

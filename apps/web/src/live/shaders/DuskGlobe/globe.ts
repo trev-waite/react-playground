@@ -1,15 +1,14 @@
-import { FULLSCREEN_VERTEX, showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { showLive, startGlCanvas, type CanvasSize } from "@/live/kit/glCanvas";
 import { canGlow, createStore, linkPrograms, type GlStore, type Target } from "@/live/kit/glStore";
 import { createPace } from "@/live/kit/pace";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { BALL } from "./glass";
-import { LIQUID_SOURCES, pourLiquid, type Drop, type Puff, type Stir } from "./liquid";
+import { LIQUID_SOURCES, pourLiquid, type Drop, type Liquid, type Puff, type Stir } from "./liquid";
 import { createOrbit, type Point, type Stroke } from "./orbit";
+import { framePicture, PICTURE_SOURCES } from "./picture";
 import { ballIn, type Aim } from "./view";
 
-const SOURCES = { ...LIQUID_SOURCES, ball: [FULLSCREEN_VERTEX, BALL] } as const;
-const UNIFORMS = ["uStray", "uSky", "uSwell", "uRings", "uBall", "uSize", "uView", "uFocus"] as const;
+const SOURCES = { ...LIQUID_SOURCES, ...PICTURE_SOURCES } as const;
 const REACH = 0.075;
 /** The fastest the hand drags the sky, in maps a second. */
 const MAX_SPEED = 1.5;
@@ -31,12 +30,11 @@ const SHOW_EVERY = 9;
 const ARROWS: Record<string, Point> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 /** Points up the middle of the ball. However it is tipped, there is sky under one of them. */
 const RISING: readonly Point[] = [[0, 0.35], [0, 0.55], [0, 0.75], [0, 0.95]];
-/** With nothing to see but the sway and the swell, the milliseconds between one picture and the next. */
-const IDLE_MS = 30;
+/** With nothing to see but the sway and the swell, the milliseconds to wait before the next picture: 20 a second on most screens. */
+const IDLE_MS = 40;
 
 type GlobeParts = { root: HTMLElement; surface: HTMLButtonElement; canvas: HTMLCanvasElement };
-type Uniforms = Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
-type Scene = { store: GlStore; liquid: ReturnType<typeof pourLiquid>; ball: WebGLProgram; uniforms: Uniforms };
+type Scene = { store: GlStore; liquid: Liquid; paint: ReturnType<typeof framePicture> };
 
 const onBall = ([x, y]: Point) => Math.hypot(x, y) <= 1;
 
@@ -53,11 +51,7 @@ function* build(gl: WebGL2RenderingContext): Generator<undefined, Scene | null, 
   const programs = yield* linkPrograms(gl, SOURCES);
   if (!programs) return null;
   const store = createStore(gl, programs);
-  const liquid = pourLiquid(gl, store, programs);
-  const uniforms = uniformsOf(gl, programs.ball, UNIFORMS);
-  gl.useProgram(programs.ball);
-  (["uStray", "uSky", "uSwell", "uRings"] as const).forEach((name, unit) => gl.uniform1i(uniforms[name], unit));
-  return { store, liquid, ball: programs.ball, uniforms };
+  return { store, liquid: pourLiquid(gl, store, programs), paint: framePicture(gl, store, programs) };
 }
 
 export function startGlobe({ root, surface, canvas }: GlobeParts) {
@@ -74,6 +68,8 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
   let clock = 0;
   /** Milliseconds not yet drawn. */
   let owed = 0;
+  /** Whether the loop slept before this frame, which then says nothing of how fast frames come. */
+  let rested = false;
   let hand: { at: Point; moved: boolean } | null = null;
   /** What was under the hand, or a stroke, a frame ago. */
   let last: Aim | null = null;
@@ -101,19 +97,10 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
   function draw() {
     if (!scene || !size || !glCanvas?.ready) return;
     const { gl } = glCanvas;
-    const { store, liquid, ball, uniforms } = scene;
     const into = drawnOn(gl, scene, size);
     const { width, height } = into ?? { width: size.pixelWidth, height: size.pixelHeight };
-    const { view } = orbit;
-    const { right, up, forward } = view;
-    const { x, y, radius } = ballIn(width, height, view);
-    store.bind(ball, into, [liquid.stray, liquid.ramp, liquid.swell, liquid.rings]);
-    gl.viewport(0, 0, width, height);
-    gl.uniform3f(uniforms.uBall, x, height - y, radius);
-    gl.uniform2f(uniforms.uSize, width, height);
-    gl.uniformMatrix3fv(uniforms.uView, false, [...right, ...up, ...forward]);
-    gl.uniform1f(uniforms.uFocus, surface.matches(":focus-visible") ? (size.dpr * width) / size.pixelWidth : 0);
-    store.cover();
+    const focus = surface.matches(":focus-visible") ? (size.dpr * width) / size.pixelWidth : 0;
+    scene.paint(into, width, height, orbit.view, focus, scene.liquid);
     if (!into) return;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, into.frame);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
@@ -135,6 +122,10 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     return null;
   }
 
+  function resting(): boolean {
+    return scene !== null && scene.liquid.calm && !hand?.moved && !puff && !drop && orbit.idle;
+  }
+
   /** Links the shaders a little each frame, and shows the ball once all are done. */
   function prepare(): boolean {
     const next = building?.next();
@@ -151,10 +142,10 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     // Not before the ball's size is known, or its first picture would be left to a resize that may come off screen.
     if (building) return size !== null && prepare();
     if (!scene || !opened) return;
-    if (delta > 0) pace.frame(delta);
+    if (delta > 0 && !rested) pace.frame(delta);
+    rested = false;
     owed += delta;
-    const idle = scene.liquid.calm && !hand?.moved && !puff && !drop && orbit.idle;
-    if (!pace.due() || (idle && owed < IDLE_MS)) return true;
+    if (!pace.due() || (resting() && owed < IDLE_MS)) return true;
     const seconds = Math.min(1 / 20, Math.max(1 / 240, owed / 1000));
     owed = 0;
     if (!reduced.matches) {
@@ -171,7 +162,10 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     puff = null;
     drop = null;
     draw();
-    return !reduced.matches || orbit.stroking || !scene.liquid.calm;
+    if (reduced.matches) return orbit.stroking || !scene.liquid.calm;
+    // Until detail is back in full, every frame is watched for whether there is time for more.
+    rested = resting() && pace.detail === 1;
+    return rested ? IDLE_MS : true;
   });
 
   const glCanvas = startGlCanvas(canvas, {

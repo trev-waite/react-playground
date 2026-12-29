@@ -107,22 +107,40 @@ void main() {
 
 const NEIGHBORS = /* glsl */ `
 uniform sampler2D uPressure;
+bool within(ivec2 at) {
+  return liquid((vec2(at) + 0.5) / vec2(textureSize(uPressure, 0)));
+}
 float beside(ivec2 at, float here) {
-  return liquid((vec2(at) + 0.5) / vec2(textureSize(uPressure, 0))) ? texelFetch(uPressure, at, 0).r : here;
+  return within(at) ? texelFetch(uPressure, at, 0).r : here;
+}
+float around(ivec2 at, float here) {
+  return beside(at + ivec2(1, 0), here) + beside(at - ivec2(1, 0), here) + beside(at + ivec2(0, 1), here) + beside(at - ivec2(0, 1), here);
 }
 `;
 
-/** One round toward the pressure that evens out the flow. Where each leaps past the last, a few do the work of many. */
+/**
+ * Two rounds toward the pressure that evens out the flow, as a pass costs more than the little work in it. Where each
+ * leaps past the last, a few do the work of many.
+ */
 export const PRESSURE = HEAD + WALLS + NEIGHBORS + /* glsl */ `
-uniform float uLeap;
+uniform vec2 uLeaps;
 out vec4 pressure;
+
+float once(ivec2 at) {
+  vec4 here = texelFetch(uPressure, at, 0);
+  return here.g + uLeaps.x * (0.25 * (around(at, here.r) - here.b) - here.g);
+}
+
+float onceBeside(ivec2 at, float here) {
+  return within(at) ? once(at) : here;
+}
+
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
   vec4 here = texelFetch(uPressure, at, 0);
-  float even = 0.25 * (
-    beside(at + ivec2(1, 0), here.r) + beside(at - ivec2(1, 0), here.r) +
-    beside(at + ivec2(0, 1), here.r) + beside(at - ivec2(0, 1), here.r) - here.b);
-  pressure = vec4(here.g + uLeap * (even - here.g), here.r, here.b, 0.0);
+  float first = once(at);
+  float near = onceBeside(at + ivec2(1, 0), first) + onceBeside(at - ivec2(1, 0), first) + onceBeside(at + ivec2(0, 1), first) + onceBeside(at - ivec2(0, 1), first);
+  pressure = vec4(here.r + uLeaps.y * (0.25 * (near - here.b) - here.r), first, here.b, 0.0);
 }`;
 
 /**
@@ -141,30 +159,45 @@ void main() {
       ivec2 at = corner + ivec2(x, y);
       if (!liquid((vec2(at) + 0.5) / vec2(textureSize(uPressure, 0)))) continue;
       vec4 here = texelFetch(uPressure, at, 0);
-      left += here.b + 4.0 * here.r -
-        beside(at + ivec2(1, 0), here.r) - beside(at - ivec2(1, 0), here.r) -
-        beside(at + ivec2(0, 1), here.r) - beside(at - ivec2(0, 1), here.r);
+      left += here.b + 4.0 * here.r - around(at, here.r);
     }
   }
   // The sum, not the mean: a wide cell's push is spread over all the cells it covers.
   pressure = vec4(0.0, 0.0, left, 0.0);
 }`;
 
-/** Adds the broad pushes found on the wide cells back on to the fine ones. */
-export const SPREAD = HEAD + /* glsl */ `
+/** Adds the broad pushes found on the wide cells back on to the fine ones, and takes a round there. */
+export const SPREAD = HEAD + WALLS + /* glsl */ `
 uniform sampler2D uPressure;
 uniform sampler2D uBroad;
 out vec4 pressure;
+
+float whole(ivec2 at) {
+  return texelFetch(uPressure, at, 0).r + texture(uBroad, (vec2(at) + 0.5) / vec2(textureSize(uPressure, 0))).r;
+}
+
+float beside(ivec2 at, float here) {
+  return liquid((vec2(at) + 0.5) / vec2(textureSize(uPressure, 0))) ? whole(at) : here;
+}
+
 void main() {
-  vec4 here = texelFetch(uPressure, ivec2(gl_FragCoord.xy), 0);
-  float whole = here.r + texture(uBroad, gl_FragCoord.xy / vec2(textureSize(uPressure, 0))).r;
-  pressure = vec4(whole, whole, here.b, 0.0);
+  ivec2 at = ivec2(gl_FragCoord.xy);
+  float here = whole(at);
+  float piled = texelFetch(uPressure, at, 0).b;
+  float even = 0.25 * (beside(at + ivec2(1, 0), here) + beside(at - ivec2(1, 0), here) + beside(at + ivec2(0, 1), here) + beside(at - ivec2(0, 1), here) - piled);
+  pressure = vec4(even, even, piled, 0.0);
 }`;
 
-/** Takes the pressure's push out of the flow, which leaves it swirling without piling up anywhere. */
+/** Takes the pressure's push, after one last round, out of the flow, which leaves it swirling without piling up anywhere. */
 export const EVEN = HEAD + WALLS + SCALE + NEIGHBORS + /* glsl */ `
 uniform sampler2D uFlow;
 out vec2 flow;
+
+float last(ivec2 at) {
+  vec4 here = texelFetch(uPressure, at, 0);
+  return 0.25 * (around(at, here.r) - here.b);
+}
+
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy);
   vec2 uv = gl_FragCoord.xy / vec2(textureSize(uPressure, 0));
@@ -172,11 +205,13 @@ void main() {
     flow = vec2(0.0);
     return;
   }
+  float here = last(at);
+  float right = within(at + ivec2(1, 0)) ? last(at + ivec2(1, 0)) : here;
+  float left = within(at - ivec2(1, 0)) ? last(at - ivec2(1, 0)) : here;
+  float above = within(at + ivec2(0, 1)) ? last(at + ivec2(0, 1)) : here;
+  float below = within(at - ivec2(0, 1)) ? last(at - ivec2(0, 1)) : here;
   float scale = scaleAt(uv);
-  float here = texelFetch(uPressure, at, 0).r;
-  flow = texelFetch(uFlow, at, 0).xy - 0.5 * scale * scale * vec2(
-    beside(at + ivec2(1, 0), here) - beside(at - ivec2(1, 0), here),
-    beside(at + ivec2(0, 1), here) - beside(at - ivec2(0, 1), here));
+  flow = texelFetch(uFlow, at, 0).xy - 0.5 * scale * scale * vec2(right - left, above - below);
 }`;
 
 /** Each texel holds how much higher its color belongs, so a sky at rest is exactly zero and never blurs. */
