@@ -131,6 +131,7 @@ export function startGlobe({ root, surface, frame, shows }: GlobeParts) {
       root.dataset.look = name;
       shows(name);
     } else {
+      delete root.dataset.look;
       letGo();
     }
     showLive(root, surface, look !== null);

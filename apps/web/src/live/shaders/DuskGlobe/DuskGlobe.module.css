@@ -36,6 +36,7 @@
   width: min(100%, 116cqmin);
   height: min(100%, 116cqmin);
   margin: auto;
+  isolation: isolate;
   pointer-events: none;
 }
 

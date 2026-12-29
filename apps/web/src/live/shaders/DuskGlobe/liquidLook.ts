@@ -112,6 +112,7 @@ export function startLiquid(canvas: HTMLCanvasElement, { ready, redraw, failed }
     scene = next.value;
     scene?.liquid.roll(0);
     if (scene) ready(look);
+    else if (!glCanvas?.gl.isContextLost()) failed();
   });
 
   const glCanvas = startGlCanvas(canvas, {

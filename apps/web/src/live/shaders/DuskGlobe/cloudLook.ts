@@ -35,7 +35,10 @@ export function startCloud({ canvas, gpu, surface }: GpuSession, { ready, redraw
     if (error) console.error(error);
     failed();
   };
+  const refused = ({ error }: GPUUncapturedErrorEvent) => fail(error);
   void device.lost.then(() => fail());
+  // What a browser will not draw is found out here, for it would otherwise only leave the ball blank.
+  device.addEventListener("uncapturederror", refused);
   pourCloud(device, surface.format).then(cloud => {
     if (stopped) {
       cloud.dispose();
@@ -78,6 +81,7 @@ export function startCloud({ canvas, gpu, surface }: GpuSession, { ready, redraw
   return () => {
     stopped = true;
     ready(null);
+    device.removeEventListener("uncapturederror", refused);
     observer.disconnect();
     window.removeEventListener("resize", measure);
     dispose();

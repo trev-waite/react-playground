@@ -13,7 +13,7 @@ function unit(v: Vector): Vector {
   return [v[0] / size, v[1] / size, v[2] / size];
 }
 
-/** What every shader knows of this frame. `writeFrame` in cloud.ts fills it in the same order. */
+/** What every shader knows of this frame. `draw` in cloud.ts fills it in the same order. */
 export const FRAME = /* wgsl */ `
 struct Frame {
   right: vec3f, time: f32,

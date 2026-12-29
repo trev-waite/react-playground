@@ -130,7 +130,9 @@ export function DuskGlobe() {
               <LiquidCanvas
                 globe={globe}
                 onFail={why => {
+                  if (wanted !== "liquid") return;
                   if (rootRef.current) rootRef.current.dataset.still = "";
+                  setSwapping(false);
                   setTrouble(why);
                 }}
               />

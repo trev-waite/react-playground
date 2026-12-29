@@ -103,6 +103,13 @@ export async function pourCloud(device: GPUDevice, format: GPUTextureFormat) {
     pass.setBindGroup(0, kernel.bound(key, resources));
   };
 
+  function roll(pass: GPUComputePassEncoder) {
+    for (let level = 0; level < SWELL_LEVELS; level++) {
+      bind(pass, run.swell, level, () => ({ frame, level: swell.createView({ baseMipLevel: level, mipLevelCount: 1 }) }));
+      pass.dispatchWorkgroups(Math.ceil((SWELL_CELLS >> level) / 8), Math.ceil((SWELL_CELLS >> level) / 8));
+    }
+  }
+
   function flowOn(pass: GPUComputePassEncoder) {
     const [x, y, z] = FLOW_CELLS.map(cells => cells / 4) as [number, number, number];
     bind(pass, run.push, color, () => ({ frame, flow, colors: colors[color]!, smooth_, crowd, pushed }));
@@ -167,6 +174,13 @@ export async function pourCloud(device: GPUDevice, format: GPUTextureFormat) {
       if (flows) flowOwed = 0;
 
       const encoder = device.createCommandEncoder();
+      // The first light is cast through this very water, and there is none until it has rolled once.
+      const rolled = primed;
+      if (!rolled) {
+        const first = encoder.beginComputePass();
+        roll(first);
+        first.end();
+      }
       if (lights) {
         // The light through the water is a frame behind it, as turning between drawing and working things out costs more than either.
         const cast = encoder.beginRenderPass({ colorAttachments: [{ view: parts.createView(), resolveTarget: caustic.createView(), loadOp: "load", storeOp: "store" }] });
@@ -175,7 +189,8 @@ export async function pourCloud(device: GPUDevice, format: GPUTextureFormat) {
         const casts = primed ? CAST : SPOTS;
         primed = true;
         cast.setBlendConstant([renews, renews, renews, renews]);
-        bind(cast, run.fade, 0, () => ({}));
+        // It is given nothing, and Safari has no group to bind for that.
+        cast.setPipeline(run.fade.pipeline as GPURenderPipeline);
         cast.draw(3);
         const each = renews / casts;
         cast.setBlendConstant([each, each, each, each]);
@@ -187,10 +202,7 @@ export async function pourCloud(device: GPUDevice, format: GPUTextureFormat) {
       }
 
       const pass = encoder.beginComputePass();
-      for (let level = 0; level < SWELL_LEVELS; level++) {
-        bind(pass, run.swell, level, () => ({ frame, level: swell.createView({ baseMipLevel: level, mipLevelCount: 1 }) }));
-        pass.dispatchWorkgroups(Math.ceil((SWELL_CELLS >> level) / 8), Math.ceil((SWELL_CELLS >> level) / 8));
-      }
+      if (rolled) roll(pass);
       if (waterAlone < Infinity) {
         ringsOwed = Math.min(ringsOwed + seconds, 4 * RING_STEP);
         // A drop falls in every step of its frame, so that frame takes one.
