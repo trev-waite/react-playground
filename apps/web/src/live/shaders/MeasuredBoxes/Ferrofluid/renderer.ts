@@ -220,6 +220,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob)
     gl.uniform4fv(at.bead.beads, beads);
     gl.bindVertexArray(coarse.array);
     gl.drawElementsInstanced(gl.TRIANGLES, coarse.count, gl.UNSIGNED_INT, 0, blob.drops.length + 1);
+    store.discardDepth();
     gl.disable(gl.DEPTH_TEST);
 
     store.bind(programs!.light, lit, [surface.texture, skin.texture]);

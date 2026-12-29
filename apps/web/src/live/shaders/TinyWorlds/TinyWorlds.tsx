@@ -192,6 +192,7 @@ function explore(
       onVisibleChange(visible) {
         if (!visible || surface) return;
         surface = startGlCanvas(canvas, {
+          depth: false,
           maxDpr: 2,
           build(gl) {
             engine = renderer(gl, active);

@@ -64,13 +64,14 @@ fn ink(tex: texture_2d<f32>, uv: vec2f) -> f32 {
 
   let rows = abs(pageUv.y - params.focus) * params.depth;
   let level = min(MAX_LEVEL, max(rows / ROWS_PER_LEVEL, (1.0 - params.presence) * MAX_LEVEL));
-  let a = ink(sharp, pageUv);
-  let b = ink(soft, pageUv);
-  let c = ink(softer, pageUv);
-  let d = ink(softest, pageUv);
-  var amount = mix(a, b, saturate(level));
-  amount = mix(amount, c, saturate(level - 1.0));
-  amount = mix(amount, d, saturate(level - 2.0));
+  var amount: f32;
+  if (level < 1.0) {
+    amount = mix(ink(sharp, pageUv), ink(soft, pageUv), level);
+  } else if (level < 2.0) {
+    amount = mix(ink(soft, pageUv), ink(softer, pageUv), level - 1.0);
+  } else {
+    amount = mix(ink(softer, pageUv), ink(softest, pageUv), level - 2.0);
+  }
   amount = saturate(amount * (1.0 + level * 0.12));
   let haze = mix(1.0, 0.5, saturate((1.0 - pageUv.y) * 0.9));
   var color = mix(paper, inkColor, amount * haze);
@@ -84,8 +85,9 @@ fn ink(tex: texture_2d<f32>, uv: vec2f) -> f32 {
 const REDUCED_DEPTH = 0.15;
 
 type Rack = {
+  wake?: () => void;
   open: () => void;
-  sample: (now: number) => { focus: number; presence: number; depth: number };
+  sample: (now: number) => { focus: number; presence: number; depth: number; settled: boolean };
   lines: (rows: readonly number[]) => void;
   aim: (rowAt: (place: PointerPlace) => number | null) => void;
   stop: () => void;
@@ -103,6 +105,7 @@ function createRack(holder: HTMLElement): Rack {
   let idleSince = 0;
   let ownsTouch = false;
   const choose = (index: number) => {
+    rack.wake?.();
     chosen = Math.min(rows.length - 1, Math.max(0, index));
     holder.setAttribute("aria-valuenow", String(chosen + 1));
     holder.setAttribute("aria-valuetext", POEM.filter(Boolean)[chosen] ?? "");
@@ -116,7 +119,9 @@ function createRack(holder: HTMLElement): Rack {
   };
   const unfollow = followPointer(holder, (place, lifted) => {
     if (lifted && onPoem(hand)) choose(nearestLine(hand));
+    if (hand !== null) idleSince = performance.now();
     hand = place ? rowAt(place) : null;
+    rack.wake?.();
   });
   const onTouchStart = (event: TouchEvent) => {
     const touch = event.touches[0];
@@ -142,8 +147,9 @@ function createRack(holder: HTMLElement): Rack {
   holder.addEventListener("keydown", onKey);
   holder.addEventListener("touchstart", onTouchStart, { passive: true });
   holder.addEventListener("touchmove", onTouchMove, { passive: false });
-  return {
+  const rack: Rack = {
     open: () => {
+      rack.wake?.();
       openedAt ??= performance.now();
       idleSince = openedAt;
     },
@@ -155,7 +161,9 @@ function createRack(holder: HTMLElement): Rack {
       const target = hand ?? (chosen !== null ? rows[chosen]! : reduced ? focus : idleFocus((now - idleSince) / 1000));
       focus = reduced ? target : target + (focus - target) * Math.exp(-RACK_RATE * seconds);
       const presence = openedAt === null ? 0 : reduced ? 1 : Math.min(1, (now - openedAt) / FOCUS_IN_MS) ** 0.6;
-      return { focus, presence, depth: reduced ? REDUCED_DEPTH : 1 };
+      const locked = reduced || hand !== null || chosen !== null;
+      if (locked && Math.abs(focus - target) < 1e-6) focus = target;
+      return { focus, presence, depth: reduced ? REDUCED_DEPTH : 1, settled: locked && focus === target && (openedAt === null || presence === 1) };
     },
     lines: next => {
       rows = next;
@@ -170,6 +178,7 @@ function createRack(holder: HTMLElement): Rack {
       holder.removeEventListener("touchmove", onTouchMove);
     },
   };
+  return rack;
 }
 
 function startFocusInDisplayFace(session: GpuSession, rack: Rack, holder: HTMLElement): () => void {
@@ -219,7 +228,6 @@ function startFocus({ gpu, surface, canvas }: GpuSession, rack: Rack, holder: HT
       params: { resolution: [1, 1], page: [1, 1], lens: [1, 0], tilt: 0.9, focus: 0.5, presence: 0, dark: 0, accent: 1, depth: 1 },
     },
   });
-  const unwatchTone = watchTone(holder, dark => paint.set({ params: { dark: dark ? 1 : 0 } }));
   const unsubscribeError = gpu.onError(error => console.error("Focus Pull could not draw", error));
   const rows = layout.rows.filter(Number.isFinite);
   rack.lines(rows);
@@ -240,12 +248,19 @@ function startFocus({ gpu, surface, canvas }: GpuSession, rack: Rack, holder: HT
       blur.render(frame, texture);
       blurred = true;
     }
-    const { focus, presence, depth } = rack.sample(performance.now());
+    const { focus, presence, depth, settled } = rack.sample(performance.now());
     paint.set({ params: { focus, presence, depth } });
     frame.pass(surface, paint);
+    if (settled) loop.sleep();
+  });
+  rack.wake = loop.wake;
+  const unwatchTone = watchTone(holder, dark => {
+    paint.set({ params: { dark: dark ? 1 : 0 } });
+    loop.wake();
   });
 
   return () => {
+    if (rack.wake === loop.wake) delete rack.wake;
     loop.stop();
     unsubscribeResize();
     unsubscribeError();

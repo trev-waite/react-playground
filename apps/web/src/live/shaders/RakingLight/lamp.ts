@@ -20,8 +20,9 @@ export function approach(current: PointerPlace, target: PointerPlace, seconds: n
 }
 
 export type Lamp = {
+  wake?: () => void;
   open: () => void;
-  sample: (now: number) => { place: PointerPlace; presence: number };
+  sample: (now: number) => { place: PointerPlace; presence: number; settled: boolean };
   stop: () => void;
 };
 
@@ -33,11 +34,14 @@ export function createLamp(stage: HTMLElement): Lamp {
   let last = 0;
   let idleSince = 0;
   const unfollow = followPointer(stage, next => {
+    if (hand !== null) idleSince = performance.now();
     hand = next;
+    lamp.wake?.();
   });
 
-  return {
+  const lamp: Lamp = {
     open: () => {
+      lamp.wake?.();
       openedAt ??= performance.now();
     },
     sample: now => {
@@ -47,8 +51,11 @@ export function createLamp(stage: HTMLElement): Lamp {
       const target = hand ?? (reduced ? place : idleLamp((now - idleSince) / 1000 + 2.4));
       place = reduced ? target : approach(place, target, seconds, hand ? FOLLOW_RATE * 2 : FOLLOW_RATE);
       const presence = openedAt === null ? 0 : reduced ? 1 : presenceAt(now - openedAt);
-      return { place, presence };
+      const held = hand !== null && Math.hypot(place.x - hand.x, place.y - hand.y) < 1e-6;
+      if (held) place = target;
+      return { place, presence, settled: reduced || (held && (openedAt === null || presence === 1)) };
     },
     stop: unfollow,
   };
+  return lamp;
 }

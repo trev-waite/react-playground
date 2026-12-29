@@ -125,6 +125,7 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
   }
 
   const glCanvas = startGlCanvas(canvas, {
+    depth: false,
     maxDpr: 3,
     build: gl => {
       program = linkProgram(gl, FULLSCREEN_VERTEX, ORBS_FRAGMENT);

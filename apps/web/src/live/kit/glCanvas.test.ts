@@ -1,11 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { canvasSize, startGlCanvas, type CanvasSize } from "./glCanvas";
+import { canvasSize, renderScale, startGlCanvas, type CanvasSize } from "./glCanvas";
 import { createFlick } from "./flick";
 
 describe("GL canvas size", () => {
   test("follows the pixel ratio up to its cap", () => {
     expect(canvasSize(300, 200, 3, 2)).toMatchObject({ pixelWidth: 600, pixelHeight: 400, dpr: 2 });
     expect(canvasSize(300, 200, 1, 2)).toMatchObject({ pixelWidth: 300, pixelHeight: 200, dpr: 1 });
+  });
+
+  test("caps intermediate pixels without reducing the canvas or exceeding requested detail", () => {
+    const size = canvasSize(800, 600, 2, 2);
+    expect(renderScale(size, 480_000, 1)).toBe(0.5);
+    expect(renderScale(size, 8_000_000, 1.5)).toBe(1.5);
+    expect(size.pixelWidth).toBe(1600);
   });
 
   test("keeps a huge canvas under its longest side", () => {
@@ -71,6 +78,24 @@ describe("GL canvas on and off screen", () => {
 
   afterEach(() => {
     Object.assign(globalThis, saved);
+  });
+
+  test("only resets backing dimensions that changed while still reporting fractional layout", () => {
+    let writes = 0;
+    let height = 0;
+    Object.defineProperty(canvas, "height", {
+      get: () => height,
+      set: value => {
+        height = value;
+        writes++;
+      },
+    });
+    start();
+    take(TILE);
+    take({ width: 302, height: 200 });
+    take({ width: 302.2, height: 200.1 });
+    expect(writes).toBe(1);
+    expect(drawn.at(-1)?.height).toBe(200.1);
   });
 
   test("redraws at once on screen, and draws its first size wherever it is", () => {
