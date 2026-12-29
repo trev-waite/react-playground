@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { approach, idleLamp, LAMP_RISE_MS, presenceAt } from "./lamp";
+import { approach, createLamp, idleLamp, LAMP_RISE_MS, presenceAt } from "./lamp";
 
 describe("Raking Light lamp", () => {
   test("the light rises from nothing to full and holds there", () => {
@@ -22,6 +22,23 @@ describe("Raking Light lamp", () => {
       expect(y).toBeGreaterThan(0.15);
       expect(y).toBeLessThan(0.65);
     }
+  });
+
+  test("a sleeping lamp does not spend the idle time moving toward new input", () => {
+    const stage = Object.assign(new EventTarget(), {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 100 }),
+    });
+    const lamp = createLamp(stage as unknown as HTMLElement);
+    const move = (clientX: number) => stage.dispatchEvent(Object.assign(new Event("pointermove"), { pointerType: "mouse", clientX, clientY: 50 }));
+    move(25);
+    for (let now = 16; now <= 2000; now += 16) lamp.sample(now);
+    expect(lamp.sample(2016).settled).toBe(true);
+    move(75);
+    const first = lamp.sample(7000);
+    expect(first.settled).toBe(false);
+    expect(first.place.x).toBe(0.25);
+    expect(lamp.sample(7016).place.x).toBeGreaterThan(first.place.x);
+    lamp.stop();
   });
 
   test("following the hand closes the gap at the same pace whatever the frame rate", () => {

@@ -155,7 +155,6 @@ function createRack(holder: HTMLElement): Rack {
     },
     sample: now => {
       const seconds = last ? Math.min(0.05, (now - last) / 1000) : 0;
-      last = now;
       if (hand !== null) idleSince = now;
       if (chosen !== null) idleSince = now;
       const target = hand ?? (chosen !== null ? rows[chosen]! : reduced ? focus : idleFocus((now - idleSince) / 1000));
@@ -163,7 +162,9 @@ function createRack(holder: HTMLElement): Rack {
       const presence = openedAt === null ? 0 : reduced ? 1 : Math.min(1, (now - openedAt) / FOCUS_IN_MS) ** 0.6;
       const locked = reduced || hand !== null || chosen !== null;
       if (locked && Math.abs(focus - target) < 1e-6) focus = target;
-      return { focus, presence, depth: reduced ? REDUCED_DEPTH : 1, settled: locked && focus === target && (openedAt === null || presence === 1) };
+      const settled = locked && focus === target && (openedAt === null || presence === 1);
+      last = settled ? 0 : now;
+      return { focus, presence, depth: reduced ? REDUCED_DEPTH : 1, settled };
     },
     lines: next => {
       rows = next;

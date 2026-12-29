@@ -46,14 +46,15 @@ export function createLamp(stage: HTMLElement): Lamp {
     },
     sample: now => {
       const seconds = last ? Math.min(0.05, (now - last) / 1000) : 0;
-      last = now;
       if (hand) idleSince = now;
       const target = hand ?? (reduced ? place : idleLamp((now - idleSince) / 1000 + 2.4));
       place = reduced ? target : approach(place, target, seconds, hand ? FOLLOW_RATE * 2 : FOLLOW_RATE);
       const presence = openedAt === null ? 0 : reduced ? 1 : presenceAt(now - openedAt);
       const held = hand !== null && Math.hypot(place.x - hand.x, place.y - hand.y) < 1e-6;
       if (held) place = target;
-      return { place, presence, settled: reduced || (held && (openedAt === null || presence === 1)) };
+      const settled = reduced || (held && (openedAt === null || presence === 1));
+      last = settled ? 0 : now;
+      return { place, presence, settled };
     },
     stop: unfollow,
   };
