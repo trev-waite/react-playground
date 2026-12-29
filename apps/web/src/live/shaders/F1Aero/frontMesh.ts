@@ -234,8 +234,10 @@ export function* nose(car: Mesher) {
   // Lift the painted skin clear. The seat and steering stay with the survival cell.
   headrest(car);
   panel([0, 0.82, 0]);
+  car.mark("nose");
   seat(car);
   grid(carbon, 1, 1, (u, v) => [mix(-2.45, -2.2, u), 0.325, (v - 0.5) * 0.414]);
+  car.mark("seat");
   tube(graphite, [-2.36, 0.46, 0], [-2.188, 0.516, 0], 0.023);
   fairing(
     weave,
@@ -262,16 +264,20 @@ export function* nose(car: Mesher) {
     tube(orange, [-2.17, 0.5, s * 0.065], [-2.159, 0.5, s * 0.065], 0.012);
     for (const h of [0.5, 0.565]) ellipsoid(alloy, [-2.168, h, s * 0.084], 0.006, 0.009, 0.009);
   }
+  car.mark("steering");
   // Stand-ins seen from outside. The detailed cockpit replaces them up close, with the same seat.
   panel([0, 0, 0], "standIn");
   for (const s of [-1, 1]) {
     halo(car, s);
   }
   pillar(car);
+  car.mark("halo");
   panel([0, 0.82, 0]);
   for (const s of [-1, 1]) {
     fixedFrontPlanes(car, s);
+    car.mark("front");
     endplate(car, s);
+    car.mark("frontPlate");
     for (const v of [flapRoot, flapTip]) {
       const a = frontPoint(2, 0, v, 0, s);
       tube(graphite, frontPoint(1, 0.87, v, 0, s), a, 0.006);
@@ -281,6 +287,7 @@ export function* nose(car: Mesher) {
     for (const v of s > 0 ? [0, 0.35, 0.8] : [0.35, 0.8]) bracket(car, frontPoint(0, 0.88, v, 1, s), frontPoint(1, 0.05, v, 1, s), 0.003);
     for (const v of [0.25, 0.4]) bracket(car, frontPoint(1, 0.9, v, 1, s), frontPoint(2, 0, v, 0, s), 0.005);
     pylon(car, s);
+    car.mark("front");
     panel();
     car.removable = true;
     yield;

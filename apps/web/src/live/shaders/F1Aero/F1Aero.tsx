@@ -7,6 +7,7 @@ import { driveRatio, finalDrive } from "./drivetrain";
 import styles from "./F1Aero.module.css";
 import { coefficients, heavedBy, parkedAt, settled, totals } from "./loads";
 import { clamp } from "./maths";
+import { parts, type Part } from "./parts";
 import { PhysicsNotes } from "./PhysicsNotes";
 import { raceCar } from "./raceCar";
 import { RaceControls } from "./RaceControls";
@@ -40,6 +41,7 @@ const stillness = () => typeof matchMedia === "function" && matchMedia("(prefers
 
 /** A 2026 F1 car in moving air, its power unit and its cockpit, each open to look around and adjust. */
 export function F1Aero() {
+  const [selected, setPart] = useState<Part>();
   const [setup, setSetup] = useState(baseline);
   const [drive, setDrive] = useState<Drive | null>(null);
   const [focus, focusOn] = useState<keyof typeof views>("Full");
@@ -121,7 +123,7 @@ export function F1Aero() {
     const instance = tunnel(
       { canvas: canvas.current!, probe: probe.current!, status: status.current!, tags: tags.current!, spots: spots.current! },
       state.current,
-      { onReduce: () => pause(true), onPlay: () => play.current?.click(), onFail: () => fail(true), onInterior: setInterior },
+      { onPart: setPart, onReduce: () => pause(true), onPlay: () => play.current?.click(), onFail: () => fail(true), onInterior: setInterior },
     );
     sim.current = instance;
     return () => {
@@ -144,6 +146,7 @@ export function F1Aero() {
     sim.current?.wake();
   }
   function aim(view: Partial<Settings["view"]>, away = false) {
+    setPart(undefined);
     Object.assign(state.current.view, { panX: 0, panY: 0, panZ: 0 }, view);
     root.current!.toggleAttribute("data-away", away);
     probe.current!.hidden = true;
@@ -196,6 +199,17 @@ export function F1Aero() {
     // Its button leaves with nothing left to put back.
     play.current?.focus({ preventScroll: true });
   }
+  useEffect(() => {
+    if (!selected) return;
+    function dismiss(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setPart(undefined);
+      }
+    }
+    document.addEventListener("keydown", dismiss, true);
+    return () => document.removeEventListener("keydown", dismiss, true);
+  }, [selected]);
   const covered = cockpit ? "cockpit" : "engine";
   const notice = failed
     ? "WebGL 2 is needed for the model. Force estimates remain available."
@@ -242,8 +256,20 @@ export function F1Aero() {
       <canvas
         ref={canvas}
         tabIndex={0}
-        aria-label={cockpit ? "Silverstone. W accelerates, S brakes, A and D steer. Q shifts down and E shifts up. Space plays or pauses." : "2026 F1 aerodynamic model. Drag or use arrows to orbit. Pinch a part to zoom in on it, or use plus and minus. Hold Shift to slide. Double-click or Home restores the camera. Space plays or pauses."}
+        aria-label={cockpit ? "Silverstone. W accelerates, S brakes, A and D steer. Q shifts down and E shifts up. Space plays or pauses." : "2026 F1 aerodynamic model. Tap a part to learn about it. Drag or use arrows to orbit. Pinch a part to zoom in on it, or use plus and minus. Hold Shift to slide. Double-click or Home restores the camera. Space plays or pauses."}
       />
+      {selected && (
+        <div className={styles.part} aria-label="Part information" role="group" data-overlay>
+          <div role="status">
+            <b>{parts[selected][0]}</b>
+            {parts[selected][1]}
+          </div>
+          <button type="button" aria-label="Close part information" onClick={() => {
+            setPart(undefined);
+            canvas.current?.focus({ preventScroll: true });
+          }}>×</button>
+        </div>
+      )}
       <RaceControls car={car} spots={spots} active={cockpit} />
       <div ref={tags} className={styles.tags} role="group" aria-label="Vortex names" hidden={!vortices || !!drive} />
       <div ref={probe} className={styles.probe} hidden>
@@ -532,8 +558,8 @@ export function F1Aero() {
           <span className={hint ? styles.hint : `${styles.hint} ${styles.orbit}`}>
             {hint ?? (
               <>
-                <span>Drag to {cockpit ? "look around" : "orbit"} · pinch to zoom</span>
-                <span>, or Ctrl + scroll</span>
+                <span>{cockpit ? "Drag to look around · pinch to zoom" : "Tap a part · drag to orbit"}</span>
+                <span>{cockpit ? ", or Ctrl + scroll" : " · pinch to zoom"}</span>
               </>
             )}
           </span>

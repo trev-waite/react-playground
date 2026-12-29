@@ -202,6 +202,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+.root .part,
 .root .probe {
   position: absolute;
   pointer-events: none;
@@ -233,6 +234,33 @@
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
+}
+
+.root .part {
+  top: max(84px, 15%);
+  left: 50%;
+  width: min(262px, 100% - 24px);
+  transform: translateX(-50%);
+  white-space: normal;
+  line-height: 1.4;
+  padding: 10px 36px 10px 12px;
+}
+
+.root .part b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.root .part button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 36px;
+  height: 36px;
+  font-size: 20px;
+  color: var(--muted);
 }
 
 .root button:focus-visible {

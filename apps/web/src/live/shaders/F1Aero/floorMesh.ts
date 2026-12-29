@@ -40,6 +40,7 @@ export function* floorBody(car: Mesher) {
   }
   /** The sidewall's foot, level with the floor ahead of the corner. */
   const sill = (x: number) => step - 0.015 * smooth((x - corner) / 0.16);
+  car.mark("floor");
   // From the kick to the corner the tunnel rises inside the flat outer floor.
   const roof = (x: number, v: number): V => [x, step + ramp(x), mix(-wall, wall, v)];
   grid(weave, 40, 24, (u, v) => roof(mix(rampStart, exit, u), v));
@@ -91,6 +92,7 @@ export function* floorBody(car: Mesher) {
       30,
       24,
     );
+    car.mark("diffuser");
     // Rounded outer edge, rolling up towards the fences.
     grid(weave, 72, 8, (u, v) => {
       const x = mix(lead + 0.02, lipStart, u);
@@ -105,6 +107,7 @@ export function* floorBody(car: Mesher) {
     yield;
     floorCorner(car, s);
     yield;
+    car.mark("floor");
     // The roof turns down into the sidewall round a wide corner.
     grid(weave, 32, 8, (u, v) => {
       const x = mix(rampStart, exit, u);
@@ -148,6 +151,7 @@ export function* floorBody(car: Mesher) {
     const [x, y] = roof(exit, v);
     return [x, y + (podCrest(x) - y) * u, mix(-1, 1, v) * mix(wall - roofCorner(x), podBase, u)];
   });
+  car.mark("diffuser");
   grid(weave, 10, 72, (u, v) => {
     const [x, y, z] = ahead(lead, v);
     const thick = floorTop(x, z) - y;

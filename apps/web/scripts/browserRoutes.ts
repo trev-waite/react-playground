@@ -573,6 +573,11 @@ async function checkF1Vortices(page: Page) {
 
 async function checkF1Pressure(page: Page) {
   const { card, button } = await openF1Aero(page);
+  const info = card.getByRole("group", { name: "Part information" });
+  await card.locator("canvas").first().click();
+  expect(await info.getByText("Sidepod", { exact: true }).isVisible(), "the centre of the car should identify the sidepod");
+  await button("Close part information").click();
+  expect(!(await info.isVisible()), "closing the part description should clear the view");
   await button("Vortices").click();
   await button("Pressure").click();
   expect((await button("Vortices").getAttribute("aria-pressed")) === "false", "F1 Aero shows pressure or vortices, not both");
