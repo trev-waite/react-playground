@@ -7,7 +7,9 @@ export function driverKeys(root: HTMLElement, car: RaceCar) {
   function driveKey(event: KeyboardEvent) {
     const key = event.key.toLowerCase();
     const down = event.type === "keydown";
-    if (down && (event.metaKey || event.ctrlKey || event.altKey || event.repeat || !/^[wasdqe]$/.test(key))) return;
+    if (down && (event.metaKey || event.ctrlKey || event.altKey || !/^[wasdqe]$/.test(key))) return;
+    // A pedal or steering key held since before this attached only ever sends repeats.
+    if (event.repeat && (/[qe]/.test(key) || heldKeys.has(key))) return;
     if (!down && !heldKeys.delete(key)) return;
     event.preventDefault();
     if (key === "q" || key === "e") {

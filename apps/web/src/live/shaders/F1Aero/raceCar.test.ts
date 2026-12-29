@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { driverKeys } from "./driverKeys";
 import { batterySize, controls, isDial, motorLimit, raceCar, type RaceCar } from "./raceCar";
 import { wheelMesh, wheelPose, wheelTargets } from "./raceWheel";
 import { lapLength, station } from "./silverstone";
@@ -156,6 +157,38 @@ test("a stopped car holds its heading while the wheel turns", () => {
   car.set({ steer: 1 });
   run(car, 1);
   expect(car.state.heading).toBeCloseTo(heading, 6);
+});
+
+test("a key still held when the driver's keys attach again drives on, and a held shift key shifts once", () => {
+  const page = new EventTarget();
+  const root = new EventTarget() as HTMLElement;
+  const before = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { value: page, configurable: true });
+  try {
+    const key = (type: string, key: string, repeat = false) =>
+      (type === "keydown" ? root : page).dispatchEvent(Object.assign(new Event(type), { key, repeat }));
+    const car = make();
+    const detach = driverKeys(root, car);
+    key("keydown", "w");
+    expect(car.state.throttle).toBe(1);
+    detach();
+    expect(car.state.throttle).toBe(0);
+
+    const detachAgain = driverKeys(root, car);
+    key("keydown", "w", true);
+    expect(car.state.throttle).toBe(1);
+    key("keyup", "w");
+    expect(car.state.throttle).toBe(0);
+
+    const { gear } = car.state;
+    key("keydown", "e");
+    key("keydown", "e", true);
+    expect(car.state.gear).toBe(gear + 1);
+    detachAgain();
+  } finally {
+    if (before) Object.defineProperty(globalThis, "window", before);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
 });
 
 test("Silverstone closes at the line and keyboards release to centre", () => {
