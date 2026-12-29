@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { createFlock, DRAWN, MINDED, STEP, type Flock } from "./flock";
+import { HALF } from "./shaders";
 
 function dice(seed: number) {
   let state = seed;
@@ -21,7 +22,7 @@ const reach = (flock: Flock) => {
 };
 
 test("each bird minds exactly its nearest seven, whatever the flock has been through", () => {
-  const flock = createFlock(500, dice(5));
+  const flock = createFlock(500, HALF, dice(5));
   for (const seconds of [STEP, 3, 1.5]) {
     run(flock, seconds);
     for (let bird = 0; bird < flock.count; bird += 7) {
@@ -35,7 +36,7 @@ test("each bird minds exactly its nearest seven, whatever the flock has been thr
 });
 
 test("an alarm passes from bird to bird, to many the falcon never came near", () => {
-  const flock = createFlock(1500, dice(6));
+  const flock = createFlock(1500, HALF, dice(6));
   run(flock, 5);
   expect(flock.alarmed).toBe(0);
   flock.stoop(...flock.center, [1, 0]);
@@ -55,9 +56,9 @@ test("an alarm passes from bird to bird, to many the falcon never came near", ()
 });
 
 test("the falcon goes among the birds and is gone, and the flock splits, then closes as if it had not come", () => {
-  const flock = createFlock(1200, dice(7));
+  const flock = createFlock(1200, HALF, dice(7));
   // The same flock left alone, since one spreads and gathers by itself too.
-  const calm = createFlock(1200, dice(7));
+  const calm = createFlock(1200, HALF, dice(7));
   run(flock, 6);
   run(calm, 6);
   flock.stoop(90, 90, 90, [0, 1]);
@@ -77,4 +78,28 @@ test("the falcon goes among the birds and is gone, and the flock splits, then cl
   expect(flock.falcon).toBeNull();
   expect(reach(flock) / reach(calm)).toBeLessThan(1.15);
   for (let bird = 0; bird < flock.count; bird++) expect(Math.max(...Array.from(placeOf(flock, bird), Math.abs))).toBeLessThan(100);
+});
+
+test("the falcon comes from nothing outside the box and goes to nothing outside it, and turns for a second tap without a jump", () => {
+  for (const again of [0.2, 0.8, 1.6, 2.4, 3.6, 4.6]) {
+    const flock = createFlock(300, HALF, dice(8));
+    run(flock, 5);
+    flock.stoop(...flock.center, [1, 0]);
+    let size = flock.falconShown;
+    let last = { ...flock.falcon! };
+    expect(size).toBe(0);
+    for (let time = 0; time < 14; time += STEP) {
+      if (Math.abs(time - again) < STEP / 2) flock.stoop(...flock.center, [1, 0]);
+      flock.advance(STEP);
+      expect(Math.abs(flock.falconShown - size)).toBeLessThan(0.16);
+      size = flock.falconShown;
+      const { falcon } = flock;
+      if (!falcon) break;
+      const speeds = Math.hypot(falcon.vx, falcon.vy, falcon.vz) * Math.hypot(last.vx, last.vy, last.vz);
+      expect((falcon.vx * last.vx + falcon.vy * last.vy + falcon.vz * last.vz) / speeds).toBeGreaterThan(Math.cos(0.15));
+      if (size === 1) expect(Math.abs(falcon.roll - last.roll)).toBeLessThan(0.5);
+      last = { ...falcon };
+    }
+    expect(flock.falcon).toBeNull();
+  }
 });

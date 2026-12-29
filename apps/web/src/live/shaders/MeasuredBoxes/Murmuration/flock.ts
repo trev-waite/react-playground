@@ -29,7 +29,18 @@ const ROLL_SECONDS = 0.13;
 /** Beyond this from the middle of the box, birds are turned back. */
 const BOUNDS = [74, 62, 74] as const;
 
+/** How fast it flies among the birds, and how much faster it comes down on them from far off. */
 const FALCON_SPEED = 46;
+const STOOPING = 44;
+const FALCON_TURN = 3.2;
+const FALCON_ROLL_SECONDS = 0.18;
+/** It comes from this far outside the box's sides, and grows from nothing over the way in from there; out again, it shrinks to nothing. */
+const BEYOND = 28;
+const GROWN_BY = 32;
+/** Its number, as each starling has one, which sets how it beats its wings: slowly, and without rests. */
+const FALCON_OWN = -1.1;
+/** Seconds after which it gives up on a place it has not reached. */
+const GIVES_UP = 6;
 const FEAR_REACH = 24;
 /** For a while after it strikes, birds go on leaving its path to either side: how hard, for how long, and how near to it. */
 const PARTING = 46;
@@ -46,12 +57,13 @@ const FAINTEST = 0.3;
 /** Numbers kept for each bird in what the picture is drawn from: where it was, where it is, its way, roll, and own number. */
 export const DRAWN = 11;
 
-/** `aim` is the place among the birds it dives at, which moves on with them, until it gets there. */
-type Falcon = { x: number; y: number; z: number; vx: number; vy: number; vz: number; aim: [number, number, number] | null; age: number; drawn: Float32Array };
+/** `aim` is the place among the birds it dives at, which moves on with them, until it gets there; `closing` once it is headed for it. */
+type Falcon = { x: number; y: number; z: number; vx: number; vy: number; vz: number; aim: [number, number, number] | null; closing: boolean; age: number; roll: number; drawn: Float32Array };
 
 export type Flock = ReturnType<typeof createFlock>;
 
-export function createFlock(count: number, random: () => number = Math.random) {
+/** `half` is half of the box's side. */
+export function createFlock(count: number, half: number, random: () => number = Math.random) {
   /** Per bird: x, y, z, then the way it flies, then how it turns, as three threes; swapped as birds are put in order. */
   let place = new Float32Array(count * 3);
   let way = new Float32Array(count * 3);
@@ -192,30 +204,44 @@ export function createFlock(count: number, random: () => number = Math.random) {
     if (!falcon) return;
     falcon.age += STEP;
     const { aim } = falcon;
+    const was = Math.hypot(falcon.vx, falcon.vy, falcon.vz);
+    const [fx, fy, fz] = [falcon.vx / was, falcon.vy / was, falcon.vz / was];
+    let speed = FALCON_SPEED;
     if (aim) {
       for (let i = 0; i < count * 3; i++) aim[i % 3]! += (way[i]! / count) * STEP;
       const [dx, dy, dz] = [aim[0] - falcon.x, aim[1] - falcon.y, aim[2] - falcon.z];
       const far = Math.hypot(dx, dy, dz);
-      const toward = 9 * STEP * (FALCON_SPEED / far);
-      falcon.vx += dx * toward;
-      falcon.vy += dy * toward;
-      falcon.vz += dz * toward;
-      const past = dx * falcon.vx + dy * falcon.vy + dz * falcon.vz < 0;
-      if (far < 6 || (past && far < 20)) {
+      const ahead = (dx * fx + dy * fy + dz * fz) / far;
+      speed += STOOPING * Math.min(1, Math.max(0, (far - 20) / 60)) * Math.max(0, ahead);
+      if (far < 6 || (falcon.closing && ahead < 0 && far < 20) || falcon.age > GIVES_UP) {
         falcon.aim = null;
-        const flat = Math.hypot(falcon.vx, falcon.vz) || 1;
-        const steep = falcon.vy / FALCON_SPEED;
-        gap = { at: [falcon.x, falcon.y, falcon.z], up: [(-falcon.vx / flat) * steep, flat / FALCON_SPEED, (-falcon.vz / flat) * steep], since: 0 };
+        const flat = Math.hypot(fx, fz) || 1;
+        gap = { at: [falcon.x, falcon.y, falcon.z], up: [(-fx / flat) * fy, flat, (-fz / flat) * fy], since: 0 };
+      } else {
+        falcon.closing = ahead > 0;
+        // Round toward it no faster than wings can carry it. Straight away from it, either way round will do.
+        const [sx, sy, sz] = [dx / far - fx * ahead, dy / far - fy * ahead, dz / far - fz * ahead];
+        const aside = Math.hypot(sx, sy, sz);
+        const turn = Math.min(FALCON_TURN * STEP, Math.atan2(aside, ahead));
+        const [px, py, pz] = aside > 1e-3 ? [sx / aside, sy / aside, sz / aside] : [fz, 0, -fx];
+        falcon.vx = fx * Math.cos(turn) + px * Math.sin(turn);
+        falcon.vy = fy * Math.cos(turn) + py * Math.sin(turn);
+        falcon.vz = fz * Math.cos(turn) + pz * Math.sin(turn);
       }
     } else falcon.vy += (falcon.y < 0 ? 60 : 24) * STEP;
-    const speed = Math.hypot(falcon.vx, falcon.vy, falcon.vz);
-    for (const axis of ["vx", "vy", "vz"] as const) falcon[axis] *= FALCON_SPEED / speed;
-    falcon.drawn.set([falcon.x, falcon.y, falcon.z]);
+    // It gathers and loses speed over a moment, not at once.
+    const kept = was + (speed - was) * (1 - Math.exp(-3 * STEP));
+    const now = Math.hypot(falcon.vx, falcon.vy, falcon.vz);
+    for (const axis of ["vx", "vy", "vz"] as const) falcon[axis] *= kept / now;
+    // It leans into its turns, as they do.
+    const turning = (fz * falcon.vx - fx * falcon.vz) / kept / STEP;
+    falcon.roll += (Math.atan((turning * kept) / GRAVITY) - falcon.roll) * (1 - Math.exp(-STEP / FALCON_ROLL_SECONDS));
+    const from = [falcon.x, falcon.y, falcon.z];
     falcon.x += falcon.vx * STEP;
     falcon.y += falcon.vy * STEP;
     falcon.z += falcon.vz * STEP;
-    falcon.drawn.set([falcon.x, falcon.y, falcon.z, falcon.vx, falcon.vy, falcon.vz], 3);
-    if (falcon.age > 8 || Math.max(Math.abs(falcon.x), Math.abs(falcon.z)) > 150 || falcon.y > 130) falcon = null;
+    falcon.drawn.set([...from, falcon.x, falcon.y, falcon.z, falcon.vx, falcon.vy, falcon.vz, falcon.roll, FALCON_OWN]);
+    if (!falcon.aim && Math.max(...from.map(Math.abs)) > half + BEYOND) falcon = null;
   }
 
   function fly() {
@@ -228,6 +254,7 @@ export function createFlock(count: number, random: () => number = Math.random) {
     const homeX = 26 * Math.sin(seconds * 0.171) + 9 * Math.sin(seconds * 0.43);
     const homeY = 12 + 12 * Math.sin(seconds * 0.127 + 1);
     const homeZ = 26 * Math.cos(seconds * 0.143) + 9 * Math.sin(seconds * 0.37 + 2);
+    const quick2 = falcon ? falcon.vx ** 2 + falcon.vy ** 2 + falcon.vz ** 2 : 1;
     for (let i = 0; i < count; i++) {
       const at = i * 3;
       const x = place[at]!;
@@ -299,7 +326,7 @@ export function createFlock(count: number, random: () => number = Math.random) {
         const far = Math.sqrt(dx * dx + dy * dy + dz * dz) + 0.1;
         if (far < FEAR_REACH) {
           // Out of its path, rather than straight away from it.
-          const along = (dx * falcon.vx + dy * falcon.vy + dz * falcon.vz) / FALCON_SPEED ** 2;
+          const along = (dx * falcon.vx + dy * falcon.vy + dz * falcon.vz) / quick2;
           const px = dx - falcon.vx * along;
           const py = dy - falcon.vy * along;
           const pz = dz - falcon.vz * along;
@@ -401,6 +428,13 @@ export function createFlock(count: number, random: () => number = Math.random) {
     get falcon(): Readonly<Falcon> | null {
       return falcon;
     },
+    /** How much of its full size the falcon is shown at, from 0 to 1, where it has got to. */
+    get falconShown() {
+      if (!falcon) return 0;
+      const [x, y, z] = [0, 1, 2].map(axis => Math.abs(falcon!.drawn[axis]! + (falcon!.drawn[axis + 3]! - falcon!.drawn[axis]!) * this.share)) as [number, number, number];
+      const t = Math.min(1, Math.max(0, (half + BEYOND - Math.max(x, y, z)) / GROWN_BY));
+      return t * (2 - t);
+    },
     /** How many birds an alarm has reached in the last moment. */
     get alarmed() {
       let sum = 0;
@@ -427,7 +461,7 @@ export function createFlock(count: number, random: () => number = Math.random) {
         ahead -= STEP;
       }
     },
-    /** Sends a falcon down through the birds nearest a place, from the side `from` points to. */
+    /** Sends a falcon down through the birds nearest a place, from outside the box, on the side that `from` points to or the one across from it, whichever is nearer. */
     stoop(x: number, y: number, z: number, from: readonly [number, number]) {
       let nearest = 0;
       let least = Infinity;
@@ -437,18 +471,20 @@ export function createFlock(count: number, random: () => number = Math.random) {
       }
       // Well inside the flock, not its edge.
       const { center } = this;
-      const [ax, ay, az] = [0, 1, 2].map(axis => place[nearest * 3 + axis]! * 0.6 + center[axis]! * 0.4) as [number, number, number];
+      const aim = [0, 1, 2].map(axis => place[nearest * 3 + axis]! * 0.6 + center[axis]! * 0.4) as [number, number, number];
       if (falcon) {
         // The one already here wheels round for it.
-        falcon.aim = [ax, ay, az];
+        falcon.aim = aim;
+        falcon.closing = false;
         falcon.age = 0;
         return;
       }
-      const [fx, fz] = [from[0] * 58, from[1] * 58];
-      const drop = 58;
-      const run = Math.hypot(fx, fz, drop);
-      const speed = FALCON_SPEED / run;
-      falcon = { x: ax + fx, y: ay + drop, z: az + fz, aim: [ax, ay, az], vx: -fx * speed, vy: -drop * speed, vz: -fz * speed, age: 0, drawn: new Float32Array(DRAWN).fill(1e4) };
+      const side = aim[0] * from[0] + aim[2] * from[1] < 0 ? -1 : 1;
+      const back = [from[0] * side, 1, from[1] * side].map(part => part / Math.SQRT2);
+      const run = Math.min(...back.map((part, axis) => (half + BEYOND - aim[axis]! * Math.sign(part)) / Math.max(1e-3, Math.abs(part))));
+      const [px, py, pz] = back.map((part, axis) => aim[axis]! + part * run) as [number, number, number];
+      const [vx, vy, vz] = back.map(part => -part * (FALCON_SPEED + STOOPING)) as [number, number, number];
+      falcon = { x: px, y: py, z: pz, vx, vy, vz, aim, closing: true, age: 0, roll: 0, drawn: Float32Array.of(px, py, pz, px, py, pz, vx, vy, vz, 0, FALCON_OWN) };
     },
   };
 }

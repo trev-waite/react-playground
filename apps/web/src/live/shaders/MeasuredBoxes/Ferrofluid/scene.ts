@@ -6,14 +6,16 @@ import { createBlob, HALF } from "./blob";
 import { buildRenderer } from "./renderer";
 
 /** From the magnet's coming to every spike standing, and from its going to the drop nearly round again. */
-const STANDING_AFTER = 3;
-const ROUND_AFTER = 7;
+const STANDING_AFTER = 3.4;
+const ROUND_AFTER = 9.5;
 /** How far from the middle the magnet may be led, so the spikes about it stay in the box. */
 const LEASH = 1;
 
 export function ferrofluid(): Scene {
   const box = boxOf(HALF, HALF * 5);
   const blob = createBlob();
+  /** The last magnet came by itself, not because someone tapped. */
+  let unbidden = false;
 
   function under(view: View, at: Place): Vector {
     const [x, y, z] = levelWith(view, box.distance, at, blob.place);
@@ -43,17 +45,24 @@ export function ferrofluid(): Scene {
     advance: seconds => blob.advance(seconds),
 
     tap(view, at) {
-      if (blob.drawn) {
+      // Whoever taps while one is coming in by itself is asking for it, not sending it away.
+      const asked = unbidden && blob.magnet.state === "coming";
+      unbidden = false;
+      const goal = at ? under(view, at) : blob.place;
+      if (asked) blob.lead(goal);
+      else if (blob.drawn) {
         blob.release(across(view, -1));
         return { said: "The magnet flies out and the liquid pulls itself round again, shedding drops.", stillAfter: ROUND_AFTER };
-      }
-      bring(view, at ? under(view, at) : blob.place);
+      } else bring(view, goal);
       return { said: "A magnet flies in, and the liquid closes round it and stands in spikes.", stillAfter: STANDING_AFTER };
     },
 
     show(view) {
       if (blob.drawn) blob.release(across(view, -1));
-      else bring(view, blob.place);
+      else {
+        unbidden = true;
+        bring(view, blob.place);
+      }
     },
 
     hover(view, at) {

@@ -98,7 +98,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
     gl.bindVertexArray(starlings.array);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, STROKES * 6, flock.count);
     if (!flock.falcon) return;
-    gl.uniform1f(at.bird.larger, FALCON_LARGER);
+    gl.uniform1f(at.bird.larger, FALCON_LARGER * flock.falconShown);
     gl.uniform1f(at.bird.strength, dark);
     gl.bindVertexArray(hunter.array);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, STROKES * 6, 1);
