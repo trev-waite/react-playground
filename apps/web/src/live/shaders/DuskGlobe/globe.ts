@@ -7,7 +7,7 @@ import { createOrbit, type Point, type Stroke } from "./orbit";
 import { ballIn } from "./view";
 
 const TAP_SLOP = 6;
-/** How far above and below the ball a drag still turns it, in its radiuses. Past that a finger scrolls the page. */
+/** How far above and below the ball a drag beside it still turns it, in its radiuses. Past that a finger scrolls the page. */
 const MARGIN = 0.25;
 /** Strokes made on opening and in a grid. A round of them ends at the height it began. */
 const OPENING: Stroke = { from: [-0.7, 0.25], to: [0.55, 0.5], bow: 0.2, seconds: 1.3 };
@@ -61,8 +61,8 @@ export function startGlobe({ root, surface, frame, shows }: GlobeParts) {
   let hand: { at: Point; moved: boolean } | null = null;
   let anew = false;
   let tapped: Point | null = null;
-  /** `stirs` when it began on the ball. Begun beside it, a drag only turns it. */
-  let press: { id: number; x: number; y: number; at: Point; moved: boolean; stirs: boolean } | null = null;
+  /** Begun on the ball, a drag stirs; begun beside it, it turns the ball. A mouse stirs without a drag, so its drag on the ball does both. */
+  let press: { id: number; x: number; y: number; at: Point; moved: boolean; stirs: boolean; turns: boolean } | null = null;
   let opened = false;
   let showing = false;
   let untilShow = 1;
@@ -153,7 +153,7 @@ export function startGlobe({ root, surface, frame, shows }: GlobeParts) {
   function lead(event: PointerEvent) {
     const at = pointed(event);
     if (at && press) {
-      orbit.turn(press.at, at);
+      if (press.turns) orbit.turn(press.at, at);
       press.at = at;
     }
     if (!hand) anew = true;
@@ -168,7 +168,7 @@ export function startGlobe({ root, surface, frame, shows }: GlobeParts) {
   }
 
   function letGo() {
-    if (press) orbit.release(!press.moved);
+    if (press?.turns) orbit.release(!press.moved);
     press = null;
     hand = null;
     loop.wake();
@@ -177,8 +177,9 @@ export function startGlobe({ root, surface, frame, shows }: GlobeParts) {
   surface.addEventListener("pointerdown", event => {
     const at = pointed(event);
     if (press || !event.isPrimary || event.button !== 0 || !at || !nearBall(at)) return;
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY, at, moved: false, stirs: onBall(at) };
-    orbit.hold();
+    const stirs = onBall(at);
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, at, moved: false, stirs, turns: !stirs || event.pointerType === "mouse" };
+    if (press.turns) orbit.hold();
     surface.setPointerCapture(event.pointerId);
     hand = null;
     lead(event);
@@ -204,7 +205,7 @@ export function startGlobe({ root, surface, frame, shows }: GlobeParts) {
   surface.addEventListener("pointerleave", () => {
     if (!press) letGo();
   }, options);
-  // A finger that lands on the ball or beside it turns it whichever way it goes; one well above or below scrolls the page.
+  // A finger that lands on the ball or beside it keeps hold whichever way it goes; one well above or below scrolls the page.
   surface.addEventListener("touchmove", event => {
     if (event.touches.length > 1) letGo();
     else if (press && event.cancelable) event.preventDefault();

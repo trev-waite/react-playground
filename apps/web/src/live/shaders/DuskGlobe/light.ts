@@ -1,17 +1,23 @@
 import { FRAME, SPACE } from "./space";
+import { SHADED, SUN } from "./view";
 import { LEANING } from "./water";
 
 export const CAUSTIC_CELLS = 512;
 /** The light folds over at its brightest edge, finer than a cell, so each cell is covered by parts. */
 export const CAUSTIC_SAMPLES = 4;
 export const THROWN_CELLS = 64;
+/** How far from the light's way through the middle of the ball its shadow ends, in its radiuses. */
+const SHADOW_ENDS = 1.04;
+/** The box of cells round that shadow, the only ones whose light is seen: its left, top, width, and height. */
+export const SEEN_CELLS = shadowCells();
 /** The net of rays is rings round the pool, so many of so many rays, sent from each of some spots on the light. */
 const RINGS = 44;
 const ROUND = 224;
-/** Spots on the light in all, how many of them are cast each frame, and how much of the picture of it those renew. */
-export const SPOTS = 16;
+/** Spots on the light in all, and how many of them are cast at a time. */
+const SPOTS = 16;
 export const CAST = 2;
-export const RENEWS = 0.14;
+/** Each cast is kept until the same spots are cast again, so the light on the table always comes from all of them. */
+export const CASTS = SPOTS / CAST;
 
 /**
  * Follows a net of rays from the light through the glass, the air, and the moving water, to where each comes down on
@@ -103,19 +109,36 @@ fn land(ray: Ray) -> @location(0) vec4f {
   let up = dpdy(ray.crossed);
   if (ray.kept <= 0.0 || (ray.met < 1.0) != (ray.wet == 1u)) { discard; }
   let bright = min(8.0, abs(along.x * up.y - along.y * up.x) * ${(CAUSTIC_CELLS ** 2).toFixed(1)} / (4.0 * SHADED * SHADED * SUN.y));
-  return vec4f(bright * ray.kept, 0.0, 0.0, 1.0);
+  return vec4f(bright * ray.kept / ${SPOTS}.0, 0.0, 0.0, 1.0);
 }`;
 
-/** Takes away the share of the light that is to be renewed. */
-export const FADE = /* wgsl */ `
+/** The light of every spot together. */
+export const GATHER = /* wgsl */ `
 @vertex
 fn all_(@builtin(vertex_index) vertex: u32) -> @builtin(position) vec4f {
   return vec4f(f32((vertex << 1u) & 2u) * 2.0 - 1.0, f32(vertex & 2u) * 2.0 - 1.0, 0.0, 1.0);
 }
 @fragment
-fn none() -> @location(0) vec4f {
-  return vec4f(0.0);
+fn together(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  var light = 0.0;
+  for (var index = 0; index < ${CASTS}; index++) { light += textureLoad(casts, vec2i(at.xy), index, 0).r; }
+  return vec4f(light, 0.0, 0.0, 1.0);
 }`;
+
+function shadowCells(): [number, number, number, number] {
+  const [x, y, z] = SUN;
+  const span = (lean: number) => {
+    const middle = -lean / y;
+    const reach = SHADOW_ENDS * Math.hypot(1, lean / y);
+    const cellAt = (place: number) => (place / (2 * SHADED) + 0.5) * CAUSTIC_CELLS;
+    // One more cell at each end, for its light is smoothed with its neighbors'.
+    const first = Math.max(0, Math.floor(cellAt(middle - reach)) - 1);
+    return [first, Math.min(CAUSTIC_CELLS, Math.ceil(cellAt(middle + reach)) + 1) - first] as const;
+  };
+  const [left, width] = span(x);
+  const [top, height] = span(z);
+  return [left, top, width, height];
+}
 
 /** The corners of the net's triangles, six to a cell. */
 export function netCorners(): Uint16Array<ArrayBuffer> {
@@ -173,7 +196,7 @@ fn table(at: vec2f, grounded: f32) -> vec3f {
   let bare = TABLE * (1.0 - grounded * (0.62 * exp(-touch * 9.0) + 0.16 * max(0.0, exp(-touch * 1.6) - exp(-1.6 * SHADED * SHADED))));
   // An edge of the shadow is sharp where the ball is near the table, and softens with the way the light has yet to fall.
   let soft = mix(0.05, 0.3, smoothstep(-0.8, 1.6, dot(at, LEANS.xz)));
-  let shade = 1.0 - smoothstep(1.04 - soft, 1.04, length(passed));
+  let shade = 1.0 - smoothstep(${SHADOW_ENDS} - soft, ${SHADOW_ENDS}, length(passed));
   if (shade == 0.0) { return bare; }
   let spot = at / (2.0 * SHADED) + 0.5;
   var colored = textureSampleLevel(thrown, smooth_, spot, 0.0).rgb;
