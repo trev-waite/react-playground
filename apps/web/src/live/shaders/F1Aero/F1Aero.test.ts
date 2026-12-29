@@ -14,7 +14,7 @@ import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ra
 import { loads, operatingLoads, platform } from "./loads";
 import { floorCorner } from "./cornerMesh";
 import { floorBody } from "./floorMesh";
-import { lamp } from "./materials";
+import { bronze, lamp } from "./materials";
 import { table } from "./maths";
 import { mesher, stride } from "./mesher";
 import { powerUnitSteps } from "./powerUnitMesh";
@@ -22,6 +22,7 @@ import { finishFragment, fragment } from "./shaders";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
 import { brakeOpening, suspensionPose } from "./suspension";
+import { tailpipe } from "./turboMesh";
 import { hubHeight, loadedTread, rearTyre, slickProfile, tyreWake, wheelCenter } from "./tyres";
 import { volumeFlow } from "./volumeFlow";
 import { headrest } from "./seatMesh";
@@ -1056,6 +1057,26 @@ test("the turbo's pipes, the engine and the gearbox meet, and nothing turns thro
   });
   expect(aft).toBeGreaterThan(0);
   expect(sides).toBeLessThan(.065);
+  // The car's own pipe starts inside the turbine's, and each wastegate's pipe flares into its skin all the way round.
+  const offAxis = (v: ArrayLike<number>, k: number) => {
+    const [[, y, z], bore] = tailpipe(v[k]!);
+    return Math.hypot(v[k + 1]! - y, v[k + 2]! - z) - bore;
+  };
+  let hidden = 0;
+  for (let k = 0; k < car.vertices.length; k += 10) {
+    if (car.vertices[k + 6] !== bronze || car.vertices[k]! > -.22) continue;
+    hidden++;
+    expect(offAxis(car.vertices, k)).toBeLessThan(-.001);
+  }
+  expect(hidden).toBeGreaterThan(0);
+  const welds = mesh.grids.filter(g => g.rows === 8 && g.cols === 32 && mesh.vertices[10 * g.first]! > -.4);
+  expect(welds).toHaveLength(2);
+  for (const { first, rows, cols } of welds) {
+    const rim = Array.from({ length: cols }, (_, j) => 10 * (first + rows * (cols + 1) + j));
+    for (const k of rim) expect(Math.abs(offAxis(mesh.vertices, k))).toBeLessThan(.0005);
+    const xs = rim.map(k => mesh.vertices[k]!);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(.06);
+  }
   const joints = pose(0, 1, 1);
   // The gear cluster stays inside the casing around it.
   const casing = new Map<number, { low: number; high: number }>();
