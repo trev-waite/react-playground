@@ -1,6 +1,8 @@
 import { beginLink } from "./glCanvas";
 
-export type Target = { texture: WebGLTexture; frame: WebGLFramebuffer; width: number; height: number };
+/** Something to draw into, and any buffers it has besides its picture. */
+type Surface = { frame: WebGLFramebuffer; width: number; height: number; texture?: WebGLTexture; buffers?: readonly WebGLRenderbuffer[] };
+export type Target = Surface & { texture: WebGLTexture };
 
 /**
  * Links shaders one at a time, yielding while each is still at it off the page's thread, where the browser can. Given
@@ -42,6 +44,7 @@ export type GlStore = ReturnType<typeof createStore>;
 export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Record<string, WebGLProgram>>) {
   const textures = new Set<WebGLTexture>();
   const frames = new Set<WebGLFramebuffer>();
+  const rendered = new Set<WebGLRenderbuffer>();
   const buffers: WebGLBuffer[] = [];
   const arrays: WebGLVertexArrayObject[] = [];
   const empty = gl.createVertexArray();
@@ -59,7 +62,27 @@ export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Recor
     return made;
   }
 
+  /** A frame, left bound to FRAMEBUFFER. */
+  function frame(): WebGLFramebuffer {
+    const made = gl.createFramebuffer();
+    frames.add(made);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, made);
+    return made;
+  }
+
+  /** Gives the bound frame a buffer of its own, with `looks` samples to a pixel. */
+  function attach(attachment: number, format: number, width: number, height: number, looks: number): WebGLRenderbuffer {
+    const made = gl.createRenderbuffer();
+    rendered.add(made);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, made);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, looks, format, width, height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, made);
+    return made;
+  }
+
   return {
+    /** With nothing in it, for a program whose vertices need only their number. */
+    empty,
     texture,
 
     /** A block of texels, smoothed between, left bound to TEXTURE_3D for its first image. */
@@ -77,11 +100,33 @@ export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Recor
       const made = texture(wrap, filter);
       const levels = filter === gl.LINEAR ? 1 : Math.floor(Math.log2(Math.max(width, height))) + 1;
       gl.texStorage2D(gl.TEXTURE_2D, levels, format, width, height);
-      const frame = gl.createFramebuffer();
-      frames.add(frame);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      const into = frame();
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, made, 0);
-      return { texture: made, frame, width, height };
+      return { texture: made, frame: into, width, height };
+    },
+
+    /** The same target, with depth and stencil. */
+    withDepth(target: Target): Target {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
+      return { ...target, buffers: [attach(gl.DEPTH_STENCIL_ATTACHMENT, gl.DEPTH24_STENCIL8, target.width, target.height, 0)] };
+    },
+
+    /** Only depth, as a texture. */
+    depth(width: number, height: number): Target {
+      const made = texture(gl.CLAMP_TO_EDGE, gl.LINEAR);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, width, height);
+      const into = frame();
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, made, 0);
+      gl.drawBuffers([gl.NONE]);
+      gl.readBuffer(gl.NONE);
+      return { texture: made, frame: into, width, height };
+    },
+
+    /** Color, depth, and stencil with several looks to a pixel, which smooths edges. It has no texture: copy it into a target to use it. */
+    looks(width: number, height: number, looks: number): Surface {
+      const into = frame();
+      const buffers = [attach(gl.COLOR_ATTACHMENT0, gl.RGBA8, width, height, looks), attach(gl.DEPTH_STENCIL_ATTACHMENT, gl.DEPTH24_STENCIL8, width, height, looks)];
+      return { frame: into, buffers, width, height };
     },
 
     buffer(): WebGLBuffer {
@@ -96,11 +141,17 @@ export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Recor
       return made;
     },
 
-    release(old: Target) {
-      gl.deleteTexture(old.texture);
-      gl.deleteFramebuffer(old.frame);
-      textures.delete(old.texture);
-      frames.delete(old.frame);
+    release({ texture, frame, buffers = [] }: Surface) {
+      if (texture) {
+        gl.deleteTexture(texture);
+        textures.delete(texture);
+      }
+      gl.deleteFramebuffer(frame);
+      frames.delete(frame);
+      for (const buffer of buffers) {
+        gl.deleteRenderbuffer(buffer);
+        rendered.delete(buffer);
+      }
     },
 
     /** Uses a program, with `inputs` on its first texture units, to draw into a target or, given null, the canvas. */
@@ -130,6 +181,7 @@ export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Recor
       for (const program of Object.values(programs)) gl.deleteProgram(program);
       for (const made of textures) gl.deleteTexture(made);
       for (const frame of frames) gl.deleteFramebuffer(frame);
+      for (const buffer of rendered) gl.deleteRenderbuffer(buffer);
       for (const buffer of buffers) gl.deleteBuffer(buffer);
       for (const array of arrays) gl.deleteVertexArray(array);
     },

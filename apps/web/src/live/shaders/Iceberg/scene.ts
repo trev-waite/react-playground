@@ -4,10 +4,11 @@ import { boxOf } from "@/live/kit/MeasuredBox/outline";
 import type { Scene } from "@/live/kit/MeasuredBox/startBox";
 import { sightThrough, type Place, type Vector, type View } from "@/live/kit/MeasuredBox/view";
 import { afloat, float, frost, HALF, nudge, snowOn, swing, toShape, wayToBox, wayToShape, type Body } from "./floating";
-import { buildRenderer } from "./renderer";
+import { carve, wrap, type Mesh } from "./mesh";
+import { buildRenderer, SLOTS, type Ice as Drawn } from "./renderer";
 import { createSea } from "./sea";
-import { SEA, SLOTS } from "./shaders";
-import { distanceAt, growBerg, slopeAt, split, type Shape } from "./shape";
+import { SEA } from "./shaders";
+import { distanceAt, growBerg, REACH, slopeAt, split, type Shape } from "./shape";
 
 /** Bergs known to float with a good peak, and which way round each breaks by itself so that it rolls and still has one. */
 const BERGS = [[37, 3.142], [26, 1.885], [9, 3.142], [35, 5.027], [36, 2.513], [16, 5.655]] as const;
@@ -26,19 +27,28 @@ const OFFSHORE = 9.6;
 /** With this many pieces about, the oldest melts, so there is always room for the next. */
 const CROWD = 4;
 const MELT = 0.7;
+/** The most of each frame that working out a break may take. */
+const BREAK_MS = 6;
 const STEP = 1 / 60;
 /** From a break to the berg lying nearly still, with the piece not yet gone. */
 const SETTLED_AFTER = 9;
 
-type Ice = Body & {
+type Ice = Drawn & {
+  /** The whole berg's roughened surface, which its pieces share. */
+  crust: Float32Array;
   age: number;
   whole: number;
   leaving: boolean;
-  /** How much of it has melted off, all round. */
-  melted: number;
   /** Where it breaks if left to itself, in its shape's space, until it first does. */
   fault: Vector | null;
 };
+
+/** Works on a break for part of a frame, so that it shows soon after the tap. True once it is done. */
+function worked(cracking: Generator<undefined, void, undefined>): boolean {
+  const until = performance.now() + BREAK_MS;
+  while (performance.now() < until) if (cracking.next().done) return true;
+  return false;
+}
 
 export function iceberg(): Scene {
   const box = boxOf(HALF, HALF * 5.2);
@@ -53,8 +63,8 @@ export function iceberg(): Scene {
 
   /** The break being worked out, a slice a frame. */
   let cracking: Generator<undefined, void, undefined> | null = null;
-  /** A tap that came while the last was still being worked out. */
-  let next: (() => void) | null = null;
+  /** Taps that came while the last was still being worked out. */
+  const queue: (() => void)[] = [];
 
   /** Grows the next berg and lets it find its balance unseen, then snows on it. */
   function* readied(): Generator<undefined, Ice, undefined> {
@@ -67,9 +77,11 @@ export function iceberg(): Scene {
     body.speed = [0, 0, 0];
     body.spin = [0, 0, 0];
     snowOn(body);
+    const crust = yield* carve(body.shape, body.snow);
+    const mesh = yield* wrap(body.shape, crust);
     const fault = wayToShape(body, [Math.cos(side), 0.15, Math.sin(side)]);
     swing(body, side - FACING);
-    return { ...body, age: 0, whole: body.shape.volume, leaving: false, melted: 0, fault };
+    return { ...body, crust, mesh, age: 0, whole: body.shape.volume, leaving: false, melted: 0, fault };
   }
 
   let readying: Generator<undefined, Ice, undefined> | null = null;
@@ -141,7 +153,7 @@ export function iceberg(): Scene {
       const point = [0, 1, 2].map(axis => view.toward[axis]! * box.distance + (sight[axis]! / size) * far) as [number, number, number];
       const found = toShape(berg, [point[0], point[1] - SEA, point[2]]);
       const near = distanceAt(berg.shape, ...found);
-      const inside = Math.max(...found.map(Math.abs)) < 3.6;
+      const inside = Math.max(...found.map(Math.abs)) < REACH;
       if (inside && near < 0.03) return found;
       far += inside ? Math.max(0.03, near * 0.8) : 0.2;
     }
@@ -163,13 +175,15 @@ export function iceberg(): Scene {
     const way: Vector = [mixed[0] / length, mixed[1] / length, mixed[2] / length];
     const parts = yield* split(berg.shape, way, BREAK * (0.85 + Math.random() * 0.4), 100 + breaks++);
     if (!parts) return;
+    const skins = { piece: yield* wrap(parts.piece, berg.crust), rest: yield* wrap(parts.rest, berg.crust) };
 
-    const broken = (shape: Shape, push: number): Ice => {
+    const broken = (shape: Shape, mesh: Mesh, push: number): Ice => {
       const moved = wayToBox(berg, [shape.center[0] - center[0], shape.center[1] - center[1], shape.center[2] - center[2]]);
       const along = wayToBox(berg, way);
       return {
         ...berg,
         shape,
+        mesh,
         place: [berg.place[0] + moved[0], berg.place[1] + moved[1], berg.place[2] + moved[2]],
         speed: [berg.speed[0] + along[0] * push, berg.speed[1] + Math.max(0, along[1]) * push * 0.4, berg.speed[2] + along[2] * push],
         spin: [...berg.spin],
@@ -180,12 +194,12 @@ export function iceberg(): Scene {
     };
     const free = bodies.findIndex((body, slot) => slot > 0 && !body);
     if (free < 0) return;
-    bodies[free] = broken(parts.piece, 0.95);
-    bodies[0] = broken(parts.rest, -0.12);
+    bodies[free] = broken(parts.piece, skins.piece, 0.95);
+    bodies[0] = broken(parts.rest, skins.rest, -0.12);
   }
 
   function start(view: View, at: Place | null, itself: boolean) {
-    if (cracking) next = () => start(view, at, itself);
+    if (cracking) queue.push(() => start(view, at, itself));
     else if (bodies[0]) cracking = crack(bodies[0], view, at, itself);
   }
 
@@ -205,10 +219,9 @@ export function iceberg(): Scene {
     },
 
     advance(time) {
-      if (cracking?.next().done) {
+      if (cracking && worked(cracking)) {
         cracking = null;
-        next?.();
-        next = null;
+        queue.shift()?.();
       } else if (!cracking) prepare();
       owed += time;
       while (owed >= STEP) {
@@ -219,7 +232,8 @@ export function iceberg(): Scene {
     },
 
     tap(view, at) {
-      if (bodies.every(body => body)) return { said: "The sea is full of ice. A piece has to melt or drift off before the next can break.", stillAfter: SETTLED_AFTER };
+      const room = bodies.filter(body => !body).length - queue.length - (cracking ? 1 : 0);
+      if (room <= 0) return { said: "The sea is full of ice. A piece has to melt or drift off before the next can break.", stillAfter: SETTLED_AFTER };
       start(view, at, false);
       return { said: "A piece breaks off, and the iceberg rolls to find its new balance.", stillAfter: SETTLED_AFTER };
     },

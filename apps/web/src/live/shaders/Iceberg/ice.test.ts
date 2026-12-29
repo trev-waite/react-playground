@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { afloat, DENSITY, float, HALF, nudge, rowsOf, wayToBox, wayToShape, type Body } from "./floating";
+import { carve, STRIDE, wrap, type Mesh } from "./mesh";
 import { createSea } from "./sea";
-import { distanceAt, growBerg, slopeAt, split } from "./shape";
+import { distanceAt, growBerg, REACH, slopeAt, split } from "./shape";
 
 function finish<T>(work: Generator<undefined, T, undefined>): T {
   let next = work.next();
@@ -105,4 +106,34 @@ test("waves cross the sea, then leave through its sides", () => {
   expect(arrived).toBeGreaterThan(first * 0.02);
   sea.advance(12);
   expect(most()).toBeLessThan(first * 0.02);
+});
+
+/** The room inside a skin, which comes out below zero if its triangles face in, and how many of its sides have no neighbour running the other way. */
+function inside({ corners, triangles }: Mesh) {
+  const places = new Int16Array(corners);
+  const at = (corner: number) => [0, 1, 2].map(axis => (places[(corner * STRIDE) / 2 + axis]! / 32767) * REACH) as [number, number, number];
+  const sides = new Map<string, number>();
+  let volume = 0;
+  for (let i = 0; i < triangles.length; i += 3) {
+    const [i0, i1, i2] = [triangles[i]!, triangles[i + 1]!, triangles[i + 2]!];
+    const [a, b, c] = [at(i0), at(i1), at(i2)];
+    volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    for (const [from, to] of [[i0, i1], [i1, i2], [i2, i0]] as const) {
+      const way = from < to ? 1 : -1;
+      const side = from < to ? `${from} ${to}` : `${to} ${from}`;
+      sides.set(side, (sides.get(side) ?? 0) + way);
+    }
+  }
+  return { volume, open: [...sides.values()].filter(sum => sum !== 0).length };
+}
+
+test("the skin is closed, faces out, and holds as much ice as was weighed, before a break and after", () => {
+  const crust = finish(carve(whole, [0, 1, 0, 0.3]));
+  const parts = finish(split(whole, [-1, 0, 0], 0.14, 5))!;
+  const [all, rest, piece] = [whole, parts.rest, parts.piece].map(shape => ({ ...inside(finish(wrap(shape, crust))), weighed: shape.volume })) as [ReturnType<typeof inside> & { weighed: number }, ReturnType<typeof inside> & { weighed: number }, ReturnType<typeof inside> & { weighed: number }];
+  for (const { volume, open, weighed } of [all, rest, piece]) {
+    expect(open).toBe(0);
+    expect(Math.abs(volume / weighed - 1)).toBeLessThan(0.08);
+  }
+  expect((rest.volume + piece.volume) / all.volume).toBeCloseTo(1, 2);
 });

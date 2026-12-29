@@ -1,13 +1,12 @@
 import type { Vector } from "@/live/kit/MeasuredBox/view";
 
-/**
- * Ice as a grid of distances to its surface, below zero inside. Beside each distance is the one
- * the berg had when it was whole, so a face that has just broken can be told from its old skin.
- */
+/** Ice as a grid of distances to its surface, below zero inside. */
 
 export const GRID = 64;
+/** Bergs are laid out this much smaller than they are, in lengths that suit their lumps. */
+const LARGE = 1.25;
 /** The grid is a cube this far from its middle to each side. */
-export const REACH = 3.6;
+export const REACH = 3.6 * LARGE;
 export const CELL = (2 * REACH) / GRID;
 /** Every second cell each way stands for the ice around it when the berg is weighed. */
 const STRIDE = 2;
@@ -16,11 +15,15 @@ const POINT_VOLUME = (CELL * STRIDE) ** 3;
 const ROUGH = 0.16;
 const LUMP = 0.8;
 
+/** A rough plane the ice broke along. The side kept is where `side` times `pastOf` is below 0. */
+export type Cut = { way: Vector; edge: number; seed: number; side: 1 | -1 };
+
 export type Shape = {
-  /** Distance now, and distance when whole, for each cell: x fastest, then y, then z. */
+  /** Distance for each cell: x fastest, then y, then z. */
   grid: Float32Array;
-  /** The grid as the 16-bit floats a texture keeps, which upload many times faster. */
-  texels: Uint16Array;
+  /** The same when the berg was whole, and every break since. */
+  whole: Float32Array;
+  cuts: readonly Cut[];
   /** Points spread evenly through the ice, as x, y, z. */
   points: Float32Array;
   center: Vector;
@@ -49,7 +52,7 @@ function diceOf(seed: number) {
 }
 
 /** Smooth noise from -1 to 1, about 1 unit from lump to lump. */
-function lumps(x: number, y: number, z: number, seed: number): number {
+export function lumps(x: number, y: number, z: number, seed: number): number {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
   const iz = Math.floor(z);
@@ -68,26 +71,22 @@ function lumps(x: number, y: number, z: number, seed: number): number {
   return low + (high - low) * w;
 }
 
-/** Numbers as 16-bit floats, with those too small for one as 0. */
-function halved(numbers: Float32Array): Uint16Array {
-  const bits = new Uint32Array(numbers.buffer);
-  const out = new Uint16Array(bits.length);
-  for (let i = 0; i < bits.length; i++) {
-    const word = bits[i]!;
-    const power = ((word >>> 23) & 255) - 112;
-    out[i] = power <= 0 ? 0 : ((word >>> 16) & 0x8000) | (power << 10) | ((word >>> 13) & 0x3ff);
-  }
-  return out;
+/** How far past a break a place is, against the way the piece went. */
+export function pastOf({ way, edge, seed }: Cut, x: number, y: number, z: number): number {
+  const past = x * way[0] + y * way[1] + z * way[2] - edge;
+  // Roughness matters only near the break.
+  if (past < -1.2 || past > 1.2) return past;
+  return past + ROUGH * lumps(x / LUMP, y / LUMP, z / LUMP, seed) + ROUGH * 0.4 * lumps(x * 2.6, y * 2.6, z * 2.6, seed + 1);
 }
 
 /** Weighs what the grid holds. Null when there is hardly any ice. */
-function weigh(grid: Float32Array): Shape | null {
+function weigh(grid: Float32Array, whole: Float32Array, cuts: readonly Cut[]): Shape | null {
   const found: number[] = [];
   const middle: [number, number, number] = [0, 0, 0];
   for (let k = 1; k < GRID; k += STRIDE) {
     for (let j = 1; j < GRID; j += STRIDE) {
       for (let i = 1; i < GRID; i += STRIDE) {
-        if (grid[(i + GRID * (j + GRID * k)) * 2]! > 0) continue;
+        if (grid[i + GRID * (j + GRID * k)]! > 0) continue;
         const x = at(i);
         const y = at(j);
         const z = at(k);
@@ -108,7 +107,7 @@ function weigh(grid: Float32Array): Shape | null {
     spread += (far * 2) / 3 / count;
     radius = Math.max(radius, far);
   }
-  return { grid, texels: halved(grid), points: Float32Array.from(found), center, volume: count * POINT_VOLUME, spread, radius: Math.sqrt(radius) + CELL * 2.5 };
+  return { grid, whole, cuts, points: Float32Array.from(found), center, volume: count * POINT_VOLUME, spread, radius: Math.sqrt(radius) + CELL * 2.5 };
 }
 
 type Hull = { middle: Vector; planes: readonly (readonly [number, number, number, number])[] };
@@ -143,14 +142,14 @@ export function* growBerg(seed: number): Generator<undefined, Shape, undefined> 
   const keel = hull([0, -1.1, 0], [3.25, 1.7, 2.8], 26, random);
   const shoulder = hull([lean() * 0.6, 0.35, lean() * 0.45], [1.3, 0.7, 1], 18, random);
   const peak = hull([shoulder.middle[0] + lean() * 0.4, 0.9, shoulder.middle[2] + lean() * 0.25], [0.55, 1.45, 0.46], 14, random);
-  const grid = new Float32Array(GRID ** 3 * 2);
+  const grid = new Float32Array(GRID ** 3);
   let to = 0;
   for (let k = 0; k < GRID; k++) {
     for (let j = 0; j < GRID; j++) {
       for (let i = 0; i < GRID; i++) {
-        const x = at(i);
-        const y = at(j);
-        const z = at(k);
+        const x = at(i) / LARGE;
+        const y = at(j) / LARGE;
+        const z = at(k) / LARGE;
         const bend = 0.26 * lumps(x * 0.8, y * 0.8, z * 0.8, seed) + 0.1 * lumps(x * 2.2, y * 2.2, z * 2.2, seed + 1);
         const narrow = 1 + 0.3 * Math.max(0, -y - 0.3);
         const low = outsideOf(keel, x * narrow, y, z * narrow);
@@ -160,14 +159,12 @@ export function* growBerg(seed: number): Generator<undefined, Shape, undefined> 
         const one = Math.max(0, 0.4 - Math.abs(low - mid)) / 0.4;
         const body = Math.min(low, mid) - one * one * 0.1;
         const two = Math.max(0, 0.3 - Math.abs(body - high)) / 0.3;
-        const far = Math.min(body, high) - two * two * 0.075 + bend;
-        grid[to++] = far;
-        grid[to++] = far;
+        grid[to++] = (Math.min(body, high) - two * two * 0.075 + bend) * LARGE;
       }
     }
-    if (k % 3 === 2) yield;
+    yield;
   }
-  return weigh(grid)!;
+  return weigh(grid, grid, [])!;
 }
 
 /** How far the surface is from a place in the grid's own space, between cells. */
@@ -182,13 +179,14 @@ export function distanceAt({ grid }: Shape, x: number, y: number, z: number): nu
   const u = gx - i;
   const v = gy - j;
   const w = gz - k;
-  const row = (b: number, c: number) => {
-    const from = (i + GRID * (j + b + GRID * (k + c))) * 2;
-    return grid[from]! + (grid[from + 2]! - grid[from]!) * u;
-  };
-  const low = row(0, 0) + (row(1, 0) - row(0, 0)) * v;
-  const high = row(0, 1) + (row(1, 1) - row(0, 1)) * v;
-  return low + (high - low) * w;
+  const from = i + GRID * (j + GRID * k);
+  const next = from + GRID * GRID;
+  const a = grid[from]! + (grid[from + 1]! - grid[from]!) * u;
+  const b = grid[from + GRID]! + (grid[from + GRID + 1]! - grid[from + GRID]!) * u;
+  const c = grid[next]! + (grid[next + 1]! - grid[next]!) * u;
+  const d = grid[next + GRID]! + (grid[next + GRID + 1]! - grid[next + GRID]!) * u;
+  const low = a + (b - a) * v;
+  return low + (c + (d - c) * v - low) * w;
 }
 
 export function slopeAt(shape: Shape, x: number, y: number, z: number): Vector {
@@ -204,26 +202,21 @@ export function* split(shape: Shape, way: Vector, share: number, seed: number): 
   const reaches = new Float32Array(points.length / 3);
   for (let i = 0; i < reaches.length; i++) reaches[i] = points[i * 3]! * way[0] + points[i * 3 + 1]! * way[1] + points[i * 3 + 2]! * way[2];
   const edge = reaches.toSorted()[Math.min(reaches.length - 1, Math.floor(reaches.length * (1 - share)))]!;
+  const cut = { way, edge, seed, side: 1 } as const;
   const kept = new Float32Array(grid.length);
   const lost = new Float32Array(grid.length);
-  for (let k = 0, from = 0; k < GRID; k++) {
+  for (let k = 0, to = 0; k < GRID; k++) {
     for (let j = 0; j < GRID; j++) {
-      const aside = at(j) * way[1] + at(k) * way[2] - edge;
-      for (let i = 0; i < GRID; i++, from += 2) {
-        const x = at(i);
-        let past = x * way[0] + aside;
-        // Roughness matters only near the break.
-        if (past > -1.2 && past < 1.2) past += ROUGH * lumps(x / LUMP, at(j) / LUMP, at(k) / LUMP, seed) + ROUGH * 0.4 * lumps(x * 2.6, at(j) * 2.6, at(k) * 2.6, seed + 1);
-        const was = grid[from]!;
-        kept[from] = Math.max(was, past);
-        lost[from] = Math.max(was, -past);
-        kept[from + 1] = lost[from + 1] = grid[from + 1]!;
+      for (let i = 0; i < GRID; i++, to++) {
+        const past = pastOf(cut, at(i), at(j), at(k));
+        kept[to] = Math.max(grid[to]!, past);
+        lost[to] = Math.max(grid[to]!, -past);
       }
     }
-    if (k % 16 === 15) yield;
+    if (k % 4 === 3) yield;
   }
-  const rest = weigh(kept);
+  const rest = weigh(kept, shape.whole, [...shape.cuts, cut]);
   yield;
-  const piece = weigh(lost);
+  const piece = weigh(lost, shape.whole, [...shape.cuts, { ...cut, side: -1 }]);
   return rest && piece && { rest, piece };
 }
