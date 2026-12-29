@@ -8,8 +8,8 @@ export function driverKeys(root: HTMLElement, car: RaceCar) {
     const key = event.key.toLowerCase();
     const down = event.type === "keydown";
     if (down && (event.metaKey || event.ctrlKey || event.altKey || !/^[wasdqe]$/.test(key))) return;
-    // A pedal or steering key held since before this attached only ever sends repeats.
-    if (event.repeat && (/[qe]/.test(key) || heldKeys.has(key))) return;
+    // A pedal or steering key held since before this attached only ever sends repeats. Auto lap ends on a fresh press.
+    if (event.repeat && (car.state.auto || /[qe]/.test(key) || heldKeys.has(key))) return;
     if (!down && !heldKeys.delete(key)) return;
     event.preventDefault();
     if (key === "q" || key === "e") {

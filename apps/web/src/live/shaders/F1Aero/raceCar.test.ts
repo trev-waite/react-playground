@@ -180,6 +180,10 @@ test("a key still held when the driver's keys attach again drives on, and a held
     key("keyup", "w");
     expect(car.state.throttle).toBe(0);
 
+    car.set({ auto: true });
+    key("keydown", "w", true);
+    expect(car.state.auto).toBe(true);
+
     const { gear } = car.state;
     key("keydown", "e");
     key("keydown", "e", true);
