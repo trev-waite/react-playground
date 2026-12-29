@@ -1,5 +1,5 @@
 import { follow, type Spring } from "@/live/kit/spring";
-import { aim, PITCH, PITCHES, viewFrom, type Aim, type View } from "./view";
+import { PITCH, PITCHES, under, viewFrom, type Aim, type View } from "./view";
 
 /** A place on the picture of the ball, from its middle at 0 to its edges at 1, right and up. */
 export type Point = readonly [number, number];
@@ -61,8 +61,8 @@ export function createOrbit(opening: Stroke | null) {
     turn,
     cut,
 
-    under([x, y]: Point): Aim {
-      return aim(viewFrom(yaw.at, pitch.at), { x: 0, y: 0, radius: 1 }, x, -y);
+    under(at: Point): Aim {
+      return under(viewFrom(yaw.at, pitch.at), at);
     },
 
     /** Stops the ball under a hand. */

@@ -1,24 +1,14 @@
-import { showLive, startGlCanvas, type CanvasSize } from "@/live/kit/glCanvas";
-import { canGlow, createStore, linkPrograms, type GlStore, type Target } from "@/live/kit/glStore";
+import { showLive } from "@/live/kit/glCanvas";
 import { createPace } from "@/live/kit/pace";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { CAUSTIC_SOURCES, castCaustic } from "./caustic";
-import { LIQUID_SOURCES, pourLiquid, type Drop, type Liquid, type Puff, type Stir } from "./liquid";
+import type { Look } from "./look";
 import { createOrbit, type Point, type Stroke } from "./orbit";
-import { framePicture, PICTURE_SOURCES } from "./picture";
-import { ballIn, type Aim } from "./view";
+import { ballIn } from "./view";
 
-const SOURCES = { ...LIQUID_SOURCES, ...CAUSTIC_SOURCES, ...PICTURE_SOURCES } as const;
-const REACH = 0.075;
-/** The fastest the hand drags the sky, in maps a second. */
-const MAX_SPEED = 1.5;
-/** How soon the sky under a hand takes on its speed, a second. */
-const GRIP = 85;
 const TAP_SLOP = 6;
-const PUFF = { size: 0.075, speed: 1.5 };
-const DROP = { size: 0.035, depth: 0.09 };
-const WAKE = { size: 0.03, depth: 0.014 };
+/** How far above and below the ball a drag still turns it, in its radiuses. Past that a finger scrolls the page. */
+const MARGIN = 0.25;
 /** Strokes made on opening and in a grid. A round of them ends at the height it began. */
 const OPENING: Stroke = { from: [-0.7, 0.25], to: [0.55, 0.5], bow: 0.2, seconds: 1.3 };
 const SHOWN: readonly Stroke[] = [
@@ -34,123 +24,78 @@ const RISING: readonly Point[] = [[0, 0.35], [0, 0.55], [0, 0.75], [0, 0.95]];
 /** With nothing to see but the sway and the swell, the milliseconds to wait before the next picture: 20 a second on most screens. */
 const IDLE_MS = 40;
 
-type GlobeParts = { root: HTMLElement; surface: HTMLButtonElement; canvas: HTMLCanvasElement };
-type Scene = { store: GlStore; liquid: Liquid; paint: ReturnType<typeof framePicture> };
+/** Milliseconds of drawing before late frames count against a look. Until then the page may still be loading around it. */
+const SETTLE_MS = 1500;
+
+export type LookName = "liquid" | "cloud";
+type GlobeParts = {
+  root: HTMLElement;
+  surface: HTMLButtonElement;
+  /** Where the looks are drawn. */
+  frame: HTMLElement;
+  /** Told each time another look shows. */
+  shows: (name: LookName) => void;
+};
+export type Globe = ReturnType<typeof startGlobe>;
 
 const onBall = ([x, y]: Point) => Math.hypot(x, y) <= 1;
+const nearBall = ([, y]: Point) => Math.abs(y) <= 1 + MARGIN;
 
-function stirBetween({ at: from }: Aim, { at: to, scale }: Aim, seconds: number): Stir | null {
-  const x = (to[0] - from[0]) / seconds;
-  const y = (to[1] - from[1]) / seconds;
-  const speed = Math.hypot(x, y);
-  if (speed < 0.01) return null;
-  const held = Math.min(1, MAX_SPEED / speed);
-  return { from, to, speed: [x * held, y * held], grip: Math.min(1, speed / 0.25) * (1 - Math.exp(-GRIP * seconds)), reach: REACH * scale };
-}
-
-function* build(gl: WebGL2RenderingContext): Generator<undefined, Scene | null, undefined> {
-  const programs = yield* linkPrograms(gl, SOURCES);
-  if (!programs) return null;
-  const store = createStore(gl, programs);
-  let built: Scene | null = null;
-  try {
-    const caustic = yield* castCaustic(gl, store, programs.caustic);
-    built = { store, liquid: pourLiquid(gl, store, programs), paint: framePicture(gl, store, programs, caustic) };
-    return built;
-  } finally {
-    if (!built) store.dispose();
-  }
-}
-
-export function startGlobe({ root, surface, canvas }: GlobeParts) {
+/** The ball under a hand: how it turns, what is done to what fills it, and when each moment is drawn. */
+export function startGlobe({ root, surface, frame, shows }: GlobeParts) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
-  const pace = createPace();
   const orbit = createOrbit(reduced.matches ? null : OPENING);
-  let building: ReturnType<typeof build> | null = null;
-  let scene: Scene | null = null;
-  /** What the ball is drawn on, then stretched, while frames come late. */
-  let smaller: Target | null = null;
-  let size: CanvasSize | null = null;
+  const looks: Record<LookName, Look | null> = { liquid: null, cloud: null };
+  let wanted: LookName = "liquid";
+  /** The one that shows: the one wanted, or the other until it comes. */
+  let look: Look | null = null;
+  let pace = createPace();
+  let settling = SETTLE_MS;
   let clock = 0;
   /** Milliseconds not yet drawn. */
   let owed = 0;
   /** Whether the loop slept before this frame, which then says nothing of how fast frames come. */
   let rested = false;
   let hand: { at: Point; moved: boolean } | null = null;
-  /** What was under the hand, or a stroke, a frame ago. */
-  let last: Aim | null = null;
-  let press: { id: number; x: number; y: number; at: Point; moved: boolean } | null = null;
-  let puff: Puff | null = null;
-  let drop: Drop | null = null;
+  let anew = false;
+  let tapped: Point | null = null;
+  /** `stirs` when it began on the ball. Begun beside it, a drag only turns it. */
+  let press: { id: number; x: number; y: number; at: Point; moved: boolean; stirs: boolean } | null = null;
   let opened = false;
   let showing = false;
   let untilShow = 1;
   let shown = 0;
 
-  /** Something to draw the ball on at the pace's detail, or null for the canvas itself. */
-  function drawnOn(gl: WebGL2RenderingContext, { store }: Scene, { pixelWidth, pixelHeight }: CanvasSize): Target | null {
-    const width = Math.round(pixelWidth * pace.detail);
-    const height = Math.round(pixelHeight * pace.detail);
-    if (smaller && (pace.detail === 1 || smaller.width !== width || smaller.height !== height)) {
-      store.release(smaller);
-      smaller = null;
-    }
-    if (pace.detail === 1) return null;
-    smaller ??= store.target(width, height, gl.RGBA8);
-    return smaller;
-  }
-
-  function draw() {
-    if (!scene || !size || !glCanvas?.ready) return;
-    const { gl } = glCanvas;
-    const into = drawnOn(gl, scene, size);
-    const { width, height } = into ?? { width: size.pixelWidth, height: size.pixelHeight };
-    const focus = surface.matches(":focus-visible") ? (size.dpr * width) / size.pixelWidth : 0;
-    scene.paint(into, width, height, orbit.view, focus, scene.liquid);
-    if (!into) return;
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, into.frame);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-    gl.blitFramebuffer(0, 0, width, height, 0, 0, size.pixelWidth, size.pixelHeight, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-  }
-
-  /** What a hand or a stroke does to the liquid under it since the last frame. */
-  function nextStir(stroked: Point | null, seconds: number): Stir | null {
-    const at = hand?.at ?? stroked;
-    const before = last;
-    const now = (last = at && orbit.under(at));
-    // The ball sways under a hand that rests on it, which is no reason to stir.
-    const moved = !hand || hand.moved;
+  function draw(seconds = 0, stroked: Point | null = null) {
+    look?.draw({
+      view: orbit.view,
+      time: clock,
+      seconds,
+      detail: pace.detail,
+      focused: surface.matches(":focus-visible"),
+      hand: hand?.at ?? stroked,
+      moved: !hand || hand.moved,
+      anew,
+      tapped,
+    });
+    if (seconds === 0) return;
     if (hand) hand.moved = false;
-    if (!now || !moved || before?.on !== now.on) return null;
-    if (now.on === "sky") return stirBetween(before, now, seconds);
-    const far = Math.hypot(now.at[0] - before.at[0], now.at[1] - before.at[1]);
-    if (far > 0.002) drop ??= { at: now.at, size: WAKE.size, depth: WAKE.depth * Math.min(1, far / 0.02) };
-    return null;
+    anew = false;
+    tapped = null;
   }
 
   function resting(): boolean {
-    return scene !== null && scene.liquid.calm && !hand?.moved && !puff && !drop && orbit.idle;
+    return look !== null && look.calm && !hand?.moved && !tapped && orbit.idle;
   }
 
-  /** Links the shaders a little each frame, and shows the ball once all are done. */
-  function prepare(): boolean {
-    const next = building?.next();
-    if (!next?.done) return building !== null;
-    building = null;
-    scene = next.value;
-    scene?.liquid.roll(clock);
-    draw();
-    showLive(root, surface, scene !== null);
-    return scene !== null;
-  }
+  const sweepNext = () => orbit.sweep(SHOWN[shown++ % SHOWN.length]!);
 
   const loop = visibleLoop(surface, (_, delta) => {
-    // Not before the ball's size is known, or its first picture would be left to a resize that may come off screen.
-    if (building) return size !== null && prepare();
-    if (!scene || !opened) return;
-    if (delta > 0 && !rested) pace.frame(delta);
+    if (!look || !opened) return;
+    if (settling > 0) settling -= delta;
+    else if (delta > 0 && !rested) pace.frame(delta);
     rested = false;
     owed += delta;
     if (!pace.due() || (resting() && owed < IDLE_MS)) return true;
@@ -160,60 +105,47 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
       clock += seconds;
       if (showing) untilShow -= seconds;
       if (showing && untilShow <= 0) {
-        orbit.sweep(SHOWN[shown++ % SHOWN.length]!);
+        sweepNext();
         untilShow = SHOW_EVERY;
       }
-      scene.liquid.roll(clock);
     }
-    const stir = nextStir(orbit.advance(seconds, reduced.matches), seconds);
-    scene.liquid.step(seconds, stir, puff, drop);
-    puff = null;
-    drop = null;
-    draw();
-    if (reduced.matches) return orbit.stroking || !scene.liquid.calm;
+    draw(seconds, orbit.advance(seconds, reduced.matches));
+    if (reduced.matches) return orbit.stroking || !look.calm;
     // Until detail is back in full, every frame is watched for whether there is time for more.
     rested = resting() && pace.detail === 1;
     return rested ? IDLE_MS : true;
   });
 
-  const glCanvas = startGlCanvas(canvas, {
-    maxDpr: 2,
-    depth: false,
-    build: gl => {
-      building = canGlow(gl) ? build(gl) : null;
-      return building !== null;
-    },
-    resize: next => {
-      size = next;
+  /** Shows the look that is wanted, if it is here. It comes in with a stroke that shows what it is. */
+  function choose() {
+    const name = looks[wanted] ? wanted : wanted === "cloud" ? "liquid" : "cloud";
+    const next = looks[name];
+    if (next === look) return;
+    const swapped = look !== null && next !== null;
+    look = next;
+    if (look) {
+      pace = createPace();
+      settling = SETTLE_MS;
+      if (swapped && opened && !press && !reduced.matches) sweepNext();
       draw();
-      if (scene) showLive(root, surface, true);
-      loop.wake();
-    },
-    lost: () => {
-      scene = null;
-      building?.return(null);
-      building = null;
-      smaller = null;
+      root.dataset.look = name;
+      shows(name);
+    } else {
       letGo();
-      loop.sleep();
-      showLive(root, surface, false);
-    },
-  });
-
-  if (!glCanvas) {
-    loop.stop();
-    root.dataset.still = "";
-    return { open() {}, stop() {} };
+    }
+    showLive(root, surface, look !== null);
+    loop.wake();
   }
 
-  /** Where the pointer is on the ball, as a stroke counts it. Its cursor shows whether it is over the ball. */
+  /** Where the pointer is on the ball, as a stroke counts it. Its cursor shows whether a drag there turns the ball. */
   function pointed(event: PointerEvent): Point | null {
-    if (!size) return null;
-    const box = canvas.getBoundingClientRect();
-    const scale = size.width / Math.max(1, box.width);
-    const ball = ballIn(size.width, size.height, orbit.view);
+    const box = frame.getBoundingClientRect();
+    if (box.width === 0) return null;
+    // The card may be drawn smaller as it flies.
+    const scale = frame.clientWidth / box.width;
+    const ball = ballIn(frame.clientWidth, frame.clientHeight, orbit.view);
     const at: Point = [((event.clientX - box.left) * scale - ball.x) / ball.radius, (ball.y - (event.clientY - box.top) * scale) / ball.radius];
-    surface.toggleAttribute("data-over", onBall(at));
+    surface.toggleAttribute("data-over", nearBall(at));
     return at;
   }
 
@@ -223,15 +155,14 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
       orbit.turn(press.at, at);
       press.at = at;
     }
-    if (!hand) last = null;
-    hand = at && (onBall(at) || press) ? { at, moved: true } : null;
+    if (!hand) anew = true;
+    hand = at && (press ? press.stirs : onBall(at)) ? { at, moved: true } : null;
     if (hand) orbit.cut();
     loop.wake();
   }
 
-  function touch({ on, at, scale }: Aim) {
-    if (on === "sky") puff = { at, size: PUFF.size * scale, speed: PUFF.speed };
-    else drop = { at, ...DROP };
+  function tap(at: Point) {
+    tapped = at;
     loop.wake();
   }
 
@@ -244,8 +175,8 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
 
   surface.addEventListener("pointerdown", event => {
     const at = pointed(event);
-    if (press || !event.isPrimary || event.button !== 0 || !at || !onBall(at)) return;
-    press = { id: event.pointerId, x: event.clientX, y: event.clientY, at, moved: false };
+    if (press || !event.isPrimary || event.button !== 0 || !at || !nearBall(at)) return;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY, at, moved: false, stirs: onBall(at) };
     orbit.hold();
     surface.setPointerCapture(event.pointerId);
     hand = null;
@@ -265,21 +196,21 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
   }, options);
   surface.addEventListener("pointerup", event => {
     if (event.pointerId !== press?.id) return;
-    if (!press.moved) touch(orbit.under(press.at));
+    if (!press.moved && press.stirs) tap(press.at);
     letGo();
   }, options);
   for (const ended of ["pointercancel", "lostpointercapture"]) surface.addEventListener(ended, letGo, options);
   surface.addEventListener("pointerleave", () => {
     if (!press) letGo();
   }, options);
-  // A finger that lands on the ball turns it whichever way it goes; one beside it scrolls the page.
+  // A finger that lands on the ball or beside it turns it whichever way it goes; one well above or below scrolls the page.
   surface.addEventListener("touchmove", event => {
     if (event.touches.length > 1) letGo();
     else if (press && event.cancelable) event.preventDefault();
   }, { ...options, passive: false });
   surface.addEventListener("click", event => {
-    const sky = event.detail === 0 && RISING.map(orbit.under).find(({ on }) => on === "sky");
-    if (sky) touch(sky);
+    const sky = event.detail === 0 && RISING.find(at => orbit.under(at).on === "sky");
+    if (sky) tap(sky);
   }, options);
   surface.addEventListener("keydown", event => {
     const arrow = ARROWS[event.key];
@@ -288,11 +219,12 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
     event.stopPropagation();
     if (event.repeat && (orbit.stroking || reduced.matches)) return;
     const [x, y] = arrow;
-    hand = last = null;
+    hand = null;
+    anew = true;
     orbit.sweep({ from: [-x * 0.4, 0.45 - y * 0.2], to: [x * 0.4, 0.45 + y * 0.2], bow: 0.12, seconds: reduced.matches ? 0 : 0.7 });
     loop.wake();
   }, options);
-  for (const change of ["focus", "blur"]) surface.addEventListener(change, draw, options);
+  for (const change of ["focus", "blur"]) surface.addEventListener(change, () => draw(), options);
   reduced.addEventListener("change", () => loop.wake(), options);
 
   const unwatch = watchShowcase(surface, next => {
@@ -302,20 +234,32 @@ export function startGlobe({ root, surface, canvas }: GlobeParts) {
   });
 
   return {
+    /** Draws the last moment again. */
+    redraw: () => draw(),
+
+    /** Gives the ball a look, or takes one away. */
+    fill(name: LookName, filling: Look | null) {
+      looks[name] = filling;
+      choose();
+    },
+
+    /** Asks for a look, which shows once it has been given. */
+    want(name: LookName) {
+      wanted = name;
+      choose();
+    },
+
     open() {
       opened = true;
       if (!reduced.matches) orbit.sweep(OPENING);
       loop.wake();
     },
+
     stop() {
       listeners.abort();
       unwatch();
       loop.stop();
-      building?.return(null);
-      scene?.store.dispose();
-      glCanvas.dispose();
-      delete root.dataset.live;
-      delete root.dataset.still;
+      for (const left of ["live", "still", "look"]) delete root.dataset[left];
     },
   };
 }

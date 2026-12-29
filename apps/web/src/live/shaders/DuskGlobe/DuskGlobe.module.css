@@ -30,13 +30,31 @@
 }
 
 /* Only the ball and the table its light reaches, so a wide card spends no pixels on its empty sides. */
-.canvas {
+.frame {
   position: absolute;
   inset: 0;
   width: min(100%, 116cqmin);
   height: min(100%, 116cqmin);
   margin: auto;
   pointer-events: none;
+}
+
+.frame > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Over the liquid, whichever of the two is coming. FADE_MS waits for this. */
+.frame > .cloud {
+  z-index: 1;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+
+.root[data-look="cloud"] .frame > .cloud {
+  opacity: 1;
 }
 
 .still {
@@ -51,8 +69,97 @@
   translate: -4cqmin -8cqmin;
 }
 
-.root[data-still] .still {
+.root[data-still]:not([data-look="cloud"]) .still {
   display: block;
+}
+
+/* Small and in the table's own colors: the ball is what to look at. */
+.look {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  translate: -50%;
+}
+
+[data-showcase] .look {
+  display: none;
+}
+
+.name {
+  color: #6d676a;
+  font: 500 0.75rem/1.333 system-ui, -apple-system, "Segoe UI", sans-serif;
+  white-space: nowrap;
+}
+
+/* The look before it shows until this one has gathered. */
+.name[data-waiting] {
+  animation: gathering 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes gathering {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #d3cec8;
+  cursor: pointer;
+  transition: background 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A finger's room, without a larger switch. */
+.switch::before {
+  content: "";
+  position: absolute;
+  inset: -12px -8px;
+}
+
+.switch[aria-checked="true"] {
+  background: #8c98ab;
+}
+
+.switch:focus-visible {
+  outline: 2px solid #171b23;
+  outline-offset: 2px;
+}
+
+.thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(40 34 36 / 0.2);
+  transition: translate 0.3s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.switch[aria-checked="true"] .thumb {
+  translate: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb {
+    transition: none;
+  }
+
+  .name[data-waiting] {
+    animation: none;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
