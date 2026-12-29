@@ -1,0 +1,88 @@
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { SegmentedControl } from "@/live/controls/SegmentedControl/SegmentedControl";
+import { blackHole } from "./BlackHole/scene";
+import { boxes } from "./boxes";
+import { EDGE_COUNT } from "./outline";
+import { startBox } from "./startBox";
+import styles from "./MeasuredBoxes.module.css";
+
+const named = (name: string) => boxes.find(box => box.name === name);
+
+/** Real things in wire boxes with their true size written on them. Dragging or the arrow keys turn a box; a tap sets something off in it. */
+export function MeasuredBoxes() {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLButtonElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const marksRef = useRef<HTMLSpanElement>(null);
+  const promptRef = useRef<HTMLSpanElement>(null);
+  const statusRef = useRef<HTMLSpanElement>(null);
+  const session = useRef<ReturnType<typeof startBox> | null>(null);
+  const [shown, setShown] = useState(boxes[0]);
+  const [picked, setPicked] = useState(shown.name);
+  const latest = useRef(picked);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    const surface = surfaceRef.current;
+    const canvas = canvasRef.current;
+    const marks = marksRef.current;
+    const prompt = promptRef.current;
+    const status = statusRef.current;
+    if (!root || !surface || !canvas || !marks || !prompt || !status) return;
+    const started = startBox({ root, surface, canvas, marks: Array.from(marks.children) as HTMLElement[], prompt, status }, blackHole);
+    session.current = started;
+    return () => {
+      started.stop();
+      session.current = null;
+    };
+  }, []);
+
+  function choose(name: string) {
+    const box = named(name);
+    if (!box) return;
+    latest.current = name;
+    setPicked(name);
+    // The last pick wins. If its box cannot download, the picker returns to the one on screen.
+    box.load().then(
+      scene => {
+        if (latest.current === name) session.current?.show(scene, () => setShown(box));
+      },
+      () => {
+        if (latest.current !== name) return;
+        latest.current = shown.name;
+        setPicked(shown.name);
+      },
+    );
+  }
+
+  function prepare(event: SyntheticEvent) {
+    const option = event.target instanceof Element ? event.target.closest("label")?.control : null;
+    // A failure surfaces again when the box is picked.
+    if (option instanceof HTMLInputElement) named(option.value)?.load().catch(() => {});
+  }
+
+  return (
+    <div ref={rootRef} className={`${styles.root} ${styles[shown.look]}`}>
+      <button ref={surfaceRef} type="button" className={styles.surface} disabled aria-label={shown.label}>
+        <span className={styles.still} aria-hidden="true">
+          <span />
+        </span>
+        <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
+        <span ref={marksRef} className={styles.marks} aria-hidden="true">
+          {Array.from({ length: EDGE_COUNT }, (_, index) => (
+            <span key={index} className={styles.mark}>
+              {shown.side}
+            </span>
+          ))}
+        </span>
+        <span ref={promptRef} className={styles.hint} aria-hidden="true">
+          {shown.hint}
+        </span>
+      </button>
+      <div className={styles.picker} onPointerOver={prepare} onFocus={prepare}>
+        <SegmentedControl label="Box" options={boxes.map(box => box.name)} value={picked} onChange={choose} />
+      </div>
+      <span ref={statusRef} className={styles.status} aria-live="polite" />
+    </div>
+  );
+}

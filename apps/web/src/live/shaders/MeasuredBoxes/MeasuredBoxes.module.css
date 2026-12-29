@@ -1,0 +1,262 @@
+.root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  container-type: size;
+}
+
+/* Each box brings its own ground, which covers the card around it too. */
+.root::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+  box-shadow: 0 0 0 100cqmax var(--ground);
+  transition:
+    background-color 320ms ease-out,
+    box-shadow 320ms ease-out;
+}
+
+.space {
+  --ground: #000000;
+  --mark: #aab4c8;
+  color: #dfe6f5;
+}
+
+.studio {
+  --ground: #ffffff;
+  --mark: #5c616b;
+  color: #2a2d33;
+}
+
+.dusk {
+  --ground: #9b8fa6;
+  --mark: #1f1b29;
+  color: #1f1b29;
+}
+
+.sea {
+  --ground: #354856;
+  --mark: #f2f8fb;
+  color: #eaf3f8;
+}
+
+.surface {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  color: inherit;
+  background: transparent;
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.surface:disabled {
+  cursor: default;
+}
+
+.surface[data-dragging] {
+  cursor: grabbing;
+}
+
+.surface:focus-visible {
+  outline: none;
+}
+
+.surface::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+.surface:focus-visible::after {
+  box-shadow: inset 0 0 0 2px currentcolor;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition: opacity 700ms ease-out;
+}
+
+.root:not([data-live]) .canvas {
+  opacity: 0;
+  transition: none;
+}
+
+.root:not([data-live]) :is(.marks, .hint) {
+  visibility: hidden;
+}
+
+.marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  color: var(--mark);
+  font: 450 0.6875rem/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.hint {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  color: var(--mark);
+  font: 450 0.8125rem/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  white-space: nowrap;
+  transition: opacity 400ms ease-out;
+  pointer-events: none;
+}
+
+.root:is([data-touched], [data-showing]) .hint {
+  opacity: 0;
+}
+
+/* In rem, so large text drops them sooner than it runs them over the box or out of the card. */
+@container (max-height: 26rem) or (max-width: 18rem) {
+  .hint,
+  .marks {
+    display: none;
+  }
+}
+
+.still {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+}
+
+.root[data-still] .still {
+  display: grid;
+}
+
+.space .still span {
+  width: 30cqmin;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #ffd9a8,
+    0 0 24px 6px rgb(255 150 60 / 0.55),
+    inset 0 0 12px rgb(255 170 90 / 0.5);
+}
+
+.studio .still span {
+  width: 30cqmin;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 42% 24%, #5a5e66, #0b0b0d 42%);
+}
+
+.dusk .still span {
+  width: 48cqmin;
+  aspect-ratio: 2.6;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(31 27 41 / 0.7), transparent);
+}
+
+.sea .still span {
+  width: 40cqmin;
+  aspect-ratio: 1;
+  background: linear-gradient(#f4f9fc 24%, #5fa9c4 25%, #1d4f6d);
+  clip-path: polygon(46% 0, 60% 16%, 70% 24%, 100% 34%, 84% 74%, 52% 100%, 18% 80%, 0 36%, 30% 24%);
+}
+
+.picker {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #ffffff2b;
+  border-radius: 999px;
+  background: #16181feb;
+  transform: translateX(-50%);
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+}
+
+[data-showcase] .picker {
+  display: none;
+}
+
+.picker [role="radiogroup"] {
+  background: transparent;
+  box-shadow: none;
+  font: 550 0.8125rem/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.picker [role="radiogroup"] > span {
+  background: #ffffff29;
+}
+
+.picker [role="radiogroup"] label {
+  min-width: 0;
+  height: 36px;
+  padding-inline: 16px;
+  color: #ffffffbd;
+  outline-color: #ffffff;
+  white-space: nowrap;
+}
+
+.picker [role="radiogroup"] label:is([data-active], :active) {
+  color: #ffffff;
+}
+
+@media (hover: hover) {
+  .picker [role="radiogroup"] label:hover {
+    color: #ffffff;
+  }
+}
+
+.picker [role="radiogroup"] input {
+  inset: -4px 0;
+}
+
+@container (max-width: 26rem) {
+  .picker [role="radiogroup"] label {
+    padding-inline: 6px;
+  }
+}
+
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root::before,
+  .canvas,
+  .hint {
+    transition: none;
+  }
+}

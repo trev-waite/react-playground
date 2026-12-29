@@ -793,19 +793,20 @@ async function checkWorldGestures() {
   await page.close();
 }
 
-/** The cards that turn a measured box, and what each one's button is called. */
+/** The boxes Measured Boxes holds, and what each one's button is called. */
 const BOXES = [
-  ["Black Box", "shaders/BlackBox", /^A black hole in a measured box/],
-  ["Ferrofluid", "shaders/Ferrofluid", /^A drop of magnetic liquid afloat with no weight in a measured box/],
-  ["Murmuration", "shaders/Murmuration", /^A flock of starlings at dusk in a measured box/],
-  ["Iceberg", "shaders/Iceberg", /^An iceberg afloat in a measured box/],
+  ["Black Hole", /^A black hole in a measured box/],
+  ["Ferrofluid", /^A drop of magnetic liquid afloat with no weight in a measured box/],
+  ["Starlings", /^A flock of starlings at dusk in a measured box/],
+  ["Iceberg", /^An iceberg afloat in a measured box/],
 ] as const;
 
-async function checkBoxGestures([title, id, name]: (typeof BOXES)[number]) {
+async function checkBoxGestures([title, name]: (typeof BOXES)[number]) {
   // Still, it is drawn only when something turns it.
   const page = await browser.newPage({ ...COARSE, reducedMotion: "reduce" });
   const dragFrom = dragger(page, await fingers(page));
-  const card = await openPage(page, id);
+  const card = await openPage(page, "shaders/MeasuredBoxes");
+  await card.getByRole("radio", { name: title, exact: true }).check();
   const surface = card.getByRole("button", { name });
   await surface.and(page.locator(":enabled")).waitFor({ timeout: SETTLE_TIMEOUT_MS });
   const bounds = await surface.boundingBox();
