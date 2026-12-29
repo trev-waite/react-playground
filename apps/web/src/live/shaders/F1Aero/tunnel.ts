@@ -245,11 +245,15 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     if (e.pointerType === "mouse") hideReading();
   }
   function up(e: PointerEvent) {
-    if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= TAP_SLOP && !seated()) {
-      hideReading();
-      onPart(pipeline?.tap(e.clientX, e.clientY));
-    }
+    const start = tap;
     tap = undefined;
+    if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP || seated()) return;
+    if (state.pressure && e.pointerType !== "mouse") {
+      inspect(e);
+      return;
+    }
+    hideReading();
+    onPart(pipeline?.tap(e.clientX, e.clientY));
   }
   function move(e: PointerEvent) {
     if (hold === undefined && e.pointerType === "mouse") {

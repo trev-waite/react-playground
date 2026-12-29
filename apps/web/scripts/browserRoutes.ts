@@ -605,6 +605,8 @@ async function checkF1Pressure(page: Page) {
   const found = await within(findTyre);
   expect(found, "F1 Aero's pressure reading should name the rear tyre under the pointer");
   if (!found) return;
+  await page.touchscreen.tap(...tyre!);
+  expect(await card.getByText(/^Rear tyreCₚ/).isVisible(), "the tyre pressure reading should stay visible after a finger lifts");
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -20);
   // The rest of the turn within one frame, as a trackpad sends it. Playwright's would each wait for a frame of their own.
@@ -1031,7 +1033,7 @@ const CALM = { reducedMotion: "reduce" } as const;
 /** The scenes a runner draws slowest come first, so each shard takes one of them. */
 const parts: Part[] = [
   ["F1 Aero's vortices", onPage(checkF1Vortices, CALM)],
-  ["F1 Aero's pressure", onPage(checkF1Pressure, CALM)],
+  ["F1 Aero's pressure", onPage(checkF1Pressure, { ...CALM, hasTouch: true })],
   ["F1 Aero's cockpit", onPage(checkF1Cockpit, CALM)],
   ["Tiny Worlds", onPage(checkTinyWorlds, CALM)],
   ["paths", onPage(checkPaths)],

@@ -546,6 +546,7 @@ export function F1Aero() {
                 onPointerEnter={() => sim.current?.prepare()}
                 onFocus={() => sim.current?.prepare()}
                 onClick={() => {
+                  setPart(undefined);
                   paintPressure(!pressure);
                   showVortices(false);
                 }}
