@@ -73,14 +73,14 @@ vec3 table(vec2 at, float grounded) {
   vec3 bare = TABLE * (1.0 - grounded * (0.62 * exp(-touch * 9.0) + 0.16 * max(0.0, exp(-touch * 1.6) - ${Math.exp(-1.6 * SHADED ** 2).toFixed(4)})));
   // An edge of the shadow is sharp where the ball is near the table, and softens with the way the light has yet to fall.
   float soft = mix(0.05, 0.3, smoothstep(-0.8, 1.6, dot(at, LEANS.xz)));
-  float shade = smoothstep(1.04, 1.04 - soft, length(passed));
+  float shade = 1.0 - smoothstep(1.04 - soft, 1.04, length(passed));
   if (shade == 0.0) return bare;
   vec2 q = vec2(dot(passed, ASIDE), passed.y / 0.6) * 0.96;
   // Each spot shows the wall as someone standing in the light would see it, on the side the light leaves by.
   vec2 spot = onSky(INNER * (ASIDE * q.x + vec3(0.0, max(q.y, LEVEL), 0.0) + LEANS * sqrt(max(0.0, 1.0 - dot(q, q)))));
   vec3 thrown = lightAt(spot, strayAt(spot));
   thrown = mix(vec3(0.36, 0.5, 0.6), thrown, smoothstep(LEVEL - mix(0.5, 0.1, grounded), LEVEL + mix(0.4, 0.08, grounded), q.y));
-  float gathered = textureLod(uCaustic, at / ${(2 * SHADED).toFixed(2)} + 0.5, 1.0).r;
+  float gathered = textureLod(uCaustic, at / ${(2 * SHADED).toFixed(2)} + 0.5, 0.0).r;
   gathered /= 1.0 + 0.28 * gathered;
   float open = 0.35 * (1.0 - grounded);
   return bare * mix(vec3(1.0), thrown * (0.5 + open + 0.68 * gathered) / TABLE, shade * (0.86 - open));
@@ -354,14 +354,14 @@ vec3 ball(vec3 at, vec3 way, float spread) {
       if (dry > 0.0) air = sky(vec3(back.x, max(back.y, LEVEL + 0.002), back.z), inside) * dry;
       // Water climbs the glass a little way, and the curl of it shines. On the far wall it is seen from above, on the near one from the side.
       float plain = min(1.0, -3.0 * dot(inside, normal));
-      if (dry > 0.0) air += CURL * dry * smoothstep(CLIMBS, 0.0, back.y - LEVEL) * plain;
+      if (dry > 0.0) air += CURL * dry * (1.0 - smoothstep(0.0, CLIMBS, back.y - LEVEL)) * plain;
       if (dry < 1.0) air += pool(inner + inside * ((LEVEL - inner.y) / min(inside.y, -0.001)), inside, spread) * (1.0 - dry);
       // The far wall is a hollow mirror: it gives the windows back small and upside down, and they cross the ball the other way.
       vec3 hollow = reflect(inside, -back / INNER);
       if (dry > 0.0 && lit(hollow) && back.y + hollow.y * leaving(back, hollow, INNER) > LEVEL) air += daylight(back, hollow, blur * 2.0) * 0.05 * dry;
       air += again * schlick(-dot(inside, normal), 0.04);
       float climbed = (inner.y - LEVEL) / CLIMBS;
-      if (climbed < 1.0) air = mix(air, air * 0.72 + CURL * 1.2 * smoothstep(0.2, 0.9, climbed), smoothstep(1.0, 0.75, climbed) * plain);
+      if (climbed < 1.0) air = mix(air, air * 0.72 + CURL * 1.2 * smoothstep(0.2, 0.9, climbed), (1.0 - smoothstep(0.75, 1.0, climbed)) * plain);
       held += air * enters;
     }
   }

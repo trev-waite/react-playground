@@ -2,9 +2,9 @@ import { uniformsOf } from "@/live/kit/glCanvas";
 import type { GlStore } from "@/live/kit/glStore";
 import { GLASS, LEVEL, SHADED, SUN } from "./view";
 
-const CELLS = 512;
+const CELLS = 256;
 /** The light folds over at its brightest edge, finer than a texel, so it is cast on a larger map and shrunk. */
-const FINE = CELLS * 2;
+const FINE = CELLS * 4;
 /** The net of rays is rings round the pool, so many of so many rays, sent from each of some spots on the light. */
 const RINGS = 48;
 const ROUND = 160;
@@ -39,7 +39,7 @@ float leaving(vec3 from, vec3 way, float wide) {
 /** Turns a ray at a surface, and takes off what is mirrored there instead. */
 vec3 through(vec3 way, vec3 normal, float from, float to) {
   vec3 bent = refract(way, normal, from / to);
-  float away = 1.0 - max(0.0, max(from, to) == from ? -dot(bent, normal) : -dot(way, normal));
+  float away = 1.0 - clamp(max(from, to) == from ? -dot(bent, normal) : -dot(way, normal), 0.0, 1.0);
   float least = (from - to) / (from + to);
   least *= least;
   kept *= dot(bent, bent) > 0.5 ? (1.0 - least) * (1.0 - pow(away, 5.0)) : 0.0;
@@ -97,9 +97,9 @@ in float met;
 uniform bool uWet;
 out float light;
 void main() {
-  if (kept <= 0.0 || (met < 1.0) != uWet) discard;
   vec2 along = dFdx(crossed);
   vec2 up = dFdy(crossed);
+  if (kept <= 0.0 || (met < 1.0) != uWet) discard;
   light = min(8.0, abs(along.x * up.y - along.y * up.x) * ${(((FINE / (2 * SHADED)) ** 2) / SUN[1]).toFixed(3)}) * kept / ${SPOTS}.0;
 }`;
 
@@ -107,9 +107,9 @@ export const CAUSTIC_SOURCES = { caustic: [NET, LANDED] } as const;
 
 /** The light the ball throws on the table, as a map of it. The two never move against each other, so it is worked out once, a little each frame. */
 export function* castCaustic(gl: WebGL2RenderingContext, store: GlStore, program: WebGLProgram): Generator<undefined, WebGLTexture, undefined> {
-  const fine = store.target(FINE, FINE, gl.R16F);
+  let cast = store.target(FINE, FINE, gl.R16F);
   const at = uniformsOf(gl, program, ["uSpot", "uWet"]);
-  store.bind(program, fine);
+  store.bind(program, cast);
   gl.clearColor(0, 0, 0, 0);
   gl.clear(gl.COLOR_BUFFER_BIT);
   gl.bindVertexArray(store.empty);
@@ -126,11 +126,13 @@ export function* castCaustic(gl: WebGL2RenderingContext, store: GlStore, program
     if (spot % AT_ONCE === AT_ONCE - 1) yield;
   }
   gl.disable(gl.BLEND);
-  const cast = store.target(CELLS, CELLS, gl.R16F, gl.CLAMP_TO_EDGE, gl.LINEAR_MIPMAP_LINEAR);
-  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fine.frame);
-  gl.blitFramebuffer(0, 0, FINE, FINE, 0, 0, CELLS, CELLS, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-  store.release(fine);
-  gl.bindTexture(gl.TEXTURE_2D, cast.texture);
-  gl.generateMipmap(gl.TEXTURE_2D);
+  // By halves, as each texel of a smaller map is drawn from only four.
+  while (cast.width > CELLS) {
+    const half = store.target(cast.width / 2, cast.width / 2, gl.R16F);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, cast.frame);
+    gl.blitFramebuffer(0, 0, cast.width, cast.width, 0, 0, half.width, half.width, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+    store.release(cast);
+    cast = half;
+  }
   return cast.texture;
 }

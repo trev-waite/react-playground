@@ -71,7 +71,7 @@ void main() {
   toward /= length(toward) + 0.01;
   flow += uSeconds * uCurl * spin(at) * vec2(toward.y, -toward.x);
   // The water holds on to the sky that touches it.
-  flow *= uKept * smoothstep(1.0, 0.95, length(q));
+  flow *= uKept * (1.0 - smoothstep(0.95, 1.0, length(q)));
 
   vec2 along = uHand.zw - uHand.xy;
   float t = clamp(dot(uv - uHand.xy, along) / max(dot(along, along), 1e-8), 0.0, 1.0);
