@@ -43,8 +43,9 @@ export function murmuration(): Scene {
 
   return {
     box,
-    opening: { yaw: 0.5, pitch: -0.1, tallPitch: -0.12 },
-    pitches: [-0.32, 0.8],
+    opening: { yaw: 0.5, pitch: 0.13, tallPitch: 0.2 },
+    // From lower down, the water would be seen from under.
+    pitches: [-0.12, 0.9],
     unasked: { first: 3.5, every: 19 },
 
     build: gl => meanwhile(buildRenderer(gl, box, flock, () => seconds), form()),

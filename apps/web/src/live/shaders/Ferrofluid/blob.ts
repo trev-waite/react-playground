@@ -16,7 +16,7 @@ export const DROPS = 11;
 
 /** A spike's flank falls away as `exp(-(sqrt(angle² + TIP²) - TIP) / FLANK)`: steep, hollow, and round at the very tip. */
 export const FLANK = 0.128;
-export const TIP = 0.055;
+export const TIP = 0.034;
 /** The same for the liquid that reaches out toward a magnet not yet inside it. */
 export const REACH = { flank: 0.24, tip: 0.3 } as const;
 /** The tallest a spike stands where the magnet pulls as hard as it does from the middle. */

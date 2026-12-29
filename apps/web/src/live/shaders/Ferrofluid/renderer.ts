@@ -12,8 +12,12 @@ import {
   FLOOR_FRAGMENT,
   FLOOR_VERTEX,
   LAY_FRAGMENT,
+  LIGHT_FRAGMENT,
   LIQUID_FRAGMENT,
   LIQUID_VERTEX,
+  SHADE,
+  SHADE_FRAGMENT,
+  SHADE_VERTEX,
   SKIN,
   SKIN_FRAGMENT,
 } from "./shaders";
@@ -22,6 +26,8 @@ const SOURCES = {
   skin: [FULLSCREEN_VERTEX, SKIN_FRAGMENT],
   liquid: [LIQUID_VERTEX, LIQUID_FRAGMENT],
   bead: [BEAD_VERTEX, BEAD_FRAGMENT],
+  light: [FULLSCREEN_VERTEX, LIGHT_FRAGMENT],
+  shade: [SHADE_VERTEX, SHADE_FRAGMENT],
   floor: [FLOOR_VERTEX, FLOOR_FRAGMENT],
   lay: [FULLSCREEN_VERTEX, LAY_FRAGMENT],
   stroke: [STROKE_VERTEX, INK_FRAGMENT],
@@ -29,14 +35,12 @@ const SOURCES = {
 
 const INK = [0.36, 0.38, 0.42] as const;
 /** How many triangles lie along each edge of the twenty sides a ball's mesh starts from. */
-const FINE = 44;
+const FINE = 54;
 const COARSE = 9;
-/** Most pixels for the big drop and its spikes, each of which is looked at `LOOKS` times, and how wide that is in the box. */
-const MOST_PIXELS = 700_000;
+/** Most pixels for the big drop and its spikes, how wide that is in the box, and how many at most to each CSS pixel. */
+const MOST_PIXELS = 900_000;
 const ROOM = 3;
-const LOOKS = 4;
-/** On a screen with big pixels, this many across each CSS pixel, so bright edges do not break into dots. */
-const FINEST = 1.6;
+const FINEST = 2.8;
 
 /** A ball of nearly even triangles: a twenty-sided solid with each side divided and pushed out round. */
 function ball(across: number): [Float32Array, Uint32Array] {
@@ -74,14 +78,17 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob)
   const camera = ["toward", "right", "up", "distant", "window"] as const;
   const at = {
     skin: uniformsOf(gl, programs.skin, ["spikes", "reach", "body", "egg", "pear"]),
-    liquid: uniformsOf(gl, programs.liquid, [...camera, "eye", "spikes", "middle", "skin"]),
-    bead: uniformsOf(gl, programs.bead, [...camera, "eye", "beads", "drop"]),
-    floor: uniformsOf(gl, programs.floor, [...camera, "beads", "drop", "thrown"]),
+    liquid: uniformsOf(gl, programs.liquid, [...camera, "spikes", "middle", "skin"]),
+    bead: uniformsOf(gl, programs.bead, [...camera, "beads"]),
+    light: uniformsOf(gl, programs.light, [...camera, "size", "surface", "skin", "middle", "tallest", "drop", "beads", "count"]),
+    shade: uniformsOf(gl, programs.shade, ["thrown", "beads", "middle", "skin", "loose"]),
+    floor: uniformsOf(gl, programs.floor, [...camera, "shade"]),
     lay: uniformsOf(gl, programs.lay, ["picture", "frame"]),
     stroke: uniformsOf(gl, programs.stroke, ["ink"]),
   };
   const lines = createStrokes(gl, store, programs.stroke);
   const skin = store.target(SKIN, SKIN, gl.RGBA16F);
+  const shade = store.target(SHADE, SHADE, gl.R8, gl.CLAMP_TO_EDGE, gl.LINEAR_MIPMAP_LINEAR);
   const spikes = new Float32Array(SPIKES * 4);
   const beads = new Float32Array(BEADS * 4);
 
@@ -100,33 +107,19 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob)
   yield;
   const coarse = mesh(ball(COARSE));
 
-  /** The liquid is drawn with several looks a pixel, on a picture of only the part it is in: doing so for the whole canvas costs far more. */
-  let smooth: { frame: WebGLFramebuffer; color: WebGLRenderbuffer; depth: WebGLRenderbuffer; picture: Target } | null = null;
-
-  function drop() {
-    if (!smooth) return;
-    gl.deleteFramebuffer(smooth.frame);
-    gl.deleteRenderbuffer(smooth.color);
-    gl.deleteRenderbuffer(smooth.depth);
-    store.release(smooth.picture);
-    smooth = null;
-  }
+  /** What faces the camera, and that lit. Both hold only the part of the canvas that the liquid is in. */
+  let pictures: { surface: Target; lit: Target } | null = null;
 
   function fit(width: number, height: number) {
-    if (smooth && smooth.picture.width >= width && smooth.picture.height >= height && smooth.picture.width * smooth.picture.height < width * height * 9) return smooth;
-    const [roomy, tall] = [Math.ceil((width * 1.2) / 128) * 128, Math.ceil((height * 1.2) / 128) * 128];
-    drop();
-    const picture = store.target(roomy, tall, gl.RGBA8);
-    const [frame, color, depth] = [gl.createFramebuffer(), gl.createRenderbuffer(), gl.createRenderbuffer()];
-    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, color);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, LOOKS, gl.RGBA8, roomy, tall);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, LOOKS, gl.DEPTH_COMPONENT24, roomy, tall);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
-    smooth = { frame, color, depth, picture };
-    return smooth;
+    if (pictures) {
+      const { surface, lit } = pictures;
+      if (lit.width >= width && lit.height >= height && lit.width * lit.height < width * height * 9) return pictures;
+      store.release(surface);
+      store.release(lit);
+    }
+    const [roomy, tall] = [width, height].map(side => Math.ceil((side * 1.2) / 128) * 128) as [number, number];
+    pictures = { surface: store.withDepth(store.target(roomy, tall, gl.RGBA16F, gl.CLAMP_TO_EDGE)), lit: store.target(roomy, tall, gl.RGBA8) };
+    return pictures;
   }
 
   /** The part of the canvas that any of it shows in, in its own pixels from the lower left. */
@@ -180,57 +173,77 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob)
     return Math.max(tallest, blob.body + blob.reach.height + Math.sqrt(swell)) + 0.03;
   }
 
-  function drawLiquid(frame: Frame, part: ReturnType<typeof crop>): Target & { used: readonly [number, number] } {
-    const { size, view, scale, detail } = frame;
+  /** The shadow of it all, seen from the light, and that blurred by halves. */
+  function drawShade({ toward }: Frame["view"]) {
+    store.bind(programs!.shade, shade, [skin.texture]);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const flat = Math.hypot(toward[0], toward[2]) || 1;
+    gl.uniform2f(at.shade.thrown, (toward[0] / flat) * 0.1, (toward[2] / flat) * 0.1);
+    gl.uniform3f(at.shade.middle, ...blob.place);
+    gl.uniform4fv(at.shade.beads, beads);
+    gl.uniform1i(at.shade.skin, 0);
+    gl.uniform1i(at.shade.loose, 0);
+    gl.bindVertexArray(fine.array);
+    gl.drawElements(gl.TRIANGLES, fine.count, gl.UNSIGNED_INT, 0);
+    gl.uniform1i(at.shade.loose, 1);
+    gl.bindVertexArray(coarse.array);
+    gl.drawElementsInstanced(gl.TRIANGLES, coarse.count, gl.UNSIGNED_INT, 0, blob.drops.length + 1);
+    gl.bindTexture(gl.TEXTURE_2D, shade.texture);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
+  function drawLiquid(frame: Frame, part: ReturnType<typeof crop>, tallest: number): Target & { used: readonly [number, number] } {
+    const { size, scale, detail } = frame;
     // As fine wherever the drops have got to, or the picture would shift as they went.
     const room = (ROOM / box.distance) * scale;
     const dpr = size.pixelWidth / size.width;
-    const share = shareOf({ ...size, width: room, height: room, pixelWidth: room * dpr, pixelHeight: room * dpr }, MOST_PIXELS, detail, FINEST);
+    // Finer than the screen, which is what smooths it, as far as the pixels allow.
+    const across = { ...size, width: room, height: room, pixelWidth: room * dpr, pixelHeight: room * dpr };
+    const share = shareOf(across, MOST_PIXELS, detail, Math.max(FINEST, dpr));
     const [width, height] = [Math.max(1, Math.round(part.width * share)), Math.max(1, Math.round(part.height * share))];
-    const { frame: into, picture } = fit(width, height);
-    const eye = view.toward.map(axis => axis * box.distance) as [number, number, number];
+    const { surface, lit } = fit(width, height);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, into);
-    gl.viewport(0, 0, width, height);
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(0, 0, width, height);
+    store.bind(programs!.liquid, surface, [skin.texture]);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.viewport(0, 0, width, height);
     gl.enable(gl.DEPTH_TEST);
-
-    gl.useProgram(programs!.liquid);
     look(at.liquid, frame, part);
-    gl.uniform3f(at.liquid.eye, ...eye);
     gl.uniform3f(at.liquid.middle, ...blob.place);
     gl.uniform4fv(at.liquid.spikes, spikes);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, skin.texture);
     gl.uniform1i(at.liquid.skin, 0);
     gl.bindVertexArray(fine.array);
     gl.drawElements(gl.TRIANGLES, fine.count, gl.UNSIGNED_INT, 0);
-
     gl.useProgram(programs!.bead);
     look(at.bead, frame, part);
-    gl.uniform3f(at.bead.eye, ...eye);
     gl.uniform4fv(at.bead.beads, beads);
-    gl.uniform4f(at.bead.drop, ...blob.place, blob.size);
     gl.bindVertexArray(coarse.array);
     gl.drawElementsInstanced(gl.TRIANGLES, coarse.count, gl.UNSIGNED_INT, 0, blob.drops.length + 1);
     gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.SCISSOR_TEST);
 
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, into);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, picture.frame);
-    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
-    return { ...picture, used: [width, height] };
+    store.bind(programs!.light, lit, [surface.texture, skin.texture]);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.viewport(0, 0, width, height);
+    look(at.light, frame, part);
+    gl.uniform2f(at.light.size, width, height);
+    gl.uniform1i(at.light.surface, 0);
+    gl.uniform1i(at.light.skin, 1);
+    gl.uniform3f(at.light.middle, ...blob.place);
+    gl.uniform1f(at.light.tallest, tallest);
+    gl.uniform4f(at.light.drop, ...blob.place, blob.size);
+    gl.uniform4fv(at.light.beads, beads);
+    gl.uniform1i(at.light.count, blob.drops.length + 1);
+    store.cover();
+    return { ...lit, used: [width, height] };
   }
 
   function draw(frame: Frame) {
     const { size, view, scale, center, labels } = frame;
     const tallest = shape();
     const part = crop(frame, tallest);
-    const liquid = drawLiquid(frame, part);
+    drawShade(view);
+    const liquid = drawLiquid(frame, part, tallest);
     const strokes = outlineBox(box, view, scale, labels);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -246,10 +259,9 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob)
 
     gl.useProgram(programs!.floor);
     look(at.floor, frame, { x: 0, y: 0, width: size.pixelWidth, height: size.pixelHeight });
-    gl.uniform4f(at.floor.drop, ...blob.place, blob.size * 1.1);
-    gl.uniform4fv(at.floor.beads, beads);
-    const flat = Math.hypot(view.toward[0], view.toward[2]) || 1;
-    gl.uniform2f(at.floor.thrown, (view.toward[0] / flat) * 0.1, (view.toward[2] / flat) * 0.1);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, shade.texture);
+    gl.uniform1i(at.floor.shade, 0);
     store.quad();
 
     store.bind(programs!.lay, null, [liquid.texture]);
@@ -265,11 +277,5 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob)
     gl.disable(gl.BLEND);
   }
 
-  return {
-    draw,
-    dispose() {
-      drop();
-      store.dispose();
-    },
-  };
+  return { draw, dispose: store.dispose };
 }
