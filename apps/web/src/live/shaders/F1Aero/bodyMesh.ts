@@ -123,8 +123,10 @@ export function* chassisSteps(car: Mesher) {
     pipe,
     0,
     [
-      [-0.33, 0.046],
-      [-0.2, 0.05],
+      // Its front end hides inside the turbine's pipe.
+      [-0.33, 0.04],
+      [-0.222, 0.044],
+      [-0.216, 0.05],
       [0.251, 0.05],
       [0.301, 0.05],
       [0.302, 0.049],
