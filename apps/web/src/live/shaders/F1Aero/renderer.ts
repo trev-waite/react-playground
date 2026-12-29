@@ -172,7 +172,7 @@ void main(){
     gl.useProgram(program);
     const skin = {
       program,
-      ...uniformsOf(gl, program, [...names, ...placed, "art", "dash", "tireSpin", "shadowLag", "sky", "flaps", "accent", "road", "lane", "selectedGear"]),
+      ...uniformsOf(gl, program, [...names, ...placed, "art", "dash", "tireSpin", "shadowLag", "sky", "flaps", "accent", "cockpit", "selectedGear"]),
     };
     gl.uniformMatrix4fv(skin.mount, false, identityFrame);
     return skin;
@@ -319,8 +319,7 @@ void main(){
     lastFront = -1,
     flowKey = "";
   const camera = { ...view };
-  let closer = 1,
-    flap = -1;
+  let closer = 1;
   const perch: V = [...perches.Driver.eye];
   const staging = flowBuffer(traceCount);
   const wakeStage = flowBuffer(traceCount);
@@ -456,9 +455,6 @@ void main(){
     // In the cockpit the wings follow the driver's straight mode.
     const opening = cockpit ? car.state.flap : state.opening,
       frontOpening = cockpit ? car.state.flap : (state.frontOpening ?? 0);
-    // The rear flaps swing over between their two settings; the air goes straight to the new one.
-    if (cockpit || reduced || flap < 0 || Math.abs(flap - opening) < 0.5) flap = opening;
-    else flap = mix(flap, opening, 1 - Math.exp(-glideTime / 90));
     const factor = reduced ? 1 : 1 - Math.exp(-glideTime * 0.019);
     let moving = false,
       jumped = false;
@@ -643,7 +639,7 @@ void main(){
       pitch,
       scale,
     ].join("/");
-    const rewing = lastOpening !== flap || lastFront !== frontOpening;
+    const rewing = lastOpening !== opening || lastFront !== frontOpening;
     const updateShell = moving || resized || lastFrame !== frame || rewing;
     const redraw = running || updateShell;
     const reuseShell = assembling && !orbit && (cockpit || spread > 0.01);
@@ -652,7 +648,7 @@ void main(){
       !orbit &&
       !resized &&
       lastFrame === frame &&
-      (lastOpening !== flap) !== (lastFront !== frontOpening);
+      (lastOpening !== opening) !== (lastFront !== frontOpening);
     const front = lastFront !== frontOpening;
     if (redraw || resized || rough) stale = true;
     // The paint of the wings' pressure needs every vertex.
@@ -681,7 +677,7 @@ void main(){
       const cast = cockpit && [Math.round(car.state.wheel * 60), Math.round(turned * 60), frame].join("/");
       const change = (cast ? cast !== lastCast : !settled) || rewing;
       lastCast = cast;
-      const scissored = settled && (lastOpening !== flap) !== (lastFront !== frontOpening);
+      const scissored = settled && (lastOpening !== opening) !== (lastFront !== frontOpening);
       const assembly = drive && inside ? inside.unit : null;
       if (drive && inside) {
         gl.uniform1i(skin.selectedGear, drive.gear);
@@ -697,8 +693,7 @@ void main(){
       if (wheel && cockpit)
         inside!.placeSpots(shot, wheel.base, shownRide * 0.001, { width: canvas.clientWidth, height: canvas.clientHeight, top: canvas.offsetTop });
       if (wheel) inside!.drawDash(car);
-      gl.uniform3f(skin.road, car.state.distance % 240, (car.state.speed * rolled) / 1000, cockpit ? 1 : 0);
-      if (cockpit) gl.uniform2fv(skin.lane, car.road());
+      gl.uniform1i(skin.cockpit, cockpit ? 1 : 0);
       const steer = cockpit ? -0.24 * car.state.steer : 0;
       function drawAssembly(depth: boolean, pass: "all" | "shell" | "mechanism" = "all") {
         if (!drive || !inside || !assembly || !transforms) return;
@@ -755,11 +750,6 @@ void main(){
           gl.uniform3f(u.shift, 0, 0, 0);
           wingMesh.draw();
         }
-        if (cockpit && pass !== "shell" && !depth) {
-          // The road rolls by, so it cannot rest with the bodywork.
-          const { start, end } = panels.at(-1)!;
-          body.draw(start, end);
-        }
         if (wheel && pass !== "shell") {
           gl.uniformMatrix4fv(u.joints, false, wheel.joints);
           inside.wheel.draw();
@@ -786,7 +776,7 @@ void main(){
         }
       }
       if (rewing) {
-        wings.update(frontOpening, flap);
+        wings.update(frontOpening, opening);
         wingMesh.update(wings.vertices);
       }
 
@@ -805,7 +795,7 @@ void main(){
         gl.uniform1f(shadowUniforms.ride, (settled ? lastRide : shownRide) * 0.001);
         gl.uniform1f(shadowUniforms.pitch, settled ? lastPitch : shownPitch);
         if (assembling) {
-          const shade = [cockpit, spread, lift, drive?.cutaway, Math.sign(across[0]), shownRide, shownPitch, flap, frontOpening].join("/");
+          const shade = [cockpit, spread, lift, drive?.cutaway, Math.sign(across[0]), shownRide, shownPitch, opening, frontOpening].join("/");
           if (shade !== shellShade) {
             shellShade = shade;
             gl.bindFramebuffer(gl.FRAMEBUFFER, shellShadows.target);
@@ -834,7 +824,7 @@ void main(){
           lastPitch = shownPitch;
         }
         if (scissored && !partial) gl.disable(gl.SCISSOR_TEST);
-        lastOpening = flap;
+        lastOpening = opening;
         lastFront = frontOpening;
       }
       gl.uniform2f(skin.shadowLag, drive ? 0 : (shownRide - lastRide) * 0.001, drive ? 0 : shownPitch - lastPitch);
@@ -866,6 +856,7 @@ void main(){
         wingMesh.draw();
         gl.uniform1i(skin.flaps, 0);
       }
+      if (cockpit) inside?.drawCircuit(shot, car, state.tone === "real", rolled);
       // Under the bodywork nothing reads the finished picture back, so it goes straight to the canvas.
       if (!orbit && !drive) cache.resolve();
       if (partial) gl.disable(gl.SCISSOR_TEST);
@@ -877,7 +868,7 @@ void main(){
       show(!orbit);
       // Restore the complete shadow atlas after leaving component inspection.
       lastRide = -1;
-      return orbit || flap !== opening || running;
+      return orbit || running;
     }
     const volumetric = state.focus === "Volume";
     if (!volumetric && volumeKey) stopVolume();
@@ -970,7 +961,7 @@ void main(){
     }
     labels.place(state, shot, vortices ? vortexRenderer.filaments : [], field);
     if (direct) show();
-    return orbit || flap !== opening || animate || pending || loading || (!!inside && !opened) || (warming && !pressure.warm()) || (!pressure.failed && ((sweeping && !field) || (painted && !pressure.settled))) || rough;
+    return orbit || animate || pending || loading || (!!inside && !opened) || (warming && !pressure.warm()) || (!pressure.failed && ((sweeping && !field) || (painted && !pressure.settled))) || rough;
   }
   return {
     paint,

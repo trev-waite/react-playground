@@ -12,7 +12,7 @@ import { turningPlate } from "./suspension";
 import { frontTyre, hubHeight, outboard, rearTyre, tyreWake, wheelCenter } from "./tyres";
 import type { Settings } from "./views";
 import { solvedWake } from "./wake";
-import { chord, foil, frontHalf, frontPoint, frontRise, frontSections, rearBlade, rearLift, rearSections, rearStayHeight, sweep } from "./wings";
+import { chord, foil, frontHalf, frontPoint, frontRise, frontSections, rearBlade, rearLift, rearPoint, rearSections, rearStayHeight, rearTurn, span, sweep } from "./wings";
 
 export function* wakeTraces(setup: Settings, count: number, flow: ReturnType<typeof flowBuffer>) {
   const sample = solvedWake(setup);
@@ -208,11 +208,12 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
   yield;
   const steps = 220;
   const dx = 8.02 / steps;
-  // The rear wing has two settings, so the lines run round the one it is nearer to.
-  const open = setup.opening >= 50,
-    rearProfiles = rearSections(open);
-  const points = rearProfiles.flatMap((_, i) =>
-    Array.from({ length: 25 }, (_, k) => [-1, 1].map(s => foil(i, k / 24, 0, s, rearProfiles))).flat(),
+  const turn = setup.opening;
+  const riseAt = (x: number, z: number) => rearLift(x, z, turn);
+  // At this station the spanwise sag is zero. Keep the outer sheet clear of the actual blades throughout the turn.
+  const mean = span / (2 * Math.sqrt(3));
+  const points = [0, 1, 2].flatMap(i =>
+    Array.from({ length: 25 }, (_, k) => [-1, 1].map(s => rearPoint(i, k / 24, mean, s, turn))).flat(),
   );
   const bounds = Array.from({ length: steps + 1 }, (_, j) => {
     const x = -5.53 + j * dx;
@@ -277,7 +278,7 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const shoulder = radius ** 2 / (wheelX * wheelX + offset ** 2);
         cp = (2 * shoulder * Math.cos(2 * incidence) - shoulder * shoulder) * 0.83 - 0.24 * wake - 0.39 * jet;
       } else {
-        const rise = rearLift(x, z, open);
+        const rise = riseAt(x, z);
         const { u, w } = field(x, y - floor - rise);
         // The far wake retains the lifting line's upwash as the section field decays.
         const wake = smooth((x - 0.54) / 0.65);
@@ -695,7 +696,13 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
       b = points[hi]!;
     return mix(a[1], b[1], (x - a[0]) / (b[0] - a[0]));
   }
-  const rearRoutes = Math.ceil(count * (0.22 + setup.opening * 0.0025));
+  // March along the rotating pair in its local frame. As it goes broadside the streamwise
+  // component dies away, then the other blade leads and the opposite faces are underneath.
+  const open = turn >= 50;
+  const delta = turn - (open ? 100 : 0);
+  const attachedShare = smooth(1 - Math.abs(delta) / 50);
+  const rearProfiles = rearSections(open);
+  const rearRoutes = Math.ceil(count * (0.22 + turn * 0.0025));
   const frontRoutes = Math.ceil(count * 0.46);
   const routes = rearRoutes + frontRoutes;
   for (let i = 0; i < routes; i++) {
@@ -710,7 +717,7 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
       : 0.163 + 0.28 * band + (band > 0.27 ? 0.036 : 0);
     const spanwise = z / frontHalf;
     const offset = front ? sweep(spanwise) : 0;
-    const rise = (x: number) => (front ? frontRise(spanwise, x - offset) : rearLift(x, z, open));
+    const rise = (x: number) => (front ? frontRise(spanwise, x - offset) : riseAt(x, z));
     const localField = front ? foreWing.field : field;
     const slotSkin = (index: number, face: number) =>
       Array.from({ length: 33 }, (_, j) =>
@@ -718,11 +725,26 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
           ? frontPoint(index, j / 32, spanwise, face, 1, setup.frontOpening ?? 0)
           : rearBlade(index, j / 32, z, face, open),
       );
-    const slotWalls = [slotSkin(0, 1), slotSkin(1, -1), slotSkin(1, 1), slotSkin(2, -1)];
-    const bottom = slotWalls[second ? 2 : 0]!,
-      top = slotWalls[second ? 3 : 1]!;
-    const leading = top[0]!;
-    const startY = mix(heightAt(bottom, leading[0], leading[1] - 0.024) + 0.004, leading[1] - 0.004, f);
+    const bottom = slotSkin(second ? 1 : 0, 1);
+    const next = front && !second ? slotSkin(2, -1) : null;
+    // The first slot opens behind the fixed mainplane. A nearly upright flap can double back
+    // in x, so bound the path by the underside of both blades seen from below.
+    const gap = !front && !second;
+    const top = gap
+      ? [1, 2].flatMap(i => [-1, 1].flatMap(face =>
+          Array.from({ length: 25 }, (_, k) => rearPoint(i, (1 - Math.cos(k * pi / 24)) / 2, z, face, turn)),
+        ))
+      : slotSkin(second ? 2 : 1, -1);
+    function roof(x: number) {
+      if (!gap) return heightAt(top, x, Infinity);
+      if (x < 0.31) return Infinity;
+      let limit = Infinity;
+      for (const p of top) limit = Math.min(limit, p[1] + 1.2 * Math.abs(x - p[0]) - 0.002);
+      return limit;
+    }
+    const leading = gap ? bottom[32]! : top[0]!;
+    const ceiling = roof(leading[0]);
+    const startY = mix(heightAt(bottom, leading[0], ceiling - 0.024) + 0.004, ceiling - 0.004, f);
     const section = (direction: number) => {
       let x = leading[0],
         y = startY;
@@ -731,19 +753,25 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const step = direction * (front ? 0.006 : 0.011);
         if (front && x > -3.67) break;
         const minY = heightAt(bottom, x, -Infinity) + 0.003;
-        const maxY = heightAt(top, x, Infinity) - 0.003;
+        const maxY = roof(x) - 0.003;
         y = clamp(y, minY, maxY);
         // Turned over, the rear slot bends too sharply to follow back over the front blade's round tail.
         if (second && x < leading[0] - (open && !front ? 0 : 0.067)) break;
-        if (!second && x > leading[0] && y > heightAt(slotWalls[3]!, x, Infinity) - 0.004) break;
-        const { u, w, cp: cpLocal } = localField(x - offset, y - rise(x));
+        if (next && x > leading[0] && y > heightAt(next, x, Infinity) - 0.004) break;
+        const localY = y - rise(x);
+        const { u, w, cp: cpLocal } = localField(x - offset, localY);
+        if (!front && second) {
+          if (x > bottom[32]![0] + 0.12) break;
+          const [a, b] = rearTurn(x, y, delta);
+          route.push([a, b + floor, cpLocal]);
+        } else route.push([x, y + floor, cpLocal]);
+        if (gap && x >= 0.75) break;
         const mid = localField(
           x - offset + step / 2,
-          y - rise(x) + (step * clamp(w / Math.max(0.42, u), -0.72, 0.88)) / 2,
+          localY + (step * clamp(w / Math.max(0.42, u), -0.72, 0.88)) / 2,
         );
-        route.push([x, y + floor, cpLocal]);
         x += step;
-        y += step * clamp(mid.w / Math.max(0.42, mid.u), -0.72, 0.88) + rise(x) - rise(x - step);
+        y = localY + step * clamp(mid.w / Math.max(0.42, mid.u), -0.72, 0.88) + rise(x);
       }
       return route;
     };
@@ -756,8 +784,8 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const prev = route[j - 1]!;
         travel += Math.hypot(x - prev[0], y - prev[1]) / Math.sqrt(Math.max(0.1, 1 - cp));
       }
-      const thickness = smooth(j / 14) * smooth((route.length - j - 1) / 18);
-      flow.sample(x, y, z, cp, travel, thickness);
+      const thickness = smooth(j / 14) * (gap ? 1 : smooth((route.length - j - 1) / 18));
+      flow.sample(x, y, z, cp, travel, thickness * (!front && second ? attachedShare : 1));
       if (x >= 0.75) {
         flow.downstream(wakeField);
         break;
@@ -835,13 +863,15 @@ export function* buildStreamlines(setup: Setup, count: number, flow = flowBuffer
         const deficit = clamp((attached - h) / (0.003 + thickness));
         const speed = (diffuser ? coreAxial(floor + ceiling) : point.speed) * (0.89 - 0.34 * deficit);
         if (j) travel += Math.hypot(x - lastX, h - lastH, side - lastZ) / speed;
+        const moving = !front && !diffuser && index !== 0;
+        const [px, py] = moving ? rearTurn(x, h, delta) : [x, h];
         flow.sample(
-          x,
-          h + floor,
+          px,
+          py + floor,
           side,
           diffuser ? floorCp(x) : 1 - point.speed ** 2,
           travel,
-          0.76 * smooth(j / 5) * smooth((stations - j) / 6),
+          0.76 * (moving ? attachedShare : 1) * smooth(j / 5) * smooth((stations - j) / 6),
         );
         lastX = x;
         lastH = h;

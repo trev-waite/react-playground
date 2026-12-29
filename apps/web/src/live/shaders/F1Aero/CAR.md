@@ -19,7 +19,7 @@ Photos from before Baku show older bodywork. **Check a photo's race before you c
 | Diffuser | `floor.ts`, `floorMesh.ts` | **Baku** | Its middle is open, because the keel ends well ahead of the exit. A dark lip curls up along its trailing edge and round both corners. |
 | Paint | `shaders.ts` | **Baku** | Teal airbox, orange sides, a satin black panel with an S-shaped front edge, and an orange tail. No sponsors. |
 | Halo | `frontMesh.ts`, `bodywork.ts` (`haloRail`) | All season | A standard part in McLaren's fairing: one smooth curve over a slim forked pillar. A thin blade stands over the front of the hoop on slim posts, with daylight between the two, and ends in two free tips. Its front edge is the highest line of the halo. |
-| Headrest | `seatMesh.ts` | All season | A U-shaped pad set into the opening, flush with the rim, with blunt ends beside the helmet. |
+| Headrest | `seatMesh.ts` | All season | The blunt arms sit inside the rim, following its rise under the halo. The back curves up to the foot of the airbox. |
 | Camera, mast and aerials | `coverMesh.ts` | All season | A wing-section bar on a deep, thin mast. Standard parts. |
 | Rear wing | `wings.ts`, `flapMesh.ts`, `bodyMesh.ts` | **São Paulo**, November | The mainplane is long and sags in the middle, but the trailing edge is dead straight, so the top flap is deepest at the centre. Against the older wing, the mainplane is longer, the top flap shorter, and two tabs stand on its trailing edge. Orange on top, bare carbon beneath. White rings are the FIA's targets for measuring how far it bends. |
 | Rear wing actuator | `flapMesh.ts` (`leverTop`), `bodyMesh.ts` (`pod`), `wings.ts` (`rearTurn`) | McLaren's "H-Wing", raced from **Monza**, September, and carried by the São Paulo wing | On the straights the two flaps turn right over, front edge down and back, trailing edge up and forwards, until they lie upside down as a shallow arch. They never just tilt. Red Bull's turns the same way; Ferrari's goes the other way, driven from an endplate, so do not copy its motion. A ram from the back of a tall domed pod swings a flat metal lever with a forked tip, and a long flat link from its top pushes on a bracket on the middle flap's front edge. The link stays over the same face of the flaps throughout, so it never crosses them. Older wings have a T-headed pod with a short link: do not copy those. The flaps' last few centimetres are fixed to the endplates and carry the bolts. Three pairs of black hooks stand on the mainplane and reach over the middle flap's front edge. |
@@ -66,13 +66,14 @@ Metres. The rear axle is x = 0 and the car points towards −x. Heights are from
 - Tailpipe .435 high, .05 in radius. Rear light centre .30 high.
 - Diffuser lip .24 high, its corners at .36 either side.
 - Camera bar at 1.05, aerials to 1.10.
-- Headrest from x −1.885 to −1.48, its top at .72 to .76.
+- Headrest from x −1.885 to −1.48. Its arms rise from .683 to .713, about .03 above the rim, with a narrow seam against the tub. The back reaches .754. Estimates from the Baku cockpit photo and the Abu Dhabi side view.
 
 What the rear wing's motion rests on:
 
 - Known: two settings only, one actuator, under .4 s and an axis behind the middle of the flaps (FIA C3.11.6), a turn reported as "180°" or "just under", and a link on the front edge that drives the flaps rearward, as on Red Bull's wing ([RacingNews365](https://racingnews365.com/mclaren-learns-vital-lessons-from-red-bull-with-new-h-wing)). GPblog says Red Bull's "pushes the leading edge of the second flap rearwards while pulling the trailing edge of the final flap forwards".
 - Estimated: the bolt at (.528, .865) and a turn of 165°, which leaves the flaps as nearly level as drawings of the open Red Bull and Ferrari show. No clear photo of McLaren's own wing open was found.
 - Checked: with those sizes the lever and link keep at least 25 mm clear of the flaps all the way round. The lever's tip passes through the gap between the two tabs on the trailing edge.
+- The rear slider shows percentage of travel between the two settings. Intermediate loads, pressure and wake blend the two solutions while the airflow paths follow the turning blades. These are estimates during the transition.
 - The load on an open wing leaves out the extra drag of blades running back to front, so its saving is on the high side.
 
 The creases in the endplates shape the air beside them: `scripts/aero/endplateAir.ts` solves a thin layer along the painted face, so changing `creases`, `rearEndplate` or the rear wing's sections needs `bun run --cwd apps/web aero:bake body`. They change the pressure and the paths there, not the car's downforce. McLaren has not said what they are for.
@@ -80,6 +81,12 @@ The creases in the endplates shape the air beside them: `scripts/aero/endplateAi
 The vortices off the halo blade, camera, shoulder blades, louvres, cooling exits and rear brake duct fins (`vortexSources.ts`) have estimated strengths, from the angle at which the solved flow meets each part. The louvres' and exits' pairs assume that air leaves there; the solve seals them. McLaren has published none of this.
 
 After changing the outside shape, run `bun run --cwd apps/web aero:bake`.
+
+## Driving at Silverstone
+
+The centreline in `silverstone.ts` follows the [FIA circuit map](https://www.fia.com/sites/default/files/decision-document/2023%20Silverstone%20Event%20-%20Circuit%20Map%20Silverstone%202023.pdf), scaled to [5.891 km](https://www.formula1.com/en/information/great-britain-silverstone-circuit.2DtFVI1FjkYgLVdGhbAIv0). The circuit is flat. Corner speeds, racing line, track width and scenery are estimates. Steering assist keeps the car within the runoff.
+
+The [Mercedes power unit specifications](https://www.mercedesamgf1.com/f1-w17-2026-technical-specifications) give the engine layout. `engineSound.ts` synthesizes the four-stroke V6 from simulated rpm. Exhaust harmonics, turbo pitch, shifts and road noise are approximations. No onboard recording is bundled.
 
 ## Best photos
 

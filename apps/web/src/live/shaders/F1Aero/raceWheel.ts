@@ -1,5 +1,6 @@
 import { clamp, mix, smooth, tau, type V } from "./maths";
 import { batterySize, controls, isDial, lapClock, wheelLock, type ControlId, type RaceCar } from "./raceCar";
+import { raceLaps } from "./silverstone";
 
 // A steering wheel modelled on photographs of the 2026 McLaren's. Local axes:
 // a to the driver's right, b up the wheel, c towards the driver, in metres.
@@ -221,7 +222,7 @@ export function wheelDisplay() {
     write(lapClock(s.lapTime), 76, 86, 58);
     write(s.rpm < 100 ? "0" : car.frontShare().toFixed(1), 78, 152, 44);
     write("+" + (0.25 * s.dials.migration).toFixed(1), 186, 152, 44);
-    write(s.lapNumber + "/57", 78, 220, 44);
+    write(s.lapNumber + "/" + raceLaps, 78, 220, 44);
     write((s.delta < 0 ? "−" : "+") + abs(s.delta).toFixed(2), 900, 86, 58, s.delta <= 0 ? "#57c96a" : "#ffcf3a", "right");
     write(Math.round(s.speed * 3.6) + "", 832, 156, 52, "#eef0f2", "right");
     write("kph", 900, 156, 32, "#c9ccd0", "right");
