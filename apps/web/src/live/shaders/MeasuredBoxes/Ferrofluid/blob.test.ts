@@ -138,7 +138,8 @@ test("the magnet comes from nothing and goes to nothing, a little at a time, eve
     blob.draw(blob.place, RIGHT);
     run(blob, 0.1, watch);
     expect(size).toBeGreaterThan(BALL * 0.2);
-    while (blob.magnet.state === "coming") run(blob, FRAME, watch);
+    for (let time = 0; time < 3 && blob.magnet.state === "coming"; time += FRAME) run(blob, FRAME, watch);
+    expect(blob.magnet.state).toBe("held");
     expect(whole).toBeGreaterThan(0.3);
     blob.release(LEFT);
     run(blob, turnedAfter, watch);

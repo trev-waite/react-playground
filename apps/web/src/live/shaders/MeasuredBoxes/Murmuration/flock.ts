@@ -210,7 +210,7 @@ export function createFlock(count: number, half: number, random: () => number = 
     if (aim) {
       for (let i = 0; i < count * 3; i++) aim[i % 3]! += (way[i]! / count) * STEP;
       const [dx, dy, dz] = [aim[0] - falcon.x, aim[1] - falcon.y, aim[2] - falcon.z];
-      const far = Math.hypot(dx, dy, dz);
+      const far = Math.hypot(dx, dy, dz) || 1;
       const ahead = (dx * fx + dy * fy + dz * fz) / far;
       speed += STOOPING * Math.min(1, Math.max(0, (far - 20) / 60)) * Math.max(0, ahead);
       if (far < 6 || (falcon.closing && ahead < 0 && far < 20) || falcon.age > GIVES_UP) {
