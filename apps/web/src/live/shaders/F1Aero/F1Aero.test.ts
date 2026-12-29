@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { settle, wheelbase } from "./aeroPlatform";
 import { chassis } from "./bodyMesh";
-import { coverSkin, coverWidth, crownLine, engineCover, haloAt, intakePoint, openingStart, podFoot, sectionAtX, tub, wallWidth } from "./bodywork";
+import { coverSkin, coverWidth, crownLine, engineCover, haloAt, intakePoint, openingStart, podFoot, sectionAtX, tub, tubShoulder, wallWidth } from "./bodywork";
 import { baseline } from "./car";
 import { boundaryLayer, diffuserLayer } from "./boundaryLayer";
 import { measured } from "./bodyShapeData";
@@ -31,7 +31,7 @@ import { motionField, solvedWake, wakeAmplitude, wakeRise } from "./wake";
 import { wakeMotion } from "./wakeMotion";
 import { washBoxes, washSize } from "./surfacePressure";
 import { wingWash } from "./wingPressure";
-import { chord, flapBolt, frontPoint, rearFlapEnd, rearPoint, rearTurn, sections, span } from "./wings";
+import { chord, flapBolt, foil, frontPoint, rearFlapEnd, rearPoint, rearRise, rearTurn, sections, span } from "./wings";
 
 function complete<T>(job: Generator<void, T>) {
   let step = job.next();
@@ -563,6 +563,36 @@ test("airflow spans both tyre crowns, the engine cover, rear slots and diffuser 
       if (Math.abs(x - .32) < .009 && span < .5 && y > .757 && y < .92) lanes.add("slot" + side);
     }
     expect(lanes.size).toBe(14);
+  }
+});
+
+test("airflow follows the moving rear flaps without crossing their skins midway through the turn", () => {
+  for (const opening of [15, 35, 49, 50, 51, 75, 90]) {
+    const { vertices: v } = streamlines({ ...reference, opening }, 36);
+    let close = 0;
+    for (let k = 0; k < v.length; k += 12) {
+      const x = v[k]!, y = v[k + 1]! - reference.ride / 1000, z = v[k + 2]!;
+      if (x < .4 || x > .71 || y < .63 || y > 1 || z < .15 || z > .5 || Math.abs(v[k + 5]!) < .04) continue;
+      // Undo the rotation and sag to measure the distance normal to each chord.
+      const [u, h] = rearTurn(x, y, -opening);
+      const w = h - rearRise(u, z);
+      for (const index of [1, 2]) {
+        const f = sections[index]!;
+        const a = f.angle * Math.PI / 180;
+        const t = ((u - f.x) * Math.cos(a) + (w - f.y) * Math.sin(a)) / f.c;
+        if (t <= 0 || t >= 1) continue;
+        const clearance = (face: number) => {
+          const [px, py] = foil(index, t, 0, face);
+          return face * ((w - py) * Math.cos(a) - (u - px) * Math.sin(a));
+        };
+        const distance = Math.max(clearance(1), clearance(-1));
+        if (distance < .01) {
+          expect(distance).toBeGreaterThan(0);
+          close++;
+        }
+      }
+    }
+    expect(close).toBeGreaterThan(0);
   }
 });
 
@@ -1151,6 +1181,23 @@ test("the headrest wraps the driver's helmet inside the cockpit's opening, under
     if (Math.abs(x + 1.75) < .05 && z < -.14) left++;
   }
   for (const count of [behind, left, right]) expect(count).toBeGreaterThan(0);
+
+  // Sample both arms along the straight part of the rim, before the pad curves up to the airbox.
+  for (const x of [-1.885, -1.83, -1.76, -1.7]) {
+    const edge = sectionAtX(tub, x, openingStart)[4];
+    const rim = tubShoulder(x, edge);
+    for (const side of [-1, 1]) {
+      let top = 0, reach = 0;
+      for (let k = 0; k < v.length; k += stride) {
+        if (Math.abs(v[k]! - x) > .006 || v[k + 2]! * side < 0) continue;
+        top = Math.max(top, v[k + 1]!);
+        if (Math.abs(v[k + 1]! - rim) < .015) reach = Math.max(reach, Math.abs(v[k + 2]!));
+      }
+      expect(edge - reach).toBeLessThan(.004);
+      expect(top - rim).toBeGreaterThan(.02);
+      expect(top - rim).toBeLessThan(.04);
+    }
+  }
 });
 
 test("the halo's two halves meet in one smooth curve over the pillar", () => {

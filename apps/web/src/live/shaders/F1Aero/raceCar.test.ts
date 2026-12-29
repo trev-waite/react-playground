@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { batterySize, controls, isDial, motorLimit, raceCar, roadPoints, type RaceCar } from "./raceCar";
+import { batterySize, controls, isDial, motorLimit, raceCar, type RaceCar } from "./raceCar";
 import { wheelMesh, wheelPose, wheelTargets } from "./raceWheel";
+import { lapLength, station } from "./silverstone";
 
 const ratios = [0, 13.5, 10.5, 8.36, 7.24, 6.3, 5.5, 4.81, 4.5];
 const make = () => raceCar(gear => ratios[gear]!, 0.355);
@@ -129,15 +130,62 @@ test("the wheel waits while a control is held", () => {
   expect(Math.abs(car.state.wheel - car.state.steer)).toBeLessThan(0.1);
 });
 
-test("the road ahead starts under the car and bends the way it steers", () => {
+test("steering moves the car across the fixed circuit and slows it on the runoff", () => {
   const car = make();
+  const road = { ...station(120) };
+  expect(car.state.offset).toBe(0);
+  car.set({ steer: 1, throttle: 1 });
+  run(car, 0.5);
+  expect(car.state.offset).toBeGreaterThan(1);
+  const speed = car.state.speed;
+  run(car, 2.5);
+  expect(car.state.offset).toBe(9);
+  expect(car.state.speed).toBeLessThan(speed);
+  expect(station(120)).toEqual(road);
+  car.set({ auto: true });
+  run(car, 2);
+  expect(Math.abs(car.state.offset)).toBeLessThan(1);
+});
+
+test("a stopped car holds its heading while the wheel turns", () => {
+  const car = make();
+  car.set({ brake: 1 });
+  run(car, 10);
+  expect(car.state.speed).toBe(0);
+  const { heading } = car.state;
   car.set({ steer: 1 });
-  run(car, 3);
-  const road = car.road();
-  expect(road).toHaveLength(2 * roadPoints);
-  expect(road[0]).toBe(0);
-  // Right is towards negative z.
-  expect(road[4]).toBeLessThan(-1);
+  run(car, 1);
+  expect(car.state.heading).toBeCloseTo(heading, 6);
+});
+
+test("Silverstone closes at the line and keyboards release to centre", () => {
+  expect(station(lapLength)).toEqual(station(0));
+  expect(station(440).bend).toBeGreaterThan(0);
+  expect(station(1060).bend).toBeLessThan(0);
+  const car = make();
+  car.keys(-1);
+  run(car, 0.4);
+  expect(car.state.steer).toBeLessThan(-0.4);
+  expect(car.state.offset).toBeLessThan(-1);
+  car.keys(0);
+  run(car, 1);
+  expect(Math.abs(car.state.steer)).toBeLessThan(0.01);
+});
+
+test("taking the wheel releases the autopilot’s pedals without clearing manual inputs", () => {
+  const car = make();
+  run(car, 1);
+  expect(car.state.throttle).toBeGreaterThan(0.9);
+  car.keys(1);
+  expect(car.state.throttle).toBe(0);
+  car.set({ throttle: 0.65 });
+  car.keys(-1);
+  expect(car.state.throttle).toBe(0.65);
+  car.set({ auto: true });
+  run(car, 1);
+  car.set({ brake: 1 });
+  expect(car.state.throttle).toBe(0);
+  expect(car.state.brake).toBe(1);
 });
 
 test("the wheel mesh is sound and each control moves with its own joint", () => {

@@ -18,7 +18,7 @@ export type Study = keyof typeof driveViews;
 
 // Where the driver's eyes sit, and two places to look at the wheel from.
 export const perches = {
-  Driver: { eye: [-1.7, 0.71, 0], yaw: pi / 2, pitch: 0.3, zoom: 1 },
+  Driver: { eye: [-1.7, 0.738, 0], yaw: pi / 2, pitch: 0.145, zoom: 0.89 },
   Wheel: { eye: [-1.763, 0.646, 0], yaw: pi / 2, pitch: 0.3, zoom: 1.32 },
   // The wheel comes off its column and turns round for this one.
   Paddles: { eye: [-1.7, 0.7, 0], yaw: pi / 2, pitch: 0.36, zoom: 1.3 },

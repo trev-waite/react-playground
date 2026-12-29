@@ -1,7 +1,7 @@
-import { watchTone } from "@/live/kit/Stage/tone";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { baseline, topSpeed } from "./car";
 import { icon, Segmented, signed, Slider } from "./Controls";
+import { driverKeys } from "./driverKeys";
 import { AutoLap, DriverInputs, DriverReadings } from "./DriverPanel";
 import { driveRatio, finalDrive } from "./drivetrain";
 import styles from "./F1Aero.module.css";
@@ -26,7 +26,7 @@ const driveControls = [
 const controls = [
   ["ride", "Static ride", 18, 95, 1, "mm"],
   ["frontOpening", "Front flap", 0, 100, 1, "%"],
-  ["opening", "Rear flap", 0, 100, 100, ""],
+  ["opening", "Rear flap", 0, 100, 1, "%"],
   ["speed", "Air speed", 60, topSpeed, 5, "km/h"],
 ] as const;
 const viewNames = Object.keys(views) as (keyof typeof views)[];
@@ -52,12 +52,10 @@ export function F1Aero() {
   const [details, explain] = useState(false);
   const [failed, fail] = useState(false);
   const [interior, setInterior] = useState<Interior>("ready");
-  // The finish follows the site's light or dark theme until the visitor picks one here.
-  const [siteTone, setSiteTone] = useState<Tone>("paper");
-  const [chosenTone, chooseTone] = useState<Tone | null>(null);
+  const [tone, chooseTone] = useState<Tone>("real");
+  const [sound, setSound] = useState(true);
   const [turns, turn] = useState(0);
   const [car] = useState(() => raceCar(gear => finalDrive / driveRatio(gear), rearTyre.radius));
-  const tone = chosenTone ?? siteTone;
   const real = tone === "real";
   const toneName = tone[0]!.toUpperCase() + tone.slice(1);
   const cockpit = drive?.study === "Cockpit";
@@ -119,14 +117,6 @@ export function F1Aero() {
     Object.assign(state.current, settings);
     sim.current?.wake();
   });
-  useLayoutEffect(
-    () =>
-      watchTone(root.current!.parentElement ?? root.current!, dark => {
-        setSiteTone(dark ? "real" : "paper");
-        chooseTone(null);
-      }),
-    [root],
-  );
   useEffect(() => {
     const instance = tunnel(
       { canvas: canvas.current!, probe: probe.current!, status: status.current!, tags: tags.current!, spots: spots.current! },
@@ -143,6 +133,9 @@ export function F1Aero() {
   useEffect(() => {
     if (cockpit) car.aero({ corner: coefficients(setup, 0), straight: coefficients(setup, 100) });
   }, [cockpit, setup, car]);
+  useEffect(() => {
+    if (cockpit && !details) return driverKeys(root.current!, car);
+  }, [cockpit, details, car, root]);
   // A press must show at once, also while the lap is paused.
   useEffect(() => car.subscribe(() => sim.current?.wake()), [car]);
 
@@ -170,6 +163,8 @@ export function F1Aero() {
     aim(perchView(perch));
   }
   function switchMode(next: Mode) {
+    if (next === "Cockpit") canvas.current?.focus({ preventScroll: true });
+    sim.current?.sound(next === "Cockpit" && sound);
     if (next !== "Aero") return study(next === "Cockpit" ? "Cockpit" : "Assembly");
     if (!drive) return;
     setDrive(null);
@@ -247,7 +242,7 @@ export function F1Aero() {
       <canvas
         ref={canvas}
         tabIndex={0}
-        aria-label="2026 F1 aerodynamic model. Drag or use arrows to orbit. Pinch a part to zoom in on it, or use plus and minus. Hold Shift to slide. Double-click or Home restores the camera. Space plays or pauses."
+        aria-label={cockpit ? "Silverstone. W accelerates, S brakes, A and D steer. Q shifts down and E shifts up. Space plays or pauses." : "2026 F1 aerodynamic model. Drag or use arrows to orbit. Pinch a part to zoom in on it, or use plus and minus. Hold Shift to slide. Double-click or Home restores the camera. Space plays or pauses."}
       />
       <RaceControls car={car} spots={spots} active={cockpit} />
       <div ref={tags} className={styles.tags} role="group" aria-label="Vortex names" hidden={!vortices || !!drive} />
@@ -313,7 +308,7 @@ export function F1Aero() {
           <div className={styles.estimate} data-hint={cockpit || undefined} data-overlay>
             <span ref={status} className={styles.status} hidden={!!drive || !(pressure || vortices || ((focus === "Volume" || focus === "Sidepod") && show))} />
             {cockpit
-              ? "Press, turn or drag any control"
+              ? <>Silverstone<span className={styles.shortcuts}> · WASD to drive · Q/E to shift</span></>
               : drive
                 ? {
                     Assembly: "Hybrid power unit",
@@ -354,7 +349,21 @@ export function F1Aero() {
           <button type="button" className={`${styles.tool} ${styles.reset}`} data-changed={changed || undefined} title="Put the sliders and camera back" onClick={reset}>
             Reset
           </button>
-          {cockpit ? null : drive ? (
+          {cockpit ? (
+            <button
+              type="button"
+              className={styles.tool}
+              aria-label="Engine sound"
+              title={sound ? "Mute engine" : "Unmute engine"}
+              aria-pressed={sound}
+              onClick={() => {
+                sim.current?.sound(!sound);
+                setSound(!sound);
+              }}
+            >
+              {icon("M3 9h4l5-4v14l-5-4H3z" + (sound ? "M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" : "M16 10l5 5m0-5-5 5"))}
+            </button>
+          ) : drive ? (
             <button
               type="button"
               className={styles.tool}
@@ -586,7 +595,6 @@ export function F1Aero() {
                   max={max}
                   step={step}
                   unit={unit}
-                  ends={key === "opening" ? ["Closed", "Open"] : undefined}
                   value={setup[key] ?? 0}
                   accent={!real && ((key === "opening" && accent === "rear") || (key === "frontOpening" && accent === "front"))}
                   onScrub={setScrubbing}

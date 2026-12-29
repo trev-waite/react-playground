@@ -1,3 +1,4 @@
+import { circuit } from "./circuit";
 import type { Shot } from "./framing";
 import { dot, minus } from "./maths";
 import { meshBuffer } from "./meshBuffer";
@@ -20,6 +21,7 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
   const unitMesh = meshBuffer(gl, bodyLayout),
     wheel = meshBuffer(gl, bodyLayout);
   const dashboard = wheelDisplay();
+  let track: ReturnType<typeof circuit> | undefined;
   let unit: PowerUnit | undefined;
   let dashClock = -1,
     dashPresses = -1;
@@ -54,6 +56,7 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
     print(ART, wheelArt());
   }
   const job = slices(build());
+  let lastProjection: number[] = [];
   return {
     unitMesh,
     wheel,
@@ -65,6 +68,10 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
       return unit!;
     },
     pose: wheelPose,
+    drawCircuit(shot: Shot, car: RaceCar, real: boolean, elapsed: number) {
+      if (track === undefined) track = circuit(gl);
+      track?.draw(shot, car, real, elapsed);
+    },
     drawDash(car: RaceCar) {
       const { clock } = car.state;
       if (Math.abs(clock - dashClock) < 0.045 && car.presses() === dashPresses) return;
@@ -75,6 +82,10 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
     },
     /** Keeps each clickable control over the part it stands for. */
     placeSpots(shot: Shot, base: number[], lift: number, { width: w, height: h, top }: { width: number; height: number; top: number }) {
+      // On straights the dash keeps changing long after the wheel stops moving.
+      const projection = [w, h, top, lift, ...shot.eye, shot.yaw, shot.pitch, shot.scale, ...base];
+      if (projection.every((value, i) => Math.abs(value - lastProjection[i]!) < 0.00001)) return;
+      lastProjection = projection;
       for (const [i, target] of wheelTargets(base).entries()) {
         const spot = spots.children[i] as HTMLElement;
         const d = minus([target.point[0], target.point[1] + lift, target.point[2]], shot.eye);
@@ -88,13 +99,15 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
         const kind = spot.dataset.kind;
         const size = Math.max(24, 2.3 * target.radius * pixels),
           height = kind === "screen" ? size * 0.68 : kind === "thumb" ? size * 1.24 : size;
-        spot.style.width = size + "px";
-        spot.style.height = height + "px";
+        spot.style.width = Math.round(size) + "px";
+        spot.style.height = Math.round(height) + "px";
         spot.style.transform = `translate(${x - size / 2}px,${y - height / 2}px)`;
-        spot.dataset.edge = x < 128 ? "left" : x > w - 128 ? "right" : "";
+        const edge = x < 128 ? "left" : x > w - 128 ? "right" : "";
+        if (spot.dataset.edge !== edge) spot.dataset.edge = edge;
       }
     },
     dispose() {
+      track?.dispose();
       unitMesh.dispose();
       wheel.dispose();
       for (const sheet of sheets) gl.deleteTexture(sheet);
