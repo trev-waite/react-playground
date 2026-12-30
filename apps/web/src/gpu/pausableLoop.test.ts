@@ -24,7 +24,9 @@ class FakeIntersectionObserver {
 }
 
 describe("pausableLoop", () => {
+  const saved = { IntersectionObserver: globalThis.IntersectionObserver, window: globalThis.window, ResizeObserver: globalThis.ResizeObserver };
   afterEach(() => {
+    Object.assign(globalThis, saved);
     observerCallback = null;
     stops.length = 0;
     callbacks.length = 0;
@@ -55,5 +57,48 @@ describe("pausableLoop", () => {
     expect(stops[1]).toHaveBeenCalledTimes(1);
 
     loop.stop();
+  });
+
+  test("sleep holds a frame until input or resize, respecting visibility and disposal", async () => {
+    let resized = () => {};
+    const disconnect = mock(() => {});
+    Object.assign(globalThis, {
+      IntersectionObserver: FakeIntersectionObserver,
+      window: new EventTarget(),
+      ResizeObserver: class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe() {}
+        disconnect = disconnect;
+      },
+    });
+    const { pausableLoop } = await import("./pausableLoop");
+    const loop = pausableLoop({} as never, {} as HTMLCanvasElement, () => loop.sleep());
+    observerCallback?.([{ isIntersecting: true }]);
+    const settle = () => {
+      const frame = callbacks.at(-1)!;
+      frame({});
+      frame({});
+      expect(loop.running).toBe(true);
+      frame({});
+      expect(loop.running).toBe(false);
+    };
+    settle();
+    resized();
+    expect(loop.running).toBe(true);
+    settle();
+    observerCallback?.([{ isIntersecting: false }]);
+    loop.wake();
+    expect(loop.running).toBe(false);
+    observerCallback?.([{ isIntersecting: true }]);
+    expect(loop.running).toBe(true);
+    settle();
+    window.dispatchEvent(new Event("resize"));
+    expect(loop.running).toBe(true);
+    loop.stop();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    loop.wake();
+    expect(loop.running).toBe(false);
   });
 });

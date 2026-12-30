@@ -84,6 +84,11 @@ export function aim(view: View, ball: Disc, pointX: number, pointY: number): Aim
   return onSky(along(inner, inside, -2 * dot(inner, inside)));
 }
 
+/** What is under a point given from the middle of the ball at 0 to its edge at 1, right and up. */
+export function under(view: View, [x, y]: readonly [number, number]): Aim {
+  return aim(view, { x: 0, y: 0, radius: 1 }, x, -y);
+}
+
 const share = (v: number) => Math.min(1, Math.max(0, (v + 1) / 2));
 
 function onWater([x, , z]: Vector): Aim {

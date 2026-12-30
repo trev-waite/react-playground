@@ -184,6 +184,7 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
   });
 
   const glCanvas = startGlCanvas(canvas, {
+    depth: false,
     maxDpr: 2,
     antialias: false,
     build: gl => {

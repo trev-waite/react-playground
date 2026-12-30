@@ -1,5 +1,5 @@
 import { NORMAL_VERTEX, NORMAL_FRAGMENT, FINISHES } from "./surface";
-import { FULLSCREEN_VERTEX, beginLink, linkProgram, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { FULLSCREEN_VERTEX, beginLink, linkProgram, renderScale, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { COCKPIT_FRAGMENT, COCKPIT_VERTEX } from "./cockpit";
 import type { Cockpit } from "./hover";
 import { HORIZON, PLINTH, SKY_PANEL } from "./horizon";
@@ -761,7 +761,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     screenWidth = size.pixelWidth;
     screenHeight = size.pixelHeight;
     // Supersample the thin window mullions, with a ceiling on total framebuffer memory.
-    const density = Math.min(2 / size.dpr, Math.sqrt(budget / (screenWidth * screenHeight)));
+    const density = renderScale(size, budget, 2 / size.dpr);
     const w = Math.round(screenWidth * density),
       h = Math.round(screenHeight * density);
     if (w === width && h === height) return;

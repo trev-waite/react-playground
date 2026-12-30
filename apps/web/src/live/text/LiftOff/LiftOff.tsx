@@ -292,6 +292,7 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
   }
 
   const glCanvas = startGlCanvas(canvas, {
+    depth: false,
     maxDpr: 2,
     build: gl => {
       program = linkProgram(gl, LETTER_VERTEX, LETTER_FRAGMENT);

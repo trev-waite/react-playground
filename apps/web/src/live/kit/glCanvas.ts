@@ -23,6 +23,11 @@ export function canvasSize(width: number, height: number, devicePixelRatio: numb
   };
 }
 
+/** Scale an intermediate target uniformly, allowing supersampling up to the pixel budget. */
+export function renderScale({ pixelWidth, pixelHeight }: CanvasSize, maxPixels: number, requested: number) {
+  return Math.min(requested, Math.sqrt(maxPixels / (pixelWidth * pixelHeight)));
+}
+
 function compile(gl: WebGL2RenderingContext, stage: number, source: string): WebGLShader | null {
   const shader = gl.createShader(stage);
   if (!shader) return null;
@@ -171,10 +176,8 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
     queued = null;
     if (!size || !same) size = next;
     // A card may have cropped its own backing store since; setting it clears it, so only when it differs.
-    if (!same || canvas.width !== size.pixelWidth || canvas.height !== size.pixelHeight) {
-      canvas.width = size.pixelWidth;
-      canvas.height = size.pixelHeight;
-    }
+    if (canvas.width !== size.pixelWidth) canvas.width = size.pixelWidth;
+    if (canvas.height !== size.pixelHeight) canvas.height = size.pixelHeight;
     options.resize(size);
   };
 

@@ -149,6 +149,7 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
   }
 
   const glCanvas = startGlCanvas(canvas, {
+    depth: false,
     maxDpr: 2,
     build: gl => {
       program = linkProgram(gl, FULLSCREEN_VERTEX, GLASS_FRAGMENT);

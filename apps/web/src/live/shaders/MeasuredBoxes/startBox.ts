@@ -1,5 +1,5 @@
 import { createFlick } from "@/live/kit/flick";
-import { showLive, startGlCanvas, type CanvasSize } from "@/live/kit/glCanvas";
+import { renderScale, showLive, startGlCanvas, type CanvasSize } from "@/live/kit/glCanvas";
 import { createPace } from "@/live/kit/pace";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
@@ -102,7 +102,7 @@ type BoxParts = { root: HTMLElement; surface: HTMLButtonElement; canvas: HTMLCan
  */
 export function shareOf(size: CanvasSize, most: number, detail: number, finest = 1) {
   const finer = Math.max(1, (finest * size.width) / size.pixelWidth);
-  return Math.min(finer, Math.sqrt(most / (size.pixelWidth * size.pixelHeight))) * detail;
+  return renderScale(size, most, finer) * detail;
 }
 
 const isTall = ({ width, height }: CanvasSize) => height > width * TALL;
