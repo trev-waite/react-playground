@@ -8,6 +8,7 @@ import type { SourceFile } from "../src/lib/types.ts";
 import { readLiveCards } from "../vite/liveCards.ts";
 import { FRONT_PITCH, FRONT_YAW, orbitRadiansPerPixel } from "../src/live/particles/GandalfHologram/orbit.ts";
 import { deckCard, deckTile } from "./deckCards.ts";
+import { checkFlight } from "./checkFlight.ts";
 import { runParts, type Part } from "./shard.ts";
 
 /**
@@ -801,9 +802,29 @@ const BOXES = [
   ["Iceberg", /^An iceberg afloat in a measured box/],
 ] as const;
 
-async function checkBoxGestures([title, name]: (typeof BOXES)[number]) {
+async function checkBoxGestures(box: (typeof BOXES)[number]) {
+  if (box[0] !== "Starlings") return turnBox(box, browser);
+  const page = await browser.newPage(STILL);
+  await page.addInitScript(() => Object.defineProperty(navigator, "gpu", { value: undefined }));
+  const card = await openPage(page, "shaders/MeasuredBoxes");
+  await card.getByRole("radio", { name: "Starlings" }).check();
+  await card.getByText("Starlings needs WebGPU").waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  await card.getByRole("radio", { name: "Iceberg" }).check();
+  await card.getByRole("button", { name: BOXES[3][1], disabled: false }).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  await page.close();
+
+  // The CI runner has no physical GPU. Exercise the production shader and gestures on SwiftShader.
+  const software = await chromium.launch({ args: ["--enable-unsafe-webgpu", "--use-angle=swiftshader", "--enable-features=Vulkan"] });
+  try {
+    await turnBox(box, software);
+  } finally {
+    await software.close();
+  }
+}
+
+async function turnBox([title, name]: (typeof BOXES)[number], host: typeof browser) {
   // Still, it is drawn only when something turns it.
-  const page = await browser.newPage({ ...COARSE, reducedMotion: "reduce" });
+  const page = await host.newPage({ ...COARSE, reducedMotion: "reduce" });
   const dragFrom = dragger(page, await fingers(page));
   const card = await openPage(page, "shaders/MeasuredBoxes");
   await card.getByRole("radio", { name: title, exact: true }).check();
@@ -820,6 +841,7 @@ async function checkBoxGestures([title, name]: (typeof BOXES)[number]) {
     if (!drag.kept || drag.paged || (await pose()) === before) failures.push(`A finger going ${distance > 0 ? "down" : "up"} on ${title}'s box should tip it, not page the deck.`);
   }
   if ((await dragFrom({ x: middle.x, y: bounds.y + bounds.height * 0.14 }, 0, -80)).kept) failures.push(`A finger swiping up above ${title}'s box should be free to page the deck.`);
+  if (title === "Starlings") await checkFlight(page);
   await page.close();
 }
 

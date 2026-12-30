@@ -43,7 +43,7 @@ fn fly(@builtin(global_invocation_id) id: vec3u) {
   let cell = room(p);
   // Keep the seven closest in registers. The low 13 bits break distance ties by bird index.
   var first=vec4u(0xffffffffu);
-  var last=vec3u(0xffffffffu);
+  var last=vec4u(0xffffffffu);
   var n = 0;
   for(var k=0; k<27; k++) {
     let at = cell + vec3i(k%3,k/3%3,k/9)-vec3i(1);
@@ -56,8 +56,8 @@ fn fly(@builtin(global_invocation_id) id: vec3u) {
       let r = dot(d,d);
       let key=(bitcast<u32>(r)&0xffffe000u)|j;
       if(key>=last.z){continue;}
-      let shifted=vec4u(first.w,last);
-      last=min(last,max(shifted.xyz,vec3u(key)));
+      let shifted=vec4u(first.w,last.xyz);
+      last=min(last,max(shifted,vec4u(key)));
       first=min(first,max(vec4u(0u,first.xyz),vec4u(key)));
       n=min(n+1,${MINDED});
     }
@@ -81,14 +81,14 @@ fn fly(@builtin(global_invocation_id) id: vec3u) {
   a*=2.4*weight;
   let t=w.time;
   let home=vec3f(26*sin(t*0.171)+9*sin(t*0.43),12+12*sin(t*0.127+1),26*cos(t*0.143)+9*sin(t*0.37+2));
-  a+=(home-p)*vec3f(0.036,0.062,0.036);
+  a+=(home-p)*vec3f(0.15,0.28,0.15);
   a+=1.9*sin(p.zxx*vec3f(0.052,0.06,0.047)+t*vec3f(0.61,0.53,-0.57));
   a+=vec3f(1.1,0.9,1.1)*sin(p.yzy*vec3f(0.11,0.075,0.1)+t*vec3f(-0.47,-0.71,0.5));
   let seed = b.own*123.4+t;
   a+=(fract(sin(seed*vec3f(39,71,113))*4317.0)-0.5)*vec3f(7,5,7);
-  a-=sign(p)*max(abs(p)-vec3f(74,62,74),vec3f(0))*1.2;
+  a-=sign(p)*max(abs(p)-vec3f(68,54,68),vec3f(0))*3.8;
   let above=dot(p-w.gap.xyz,w.up.xyz);
-  a+=w.up.xyz*sign(above)*w.force*max(0.0,1.0-abs(above)/30.0);
+  a+=w.up.xyz*sign(above)*1.8*w.force*max(0.0,1.0-abs(above)/30.0);
   b.since+=dt;
   var haste=0.0;
   let delta=p-w.hunter;
@@ -100,22 +100,23 @@ fn fly(@builtin(global_invocation_id) id: vec3u) {
     if(b.since>1.9){b.since=0; b.alarm=vec2f(1,sign(aside.x*v.z-aside.z*v.x));}
   }
   if(seen>=2 && b.since>1.9 && alarm.x*0.982>0.3*seen){
-    b.since=0; b.alarm=vec2f(alarm.x*0.982/seen,select(-1.0,1.0,alarm.y>=0));
+    b.since=0; b.alarm=vec2f(alarm.x*0.995/seen,select(-1.0,1.0,alarm.y>=0));
   }
   let speed=length(v);
   let f=v/speed;
   let spin=b.spin+(turn*weight-b.spin)*(1-exp(-7.5*dt))+(cross(f,a)/speed-b.spin)*(1-exp(-4.2*dt));
   b.spin=spin*min(1.0,2.6*(1+1.6*haste)/max(length(spin),0.001));
-  let kept=speed+(clamp(dot(a,f)*0.35,-6.0,12.0)+(11+b.own*1.6+haste*14-speed)*1.6)*dt;
+  let burst=0.24*w.force;
+  let kept=speed+(clamp(dot(a,f)*0.35,-6.0,12.0)+(11+burst+b.own*1.6+haste*22-speed)*1.6)*dt;
   b.velocity=normalize((v+cross(b.spin,v)*dt)*vec3f(1,1-0.9*dt,1))*clamp(kept,6.0,26.0);
   b.position+=b.velocity*dt;
-  let roll=b.alarm.x*b.alarm.y*1.5*sin(3.14159*min(1.0,b.since/0.62));
+  let roll=b.alarm.x*b.alarm.y*1.9*sin(3.14159*min(1.0,b.since/0.62));
   b.bank=mix(b.bank,atan(b.spin.y*speed/9.8)+roll,1-exp(-dt/0.13));
   moved[i]=b;
 }`;
 
 export const wings = bird + `
-struct Camera { right: vec3f, time: f32, up: vec3f, share: f32, toward: vec3f, distance: f32, center: vec2f, scale: f32, count: f32, pixels: vec2f }
+struct Camera { right: vec3f, time: f32, up: vec3f, share: f32, toward: vec3f, distance: f32, center: vec2f, scale: f32, count: f32, pixels: vec2f, dpr: f32, hunter: vec4f, speed: vec4f }
 @group(0) @binding(0) var<storage,read> flock: array<Bird>;
 @group(0) @binding(1) var<uniform> cam: Camera;
 struct Stroke {
@@ -132,8 +133,17 @@ fn project(point: vec3f, mirror: bool) -> vec3f {
   return vec3f(cam.center+vec2f(dot(p,cam.right),dot(p,cam.up))*cam.scale/z,z);
 }
 @vertex fn vertex(@builtin(vertex_index) vertexId:u32, @builtin(instance_index) instance:u32) -> Stroke {
-  let reflected=instance<u32(cam.count);
-  let b=flock[instance%u32(cam.count)];
+  let count=u32(cam.count);
+  let hunter=instance>=2u*count;
+  let reflected=instance<count || instance==2u*count;
+  var b=flock[instance%count];
+  if(hunter){
+    b.position=cam.hunter.xyz;
+    b.velocity=cam.speed.xyz;
+    b.bank=cam.speed.w;
+    b.own=-1.1;
+    b.alarm=vec2f(0);
+  }
   var p=b.position-b.velocity*((1-cam.share)*dt);
   var out:Stroke;
   if(reflected) {
@@ -145,7 +155,7 @@ fn project(point: vec3f, mirror: bool) -> vec3f {
   }
   let part=vertexId/6u;
   let corner=vertexId%6u;
-  let zoom=${LARGER}.0;
+  let zoom=${LARGER}.0*select(1.0,8.0*cam.hunter.w,hunter);
   let f=normalize(b.velocity);
   let side=normalize(cross(f,vec3f(0,1,0)));
   let over=cross(side,f);
@@ -159,7 +169,7 @@ fn project(point: vec3f, mirror: bool) -> vec3f {
   if(!body){
     let beat=(cam.time*(9+3*b.own)+b.own*40)*6.2832;
     let escape=b.alarm.x*(1-smoothstep(0.1,0.85,b.since));
-    let flap=max(escape,smoothstep(-0.35,0.25,sin(cam.time*(1.1+b.own)+b.own*90)));
+    let flap=max(select(escape,1.0,hunter),smoothstep(-0.35,0.25,sin(cam.time*(1.1+b.own)+b.own*90)));
     // Flex the primaries and sweep them back on the recovery stroke.
     let recover=max(0.0,cos(beat))*flap;
     let lift=sin(beat)*(0.62+0.18*escape)*flap+0.14;
@@ -198,4 +208,23 @@ fn project(point: vec3f, mirror: bool) -> vec3f {
   let drawn=max(wide,0.5);
   let alpha=in.ink.a*wide/drawn*clamp(drawn+0.5-abs(in.across.x),0.0,1.0)*clamp(in.across.y+0.5,0.0,1.0)*clamp(len+0.5-in.across.y,0.0,1.0);
   return vec4f(in.ink.rgb*alpha,alpha);
+}
+
+struct Wire {
+  @builtin(position) position: vec4f,
+  @location(0) look: vec3f,
+}
+@vertex fn wire(@builtin(vertex_index) i:u32, @location(0) ends:vec4f, @location(1) look:vec4f) -> Wire {
+  let a=ends.xy*cam.dpr;
+  let b=ends.zw*cam.dpr;
+  let way=(b-a)/max(length(b-a),0.0001);
+  let t=f32(i&1u);
+  let width=0.5*look.w*max(cam.dpr,1.0);
+  let across=(f32(i>>1u)*2-1)*(width+1);
+  let p=mix(a,b,t)+way*(t-0.5)+vec2f(-way.y,way.x)*across;
+  return Wire(vec4f((p+cam.center)/cam.pixels*2-1,0,1),vec3f(across,width,mix(look.y,look.z,t)));
+}
+@fragment fn ink(in:Wire)->@location(0) vec4f {
+  let alpha=clamp(in.look.y+0.5-abs(in.look.x),0.0,1.0)*min(1.0,in.look.z);
+  return vec4f(0.1,0.09,0.14,1.0)*alpha;
 }`;

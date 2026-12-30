@@ -7,8 +7,6 @@ import { createFlock, type Flock } from "./flock";
 import { buildRenderer } from "./renderer";
 import { HALF } from "./shaders";
 
-const MOST_BIRDS = 5000;
-const FEWEST_BIRDS = 3000;
 /** Seconds the flock flies before it is first seen, to find its shape. */
 const FORMING = 4.8;
 /** From the falcon's start to the flock at its most torn. */
@@ -18,7 +16,9 @@ export function murmuration(): Scene {
   const box = boxOf(HALF, HALF * 5.2);
   // A phone's screen is small enough that fewer birds fill it as well.
   const small = window.matchMedia("(max-width: 50rem), (pointer: coarse)").matches;
+  const birds = small ? 3900 : 6500;
   let flock: Flock;
+  let formed = 0;
   let seconds = 0;
   let flight: Flight | null = null;
 
@@ -35,9 +35,9 @@ export function murmuration(): Scene {
     flock.stoop(x, y, z, [view.right[0], view.right[2]]);
   }
 
-  function* form(): Generator<undefined, void, undefined> {
-    for (let formed = 0; formed < FORMING; formed += 1 / 30) {
-      flock.advance(1 / 30, flight?.advance);
+  function* form(pilot: Flight): Generator<undefined, void, undefined> {
+    for (; formed < FORMING; formed += 1 / 30) {
+      flock.advance(1 / 30, pilot.advance);
       yield;
     }
   }
@@ -50,48 +50,40 @@ export function murmuration(): Scene {
     unasked: { first: 3.5, every: 19 },
 
     * build(gl, gpu) {
-      const until = performance.now() + 500;
-      while (gpu.current === undefined && performance.now() < until) yield;
-      const session = gpu.current;
-      let ready: Awaited<ReturnType<typeof pipelines>> | null | undefined;
-      if (session) {
+      if (!flight) {
+        // useGpu owns the device timeout. A sleeping discrete GPU can take over a second to wake.
+        while (gpu.current === undefined) yield;
+        const session = gpu.current;
+        if (!session) return null;
+        let ready: Awaited<ReturnType<typeof pipelines>> | null | undefined;
+        const until = performance.now() + 5000;
         void pipelines(session).then(value => { ready = value; }, () => { ready = null; });
-        while (ready === undefined && performance.now() < until + 500) yield;
+        while (ready === undefined && performance.now() < until) yield;
+        if (!ready || session !== gpu.current) return null;
+        flock = createFlock(birds, HALF);
+        flight = launch(session, ready, flock, box);
+        formed = 0;
       }
-      const birds = small ? FEWEST_BIRDS : MOST_BIRDS;
-      // The GPU packs bird indices into 13 bits. Even the larger desktop flock stays below 8192.
-      if (session && ready && session === gpu.current) {
-        flock = createFlock(birds * 1.3, HALF);
-        flight = launch(session, ready, flock, box.distance);
-      } else flock = createFlock(birds, HALF);
-      function release() {
-        flight?.dispose();
-        flight = null;
-        flock.sight(null);
-      }
-      function active() {
-        if (flight && session !== gpu.current) release();
-        return !!flight;
-      }
-      let handed = false;
-      try {
-        const painter = yield* meanwhile(buildRenderer(gl, box, flock, () => seconds, active), form());
-        if (!painter) return null;
-        handed = true;
-        return {
-          draw(frame) {
-            const owed = painter.draw(frame);
-            flight?.draw(frame, seconds);
-            return owed;
-          },
-          dispose() { release(); painter.dispose(); },
-        };
-      } finally { if (!handed) release(); }
+      const painter = yield* meanwhile(buildRenderer(gl, box, () => seconds), form(flight));
+      if (!painter) return null;
+      return {
+        draw(frame) {
+          const owed = painter.draw(frame);
+          flight?.draw(frame, seconds);
+          return owed;
+        },
+        dispose: painter.dispose,
+      };
+    },
+
+    disconnect() {
+      flight?.dispose();
+      flight = null;
     },
 
     advance(step) {
       seconds += step;
-      flock.advance(step, flight?.advance);
+      if (flight) flock.advance(step, flight.advance);
     },
 
     tap(view, at) {

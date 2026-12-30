@@ -59,6 +59,12 @@ export function MeasuredBoxes() {
     };
   }, []);
 
+  function connect(next: GpuSession | null) {
+    const changed = gpu.current !== undefined && gpu.current !== next;
+    gpu.current = next;
+    if (changed) session.current?.reconnect();
+  }
+
   function choose(name: string) {
     const box = named(name);
     if (!box) return;
@@ -90,11 +96,8 @@ export function MeasuredBoxes() {
     <div ref={rootRef} className={`${styles.root} ${styles[shown.look]}`}>
       <button ref={surfaceRef} type="button" className={styles.surface} disabled aria-label={shown.label}>
         <span className={styles.loading} aria-hidden="true">Preparing {shown.name}…</span>
-        <span className={styles.still} aria-hidden="true">
-          <span />
-        </span>
         <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
-        {flight && <FlightLayer connect={session => { gpu.current = session; }} />}
+        {flight && <FlightLayer connect={connect} />}
         <span ref={marksRef} className={styles.marks} aria-hidden="true">
           {Array.from({ length: EDGE_COUNT }, (_, index) => (
             <span key={index} className={styles.mark}>
@@ -108,6 +111,9 @@ export function MeasuredBoxes() {
           <span>{shown.hint}</span>
         </span>
       </button>
+      <span className={styles.still} role="status">
+        {shown.look === "dusk" ? "Starlings needs WebGPU. Open it in a current Chrome, Edge or Safari." : <span />}
+      </span>
       <div className={styles.picker} onPointerOver={prepare} onFocus={prepare}>
         <SegmentedControl label="Box" options={boxes.map(box => box.name)} value={picked} onChange={choose} />
       </div>

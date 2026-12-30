@@ -58,6 +58,8 @@ type Outcome = { said: string; stillAfter: number };
 
 /** What is in the box. It knows nothing of the page, only of time, taps, and how to draw itself. */
 export type Scene = {
+  /** Releases simulation resources that survive a WebGL context loss. */
+  disconnect?(): void;
   box: Box;
   opening: { yaw: number; pitch: number; tallPitch: number };
   /** How far down and up the box may be tipped. */
@@ -344,6 +346,9 @@ export function startBox({ gpu, root, surface, canvas, marks, prompt, status }: 
       dragged = true;
       // A finger that lands beside the box and sets off up or down is paging the deck.
       if (event.pointerType === "touch" && !grip.kept && along > across) return letGo();
+      const slop = TAP_SLOP / Math.hypot(across, along);
+      grip.x += (point.x - grip.x) * slop;
+      grip.y += (point.y - grip.y) * slop;
       grip.moved = true;
       surface.dataset.dragging = "";
     }
@@ -434,14 +439,31 @@ export function startBox({ gpu, root, surface, canvas, marks, prompt, status }: 
     surface.removeEventListener("touchmove", holdPage);
     surface.removeEventListener("keydown", key);
     surface.removeEventListener("click", click);
-    for (const { building, painter } of visited.values()) {
+    for (const { scene, building, painter } of visited.values()) {
       building?.return(null);
       painter?.dispose();
+      scene.disconnect?.();
     }
     glCanvas?.dispose();
     for (const name of ["live", "still", "touched", "showing"]) delete root.dataset[name];
     delete surface.dataset.dragging;
   }
 
-  return { show, stop };
+  function reconnect() {
+    for (const shown of visited.values()) {
+      if (!shown.scene.disconnect) continue;
+      shown.building?.return(null);
+      shown.painter?.dispose();
+      shown.scene.disconnect();
+      shown.painter = shown.building = null;
+      if (shown === on && glCanvas?.ready) {
+        letGo();
+        showLive(root, surface, false);
+        on.building = on.scene.build(glCanvas.gl, gpu);
+        loop.wake();
+      }
+    }
+  }
+
+  return { show, stop, reconnect };
 }

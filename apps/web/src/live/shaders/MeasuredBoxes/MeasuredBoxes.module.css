@@ -195,6 +195,7 @@
 }
 
 .still {
+  pointer-events: none;
   position: absolute;
   inset: 0;
   display: none;
@@ -222,11 +223,11 @@
   background: radial-gradient(circle at 42% 24%, #5a5e66, #0b0b0d 42%);
 }
 
-.dusk .still span {
-  width: 48cqmin;
-  aspect-ratio: 2.6;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(31 27 41 / 0.7), transparent);
+.dusk .still {
+  padding: 0 24px 56px;
+  text-align: center;
+  font: 500 0.9375rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  text-wrap: balance;
 }
 
 .sea .still span {

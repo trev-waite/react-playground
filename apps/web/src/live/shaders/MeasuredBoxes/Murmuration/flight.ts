@@ -1,7 +1,8 @@
 import type { GpuSession } from "@/gpu";
+import { outlineBox, STROKE_FLOATS, type Box } from "@/live/shaders/MeasuredBoxes/outline";
 import type { Frame } from "@/live/shaders/MeasuredBoxes/startBox";
 import { flight, GRID, wings } from "./flightShaders";
-import { DRAWN, type Flock } from "./flock";
+import type { Flock } from "./flock";
 import { STROKES } from "./shaders";
 
 export async function pipelines({ gpu, surface }: GpuSession) {
@@ -10,15 +11,22 @@ export async function pipelines({ gpu, surface }: GpuSession) {
   const draw = device.createShaderModule({ code: wings });
   const compute = (entryPoint: string) => device.createComputePipelineAsync({ layout: "auto", compute: { module, entryPoint } });
   const blend: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
+  const targets = [{ format: surface.format, blend: { color: blend, alpha: blend } }];
   return Promise.all([compute("sort"), compute("fly"), device.createRenderPipelineAsync({
     layout: "auto", vertex: { module: draw, entryPoint: "vertex" },
-    fragment: { module: draw, entryPoint: "fragment", targets: [{ format: surface.format, blend: { color: blend, alpha: blend } }] },
+    fragment: { module: draw, entryPoint: "fragment", targets },
+  }), device.createRenderPipelineAsync({
+    layout: "auto", primitive: { topology: "triangle-strip" },
+    vertex: { module: draw, entryPoint: "wire", buffers: [{ arrayStride: STROKE_FLOATS * 4, stepMode: "instance", attributes: [
+      { shaderLocation: 0, offset: 0, format: "float32x4" }, { shaderLocation: 1, offset: 16, format: "float32x4" },
+    ] }] },
+    fragment: { module: draw, entryPoint: "ink", targets },
   })]);
 }
 
 export type Flight = ReturnType<typeof launch>;
 
-export function launch({ gpu, surface, canvas }: GpuSession, [sort, fly, draw]: Awaited<ReturnType<typeof pipelines>>, flock: Flock, distance: number) {
+export function launch({ gpu, surface, canvas }: GpuSession, [sort, fly, draw, wire]: Awaited<ReturnType<typeof pipelines>>, flock: Flock, box: Box) {
   const device = gpu.gpu;
   const { queue } = device;
   const buffers: GPUBuffer[] = [];
@@ -31,17 +39,12 @@ export function launch({ gpu, surface, canvas }: GpuSession, [sort, fly, draw]: 
   const heads = buffer(GRID ** 3 * 4, STORAGE | COPY_DST);
   const links = buffer(flock.count * 4, STORAGE);
   const weather = buffer(64, UNIFORM | COPY_DST);
-  const camera = buffer(80, UNIFORM | COPY_DST);
+  const camera = buffer(112, UNIFORM | COPY_DST);
+  const frame = device.createBindGroup({ layout: wire.getBindGroupLayout(0), entries: [{ binding: 1, resource: { buffer: camera } }] });
+  const lines = buffer(8192, GPUBufferUsage.VERTEX | COPY_DST);
   const state = () => buffer(flock.count * 64, STORAGE | COPY_DST | COPY_SRC);
   const a = state(), b = state();
-  const seed = new Float32Array(flock.count * 16);
-  // Interleave the spatially sorted birds so a small sample spans the whole flock.
-  for (let i = 0; i < flock.count; i++) {
-    const at = ((i * 137) % flock.count) * DRAWN;
-    const d = flock.drawn;
-    seed.set([d[at + 3]!, d[at + 4]!, d[at + 5]!, d[at + 10]!, d[at + 6]!, d[at + 7]!, d[at + 8]!, d[at + 9]!, 0, 0, 0, 99, 0, 1], i * 16);
-  }
-  queue.writeBuffer(a, 0, seed);
+  queue.writeBuffer(a, 0, flock.seed);
   function group(p: GPUComputePipeline | GPURenderPipeline, ...inputs: GPUBuffer[]) {
     return device.createBindGroup({ layout: p.getBindGroupLayout(0), entries: inputs.map((buffer, binding) => ({ binding, resource: { buffer } })) });
   }
@@ -70,17 +73,27 @@ export function launch({ gpu, surface, canvas }: GpuSession, [sort, fly, draw]: 
       steps++;
       queue.submit([encoder.finish()]);
     },
-    draw({ size, view, center, scale }: Frame, seconds: number) {
+    draw({ size, view, center, scale, labels }: Frame, seconds: number) {
       const { pixelWidth: width, pixelHeight: height } = size;
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
       const dpr = width / size.width;
-      queue.writeBuffer(camera, 0, new Float32Array([...view.right, seconds, ...view.up, flock.share, ...view.toward, distance, center[0] * dpr, center[1] * dpr, scale * dpr, flock.count, width, height]));
+      const h = flock.falcon;
+      queue.writeBuffer(camera, 0, new Float32Array([...view.right, seconds, ...view.up, flock.share, ...view.toward, box.distance, center[0] * dpr, center[1] * dpr, scale * dpr, flock.count, width, height, dpr, 0, h?.x ?? 0, h?.y ?? 0, h?.z ?? 0, flock.falconShown, h?.vx ?? 0, h?.vy ?? 0, h?.vz ?? 0, h?.roll ?? 0]));
       const encoder = device.createCommandEncoder();
       const pass = encoder.beginRenderPass({ colorAttachments: [{ view: surface.context.getCurrentTexture().createView(), loadOp: "clear", clearValue: [0, 0, 0, 0], storeOp: "store" }] });
+      const { behind, before } = outlineBox(box, view, scale, labels);
+      queue.writeBuffer(lines, 0, new Float32Array(behind.concat(before)));
+      pass.setPipeline(wire);
+      pass.setBindGroup(0, frame);
+      pass.setVertexBuffer(0, lines);
+      pass.draw(4, behind.length / STROKE_FLOATS);
       pass.setPipeline(draw);
       pass.setBindGroup(0, current.draw);
-      pass.draw(STROKES * 6, flock.count * 2);
+      pass.draw(STROKES * 6, (flock.count + (h ? 1 : 0)) * 2);
+      pass.setPipeline(wire);
+      pass.setBindGroup(0, frame);
+      pass.draw(4, before.length / STROKE_FLOATS, 0, behind.length / STROKE_FLOATS);
       pass.end();
       // The falcon alone flies on the CPU. Sample its targets asynchronously, never wait on a frame.
       const read = steps >= 6 && !reading;
