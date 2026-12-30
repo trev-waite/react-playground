@@ -139,6 +139,7 @@ export function* cell(kit: UnitMesher) {
   // The last frame is open: the oil tank and the motor-generator sit in its recess.
   frame(satin, stern - 0.012, 0.046, 0.024);
   yield;
+  finish("frame");
   // Titanium halo and roll hoop. The painted fairings lift away from them.
   const bent = (m: number, rows: number, at: (u: number) => V, r: number, s: number) =>
     grid(
@@ -161,6 +162,7 @@ export function* cell(kit: UnitMesher) {
     bent(titanium, 72, u => haloAt(mix(0.2, 1, u)).slice(0, 3) as V, 0.0185, s);
     const [footX, footY, footZ] = haloAt(0.2);
     drum(cast, [footX, footY - 0.014, s * footZ], Y, 0.024, 0.027);
+    finish("frame", false, "halo");
     const hoop = [
       [-1.42, 0.655, 0.186],
       [-1.44, 0.7, 0.104],
@@ -174,12 +176,14 @@ export function* cell(kit: UnitMesher) {
     tube(titanium, [-1.45, 0.87, s * 0.096], [-1.19, 0.64, s * 0.15], 0.013, 0.015, 16);
     drum(cast, [-1.42, 0.65, s * 0.188], Y, 0.016, 0.034);
     drum(cast, [-1.18, 0.638, s * 0.151], Y, 0.014, 0.028);
+    finish("frame", false, "rollHoop");
   }
   bent(titanium, 24, u => {
     const [frontX, front, backX, back] = station(haloPillar, mix(0, 0.86, u)) as [number, number, number, number];
     return [(frontX + backX) / 2, (front + back) / 2, 0];
   }, 0.0165, 1);
   drum(cast, [-2.512, 0.646, 0], Y, 0.014, 0.036);
+  finish("frame", false, "halo");
   // Crush structures bolt to the front bulkhead and the gearbox. The rear one
   // ends 750 mm behind the final drive, where the rules put it.
   fairing(

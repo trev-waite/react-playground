@@ -420,6 +420,7 @@ export function* turbo(kit: UnitMesher) {
     drum(bright, [core[0] + x, core[1] + y, core[2] - 0.042], [0, 0, -1], 0.02, 0.0085, 0.0055);
     drum(black, [core[0] + x, core[1] + y, core[2] - 0.05], [0, 0, -1], 0.012, 0.011, 0.007);
   }
+  finish("exhaust", false, "chargeCooler");
   const intake: V[] = [
     [-0.64, 0.366, -0.152],
     [-0.668, 0.37, -0.15],
@@ -431,6 +432,6 @@ export function* turbo(kit: UnitMesher) {
   drum(cast, [-0.704, 0.401, -0.123], minus(intake[3]!, intake[2]!), 0.019, 0.0285, 0.02, 32);
   drum(bright, [-0.697, 0.432, -0.118], Y, 0.013, 0.0085);
   drum(black, [-0.697, 0.445, -0.118], Y, 0.02, 0.0125);
-  finish("exhaust", false, "chargeCooler");
+  finish("exhaust", false, "throttle");
   yield;
 }

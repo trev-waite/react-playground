@@ -176,6 +176,7 @@ export function* engine(kit: UnitMesher) {
         }
     }
   }
+  finish("engine", false, "timing");
   still();
   for (let i = 0; i < 4; i++) {
     const x = crankX(0) - 0.05 + i * 0.101;
@@ -183,7 +184,6 @@ export function* engine(kit: UnitMesher) {
     block(cast, [x, 0.05, 0], 0.019, 0.044, 0.072);
   }
   block(black, [-0.871, 0.026, 0], 0.404, 0.011, 0.195);
-  finish("engine", false, "timing");
   // Bearing ladders keep the exposed cams and mains supported in cutaway.
   for (const s of [-1, 1]) {
     yield;

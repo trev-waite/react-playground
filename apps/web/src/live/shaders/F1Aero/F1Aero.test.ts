@@ -1261,6 +1261,28 @@ test("the same suspension links and brakes can be picked on the whole car and on
   }
 });
 
+test("cutaway picks distinguish the bottom plate, halo, roll hoop and throttle from neighbouring parts", () => {
+  const mesh = mesher();
+  const { parts } = complete(powerUnitSteps(mesh));
+  function nearest(x: number, y: number, z: number) {
+    let distance = Infinity, picked;
+    for (const { label, start, turning } of parts) for (let i = start; i < turning; i++) {
+      const p = mesh.indices[i]! * stride;
+      const d = (mesh.vertices[p]! - x) ** 2 + (mesh.vertices[p + 1]! - y) ** 2 + (mesh.vertices[p + 2]! - z) ** 2;
+      if (d < distance) {
+        distance = d;
+        picked = label;
+      }
+    }
+    expect(distance).toBeLessThan(.03 ** 2);
+    return picked;
+  }
+  expect(nearest(-.669, .021, .0975)).toBe("engine");
+  expect(nearest(-2.512, .646, 0)).toBe("halo");
+  expect(nearest(-1.45, .948, 0)).toBe("rollHoop");
+  expect(nearest(-.697, .445, -.118)).toBe("throttle");
+});
+
 test("the picking pass has a distinct nonzero colour for every named part", () => {
   const wings = wingBuffer();
   const unit = mesher();
