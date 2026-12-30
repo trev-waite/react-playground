@@ -236,6 +236,25 @@
   user-select: none;
 }
 
+.root .pick {
+  position: absolute;
+  pointer-events: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 0 2px #0008, 0 0 0 5px #fff3;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  animation: picked 550ms ease-out;
+}
+
+@keyframes picked {
+  0%, 40% {
+    opacity: 1;
+  }
+}
+
 .root .part {
   top: max(84px, 15%);
   inset-inline: 0;
@@ -263,8 +282,8 @@
   }
 }
 
-@container rig (min-width: 561px) and (max-width: 899px) and (min-height: 471px) {
-  .root .part[data-side="left"] {
+@container rig (min-width: 561px) and (max-width: 999px) and (min-height: 471px) {
+  .root .part[data-side] {
     top: calc(var(--pad) + 156px);
   }
 }
@@ -1349,7 +1368,7 @@
     --tray: 112px;
   }
   /* The page's own arrows stand over this end of a phone held sideways. */
-  .root :is(footer, .notes) {
+  .root :is(footer, .notes, .part[data-side="right"]) {
     right: calc(var(--pad) + 64px);
   }
   .root .dock {

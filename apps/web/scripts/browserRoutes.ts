@@ -571,6 +571,22 @@ async function checkF1Vortices(page: Page) {
   expect((await button("Airflow").getAttribute("aria-pressed")) === "true", "F1 Aero's Wake view should show the wake, even with the airflow off before");
 }
 
+async function checkF1PartLayout(page: Page) {
+  for (const viewport of [{ width: 820, height: 1180 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    const { card, button } = await openF1Aero(page);
+    const canvas = (await card.locator("canvas").first().boundingBox())!;
+    await page.touchscreen.tap(canvas.x + canvas.width / 2 - 2, canvas.y + canvas.height / 2);
+    const info = card.getByRole("group", { name: "Part information" });
+    await info.waitFor();
+    const note = (await info.boundingBox())!;
+    const modes = (await button("Cockpit").boundingBox())!;
+    expect(note.y >= modes.y + modes.height || note.y + note.height <= modes.y, "F1 Aero's mode switch should leave the part description clear");
+    await button("Close part information").tap();
+    expect(!(await info.isVisible()), "the pager should leave the part close button reachable");
+  }
+}
+
 async function checkF1Pressure(page: Page) {
   const { card, button } = await openF1Aero(page);
   const info = card.getByRole("group", { name: "Part information" });
@@ -1048,6 +1064,7 @@ const parts: Part[] = [
   ["keyboard focus", onPage(checkKeyboardFocus)],
   ["reduced motion", onPage(checkReducedMotion, CALM)],
   ["Air Lab", onPage(checkAirLab, CALM)],
+  ["F1 Aero’s part notes", onPage(checkF1PartLayout, { ...CALM, hasTouch: true, isMobile: true })],
 ];
 if (process.argv.includes("--webkit")) parts.push(["WebKit", checkInWebKit]);
 

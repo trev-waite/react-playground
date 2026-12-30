@@ -259,7 +259,15 @@ export function F1Aero() {
         aria-label={cockpit ? "Silverstone. W accelerates, S brakes, A and D steer. Q shifts down and E shifts up. Space plays or pauses." : "2026 F1 aerodynamic model. Tap a part to learn about it. Drag or use arrows to orbit. Pinch a part to zoom in on it, or use plus and minus. Hold Shift to slide. Double-click or Home restores the camera. Space plays or pauses."}
       />
       {selected && (
-        <div key={selected.part} data-side={selected.side} className={styles.part} aria-label="Part information" role="group" data-overlay>
+        <i
+          key={selected.at}
+          aria-hidden="true"
+          className={styles.pick}
+          style={{ left: `${100 * selected.x}%`, top: `${100 * selected.y}%` }}
+        />
+      )}
+      {selected && (
+        <div key={selected.part} data-side={selected.x <= 0.5 ? "right" : "left"} className={styles.part} aria-label="Part information" role="group" data-overlay>
           <div role="status">
             <b>{parts[selected.part][0]}</b>
             {parts[selected.part][1]}
@@ -454,7 +462,10 @@ export function F1Aero() {
             aria-label="About the physics"
             aria-expanded={details}
             title="About the physics"
-            onClick={() => explain(!details)}
+            onClick={() => {
+              setPart(undefined);
+              explain(!details);
+            }}
           >
             {icon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-8.5v.5")}
           </button>

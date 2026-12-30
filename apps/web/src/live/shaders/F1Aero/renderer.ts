@@ -1003,7 +1003,9 @@ void main(){
       const box = canvas.getBoundingClientRect();
       const u = (x - box.left) / box.width;
       const part = picker.read(u, (y - box.top) / box.height, drawParts);
-      return part && { part, side: u <= 0.5 ? "right" : "left" };
+      if (!part) return;
+      const stage = canvas.parentElement!.getBoundingClientRect();
+      return { part, at: performance.now(), x: (x - stage.left) / stage.width, y: (y - stage.top) / stage.height };
     },
     /** Fetches the bodywork's flow early, when a view that needs it is likely next. */
     prepare() {
