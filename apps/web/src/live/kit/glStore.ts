@@ -105,6 +105,11 @@ export function createStore(gl: WebGL2RenderingContext, programs: Readonly<Recor
       return { ...target, buffers: [made] };
     },
 
+    /** After the last depth or stencil use, while the withDepth target is still bound. */
+    discardDepth() {
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH_ATTACHMENT, gl.STENCIL_ATTACHMENT]);
+    },
+
     /** Only depth, as a texture. */
     depth(width: number, height: number): Target {
       const made = texture(gl.CLAMP_TO_EDGE, gl.LINEAR);
