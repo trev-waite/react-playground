@@ -215,7 +215,10 @@ export function sidepod(car: Mesher, s: number) {
     const z = s * (0.413 + i * 0.0054);
     tube(graphite, [-1.654, 0.335, z], [-1.654, 0.434, z], 0.0014, 0.0014, 6);
   }
+  car.mark("pod");
   mirror(car, s, shell);
+  car.mark("mirror");
   bargeboard(car, s);
+  car.mark("board");
   grid(carbon, 60, 20, (u, v) => podFoot(u, v, s));
 }

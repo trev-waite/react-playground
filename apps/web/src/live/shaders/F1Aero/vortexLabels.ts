@@ -176,6 +176,10 @@ export function vortexLabels(canvas: HTMLCanvasElement, tags: HTMLElement) {
     /** Whether a dot is within reach of a point on the page. */
     near: (x: number, y: number) => near(x, y) !== undefined,
     /** Opens the name of the dot within reach, or closes the open one. */
-    tap: (x: number, y: number) => toggle(near(x, y)),
+    tap(x: number, y: number) {
+      const name = near(x, y);
+      toggle(name);
+      return name;
+    },
   };
 }

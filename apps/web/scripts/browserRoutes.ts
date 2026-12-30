@@ -571,8 +571,31 @@ async function checkF1Vortices(page: Page) {
   expect((await button("Airflow").getAttribute("aria-pressed")) === "true", "F1 Aero's Wake view should show the wake, even with the airflow off before");
 }
 
+async function checkF1PartLayout(page: Page) {
+  for (const viewport of [{ width: 820, height: 1180 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    const { card, button } = await openF1Aero(page);
+    const canvas = (await card.locator("canvas").first().boundingBox())!;
+    await page.touchscreen.tap(canvas.x + canvas.width / 2 - 2, canvas.y + canvas.height / 2);
+    const info = card.getByRole("group", { name: "Part information" });
+    await info.waitFor();
+    const note = (await info.boundingBox())!;
+    const modes = (await button("Cockpit").boundingBox())!;
+    expect(note.y >= modes.y + modes.height || note.y + note.height <= modes.y, "F1 Aero's mode switch should leave the part description clear");
+    await button("Close part information").tap();
+    expect(!(await info.isVisible()), "the pager should leave the part close button reachable");
+  }
+}
+
 async function checkF1Pressure(page: Page) {
   const { card, button } = await openF1Aero(page);
+  const info = card.getByRole("group", { name: "Part information" });
+  await card.locator("canvas").first().click();
+  expect(await info.getByText("Sidepod", { exact: true }).isVisible(), "the centre of the car should identify the sidepod");
+  const note = (await info.boundingBox())!;
+  expect(note.x >= VIEWPORT.width / 2 || note.x + note.width <= VIEWPORT.width / 2, "the desktop note should leave the selected part in the centre clear");
+  await button("Close part information").click();
+  expect(!(await info.isVisible()), "closing the part description should clear the view");
   await button("Vortices").click();
   await button("Pressure").click();
   expect((await button("Vortices").getAttribute("aria-pressed")) === "false", "F1 Aero shows pressure or vortices, not both");
@@ -600,6 +623,8 @@ async function checkF1Pressure(page: Page) {
   const found = await within(findTyre);
   expect(found, "F1 Aero's pressure reading should name the rear tyre under the pointer");
   if (!found) return;
+  await page.touchscreen.tap(...tyre!);
+  expect(await card.getByText(/^Rear tyreCₚ/).isVisible(), "the tyre pressure reading should stay visible after a finger lifts");
   await page.keyboard.down("Control");
   await page.mouse.wheel(0, -20);
   // The rest of the turn within one frame, as a trackpad sends it. Playwright's would each wait for a frame of their own.
@@ -1026,7 +1051,7 @@ const CALM = { reducedMotion: "reduce" } as const;
 /** The scenes a runner draws slowest come first, so each shard takes one of them. */
 const parts: Part[] = [
   ["F1 Aero's vortices", onPage(checkF1Vortices, CALM)],
-  ["F1 Aero's pressure", onPage(checkF1Pressure, CALM)],
+  ["F1 Aero's pressure", onPage(checkF1Pressure, { ...CALM, hasTouch: true })],
   ["F1 Aero's cockpit", onPage(checkF1Cockpit, CALM)],
   ["Tiny Worlds", onPage(checkTinyWorlds, CALM)],
   ["paths", onPage(checkPaths)],
@@ -1039,6 +1064,7 @@ const parts: Part[] = [
   ["keyboard focus", onPage(checkKeyboardFocus)],
   ["reduced motion", onPage(checkReducedMotion, CALM)],
   ["Air Lab", onPage(checkAirLab, CALM)],
+  ["F1 Aero’s part notes", onPage(checkF1PartLayout, { ...CALM, hasTouch: true, isMobile: true })],
 ];
 if (process.argv.includes("--webkit")) parts.push(["WebKit", checkInWebKit]);
 

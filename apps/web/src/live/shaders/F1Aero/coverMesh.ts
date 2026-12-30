@@ -77,7 +77,8 @@ const shared = (v: number) => {
 };
 
 // Baku's airbox, narrower and taller than the one before it, stands clear of the deck on two struts. Two vanes split it into three ducts.
-function airbox({ grid, fairing, ellipsoid }: Mesher) {
+function airbox(car: Mesher) {
+  const { grid, fairing, ellipsoid } = car;
   grid(pearl, 28, columns, (u, v) => arch(towardsFoot(lipEnd, u), shared(v)), true);
   // The lip is one thin roll of bare carbon, from the skin round into the duct.
   const lip = 0.013;
@@ -141,6 +142,7 @@ function airbox({ grid, fairing, ellipsoid }: Mesher) {
       true,
     );
   }
+  car.mark("airbox");
   // The camera's mast is a deep, thin blade that leans back, on a collar of status lights.
   grid(
     black,
@@ -355,6 +357,7 @@ export function* cover(car: Mesher) {
     },
     true,
   );
+  car.mark("cover");
   for (const s of [-1, 1]) {
     yield;
     outlets(car, s);
@@ -368,6 +371,7 @@ export function* cover(car: Mesher) {
       car.fastener([x, y, s * coverWidth(x, y)], s, 0.004);
   }
   yield;
+  car.mark("vents");
   // The fin grows out of the spine's ridge and thins to a trailing edge that leans back towards its foot, with one small step.
   grid(paint, 48, 64, (u, v) => {
     const around = 2 * v - 1,
@@ -382,8 +386,11 @@ export function* cover(car: Mesher) {
     const back = 0.045 * Math.min(1.2, (top - y) / 0.21) + 0.018 * smooth((0.668 - y) / 0.004);
     return [x + back * smooth((u - 0.6) / 0.4), y, side * half * Math.sin(bend)];
   });
+  car.mark("fin");
   airbox(car);
+  car.mark("camera");
   shoulderBlades(car);
+  car.mark("airbox");
   // It runs down along the fin's top edge.
   for (const s of [-1, 1]) {
     grid(decal, 18, 4, (u, v) => {

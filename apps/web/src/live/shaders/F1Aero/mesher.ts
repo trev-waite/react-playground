@@ -1,5 +1,6 @@
 import { station, type Surface } from "./bodywork";
 import { frontAxle } from "./car";
+import type { Part } from "./parts";
 import type { Grid } from "./draft";
 import { graphite, rubber, titanium, weave } from "./materials";
 import { cross, minus, mix, pi, tau, unit, type V } from "./maths";
@@ -168,6 +169,7 @@ export function mesher() {
   function recordAxle(front: boolean, side: number) {
     let start = indices.length;
     return (kind: RunningPart) => {
+      mark(kind);
       axleParts.push({ front, side, kind, start, end: indices.length });
       start = indices.length;
     };
@@ -234,7 +236,13 @@ export function mesher() {
   function panel(delta: V = [0, 0, 0], role?: Role) {
     panels.push({ start: panels.at(-1)?.end ?? 0, end: indices.length, delta, role });
   }
+  const sections: { part: Part; start: number; end: number }[] = [];
+  function mark(part: Part) {
+    sections.push({ part, start: sections.at(-1)?.end ?? 0, end: indices.length });
+  }
   const car = {
+    sections,
+    mark,
     ride: 1,
     removable: false,
     wheelHardware: undefined as Tyre | undefined,
