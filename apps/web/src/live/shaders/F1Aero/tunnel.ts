@@ -6,7 +6,7 @@ import { engineSound } from "./engineSound";
 import { signed } from "./Controls";
 import { keepOnCar, panTo, pivotOf } from "./framing";
 import { clamp, dot, type V } from "./maths";
-import type { Part } from "./parts";
+import type { Selection } from "./parts";
 import { renderer } from "./renderer";
 import { slices } from "./slices";
 import { centred, home, tile, inspectionView, perches, views, type Settings, type View } from "./views";
@@ -17,7 +17,7 @@ type Elements = { canvas: HTMLCanvasElement; probe: HTMLElement; status: HTMLEle
 type Pipeline = NonNullable<ReturnType<typeof renderer> extends Generator<unknown, infer T> ? T : never>;
 /** How far the engine and cockpit are from being shown. */
 export type Interior = "loading" | "ready" | "failed";
-type Events = { onPart: (part?: Part) => void; onReduce: () => void; onPlay: () => void; onFail: () => void; onInterior: (state: Interior) => void };
+type Events = { onPart: (selection?: Selection) => void; onReduce: () => void; onPlay: () => void; onFail: () => void; onInterior: (state: Interior) => void };
 
 const MIN_ZOOM = 0.37;
 /** Pixels a press may wander and still count as a tap. */

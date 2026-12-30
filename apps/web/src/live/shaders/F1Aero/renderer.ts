@@ -11,6 +11,7 @@ import { BACK, flapBox, frameShot, rayThrough } from "./framing";
 import { frozenScene, type ShadowAtlas } from "./frozenScene";
 import type { interior } from "./interior";
 import { mix, smooth, tau, type V } from "./maths";
+import type { Selection } from "./parts";
 import { partPicker } from "./partPicker";
 import { meshBuffer, type MeshBuffer } from "./meshBuffer";
 import { bodyLayout, mesher } from "./mesher";
@@ -997,10 +998,12 @@ void main(){
     shotOf,
     pick,
     nearDot: labels.near,
-    tap(x: number, y: number) {
+    tap(x: number, y: number): Selection | undefined {
       if (labels.tap(x, y) || !drawParts) return;
       const box = canvas.getBoundingClientRect();
-      return picker.read((x - box.left) / box.width, (y - box.top) / box.height, drawParts);
+      const u = (x - box.left) / box.width;
+      const part = picker.read(u, (y - box.top) / box.height, drawParts);
+      return part && { part, side: u <= 0.5 ? "right" : "left" };
     },
     /** Fetches the bodywork's flow early, when a view that needs it is likely next. */
     prepare() {

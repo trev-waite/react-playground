@@ -50,3 +50,4 @@ export const parts = {
 };
 
 export type Part = keyof typeof parts;
+export type Selection = { part: Part; side: "left" | "right" };

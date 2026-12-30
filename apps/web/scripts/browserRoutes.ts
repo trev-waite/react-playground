@@ -576,6 +576,8 @@ async function checkF1Pressure(page: Page) {
   const info = card.getByRole("group", { name: "Part information" });
   await card.locator("canvas").first().click();
   expect(await info.getByText("Sidepod", { exact: true }).isVisible(), "the centre of the car should identify the sidepod");
+  const note = (await info.boundingBox())!;
+  expect(note.x >= VIEWPORT.width / 2 || note.x + note.width <= VIEWPORT.width / 2, "the desktop note should leave the selected part in the centre clear");
   await button("Close part information").click();
   expect(!(await info.isVisible()), "closing the part description should clear the view");
   await button("Vortices").click();

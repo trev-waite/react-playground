@@ -7,7 +7,7 @@ import { driveRatio, finalDrive } from "./drivetrain";
 import styles from "./F1Aero.module.css";
 import { coefficients, heavedBy, parkedAt, settled, totals } from "./loads";
 import { clamp } from "./maths";
-import { parts, type Part } from "./parts";
+import { parts, type Selection } from "./parts";
 import { PhysicsNotes } from "./PhysicsNotes";
 import { raceCar } from "./raceCar";
 import { RaceControls } from "./RaceControls";
@@ -41,7 +41,7 @@ const stillness = () => typeof matchMedia === "function" && matchMedia("(prefers
 
 /** A 2026 F1 car in moving air, its power unit and its cockpit, each open to look around and adjust. */
 export function F1Aero() {
-  const [selected, setPart] = useState<Part>();
+  const [selected, setPart] = useState<Selection>();
   const [setup, setSetup] = useState(baseline);
   const [drive, setDrive] = useState<Drive | null>(null);
   const [focus, focusOn] = useState<keyof typeof views>("Full");
@@ -259,10 +259,10 @@ export function F1Aero() {
         aria-label={cockpit ? "Silverstone. W accelerates, S brakes, A and D steer. Q shifts down and E shifts up. Space plays or pauses." : "2026 F1 aerodynamic model. Tap a part to learn about it. Drag or use arrows to orbit. Pinch a part to zoom in on it, or use plus and minus. Hold Shift to slide. Double-click or Home restores the camera. Space plays or pauses."}
       />
       {selected && (
-        <div key={selected} className={styles.part} aria-label="Part information" role="group" data-overlay>
+        <div key={selected.part} data-side={selected.side} className={styles.part} aria-label="Part information" role="group" data-overlay>
           <div role="status">
-            <b>{parts[selected][0]}</b>
-            {parts[selected][1]}
+            <b>{parts[selected.part][0]}</b>
+            {parts[selected.part][1]}
           </div>
           <button type="button" aria-label="Close part information" onClick={() => {
             setPart(undefined);
