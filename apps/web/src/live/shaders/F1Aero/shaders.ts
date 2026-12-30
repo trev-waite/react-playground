@@ -151,12 +151,14 @@ float hash(vec2 p){
   p3+=dot(p3,p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
+float shadowTexelScale(){return 2048./float(textureSize(depthMap,0).x);}
 float visibility(vec3 p){
   vec3 q=lightSpace(p-vec3(0.,(shadowLag.x+shadowLag.y*(p.x+${-throatX}))*lift,0.))*vec3(.5,.5,.375)+.5;
   if(any(greaterThan(abs(q.xy-.5),vec2(.49))))return 1.;
+  float bias=(lightFrame.z>1.?-.00032:-.0011)*shadowTexelScale();
   float result=0.;
   for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++)
-    result+=texture(depthMap,q+vec3(vec2(i,j)*.00081,lightFrame.z>1.?-.00032:-.0011));
+    result+=texture(depthMap,q+vec3(vec2(i,j)*.00081,bias));
   return result/9.;
 }
 // The page gradient, sampled at this pixel: sky.x is the canvas top and
@@ -250,7 +252,7 @@ void main(){
     return;
   }
   vec3 r=reflect(-v,n);
-  float sun=visibility(p+n*(lightFrame.z>1.?.0007:.003));
+  float sun=visibility(p+n*(lightFrame.z>1.?.0007:.003)*shadowTexelScale());
   p-=shift;
   float ao=1.,z=abs(p.z);
   // Contact shade follows the bodywork. The power unit sets its own below.

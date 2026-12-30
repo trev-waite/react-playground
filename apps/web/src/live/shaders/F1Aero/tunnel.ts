@@ -34,6 +34,9 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   let showing = false;
   let engine: ReturnType<typeof engineSound> | undefined;
   let heard = 0;
+  const touch = matchMedia("(pointer: coarse)").matches;
+  // Full-size colour and depth targets multiply the cost of each pixel on high-density phones.
+  const quality = touch ? { maxDpr: 1.35, resolution: 1024 } : { maxDpr: 1.65, resolution: 2048 };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   /** Milliseconds the picture is behind, until the next paint. */
   let owed = 0;
@@ -66,10 +69,10 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
         pipeline?.face(state.view);
         if (surface) return;
         surface = startGlCanvas(canvas, {
-          maxDpr: 1.65,
+          maxDpr: quality.maxDpr,
           depth: false,
           build(gl) {
-            building = slices(renderer(gl, canvas, status, tags, spots, state.view));
+            building = slices(renderer(gl, canvas, status, tags, spots, state.view, quality));
             return true;
           },
           resize() {

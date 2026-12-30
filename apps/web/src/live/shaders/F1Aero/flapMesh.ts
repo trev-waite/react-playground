@@ -38,7 +38,7 @@ export function wingBuffer() {
     update(front: number, rear: number) {
       if (previousFront !== front) rotate(0, low.rearStart, front, frontRotation(50));
       if (previousRear !== rear) rotate(low.rearStart, low.links, rear, rearRotation(50));
-      stays.sections.length = 0;
+      stays.grids.length = stays.sections.length = 0;
       stays.vertices.length = stays.indices.length = 0;
       linkages(stays, rear, front);
       vertices.set(stays.vertices, low.links);
@@ -190,8 +190,8 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
               p = rearPoint(i, t + (r * Math.cos(tau * v)) / 0.11, z + r * Math.sin(tau * v), 1, opening);
             return [p[0], p[1] + 0.0008 * (k + 1), p[2]];
           }, true);
+    car.mark(i === 0 ? "rear" : i === 1 ? "rearMiddle" : "rearTop");
   }
-  car.mark("rear");
   // The link pushes on a broad bracket that stands on the middle flap's front edge, beside the link's own end.
   const foot = rearPoint(1, 0.14, 0, 1, 0);
   grid(
@@ -235,6 +235,7 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
       true,
     );
   }
+  car.mark("slotGap");
   // Two tabs stand on the top flap's trailing edge, new in São Paulo.
   for (const s of [-1, 1]) {
     const tab = (v: number, z: number, r = 1): V => {
@@ -244,7 +245,7 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
     grid(graphite, 1, 24, (u, v) => tab(v, mix(0.012, 0.078, u)), true);
     for (const z of [0.012, 0.078]) grid(graphite, 1, 24, (u, v) => tab(v, z, u), true);
   }
-  car.mark("rear");
+  car.mark("rearTop");
   const links = vertices.length;
   linkages(car, opening, frontOpening);
   car.mark("actuator");

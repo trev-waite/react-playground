@@ -1,6 +1,7 @@
 import { frontAxle } from "./car";
 import { diffCentre } from "./drivetrain";
 import { clamp, cross, minus, unit, type V } from "./maths";
+import type { Part } from "./parts";
 import { frontTyre, hubHeight, rearTyre, rollingRatio, wheelCenter } from "./tyres";
 
 /** The plate that hangs behind the rear axle and turns down along the tyre: its edges across the car, its height at the front, how much it climbs, and where it runs. */
@@ -38,7 +39,7 @@ export type RunningPart =
   | "canister"
   | "spring";
 
-export type AxleRange = { front: boolean; side: number; kind: RunningPart; start: number; end: number };
+export type AxleRange = { front: boolean; side: number; kind: RunningPart; label: Part; start: number; end: number };
 
 // The pushrod fixes the distance to a point on the rocker. Solve the
 // intersection in the rocker's plane, choosing the outboard branch.

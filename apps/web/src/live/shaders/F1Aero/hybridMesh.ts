@@ -61,7 +61,7 @@ export function* hybrid(kit: UnitMesher) {
     grid(copper, 12, 160, winding);
     for (const end of [0, 1]) grid(copper, 1, 16, (u, v) => winding(v, end, u));
   }
-  finish("battery");
+  finish("battery", false, "motor");
   yield;
   drum(black, [train - 0.123, crankY, motorZ], X, 0.106, 0.058, 0.053, 36);
   for (let i = 0; i < 8; i++) drum(steel, [train - 0.119 + i * 0.013, crankY, motorZ], X, 0.005, 0.061, 0.056, 36);
@@ -77,7 +77,7 @@ export function* hybrid(kit: UnitMesher) {
     for (let j = 0; j < 6; j++)
       pin([face, crankY + 0.92 * r * Math.cos((j * pi) / 3), z + 0.92 * r * Math.sin((j * pi) / 3)], [-1, 0, 0], 0.003);
   }
-  finish("battery", true);
+  finish("battery", true, "motor");
   yield;
   // The energy store and the power electronics share one enclosure under the fuel cell.
   block(black, [-1.681, 0.046, 0], 0.466, 0.042, 0.39);

@@ -168,9 +168,11 @@ export function mesher() {
   const axleParts: AxleRange[] = [];
   function recordAxle(front: boolean, side: number) {
     let start = indices.length;
-    return (kind: RunningPart) => {
-      mark(kind);
-      axleParts.push({ front, side, kind, start, end: indices.length });
+    return (...args: [RunningPart & Part] | [RunningPart, Part]) => {
+      const kind = args[0];
+      const label = args.length === 1 ? args[0] : args[1];
+      mark(label);
+      axleParts.push({ front, side, kind, label, start, end: indices.length });
       start = indices.length;
     };
   }
