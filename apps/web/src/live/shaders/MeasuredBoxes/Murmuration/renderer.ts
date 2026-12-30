@@ -27,7 +27,7 @@ const MIRRORED = 0.5;
 /** Most pixels for the evening, before frames that come late lower it. The birds and edges are always as fine as the screen. */
 const MOST_PIXELS = 5_000_000;
 
-export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Flock, clock: () => number): Generator<undefined, Painter | null, undefined> {
+export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Flock, clock: () => number, accelerated: () => boolean): Generator<undefined, Painter | null, undefined> {
   const programs = yield* linkPrograms(gl, SOURCES);
   if (!programs) return null;
   const store = createStore(gl, programs);
@@ -95,8 +95,8 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
     gl.uniform1i(at.bird.mirrored, mirrored ? 1 : 0);
     gl.uniform1f(at.bird.larger, LARGER);
     gl.uniform1f(at.bird.strength, 0.94 * dark);
-    gl.bindVertexArray(starlings.array);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, STROKES * 6, flock.count);
+    if (!accelerated()) { gl.bindVertexArray(starlings.array);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, STROKES * 6, flock.count); }
     if (!flock.falcon) return;
     gl.uniform1f(at.bird.larger, FALCON_LARGER * flock.falconShown);
     gl.uniform1f(at.bird.strength, dark);
@@ -145,7 +145,7 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, flock: Floc
     gl.uniform4f(at.bird.window, scale / size.width, scale / size.height, center[0] / size.width, center[1] / size.height);
     gl.uniform2f(at.bird.pixels, size.pixelWidth, size.pixelHeight);
     gl.uniform3f(at.bird.haze, ...HAZE);
-    if (sent !== flock.flown) {
+    if (!accelerated() && sent !== flock.flown) {
       gl.bindBuffer(gl.ARRAY_BUFFER, starlings.buffer);
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, flock.drawn);
       sent = flock.flown;

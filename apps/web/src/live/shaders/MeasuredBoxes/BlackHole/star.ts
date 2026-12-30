@@ -16,7 +16,7 @@ const TEARS_AT = 10.4;
 /** The hole draws it out along its path and presses it in across, by these shares of its size each second. */
 const STRETCH = 4.2;
 const SQUEEZE = 0.35;
-const SWALLOWED = 1.12;
+export const SWALLOWED = 1.12;
 const NEAREST = 3.6;
 const FADE_SECONDS = 7;
 
@@ -30,6 +30,7 @@ export type Star = {
   vz: number;
   /** x, z, vx, vz of each grain; before the star tears, its place about the centre. */
   grains: Float32Array;
+  seed?: Float32Array;
   alive: Uint8Array;
   /** How far in and out its grains lie, once it is torn. */
   nearest: number;
@@ -72,7 +73,7 @@ export function glowOf(star: Star): number {
 const pullAt = (r2: number, r: number, h: number) => (-PULL / (r2 * r)) * (1 + (1.5 * h * h) / (PULL * r2));
 
 /** Moves the star on, and says what share of it the hole swallowed meanwhile. */
-export function stepStar(star: Star, seconds: number): number {
+export function stepStar(star: Star, seconds: number, sample = GRAINS): number {
   star.age += seconds;
   const { grains, alive } = star;
   if (star.torn < 0) {
@@ -95,6 +96,8 @@ export function stepStar(star: Star, seconds: number): number {
       grains[i + 2] = star.vx + ahead * STRETCH * ax - beside * SQUEEZE * az;
       grains[i + 3] = star.vz + ahead * STRETCH * az + beside * SQUEEZE * ax;
     }
+    // Keep the initial conditions so a restored context can replay the orbit.
+    if (sample < GRAINS) star.seed = grains.slice();
     return 0;
   }
   star.torn += seconds;
@@ -105,7 +108,7 @@ export function stepStar(star: Star, seconds: number): number {
   let swallowed = 0;
   let nearest = Infinity;
   let furthest = 0;
-  for (let i = 0; i < GRAINS; i++) {
+  for (let i = 0; i < sample; i++) {
     if (!alive[i]) continue;
     const at = i * 4;
     let x = grains[at]!;
@@ -142,5 +145,5 @@ export function stepStar(star: Star, seconds: number): number {
   }
   star.nearest = Math.sqrt(nearest);
   star.furthest = Math.sqrt(furthest);
-  return swallowed / GRAINS;
+  return swallowed / sample;
 }

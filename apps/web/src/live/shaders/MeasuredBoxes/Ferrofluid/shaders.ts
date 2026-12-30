@@ -97,7 +97,7 @@ float panel(vec2 p,vec2 half_,vec2 soft){
 vec3 studio(vec3 p,vec3 d,float rough){
   vec3 back=-normalize(vec3(toward.x,0.,toward.z));
   float side=dot(d,right),ahead=dot(d,back);
-  vec3 c=vec3(.05,.053,.06)+vec3(.30,.31,.33)*exp(-7.*abs(d.y+.03));
+  vec3 c=vec3(.055,.061,.073)+vec3(.40,.43,.48)*exp(-7.*abs(d.y+.03));
   if(d.y<-.02){
     // The floor is lit from above, but for the liquid's own shadow on it.
     float far=(FLOOR-p.y)/d.y;
@@ -117,6 +117,10 @@ vec3 studio(vec3 p,vec3 d,float rough){
   c+=panel(vec2(left-.42,rise-.55),vec2(.13,.85),vec2(.03,.25)+rough)*vec3(27.,29.,32.)*(1.-.45*smoothstep(-.3,1.4,rise));
   c+=panel(vec2(rite-.2,rise-.5),vec2(.055,.7),vec2(.02,.2)+rough)*vec3(27.,24.5,21.);
   c+=panel(vec2(left+.95,rise+.32),vec2(.5,.09),vec2(.2,.05)+rough)*vec3(4.6,4.9,5.6);
+  // Long graduated bounce cards keep the curved flanks legible between strip lights.
+  float bounce=panel(vec2(rite+.67,rise-.16),vec2(.38,.93),vec2(.21,.32)+rough);
+  c+=vec3(1.4,1.64,1.94)*bounce*exp(-2.3*abs(rite+.42));
+  c+=vec3(5.9,6.5,7.4)*panel(vec2(left-1.22,rise-.20),vec2(.065,.52),vec2(.04,.23)+rough);
   return c;
 }
 vec3 shown(vec3 c){
@@ -257,7 +261,7 @@ void main(){
   vec2 sight=(gl_FragCoord.xy/size*2.-1.-window.zw)/window.xy;
   vec3 way=right*sight.x+up*sight.y-toward,p=toward*distant+way*(distant-here.z);
   vec3 v=-normalize(way),n=unfold(here.xy);
-  float rough=min(.6,1.5*length(vec2(turned(at,ivec2(1,0),n,here.w),turned(at,ivec2(0,1),n,here.w))));
+  float rough=min(.6,1.18*length(vec2(turned(at,ivec2(1,0),n,here.w),turned(at,ivec2(0,1),n,here.w))));
   n=faced(n,v);
   vec3 d=reflect(-v,n),c;
   int which=int(here.w)-2;
@@ -318,7 +322,7 @@ float around(vec2 uv,float lod,float wide){
 }
 void main(){
   vec2 uv=place/(2.*HALF)+.5;
-  float dark=.33*around(uv,3.,.034)+.34*around(uv,5.,.13);
+  float dark=.21*around(uv,3.,.046)+.32*around(uv,5.,.155);
   // Gone before the box's own edges, which would otherwise cut it off.
   vec2 edge=smoothstep(${float(HALF)},${float(HALF - 0.7)},abs(place));
   dark*=edge.x*edge.y;

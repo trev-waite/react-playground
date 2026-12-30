@@ -43,8 +43,8 @@ const FALCON_OWN = -1.1;
 const GIVES_UP = 6;
 const FEAR_REACH = 24;
 /** For a while after it strikes, birds go on leaving its path to either side: how hard, for how long, and how near to it. */
-const PARTING = 46;
-const PARTED_FOR = 1.5;
+const PARTING = 52;
+const PARTED_FOR = 1.65;
 const PARTED_WITHIN = 30;
 /** An alarmed bird rolls hard over and back. Neighbours that see it do so follow a moment later, a little less each time. */
 const ROLL_LASTS = 0.62;
@@ -199,6 +199,12 @@ export function createFlock(count: number, half: number, random: () => number = 
     }
   }
 
+  let sample: Float32Array | null = null;
+  function carry(point: number[]) {
+    const birds = sample ? sample.length / 16 : count;
+    for (let i = 0; i < birds; i++) for (let k = 0; k < 3; k++) point[k]! += ((sample ? sample[i * 16 + 4 + k]! : way[i * 3 + k]!) / birds) * STEP;
+  }
+
   /** It stoops, then pulls out of the dive and climbs away. */
   function flyFalcon() {
     if (!falcon) return;
@@ -208,7 +214,7 @@ export function createFlock(count: number, half: number, random: () => number = 
     const [fx, fy, fz] = [falcon.vx / was, falcon.vy / was, falcon.vz / was];
     let speed = FALCON_SPEED;
     if (aim) {
-      for (let i = 0; i < count * 3; i++) aim[i % 3]! += (way[i]! / count) * STEP;
+      carry(aim);
       const [dx, dy, dz] = [aim[0] - falcon.x, aim[1] - falcon.y, aim[2] - falcon.z];
       const far = Math.hypot(dx, dy, dz) || 1;
       const ahead = (dx * fx + dy * fy + dz * fz) / far;
@@ -244,12 +250,17 @@ export function createFlock(count: number, half: number, random: () => number = 
     if (!falcon.aim && Math.max(...from.map(Math.abs)) > half + BEYOND) falcon = null;
   }
 
-  function fly() {
+  function fly(compute?: (data: Float32Array<ArrayBuffer>) => void) {
     seconds += STEP;
     flyFalcon();
     gap.since += STEP;
     const parting = gap.since < PARTED_FOR ? PARTING * (1 - gap.since / PARTED_FOR) : 0;
-    if (parting) for (let i = 0; i < count * 3; i++) gap.at[i % 3]! += (way[i]! / count) * STEP;
+    if (parting) carry(gap.at);
+    if (compute) {
+      const h = falcon;
+      compute(new Float32Array([h?.x ?? 1000, h?.y ?? 0, h?.z ?? 0, seconds, h?.vx ?? 0, h?.vy ?? 0, h?.vz ?? 0, parting, ...gap.at, 0, ...gap.up, 0]));
+      return;
+    }
     // The place over the roost they keep about, which wanders as they do.
     const homeX = 26 * Math.sin(seconds * 0.171) + 9 * Math.sin(seconds * 0.43);
     const homeY = 12 + 12 * Math.sin(seconds * 0.127 + 1);
@@ -332,7 +343,7 @@ export function createFlock(count: number, half: number, random: () => number = 
           const pz = dz - falcon.vz * along;
           const wide = Math.sqrt(px * px + py * py + pz * pz) + 0.5;
           haste = (1 - far / FEAR_REACH) ** 1.5;
-          const flee = 260 * haste;
+          const flee = 300 * haste;
           ax += (px / wide) * flee;
           ay += (py / wide) * flee * 0.8;
           az += (pz / wide) * flee;
@@ -443,19 +454,21 @@ export function createFlock(count: number, half: number, random: () => number = 
     },
     get center(): readonly [number, number, number] {
       const sum: [number, number, number] = [0, 0, 0];
-      for (let i = 0; i < count * 3; i++) sum[i % 3]! += place[i]! / count;
+      const birds = sample ? sample.length / 16 : count;
+      for (let i = 0; i < birds; i++) for (let k = 0; k < 3; k++) sum[k]! += (sample ? sample[i * 16 + k]! : place[i * 3 + k]!) / birds;
       return sum;
     },
     neighboursOf: (bird: number) => Array.from(minded.subarray(bird * MINDED, (bird + 1) * MINDED)),
-    advance(step: number) {
+    sight(data: Float32Array | null) { sample = data?.slice() ?? null; },
+    advance(step: number, compute?: (data: Float32Array<ArrayBuffer>) => void) {
       ahead += step;
-      if (!looked && ahead >= STEP / 2) {
+      if (!compute && !looked && ahead >= STEP / 2) {
         look();
         looked = true;
       }
       while (ahead >= STEP) {
-        if (!looked) look();
-        fly();
+        if (!compute && !looked) look();
+        fly(compute);
         looked = false;
         this.flown++;
         ahead -= STEP;
@@ -463,15 +476,17 @@ export function createFlock(count: number, half: number, random: () => number = 
     },
     /** Sends a falcon down through the birds nearest a place, from outside the box, on the side that `from` points to or the one across from it, whichever is nearer. */
     stoop(x: number, y: number, z: number, from: readonly [number, number]) {
+      const birds = sample ? sample.length / 16 : count;
+      const coord = (i: number, k: number) => sample ? sample[i * 16 + k]! : place[i * 3 + k]!;
       let nearest = 0;
       let least = Infinity;
-      for (let i = 0; i < count; i++) {
-        const far = (place[i * 3]! - x) ** 2 + (place[i * 3 + 1]! - y) ** 2 + (place[i * 3 + 2]! - z) ** 2;
+      for (let i = 0; i < birds; i++) {
+        const far = (coord(i, 0) - x) ** 2 + (coord(i, 1) - y) ** 2 + (coord(i, 2) - z) ** 2;
         if (far < least) [least, nearest] = [far, i];
       }
       // Well inside the flock, not its edge.
       const { center } = this;
-      const aim = [0, 1, 2].map(axis => place[nearest * 3 + axis]! * 0.6 + center[axis]! * 0.4) as [number, number, number];
+      const aim = [0, 1, 2].map(axis => coord(nearest, axis) * 0.6 + center[axis]! * 0.4) as [number, number, number];
       if (falcon) {
         // The one already here wheels round for it.
         falcon.aim = aim;

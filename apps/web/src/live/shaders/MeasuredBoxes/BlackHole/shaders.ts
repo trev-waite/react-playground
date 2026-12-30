@@ -1,5 +1,5 @@
 import { CAMERA_DISTANCE, COLUMNS, CRITICAL, HALF_ROWS, MOST_SWEPT, WIDEST } from "./geodesic";
-import { INNER_SPIN } from "./star";
+import { INNER_SPIN, PULL, SWALLOWED } from "./star";
 
 /** The disc is worked out on a map of angle by log radius, whose cells are square everywhere in the disc. */
 export const MAP_NEAR = 1.2;
@@ -75,7 +75,8 @@ void main(){
   float threads=.5+.9*fbm(bent,vec2(7.,22.),3.,.62);
   float clouds=1.-1.9*billow(uv+warp*.035,vec2(18.,9.),71.);
   float drifts=.5+.9*fbm(uv,vec2(4.,3.),113.,.5);
-  float fine=.5+.9*fbm(bent,vec2(22.,72.),151.,.74);
+  // Thin shear layers follow the same warped streamlines as the larger filaments.
+  float fine=.5+.78*fbm(bent,vec2(14.,96.),151.,.69)+.32*grad(bent*vec2(26.,185.),vec2(26.,185.),211.);
   result=vec4(threads,clouds,drifts,fine);
 }`;
 
@@ -110,7 +111,9 @@ void main(){
   float lanes=smoothstep(.34,.68,n.r*.52+n.a*.48);
   float clouds=smoothstep(.32,.70,n.g*.70+n.b*.30+(n.a-.5)*.42);
   float density=body*mix(.08+1.7*lanes*lanes,.03+1.9*clouds*(.4+.8*lanes)*(.3+1.1*smoothstep(.34,.62,n.b)),outer);
-  float warmth=.80+.34*lanes+.22*(n.a-.5);
+  float seam=smoothstep(.42,.68,n.a+.16*(n.r-.5));
+  density*=.78+.48*seam;
+  float warmth=.79+.32*lanes+.17*(n.a-.5)+.065*seam;
   float height=mix(.022,.105,outer)*(.3+1.2*mix(lanes*.8,clouds,outer))*sqrt(body);
   result=vec4(density,5250.*pow(3./r,.66)*warmth,0.,height);
 }`;
@@ -138,21 +141,60 @@ void main(){
   result=vec4(30./(r*r)*(.05+1.5*open*facing),0.,0.,1.);
 }`;
 
+export const ROW = 64;
+export const ORBIT_FRAGMENT = `#version 300 es
+precision highp float;
+uniform highp sampler2D state;
+uniform float since;
+uniform float stepSize;
+uniform int steps;
+out vec4 moved;
+const float pull=${float(PULL)};
+void main(){
+  vec4 grain=texelFetch(state,ivec2(gl_FragCoord.xy),0);
+  vec2 p=grain.xy,v=grain.zw;
+  moved=vec4(0.);
+  if(dot(p,p)<1.) return;
+  for(int i=0;i<steps;i++){
+    float rr=dot(p,p),r=sqrt(rr);
+    float h=p.y*v.x-p.x*v.y;
+    v-=p*(stepSize*pull/(rr*r))*(1.+1.5*h*h/(pull*rr));
+    float settling=clamp((since+float(i+1)*stepSize-2.)/9.,0.,1.);
+    if(settling>0.){
+      float drag=1.-exp(-settling*(rr<144.?.9:.315)*stepSize);
+      vec2 orbit=(vec2(p.y,-p.x)-p*.045)*(sqrt(pull/max(1.6,r-1.5))/r);
+      v=mix(v,orbit,drag);
+    }
+    p+=v*stepSize;
+    if(dot(p,p)<${float(SWALLOWED ** 2)}) return;
+  }
+  moved=vec4(p,v);
+}`;
+
 export const GRAIN_VERTEX = `#version 300 es
-layout(location=0) in vec2 place;
+layout(location=0) in vec2 position;
 layout(location=1) in float alive;
+uniform highp sampler2D state;
+uniform bool resident;
 uniform float glow;
 uniform float size;
 out float bright;
 const float TAU=6.28318530718;
 void main(){
+  vec2 place=resident?texelFetch(state,ivec2(gl_VertexID%${ROW},gl_VertexID/${ROW}),0).xy:position;
+  if((resident && dot(place,place)<1.)||(!resident && alive==0.)){
+    gl_Position=vec4(2.,2.,2.,1.);
+    gl_PointSize=1.;
+    bright=0.;
+    return;
+  }
   float r=length(place);
   float x=fract(atan(place.x,place.y)/TAU);
   // A grain by the seam is drawn on both sides of it.
   if(gl_InstanceID==1) x+=x<.5?1.:-1.;
   float y=log(max(r,1.01)/${float(MAP_NEAR)})/${float(Math.log(MAP_FAR / MAP_NEAR))};
   float pixels=max(3.,${float(MAP_WIDTH / (2 * Math.PI))}*size/r);
-  bool shown=alive>0.&&abs(x-.5)<.5+pixels/${MAP_WIDTH}.;
+  bool shown=abs(x-.5)<.5+pixels/${MAP_WIDTH}.;
   gl_Position=shown?vec4(x*2.-1.,y*2.-1.,0.,1.):vec4(2.,2.,2.,1.);
   gl_PointSize=pixels;
   // The same light, spread over however many cells the grain covers here.
@@ -166,7 +208,7 @@ out vec4 result;
 void main(){
   vec2 p=gl_PointCoord*2.-1.;
   float fall=max(0.,1.-dot(p,p));
-  result=vec4(bright*fall*fall,0.,0.,1.);
+  result=vec4(bright*fall*fall*(.68+.64*fall*fall),0.,0.,1.);
 }`;
 
 /** Follows each pixel's light back from the camera to every place it crosses the disc. */
@@ -278,7 +320,7 @@ Sight look(vec2 q,float share,float ahead){
     float last=min(middle+reach,inside.y);
     if(first>=last) continue;
     // Light that has gone further round is blurred more, so it needs fewer.
-    float steps=max(6.,(crossing>0?10.:mix(14.,23.,smoothstep(.1,.4,reach)))*share);
+    float steps=max(6.,(crossing>0?13.:mix(14.,23.,smoothstep(.1,.4,reach)))*share);
     // A steep ray needs its steps close to the plane, where the inner disc is thin; one that skims needs them evenly along its way.
     float x0=tan(clamp(first+lean,.06,PI-.06)-.5*PI),x1=tan(clamp(last+lean,.06,PI-.06)-.5*PI);
     bool even=last+lean<PI-.06;
@@ -316,7 +358,7 @@ Sight look(vec2 q,float share,float ahead){
         // Blurred to whichever is longer, a pixel's reach across the gas or the step just taken along it, so neither skips detail.
         float grazing=min(12.,run/max(.004,abs(dy)*r));
         float reached=D*u+1.;
-        float lod=max(0.,.5*log2(max(fine*reached*reached*grazing,rough*far*u*u)))+(crossing>0?float(crossing)*1.5-.5:0.);
+        float lod=max(0.,.5*log2(max(fine*reached*reached*grazing,rough*far*u*u)))+(crossing>0?float(crossing)*1.35-.65:0.);
         float outer=smoothstep(4.2,7.5,r);
         float gathered=0.,stuff=0.,heat=0.,relief=0.;
         // Closer in than the map goes, its lowest row is what is read.
@@ -352,7 +394,7 @@ Sight look(vec2 q,float share,float ahead){
           float shift=sqrt(max(.02,1.-1.5*u))/max(.3,1.+sqrt(.5*u*u*u)*moment);
           vec3 color=gathered*planck(heat*warmed*shift)*(crossing>0?vec3(4.4,3.0,2.0)*1.5:vec3(4.4,3.0,2.0));
           if(relief>0.) color+=gathered*mix(vec3(1.,.46,.17),vec3(1.,.27,.055),smoothstep(5.,12.,r))*lamp*textureLod(light,leant,max(0.,lod-1.)).r*relief*(.3+.7*shift*shift);
-          if(stuff>0.) color+=stuff*planck(8800.*shift*pow(7./max(r,3.),.3))*vec3(1.7,2.1,3.);
+          if(stuff>0.) color+=stuff*planck((8650.+950.*smoothstep(.03,.7,stuff))*shift*pow(7./max(r,3.),.3))*vec3(2.1,2.65,3.6);
           float passed=exp(-dark);
           float hid=s.clear*(1.-passed);
           s.color+=hid*color/dark;
@@ -472,7 +514,15 @@ out vec4 result;
 void main(){
   vec2 uv=gl_FragCoord.xy/size;
   bool within=all(greaterThan(uv,part.xy))&&all(lessThan(uv,part.zw));
-  vec3 c=release((within?textureLod(blended,uv,0.):textureLod(picture,uv,0.)).rgb)+textureLod(glow,uv,0.).rgb*vec3(.050,.043,.040);
+  vec3 image=within?textureLod(blended,uv,0.).rgb:textureLod(picture,uv,0.).rgb;
+  // Restore contrast lost to temporal filtering without ringing against the shadow.
+  if(within && image.r>.015){
+    vec2 px=1./vec2(textureSize(blended,0));
+    vec3 nearby=.25*(textureLod(blended,uv+px.xy,0.).rgb+textureLod(blended,uv-px.xy,0.).rgb+
+      textureLod(blended,uv+vec2(px.x,-px.y),0.).rgb+textureLod(blended,uv+vec2(-px.x,px.y),0.).rgb);
+    image+=.42*clamp(image-nearby,-.38*image,.38*image)*(1.-image.r);
+  }
+  vec3 c=release(image)+textureLod(glow,uv,0.).rgb*vec3(.052,.046,.042);
   if(max(c.r,max(c.g,c.b))>.0002){
     c*=.56;
     c=c*(2.51*c+.02)/(c*(2.43*c+.59)+.14);

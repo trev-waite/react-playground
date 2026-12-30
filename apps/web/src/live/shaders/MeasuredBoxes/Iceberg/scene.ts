@@ -28,7 +28,7 @@ const OFFSHORE = 9.6;
 const CROWD = 4;
 const MELT = 0.7;
 /** The most of each frame that working out a break may take. */
-const BREAK_MS = 6;
+const BREAK_MS = 3;
 const STEP = 1 / 60;
 /** From a break to the berg lying nearly still, with the piece not yet gone. */
 const SETTLED_AFTER = 9;

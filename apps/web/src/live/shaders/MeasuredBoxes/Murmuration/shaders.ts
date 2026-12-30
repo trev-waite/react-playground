@@ -59,8 +59,8 @@ void main(){
   vec3 sun=normalize(vec3(SUN.x,-.02,SUN.y));
   float near=max(0.,dot(d,sun));
   // Away from the sun the earth's own shadow stands up as a grey band, with the last pink light over it.
-  vec3 cool=between(d.y,vec3(.55,.545,.65),vec3(.66,.58,.67),vec3(.80,.64,.68),vec3(.68,.63,.74),vec3(.50,.53,.70));
-  vec3 fire=between(d.y,vec3(1.,.74,.40),vec3(.99,.64,.40),vec3(.92,.57,.48),vec3(.78,.62,.68),vec3(.52,.54,.71));
+  vec3 cool=between(d.y,vec3(.55,.545,.65),vec3(.66,.58,.67),vec3(.80,.64,.68),vec3(.68,.63,.74),vec3(.39,.445,.615));
+  vec3 fire=between(d.y,vec3(1.,.74,.40),vec3(.99,.64,.40),vec3(.92,.57,.48),vec3(.78,.62,.68),vec3(.405,.467,.65));
   vec3 c=mix(cool,fire,warm);
   c+=vec3(.20,.17,.10)*pow(near,14.)+vec3(.25,.24,.17)*pow(near,130.);
 
@@ -70,7 +70,7 @@ void main(){
   vec2 combed=mat2(.88,.47,-.47,.88)*far;
   float wisps=drifts(vec3(combed.x*1.1,combed.y*3.6,11.),6)*(.55+.9*drifts(vec3(far*.8,15.),2));
   wisps=smoothstep(.30,.72,wisps)*smoothstep(.05,.3,d.y);
-  c=mix(c,mix(vec3(.72,.62,.72),vec3(.98,.73,.62),warm),wisps*.22);
+  c=mix(c,mix(vec3(.72,.62,.72),vec3(.98,.73,.62),warm),wisps*.34);
 
   // The sheet, lit from under and from the sun's side: rosy where it is thin, slate where it is thick.
   vec2 place=d.xz/(d.y+.07)*1.25;
@@ -207,8 +207,8 @@ void main(){
     // What it mirrors is drawn out up and down by ripples too small to see.
     float smear=.5+.012*length(far-e);
     c=.4*evening(far,grain+.2)+.3*evening(far+vec3(0.,smear,0.),grain+.3)+.3*evening(vec3(far.x,max(-HALF,far.y-smear),far.z),grain+.3);
-    float facing=1.-abs(way.y),given=mix(.66,.93,pow(facing,4.));
-    c=mix(mix(vec3(.30,.31,.42),vec3(.42,.32,.36),smoothstep(-.6,1.,dot(normalize(e.xz+1e-3),SUN))),c,given);
+    float facing=1.-abs(way.y),given=mix(.56,.94,pow(facing,4.));
+    c=mix(mix(vec3(.22,.245,.36),vec3(.35,.255,.30),smoothstep(-.6,1.,dot(normalize(e.xz+1e-3),SUN))),c,given);
     // Mist lies on the water under the far bank.
     float bank=min(HALF-abs(e.x),HALF-abs(e.z));
     c=mix(c,evening(vec3(e.x,-HALF+5.,e.z),grain+2.),.35*exp(-bank*.10)*step(0.,dot(e.xz,-toward.xz)));
@@ -264,6 +264,7 @@ void main(){
   // They flap in bursts, and hold their wings out to glide between them.
   float beat=(seconds*(9.+3.*look.y)+look.y*40.)*6.2832;
   float flapping=smoothstep(-.35,.25,sin(seconds*(1.1+look.y)+look.y*90.));
+  float recover=max(0.,cos(beat))*flapping;
   float lift=sin(beat)*.62*flapping+.14,bend=lift+(sin(beat-.9)*.5*flapping-.08);
   middle.y+=ripple;
   vec3 a,b,wideA,wideB;
@@ -276,7 +277,7 @@ void main(){
     vec3 wrist=shoulder+wing*hand*arm*cos(lift)+back*arm*sin(lift)+f*.022*larger;
     if(part<2){ a=shoulder; b=wrist; wideA=f*.088*larger; wideB=f*.074*larger; }
     else{
-      a=wrist; b=wrist+(wing*hand*cos(bend)+back*sin(bend))*.125*larger-f*.088*larger;
+      a=wrist; b=wrist+(wing*hand*cos(bend)+back*sin(bend))*(.125-.029*recover)*larger-f*(.088+.041*recover)*larger;
       wideA=f*.074*larger; wideB=f*.006*larger;
     }
   }
@@ -313,6 +314,6 @@ void main(){
   // What is thinner than a pixel is drawn a pixel wide and that much fainter.
   float drawn=max(wide,.5);
   float inside=wide/drawn*clamp(drawn+.5-abs(across.x),0.,1.)*clamp(across.y+.5,0.,1.)*clamp(long_+.5-across.y,0.,1.);
-  float dark=inside*cover*strength*mix(1.,.80,far);
-  result=vec4(mix(vec3(.060,.050,.080),haze,.02+.20*far)*dark,dark);
+  float dark=inside*cover*strength*mix(1.,.81,far*far);
+  result=vec4(mix(vec3(.060,.050,.080),haze,.012+.32*far*far)*dark,dark);
 }`;

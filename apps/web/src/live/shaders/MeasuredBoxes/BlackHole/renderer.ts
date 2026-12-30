@@ -23,6 +23,8 @@ import {
   NOISE_FRAGMENT,
   NOISE_HEIGHT,
   NOISE_WIDTH,
+  ORBIT_FRAGMENT,
+  ROW,
   SHRINK_FRAGMENT,
   STROKE_FRAGMENT,
   TRACE_FRAGMENT,
@@ -30,12 +32,12 @@ import {
 import { glowOf, GRAINS, type Star } from "./star";
 
 const GLOW_LEVELS = 6;
-const GRAIN_SIZE = 0.17;
+const GRAIN_SIZE = 0.14;
 /** The gas is mapped this often, and less so at less detail. In between, the trace turns the map as each orbit turns. */
 const GAS_SECONDS = 0.06;
 /** How far up the gas map a radius lies, as a share. */
 const upMap = (radius: number) => Math.log(Math.min(MAP_FAR, Math.max(MAP_NEAR, radius)) / MAP_NEAR) / Math.log(MAP_FAR / MAP_NEAR);
-const grainSize = (star: Star) => GRAIN_SIZE + Math.min(0.4, star.torn * 0.035);
+const grainSize = (star: Star) => GRAIN_SIZE + Math.min(0.4, star.torn * 0.03);
 /** How far from the hole the picture shows any gas, in tangents. */
 const DISC_REACH = (DISC_EDGE + 1) / Math.sqrt(CAMERA_DISTANCE ** 2 - (DISC_EDGE + 1) ** 2);
 
@@ -78,6 +80,7 @@ const SOURCES = {
   noise: [FULLSCREEN_VERTEX, NOISE_FRAGMENT],
   gas: [FULLSCREEN_VERTEX, GAS_FRAGMENT],
   light: [FULLSCREEN_VERTEX, LIGHT_FRAGMENT],
+  orbit: [FULLSCREEN_VERTEX, ORBIT_FRAGMENT],
   grain: [GRAIN_VERTEX, GRAIN_FRAGMENT],
   trace: [FULLSCREEN_VERTEX, TRACE_FRAGMENT],
   blend: [FULLSCREEN_VERTEX, BLEND_FRAGMENT],
@@ -97,7 +100,8 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
   const uniforms = {
     gas: uniformsOf(gl, programs.gas, ["noise", "seconds"]),
     light: uniformsOf(gl, programs.light, ["gas"]),
-    grain: uniformsOf(gl, programs.grain, ["glow", "size"]),
+    orbit: uniformsOf(gl, programs.orbit, ["state", "since", "stepSize", "steps"]),
+    grain: uniformsOf(gl, programs.grain, ["glow", "size", "state", "resident"]),
     trace: uniformsOf(gl, programs.trace, ["paths", "spans", "gas", "light", "center", "scale", "toward", "right", "up", "flare", "bodies", "stretch", "bodyCount", "torn", "band", "thread", "since", "nudge", "phase"]),
     blend: uniformsOf(gl, programs.blend, ["picture", "before", "fresh", "still"]),
     shrink: uniformsOf(gl, programs.shrink, ["picture", "texel", "first"]),
@@ -199,17 +203,57 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
     blurred(light);
   }
 
+  const orbits = new Map<Star, { current: Target; next: Target; since: number }>();
+  function particles() {
+    const made = target(ROW, GRAINS / ROW, gl.RGBA32F, gl.CLAMP_TO_EDGE, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    return made;
+  }
+
+  function orbit(star: Star) {
+    if (!star.seed) return;
+    let pair = orbits.get(star);
+    if (!pair) {
+      pair = { current: particles(), next: particles(), since: 0 };
+      orbits.set(star, pair);
+      gl.bindTexture(gl.TEXTURE_2D, pair.current.texture);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, ROW, GRAINS / ROW, gl.RGBA, gl.FLOAT, star.seed);
+    }
+    // A reduced-motion tap or a restored context may owe several seconds at once.
+    while (pair.since < star.torn) {
+      const until = Math.min(star.torn, pair.since + 0.5);
+      const elapsed = until - pair.since;
+      const steps = Math.max(1, Math.round(elapsed * 120));
+      bind("orbit", pair.next, [pair.current.texture]);
+      gl.uniform1i(uniforms.orbit.state, 0);
+      gl.uniform1f(uniforms.orbit.since, pair.since);
+      gl.uniform1f(uniforms.orbit.stepSize, elapsed / steps);
+      gl.uniform1i(uniforms.orbit.steps, steps);
+      cover();
+      [pair.current, pair.next] = [pair.next, pair.current];
+      pair.since = until;
+    }
+  }
+
   function drawThread(torn: readonly Star[]) {
+    for (const star of torn) orbit(star);
     bind("grain", thread);
     gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
-    gl.bindVertexArray(grainArray);
+    gl.uniform1i(uniforms.grain.state, 0);
+    gl.activeTexture(gl.TEXTURE0);
     for (const star of torn) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, grainBuffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, star.grains);
-      gl.bindBuffer(gl.ARRAY_BUFFER, aliveBuffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, star.alive);
+      const pair = orbits.get(star);
+      gl.uniform1i(uniforms.grain.resident, pair ? 1 : 0);
+      gl.bindVertexArray(pair ? store.empty : grainArray);
+      gl.bindTexture(gl.TEXTURE_2D, pair?.current.texture ?? noise.texture);
+      if (!pair) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, grainBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, star.grains);
+        gl.bindBuffer(gl.ARRAY_BUFFER, aliveBuffer);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, star.alive);
+      }
       gl.uniform1f(uniforms.grain.glow, (16 * glowOf(star)) / GRAINS);
       gl.uniform1f(uniforms.grain.size, grainSize(star));
       gl.drawArraysInstanced(gl.POINTS, 0, GRAINS, 2);
@@ -248,6 +292,11 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
       const { picture, depth, blends, anew } = fit(Math.max(1, Math.round(size.pixelWidth * share)), Math.max(1, Math.round(size.pixelHeight * share)));
       drawGas(seconds, detail);
       const torn = stars.filter(star => star.torn >= 0);
+      for (const [star, pair] of orbits) if (!torn.includes(star)) {
+        store.release(pair.current);
+        store.release(pair.next);
+        orbits.delete(star);
+      }
       if (torn.length > 0) drawThread(torn);
 
       bind("trace", picture, [bent, gas.texture, light.texture, spans, thread.texture]);
@@ -272,8 +321,9 @@ export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array):
       gl.uniform1i(at.bodyCount, count);
       gl.uniform1i(at.torn, torn.length > 0 ? 1 : 0);
       if (torn.length > 0) {
-        const low = upMap(Math.min(...torn.map(star => star.nearest - grainSize(star))));
-        const high = upMap(Math.max(...torn.map(star => star.furthest + grainSize(star))));
+        // Sampled radii cannot bound the outliers in a resident thread.
+        const low = orbits.size ? 0 : upMap(Math.min(...torn.map(star => star.nearest - grainSize(star))));
+        const high = orbits.size ? 1 : upMap(Math.max(...torn.map(star => star.furthest + grainSize(star))));
         gl.uniform2f(at.band, (low + high) / 2, (high - low) / 2 + 2 / MAP_HEIGHT);
       }
       gl.uniform1f(at.since, seconds - mapped);

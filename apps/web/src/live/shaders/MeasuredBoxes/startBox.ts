@@ -1,3 +1,4 @@
+import type { GpuSession } from "@/gpu";
 import { createFlick } from "@/live/kit/flick";
 import { renderScale, showLive, startGlCanvas, type CanvasSize } from "@/live/kit/glCanvas";
 import { createPace } from "@/live/kit/pace";
@@ -30,8 +31,8 @@ const HINT_HEIGHT = 24;
 const FOOT = 64;
 const FOOT_EASE = 12;
 /** How long a box takes to fade out for the next, and that to fade in. */
-const LEAVE_MS = 140;
-const ENTER_MS = 320;
+const LEAVE_MS = 105;
+const ENTER_MS = 235;
 /** Under reduced motion, time runs to the still picture in steps this long, for this much of each frame. */
 const STILL_STEP = 1 / 36;
 const STILL_BUDGET_MS = 8;
@@ -64,7 +65,7 @@ export type Scene = {
   /** Seconds until the first event nobody asked for, and between those after it, until someone taps. */
   unasked: { first: number; every: number };
   /** Starts on what it draws with, yielding while the page should not be held. Null where the browser cannot draw it. */
-  build(gl: WebGL2RenderingContext): Generator<undefined, Painter | null, undefined> | null;
+  build(gl: WebGL2RenderingContext, gpu: FlightSession): Generator<undefined, Painter | null, undefined> | null;
   advance(seconds: number): void;
   /** Someone's tap. `at` is where in the picture, or null from a keyboard. `still` when only one picture will show it. */
   tap(view: View, at: Place | null, still: boolean): Outcome;
@@ -94,7 +95,8 @@ type Shown = {
   settling: number;
 };
 
-type BoxParts = { root: HTMLElement; surface: HTMLButtonElement; canvas: HTMLCanvasElement; marks: readonly HTMLElement[]; prompt: HTMLElement; status: HTMLElement };
+type FlightSession = { current: GpuSession | null | undefined };
+type BoxParts = { gpu: FlightSession; root: HTMLElement; surface: HTMLButtonElement; canvas: HTMLCanvasElement; marks: readonly HTMLElement[]; prompt: HTMLElement; status: HTMLElement };
 
 /**
  * How wide to work a picture out, as a share of the canvas's own pixels, for one of at most `most` pixels. With a
@@ -108,7 +110,7 @@ export function shareOf(size: CanvasSize, most: number, detail: number, finest =
 const isTall = ({ width, height }: CanvasSize) => height > width * TALL;
 
 /** Shows one box at a time on one canvas, starting with what `first` makes. */
-export function startBox({ root, surface, canvas, marks, prompt, status }: BoxParts, first: () => Scene) {
+export function startBox({ gpu, root, surface, canvas, marks, prompt, status }: BoxParts, first: () => Scene) {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const labels = blankLabels();
   const flick = createFlick();
@@ -181,7 +183,8 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
     const { height } = size;
     labels.forEach((label, index) => {
       const mark = marks[index]!;
-      mark.style.opacity = label.strength.toFixed(3);
+      const opacity = label.strength.toFixed(3);
+      if (Number(mark.style.opacity) !== Number(opacity)) mark.style.opacity = opacity;
       if (label.strength === 0) return;
       const inside = label.upright && !roomy;
       const x = center[0] + label.x + (inside ? LABEL_INSET : 0);
@@ -221,7 +224,9 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
       on.yaw += on.turn * step;
       on.pitch += on.tilt * step;
     }
-    on.pitch = tipped(on.pitch);
+    const pitch = tipped(on.pitch);
+    if (pitch !== on.pitch) on.tilt = 0;
+    on.pitch = pitch;
     on.untilShow -= step;
     if (!on.touched && on.untilShow <= 0) {
       on.untilShow = on.scene.unasked.every;
@@ -237,7 +242,7 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
     maxDpr: 2,
     depth: false,
     build: gl => {
-      on.building = on.scene.build(gl);
+      on.building = on.scene.build(gl, gpu);
       return on.building !== null;
     },
     resize: next => {
@@ -247,7 +252,11 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
       loop.wake();
     },
     lost: () => {
-      for (const shown of visited.values()) shown.painter = shown.building = null;
+      for (const shown of visited.values()) {
+        shown.building?.return(null);
+        shown.painter?.dispose();
+        shown.painter = shown.building = null;
+      }
       letGo();
       loop.sleep();
       showLive(root, surface, false);
@@ -277,7 +286,7 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
     root.removeAttribute("data-still");
     surface.disabled = true;
     // After a lost context there is nothing to build with until it is back, which builds this one.
-    if (!on.painter && glCanvas.ready) on.building ??= on.scene.build(glCanvas.gl);
+    if (!on.painter && glCanvas.ready) on.building ??= on.scene.build(glCanvas.gl, gpu);
     if (on.painter || !on.building) showLive(root, surface, on.painter !== null);
     if (!reduced.matches) surface.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_MS, easing: "ease-out" });
     draw();
@@ -336,8 +345,6 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
       // A finger that lands beside the box and sets off up or down is paging the deck.
       if (event.pointerType === "touch" && !grip.kept && along > across) return letGo();
       grip.moved = true;
-      grip.x = point.x;
-      grip.y = point.y;
       surface.dataset.dragging = "";
     }
     on.yaw -= (point.x - grip.x) * TURN_PER_PIXEL;

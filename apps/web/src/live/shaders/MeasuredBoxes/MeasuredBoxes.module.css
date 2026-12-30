@@ -83,6 +83,7 @@
   box-shadow: inset 0 0 0 2px currentcolor;
 }
 
+.flight,
 .canvas {
   position: absolute;
   inset: 0;
@@ -90,7 +91,15 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-  transition: opacity 700ms ease-out;
+  transition: opacity 245ms ease-out;
+}
+
+.flight {
+  visibility: hidden;
+  transition: none;
+}
+.dusk[data-live] .flight[data-ready] {
+  visibility: visible;
 }
 
 .root:not([data-live]) .canvas {
@@ -126,11 +135,54 @@
   color: var(--mark);
   font: 450 0.8125rem/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
   white-space: nowrap;
-  transition: opacity 400ms ease-out;
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  transition: opacity 200ms ease-out;
   pointer-events: none;
 }
 
-.root:is([data-touched], [data-showing]) .hint {
+.loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--mark);
+  font: 450 0.8125rem/1.4 system-ui, sans-serif;
+  visibility: hidden;
+}
+
+.root:not([data-live], [data-still], [data-showing]) .loading {
+  visibility: visible;
+  transition: visibility 0s 250ms;
+}
+
+.keys,
+.surface:focus-visible .hint > :not(.keys) {
+  display: none;
+}
+
+.surface:focus-visible .keys {
+  display: inline;
+}
+
+.turn {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+}
+
+.turn::after {
+  content: "";
+  width: 3px;
+  height: 3px;
+  background: currentcolor;
+  border-radius: 50%;
+  opacity: 0.6;
+}
+
+.root:is([data-touched], [data-showing]) .hint,
+.surface[data-dragging] .hint {
   opacity: 0;
 }
 
@@ -192,7 +244,8 @@
   overflow-x: auto;
   border: 1px solid #ffffff2b;
   border-radius: 999px;
-  background: #16181feb;
+  background: #16181ff5;
+  box-shadow: 0 3px 10px #0508161a;
   transform: translateX(-50%);
   scrollbar-width: none;
   overscroll-behavior-inline: contain;
@@ -209,24 +262,27 @@
 }
 
 .picker [role="radiogroup"] > span {
-  background: #ffffff29;
+  background: #f4f6fa;
+  box-shadow: 0 1px 4px #0003;
+  transition-duration: 295ms;
 }
 
 .picker [role="radiogroup"] label {
   min-width: 0;
   height: 36px;
   padding-inline: 16px;
-  color: #ffffffbd;
+  color: #d0d3db;
   outline-color: #ffffff;
   white-space: nowrap;
 }
 
-.picker [role="radiogroup"] label:is([data-active], :active) {
-  color: #ffffff;
+.picker [role="radiogroup"] label[data-active] {
+  color: #171a22;
+  outline-color: #171a22;
 }
 
 @media (hover: hover) {
-  .picker [role="radiogroup"] label:hover {
+  .picker [role="radiogroup"] label:not([data-active]):hover {
     color: #ffffff;
   }
 }
@@ -237,7 +293,9 @@
 
 @container (max-width: 26rem) {
   .picker [role="radiogroup"] label {
-    padding-inline: 6px;
+    padding-inline: 5px;
+    height: 38px;
+    font-size: min(0.8125rem, 4cqw);
   }
 }
 
@@ -254,6 +312,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .picker [role="radiogroup"] > span,
   .root::before,
   .canvas,
   .hint {

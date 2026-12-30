@@ -72,3 +72,18 @@ describe("a falling star", () => {
     expect(swallowed).toBeGreaterThan(0.2);
   });
 });
+
+test("a resident star retains its tear for replay and advances only its flare sample on the CPU", () => {
+  const star = dropStar(1, seeded());
+  const reference = dropStar(1, seeded());
+  const advance = () => {
+    stepStar(star, STEP, 256);
+    stepStar(reference, STEP);
+  };
+  while (star.torn < 0 && star.age < LONG) advance();
+  const tear = reference.grains.slice();
+  for (let i = 0; i < 360; i++) advance();
+  expect(star.seed).toEqual(tear);
+  expect(star.grains.slice(0, 1024)).toEqual(reference.grains.slice(0, 1024));
+  expect(star.grains.slice(1024)).toEqual(tear.slice(1024));
+});

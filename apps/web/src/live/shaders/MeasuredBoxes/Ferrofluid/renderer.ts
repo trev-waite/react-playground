@@ -239,9 +239,15 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob)
     return { ...lit, used: [width, height] };
   }
 
+  let tallest = 0;
+  let shaped = -1;
   function draw(frame: Frame) {
     const { size, view, scale, center, labels } = frame;
-    const tallest = shape();
+    // Turning a still picture only changes the light and camera.
+    if (shaped !== blob.revision) {
+      tallest = shape();
+      shaped = blob.revision;
+    }
     const part = crop(frame, tallest);
     drawShade(view);
     const liquid = drawLiquid(frame, part, tallest);

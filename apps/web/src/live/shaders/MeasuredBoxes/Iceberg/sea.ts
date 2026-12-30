@@ -29,10 +29,14 @@ export function createSea(half: number) {
     }
     // Waves leave through the sides as if the sea went on beyond them.
     const leave = (RUN * STEP) / width;
+    function edge(at: number, offset: number) {
+      height[at]! += leave * (height[at + offset]! - height[at]!);
+    }
     for (let i = 0; i < CELLS; i++) {
-      for (const [edge, inner] of [[i, i + CELLS], [(CELLS - 1) * CELLS + i, (CELLS - 2) * CELLS + i], [i * CELLS, i * CELLS + 1], [i * CELLS + CELLS - 1, i * CELLS + CELLS - 2]] as const) {
-        height[edge] = height[edge]! + leave * (height[inner]! - height[edge]!);
-      }
+      edge(i, CELLS);
+      edge((CELLS - 1) * CELLS + i, -CELLS);
+      edge(i * CELLS, 1);
+      edge(i * CELLS + CELLS - 1, -1);
     }
     let mean = 0;
     for (let k = 1; k < CELLS - 1; k++) {

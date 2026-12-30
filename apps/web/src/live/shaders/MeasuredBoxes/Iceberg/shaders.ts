@@ -108,7 +108,7 @@ vec3 skyAt(vec3 d){
 const float FILM=.03;
 float mirror(float facing){ return .02+.98*pow(1.-clamp(facing,0.,1.),5.); }
 // The sea's own light at a depth.
-vec3 glowAt(float deep){ return mix(vec3(.004,.036,.095),vec3(.030,.190,.310),exp(-max(0.,deep)*.40)); }
+vec3 glowAt(float deep){ return mix(vec3(.004,.036,.095),vec3(.026,.239,.321),exp(-max(0.,deep)*.47)); }
 `;
 
 const SHOWN = `
@@ -245,7 +245,12 @@ vec3 lit(vec3 v,float down){
   vec3 color=mix(mix(mix(washed,wall,dry),white,snowy),core,fresh);
   // Light that gets into a crack comes out again blue.
   float into=smoothstep(.45,.95,crack+(fine.w-.5)*.2)*(1.-snowy*.7);
-  color*=mix(vec3(1.),vec3(.50,.74,.88),into);
+  // Compression exposes blue laminae in newly calved faces. Keep them in the ice's own coordinates.
+  float fold=high*8.5+1.7*broad.w+.42*middle.w+.13*fine.w;
+  float strata=1.-smoothstep(.018,.15,abs(fract(fold)-.5));
+  float exposed=(1.-snowy)*max(fresh,.32+.68*into);
+  color*=mix(vec3(1.),vec3(.31,.61,.79),into);
+  color*=1.-vec3(.48,.25,.12)*strata*exposed;
   vec3 shut=pow(vec3(open),vec3(1.75,1.2,.95));
 
   float sun=sunAt(point+smooth_*.035);
@@ -257,6 +262,9 @@ vec3 lit(vec3 v,float down){
     vec3 sky=mix(vec3(.10,.19,.24),SKYLIGHT*1.12,.5+.5*n.y)+vec3(.10,.09,.075)*max(0.,dot(n.xz,SUN.xz));
     c+=color*sky*shut;
     c+=vec3(.02,.13,.21)*(1.-snowy)*(thin*.5+into*.35)*(.3+.7*open);
+    float back=max(0.,dot(-smooth_,SUN));
+    float transmitted=thin*(.24+.76*back)*(.32+.68*open)*(1.-.78*snowy);
+    c+=vec3(.038,.32,.42)*transmitted*(.55+.45*middle.w);
     float wet=1.-smoothstep(.03,.17,-down+(fine.w-.5)*.10);
     float gloss=mix(mix(.35,.9,fresh),.06,snowy);
     gloss=max(gloss,wet);
@@ -269,11 +277,11 @@ vec3 lit(vec3 v,float down){
   }
   vec3 reaching=exp(-down*SINKS*vec3(.62,.80,.95));
   float straight=max(0.,dot(n,BENT));
-  float net=gathered(point,down)*exp(-down*.75);
+  float net=gathered(point,down)*exp(-down*.58);
   vec3 pale=mix(color,vec3(.78,.88,.92),.35)*(.72+.5*middle.w);
-  vec3 c=pale*reaching*SUNLIGHT*straight*sun*(.62+1.25*net);
+  vec3 c=pale*reaching*SUNLIGHT*straight*sun*(.54+1.72*net);
   c+=pale*reaching*mix(vec3(.05,.12,.17),vec3(.33,.52,.66),.5+.5*n.y)*shut;
-  c+=vec3(.004,.075,.140)*exp(-down*.36)*(.22+.55*thin+.4*into)*(.35+.65*open);
+  c+=vec3(.005,.135,.185)*exp(-down*.42)*(.18+.78*thin+.47*into)*(.35+.65*open);
   return c;
 }
 `;
@@ -366,8 +374,8 @@ void main(){
     vec3 p=eye+d*(from+t);
     float down=SEA-p.y,weight=exp(-t*.30-down*.34);
     vec2 beam=p.xz+BENT.xz/BENT.y*down;
-    float shaft=smoothstep(.36,.74,textureLod(noise,vec3(beam*.17,seconds*.012),1.).w);
-    sum+=vec2(texture(sunlit,sunSeen(p))*(.50+1.15*shaft*exp(-down*.22)),1.)*weight;
+    float shaft=smoothstep(.32,.73,textureLod(noise,vec3(beam*.27,seconds*.012),1.).w);
+    sum+=vec2(texture(sunlit,sunSeen(p))*(.39+1.48*shaft*exp(-down*.26)),1.)*weight;
   }
   result=vec4(vec3(.36+.64*sum.x/sum.y),1.);
 }`;
@@ -482,6 +490,9 @@ void main(){
 
   float churned=seaAt(p).g,froth=b.w*.55+c.w*.45;
   float foam=smoothstep(.80-churned*.62,.93-churned*.48,froth)*smoothstep(.02,.22,churned);
+  // Breaking crests collect streaks of bubbles only where the moving ice stirred the surface.
+  float crestFoam=smoothstep(.07,.35,churned)*smoothstep(.035,.19,length(slope));
+  foam=max(foam,crestFoam*smoothstep(.33,.68,c.w*.7+a.w*.3));
   total=mix(total,SUNLIGHT*.30*(.25+.75*sun)+SKYLIGHT*.72,foam*.92);
   result=vec4(shown(total),1.);
 }`;

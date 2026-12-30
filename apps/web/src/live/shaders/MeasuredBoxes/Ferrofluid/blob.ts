@@ -26,8 +26,8 @@ export const SPIKES = 60;
 export const DROPS = 11;
 
 /** A spike's flank falls away as `exp(-(sqrt(angle² + TIP²) - TIP) / FLANK)`: steep, hollow, and round at the very tip. */
-export const FLANK = 0.128;
-export const TIP = 0.034;
+export const FLANK = 0.121;
+export const TIP = 0.025;
 /** The same for the liquid that reaches out toward a magnet not yet inside it. */
 export const REACH = { flank: 0.24, tip: 0.3 } as const;
 /** The tallest a spike stands where the magnet pulls as hard as it does from the middle. */
@@ -207,7 +207,9 @@ export function createBlob(random: () => number = Math.random) {
       const pull = pullAt(spike.way);
       spike.pull += (pull - spike.pull) * Math.min(1, 30 * time);
       const a = spike.stand;
-      const drive = Math.max(-0.45, Math.min(0.7, spike.pull - RISE));
+      // Surface tension resists a sharply curved tip most when the field recedes.
+      const recoil = Math.max(0, spike.pull - pull) * a * a;
+      const drive = Math.max(-0.45, Math.min(0.7, spike.pull - RISE - 0.18 * recoil));
       spike.stand = Math.max(SEED, a + QUICK * (drive * a + HOLD * a ** 3 - a ** 5) * time);
     }
   }
@@ -372,7 +374,9 @@ export function createBlob(random: () => number = Math.random) {
       push(speed, leavingBy, 0.25);
     },
 
+    revision: 0,
     advance(time: number) {
+      this.revision++;
       owed += time * SLOWED;
       while (owed >= STEP) {
         step(STEP);

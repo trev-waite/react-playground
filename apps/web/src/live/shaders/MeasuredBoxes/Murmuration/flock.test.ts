@@ -103,3 +103,25 @@ test("the falcon comes from nothing outside the box and goes to nothing outside 
     expect(flock.falcon).toBeNull();
   }
 });
+
+test("resident flight keeps the same clock, samples targets and leaves the CPU birds alone", () => {
+  const flock = createFlock(100, HALF, dice(12));
+  const before = flock.drawn.slice();
+  const sample = new Float32Array(32);
+  sample.set([10, 2, 4], 0);
+  sample.set([-2, 6, 8], 16);
+  flock.sight(sample);
+  sample.fill(0);
+  expect(flock.center).toEqual([4, 4, 6]);
+  flock.stoop(...flock.center, [1, 0]);
+  const sent: Float32Array[] = [];
+  flock.advance(STEP * 2.5, weather => sent.push(weather));
+  expect(sent).toHaveLength(2);
+  expect(sent[1]![3]! - sent[0]![3]!).toBeCloseTo(STEP, 4);
+  expect(sent[1]![1]).toBeLessThan(sent[0]![1]!);
+  expect(flock.share).toBeCloseTo(0.5);
+  expect(flock.drawn).toEqual(before);
+  flock.sight(null);
+  flock.advance(STEP);
+  expect(flock.drawn).not.toEqual(before);
+});
