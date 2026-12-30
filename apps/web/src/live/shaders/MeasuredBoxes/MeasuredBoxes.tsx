@@ -38,6 +38,7 @@ export function MeasuredBoxes() {
   const [shown, setShown] = useState(boxes[0]);
   const [picked, setPicked] = useState(shown.name);
   const [flight, setFlight] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const gpu = useRef<GpuSession | null | undefined>(undefined);
   const latest = useRef(picked);
   /** The box on screen, or fading in. */
@@ -62,6 +63,7 @@ export function MeasuredBoxes() {
   function connect(next: GpuSession | null) {
     const changed = gpu.current !== undefined && gpu.current !== next;
     gpu.current = next;
+    setUnavailable(next === null);
     if (changed) session.current?.reconnect();
   }
 
@@ -92,6 +94,10 @@ export function MeasuredBoxes() {
     if (option instanceof HTMLInputElement) named(option.value)?.load().catch(() => {});
   }
 
+  const flightMessage = unavailable
+    ? "Starlings needs WebGPU. Open it in a current Chrome, Edge or Safari."
+    : "Starlings couldn’t render. Try reloading the page.";
+
   return (
     <div ref={rootRef} className={`${styles.root} ${styles[shown.look]}`}>
       <button ref={surfaceRef} type="button" className={styles.surface} disabled aria-label={shown.label}>
@@ -112,7 +118,7 @@ export function MeasuredBoxes() {
         </span>
       </button>
       <span className={styles.still} role="status">
-        {shown.look === "dusk" ? "Starlings needs WebGPU. Open it in a current Chrome, Edge or Safari." : <span />}
+        {shown.look === "dusk" ? flightMessage : <span />}
       </span>
       <div className={styles.picker} onPointerOver={prepare} onFocus={prepare}>
         <SegmentedControl label="Box" options={boxes.map(box => box.name)} value={picked} onChange={choose} />
