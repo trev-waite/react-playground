@@ -31,6 +31,10 @@ Photos from before Baku show older bodywork. **Check a photo's race before you c
 | Rear brake ducts and fins | `wheelMesh.ts` | **Zandvoort**, August, checked against Baku | A plate beside the diffuser turns down along the tyre, with two short fins under it. A steep vane and a stack of three fins stand above. |
 | Tailpipe, wing pylons, stays, rods and rear light | `bodyMesh.ts`, `wings.ts` | **Baku** | The pylons close in to stand either side of the tailpipe. A thin steel rod runs down to the diffuser on each side. The tailpipe is tinted by heat, and the light's housing is black round an orange lens. |
 
+## Identifying parts
+
+The part labels follow the geometry above. Both upper wishbones and the rear lower wishbones have two legs meeting at one upright joint. The front lower links meet at different heights, so each has its own label. The front track rod runs from the steering rack to the upright. The rear toe link runs behind the axle. The cutaway labels describe the predicted internal layout, including the steering gear, engine, turbocharger and transmission.
+
 Left out on purpose:
 
 - São Paulo's beam wing and floor furniture. No usable photo was found.

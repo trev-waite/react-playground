@@ -202,6 +202,7 @@ export function* floorBody(car: Mesher) {
     return [x, mix(y, shelf, u), z];
   });
   tube(carbon, [-2.71, 0.027, 0], [-2.68, 0.17, 0], 0.009, 0.007, 14, 0.5);
+  car.mark("floor");
   // Plank, 10 mm thick, with its skid blocks flush in the lower face.
   const plankHalf = table([
     [-2.82, 0.075],
@@ -219,6 +220,7 @@ export function* floorBody(car: Mesher) {
       const [, y, z] = plank(x, v);
       return [x, y * u, z];
     });
+  car.mark("plank");
   for (const [x, half] of [
     [-2.57, 0.05],
     [-1.5, 0.05],
@@ -226,6 +228,7 @@ export function* floorBody(car: Mesher) {
   ] as const)
     for (const s of [-1, 1])
       grid(titanium, 1, 1, (u, v) => [x + (u - 0.5) * 0.13, -0.0104, s * (0.028 + half * v)]);
+  car.mark("skid");
   // Inside the inlet, four vanes hang from one thick, round-nosed partition
   // between two splitters. Nothing divides the air above the partition.
   for (const s of [-1, 1]) {

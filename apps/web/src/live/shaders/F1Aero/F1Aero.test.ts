@@ -17,10 +17,12 @@ import { floorBody } from "./floorMesh";
 import { bronze, lamp } from "./materials";
 import { table } from "./maths";
 import { mesher, stride } from "./mesher";
+import { parts as partInfo } from "./parts";
 import { powerUnitSteps } from "./powerUnitMesh";
 import { finishFragment, fragment } from "./shaders";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
+import { suspension } from "./suspensionMesh";
 import { brakeOpening, suspensionPose } from "./suspension";
 import { tailpipe } from "./turboMesh";
 import { hubHeight, loadedTread, rearTyre, slickProfile, tyreWake, wheelCenter } from "./tyres";
@@ -732,6 +734,7 @@ test("independent flap updates preserve full topology, blade positions and actua
     const direct = mesher();
     const { links } = flaps(direct, rear, front);
     cached.update(front, rear);
+    expect(cached.sections).toEqual(direct.sections);
     expect(cached.indices).toEqual(new Uint32Array(direct.indices));
     expect(cached.vertices.length).toBe(direct.vertices.length);
     let displacement = 0, normalError = 0;
@@ -1240,6 +1243,37 @@ test("the coolers, exhaust and crash structures stay under the bodywork", () => 
       if (!(y < high.get(key)! + .002 && y > under.get(key)! - .002)) throw new Error(`The ${part} breaks the skin at ${x}, ${y}, ${z}`);
     }
   }
+});
+
+test("the same suspension links and brakes can be picked on the whole car and on each exposed axle", () => {
+  for (const front of [true, false]) for (const side of [-1, 1]) {
+    const corner = car.axleParts.filter(p => p.front === front && p.side === side);
+    const links = corner.filter(p => p.kind === "arms");
+    expect(links.map(p => p.label)).toEqual(front
+      ? ["upperWishbone", "upperWishbone", "frontLowerForward", "frontLowerRear", "trackRod"]
+      : ["upperWishbone", "upperWishbone", "lowerWishbone", "lowerWishbone", "toeLink"]);
+    expect(corner.map(p => p.label)).toContain("caliper");
+    expect(corner.map(p => p.label)).toContain("brake");
+    for (const { label, start, end } of corner) {
+      expect(end).toBeGreaterThan(start);
+      expect(car.sections).toContainEqual({ part: label, start, end });
+    }
+  }
+});
+
+test("the picking pass has a distinct nonzero colour for every named part", () => {
+  const wings = wingBuffer();
+  const unit = mesher();
+  const { parts } = complete(powerUnitSteps(unit));
+  suspension(unit);
+  const labels = new Set([
+    ...car.sections.map(p => p.part),
+    ...wings.sections.map(p => p.part),
+    ...parts.map(p => p.label),
+    ...unit.axleParts.map(p => p.label),
+  ]);
+  expect(labels.size).toBeLessThanOrEqual(255);
+  expect(Object.keys(partInfo).sort()).toEqual([...labels].sort());
 });
 
 test("all four brake scoops fit their aperture envelopes and feed stationary drums", () => {

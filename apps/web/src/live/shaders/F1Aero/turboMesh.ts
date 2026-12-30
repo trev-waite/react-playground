@@ -187,6 +187,7 @@ export function* turbo(kit: UnitMesher) {
     hose(bronze, path, u => mix(secondary, hotThroat, smooth((u - 0.45) / 0.55)));
   }
 
+  finish("exhaust", false, "headers");
   // The turbine's housing: two volutes, half a turn each, round an axial outlet.
   const taper = (from: number, to: number) => (t: number) => mix(from, to, t);
   for (const from of [pi / 2, -pi / 2]) volute(bronze, hotX, hotRing, from, from + pi, taper(hotThroat, 0.0065), hotLean);
@@ -212,6 +213,7 @@ export function* turbo(kit: UnitMesher) {
     pin([-0.4775, shaftY + 0.0585 * Math.sin(a), 0.0585 * Math.cos(a)], [-1, 0, 0], 0.0042);
   }
 
+  finish("exhaust", false, "turbine");
   // The compressor's housing: one volute that grows round the wheel, then leaves over the top.
   yield;
   volute(cast, coldX, coldRing, pi / 2 + 0.42, (5 * pi) / 2, t => mix(0.006, coldThroat, t ** 0.8), -0.2);
@@ -238,6 +240,7 @@ export function* turbo(kit: UnitMesher) {
     pin([-0.5655, shaftY + 0.0615 * Math.sin(a), 0.0615 * Math.cos(a)], X, 0.0038);
   }
 
+  finish("exhaust", false, "compressor");
   // Between them the shaft runs in a finned bearing housing, fed with oil from above and drained below.
   lathe(
     steel,
@@ -271,6 +274,7 @@ export function* turbo(kit: UnitMesher) {
   );
   drum(steel, [-0.543, 0.318, 0], Y, 0.014, 0.009, 0, 6);
 
+  finish("exhaust", false, "turboShaft");
   // Each bank has a wastegate. It lets gas past the turbine, and the rules send that gas into the tailpipe behind the wheel.
   for (const { s, path } of feeds) {
     yield;
@@ -317,6 +321,7 @@ export function* turbo(kit: UnitMesher) {
     clampRing(seam, X, 0.0145);
   }
 
+  finish("exhaust", false, "wastegate");
   // One tailpipe takes it all. The car's own pipe starts inside it, under the clamp.
   grid(
     bronze,
@@ -343,6 +348,7 @@ export function* turbo(kit: UnitMesher) {
     64,
   );
   drum(black, [0.05, tailpipeY, 0], X, 0.004, 0.0444, 0, 48);
+  finish("exhaust");
   // The oxygen sensor the rules ask for.
   const probe = unit([-0.2, 0.75, -0.6]);
   const stem = (d: number) => [-0.352, 0.428, 0].map((x, i) => x + d * probe[i]!) as V;
@@ -352,8 +358,10 @@ export function* turbo(kit: UnitMesher) {
   hose(black, [stem(0.086), stem(0.1), [-0.388, 0.508, -0.078], [-0.4, 0.46, -0.087], [-0.402, 0.39, -0.075], [-0.4, 0.352, -0.036], [-0.4, 0.338, 0]], 0.0028);
   drum(black, [-0.4, 0.325, 0], Y, 0.018, 0.007);
 
+  finish("exhaust", false, "oxygenSensor");
   joint((_, __, ___, turbo) => [0, shaftY, 0, -turbo]);
   drum(bright, [-0.609, 0, 0], X, 0.182, 0.0085);
+  finish("exhaust", false, "turboShaft");
   for (const hot of [false, true]) {
     const count = hot ? 11 : 14;
     const [front, depth] = hot ? [-0.47, 0.038] : [-0.604, 0.033];
@@ -378,6 +386,7 @@ export function* turbo(kit: UnitMesher) {
         return [front + depth * chord, r * Math.cos(theta), r * Math.sin(theta)];
       });
     }
+    finish("exhaust", false, hot ? "turbine" : "compressor");
   }
   still();
 
@@ -422,6 +431,6 @@ export function* turbo(kit: UnitMesher) {
   drum(cast, [-0.704, 0.401, -0.123], minus(intake[3]!, intake[2]!), 0.019, 0.0285, 0.02, 32);
   drum(bright, [-0.697, 0.432, -0.118], Y, 0.013, 0.0085);
   drum(black, [-0.697, 0.445, -0.118], Y, 0.02, 0.0125);
-  finish("exhaust");
+  finish("exhaust", false, "chargeCooler");
   yield;
 }

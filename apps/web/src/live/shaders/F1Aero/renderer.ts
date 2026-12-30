@@ -62,7 +62,7 @@ function lightFrameFor(drive: Settings["drive"]): [number, number, number, numbe
 }
 
 /** Builds what draws the car and the air around it, in slices. Null when the browser cannot run the shaders. */
-export function* renderer(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, status: HTMLElement, tags: HTMLElement, spots: HTMLElement, view: View) {
+export function* renderer(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement, status: HTMLElement, tags: HTMLElement, spots: HTMLElement, view: View, { maxDpr, resolution }: { maxDpr: number; resolution: number }) {
   const cover = `#version 300 es
 void main(){
   gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
@@ -101,8 +101,9 @@ void main(){
   const car = mesher();
   yield* chassisSteps(car);
   yield;
-  const { panels, axleParts, sections } = car,
+  const { panels, axleParts, sections, grids } = car,
     shell = pack(car);
+  car.vertices.length = car.indices.length = 0;
   yield;
   const shadow = shadowRanges(shell);
   yield;
@@ -226,7 +227,7 @@ void main(){
   /** Fewer triangles for the car, which a machine that lags draws while the view moves. */
   const drafting = slices(
     (function*() {
-      body.uploadDraft(yield* draft(shell.vertices, car.grids));
+      body.uploadDraft(yield* draft(shell.vertices, grids));
     })(),
   );
   const finishes: Partial<Record<"real" | "line", { link: ReturnType<typeof beginLink>; skin?: typeof fullSkin }>> = {};
@@ -253,7 +254,7 @@ void main(){
     rough = false,
     sizing = 0,
     dirty: [number, number, number, number] | null = null;
-  const contourReach = () => Math.max(2, Math.round(1.3 * Math.min(devicePixelRatio, 1.65)));
+  const contourReach = () => Math.max(2, Math.round(1.3 * Math.min(devicePixelRatio, maxDpr)));
   gl.useProgram(shadowProgram);
   gl.uniformMatrix4fv(shadowUniforms.mount, false, identityFrame);
   let crank = 0,
@@ -294,7 +295,6 @@ void main(){
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   // The second atlas keeps the shade of the parts that stand still.
-  const resolution = 2048;
   const [shadows, shellShadows] = [0, 1].map(() => {
     const depth = gl.createTexture(),
       target = gl.createFramebuffer();
@@ -732,7 +732,7 @@ void main(){
           // The wheel slides off its hub, then the drum off the brake.
           const reach = assembling ? (wheel ? 0.46 : kind === "drum" ? 0.2 : 0) : 0;
           gl.uniform3f(u.shift, 0, 0, side * reach * spread);
-          if (selecting) picker.identify(kind);
+          if (selecting) picker.identify(part.label);
           mesh.draw(part.start, part.end);
           if (transform) {
             gl.uniformMatrix4fv(u.mount, false, identityFrame);
@@ -788,7 +788,7 @@ void main(){
             // Only the parts that turn need their shade drawn again.
             const start = depth && pass === "mechanism" ? piece.turning : piece.start,
               end = pass === "shell" ? piece.turning : piece.end;
-            if (selecting) picker.identify(piece.part);
+            if (selecting) picker.identify(piece.label);
             if (start < end) inside.unitMesh.draw(start, end);
           }
         }

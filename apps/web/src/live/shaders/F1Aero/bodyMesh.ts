@@ -73,7 +73,7 @@ export function* chassisSteps(car: Mesher) {
   yield* nose(car);
   panel();
   yield* floorBody(car);
-  car.mark("floor");
+  car.mark("fences");
   yield;
   for (const s of [-1, 1]) {
     panel();
@@ -102,6 +102,7 @@ export function* chassisSteps(car: Mesher) {
     1,
     0.62,
   );
+  car.mark("gearbox");
   // A carbon shroud covers each driveshaft, and swells into the casing.
   for (const s of [-1, 1])
     grid(
@@ -119,7 +120,7 @@ export function* chassisSteps(car: Mesher) {
       true,
       u => 1 - u,
     );
-  car.mark("gearbox");
+  car.mark("shaftCover");
   panel([0, 0, 0], "housing");
   const pipe: V = [0, tailpipeY, 0];
   lathe(
@@ -244,8 +245,10 @@ export function* chassisSteps(car: Mesher) {
       },
       true,
     );
+    car.mark("rearPlate");
     // A thin rod braces the diffuser's lip from the pylon's foot.
     tube(steel, [0.21, 0.41, s * 0.075], [0.312, 0.24, s * 0.258], 0.0028);
+    car.mark("diffuserStay");
     fairing(
       weave,
       [

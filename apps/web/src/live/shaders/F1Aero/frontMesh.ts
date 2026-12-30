@@ -104,8 +104,9 @@ function fairingPoint(u: number, angle: number, s: number, lift = 0): V {
 }
 
 // One side of the hoop. Its rail climbs forwards from a foot in the chassis shoulder, beside the driver's head.
-function halo({ grid }: Mesher, s: number) {
+function halo({ grid, mark }: Mesher, s: number) {
   grid(weave, 96, 28, (u, v) => fairingPoint(u, tau * v, s), true);
+  mark("halo");
   // A thin blade follows the front of the hoop with daylight beneath it, out to two free tips.
   const blade = (u: number, across: number, up: number): V => {
     const at = mix(0.52, 1, u),
@@ -232,9 +233,10 @@ export function* nose(car: Mesher) {
     return [p[0], p[1] + 0.0015, p[2]];
   });
   // Lift the painted skin clear. The seat and steering stay with the survival cell.
+  car.mark("nose");
   headrest(car);
   panel([0, 0.82, 0]);
-  car.mark("nose");
+  car.mark("headrest");
   seat(car);
   grid(carbon, 1, 1, (u, v) => [mix(-2.45, -2.2, u), 0.325, (v - 0.5) * 0.414]);
   car.mark("seat");
@@ -269,6 +271,7 @@ export function* nose(car: Mesher) {
   panel([0, 0, 0], "standIn");
   for (const s of [-1, 1]) {
     halo(car, s);
+    car.mark("haloBlade");
   }
   pillar(car);
   car.mark("halo");
@@ -286,8 +289,9 @@ export function* nose(car: Mesher) {
     // The centre bracket sits on the symmetry plane, so one side draws it.
     for (const v of s > 0 ? [0, 0.35, 0.8] : [0.35, 0.8]) bracket(car, frontPoint(0, 0.88, v, 1, s), frontPoint(1, 0.05, v, 1, s), 0.003);
     for (const v of [0.25, 0.4]) bracket(car, frontPoint(1, 0.9, v, 1, s), frontPoint(2, 0, v, 0, s), 0.005);
-    pylon(car, s);
     car.mark("front");
+    pylon(car, s);
+    car.mark("nosePylon");
     panel();
     car.removable = true;
     yield;

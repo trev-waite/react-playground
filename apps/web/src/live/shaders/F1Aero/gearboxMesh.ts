@@ -26,11 +26,13 @@ export function* gearbox(kit: UnitMesher) {
   // One input shaft. All eight output gears freewheel until selected.
   joint(a => [0, crankY, 0, a]);
   drum(steel, [-0.703, 0, 0], X, 0.55, 0.014, 0, 32);
+  finish("gearbox");
   for (let i = 0; i < 9; i++) drum(i % 2 ? black : bright, [-0.665 + i * 0.005, 0, 0], X, 0.004, 0.06, 0.013, 36);
   for (let i = 0; i < 6; i++) {
     const t = (tau * i) / 6;
     drum(cast, [-0.674, 0.049 * Math.cos(t), 0.049 * Math.sin(t)], X, 0.062, 0.005, 0, 8);
   }
+  finish("gearbox", false, "clutch");
   for (let i = 0; i < 8; i++) gear(inputTeeth[i]!, gearFace(i), gearWidth, 0.0035, 0.018);
   for (let i = 0; i < 8; i++) {
     const n = 60 - inputTeeth[i]!;
@@ -39,12 +41,14 @@ export function* gearbox(kit: UnitMesher) {
   }
   joint((_, o) => [0, outputY, 0, -o]);
   drum(cast, [-0.503, 0, 0], X, 0.362, 0.019);
+  finish("gearbox");
   const dogs = Array.from({ length: 4 }, (_, i) => gearFace(2 * i) + (gearPitch + gearWidth) / 2);
   for (const [i, x] of dogs.entries()) {
     joint((_, o, g) => [selector(i, g), outputY, 0, -o]);
     drum(bronze, [x - 0.006, 0, 0], X, 0.012, 0.031, 0.019);
     drum(steel, [x - 0.002, 0, 0], X, 0.004, 0.034, 0.029);
   }
+  finish("gearbox", false, "dogRing");
   const spur = gearFace(8) - 0.004;
   joint((_, o) => [0, outputY, 0, -o]);
   gear(24, spur, 0.017, finalModule, 0.021);
@@ -77,6 +81,7 @@ export function* gearbox(kit: UnitMesher) {
       6,
     );
   }
+  finish("gearbox", false, "finalDrive");
   joint((_, o) => [...diffCentre, 0, o / finalDrive]);
   drum(cast, [0, 0, -0.133], Z, 0.266, 0.023);
   for (const s of [-1, 1]) {
@@ -101,6 +106,7 @@ export function* gearbox(kit: UnitMesher) {
     );
     if (i % 3 === 0) pin([0.068 * Math.cos(a), 0.068 * Math.sin(a), 0.046], Z);
   }
+  finish("gearbox", false, "differential");
   // A grooved barrel over the output shaft steps round one notch a shift and
   // walks the four forks along their rails.
   const barrelY = outputY + 0.105,
@@ -150,6 +156,7 @@ export function* gearbox(kit: UnitMesher) {
       drum(cast, [x - 0.007, barrelY - 0.018, s * 0.036], X, 0.014, 0.0095, 0.0055);
     }
   }
+  finish("gearbox", false, "selector");
   still();
   for (const s of [-1, 1]) {
     yield;

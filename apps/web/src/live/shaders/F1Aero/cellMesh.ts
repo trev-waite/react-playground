@@ -107,6 +107,7 @@ export function* cell(kit: UnitMesher) {
     tube(steel, [-3.61, 0.27, s * 0.06], [-3.64, 0.27, s * 0.06], 0.007);
     tube(steel, [-3.61, 0.398, s * 0.066], [-3.64, 0.398, s * 0.066], 0.007);
   }
+  finish("cell");
   // Rack, pinion and jointed column.
   const rack: V = [rackX, rackHeight, 0];
   tube(cast, [rackX, rackHeight, -0.07], [rackX, rackHeight, 0.07], 0.017, 0.017, 20);
@@ -117,6 +118,7 @@ export function* cell(kit: UnitMesher) {
     drum(steel, [rackX, rackHeight, s * 0.1], [0, 0, s], 0.012, 0.009);
   }
   drum(cast, [rack[0] + 0.012, rack[1] + 0.026, 0], [1, 0.16, 0], 0.052, 0.022);
+  finish("cell", false, "rack");
   const joints: V[] = [
     [rackX + 0.06, 0.352, 0],
     [-2.87, 0.424, 0],
@@ -128,7 +130,7 @@ export function* cell(kit: UnitMesher) {
     ellipsoid(bright, p, 0.017, 0.014, 0.014);
     drum(cast, [p[0] + 0.018, p[1] + 0.002, 0], [1, 0.08, 0], 0.02, 0.0165);
   }
-  finish("cell");
+  finish("cell", false, "column");
   seat(kit);
   finish("seat");
   yield;
