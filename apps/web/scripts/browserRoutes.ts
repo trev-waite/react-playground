@@ -704,7 +704,7 @@ async function checkAirLab(page: Page) {
 async function checkInWebKit() {
   const engine = await webkit.launch();
   try {
-    const page = await engine.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1 });
+    const page = await engine.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1, hasTouch: true });
     const route = livePath(LETTERPRESS);
     await page.goto(`${origin}${route}`);
     await settle(page, current => current.path === route && isPageOf(current, LETTERPRESS));

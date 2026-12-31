@@ -1,10 +1,10 @@
 import type { BrowserContext } from "playwright";
 
 /**
- * Safari ends a page that holds about 1.5 GB on an iPhone, less on one with little memory: https://webkit.org/b/277848.
- * For each indexed draw with a `flat` shader value, it also writes the indices anew, in a buffer that reaches from the
- * start of the mesh's indices to the end of the draw. Several frames' worth are alive at once: F1 Aero wrote 722 MB a
- * frame, held 3.5 GB and crashed. This limit keeps them near a tenth of what the page may hold.
+ * Safari may end a page that holds about 1.5 GB on an iPhone, less on one with little memory: https://webkit.org/b/277848.
+ * For each indexed draw with a `flat` shader value, it also writes the indices anew. Until WebKit mended it late in 2026,
+ * each buffer reached from the start of the mesh's indices to the end of the draw. Several frames' worth are alive at
+ * once: F1 Aero wrote 722 MB a frame, held 3.5 GB and crashed. This limit keeps them near a tenth of what a page may hold.
  */
 const MAX_MB = 32;
 
@@ -23,12 +23,12 @@ export function limitRewrittenIndices(context: BrowserContext) {
       if (!program || !flat.has(program) || mode === gl.POINTS || reported) return;
       if (!draws++) requestAnimationFrame(() => (bytes = draws = 0));
       const size = type === gl.UNSIGNED_INT ? 4 : 2;
-      // Strips and fans become separate triangles.
+      // Strips and fans become separate triangles, up to three times the indices.
       bytes += mode === gl.TRIANGLES ? offset + indices * size : 3 * (offset + indices * size);
       if (bytes <= maxMb * 2 ** 20) return;
       reported = true;
       const card = context.canvas instanceof HTMLCanvasElement && context.canvas.closest("[data-deck-card]")?.getAttribute("data-deck-card");
-      reportError(new Error(`${card || "a canvas"} would have Safari rewrite over ${maxMb} MB of indices in a frame, which crashes iPhones. Pass its flat shader values as plain ones, or draw fewer ranges of a large mesh.`));
+      reportError(new Error(`${card || "a canvas"} would have Safari rewrite over ${maxMb} MB of indices in a frame. Far more has crashed iPhones. Pass its flat shader values as plain ones, or draw fewer ranges of a large mesh.`));
     }
     gl.shaderSource = function (shader, source) {
       if (/^\s*flat\s+(in|out)\b/m.test(source)) flat.add(shader);
