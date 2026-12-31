@@ -1,3 +1,4 @@
+import { checkedPage } from "./checkedPage.ts";
 import path from "node:path";
 import { analyze, installClock, parseTrace, record, type Check, type Time, type Trace } from "@react-playground/curve";
 import { chromium, type Page } from "playwright";
@@ -50,7 +51,7 @@ function startsGently(name: string, trace: Trace, travel: number) {
 }
 
 async function open(slug: string): Promise<{ page: Page; card: string }> {
-  const page = await browser.newPage({ viewport: VIEWPORT });
+  const page = await checkedPage(browser, { viewport: VIEWPORT });
   await installClock(page);
   await page.goto(`${origin}${livePath(slug)}`);
   const card = `article[data-deck-card=${JSON.stringify(slug)}]`;
@@ -168,7 +169,7 @@ try {
     startsGently("Pull Sheet, the grip drawing back in", released, travel);
 
     // In the grid its loop sleeps between moves, and the wait must not be spent as one big first step.
-    const grid = await browser.newPage({ viewport: VIEWPORT });
+    const grid = await checkedPage(browser, { viewport: VIEWPORT });
     await installClock(grid);
     await grid.goto(origin);
     const tip = '[aria-label="Sheet height"] [data-arm="left"] [data-tip]';

@@ -1,3 +1,4 @@
+import { checkedPage } from "./checkedPage.ts";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium, type Browser } from "playwright";
@@ -25,7 +26,7 @@ if (!url) throw new Error("vite preview did not report a local URL.");
 const failures: string[] = [];
 
 async function load(browser: Browser, webGpu: boolean) {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+  const page = await checkedPage(browser, { viewport: { width: 1280, height: 800 } });
   // The gate checks only that navigator.gpu exists; CI's browser lacks it, so it gets one with no adapter.
   await page.addInitScript(present => {
     if (!present) {

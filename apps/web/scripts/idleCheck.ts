@@ -1,3 +1,4 @@
+import { checkedPage } from "./checkedPage.ts";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "playwright";
@@ -34,7 +35,7 @@ let records: { kind: IdleRecord["kind"]; stack: string }[] = [];
 const errors: string[] = [];
 let mountedCards = 0;
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await checkedPage(browser, { viewport: { width: 1280, height: 800 } });
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     const idle: { on: boolean; seen: { kind: string; stack: string }[] } = { on: false, seen: [] };
