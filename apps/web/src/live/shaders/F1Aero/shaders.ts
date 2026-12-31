@@ -77,7 +77,8 @@ uniform int selectedGear;
 out vec3 P,N;
 out float lift;
 out vec2 uv;
-flat out int part;
+// Not flat: Safari rewrites the indices of each stretch drawn with a flat value, in a buffer that also spans all before it.
+out float tag;
 out vec3 wingAt;
 void main(){
   wingAt=wing.xyz*vec3(1.,255.,1.5);
@@ -86,7 +87,7 @@ void main(){
   P=(frame*vec4(pos,1.)).xyz+shift;
   P.y+=(ride+pitch*(P.x+${-throatX}))*lift;
   N=mat3(frame)*normal;
-  part=kind>50.&&kind<60.?(int(kind)==50+selectedGear?46:41):int(kind);
+  tag=kind>50.&&kind<60.?(int(kind)==50+selectedGear?46.:41.):kind;
   uv=tex;
   gl_Position=project(P);
 }`;
@@ -130,7 +131,8 @@ in float lift;
 // Ride and pitch the shadow atlas trails the body by.
 uniform vec2 shadowLag;
 in vec2 uv;
-flat in int part;
+in float tag;
+int part;
 out vec4 color;
 float sq(float a){return a*a;}
 float soft(float d,float width){return exp(-sq(d/width));}
@@ -199,6 +201,7 @@ float bandFront(float x){
 }
 float bandBack(float h){return -.41+(h<.665?1.2:.85)*(h-.665);}
 void main(){
+  part=int(tag+.5);
   int k=part>=40?part:part%20;
   vec3 p=P;
   bool frontAxle=p.x< -2.;
