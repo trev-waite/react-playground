@@ -208,23 +208,4 @@ fn project(point: vec3f, mirror: bool) -> vec3f {
   let drawn=max(wide,0.5);
   let alpha=in.ink.a*wide/drawn*clamp(drawn+0.5-abs(in.across.x),0.0,1.0)*clamp(in.across.y+0.5,0.0,1.0)*clamp(len+0.5-in.across.y,0.0,1.0);
   return vec4f(in.ink.rgb*alpha,alpha);
-}
-
-struct Wire {
-  @builtin(position) position: vec4f,
-  @location(0) look: vec3f,
-}
-@vertex fn wire(@builtin(vertex_index) i:u32, @location(0) ends:vec4f, @location(1) look:vec4f) -> Wire {
-  let a=ends.xy*cam.dpr;
-  let b=ends.zw*cam.dpr;
-  let way=(b-a)/max(length(b-a),0.0001);
-  let t=f32(i&1u);
-  let width=0.5*look.w*max(cam.dpr,1.0);
-  let across=(f32(i>>1u)*2-1)*(width+1);
-  let p=mix(a,b,t)+way*(t-0.5)+vec2f(-way.y,way.x)*across;
-  return Wire(vec4f((p+cam.center)/cam.pixels*2-1,0,1),vec3f(across,width,mix(look.y,look.z,t)));
-}
-@fragment fn ink(in:Wire)->@location(0) vec4f {
-  let alpha=clamp(in.look.y+0.5-abs(in.look.x),0.0,1.0)*min(1.0,in.look.z);
-  return vec4f(0.1,0.09,0.14,1.0)*alpha;
 }`;

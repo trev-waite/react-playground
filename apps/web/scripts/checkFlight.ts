@@ -66,6 +66,7 @@ export async function checkFlight(page: Page) {
       const nearest = Array.from({ length: 15 }, (_, j) => j).filter(j => j !== i).sort((j, k) => Math.abs(j * j - i * i) - Math.abs(k * k - i * i));
       if (nearest.slice(0, minded).some((j, k) => picked[i * 16 + k] !== j)) throw new Error("The GPU chose the wrong neighbours." + JSON.stringify([i, nearest, Array.from(picked.slice(i * 16, i * 16 + 7))]));
     }
+    let last = new Float32Array();
     const rolled = new Set<number>();
     const near = new Set<number>();
     const reach: number[] = [];
@@ -74,6 +75,7 @@ export async function checkFlight(page: Page) {
       queue.writeBuffer(a, 0, new Float32Array(seed));
       for (let frame = 0; frame < 660; frame++) {
         const data = await run(frame, hunt);
+        last = data;
         const t = frame * step;
         let x = 0, y = 0, z = 0, square = 0;
         for (let i = 0; i < count; i++) {
@@ -97,10 +99,23 @@ export async function checkFlight(page: Page) {
         }
       }
     }
+    // The flock as it has flown, across cells. A bird whose seven all lie within a cell's width must have found every one.
+    const chosen = await run(660, false, true);
+    let compared = 0;
+    for (let i = 0; i < count; i += 7) {
+      const from = (j: number) => Math.hypot(last[i * 16]! - last[j * 16]!, last[i * 16 + 1]! - last[j * 16 + 1]!, last[i * 16 + 2]! - last[j * 16 + 2]!);
+      const closest = Array.from({ length: count }, (_, j) => (j === i ? Infinity : from(j))).sort((a, b) => a - b).slice(0, minded);
+      if (closest.at(-1)! >= 4) continue;
+      compared++;
+      for (const [k, distance] of closest.entries()) {
+        const found = from(chosen[i * 16 + k]!);
+        if (Math.abs(found - distance) > 0.01) throw new Error(`Bird ${i} minds one ${found} away, not its neighbour at ${distance}.`);
+      }
+    }
     device.destroy();
-    return { nearest, extent, split, settled, rolled: rolled.size, distant: [...rolled].filter(i => !near.has(i)).length };
+    return { nearest, extent, split, settled, rolled: rolled.size, distant: [...rolled].filter(i => !near.has(i)).length, compared };
   }, { code: flight, grid: GRID, seed: Array.from(flock.seed), step: STEP, minded: MINDED });
-  if (!(result.nearest < 6 && result.extent < HALF && result.split > 1.15 && result.settled < 1.15 && result.rolled > flock.count * 0.7 && result.distant > 300)) {
+  if (!(result.nearest < 6 && result.extent < HALF && result.split > 1.15 && result.settled < 1.15 && result.rolled > flock.count * 0.7 && result.distant > 300 && result.compared > 50)) {
     throw new Error(`Starlings should pass the alarm, split, and close again. ${JSON.stringify(result)}`);
   }
 }

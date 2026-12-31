@@ -83,7 +83,6 @@
   box-shadow: inset 0 0 0 2px currentcolor;
 }
 
-.flight,
 .canvas {
   position: absolute;
   inset: 0;
@@ -92,14 +91,6 @@
   height: 100%;
   pointer-events: none;
   transition: opacity 245ms ease-out;
-}
-
-.flight {
-  visibility: hidden;
-  transition: none;
-}
-.dusk[data-live] .flight[data-ready] {
-  visibility: visible;
 }
 
 .root:not([data-live]) .canvas {
@@ -200,41 +191,14 @@
   inset: 0;
   display: none;
   place-items: center;
-}
-
-.root[data-still] .still {
-  display: grid;
-}
-
-.space .still span {
-  width: 30cqmin;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 2px #ffd9a8,
-    0 0 24px 6px rgb(255 150 60 / 0.55),
-    inset 0 0 12px rgb(255 170 90 / 0.5);
-}
-
-.studio .still span {
-  width: 30cqmin;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 42% 24%, #5a5e66, #0b0b0d 42%);
-}
-
-.dusk .still {
   padding: 0 24px 56px;
   text-align: center;
   font: 500 0.9375rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
   text-wrap: balance;
 }
 
-.sea .still span {
-  width: 40cqmin;
-  aspect-ratio: 1;
-  background: linear-gradient(#f4f9fc 24%, #5fa9c4 25%, #1d4f6d);
-  clip-path: polygon(46% 0, 60% 16%, 70% 24%, 100% 34%, 84% 74%, 52% 100%, 18% 80%, 0 36%, 30% 24%);
+.root[data-still] .still {
+  display: grid;
 }
 
 .picker {

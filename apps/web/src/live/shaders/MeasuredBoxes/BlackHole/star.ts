@@ -8,7 +8,7 @@ export const PULL = INNER_SPIN ** 2 * 27;
 /** Light, in the same slowed seconds. The horizon is at 2·PULL/c² = 1. */
 export const LIGHT_SPEED = Math.sqrt(2 * PULL);
 
-export const GRAINS = 3200;
+export const GRAINS = 8192;
 export const START = 14.4;
 const RADIUS = 0.42;
 /** Where it comes apart, and how wide it is, are chosen to be seen; a real star would be a speck here. */
@@ -32,9 +32,6 @@ export type Star = {
   grains: Float32Array;
   seed?: Float32Array;
   alive: Uint8Array;
-  /** How far in and out its grains lie, once it is torn. */
-  nearest: number;
-  furthest: number;
 };
 
 export function dropStar(angle: number, random: () => number = Math.random): Star {
@@ -59,8 +56,6 @@ export function dropStar(angle: number, random: () => number = Math.random): Sta
     vz: -inward * c - across * s,
     grains,
     alive: new Uint8Array(GRAINS).fill(1),
-    nearest: 0,
-    furthest: Infinity,
   };
 }
 
@@ -104,10 +99,8 @@ export function stepStar(star: Star, seconds: number, sample = GRAINS): number {
   // The share of the disc's own motion its gas gives a grain meanwhile, in the disc and beyond it.
   const settling = Math.min(1, Math.max(0, (star.torn - 2) / 9));
   const within = 1 - Math.exp(-settling * 0.9 * seconds);
-  const beyond = 1 - Math.exp(-settling * 0.315 * seconds);
+  const beyond = 1 - Math.exp(-settling * 0.37 * seconds);
   let swallowed = 0;
-  let nearest = Infinity;
-  let furthest = 0;
   for (let i = 0; i < sample; i++) {
     if (!alive[i]) continue;
     const at = i * 4;
@@ -130,20 +123,15 @@ export function stepStar(star: Star, seconds: number, sample = GRAINS): number {
     }
     x += vx * seconds;
     z += vz * seconds;
-    const now = x * x + z * z;
-    if (now < SWALLOWED * SWALLOWED) {
+    if (x * x + z * z < SWALLOWED * SWALLOWED) {
       alive[i] = 0;
       swallowed++;
       continue;
     }
-    if (now < nearest) nearest = now;
-    if (now > furthest) furthest = now;
     grains[at] = x;
     grains[at + 1] = z;
     grains[at + 2] = vx;
     grains[at + 3] = vz;
   }
-  star.nearest = Math.sqrt(nearest);
-  star.furthest = Math.sqrt(furthest);
   return swallowed / sample;
 }

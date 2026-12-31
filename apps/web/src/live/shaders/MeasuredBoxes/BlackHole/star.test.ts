@@ -49,16 +49,6 @@ describe("a falling star", () => {
     expect(reach(star)).toBeGreaterThan(whole * 4);
   });
 
-  test("knows how far in and out its grains lie, so the picture looks for them nowhere else", () => {
-    const star = dropStar(1, seeded());
-    for (const torn of [0.5, 3, 9]) {
-      run(star, now => now.torn >= torn);
-      const radii = Array.from({ length: GRAINS }, (_, i) => Math.hypot(star.grains[i * 4]!, star.grains[i * 4 + 1]!)).filter((_, i) => star.alive[i]);
-      expect(star.nearest).toBeCloseTo(Math.min(...radii), 4);
-      expect(star.furthest).toBeCloseTo(Math.max(...radii), 4);
-    }
-  });
-
   test("stays within reach of the box, and feeds the hole", () => {
     const star = dropStar(4, seeded());
     let furthest = 0;

@@ -6,7 +6,9 @@ import { see } from "./view";
 /** The hole is 100 million suns, whose radius is 2 AU, so at 15 of those to the middle each side is 60 AU. */
 export const BOX = boxOf(15, CAMERA_DISTANCE);
 
+/** How many strokes an edge starts out as, and its fainter second image. */
 const PIECES = 20;
+const SECOND_PIECES = 10;
 /** A stroke is halved until it passes this close to the curve, in CSS pixels, or has been halved this often. */
 const NEAR_ENOUGH = 0.2;
 const DEEPEST = 9;
@@ -54,11 +56,12 @@ export function drawBox(table: Float32Array, view: View, scale: number, lit: (di
           out.push(a.x, a.y, b.x, b.y, m.swept, a.light, b.light, width);
         }
       };
+      const pieces = second ? SECOND_PIECES : PIECES;
       let before = at(-1);
-      for (let piece = 1; piece <= PIECES; piece++) {
-        const to = (piece / PIECES) * 2 - 1;
+      for (let piece = 1; piece <= pieces; piece++) {
+        const to = (piece / pieces) * 2 - 1;
         const next = at(to);
-        join(to - 2 / PIECES, before, to, next, 0);
+        join(to - 2 / pieces, before, to, next, 0);
         before = next;
       }
     }

@@ -34,7 +34,7 @@ export type Shape = {
   radius: number;
 };
 
-const at = (index: number) => ((index + 0.5) / GRID) * 2 * REACH - REACH;
+const coarsePlace = (index: number) => ((index + 0.5) / GRID) * 2 * REACH - REACH;
 
 function hash(x: number, y: number, z: number, seed: number): number {
   let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177) ^ Math.imul(seed, 1103515245);
@@ -87,9 +87,9 @@ function weigh(grid: Float32Array, whole: Float32Array, cuts: readonly Cut[]): S
     for (let j = 1; j < GRID; j += STRIDE) {
       for (let i = 1; i < GRID; i += STRIDE) {
         if (grid[i + GRID * (j + GRID * k)]! > 0) continue;
-        const x = at(i);
-        const y = at(j);
-        const z = at(k);
+        const x = coarsePlace(i);
+        const y = coarsePlace(j);
+        const z = coarsePlace(k);
         found.push(x, y, z);
         middle[0] += x;
         middle[1] += y;
@@ -134,8 +134,8 @@ function outsideOf({ middle, planes }: Hull, x: number, y: number, z: number): n
   return most;
 }
 
-/** Grows a new berg, yielding after each few layers so the page is never held for all of it. */
-export function* growBerg(seed: number): Generator<undefined, Shape, undefined> {
+/** Grows a new berg. */
+export function growBerg(seed: number): Shape {
   const random = diceOf(seed);
   const lean = () => (random() - 0.5) * 2;
   // Widest about the waterline, narrowing below, with little above: anything else would not float this way up.
@@ -147,9 +147,9 @@ export function* growBerg(seed: number): Generator<undefined, Shape, undefined> 
   for (let k = 0; k < GRID; k++) {
     for (let j = 0; j < GRID; j++) {
       for (let i = 0; i < GRID; i++) {
-        const x = at(i) / LARGE;
-        const y = at(j) / LARGE;
-        const z = at(k) / LARGE;
+        const x = coarsePlace(i) / LARGE;
+        const y = coarsePlace(j) / LARGE;
+        const z = coarsePlace(k) / LARGE;
         const bend = 0.26 * lumps(x * 0.8, y * 0.8, z * 0.8, seed) + 0.1 * lumps(x * 2.2, y * 2.2, z * 2.2, seed + 1);
         const narrow = 1 + 0.3 * Math.max(0, -y - 0.3);
         const low = outsideOf(keel, x * narrow, y, z * narrow);
@@ -162,7 +162,6 @@ export function* growBerg(seed: number): Generator<undefined, Shape, undefined> 
         grid[to++] = (Math.min(body, high) - two * two * 0.075 + bend) * LARGE;
       }
     }
-    yield;
   }
   return weigh(grid, grid, [])!;
 }
@@ -196,8 +195,8 @@ export function slopeAt(shape: Shape, x: number, y: number, z: number): Vector {
   return [slope[0] / size, slope[1] / size, slope[2] / size];
 }
 
-/** Breaks off the `share` of a shape furthest toward `way`, along a rough plane, a slice at a time. Null if either part would be hardly anything. */
-export function* split(shape: Shape, way: Vector, share: number, seed: number): Generator<undefined, { rest: Shape; piece: Shape } | null, undefined> {
+/** Breaks off the `share` of a shape furthest toward `way`, along a rough plane. Null if either part would be hardly anything. */
+export function split(shape: Shape, way: Vector, share: number, seed: number): { rest: Shape; piece: Shape } | null {
   const { grid, points } = shape;
   const reaches = new Float32Array(points.length / 3);
   for (let i = 0; i < reaches.length; i++) reaches[i] = points[i * 3]! * way[0] + points[i * 3 + 1]! * way[1] + points[i * 3 + 2]! * way[2];
@@ -208,15 +207,13 @@ export function* split(shape: Shape, way: Vector, share: number, seed: number): 
   for (let k = 0, to = 0; k < GRID; k++) {
     for (let j = 0; j < GRID; j++) {
       for (let i = 0; i < GRID; i++, to++) {
-        const past = pastOf(cut, at(i), at(j), at(k));
+        const past = pastOf(cut, coarsePlace(i), coarsePlace(j), coarsePlace(k));
         kept[to] = Math.max(grid[to]!, past);
         lost[to] = Math.max(grid[to]!, -past);
       }
     }
-    if (k % 4 === 3) yield;
   }
   const rest = weigh(kept, shape.whole, [...shape.cuts, cut]);
-  yield;
   const piece = weigh(lost, shape.whole, [...shape.cuts, { ...cut, side: -1 }]);
   return rest && piece && { rest, piece };
 }

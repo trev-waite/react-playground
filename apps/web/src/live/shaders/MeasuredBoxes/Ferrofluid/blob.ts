@@ -45,7 +45,7 @@ const THICKNESS = 0.05;
 
 type Point = [x: number, y: number, z: number];
 type Bead = { place: Point; speed: Point; radius: number };
-type Spike = { way: Point; stand: number; pull: number };
+type Spike = { way: Point; stand: number; pull: number; height: number };
 
 const length = (a: Vector) => Math.hypot(a[0], a[1], a[2]);
 const unit = (a: Vector): Point => {
@@ -98,7 +98,12 @@ function evenly(count: number): Point[] {
 }
 
 /** Where the surface is looked at to add up what is inside it. */
-const LOOKS = evenly(480);
+const LOOKS = evenly(480).map(way => ({ way, two: squares(way), three: cubes(way) }));
+/** Further round from a spike than this, its flank has fallen away. */
+const ASIDE = 0.6;
+/** A spike's flank by the straight distance from its tip, as it is looked up thousands of times a frame. */
+const FINENESS = 1024;
+const flanks = Float32Array.from({ length: Math.ceil(Math.sqrt(2 - 2 * ASIDE) * FINENESS) + 2 }, (_, i) => flank(1 - (i / FINENESS) ** 2 / 2, FLANK, TIP));
 
 export type Blob = ReturnType<typeof createBlob>;
 
@@ -107,7 +112,7 @@ export function createBlob(random: () => number = Math.random) {
   const place: Point = [-0.2, 0.05, 0.15];
   const speed: Point = [0.1, 0.04, -0.06];
   const spin: Vector = [0.1, 0.22, 0.05];
-  const spikes: Spike[] = evenly(SPIKES).map(way => ({ way, stand: SEED, pull: 0 }));
+  const spikes: Spike[] = evenly(SPIKES).map(way => ({ way, stand: SEED, pull: 0, height: 0 }));
   const egg = wobble(6, 2);
   const pear = wobble(10, 3);
   /** Where the liquid reaches out, how far, and how far it is on its way to. */
@@ -129,17 +134,18 @@ export function createBlob(random: () => number = Math.random) {
   let seconds = 0;
   let owed = 0;
 
-  const heightOf = (spike: Spike) => TALL * spike.stand * Math.sqrt(Math.min(1.7, spike.pull));
-
   /** How far the surface is from the middle along a way out of it. */
-  function surfaceAt(way: Vector): number {
+  function surfaceAt(way: Vector, two = squares(way), three = cubes(way)): number {
     let out = body;
     for (const spike of spikes) {
+      if (spike.stand <= SEED) continue;
       const cosine = dot(way, spike.way);
-      if (cosine > 0.6 && spike.stand > SEED) out += heightOf(spike) * flank(cosine, FLANK, TIP);
+      if (cosine <= ASIDE) continue;
+      const at = Math.sqrt(Math.max(0, 2 - 2 * cosine)) * FINENESS;
+      const low = Math.floor(at);
+      out += spike.height * (flanks[low]! + (flanks[low + 1]! - flanks[low]!) * (at - low));
     }
     out += reach.height * flank(dot(way, reach.way), REACH.flank, REACH.tip);
-    const [two, three] = [squares(way), cubes(way)];
     for (let i = 0; i < two.length; i++) out += egg.at[i]! * two[i]!;
     for (let i = 0; i < three.length; i++) out += pear.at[i]! * three[i]!;
     return out;
@@ -158,8 +164,8 @@ export function createBlob(random: () => number = Math.random) {
   /** Fits the drop's size so that it, what stands on it, and the drops about it are always as much liquid. */
   function measure() {
     let [volume, skin] = [0, 0];
-    for (const way of LOOKS) {
-      const out = surfaceAt(way);
+    for (const { way, two, three } of LOOKS) {
+      const out = surfaceAt(way, two, three);
       volume += out ** 3 / 3;
       skin += out * out;
     }
@@ -211,6 +217,7 @@ export function createBlob(random: () => number = Math.random) {
       const recoil = Math.max(0, spike.pull - pull) * a * a;
       const drive = Math.max(-0.45, Math.min(0.7, spike.pull - RISE - 0.18 * recoil));
       spike.stand = Math.max(SEED, a + QUICK * (drive * a + HOLD * a ** 3 - a ** 5) * time);
+      spike.height = TALL * spike.stand * Math.sqrt(Math.min(1.7, spike.pull));
     }
   }
 
@@ -322,7 +329,7 @@ export function createBlob(random: () => number = Math.random) {
   return {
     place: place as Vector,
     spikes: spikes as readonly { readonly way: Vector }[],
-    heightAt: (spike: number) => heightOf(spikes[spike]!),
+    heightAt: (spike: number) => spikes[spike]!.height,
     reach: reach as { readonly way: Vector; readonly height: number },
     egg: egg.at,
     pear: pear.at,
@@ -333,7 +340,7 @@ export function createBlob(random: () => number = Math.random) {
       const t = Math.min(1, Math.max(0, (HALF + BEYOND - Math.max(...magnet.place.map(Math.abs))) / GROWN_BY));
       return BALL * t * (2 - t);
     },
-    surfaceAt,
+    surfaceAt: (way: Vector) => surfaceAt(way),
     get size() {
       return size;
     },
@@ -374,6 +381,7 @@ export function createBlob(random: () => number = Math.random) {
       push(speed, leavingBy, 0.25);
     },
 
+    get time() { return seconds; },
     revision: 0,
     advance(time: number) {
       this.revision++;

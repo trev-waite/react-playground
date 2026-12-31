@@ -1,38 +1,14 @@
-import { FULLSCREEN_VERTEX, uniformsOf } from "@/live/kit/glCanvas";
-import { createStore, linkPrograms, type Target } from "@/live/kit/glStore";
+import type { GpuSession } from "@/gpu";
 import { outlineBox, type Box } from "@/live/shaders/MeasuredBoxes/outline";
 import { shareOf, type Frame, type Painter } from "@/live/shaders/MeasuredBoxes/startBox";
-import { createStrokes, INK_FRAGMENT, STROKE_VERTEX } from "@/live/shaders/MeasuredBoxes/strokes";
+import { createStrokes } from "@/live/shaders/MeasuredBoxes/strokes";
 import { dot, project, type Vector } from "@/live/shaders/MeasuredBoxes/view";
 import { SPIKES, type Blob } from "./blob";
-import {
-  BEAD_FRAGMENT,
-  BEAD_VERTEX,
-  BEADS,
-  FLOOR_FRAGMENT,
-  FLOOR_VERTEX,
-  LAY_FRAGMENT,
-  LIGHT_FRAGMENT,
-  LIQUID_FRAGMENT,
-  LIQUID_VERTEX,
-  SHADE,
-  SHADE_FRAGMENT,
-  SHADE_VERTEX,
-  SKIN,
-  SKIN_FRAGMENT,
-} from "./shaders";
+import { BEADS, GRID, liquid, SKIN } from "./shaders";
 
-const SOURCES = {
-  skin: [FULLSCREEN_VERTEX, SKIN_FRAGMENT],
-  liquid: [LIQUID_VERTEX, LIQUID_FRAGMENT],
-  bead: [BEAD_VERTEX, BEAD_FRAGMENT],
-  light: [FULLSCREEN_VERTEX, LIGHT_FRAGMENT],
-  shade: [SHADE_VERTEX, SHADE_FRAGMENT],
-  floor: [FLOOR_VERTEX, FLOOR_FRAGMENT],
-  lay: [FULLSCREEN_VERTEX, LAY_FRAGMENT],
-  stroke: [STROKE_VERTEX, INK_FRAGMENT],
-} as const;
-
+const SHADE = 128;
+/** Samples to a pixel along the edges of the spikes. */
+const SAMPLES = 4;
 const INK = [0.36, 0.38, 0.42] as const;
 /** How many triangles lie along each edge of the twenty sides a ball's mesh starts from. */
 const FINE = 54;
@@ -41,9 +17,12 @@ const COARSE = 9;
 const MOST_PIXELS = 900_000;
 const ROOM = 3;
 const FINEST = 2.8;
+/** The longest step the pressure in the liquid can take, and the most of them for one picture. */
+const LONGEST_STEP = 1.25;
+const MOST_STEPS = 60;
 
 /** A ball of nearly even triangles: a twenty-sided solid with each side divided and pushed out round. */
-function ball(across: number): [Float32Array, Uint32Array] {
+function ball(across: number): [Float32Array<ArrayBuffer>, Uint32Array<ArrayBuffer>] {
   const long = (1 + Math.sqrt(5)) / 2;
   const points = [-1, 1].flatMap(a => [-long, long].flatMap(b => [[0, a, b], [a, b, 0], [b, 0, a]] as Vector[]));
   const near = (a: Vector, b: Vector) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 2.1;
@@ -71,57 +50,119 @@ function ball(across: number): [Float32Array, Uint32Array] {
   return [Float32Array.from(places), Uint32Array.from(corners)];
 }
 
-export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob): Generator<undefined, Painter | null, undefined> {
-  const programs = yield* linkPrograms(gl, SOURCES);
-  if (!programs) return null;
-  const store = createStore(gl, programs);
-  const camera = ["toward", "right", "up", "distant", "window"] as const;
-  const at = {
-    skin: uniformsOf(gl, programs.skin, ["spikes", "reach", "body", "egg", "pear"]),
-    liquid: uniformsOf(gl, programs.liquid, [...camera, "spikes", "middle", "skin"]),
-    bead: uniformsOf(gl, programs.bead, [...camera, "beads"]),
-    light: uniformsOf(gl, programs.light, [...camera, "size", "surface", "skin", "middle", "tallest", "drop", "beads", "count"]),
-    shade: uniformsOf(gl, programs.shade, ["thrown", "beads", "middle", "skin", "loose"]),
-    floor: uniformsOf(gl, programs.floor, [...camera, "shade"]),
-    lay: uniformsOf(gl, programs.lay, ["picture", "frame"]),
-    stroke: uniformsOf(gl, programs.stroke, ["ink"]),
-  };
-  const lines = createStrokes(gl, store, programs.stroke);
-  const skin = store.target(SKIN, SKIN, gl.RGBA16F);
-  const shade = store.target(SHADE, SHADE, gl.R8, gl.CLAMP_TO_EDGE, gl.LINEAR_MIPMAP_LINEAR);
-  const spikes = new Float32Array(SPIKES * 4);
-  const beads = new Float32Array(BEADS * 4);
+async function compile(device: GPUDevice, format: GPUTextureFormat) {
+  const module = device.createShaderModule({ label: "Ferrofluid", code: liquid });
+  const compute = (entryPoint: string) => device.createComputePipelineAsync({ layout: "auto", compute: { module, entryPoint } });
+  const vertices: GPUVertexBufferLayout = { arrayStride: 12, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }] };
+  const depthStencil: GPUDepthStencilState = { format: "depth24plus", depthCompare: "less", depthWriteEnabled: true };
+  const mesh = (entryPoint: string) => device.createRenderPipelineAsync({
+    layout: "auto", vertex: { module, entryPoint, buffers: [vertices] }, depthStencil, multisample: { count: SAMPLES },
+    fragment: { module, entryPoint: "light", targets: [{ format: "rgba8unorm" }] },
+  });
+  const blend: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
+  const tile = (vertex: string, fragment: string) => device.createRenderPipelineAsync({
+    layout: "auto", primitive: { topology: "triangle-strip" }, vertex: { module, entryPoint: vertex },
+    fragment: { module, entryPoint: fragment, targets: [{ format, blend: { color: blend, alpha: blend } }] },
+  });
+  return Promise.all([
+    compute("propagate"), compute("deform"), compute("horizontal"), compute("vertical"),
+    mesh("body"), mesh("bead"), tile("floorTile", "floorShade"), tile("lay", "pictureColor"),
+    device.createRenderPipelineAsync({
+      layout: "auto", vertex: { module, entryPoint: "shade", buffers: [vertices] },
+      fragment: { module, entryPoint: "mask", targets: [{ format: "r8unorm" }] },
+    }),
+  ]);
+}
 
+export function* buildRenderer(session: GpuSession, box: Box, blob: Blob): Generator<undefined, Painter | null, undefined> {
+  const device = session.gpu.gpu;
+  const { queue } = device;
+  let ready: Awaited<ReturnType<typeof compile>> | null | undefined;
+  void compile(device, session.surface.format).then(result => { ready = result; }, error => {
+    console.error(error);
+    ready = null;
+  });
+  const detailed = ball(FINE);
+  const simple = ball(COARSE);
+  while (ready === undefined) yield;
+  if (!ready) return null;
+  const [propagate, deform, horizontal, vertical, body, bead, floor, lay, shade] = ready;
+  const lines = createStrokes(session, INK);
+  const owned: (GPUTexture | GPUBuffer)[] = [];
+  const { RENDER_ATTACHMENT, TEXTURE_BINDING, STORAGE_BINDING } = GPUTextureUsage;
+  function map(format: GPUTextureFormat, side: number, usage: number, depth = 1) {
+    const texture = device.createTexture({
+      format, size: [side, side, depth], dimension: depth === 1 ? "2d" : "3d", usage: TEXTURE_BINDING | usage,
+    });
+    owned.push(texture);
+    return texture.createView();
+  }
+  const data = new Float32Array((13 + BEADS + SPIKES) * 4);
+  const beads = data.subarray(52, 52 + BEADS * 4);
+  const spikes = data.subarray(52 + BEADS * 4);
+  const params = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  owned.push(params);
+  const camera = { buffer: params };
+  const linear = device.createSampler({ magFilter: "linear", minFilter: "linear" });
+  const skin = map("rgba16float", SKIN, STORAGE_BINDING);
+  const mask = map("r8unorm", SHADE, RENDER_ATTACHMENT);
+  const across = map("rgba8unorm", SHADE, STORAGE_BINDING);
+  const shadow = map("rgba8unorm", SHADE, STORAGE_BINDING);
+  const volumes = [map("rgba16float", GRID, STORAGE_BINDING, GRID), map("rgba16float", GRID, STORAGE_BINDING, GRID)] as const;
+
+  function bind(pipeline: GPUComputePipeline | GPURenderPipeline, resources: Record<number, GPUBindingResource>) {
+    return device.createBindGroup({
+      layout: pipeline.getBindGroupLayout(0),
+      entries: Object.entries(resources).map(([binding, resource]) => ({ binding: Number(binding), resource })),
+    });
+  }
+  const common = { 0: camera, 1: linear, 2: skin };
+  function phase(from: GPUTextureView, to: GPUTextureView) {
+    return { step: bind(propagate, { ...common, 3: from, 4: to }), shape: bind(deform, { 0: camera, 1: linear, 3: to, 5: skin }) };
+  }
+  const first = phase(volumes[0], volumes[1]);
+  const second = phase(volumes[1], volumes[0]);
+  let current = first;
+  const fluid = bind(body, common);
+  const loose = bind(bead, common);
+  const thrown = bind(shade, common);
+  const softenX = bind(horizontal, { 6: mask, 8: across });
+  const softenY = bind(vertical, { 6: across, 8: shadow });
+  const floorLight = bind(floor, { 0: camera, 1: linear, 6: shadow });
+
+  function upload(source: Float32Array<ArrayBuffer> | Uint32Array<ArrayBuffer>, usage: number) {
+    const buffer = device.createBuffer({ size: source.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
+    queue.writeBuffer(buffer, 0, source);
+    owned.push(buffer);
+    return buffer;
+  }
   function mesh([places, corners]: ReturnType<typeof ball>) {
-    const array = store.array();
-    gl.bindVertexArray(array);
-    gl.bindBuffer(gl.ARRAY_BUFFER, store.buffer());
-    gl.bufferData(gl.ARRAY_BUFFER, places, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, store.buffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, corners, gl.STATIC_DRAW);
-    return { array, count: corners.length };
+    const vertices = upload(places, GPUBufferUsage.VERTEX);
+    const indices = upload(corners, GPUBufferUsage.INDEX);
+    return (pass: GPURenderPassEncoder, count = 1, first = 0) => {
+      pass.setVertexBuffer(0, vertices);
+      pass.setIndexBuffer(indices, "uint32");
+      pass.drawIndexed(corners.length, count, 0, 0, first);
+    };
   }
-  const fine = mesh(ball(FINE));
-  yield;
-  const coarse = mesh(ball(COARSE));
+  const fine = mesh(detailed);
+  const coarse = mesh(simple);
 
-  /** What faces the camera, and that lit. Both hold only the part of the canvas that the liquid is in. */
-  let pictures: { surface: Target; lit: Target } | null = null;
-
-  function fit(width: number, height: number) {
-    if (pictures) {
-      const { surface, lit } = pictures;
-      if (lit.width >= width && lit.height >= height && lit.width * lit.height < width * height * 9) return pictures;
-      store.release(surface);
-      store.release(lit);
-    }
-    const [roomy, tall] = [width, height].map(side => Math.ceil((side * 1.2) / 128) * 128) as [number, number];
-    pictures = { surface: store.withDepth(store.target(roomy, tall, gl.RGBA16F, gl.CLAMP_TO_EDGE)), lit: store.target(roomy, tall, gl.RGBA8) };
-    return pictures;
+  function target(w: number, h: number) {
+    const width = Math.ceil(w * 1.15 / 128) * 128;
+    const height = Math.ceil(h * 1.15 / 128) * 128;
+    const size: GPUExtent3D = [width, height];
+    const color = device.createTexture({ size, format: "rgba8unorm", usage: RENDER_ATTACHMENT | TEXTURE_BINDING });
+    const fine = device.createTexture({ size, format: "rgba8unorm", sampleCount: SAMPLES, usage: RENDER_ATTACHMENT });
+    const depth = device.createTexture({ size, format: "depth24plus", sampleCount: SAMPLES, usage: RENDER_ATTACHMENT });
+    const view = color.createView();
+    return {
+      width, height, view, fine: fine.createView(), depth: depth.createView(),
+      lay: bind(lay, { 0: camera, 1: linear, 7: view }),
+      dispose() { color.destroy(); fine.destroy(); depth.destroy(); },
+    };
   }
-
+  let picture: ReturnType<typeof target> | undefined;
   /** The part of the canvas that any of it shows in, in its own pixels from the lower left. */
   function crop({ size, view, scale, center }: Frame, tallest: number) {
     let [left, bottom, wide, high] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -133,156 +174,141 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, blob: Blob)
       [left, bottom, wide, high] = [Math.min(left, x - across), Math.min(bottom, y - across), Math.max(wide, x + across), Math.max(high, y + across)];
     };
     add(blob.place, tallest);
-    for (let i = 0; i < BEADS; i++) add([beads[i * 4]!, beads[i * 4 + 1]!, beads[i * 4 + 2]!], beads[i * 4 + 3]!);
+    for (let i = 0; i <= blob.drops.length; i++) add([beads[i * 4]!, beads[i * 4 + 1]!, beads[i * 4 + 2]!], beads[i * 4 + 3]!);
     const dpr = size.pixelWidth / size.width;
     const [x0, y0] = [Math.max(0, Math.floor(left * dpr) - 1), Math.max(0, Math.floor(bottom * dpr) - 1)];
     return { x: x0, y: y0, width: Math.max(1, Math.min(size.pixelWidth, Math.ceil(wide * dpr) + 1) - x0), height: Math.max(1, Math.min(size.pixelHeight, Math.ceil(high * dpr) + 1) - y0) };
   }
 
-  /** The camera for a picture of part of the canvas, given where that part lies and its size. */
-  function look(places: Record<(typeof camera)[number], WebGLUniformLocation | null>, { size, view, scale, center }: Frame, part: { x: number; y: number; width: number; height: number }) {
-    const dpr = size.pixelWidth / size.width;
-    gl.uniform3f(places.toward, ...view.toward);
-    gl.uniform3f(places.right, ...view.right);
-    gl.uniform3f(places.up, ...view.up);
-    gl.uniform1f(places.distant, box.distance);
-    gl.uniform4f(places.window, (2 * scale * dpr) / part.width, (2 * scale * dpr) / part.height, (2 * (center[0] * dpr - part.x)) / part.width - 1, (2 * (center[1] * dpr - part.y)) / part.height - 1);
-  }
-
-  /** Takes down where everything is, and works out the surface. Gives the farthest that any of it stands from the middle. */
   function shape() {
     let tallest = 0;
-    blob.spikes.forEach(({ way }, i) => {
+    for (let i = 0; i < SPIKES; i++) {
+      const { way } = blob.spikes[i]!;
       const height = blob.heightAt(i);
-      spikes.set([...way, height], i * 4);
+      spikes.set(way, i * 4);
+      spikes[i * 4 + 3] = height;
       if (height > 0.02) tallest = Math.max(tallest, blob.surfaceAt(way));
+    }
+    beads.set(blob.magnet.place);
+    beads[3] = blob.girth;
+    blob.drops.forEach((drop, i) => {
+      beads.set(drop.place, (i + 1) * 4);
+      beads[(i + 1) * 4 + 3] = drop.radius;
     });
-    beads.fill(0);
-    beads.set([...blob.magnet.place, blob.girth]);
-    blob.drops.forEach((drop, i) => beads.set([...drop.place, drop.radius], (i + 1) * 4));
-
-    gl.disable(gl.BLEND);
-    store.bind(programs!.skin, skin);
-    gl.uniform4fv(at.skin.spikes, spikes);
-    gl.uniform4f(at.skin.reach, ...blob.reach.way, blob.reach.height);
-    gl.uniform1f(at.skin.body, blob.body);
-    gl.uniform1fv(at.skin.egg, blob.egg);
-    gl.uniform1fv(at.skin.pear, blob.pear);
-    store.cover();
-    const swell = [...blob.egg, ...blob.pear].reduce((sum, part) => sum + part * part, 0);
-    return Math.max(tallest, blob.body + blob.reach.height + Math.sqrt(swell)) + 0.03;
+    data.set(blob.place, 24);
+    data[27] = blob.body;
+    data.set(blob.reach.way, 28);
+    data[31] = blob.reach.height;
+    data.set(blob.egg, 32);
+    data.set(blob.pear, 38);
+    data[50] = tallest;
+    const swell = Math.hypot(...blob.egg, ...blob.pear);
+    return Math.max(tallest, blob.body + blob.reach.height + swell) + 0.085;
   }
-
-  /** The shadow of it all, seen from the light, and that blurred by halves. */
-  function drawShade({ toward }: Frame["view"]) {
-    store.bind(programs!.shade, shade, [skin.texture]);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    const flat = Math.hypot(toward[0], toward[2]) || 1;
-    gl.uniform2f(at.shade.thrown, (toward[0] / flat) * 0.1, (toward[2] / flat) * 0.1);
-    gl.uniform3f(at.shade.middle, ...blob.place);
-    gl.uniform4fv(at.shade.beads, beads);
-    gl.uniform1i(at.shade.skin, 0);
-    gl.uniform1i(at.shade.loose, 0);
-    gl.bindVertexArray(fine.array);
-    gl.drawElements(gl.TRIANGLES, fine.count, gl.UNSIGNED_INT, 0);
-    gl.uniform1i(at.shade.loose, 1);
-    gl.bindVertexArray(coarse.array);
-    gl.drawElementsInstanced(gl.TRIANGLES, coarse.count, gl.UNSIGNED_INT, 0, blob.drops.length + 1);
-    gl.bindTexture(gl.TEXTURE_2D, shade.texture);
-    gl.generateMipmap(gl.TEXTURE_2D);
-  }
-
-  function drawLiquid(frame: Frame, part: ReturnType<typeof crop>, tallest: number): Target & { used: readonly [number, number] } {
-    const { size, scale, detail } = frame;
-    // As fine wherever the drops have got to, or the picture would shift as they went.
-    const room = (ROOM / box.distance) * scale;
+  function cameraAt(offset: number, { size, scale, center }: Frame, x: number, y: number, width: number, height: number) {
     const dpr = size.pixelWidth / size.width;
-    // Finer than the screen, which is what smooths it, as far as the pixels allow.
-    const across = { ...size, width: room, height: room, pixelWidth: room * dpr, pixelHeight: room * dpr };
-    const share = shareOf(across, MOST_PIXELS, detail, Math.max(FINEST, dpr));
-    const [width, height] = [Math.max(1, Math.round(part.width * share)), Math.max(1, Math.round(part.height * share))];
-    const { surface, lit } = fit(width, height);
-
-    store.bind(programs!.liquid, surface, [skin.texture]);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.viewport(0, 0, width, height);
-    gl.enable(gl.DEPTH_TEST);
-    look(at.liquid, frame, part);
-    gl.uniform3f(at.liquid.middle, ...blob.place);
-    gl.uniform4fv(at.liquid.spikes, spikes);
-    gl.uniform1i(at.liquid.skin, 0);
-    gl.bindVertexArray(fine.array);
-    gl.drawElements(gl.TRIANGLES, fine.count, gl.UNSIGNED_INT, 0);
-    gl.useProgram(programs!.bead);
-    look(at.bead, frame, part);
-    gl.uniform4fv(at.bead.beads, beads);
-    gl.bindVertexArray(coarse.array);
-    gl.drawElementsInstanced(gl.TRIANGLES, coarse.count, gl.UNSIGNED_INT, 0, blob.drops.length + 1);
-    store.discardDepth();
-    gl.disable(gl.DEPTH_TEST);
-
-    store.bind(programs!.light, lit, [surface.texture, skin.texture]);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.viewport(0, 0, width, height);
-    look(at.light, frame, part);
-    gl.uniform2f(at.light.size, width, height);
-    gl.uniform1i(at.light.surface, 0);
-    gl.uniform1i(at.light.skin, 1);
-    gl.uniform3f(at.light.middle, ...blob.place);
-    gl.uniform1f(at.light.tallest, tallest);
-    gl.uniform4f(at.light.drop, ...blob.place, blob.size);
-    gl.uniform4fv(at.light.beads, beads);
-    gl.uniform1i(at.light.count, blob.drops.length + 1);
-    store.cover();
-    return { ...lit, used: [width, height] };
+    data.set([2 * scale * dpr / width, 2 * scale * dpr / height, 2 * (center[0] * dpr - x) / width - 1, 2 * (center[1] * dpr - y) / height - 1], offset);
   }
 
+  const clear = (view: GPUTextureView): GPURenderPassColorAttachment => ({ view, clearValue: [0, 0, 0, 0], loadOp: "clear", storeOp: "store" });
   let tallest = 0;
   let shaped = -1;
+  let time = 0;
   function draw(frame: Frame) {
-    const { size, view, scale, center, labels } = frame;
-    // Turning a still picture only changes the light and camera.
-    if (shaped !== blob.revision) {
-      tallest = shape();
+    const { size, view, scale, center, labels, detail } = frame;
+    const changed = shaped !== blob.revision;
+    if (changed) tallest = shape();
+    const count = blob.drops.length + 1;
+    const part = crop(frame, tallest);
+    const room = (ROOM / box.distance) * scale;
+    const dpr = size.pixelWidth / size.width;
+    const footprint = { ...size, width: room, height: room, pixelWidth: room * dpr, pixelHeight: room * dpr };
+    const share = shareOf(footprint, MOST_PIXELS, detail, Math.max(FINEST, dpr));
+    const width = Math.max(1, Math.round(part.width * share));
+    const height = Math.max(1, Math.round(part.height * share));
+    if (!picture || picture.width < width || picture.height < height || picture.width * picture.height > width * height * 9) {
+      picture?.dispose();
+      picture = target(width, height);
+    }
+    data.set([...view.toward, box.distance, ...view.right, tallest, ...view.up, count]);
+    cameraAt(12, frame, part.x, part.y, part.width, part.height);
+    cameraAt(16, frame, 0, 0, size.pixelWidth, size.pixelHeight);
+    data[20] = width / picture.width;
+    data[21] = height / picture.height;
+    // Late frames, and the run to a still picture, take several steps, as a longer one would not hold together.
+    const owed = (blob.time - time) * 120;
+    const steps = changed ? Math.min(MOST_STEPS, Math.max(1, Math.ceil(owed / LONGEST_STEP))) : 0;
+    data[48] = Math.min(LONGEST_STEP, owed / Math.max(1, steps));
+    data[49] = blob.girth > 0 ? 1 : 0;
+    queue.writeBuffer(params, 0, data);
+
+    const encoder = device.createCommandEncoder();
+    if (changed) {
+      const step = encoder.beginComputePass();
+      step.setPipeline(propagate);
+      let shape = current.shape;
+      for (let i = 0; i < steps; i++) {
+        step.setBindGroup(0, current.step);
+        step.dispatchWorkgroups(GRID / 4, GRID / 4, GRID / 4);
+        shape = current.shape;
+        current = current === first ? second : first;
+      }
+      step.setPipeline(deform);
+      step.setBindGroup(0, shape);
+      step.dispatchWorkgroups(SKIN / 8, SKIN / 8);
+      step.end();
+      time = blob.time;
       shaped = blob.revision;
     }
-    const part = crop(frame, tallest);
-    drawShade(view);
-    const liquid = drawLiquid(frame, part, tallest);
+    const silhouette = encoder.beginRenderPass({ colorAttachments: [clear(mask)] });
+    silhouette.setPipeline(shade);
+    silhouette.setBindGroup(0, thrown);
+    fine(silhouette);
+    coarse(silhouette, count, 1);
+    silhouette.end();
+    const blur = encoder.beginComputePass();
+    blur.setPipeline(horizontal);
+    blur.setBindGroup(0, softenX);
+    blur.dispatchWorkgroups(SHADE / 8, SHADE / 8);
+    blur.setPipeline(vertical);
+    blur.setBindGroup(0, softenY);
+    blur.dispatchWorkgroups(SHADE / 8, SHADE / 8);
+    blur.end();
+
+    const studio = encoder.beginRenderPass({
+      colorAttachments: [{ ...clear(picture.fine), resolveTarget: picture.view, storeOp: "discard" }],
+      depthStencilAttachment: { view: picture.depth, depthLoadOp: "clear", depthClearValue: 1, depthStoreOp: "discard" },
+    });
+    studio.setViewport(0, 0, width, height, 0, 1);
+    studio.setPipeline(body);
+    studio.setBindGroup(0, fluid);
+    fine(studio);
+    studio.setPipeline(bead);
+    studio.setBindGroup(0, loose);
+    coarse(studio, count);
+    studio.end();
+
     const strokes = outlineBox(box, view, scale, labels);
-
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, size.pixelWidth, size.pixelHeight);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-
-    gl.useProgram(programs!.stroke);
-    gl.uniform3f(at.stroke.ink, ...INK);
-    lines.draw(strokes.behind, size, center);
-
-    gl.useProgram(programs!.floor);
-    look(at.floor, frame, { x: 0, y: 0, width: size.pixelWidth, height: size.pixelHeight });
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, shade.texture);
-    gl.uniform1i(at.floor.shade, 0);
-    store.quad();
-
-    store.bind(programs!.lay, null, [liquid.texture]);
-    gl.uniform1i(at.lay.picture, 0);
-    gl.uniform4f(at.lay.frame, part.x, part.y, liquid.used[0] / liquid.width / part.width, liquid.used[1] / liquid.height / part.height);
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(part.x, part.y, part.width, part.height);
-    store.cover();
-    gl.disable(gl.SCISSOR_TEST);
-
-    gl.useProgram(programs!.stroke);
-    lines.draw(strokes.before, size, center);
-    gl.disable(gl.BLEND);
+    const pass = encoder.beginRenderPass({ colorAttachments: [clear(session.surface.context.getCurrentTexture().createView())] });
+    lines.draw(pass, strokes.behind, size, center);
+    pass.setPipeline(floor);
+    pass.setBindGroup(0, floorLight);
+    pass.draw(4);
+    pass.setViewport(part.x, size.pixelHeight - part.y - part.height, part.width, part.height, 0, 1);
+    pass.setPipeline(lay);
+    pass.setBindGroup(0, picture.lay);
+    pass.draw(4);
+    pass.setViewport(0, 0, size.pixelWidth, size.pixelHeight, 0, 1);
+    lines.draw(pass, strokes.before, size, center, 1);
+    pass.end();
+    queue.submit([encoder.finish()]);
   }
-
-  return { draw, dispose: store.dispose };
+  return {
+    draw,
+    dispose() {
+      picture?.dispose();
+      lines.dispose();
+      for (const resource of owned) resource.destroy();
+    },
+  };
 }
