@@ -11,7 +11,7 @@ import { frozenScene, type ShadowAtlas } from "./frozenScene";
 import type { interior } from "./interior";
 import { mix, smooth, tau, type V } from "./maths";
 import type { Part, Selection } from "./parts";
-import { partRay, type Shape } from "./partRay";
+import { boundRuns, partRay, type Shape } from "./partRay";
 import { meshBuffer, type MeshBuffer } from "./meshBuffer";
 import { bodyLayout, mesher, pack } from "./mesher";
 import { pacing } from "./pacing";
@@ -95,8 +95,10 @@ void main(){
   yield* chassisSteps(car);
   yield;
   const { panels, axleParts, sections, grids } = car,
-    shell = pack(car);
+    shell: Shape = pack(car);
   car.vertices.length = car.indices.length = 0;
+  yield;
+  shell.runs = yield* boundRuns(shell);
   yield;
   const shadow = shadowRanges(shell);
   yield;

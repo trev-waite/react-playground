@@ -13,12 +13,12 @@ import { flaps, leverFoot, leverTop, linkEnd, wingBuffer } from "./flapMesh";
 import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ramp } from "./floor";
 import { loads, operatingLoads, platform } from "./loads";
 import { floorCorner } from "./cornerMesh";
-import type { Shot } from "./framing";
+import { frameShot, type Shot } from "./framing";
 import { floorBody } from "./floorMesh";
 import { bronze, lamp } from "./materials";
 import { table } from "./maths";
 import { mesher, pack, stride } from "./mesher";
-import { partRay } from "./partRay";
+import { boundRuns, partRay, type Shape } from "./partRay";
 import { parts as partInfo } from "./parts";
 import { powerUnitSteps } from "./powerUnitMesh";
 import { finishFragment, fragment } from "./shaders";
@@ -30,7 +30,7 @@ import { tailpipe } from "./turboMesh";
 import { hubHeight, loadedTread, rearTyre, slickProfile, tyreWake, wheelCenter } from "./tyres";
 import { volumeFlow } from "./volumeFlow";
 import { headrest } from "./seatMesh";
-import { perches, showsShut } from "./views";
+import { home, perches, showsShut } from "./views";
 import { motionField, solvedWake, wakeAmplitude, wakeRise } from "./wake";
 import { wakeMotion } from "./wakeMotion";
 import { washBoxes, washSize } from "./surfacePressure";
@@ -1337,6 +1337,36 @@ test("a ray finds the nearest part where the shader places it: shifted, mounted,
   expect(raised.part).toBeUndefined();
   raised.meet(square(0, 1), "nose");
   expect(raised.part).toBe("nose");
+});
+
+test("looking only inside the runs a ray passes finds the same part as looking at every triangle", () => {
+  const open = mesher();
+  const unit = complete(powerUnitSteps(open));
+  for (let i = 9; i < open.vertices.length; i += stride) open.vertices[i] = -1 - open.vertices[i]!;
+  suspension(open);
+  const joints = unit.pose(1.1, 0.7, 3, 0.4);
+  const bounded = (mesh: Shape) => ({ ...mesh, runs: complete(boundRuns(mesh)) });
+  const outside = pack(car),
+    inside = pack(open);
+  const quick = [bounded(outside), bounded(inside)] as const;
+  const found = new Set<string>();
+  for (const [yaw, pitch, ride, lean] of [[-0.57, 0.255, 0.045, 0], [0.7, 0.4, 0.09, 0.004], [2.2, -0.5, 0.03, -0.004]] as const) {
+    const view = { ...home, yaw, pitch, panX: 0, panY: 0, panZ: 0 };
+    const shot = frameShot({ view, centre: 0.44, lateral: 0, exhaust: 0, seated: 0, perch: [0, 0, 0], closer: 1, room: 1 }, 1.2);
+    for (const [x, y] of [[-0.5, 0], [-0.25, 0.05], [0, 0], [0.2, -0.05], [0.4, 0]] as const) {
+      const [every, some] = [[outside, inside] as const, quick].map(([shell, works]) => {
+        const skin = partRay(shot, [x, y], ride, lean),
+          engine = partRay(shot, [x, y], ride, lean);
+        skin.meet(shell, car.sections);
+        engine.joints(joints);
+        for (const part of unit.parts) engine.meet(works, part.label, part.start, part.end);
+        return [skin.part, engine.part];
+      });
+      expect(some).toEqual(every!);
+      for (const part of every!) if (part) found.add(part);
+    }
+  }
+  expect(found.size).toBeGreaterThan(10);
 });
 
 test("all four brake scoops fit their aperture envelopes and feed stationary drums", () => {

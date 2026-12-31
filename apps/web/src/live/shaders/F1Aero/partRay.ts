@@ -4,10 +4,60 @@ import { type Mesher, stride } from "./mesher";
 import type { Part } from "./parts";
 import { identityFrame } from "./suspension";
 
-export type Shape = { vertices: Float32Array; indices: Uint32Array };
+export type Shape = { vertices: Float32Array; indices: Uint32Array; runs?: Run[] };
+/** A few neighbouring triangles, from `start`, that move together: the sphere around them at rest, the travel they share, and how far any strays from it. */
+type Run = { start: number; x: number; y: number; z: number; radius: number; travel: number; stray: number };
+
+const runLength = 3 * 128;
+
+/** Bounds a mesh's triangles a run at a time, so that a ray need only look inside the few runs it passes through. */
+export function* boundRuns({ vertices, indices }: Shape) {
+  const runs: Run[] = [];
+  const travelOf = (i: number) => vertices[indices[i]! * stride + 9]!;
+  for (let start = 0, end = 0; start < indices.length; start = end) {
+    const joint = Math.min(0, travelOf(start));
+    let west = Infinity,
+      east = -Infinity,
+      under = Infinity,
+      over = -Infinity,
+      left = Infinity,
+      right = -Infinity,
+      least = Infinity,
+      most = -Infinity;
+    for (; end < Math.min(start + runLength, indices.length) && Math.min(0, travelOf(end)) === joint; end += 3)
+      for (let i = end; i < end + 3; i++) {
+        const p = indices[i]! * stride;
+        const x = vertices[p]!,
+          y = vertices[p + 1]!,
+          z = vertices[p + 2]!,
+          travel = vertices[p + 9]!;
+        if (x < west) west = x;
+        if (x > east) east = x;
+        if (y < under) under = y;
+        if (y > over) over = y;
+        if (z < left) left = z;
+        if (z > right) right = z;
+        if (travel < least) least = travel;
+        if (travel > most) most = travel;
+      }
+    runs.push({
+      start,
+      x: (west + east) / 2,
+      y: (under + over) / 2,
+      z: (left + right) / 2,
+      radius: Math.hypot(east - west, over - under, right - left) / 2 + 1e-5,
+      travel: (least + most) / 2,
+      stray: (most - least) / 2,
+    });
+    if (runs.length % 128 === 0) yield;
+  }
+  return runs;
+}
 
 /** The nearest the camera draws, where `project` in the shaders clips. */
 const near = 0.12 / 2.01;
+/** No part of the car lies further than this from where its pitch is measured, in metres. */
+const carReach = 6;
 
 /**
  * Finds the part under a place on the canvas, given in clip units, by placing each triangle as the vertex shader does.
@@ -34,14 +84,11 @@ export function partRay({ eye, across, up, forward, scale, aspect }: Shot, [x, y
     sz = 0;
   let part: Part | undefined,
     nearest = Infinity;
-  let points = new Float32Array(0);
-  /** Places one vertex in `points`: its distances off the ray, then its depth. */
-  function place(vertices: Float32Array, vertex: number, at: number) {
-    const i = vertex * stride;
-    const px = vertices[i]!,
-      py = vertices[i + 1]!,
-      pz = vertices[i + 2]!,
-      travel = vertices[i + 9]!;
+  const reachX = Math.hypot(rx, ry, rz),
+    reachY = Math.hypot(ux, uy, uz);
+  const points = new Float64Array(9);
+  /** Places a point in `points`: its distances off the ray, then its depth. */
+  function place(px: number, py: number, pz: number, travel: number, at: number) {
     const turns = travel < 0,
       m = turns ? joints : mount,
       o = turns ? 16 * (Math.trunc(-travel) - 1) : 0;
@@ -54,6 +101,35 @@ export function partRay({ eye, across, up, forward, scale, aspect }: Shot, [x, y
     points[at] = dx * rx + dy * ry + dz * rz;
     points[at + 1] = dx * ux + dy * uy + dz * uz;
     points[at + 2] = dx * fx + dy * fy + dz * fz;
+  }
+  /** Whether the ray may touch a run, wherever its vertices ride within the run's stray. */
+  function passes({ x, y, z, radius, travel, stray }: Run) {
+    place(x, y, z, travel, 0);
+    const room = radius + stray * (Math.abs(rise) + Math.abs(tilt) * carReach) + Math.abs(tilt) * radius;
+    return Math.abs(points[0]!) <= room * reachX && Math.abs(points[1]!) <= room * reachY;
+  }
+  function look(vertices: Float32Array, indices: Uint32Array, start: number, end: number, name: Part) {
+    for (let i = start; i < end; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        const p = indices[i + k]! * stride;
+        place(vertices[p]!, vertices[p + 1]!, vertices[p + 2]!, vertices[p + 9]!, 3 * k);
+      }
+      const ax = points[0]!,
+        ay = points[1]!,
+        bx = points[3]!,
+        by = points[4]!,
+        cx = points[6]!,
+        cy = points[7]!;
+      const a = bx * cy - by * cx,
+        b = cx * ay - cy * ax,
+        c = ax * by - ay * bx;
+      if (!((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0))) continue;
+      const depth = (a * points[2]! + b * points[5]! + c * points[8]!) / (a + b + c);
+      if (depth > near && depth < nearest) {
+        nearest = depth;
+        part = name;
+      }
+    }
   }
   return {
     joints(frames: Float32Array) {
@@ -69,42 +145,24 @@ export function partRay({ eye, across, up, forward, scale, aspect }: Shot, [x, y
       sy = y;
       sz = z;
     },
-    meet({ vertices, indices }: Shape, name: Part | Mesher["sections"], from = 0, to = indices.length) {
+    meet({ vertices, indices, runs }: Shape, name: Part | Mesher["sections"], from = 0, to = indices.length) {
       for (const section of typeof name === "string" ? [{ part: name, start: from, end: to }] : name) {
         const end = Math.min(section.end, to);
         const start = Math.max(section.start, from);
-        // Neighbouring triangles share corners, and a section's vertices lie together, so each is placed once.
         if (start >= end) continue;
-        let first = indices[start]!,
-          last = first;
-        for (let i = start; i < end; i++) {
-          const vertex = indices[i]!;
-          if (vertex < first) first = vertex;
-          if (vertex > last) last = vertex;
+        if (!runs) {
+          look(vertices, indices, start, end, section.part);
+          continue;
         }
-        if (points.length < 3 * (last - first + 1)) points = new Float32Array(3 * (last - first + 1));
-        for (let vertex = first; vertex <= last; vertex++) place(vertices, vertex, 3 * (vertex - first));
-        for (let i = start; i < end; i += 3) {
-          const p = 3 * (indices[i]! - first),
-            q = 3 * (indices[i + 1]! - first),
-            r = 3 * (indices[i + 2]! - first);
-          const ax = points[p]!,
-            bx = points[q]!,
-            cx = points[r]!;
-          if ((ax > 0 && bx > 0 && cx > 0) || (ax < 0 && bx < 0 && cx < 0)) continue;
-          const ay = points[p + 1]!,
-            by = points[q + 1]!,
-            cy = points[r + 1]!;
-          const a = bx * cy - by * cx,
-            b = cx * ay - cy * ax,
-            c = ax * by - ay * bx;
-          if (!((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0))) continue;
-          const depth = (a * points[p + 2]! + b * points[q + 2]! + c * points[r + 2]!) / (a + b + c);
-          if (depth > near && depth < nearest) {
-            nearest = depth;
-            part = section.part;
-          }
+        let low = 0,
+          high = runs.length - 1;
+        while (low < high) {
+          const middle = (low + high + 1) >> 1;
+          if (runs[middle]!.start <= start) low = middle;
+          else high = middle - 1;
         }
+        for (let i = low; i < runs.length && runs[i]!.start < end; i++)
+          if (passes(runs[i]!)) look(vertices, indices, Math.max(start, runs[i]!.start), Math.min(end, runs[i + 1]?.start ?? end), section.part);
       }
     },
     get part() {
