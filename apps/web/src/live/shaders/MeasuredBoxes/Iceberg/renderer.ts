@@ -1,158 +1,175 @@
-import { FULLSCREEN_VERTEX, uniformsOf } from "@/live/kit/glCanvas";
-import { createStore, linkPrograms } from "@/live/kit/glStore";
+import type { GpuSession } from "@/gpu";
 import { outlineBox, type Box } from "@/live/shaders/MeasuredBoxes/outline";
 import { shareOf, type Frame, type Painter } from "@/live/shaders/MeasuredBoxes/startBox";
-import { createStrokes, INK_FRAGMENT, STROKE_VERTEX } from "@/live/shaders/MeasuredBoxes/strokes";
+import { createStrokes } from "@/live/shaders/MeasuredBoxes/strokes";
 import { project } from "@/live/shaders/MeasuredBoxes/view";
+import { CHIPS, createDebris, debrisPipeline, DROPS, type Debris } from "./debris";
 import { rowsOf, type Body } from "./floating";
 import { STRIDE, type Mesh } from "./mesh";
-import { CELLS, type Sea } from "./sea";
-import {
-  CUT_FRAGMENT,
-  ICE_FRAGMENT,
-  ICE_VERTEX,
-  LAY_FRAGMENT,
-  MIRRORED,
-  MIST_FRAGMENT,
-  NOISE,
-  NOISE_FRAGMENT,
-  RIM_FRAGMENT,
-  RIM_VERTEX,
-  SEA,
-  SEA_FRAGMENT,
-  SEA_VERTEX,
-  SHADE_FRAGMENT,
-  SHADE_VERTEX,
-  SHAFTS_FRAGMENT,
-  SIDES_FRAGMENT,
-  SIDES_VERTEX,
-  SQUARES,
-  STRAIGHT,
-  SUNK,
-  SUNVIEW,
-} from "./shaders";
-
-const SOURCES = {
-  noise: [FULLSCREEN_VERTEX, NOISE_FRAGMENT],
-  shade: [SHADE_VERTEX, SHADE_FRAGMENT],
-  ice: [ICE_VERTEX, ICE_FRAGMENT],
-  cut: [ICE_VERTEX, CUT_FRAGMENT],
-  shafts: [FULLSCREEN_VERTEX, SHAFTS_FRAGMENT],
-  sides: [SIDES_VERTEX, SIDES_FRAGMENT],
-  sea: [SEA_VERTEX, SEA_FRAGMENT],
-  rim: [RIM_VERTEX, RIM_FRAGMENT],
-  mist: [FULLSCREEN_VERTEX, MIST_FRAGMENT],
-  lay: [FULLSCREEN_VERTEX, LAY_FRAGMENT],
-  stroke: [STROKE_VERTEX, INK_FRAGMENT],
-} as const;
+import { grainPipelines, makeGrain } from "./noise";
+import { createSea, wavePipelines, type Sea } from "./sea";
+import { createWind, windPipeline } from "./wind";
+import { glacier, SEA, SLOTS, SQUARES, SUNVIEW } from "./shaders";
 
 const INK = [0.84, 0.91, 0.95] as const;
-/** Pieces of ice there can be at once. */
-export const SLOTS = 7;
-/** Most pixels for the box, before frames that come late lower it. */
 const MOST_PIXELS = 1_300_000;
-/** On a screen with big pixels, this many across each CSS pixel, so far-off cracks do not shimmer. */
 const FINEST = 1.5;
-/** How large the pictures of mirrored ice, of sunk ice, and of the sun's beams are, as shares of the box's own. */
 const MIRROR_SHARE = 0.4;
+const MIRROR_SAMPLES = 4;
 const SHAFTS_SHARE = 0.16;
-/** Pictures of the sea's height, used in turn: writing over one the last frame is still drawn from holds everything up. */
-const TURNS = 4;
-/** Texels along each side of the picture of the mist, which is stretched over the canvas. */
-const MISTY = 128;
-/** Layers of noise made at a time. */
-const LAYERS = 16;
+const DEPTH = "depth24plus-stencil8";
+const VERTEX: GPUVertexBufferLayout = { arrayStride: STRIDE, attributes: [
+  { shaderLocation: 0, format: "snorm16x4", offset: 0 },
+  { shaderLocation: 1, format: "snorm8x4", offset: 8 },
+  { shaderLocation: 2, format: "unorm8x4", offset: 12 },
+] };
 
-const SHARED = ["toward", "right", "up", "distant", "window", "eye", "seconds", "sea", "noise", "sunlit", "shafts", "size", "share", "px", "frame", "mirrored", "sunk", "mist"] as const;
-const ICY = ["turn", "place", "heart", "snow", "way"] as const;
-/** The texture unit each picture stays on while the box is drawn. */
-const UNITS = { noise: 0, sea: 1, sunlit: 2, shafts: 3, mirrored: 4, sunk: 5, mist: 6 } as const;
-
-/** `melted` is how far its surface has drawn in. */
 export type DrawnIce = Body & { melted: number; mesh: Mesh };
-type IceScene = { bodies: readonly (DrawnIce | null)[]; sea: Sea; seconds: () => number };
+type IceScene = { bodies: readonly (DrawnIce | null)[]; seconds: () => number; connect: (sea: Sea | null, debris: Debris | null) => void };
 
-export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, sea, seconds }: IceScene): Generator<undefined, Painter | null, undefined> {
-  const programs = yield* linkPrograms(gl, SOURCES);
-  if (!programs) return null;
-  const store = createStore(gl, programs);
-  const at = {
-    noise: uniformsOf(gl, programs.noise, ["layer"]),
-    lay: uniformsOf(gl, programs.lay, ["picture", "mist", "size", "frame", "used"]),
-    stroke: uniformsOf(gl, programs.stroke, ["ink"]),
-  };
-  const places = {
-    shade: uniformsOf(gl, programs.shade, [...SHARED, ...ICY]),
-    ice: uniformsOf(gl, programs.ice, [...SHARED, ...ICY]),
-    cut: uniformsOf(gl, programs.cut, [...SHARED, ...ICY]),
-    shafts: uniformsOf(gl, programs.shafts, SHARED),
-    sides: uniformsOf(gl, programs.sides, SHARED),
-    sea: uniformsOf(gl, programs.sea, SHARED),
-    rim: uniformsOf(gl, programs.rim, SHARED),
-  };
-  const lines = createStrokes(gl, store, programs.stroke);
+async function pipelines({ gpu, surface }: GpuSession) {
+  const device = gpu.gpu;
+  const module = device.createShaderModule({ code: glacier });
+  const blend: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
+  const depth: GPUDepthStencilState = { format: DEPTH, depthCompare: "less", depthWriteEnabled: true };
+  const flat: GPUDepthStencilState = { format: DEPTH, depthCompare: "always", depthWriteEnabled: false };
+  const back: GPUPrimitiveState = { frontFace: "cw", cullMode: "back" };
+  const strip: GPUPrimitiveState = { topology: "triangle-strip" };
 
-  const noise = store.block(gl.REPEAT);
-  const levels = Math.log2(NOISE) + 1;
-  gl.texStorage3D(gl.TEXTURE_3D, levels, gl.RGBA8, NOISE, NOISE, NOISE);
-  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  const maker = gl.createFramebuffer();
-  gl.disable(gl.BLEND);
-  for (let layer = 0; layer < NOISE; layer++) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, maker);
-    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, noise, 0, layer);
-    gl.viewport(0, 0, NOISE, NOISE);
-    gl.useProgram(programs.noise);
-    gl.uniform1f(at.noise.layer, layer);
-    store.cover();
-    if (layer % LAYERS === LAYERS - 1) yield;
+  function render(vertex: string, fragment: string, primitive?: GPUPrimitiveState, depthStencil?: GPUDepthStencilState, count = 1) {
+    const target: GPUColorTargetState = { format: fragment === "lay" ? surface.format : "rgba8unorm" };
+    if (fragment === "edge" || fragment === "dropColor") target.blend = { color: blend, alpha: blend };
+    return device.createRenderPipelineAsync({
+      label: "Iceberg · " + (fragment || vertex), layout: "auto", primitive, depthStencil, multisample: { count },
+      vertex: { module, entryPoint: vertex, buffers: vertex === "ice" || vertex === "shade" ? [VERTEX] : [] },
+      fragment: fragment ? { module, entryPoint: fragment, targets: [target] } : undefined,
+    });
   }
-  gl.deleteFramebuffer(maker);
-  gl.bindTexture(gl.TEXTURE_3D, noise);
-  gl.generateMipmap(gl.TEXTURE_3D);
-  const waves = Array.from({ length: TURNS }, () => {
-    const made = store.texture(gl.CLAMP_TO_EDGE, gl.LINEAR);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG16F, CELLS, CELLS);
-    return made;
+
+  const [shade, ice, submerged, reflection, cut, shafts, walls, ocean, rim, lay, chip, drop, grain, waves, fall, blow] = await Promise.all([
+    render("shade", "", back, { ...depth, format: "depth24plus" }),
+    render("ice", "face", back, depth),
+    render("ice", "face", back, depth, MIRROR_SAMPLES),
+    render("ice", "face", { cullMode: "back" }, depth, MIRROR_SAMPLES),
+    render("ice", "cut", { frontFace: "cw", cullMode: "front" }, { ...depth, stencilBack: { passOp: "replace" } }),
+    render("cover", "beams"),
+    render("walls", "sides", {}, flat),
+    render("ocean", "surface", strip, { ...depth, stencilFront: { compare: "equal" }, stencilBack: { compare: "equal" } }),
+    render("rim", "edge", strip, flat),
+    render("cover", "lay"),
+    render("chip", "chipColor", {}, depth),
+    render("drop", "dropColor", strip, { ...depth, depthWriteEnabled: false }),
+    grainPipelines(device),
+    wavePipelines(device),
+    debrisPipeline(device),
+    windPipeline(device),
+  ]);
+  return { shade, ice, submerged, reflection, cut, shafts, walls, ocean, rim, lay, chip, drop, grain, waves, fall, blow };
+}
+
+export function* buildRenderer(session: GpuSession, box: Box, { bodies, seconds, connect }: IceScene): Generator<undefined, Painter | null, undefined> {
+  const device = session.gpu.gpu;
+  const { queue } = device;
+  let ready: Awaited<ReturnType<typeof pipelines>> | null | undefined;
+  void pipelines(session).then(value => { ready = value; }, error => {
+    console.error("Iceberg", error);
+    ready = null;
   });
-  let drawn = 0;
+  while (ready === undefined) yield;
+  if (!ready) return null;
+  const programs = ready;
+  const lines = createStrokes(session, INK);
+  const wave = createSea(device, programs.waves);
+  const linear = device.createSampler({ minFilter: "linear", magFilter: "linear" });
+  const debris = createDebris(device, programs.fall, wave, linear);
+  connect(wave, debris);
+  const wind = createWind(device, programs.blow);
 
-  const sunlit = store.depth(SUNVIEW, SUNVIEW);
-  gl.bindTexture(gl.TEXTURE_2D, sunlit.texture);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
+  const repeat = device.createSampler({ minFilter: "linear", magFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat", addressModeW: "repeat" });
+  // The sea is mostly seen at a slant, where plain smaller levels would smear it.
+  const slanted = device.createSampler({ minFilter: "linear", magFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat", maxAnisotropy: 8 });
+  const shadow = device.createSampler({ minFilter: "linear", magFilter: "linear", compare: "less-equal" });
+  const noise = makeGrain(device, programs.grain, linear);
+  const camera = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const transforms = new Float32Array(SLOTS * 24);
+  const poses = device.createBuffer({ size: transforms.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  const sunlit = device.createTexture({ size: [SUNVIEW, SUNVIEW], format: "depth24plus", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING });
+  const sunlight = sunlit.createView();
+  const skins = new Map<Mesh, { corners: GPUBuffer; triangles: GPUBuffer }>();
 
-  const mist = store.target(MISTY, MISTY, gl.RGBA16F);
-  gl.viewport(0, 0, MISTY, MISTY);
-  store.bind(programs.mist, mist);
-  store.cover();
-
-  const skins = Array.from({ length: SLOTS }, () => {
-    const [corners, triangles, array] = [store.buffer(), store.buffer(), store.array()];
-    gl.bindVertexArray(array);
-    gl.bindBuffer(gl.ARRAY_BUFFER, corners);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles);
-    for (const [location, type, offset] of [[0, gl.SHORT, 0], [1, gl.BYTE, 8], [2, gl.UNSIGNED_BYTE, 12]] as const) {
-      gl.enableVertexAttribArray(location);
-      gl.vertexAttribPointer(location, 4, type, true, STRIDE, offset);
+  function update() {
+    for (const [mesh, skin] of skins) {
+      if (bodies.some(body => body?.mesh === mesh)) continue;
+      skin.corners.destroy();
+      skin.triangles.destroy();
+      skins.delete(mesh);
     }
-    gl.bindVertexArray(null);
-    return { corners, triangles, array, held: null as Mesh | null };
-  });
-  yield;
-
-  let room: ReturnType<typeof makeRoom> | null = null;
-
-  /** Everything the box is drawn into, at one size. */
-  function makeRoom(width: number, height: number) {
-    const share = (part: number) => [Math.max(1, Math.round(width * part)), Math.max(1, Math.round(height * part))] as const;
-    const picture = store.withDepth(store.target(width, height, gl.RGBA8));
-    const ice = () => store.withDepth(store.target(...share(MIRROR_SHARE), gl.RGBA8));
-    return { width, height, picture, mirrored: ice(), sunk: ice(), shafts: store.target(...share(SHAFTS_SHARE), gl.RGBA8) };
+    bodies.forEach((body, i) => {
+      if (!body) return;
+      if (!skins.has(body.mesh)) {
+        const mesh = body.mesh;
+        const corners = device.createBuffer({ size: mesh.corners.byteLength, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
+        const triangles = device.createBuffer({ size: mesh.triangles.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+        queue.writeBuffer(corners, 0, mesh.corners);
+        queue.writeBuffer(triangles, 0, mesh.triangles.buffer as ArrayBuffer, mesh.triangles.byteOffset, mesh.triangles.byteLength);
+        skins.set(mesh, { corners, triangles });
+      }
+      const [a, b, c] = rowsOf(body.turn);
+      transforms.set([a[0], b[0], c[0], 0, a[1], b[1], c[1], 0, a[2], b[2], c[2], 0,
+        body.place[0], body.place[1] + SEA, body.place[2], body.melted, ...body.shape.center, 0, ...body.snow], i * 24);
+    });
+    queue.writeBuffer(poses, 0, transforms);
   }
+
+  function makeRoom(width: number, height: number) {
+    const targets: GPUTexture[] = [];
+    function view(part: number, depth = false, sampleCount = 1) {
+      const t = device.createTexture({
+        size: [Math.round(width * part), Math.round(height * part)], format: depth ? DEPTH : "rgba8unorm", sampleCount,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | (depth || sampleCount > 1 ? 0 : GPUTextureUsage.TEXTURE_BINDING),
+      });
+      targets.push(t);
+      return t.createView();
+    }
+    const picture = view(1);
+    const depth = view(1, true);
+    const mirrored = view(MIRROR_SHARE);
+    const sunk = view(MIRROR_SHARE);
+    const fine = view(MIRROR_SHARE, false, MIRROR_SAMPLES);
+    const shallow = view(MIRROR_SHARE, true, MIRROR_SAMPLES);
+    const beams = view(SHAFTS_SHARE);
+
+    const groups = wave.views.map(water => {
+      const resources: GPUBindingResource[] = [{ buffer: camera }, { buffer: poses }, water, linear, noise.createView(), repeat, sunlight, shadow, beams, mirrored, sunk, picture, { buffer: debris.bits }, wind.view, slanted];
+      function bind(pipeline: GPURenderPipeline, ...bindings: number[]) {
+        const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: bindings.map(binding => ({ binding, resource: resources[binding]! })) });
+        return (pass: GPURenderPassEncoder) => {
+          pass.setPipeline(pipeline);
+          pass.setBindGroup(0, group);
+        };
+      }
+      return {
+        shade: bind(programs.shade, 1),
+        ice: bind(programs.ice, 0, 1, 2, 3, 4, 5, 6, 7, 8),
+        submerged: bind(programs.submerged, 0, 1, 2, 3, 4, 5, 6, 7, 8),
+        reflection: bind(programs.reflection, 0, 1, 2, 3, 4, 5, 6, 7, 8),
+        cut: bind(programs.cut, 0, 1, 2, 3, 4, 5),
+        shafts: bind(programs.shafts, 0, 4, 5, 6, 7),
+        walls: bind(programs.walls, 0, 2, 3, 8),
+        ocean: bind(programs.ocean, 0, 2, 3, 4, 5, 6, 7, 9, 10, 13, 14),
+        rim: bind(programs.rim, 0, 2, 3),
+        chip: bind(programs.chip, 0, 2, 3, 6, 7, 12),
+        drop: bind(programs.drop, 0, 6, 7, 12),
+        lay: bind(programs.lay, 0, 3, 11),
+      };
+    });
+    return { width, height, picture, depth, mirrored, sunk, fine, shallow, beams, groups, dispose: () => targets.forEach(t => t.destroy()) };
+  }
+  let room: ReturnType<typeof makeRoom> | null = null;
 
   function fit(width: number, height: number) {
     if (room && room.width >= width && room.height >= height && room.width * room.height < width * height * 2.5) return room;
-    if (room) for (const old of [room.picture, room.mirrored, room.sunk, room.shafts]) store.release(old);
+    room?.dispose();
     room = makeRoom(Math.ceil((width * 1.06) / 64) * 64, Math.ceil((height * 1.06) / 64) * 64);
     return room;
   }
@@ -170,154 +187,123 @@ export function* buildRenderer(gl: WebGL2RenderingContext, box: Box, { bodies, s
     return { x, y, width, height };
   }
 
-  function aim(name: keyof typeof places, frame: Frame, part: ReturnType<typeof crop>, wide: number, high: number) {
-    const [spot, { size, view, scale, center }] = [places[name], frame];
-    const dpr = size.pixelWidth / size.width;
-    gl.useProgram(programs![name]);
-    gl.uniform3f(spot.toward, ...view.toward);
-    gl.uniform3f(spot.right, ...view.right);
-    gl.uniform3f(spot.up, ...view.up);
-    gl.uniform3f(spot.eye, view.toward[0] * box.distance, view.toward[1] * box.distance, view.toward[2] * box.distance);
-    gl.uniform1f(spot.distant, box.distance);
-    gl.uniform4f(spot.window, (2 * scale * dpr) / part.width, (2 * scale * dpr) / part.height, (2 * (center[0] * dpr - part.x)) / part.width - 1, (2 * (center[1] * dpr - part.y)) / part.height - 1);
-    gl.uniform1f(spot.seconds, seconds());
-    gl.uniform2f(spot.size, wide, high);
-    gl.uniform2f(spot.share, 1 / room!.width, 1 / room!.height);
-    gl.uniform1f(spot.px, ((box.distance - box.half) * part.width) / (scale * dpr * wide));
-    gl.uniform4f(spot.frame, part.x / size.pixelWidth, part.y / size.pixelHeight, part.width / wide / size.pixelWidth, part.height / high / size.pixelHeight);
-    for (const [picture, unit] of Object.entries(UNITS)) gl.uniform1i(spot[picture as keyof typeof UNITS], unit);
-  }
-
-  function hold(unit: keyof typeof UNITS, texture: WebGLTexture, kind: number = gl.TEXTURE_2D) {
-    gl.activeTexture(gl.TEXTURE0 + UNITS[unit]);
-    gl.bindTexture(kind, texture);
-  }
-
-  /** Draws every piece of ice, or those `chosen`, with the program in use. */
-  function drawIce(spot: Record<(typeof ICY)[number], WebGLUniformLocation | null>, way: number, chosen: (body: DrawnIce) => boolean = () => true) {
-    gl.uniform1i(spot.way, way);
-    bodies.forEach((body, slot) => {
-      const skin = skins[slot]!;
-      if (!body || !chosen(body)) return;
-      gl.bindVertexArray(skin.array);
-      if (skin.held !== body.mesh) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, skin.corners);
-        gl.bufferData(gl.ARRAY_BUFFER, body.mesh.corners, gl.STATIC_DRAW);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, body.mesh.triangles, gl.STATIC_DRAW);
-        skin.held = body.mesh;
-      }
-      const [a, b, c] = rowsOf(body.turn);
-      gl.uniformMatrix3fv(spot.turn, false, [a[0], b[0], c[0], a[1], b[1], c[1], a[2], b[2], c[2]]);
-      gl.uniform4f(spot.place, body.place[0], body.place[1] + SEA, body.place[2], body.melted);
-      gl.uniform3f(spot.heart, ...body.shape.center);
-      gl.uniform4f(spot.snow, ...body.snow);
-      gl.drawElements(gl.TRIANGLES, body.mesh.triangles.length, gl.UNSIGNED_INT, 0);
-    });
-  }
-
-  /** Whether one of the box's sides may saw through it. */
   const sawn = ({ place, shape }: DrawnIce) => [place[0], place[1] + SEA, place[2]].some(axis => Math.abs(axis) + shape.radius > box.half);
 
-  function into(target: { frame: WebGLFramebuffer }, width: number, height: number, clears: number) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
-    gl.viewport(0, 0, width, height);
-    gl.scissor(0, 0, width, height);
-    if (clears) gl.clear(clears);
+  function drawIce(pass: GPURenderPassEncoder, way: number, cuts = false) {
+    bodies.forEach((body, slot) => {
+      if (!body || (cuts && !sawn(body))) return;
+      const skin = skins.get(body.mesh)!;
+      pass.setVertexBuffer(0, skin.corners);
+      pass.setIndexBuffer(skin.triangles, "uint32");
+      pass.drawIndexed(body.mesh.triangles.length, 1, 0, 0, way * SLOTS + slot);
+    });
   }
 
   function draw(frame: Frame) {
     const { size, view, scale, center, detail, labels } = frame;
     const part = crop(frame);
-    const share = shareOf({ ...size, width: part.width / (size.pixelWidth / size.width), height: part.height / (size.pixelWidth / size.width), pixelWidth: part.width, pixelHeight: part.height }, MOST_PIXELS, detail, FINEST);
-    const [width, height] = [Math.max(1, Math.round(part.width * share)), Math.max(1, Math.round(part.height * share))];
+    const dpr = size.pixelWidth / size.width;
+    const share = shareOf({ ...size, width: part.width / dpr, height: part.height / dpr, pixelWidth: part.width, pixelHeight: part.height }, MOST_PIXELS, detail, FINEST);
+    const width = Math.max(1, Math.round(part.width * share));
+    const height = Math.max(1, Math.round(part.height * share));
     const held = fit(width, height);
+    const groups = held.groups[wave.current]!;
+    const wide = Math.max(1, Math.round(width * MIRROR_SHARE));
+    const high = Math.max(1, Math.round(height * MIRROR_SHARE));
+    const few = Math.max(1, Math.round(width * SHAFTS_SHARE));
+    const low = Math.max(1, Math.round(height * SHAFTS_SHARE));
     const strokes = outlineBox(box, view, scale, labels);
+    queue.writeBuffer(camera, 0, new Float32Array([
+      ...view.toward, box.distance, ...view.right, seconds(), ...view.up, ((box.distance - box.half) * part.width) / (scale * dpr * width),
+      (2 * scale * dpr) / part.width, (2 * scale * dpr) / part.height, (2 * (center[0] * dpr - part.x)) / part.width - 1, (2 * (center[1] * dpr - part.y)) / part.height - 1,
+      width, height, 1 / held.width, 1 / held.height,
+      part.x / size.pixelWidth, part.y / size.pixelHeight, part.width / width / size.pixelWidth, part.height / height / size.pixelHeight,
+      size.pixelWidth, size.pixelHeight, width / held.width, height / held.height, few, low,
+    ]));
+    update();
 
-    hold("noise", noise, gl.TEXTURE_3D);
-    hold("sea", waves[drawn++ % TURNS]!);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, CELLS, CELLS, gl.RG, gl.FLOAT, sea.drawn);
-    hold("sunlit", sunlit.texture);
-    hold("shafts", held.shafts.texture);
-    hold("mirrored", held.mirrored.texture);
-    hold("sunk", held.sunk.texture);
-    hold("mist", mist.texture);
-    gl.disable(gl.BLEND);
-    gl.enable(gl.SCISSOR_TEST);
-    gl.enable(gl.DEPTH_TEST);
-    gl.enable(gl.CULL_FACE);
-    gl.clearColor(0, 0, 0, 0);
-
-    into(sunlit, SUNVIEW, SUNVIEW, gl.DEPTH_BUFFER_BIT);
-    aim("shade", frame, part, 1, 1);
-    drawIce(places.shade, STRAIGHT);
-
-    const [wide, high] = [Math.max(1, Math.round(width * MIRROR_SHARE)), Math.max(1, Math.round(height * MIRROR_SHARE))];
-    aim("ice", frame, part, wide, high);
-    into(held.sunk, wide, high, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    drawIce(places.ice, SUNK);
-    into(held.mirrored, wide, high, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.frontFace(gl.CW);
-    drawIce(places.ice, MIRRORED);
-    gl.frontFace(gl.CCW);
-
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.CULL_FACE);
-    const [few, low] = [Math.max(1, Math.round(width * SHAFTS_SHARE)), Math.max(1, Math.round(height * SHAFTS_SHARE))];
-    into(held.shafts, few, low, 0);
-    aim("shafts", frame, part, few, low);
-    store.cover();
-
-    into(held.picture, width, height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
-    aim("sides", frame, part, width, height);
-    gl.bindVertexArray(store.empty);
-    gl.drawArrays(gl.TRIANGLES, 0, 36);
-
-    gl.enable(gl.DEPTH_TEST);
-    gl.enable(gl.CULL_FACE);
-    aim("ice", frame, part, width, height);
-    drawIce(places.ice, STRAIGHT);
-    if (bodies.some(body => body && sawn(body))) {
-      // Marks each cut, so that the sea's surface is not drawn inside the ice.
-      gl.enable(gl.STENCIL_TEST);
-      gl.stencilFunc(gl.ALWAYS, 1, 255);
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.REPLACE);
-      gl.cullFace(gl.FRONT);
-      aim("cut", frame, part, width, height);
-      drawIce(places.cut, STRAIGHT, sawn);
-      gl.cullFace(gl.BACK);
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-      gl.stencilFunc(gl.EQUAL, 0, 255);
+    const encoder = device.createCommandEncoder();
+    wind.blow(encoder, seconds());
+    function into(target: GPUTextureView, w: number, h: number, depth?: GPUTextureView, fine?: GPUTextureView) {
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view: fine ?? target, resolveTarget: fine && target, loadOp: "clear", storeOp: fine ? "discard" : "store", clearValue: [0, 0, 0, 0] }],
+        depthStencilAttachment: depth ? {
+          view: depth, depthLoadOp: "clear", depthClearValue: 1, depthStoreOp: "discard",
+          stencilLoadOp: "clear", stencilClearValue: 0, stencilStoreOp: "discard",
+        } : undefined,
+      });
+      pass.setViewport(0, 0, w, h, 0, 1);
+      return pass;
     }
-    gl.disable(gl.CULL_FACE);
-    gl.bindVertexArray(store.empty);
-    aim("sea", frame, part, width, height);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SQUARES + 1) * 2, SQUARES);
-    gl.disable(gl.STENCIL_TEST);
-    gl.disable(gl.DEPTH_TEST);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    aim("rim", frame, part, width, height);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, (SQUARES + 1) * 2, 4);
-    gl.disable(gl.BLEND);
 
-    gl.disable(gl.SCISSOR_TEST);
+    const shade = encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view: sunlight, depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "store" } });
+    groups.shade(shade);
+    drawIce(shade, 0);
+    shade.end();
 
-    gl.viewport(0, 0, size.pixelWidth, size.pixelHeight);
-    store.bind(programs!.lay, null, [held.picture.texture]);
-    gl.uniform1i(at.lay.picture, 0);
-    gl.uniform1i(at.lay.mist, UNITS.mist);
-    gl.uniform2f(at.lay.size, size.pixelWidth, size.pixelHeight);
-    gl.uniform4f(at.lay.frame, part.x, part.y, width / part.width / held.width, height / part.height / held.height);
-    gl.uniform2f(at.lay.used, width / held.width, height / held.height);
-    store.cover();
+    const shafts = into(held.beams, few, low);
+    groups.shafts(shafts);
+    shafts.draw(3);
+    shafts.end();
 
-    // The edges behind are drawn with the sea, which dims them.
-    gl.enable(gl.BLEND);
-    gl.useProgram(programs!.stroke);
-    gl.uniform3f(at.stroke.ink, ...INK);
-    lines.draw(strokes.before, size, center);
-    gl.disable(gl.BLEND);
+    const submerged = into(held.sunk, wide, high, held.shallow, held.fine);
+    groups.submerged(submerged);
+    drawIce(submerged, 2);
+    submerged.end();
+
+    const reflected = into(held.mirrored, wide, high, held.shallow, held.fine);
+    groups.reflection(reflected);
+    drawIce(reflected, 1);
+    reflected.end();
+
+    const picture = into(held.picture, width, height, held.depth);
+    groups.walls(picture);
+    picture.draw(36);
+    groups.ice(picture);
+    drawIce(picture, 0);
+    if (bodies.some(body => body && sawn(body))) {
+      // Keep the ocean out of cross sections where the ice passes through the box wall.
+      groups.cut(picture);
+      picture.setStencilReference(1);
+      drawIce(picture, 0, true);
+      picture.setStencilReference(0);
+    }
+    if (debris.any) {
+      groups.chip(picture);
+      picture.draw(24, CHIPS);
+    }
+    groups.ocean(picture);
+    picture.draw((SQUARES + 1) * 2, SQUARES);
+    groups.rim(picture);
+    picture.draw((SQUARES + 1) * 2, 4);
+    if (debris.any) {
+      groups.drop(picture);
+      picture.draw(4, DROPS, 0, CHIPS);
+    }
+    picture.end();
+
+    const display = into(session.surface.context.getCurrentTexture().createView(), size.pixelWidth, size.pixelHeight);
+    groups.lay(display);
+    display.draw(3);
+    lines.draw(display, strokes.before, size, center);
+    display.end();
+    queue.submit([encoder.finish()]);
   }
 
-  return { draw, dispose: store.dispose };
+  return {
+    draw,
+    dispose() {
+      connect(null, null);
+      wave.dispose();
+      debris.dispose();
+      wind.dispose();
+      room?.dispose();
+      lines.dispose();
+      for (const skin of skins.values()) {
+        skin.corners.destroy();
+        skin.triangles.destroy();
+      }
+      for (const resource of [noise, camera, poses, sunlit]) resource.destroy();
+    },
+  };
 }

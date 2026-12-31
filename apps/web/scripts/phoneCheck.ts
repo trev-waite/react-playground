@@ -8,6 +8,8 @@ import type { SourceFile } from "../src/lib/types.ts";
 import { readLiveCards } from "../vite/liveCards.ts";
 import { FRONT_PITCH, FRONT_YAW, orbitRadiansPerPixel } from "../src/live/particles/GandalfHologram/orbit.ts";
 import { deckCard, deckTile } from "./deckCards.ts";
+import { checkFlight } from "./checkFlight.ts";
+import { checkSea } from "./checkSea.ts";
 import { runParts, type Part } from "./shard.ts";
 
 /**
@@ -801,9 +803,29 @@ const BOXES = [
   ["Iceberg", /^An iceberg afloat in a measured box/],
 ] as const;
 
-async function checkBoxGestures([title, name]: (typeof BOXES)[number]) {
+async function checkBoxSupport() {
+  const page = await browser.newPage(STILL);
+  await page.addInitScript(() => Object.defineProperty(navigator, "gpu", { value: undefined }));
+  const card = await openPage(page, "shaders/MeasuredBoxes");
+  await card.getByText("Measured Boxes needs WebGPU").waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  if (await card.getByRole("radio").count()) failures.push("Measured Boxes should hide unavailable scenes.");
+  await page.close();
+}
+
+async function checkBoxGestures(box: (typeof BOXES)[number]) {
+  // Exercise every renderer and its gestures on a runner without a physical GPU. Without a Vulkan of its own, Chrome on
+  // Linux cannot back a WebGPU canvas, and drops every graphics context on the page when one is first drawn.
+  const software = await chromium.launch({ args: ["--enable-unsafe-webgpu", "--use-angle=swiftshader", "--use-vulkan=swiftshader", "--enable-features=Vulkan"] });
+  try {
+    await turnBox(box, software);
+  } finally {
+    await software.close();
+  }
+}
+
+async function turnBox([title, name]: (typeof BOXES)[number], host: typeof browser) {
   // Still, it is drawn only when something turns it.
-  const page = await browser.newPage({ ...COARSE, reducedMotion: "reduce" });
+  const page = await host.newPage({ ...COARSE, reducedMotion: "reduce" });
   const dragFrom = dragger(page, await fingers(page));
   const card = await openPage(page, "shaders/MeasuredBoxes");
   await card.getByRole("radio", { name: title, exact: true }).check();
@@ -812,14 +834,30 @@ async function checkBoxGestures([title, name]: (typeof BOXES)[number]) {
   const bounds = await surface.boundingBox();
   if (!bounds) throw new Error(`${title} should show its box.`);
   const middle = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
-  const pose = () => surface.locator("span[style*='transform']").evaluateAll(marks => marks.map(mark => mark.getAttribute("style")).join());
+  const drawn = (await surface.elementHandle())!;
+  const pose = () =>
+    drawn.evaluate(async root => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return Array.from(root.querySelectorAll("span[style*='transform']"), mark => mark.getAttribute("style")).join();
+    });
+  // A runner without a GPU can take seconds to draw the box where the finger left it.
+  const tips = (before: string) =>
+    page
+      .waitForFunction(
+        ([root, was]) => Array.from(root.querySelectorAll("span[style*='transform']"), mark => mark.getAttribute("style")).join() !== was,
+        [drawn, before] as const,
+        { timeout: SETTLE_TIMEOUT_MS },
+      )
+      .then(() => true, () => false);
   await watchMoves(page);
   for (const distance of [160, -160]) {
     const before = await pose();
     const drag = await dragFrom(middle, 0, distance);
-    if (!drag.kept || drag.paged || (await pose()) === before) failures.push(`A finger going ${distance > 0 ? "down" : "up"} on ${title}'s box should tip it, not page the deck.`);
+    if (!drag.kept || drag.paged || !(await tips(before))) failures.push(`A finger going ${distance > 0 ? "down" : "up"} on ${title}'s box should tip it, not page the deck.`);
   }
   if ((await dragFrom({ x: middle.x, y: bounds.y + bounds.height * 0.14 }, 0, -80)).kept) failures.push(`A finger swiping up above ${title}'s box should be free to page the deck.`);
+  if (title === "Starlings") await checkFlight(page);
+  if (title === "Iceberg") await checkSea(page);
   await page.close();
 }
 
@@ -1299,6 +1337,7 @@ const parts: Part[] = [
   ["grid", checkGallery],
   cardShare(2),
   ["collapsed toolbars", checkCollapsedToolbars],
+  ["Measured Boxes without WebGPU", checkBoxSupport],
   ...BOXES.map((box): Part => [`${box[0]} under a finger`, () => checkBoxGestures(box)]),
   ["compact hologram", checkCompactHologram],
   ["Letterpress", checkLetterpress],

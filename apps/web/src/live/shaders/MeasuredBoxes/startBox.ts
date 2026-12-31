@@ -1,5 +1,6 @@
+import type { GpuSession } from "@/gpu";
 import { createFlick } from "@/live/kit/flick";
-import { renderScale, showLive, startGlCanvas, type CanvasSize } from "@/live/kit/glCanvas";
+import { canvasSize, renderScale, showLive, type CanvasSize } from "@/live/kit/glCanvas";
 import { createPace } from "@/live/kit/pace";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
@@ -30,8 +31,8 @@ const HINT_HEIGHT = 24;
 const FOOT = 64;
 const FOOT_EASE = 12;
 /** How long a box takes to fade out for the next, and that to fade in. */
-const LEAVE_MS = 140;
-const ENTER_MS = 320;
+const LEAVE_MS = 105;
+const ENTER_MS = 235;
 /** Under reduced motion, time runs to the still picture in steps this long, for this much of each frame. */
 const STILL_STEP = 1 / 36;
 const STILL_BUDGET_MS = 8;
@@ -64,8 +65,10 @@ export type Scene = {
   /** Seconds until the first event nobody asked for, and between those after it, until someone taps. */
   unasked: { first: number; every: number };
   /** Starts on what it draws with, yielding while the page should not be held. Null where the browser cannot draw it. */
-  build(gl: WebGL2RenderingContext): Generator<undefined, Painter | null, undefined> | null;
+  build(session: GpuSession): Generator<undefined, Painter | null, undefined> | null;
   advance(seconds: number): void;
+  /** True while what a tap set off is still being worked out, so that time does not run on to a still picture without it. */
+  pending?(): boolean;
   /** Someone's tap. `at` is where in the picture, or null from a keyboard. `still` when only one picture will show it. */
   tap(view: View, at: Place | null, still: boolean): Outcome;
   /** The same event, happening by itself. */
@@ -105,7 +108,7 @@ export function shareOf(size: CanvasSize, most: number, detail: number, finest =
   return renderScale(size, most, finer) * detail;
 }
 
-const isTall = ({ width, height }: CanvasSize) => height > width * TALL;
+const isTall = ({ width, height }: Pick<CanvasSize, "width" | "height">) => height > width * TALL;
 
 /** Shows one box at a time on one canvas, starting with what `first` makes. */
 export function startBox({ root, surface, canvas, marks, prompt, status }: BoxParts, first: () => Scene) {
@@ -114,6 +117,7 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
   const flick = createFlick();
   const visited = new Map<() => Scene, Shown>();
   let size: CanvasSize | null = null;
+  let gpu: GpuSession | null = null;
   let foot = 0;
   let grip: Grip | null = null;
   /** The press just ended was a drag, so the click that follows it is not a tap. */
@@ -166,22 +170,28 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
   /** Whether the scene can be drawn; the first time it can, the picture is shown. */
   function prepared(): boolean {
     if (on.painter) return true;
-    const next = on.building?.next();
-    if (!next?.done) return false;
+    if (!on.building) return false;
+    try {
+      const next = on.building.next();
+      if (!next.done) return false;
+      on.painter = next.value;
+    } catch (error) {
+      console.error("Measured Boxes", error);
+    }
     on.building = null;
-    on.painter = next.value;
     showLive(root, surface, on.painter !== null);
     return on.painter !== null;
   }
 
   function draw(): boolean {
-    if (!size || !glCanvas?.ready || !prepared()) return false;
+    if (!size || !gpu || !prepared()) return false;
     const { scale, center, hint, roomy } = framing(size);
     const owed = on.painter!.draw({ size, view: viewFrom(on.yaw, on.pitch), scale, center, detail: on.pace.detail, labels });
     const { height } = size;
     labels.forEach((label, index) => {
       const mark = marks[index]!;
-      mark.style.opacity = label.strength.toFixed(3);
+      const opacity = label.strength.toFixed(3);
+      if (Number(mark.style.opacity) !== Number(opacity)) mark.style.opacity = opacity;
       if (label.strength === 0) return;
       const inside = label.upright && !roomy;
       const x = center[0] + label.x + (inside ? LABEL_INSET : 0);
@@ -193,6 +203,7 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
 
   /** Runs time on toward the still picture, a slice a frame so the page is never held. True while there is more. */
   function settle(): boolean {
+    if (on.settling > 0 && on.scene.pending?.()) return true;
     const until = performance.now() + STILL_BUDGET_MS;
     while (on.settling > 0 && performance.now() < until) {
       on.scene.advance(Math.min(on.settling, STILL_STEP));
@@ -202,6 +213,7 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
   }
 
   function tick(_now: number, elapsed: number) {
+    if (!gpu || !size) return false;
     const footed = isShowing() ? 0 : FOOT;
     const step = Math.min(elapsed / 1000, 0.05);
     foot = reduced.matches || !on.painter || Math.abs(footed - foot) < 0.1 ? footed : foot + (footed - foot) * (1 - Math.exp(-FOOT_EASE * step));
@@ -221,42 +233,54 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
       on.yaw += on.turn * step;
       on.pitch += on.tilt * step;
     }
-    on.pitch = tipped(on.pitch);
+    const pitch = tipped(on.pitch);
+    if (pitch !== on.pitch) on.tilt = 0;
+    on.pitch = pitch;
     on.untilShow -= step;
     if (!on.touched && on.untilShow <= 0) {
       on.untilShow = on.scene.unasked.every;
       on.scene.show(viewFrom(on.yaw, on.pitch));
     }
-    if (on.pace.due()) glCanvas?.afterLayout(draw);
+    if (on.pace.due()) draw();
     return true;
   }
 
-  const loop = visibleLoop(surface, tick);
+  const loop = visibleLoop(surface, tick, { initiallyVisible: false });
 
-  const glCanvas = startGlCanvas(canvas, {
-    maxDpr: 2,
-    depth: false,
-    build: gl => {
-      on.building = on.scene.build(gl);
-      return on.building !== null;
-    },
-    resize: next => {
-      if (!size && isTall(next)) on.pitch = on.scene.opening.tallPitch;
-      size = next;
-      draw();
-      loop.wake();
-    },
-    lost: () => {
-      for (const shown of visited.values()) shown.painter = shown.building = null;
-      letGo();
+  const resize = new ResizeObserver(entries => {
+    const rect = entries[0]?.contentRect;
+    if (!rect?.width || !rect.height) return;
+    if (!size && isTall(rect)) on.pitch = on.scene.opening.tallPitch;
+    size = canvasSize(rect.width, rect.height, window.devicePixelRatio, 2);
+    if (canvas.width !== size.pixelWidth) canvas.width = size.pixelWidth;
+    if (canvas.height !== size.pixelHeight) canvas.height = size.pixelHeight;
+    loop.wake();
+  });
+  resize.observe(canvas);
+
+  function release() {
+    for (const shown of visited.values()) {
+      shown.building?.return(null);
+      shown.painter?.dispose();
+      shown.painter = shown.building = null;
+    }
+    gpu = null;
+  }
+
+  function connect(session: GpuSession | null) {
+    if (gpu) release();
+    letGo();
+    gpu = session;
+    if (!session) {
       loop.sleep();
       showLive(root, surface, false);
-    },
-  });
-
-  if (!glCanvas) {
-    loop.stop();
-    root.dataset.still = "";
+      return;
+    }
+    root.removeAttribute("data-still");
+    root.removeAttribute("data-live");
+    surface.disabled = true;
+    on.building = on.scene.build(session);
+    loop.wake();
   }
 
   let leaving: Animation | null = null;
@@ -272,12 +296,11 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
     status.textContent = "";
     root.toggleAttribute("data-touched", on.touched);
     swapped();
-    if (!glCanvas) return;
+    if (!gpu) return;
     root.removeAttribute("data-live");
     root.removeAttribute("data-still");
     surface.disabled = true;
-    // After a lost context there is nothing to build with until it is back, which builds this one.
-    if (!on.painter && glCanvas.ready) on.building ??= on.scene.build(glCanvas.gl);
+    if (!on.painter) on.building ??= on.scene.build(gpu);
     if (on.painter || !on.building) showLive(root, surface, on.painter !== null);
     if (!reduced.matches) surface.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_MS, easing: "ease-out" });
     draw();
@@ -335,9 +358,10 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
       dragged = true;
       // A finger that lands beside the box and sets off up or down is paging the deck.
       if (event.pointerType === "touch" && !grip.kept && along > across) return letGo();
+      const slop = TAP_SLOP / Math.hypot(across, along);
+      grip.x += (point.x - grip.x) * slop;
+      grip.y += (point.y - grip.y) * slop;
       grip.moved = true;
-      grip.x = point.x;
-      grip.y = point.y;
       surface.dataset.dragging = "";
     }
     on.yaw -= (point.x - grip.x) * TURN_PER_PIXEL;
@@ -427,14 +451,11 @@ export function startBox({ root, surface, canvas, marks, prompt, status }: BoxPa
     surface.removeEventListener("touchmove", holdPage);
     surface.removeEventListener("keydown", key);
     surface.removeEventListener("click", click);
-    for (const { building, painter } of visited.values()) {
-      building?.return(null);
-      painter?.dispose();
-    }
-    glCanvas?.dispose();
+    resize.disconnect();
+    release();
     for (const name of ["live", "still", "touched", "showing"]) delete root.dataset[name];
     delete surface.dataset.dragging;
   }
 
-  return { show, stop };
+  return { show, stop, connect };
 }
