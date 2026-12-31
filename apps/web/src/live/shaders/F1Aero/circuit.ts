@@ -5,7 +5,7 @@ import { meshBuffer } from "./meshBuffer";
 import type { RaceCar } from "./raceCar";
 import { lapLength, station } from "./silverstone";
 
-const vertex = `#version 300 es
+export const circuitVertex = `#version 300 es
 layout(location=0) in vec3 pos;
 layout(location=1) in vec3 paint;
 uniform vec4 pose;
@@ -13,11 +13,11 @@ uniform vec3 across, up, forward, eye;
 uniform vec2 scale;
 out vec2 uv;
 out vec3 ray;
-flat out int kind;
+out float tag;
 void main(){
   uv=paint.xy;
-  kind=int(paint.z);
-  if(kind<0){
+  tag=paint.z;
+  if(tag<0.){
     ray=forward+across*pos.x/scale.x+up*pos.y/scale.y;
     gl_Position=vec4(pos.xy,.999998,1.);
     return;
@@ -29,14 +29,14 @@ void main(){
   gl_Position=vec4(scale*vec2(dot(ray,across),dot(ray,up)),z-.012,z);
 }`;
 
-const fragment = `#version 300 es
+export const circuitFragment = `#version 300 es
 precision highp float;
 uniform sampler2D atlas;
 uniform float blur;
 uniform bool real;
 in vec2 uv;
 in vec3 ray;
-flat in int kind;
+in float tag;
 out vec4 color;
 float line(float d,float width,float px){
   return (1.-smoothstep(width-.5*px,width+.5*px,abs(d)))*min(1.,2.*width/px);
@@ -47,6 +47,7 @@ float noise(vec2 p){
   return fract((s.x+s.y)*s.z);
 }
 void main(){
+  int kind=int(floor(tag+.5));
   vec3 mist=vec3(.84,.88,.9);
   vec3 c;
   if(kind<0){
@@ -143,7 +144,7 @@ function paintAtlas() {
   return canvas;
 }
 
-function scenery() {
+export function scenery() {
   const vertices: number[] = [], indices: number[] = [];
   const ranges: number[] = [];
   function quad() {
@@ -211,7 +212,7 @@ function scenery() {
 }
 
 export function circuit(gl: WebGL2RenderingContext) {
-  const program = linkProgram(gl, vertex, fragment);
+  const program = linkProgram(gl, circuitVertex, circuitFragment);
   if (!program) return null;
   const u = uniformsOf(gl, program, ["across", "up", "forward", "eye", "scale", "pose", "atlas", "real", "blur"]);
   const mesh = meshBuffer(gl, [3, 3]);
