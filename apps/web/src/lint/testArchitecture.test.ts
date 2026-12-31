@@ -9,6 +9,15 @@ function memberName(node: ts.Node): string | undefined {
   if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
 }
 
+function implementationPath(node: ts.Node): boolean {
+  if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
+    const value = ts.isTemplateExpression(node) ? node.templateSpans.at(-1)!.literal.text : node.text;
+    return /\.(?:[cm]?[jt]sx?|s?css)(?:[?#]|$)/i.test(value) && !/(^|\/)(public|dist|fixtures)\//.test(value);
+  }
+  if (ts.isCallExpression(node) || ts.isNewExpression(node)) return node.arguments?.some(implementationPath) ?? false;
+  return ts.isPropertyAccessExpression(node) && node.name.text === "href" && implementationPath(node.expression);
+}
+
 function violations(file: string, text: string): string[] {
   const source = parse(file, text);
   const group = groupOf(file);
@@ -17,12 +26,18 @@ function violations(file: string, text: string): string[] {
   const problems: string[] = [];
   const registrations = new Set(["test", "describe", "it"]);
   const setup = new Set(["beforeEach", "beforeAll"]);
+  const readers = new Set(["readFile", "readFileSync", "file", "mmap", "fetch"]);
   let fakeClock = false;
   function visit(node: ts.Node) {
     if (ts.isImportDeclaration(node)) {
       const clause = node.importClause;
       const bindings = clause?.namedBindings;
       if (clause?.isTypeOnly || (!clause?.name && bindings && ts.isNamedImports(bindings) && bindings.elements.length && bindings.elements.every(item => item.isTypeOnly))) return;
+      if (bindings && ts.isNamedImports(bindings)) {
+        for (const item of bindings.elements) {
+          if (item.propertyName && readers.has(item.propertyName.text)) readers.add(item.name.text);
+        }
+      }
       if (bindings && ts.isNamespaceImport(bindings) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === "bun:test") {
         const prefix = bindings.name.text;
         for (const name of ["test", "describe", "it"]) registrations.add(`${prefix}.${name}`);
@@ -44,6 +59,10 @@ function violations(file: string, text: string): string[] {
     if (!lint && ts.isImportAttribute(node) && node.name.text === "type" && ts.isStringLiteral(node.value) && node.value.text === "text") {
       fail("Import the implementation as code. Source checks belong in src/lint/catalog.");
     }
+    if (!lint && !unit && ts.isCallExpression(node) && node.arguments[0] &&
+      readers.has(memberName(node.expression) ?? node.expression.getText(source)) && implementationPath(node.arguments[0])) {
+      fail("Keep implementation text checks in src/lint/.");
+    }
     if (unit && ts.isCallExpression(node)) {
       const callee = node.expression.getText(source);
       if (/\.use(Fake|Real)Timers$/.test(callee)) fakeClock = callee.endsWith(".useFakeTimers");
@@ -60,6 +79,12 @@ function violations(file: string, text: string): string[] {
     if (specifier && ts.isStringLiteralLike(specifier)) {
       const name = specifier.text;
       if (/^(?:@playwright\/test|playwright(?:-core)?|puppeteer)(?:\/|$)/.test(name)) fail("Register browser behavior in the built browser checks under scripts/.");
+      if (group === "contract" && name === "bun") {
+        const imports = ts.isImportDeclaration(node) && node.importClause?.namedBindings;
+        if (!imports || !ts.isNamedImports(imports) || imports.elements.some(item => /^(spawn|spawnSync|\$)$/.test((item.propertyName ?? item.name).text))) {
+          fail("Use an integration test for Bun process APIs.");
+        }
+      }
       if (group !== "integration" && /^(?:(?:node:)?(?:child_process|worker_threads)|happy-dom|jsdom|@testing-library\/react|react-dom\/client)(?:\/|$)/.test(name)) {
         fail("Move runtime tests to an integration test.");
       }
@@ -70,9 +95,9 @@ function violations(file: string, text: string): string[] {
     }
     const bun = ts.isIdentifier(node) && node.text === "Bun" && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node);
     const globalBun = memberName(node) === "Bun" && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && node.expression.getText(source) === "globalThis";
-    if (unit && (bun || globalBun) && !ts.isTypeOfExpression(node.parent)) {
+    if (group !== "integration" && (bun || globalBun) && !ts.isTypeOfExpression(node.parent)) {
       const property = memberName(node.parent);
-      if (!property || /^(file|mmap|write|spawn|spawnSync|\$)$/.test(property)) {
+      if (!property || /^(spawn|spawnSync|\$)$/.test(property) || (unit && /^(file|mmap|write)$/.test(property))) {
         fail("Exercise the imported component. Use src/lint/catalog for source contracts or scripts/ for integration tests.");
       }
     }
@@ -98,7 +123,7 @@ test("CI runs each web group once", async () => {
     jobs: { test: { steps: { run?: string; env?: { SUITES?: string } }[]; strategy: { matrix: { include: { groups?: string }[] } } } };
   };
   const step = workflow.jobs.test.steps.find(step => step.env?.SUITES === "${{ matrix.groups }}");
-  expect(step?.run).toContain('bun run --cwd apps/web test:group "${suites[@]}"');
+  expect(step?.run).toMatch(/^\s*bun\s+[^#\n]*\btest:group\s+["']?\$\{suites\[@\]\}/m);
   const selected = workflow.jobs.test.strategy.matrix.include.flatMap(job => job.groups?.split(" ") ?? []);
   expect(selected.sort()).toEqual([...groups].sort());
 });
@@ -155,4 +180,18 @@ test("web tests have one supported location and runtime", () => {
   const code = 'import { createRoot } from "react-dom/client"';
   expect(violations("src/app/A.test.ts", code)).toHaveLength(1);
   expect(violations("src/app/A.integration.test.ts", code)).toEqual([]);
+});
+
+test("contracts read source and integrations launch processes", () => {
+  const contract = "src/lint/app/A.test.ts";
+  const integration = "scripts/A.test.ts";
+  for (const code of ['Bun.spawn(["bun"])', "Bun.$`pwd`", 'import { spawnSync as run } from "bun"', "const { spawn } = Bun"]) {
+    expect(violations(contract, code)).not.toEqual([]);
+    expect(violations(integration, code)).toEqual([]);
+  }
+  for (const code of ['Bun.file("./Button.tsx")', 'import { readFile as read } from "node:fs"; read(path.join(root, "Button.css"))', 'fs.readFileSync("./Button.ts")']) {
+    expect(violations(contract, code)).toEqual([]);
+    expect(violations(integration, code)).not.toEqual([]);
+  }
+  expect(violations(integration, 'Bun.file("./fixtures/sample.ts"); fs.readFileSync("dist/app.js")')).toEqual([]);
 });
