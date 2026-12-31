@@ -1,3 +1,4 @@
+import { checkedPage } from "./checkedPage.ts";
 import path from "node:path";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
@@ -214,7 +215,7 @@ function besideShown(page: Page): Promise<string[]> {
 }
 
 async function checkPortableHologram() {
-  const page = await browser.newPage(PHONE);
+  const page = await checkedPage(browser, PHONE);
   const slug = "particles/GandalfHologram";
   const sources = await Bun.file(path.join(webRoot, "dist/code", slug + ".json")).json() as SourceFile[];
   const [source] = sources;
@@ -357,7 +358,7 @@ async function checkPaintedBuffer(canvas: Locator, previousHeight = 0) {
 }
 
 async function checkCompactHologram() {
-  const page = await browser.newPage({ ...STILL, viewport: { width: 568, height: 320 } });
+  const page = await checkedPage(browser, { ...STILL, viewport: { width: 568, height: 320 } });
   const card = await openPage(page, "particles/GandalfHologram");
   const canvas = await checkHologramStage(card, 568, 320);
   if (canvas) {
@@ -378,7 +379,7 @@ async function checkLargeText() {
   const largeText = await chromium.launch({ args: ["--blink-settings=defaultFontSize=32"] });
   try {
     for (const [width, height] of [[320, 280], [375, 375]] as const) {
-      const page = await largeText.newPage({ ...STILL, viewport: { width, height } });
+      const page = await checkedPage(largeText, { ...STILL, viewport: { width, height } });
       const card = await openPage(page, "particles/GandalfHologram");
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
       const rootFont = await page.evaluate(() => getComputedStyle(document.documentElement).fontSize);
@@ -414,7 +415,7 @@ async function checkLargeText() {
 }
 
 async function checkGallery() {
-  const page = await browser.newPage(PHONE);
+  const page = await checkedPage(browser, PHONE);
   await page.goto(url!);
   // The page loads before the deck renders its cards, which a busy machine shows.
   await page.locator("article[data-deck-card]").first().waitFor();
@@ -545,7 +546,7 @@ async function checkGallery() {
 
 /** Every `step`th card's page from the `from`th: at rest, its preview fits unscaled, clear of the toolbars and the pages beside it. */
 async function checkCards(from: number, step: number) {
-  const page = await browser.newPage(PHONE);
+  const page = await checkedPage(browser, PHONE);
   const search = page.getByRole("searchbox", { name: "Search components" });
   const cards = (await readLiveCards(path.join(webRoot, "src/live"))).filter((_, index) => index % step === from);
   for (const { slug, title } of cards) {
@@ -671,7 +672,7 @@ function dragger(page: Page, send: Awaited<ReturnType<typeof fingers>>) {
 }
 
 async function checkGestures() {
-  const page = await browser.newPage(PHONE);
+  const page = await checkedPage(browser, PHONE);
   // A square holds an SVG, so the finger lands on a child of the draggable item.
   const tidy = await openPage(page, "tools/SpacingTidy");
   const square = tidy.getByRole("button", { name: "Square 1", exact: true });
@@ -769,7 +770,7 @@ async function checkGestures() {
 }
 
 async function checkWorldGestures() {
-  const page = await browser.newPage(COARSE);
+  const page = await checkedPage(browser, COARSE);
   const send = await fingers(page);
   const dragFrom = dragger(page, send);
   // Tiny Worlds keeps a finger it is using: a sideways spin of the overview, and any drag while zoomed in, walking, or driving.
@@ -804,7 +805,7 @@ const BOXES = [
 ] as const;
 
 async function checkBoxSupport() {
-  const page = await browser.newPage(STILL);
+  const page = await checkedPage(browser, STILL);
   await page.addInitScript(() => Object.defineProperty(navigator, "gpu", { value: undefined }));
   const card = await openPage(page, "shaders/MeasuredBoxes");
   await card.getByText("Measured Boxes needs WebGPU").waitFor({ timeout: SETTLE_TIMEOUT_MS });
@@ -825,7 +826,7 @@ async function checkBoxGestures(box: (typeof BOXES)[number]) {
 
 async function turnBox([title, name]: (typeof BOXES)[number], host: typeof browser) {
   // Still, it is drawn only when something turns it.
-  const page = await host.newPage({ ...COARSE, reducedMotion: "reduce" });
+  const page = await checkedPage(host, { ...COARSE, reducedMotion: "reduce" });
   const dragFrom = dragger(page, await fingers(page));
   const card = await openPage(page, "shaders/MeasuredBoxes");
   await card.getByRole("radio", { name: title, exact: true }).check();
@@ -863,7 +864,7 @@ async function turnBox([title, name]: (typeof BOXES)[number], host: typeof brows
 
 /** F1 Aero's page under a finger, its car paused: it is drawn again only when something moves it, where moving air has a runner without a GPU draw it all along. */
 async function openAero() {
-  const page = await browser.newPage(COARSE);
+  const page = await checkedPage(browser, COARSE);
   const send = await fingers(page);
   const card = await openPage(page, "shaders/F1Aero");
   await card.locator("[data-ready] canvas").waitFor({ timeout: SETTLE_TIMEOUT_MS });
@@ -977,7 +978,7 @@ async function checkAeroDismissal() {
 }
 
 async function checkLetterpress() {
-  const page = await browser.newPage(PHONE);
+  const page = await checkedPage(browser, PHONE);
   const send = await fingers(page);
   await page.addInitScript(() => { Math.random = () => 0; });
   for (const [width, height] of [[320, 320], [667, 375], [390, 390]] as const) {
@@ -1171,7 +1172,7 @@ async function checkLetterpress() {
  * partly in the layout viewport, until a finger pulls the page toward them.
  */
 async function checkCollapsedToolbars() {
-  const page = await browser.newPage(SAFARI);
+  const page = await checkedPage(browser, SAFARI);
   await page.addInitScript(() => {
     const supports = CSS.supports.bind(CSS) as (...args: string[]) => boolean;
     CSS.supports = ((...args: string[]) => args[0] === "-webkit-touch-callout" || supports(...args)) as typeof CSS.supports;
@@ -1304,7 +1305,7 @@ async function checkCollapsedToolbars() {
 
 /** Tactile Controls' menu folds to its card, whatever the screen's width: clear of the button below it, with every item free to tap. */
 async function checkFoldedMenu(viewport: { width: number; height: number }) {
-  const page = await browser.newPage({ ...PHONE, viewport });
+  const page = await checkedPage(browser, { ...PHONE, viewport });
   const card = await openPage(page, "tactile");
   await card.getByRole("button", { name: "Open site menu" }).tap();
   const menu = card.getByRole("navigation", { name: "site menu" });
@@ -1326,7 +1327,6 @@ async function checkFoldedMenu(viewport: { width: number; height: number }) {
 
 const CARD_SHARES = 3;
 const cardShare = (share: number): Part => [`cards ${share}/${CARD_SHARES}`, () => checkCards(share - 1, CARD_SHARES)];
-/** The four scenes a runner draws slowest come first, so each of four shards takes one of them. */
 const parts: Part[] = [
   ["pulling F1 Aero's controls up", checkAeroPull],
   ["sliding F1 Aero's controls", checkAeroSliders],
@@ -1350,7 +1350,7 @@ const parts: Part[] = [
 
 try {
   // Four cores a lane: a page starved of them by the page beside it settles late and fails for no fault of its own.
-  await runParts(parts, Math.max(1, Math.floor(availableParallelism() / 4)));
+  await runParts("phone", parts, Math.max(1, Math.floor(availableParallelism() / 4)));
 } finally {
   await browser.close();
   await server.close();

@@ -1,6 +1,4 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { placeUnseen } from "./placeUnseen";
 
 /** Stands in for the frame loop: holds what was asked for and runs it a frame at a time, as a browser would. */
@@ -61,22 +59,5 @@ describe("placeUnseen", () => {
     nextFrame();
     nextFrame();
     expect(deck.placing()).toBe(false);
-  });
-});
-
-describe("the pages a landing hides", () => {
-  const read = (file: string) => readFile(path.resolve(import.meta.dirname, file), "utf8");
-
-  test("are every card but the open one, which is marked as current", async () => {
-    expect(await read("CardDeck.module.css")).toMatch(
-      /\.scroller\[data-placing\] \.content > :not\(\[data-current\]\) \{\s*visibility: hidden;\s*\}/,
-    );
-    expect(await read("DeckCard.tsx")).toContain("data-current={current || undefined}");
-  });
-
-  test("are hidden only when a flight lands, as the pages are placed", async () => {
-    const deck = await read("CardDeck.tsx");
-    expect(deck.match(/placeUnseen\(/g)).toHaveLength(1);
-    expect(deck).toMatch(/const landPages = \(\) => \{\s*placeUnseen\(scroller\);/);
   });
 });

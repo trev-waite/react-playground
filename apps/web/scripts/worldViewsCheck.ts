@@ -1,3 +1,4 @@
+import { checkedPage } from "./checkedPage.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -46,7 +47,7 @@ const browser = await chromium.launch();
 const failures: string[] = [];
 let views: View[] = [];
 try {
-  const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } });
+  const page = await checkedPage(browser, { viewport: { width: WIDTH, height: HEIGHT } });
   page.on("pageerror", error => failures.push(`page error: ${error.message}`));
   // Any same-origin document can import the source modules through Vite.
   await page.goto(new URL("/favicon.svg", origin).href);

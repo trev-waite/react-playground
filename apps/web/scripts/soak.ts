@@ -1,3 +1,4 @@
+import { soakCommand } from "./shard";
 import { existsSync } from "node:fs";
 import { appendFile, mkdtemp, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
@@ -35,6 +36,7 @@ if (!check || !known.includes(check)) {
   throw new Error(`Name the check to soak: bun run check:soak [--runs 12] [--parallel n] <check> [its flags]. One of: ${known.join(", ")}.`);
 }
 const command = [check, ...rest].join(" ");
+const reproduce = soakCommand(check, rest, process.env.BROWSER_TIMINGS);
 const runs = Number(values.runs);
 const parallel = Number(values.parallel);
 if (!Number.isInteger(runs) || runs < 1 || !Number.isInteger(parallel) || parallel < 1) {
@@ -82,7 +84,7 @@ const verdict =
       ? `${command} failed ${failed} of ${runs} soak runs: a race, in the page or the check. A rerun would only hide it; fix the cause.`
       : values["failed-once"]
         ? `${command} failed once but passed all ${runs} soak runs: a race rarer than that, or one only a first run meets. ` +
-            `A rerun would only hide it; soak it locally with more runs (bun run check:soak --runs 40 ${command}) and fix the cause.`
+            `A rerun would only hide it; soak it locally with more runs (\`${reproduce}\`) and fix the cause.`
         : `${command} passed all ${runs} soak runs.`;
 console.log(`\n${verdict} (${parallel} at a time)`);
 for (const [error, logged] of failures) {

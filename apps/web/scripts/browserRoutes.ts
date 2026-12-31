@@ -1,3 +1,4 @@
+import { checkedPage } from "./checkedPage.ts";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { chromium, webkit, type BrowserContextOptions, type Page } from "playwright";
@@ -5,7 +6,6 @@ import { preview } from "vite";
 import { livePath, routeTitle, SITE_TITLE } from "../src/lib/liveRoutes.ts";
 import { readLiveCards, type BuildCard } from "../vite/liveCards.ts";
 import { deckCard, deckTile } from "./deckCards.ts";
-import { limitRewrittenIndices } from "./rewrittenIndices.ts";
 import { runParts, type Part } from "./shard.ts";
 
 /**
@@ -134,7 +134,7 @@ async function checkLetterRegrab() {
   const start = Date.now();
   await context.clock.install({ time: start });
   await context.clock.pauseAt(start + 1000);
-  const page = await context.newPage();
+  const page = await checkedPage(context);
   stopped.add(page);
   page.on("pageerror", error => failures.push(`page error: ${error.message}`));
   await page.goto(`${origin}${livePath(LETTERPRESS)}`);
@@ -704,7 +704,7 @@ async function checkAirLab(page: Page) {
 async function checkInWebKit() {
   const engine = await webkit.launch();
   try {
-    const page = await engine.newPage({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1, hasTouch: true });
+    const page = await checkedPage(engine, { viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1, hasTouch: true });
     const route = livePath(LETTERPRESS);
     await page.goto(`${origin}${route}`);
     await settle(page, current => current.path === route && isPageOf(current, LETTERPRESS));
@@ -746,8 +746,7 @@ async function checkInWebKit() {
 function onPage(run: (page: Page) => Promise<void>, options: BrowserContextOptions = {}) {
   return async () => {
     const context = await browser.newContext({ viewport: VIEWPORT, ...options });
-    await limitRewrittenIndices(context);
-    const page = await context.newPage();
+    const page = await checkedPage(context);
     page.on("pageerror", error => failures.push(`page error: ${error.message}`));
     await run(page);
     await context.close();
@@ -810,7 +809,7 @@ async function checkInterruptions() {
   const start = Date.now();
   await flights.clock.install({ time: start });
   await flights.clock.pauseAt(start + 1000);
-  const flight = await flights.newPage();
+  const flight = await checkedPage(flights);
   stopped.add(flight);
   flight.on("pageerror", error => failures.push(`page error: ${error.message}`));
 
@@ -1061,7 +1060,6 @@ async function checkHiddenForward(revisit: Page) {
 }
 
 const CALM = { reducedMotion: "reduce" } as const;
-/** The scenes a runner draws slowest come first, so each shard takes one of them. */
 const parts: Part[] = [
   ["F1 Aero's vortices", onPage(checkF1Vortices, CALM)],
   ["F1 Aero's pressure", onPage(checkF1Pressure, { ...CALM, hasTouch: true })],
@@ -1082,7 +1080,7 @@ const parts: Part[] = [
 if (process.argv.includes("--webkit")) parts.push(["WebKit", checkInWebKit]);
 
 try {
-  await runParts(parts);
+  await runParts("routes", parts);
 } finally {
   await browser.close();
   await server.close();

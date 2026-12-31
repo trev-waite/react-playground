@@ -2,6 +2,7 @@ import { describe, test } from "bun:test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { previews } from "./catalog/previews";
 import { lineOf, report, SRC, sources } from "./source";
 import { defaultFunction, exportedConst, exportedNames, importedNames, importsAsItself, parse, rendersElement } from "./syntax";
 
@@ -13,15 +14,7 @@ import { defaultFunction, exportedConst, exportedNames, importedNames, importsAs
  * knowing it exists.
  */
 
-const PREVIEW = /^live\/([^/]+)\/([^/]+)\/preview\.tsx$/;
 const KIT = "kit";
-
-async function previews() {
-  return (await sources(["live"], "**/preview.tsx")).map(source => {
-    const [, folder, name] = PREVIEW.exec(source.file) ?? [];
-    return { ...source, folder, name, syntax: parse(source.file, source.text) };
-  });
-}
 
 function isFamilyFolder(folder: string): boolean {
   return existsSync(path.join(SRC, "live", folder, "family.ts"));
@@ -34,7 +27,7 @@ function same(a: string[], b: string[]): boolean {
 describe("card contract", () => {
   test("each preview sits at live/<folder>/<Name>/preview.tsx, beside the <Name>.tsx that exports <Name>", async () => {
     const violations: string[] = [];
-    for (const { file, folder, name } of await previews()) {
+    for (const { file, folder, name } of previews) {
       if (!folder || !name) {
         violations.push(`${file} is not at live/<folder>/<Name>/preview.tsx, so it has no slug or page.`);
         continue;
@@ -73,7 +66,7 @@ describe("card contract", () => {
 
   test("a preview types its meta: CardMeta for its own card, FamilyMemberMeta inside a family folder", async () => {
     const violations: string[] = [];
-    for (const { file, text, folder, name, syntax } of await previews()) {
+    for (const { file, text, folder, name, syntax } of previews) {
       if (!folder || !name || folder === KIT) continue;
       const expected = isFamilyFolder(folder) ? "FamilyMemberMeta" : "CardMeta";
       const meta = exportedConst(syntax, "meta");
@@ -102,7 +95,7 @@ describe("card contract", () => {
 
   test("a preview exports only meta and a default <Name>Preview() that takes no props and renders <Name>", async () => {
     const violations: string[] = [];
-    for (const { file, folder, name, syntax } of await previews()) {
+    for (const { file, folder, name, syntax } of previews) {
       if (!folder || !name || folder === KIT) continue;
       const exported = exportedNames(syntax);
       if (!same(exported, ["meta", "default"])) {

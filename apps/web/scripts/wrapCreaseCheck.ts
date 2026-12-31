@@ -1,3 +1,4 @@
+import { checkedPage } from "./checkedPage.ts";
 import { chromium } from "playwright";
 import {
   boxCreases,
@@ -88,7 +89,7 @@ function runs(): Run[] {
 const browser = await chromium.launch();
 const failures: string[] = [];
 try {
-  const page = await browser.newPage();
+  const page = await checkedPage(browser);
   const all = runs();
   const placed = await page.evaluate(
     ({ all, sources }) => {

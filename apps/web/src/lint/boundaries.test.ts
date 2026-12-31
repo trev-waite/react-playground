@@ -278,7 +278,11 @@ describe("workspace packages", () => {
     report(built.filter(name => !inCi.includes(name)).map(name => `check:built runs ${name}, but no CI step does; add one to .github/workflows/ci.yml.`));
     // A check split over jobs is whole only if each of its shares has one.
     const shards = Object.values(workflow.jobs).flatMap(({ strategy }) => strategy?.matrix?.include ?? []).filter(({ shard }) => shard);
+    const shares = new Set<string>();
     report(shards.flatMap(({ checks, shard }) => {
+      const key = `${checks} ${shard}`;
+      if (shares.has(key)) return [`CI runs ${key} more than once.`];
+      shares.add(key);
       const count = Number(shard!.split("/")[1]);
       return Array.from({ length: count }, (_, index) => `${index + 1}/${count}`)
         .filter(share => !shards.some(each => each.checks === checks && each.shard === share))

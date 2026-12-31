@@ -1,17 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import path from "node:path";
+import { componentStyles } from "./styles";
 import { cssRules, declarations, ruleFor, splitTopLevel, stripCssComments } from "@/lint/source";
 
-const css = await Bun.file(path.join(import.meta.dir, "MenuPill.module.css")).text();
-const component = await Bun.file(path.join(import.meta.dir, "MenuPill.tsx")).text();
-
-/** The duration, easing and delay a rule's `transition` gives one property. */
-function timingOf(selector: string, property: string): string {
-  const parts = declarations(ruleFor(css, selector).body, "transition").flatMap(splitTopLevel);
-  const part = parts.find(entry => entry.split(/\s+/)[0] === property);
-  if (!part) throw new Error(`"${selector}" does not transition ${property}`);
-  return part.slice(property.length).trim();
-}
+const { css, timingOf, inlineProperties } = await componentStyles("tactile/MenuPill");
 
 function revealProperties(selector: string): string[] {
   const [value] = declarations(ruleFor(css, selector).body, "--reveal-transition");
@@ -24,10 +15,11 @@ describe("MenuPill motion contract", () => {
     expect(timingOf(".links", "clip-path")).toBe(timingOf(".pill", "width"));
   });
 
-  test("open and close timing has one source, revealTiming.ts", () => {
+  test("open and close timing has one source, revealTiming.ts", async () => {
+    const inline = await inlineProperties();
     for (const name of ["--open-duration", "--close-duration", "--open-ease", "--close-ease", "--pill-closed-width"]) {
       expect(stripCssComments(css)).not.toContain(`${name}:`);
-      expect(component).toContain(`"${name}"`);
+      expect(inline.has(name), name).toBe(true);
     }
   });
 

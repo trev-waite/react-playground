@@ -1,3 +1,4 @@
+import { checkedPage } from "./checkedPage.ts";
 import path from "node:path";
 import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { preview } from "vite";
@@ -46,7 +47,7 @@ let slow = 0;
 
 /** A page in a context of its own, with the flight recorder. */
 async function recordingPage(options: BrowserContextOptions) {
-  const page = await (await browser.newContext(options)).newPage();
+  const page = await checkedPage(await browser.newContext(options));
   await page.addInitScript(installFlightRecorder);
   await page.addInitScript(installOffscreenWatch);
   return page;
@@ -231,7 +232,7 @@ const parts: Part[] = [
 
 try {
   // One at a time: a flight is judged frame by frame, and another beside it would take its frames.
-  await runParts(parts);
+  await runParts("flights", parts);
 } finally {
   await browser.close();
   await server.close();

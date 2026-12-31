@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import path from "node:path";
-import { previewMeta } from "../../vite/previewMetaPlugin";
-import { CARD_SWATCHES, cardSwatch, type CardSwatch, type CardSwatchName } from "../lib/cardSwatches";
-import type { CardTheme, FamilyMeta, HexColor, SiteTheme } from "../lib/types";
+import { previews } from "./previews";
+import { SRC } from "../source";
+import { previewMeta } from "../../../vite/previewMetaPlugin";
+import { CARD_SWATCHES, cardSwatch, type CardSwatch, type CardSwatchName } from "../../lib/cardSwatches";
+import type { CardTheme, FamilyMeta, HexColor, SiteTheme } from "../../lib/types";
 
 /** WCAG 1.4.11: what identifies a component stands 3:1 apart from what is next to it. */
 const COMPONENT_CONTRAST = 3;
@@ -16,7 +18,7 @@ const MAX_SWATCHES = 5;
 /** White and black: the same on both sites, for components that set their own color. */
 const NEUTRALS: CardSwatchName[] = ["paper", "night"];
 
-const liveRoot = import.meta.dir;
+const liveRoot = path.join(SRC, "live");
 const web = path.join(liveRoot, "../..");
 const SITE_THEMES: SiteTheme[] = ["light", "dark"];
 
@@ -32,23 +34,18 @@ async function families(): Promise<Map<string, FamilyMeta>> {
   return found;
 }
 
-async function previews(): Promise<{ slug: string; folder: string; meta: Record<string, unknown> }[]> {
-  const found = [];
-  for await (const file of new Glob("**/preview.tsx").scan({ cwd: liveRoot })) {
-    const fullPath = path.join(liveRoot, file);
-    const meta = previewMeta(await Bun.file(fullPath).text(), fullPath) as Record<string, unknown> | undefined;
-    const slug = path.dirname(file);
-    found.push({ slug, folder: slug.split("/")[0]!, meta: meta ?? {} });
-  }
-  return found;
-}
+const familyIndex = await families();
+const previewIndex = previews.map(({ file, text }) => {
+  const meta = previewMeta(text, path.join(SRC, file)) as Record<string, unknown> | undefined;
+  const slug = path.dirname(path.relative("live", file));
+  return { slug, folder: slug.split("/")[0]!, meta: meta ?? {} };
+});
 
 /** Every card on the deck: each family, and each component outside one. */
-async function cards(): Promise<Card[]> {
-  const familyMetas = await families();
-  const lone = (await previews()).filter(preview => !familyMetas.has(preview.folder));
+function cards(): Card[] {
+  const lone = previewIndex.filter(preview => !familyIndex.has(preview.folder));
   return [
-    ...[...familyMetas].map(([folder, meta]) => ({ name: `${folder}/family.ts`, surface: meta.surface })),
+    ...[...familyIndex].map(([folder, meta]) => ({ name: `${folder}/family.ts`, surface: meta.surface })),
     ...lone.map(preview => ({ name: `${preview.slug}/preview.tsx`, surface: preview.meta.surface })),
   ];
 }
@@ -114,10 +111,10 @@ const HEX = /^#[0-9a-f]{6}$/i;
 type Surface = { label: string; swatch: CardSwatch; content: HexColor[] };
 
 /** Each card's surface on each site theme, or the reason it has none. */
-async function surfaces(): Promise<{ surfaces: Surface[]; problems: string[] }> {
+function surfaces(): { surfaces: Surface[]; problems: string[] } {
   const found: Surface[] = [];
   const problems: string[] = [];
-  for (const card of await cards()) {
+  for (const card of cards()) {
     for (const site of SITE_THEMES) {
       const label = `${card.name} ${site}`;
       const declared = (card.surface as Record<string, { swatch?: unknown; ground?: unknown; content?: unknown }> | undefined)?.[site];
@@ -140,6 +137,8 @@ async function surfaces(): Promise<{ surfaces: Surface[]; problems: string[] }> 
 const palette = SITE_THEMES.flatMap(site =>
   Object.entries(CARD_SWATCHES[site]).map(([name, swatch]: [string, CardSwatch]) => ({ label: `${site}.${name}`, site, swatch })),
 );
+
+const surfaceIndex = surfaces();
 
 describe("Card swatches", () => {
   test(`each site theme offers at most ${MAX_SWATCHES} swatches`, () => {
@@ -177,19 +176,19 @@ describe("Card swatches", () => {
 });
 
 describe("Live card surfaces", () => {
-  test("every card picks a swatch and lists its component's colors for both site themes", async () => {
-    expect((await surfaces()).problems).toEqual([]);
+  test("every card picks a swatch and lists its component's colors for both site themes", () => {
+    expect(surfaceIndex.problems).toEqual([]);
   });
 
-  test("a family member leaves the card's look to its family", async () => {
-    const familyFolders = new Set((await families()).keys());
-    const members = (await previews()).filter(preview => familyFolders.has(preview.folder));
+  test("a family member leaves the card's look to its family", () => {
+    const familyFolders = new Set(familyIndex.keys());
+    const members = previewIndex.filter(preview => familyFolders.has(preview.folder));
     expect(members.filter(member => "surface" in member.meta).map(member => member.slug)).toEqual([]);
   });
 
   test(`a card's own ground keeps footer text at ${TEXT_CONTRAST}:1`, async () => {
     const footer = await footers();
-    const faint = (await surfaces()).surfaces.flatMap(({ label, swatch }) => {
+    const faint = surfaceIndex.surfaces.flatMap(({ label, swatch }) => {
       const { ink, bar } = footer[swatch.theme];
       const text = contrast(ink, over(swatch.background, bar.color, bar.alpha));
       return text < TEXT_CONTRAST ? [`${label}: footer text on ${swatch.background} is ${text.toFixed(2)}:1`] : [];
@@ -197,8 +196,8 @@ describe("Live card surfaces", () => {
     expect(faint).toEqual([]);
   });
 
-  test(`the component stands ${COMPONENT_CONTRAST}:1 apart from its card`, async () => {
-    const faint = (await surfaces()).surfaces.flatMap(({ label, swatch, content }) =>
+  test(`the component stands ${COMPONENT_CONTRAST}:1 apart from its card`, () => {
+    const faint = surfaceIndex.surfaces.flatMap(({ label, swatch, content }) =>
       content
         .map(color => ({ color, ratio: contrast(color, swatch.background) }))
         .filter(({ ratio }) => ratio < COMPONENT_CONTRAST)

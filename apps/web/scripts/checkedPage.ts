@@ -1,4 +1,4 @@
-import type { BrowserContext } from "playwright";
+import type { Browser, BrowserContext, BrowserContextOptions } from "playwright";
 
 /**
  * Safari may end a page that holds about 1.5 GB on an iPhone, less on one with little memory: https://webkit.org/b/277848.
@@ -7,14 +7,32 @@ import type { BrowserContext } from "playwright";
  * once: F1 Aero wrote 722 MB a frame, held 3.5 GB and crashed. This limit keeps them near a tenth of what a page may hold.
  */
 const MAX_MB = 32;
+const FAILURE = "[Safari index budget]";
+const guarded = new WeakSet<BrowserContext>();
+
+/** All built checks share the budget, including those that do not otherwise collect page errors. */
+export async function checkedPage(host: Browser | BrowserContext, options?: BrowserContextOptions) {
+  const page = await host.newPage(options);
+  const context = page.context();
+  if (guarded.has(context)) return page;
+  guarded.add(context);
+  context.on("weberror", error => {
+    if (error.error().message.includes(FAILURE)) {
+      console.error(error.error().message);
+      process.exitCode = 1;
+    }
+  });
+  await limitRewrittenIndices(context);
+  return page;
+}
 
 /** Raises a page error once a frame would have Safari rewrite too many indices. Any browser can count them, so the check needs no Mac. */
-export function limitRewrittenIndices(context: BrowserContext) {
-  return context.addInitScript(maxMb => {
+function limitRewrittenIndices(context: BrowserContext) {
+  return context.addInitScript(({ maxMb, failure }) => {
     const flat = new WeakSet<WebGLShader | WebGLProgram>();
     const current = new WeakMap<WebGL2RenderingContext, WebGLProgram | null>();
     const gl = WebGL2RenderingContext.prototype;
-    const { shaderSource, attachShader, useProgram, drawElements, drawElementsInstanced } = gl;
+    const { shaderSource, attachShader, useProgram, drawElements, drawElementsInstanced, drawRangeElements } = gl;
     let bytes = 0,
       draws = 0,
       reported = false;
@@ -28,7 +46,7 @@ export function limitRewrittenIndices(context: BrowserContext) {
       if (bytes <= maxMb * 2 ** 20) return;
       reported = true;
       const card = context.canvas instanceof HTMLCanvasElement && context.canvas.closest("[data-deck-card]")?.getAttribute("data-deck-card");
-      reportError(new Error(`${card || "a canvas"} would have Safari rewrite over ${maxMb} MB of indices in a frame. Far more has crashed iPhones. Pass its flat shader values as plain ones, or draw fewer ranges of a large mesh.`));
+      reportError(new Error(`${failure} ${card || "a canvas"} would have Safari rewrite over ${maxMb} MB of indices in a frame. Far more has crashed iPhones. Pass its flat shader values as plain ones, or draw fewer ranges of a large mesh.`));
     }
     gl.shaderSource = function (shader, source) {
       if (/^\s*flat\s+(in|out)\b/m.test(source)) flat.add(shader);
@@ -46,9 +64,13 @@ export function limitRewrittenIndices(context: BrowserContext) {
       count(this, mode, indices, type, offset);
       drawElements.call(this, mode, indices, type, offset);
     };
+    gl.drawRangeElements = function (mode, start, end, indices, type, offset) {
+      count(this, mode, indices, type, offset);
+      drawRangeElements.call(this, mode, start, end, indices, type, offset);
+    };
     gl.drawElementsInstanced = function (mode, indices, type, offset, instances) {
       count(this, mode, indices, type, offset);
       drawElementsInstanced.call(this, mode, indices, type, offset, instances);
     };
-  }, MAX_MB);
+  }, { maxMb: MAX_MB, failure: FAILURE });
 }

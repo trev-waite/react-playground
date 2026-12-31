@@ -8,6 +8,7 @@
     "build": "vite build",
     "start": "wrangler dev --port 3000",
     "test": "bun test --timeout 30000 --parallel",
+    "test:group": "bun scripts/testGroups.ts",
     "typecheck": "tsc -p tsconfig.json",
     "aero:bake": "bun scripts/aero/bake.ts",
     "air:check": "bun scripts/aero/bench/climb.ts",

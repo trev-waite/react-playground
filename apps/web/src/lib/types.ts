@@ -28,7 +28,7 @@ type CardSurface = {
 /**
  * A card's surface on the light site and on the dark site. Both are required:
  * only the card knows which swatch keeps its own component readable.
- * `src/live/surfaces.test.ts` holds every surface to the same contrast bar.
+ * `src/lint/catalog/surfaces.test.ts` holds every surface to the same contrast bar.
  */
 export type CardSurfaces = Record<SiteTheme, CardSurface>;
 

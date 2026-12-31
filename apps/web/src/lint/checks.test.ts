@@ -13,6 +13,17 @@ const CLOCK_ALLOW = "clock-allow:";
 const SLEEP = /\bwaitForTimeout\(|\bBun\.sleep(?:Sync)?\(|\bnew Promise\b[^;]{0,160}?\bsetTimeout\(|["'](?:node:)?timers\/promises["']/g;
 
 describe("browser checks lint", () => {
+  test("built browser checks open pages with the shared Safari index budget", async () => {
+    const violations: string[] = [];
+    for (const { file, text } of await sources(["../scripts"], "**/*.ts")) {
+      if (file === "../scripts/checkedPage.ts" || file.includes("/og/") || file.includes("/aero/bench/")) continue;
+      for (const match of text.matchAll(/\.newPage\s*\(/g)) {
+        violations.push(`${file}:${lineOf(text, match.index)} use checkedPage from scripts/checkedPage.ts so every card gets the Safari index budget.`);
+      }
+    }
+    report(violations);
+  });
+
   test("checks wait on the page, not the clock", async () => {
     const violations: string[] = [];
     for (const { file, text } of await sources(["../scripts"], "**/*.ts")) {
