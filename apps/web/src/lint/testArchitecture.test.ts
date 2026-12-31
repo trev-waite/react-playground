@@ -9,12 +9,18 @@ function violations(file: string, text: string): string[] {
   const unit = groupOf(file) === "unit";
   const problems: string[] = [];
   const registrations = new Set(["test", "describe", "it"]);
+  const setup = new Set(["beforeEach", "beforeAll"]);
   let fakeClock = false;
   function visit(node: ts.Node) {
     if (ts.isImportDeclaration(node)) {
       const clause = node.importClause;
       const bindings = clause?.namedBindings;
       if (clause?.isTypeOnly || (!clause?.name && bindings && ts.isNamedImports(bindings) && bindings.elements.length && bindings.elements.every(item => item.isTypeOnly))) return;
+      if (bindings && ts.isNamespaceImport(bindings) && ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === "bun:test") {
+        const prefix = bindings.name.text;
+        for (const name of ["test", "describe", "it"]) registrations.add(`${prefix}.${name}`);
+        for (const name of ["beforeEach", "beforeAll"]) setup.add(`${prefix}.${name}`);
+      }
     }
     const previousClock = fakeClock;
     function fail(message: string) {
@@ -24,7 +30,7 @@ function violations(file: string, text: string): string[] {
     if (ts.isImportSpecifier(node) && registrations.has((node.propertyName ?? node.name).text)) registrations.add(node.name.text);
     if (ts.isPropertyAccessExpression(node) && /^(only|skip|todo|skipIf|todoIf|if|failing)$/.test(node.name.text)) {
       let base = node.expression;
-      while (ts.isPropertyAccessExpression(base)) base = base.expression;
+      while (ts.isPropertyAccessExpression(base) && !registrations.has(base.getText(source))) base = base.expression;
       if (registrations.has(base.getText(source))) fail("Register a runnable test. Focus it locally with bun test -t.");
     }
     if (unit && ts.isImportAttribute(node) && node.name.text === "type" && ts.isStringLiteral(node.value) && node.value.text === "text") {
@@ -33,7 +39,8 @@ function violations(file: string, text: string): string[] {
     if (unit && ts.isCallExpression(node)) {
       const callee = node.expression.getText(source);
       if (/\.use(Fake|Real)Timers$/.test(callee)) fakeClock = callee.endsWith(".useFakeTimers");
-      const url = node.arguments[0];
+      const arg = node.arguments[0];
+      const url = arg && ts.isPropertyAccessExpression(arg) && arg.name.text === "href" ? arg.expression : arg;
       if (callee === "fetch" && url && ts.isNewExpression(url) && url.expression.getText(source) === "URL" && url.arguments?.[1]?.getText(source) === "import.meta.url") {
         fail("Import the implementation as code. Source checks belong in src/lint/catalog.");
       }
@@ -58,7 +65,11 @@ function violations(file: string, text: string): string[] {
       }
     }
     ts.forEachChild(node, visit);
-    if (ts.isFunctionLike(node)) fakeClock = previousClock;
+    if (ts.isFunctionLike(node)) {
+      // A setup hook sets the clock for subsequent tests in this suite. Other callbacks keep their own clock.
+      const parent = node.parent;
+      if (!ts.isCallExpression(parent) || !setup.has(parent.expression.getText(source))) fakeClock = previousClock;
+    }
   }
   visit(source);
   return problems;
@@ -84,7 +95,12 @@ test("component tests can execute TSX but cannot inspect its text or launch anot
   expect(check('expect(label()).toBe("test.only");')).toEqual([]);
   expect(check('import type { Stats } from "node:fs";')).toEqual([]);
   expect(check("jest.useFakeTimers(); setTimeout(cb, 1000); jest.advanceTimersByTime(1000)")).toEqual([]);
+  const suite = "describe('clock', () => { beforeEach(() => jest.useFakeTimers()); afterEach(() => jest.useRealTimers()); test('tick', () => setTimeout(cb, 100)); });";
+  expect(check(suite)).toEqual([]);
+  expect(check(suite + "test('real', () => setTimeout(cb, 100));")).toHaveLength(1);
   for (const code of [
+    'import * as b from "bun:test"; b.test.skip("case", fn)',
+    'fetch(new URL("./Button.tsx", import.meta.url).href)',
     "test.concurrent.skip('case', fn)",
     "describe.skipIf(true)('case', fn)",
     "test.if(false)('case', fn)",
