@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
 
-const css = readFileSync(path.join(import.meta.dir, "CardDeck.module.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const css = readFileSync(path.join(import.meta.dir, "../../app/deck/CardDeck.module.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** The selectors of every rule that declares `overflow-anchor: none`. */
 function optedOut(): string[] {

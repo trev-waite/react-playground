@@ -4,10 +4,14 @@ export const groups = ["unit", "contract", "integration"] as const;
 type Group = typeof groups[number];
 
 export function groupOf(file: string): Group {
-  if (file.startsWith("src/live/")) return "unit";
-  if (/^(scripts|vite)\//.test(file) || /\.integration[._](test|spec)\./.test(file)) return "integration";
-  if (file.startsWith("src/lint/") || /\.contract[._](test|spec)\./.test(file)) return "contract";
-  return "unit";
+  const contract = /\.contract[._](test|spec)\./.test(file);
+  const integration = /\.integration[._](test|spec)\./.test(file);
+  if (contract && !file.startsWith("src/lint/")) throw new Error(file + ": put shared contracts under src/lint/.");
+  if (integration && file.startsWith("src/live/")) throw new Error(file + ": put Live integration checks under scripts/.");
+  if (/^(scripts|vite)\//.test(file)) return "integration";
+  if (!file.startsWith("src/")) throw new Error(file + ": place web tests under src/, scripts/ or vite/.");
+  if (integration) return "integration";
+  return file.startsWith("src/lint/") ? "contract" : "unit";
 }
 
 export function testFiles(): string[] {

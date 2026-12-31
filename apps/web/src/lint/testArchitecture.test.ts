@@ -11,7 +11,9 @@ function memberName(node: ts.Node): string | undefined {
 
 function violations(file: string, text: string): string[] {
   const source = parse(file, text);
-  const unit = groupOf(file) === "unit";
+  const group = groupOf(file);
+  const unit = group === "unit";
+  const lint = file.startsWith("src/lint/");
   const problems: string[] = [];
   const registrations = new Set(["test", "describe", "it"]);
   const setup = new Set(["beforeEach", "beforeAll"]);
@@ -39,7 +41,7 @@ function violations(file: string, text: string): string[] {
       while ((ts.isPropertyAccessExpression(base) || ts.isElementAccessExpression(base)) && !registrations.has(base.getText(source))) base = base.expression;
       if (registrations.has(base.getText(source))) fail("Register a runnable test. Focus it locally with bun test -t.");
     }
-    if (unit && ts.isImportAttribute(node) && node.name.text === "type" && ts.isStringLiteral(node.value) && node.value.text === "text") {
+    if (!lint && ts.isImportAttribute(node) && node.name.text === "type" && ts.isStringLiteral(node.value) && node.value.text === "text") {
       fail("Import the implementation as code. Source checks belong in src/lint/catalog.");
     }
     if (unit && ts.isCallExpression(node)) {
@@ -58,7 +60,10 @@ function violations(file: string, text: string): string[] {
     if (specifier && ts.isStringLiteralLike(specifier)) {
       const name = specifier.text;
       if (/^(?:@playwright\/test|playwright(?:-core)?|puppeteer)(?:\/|$)/.test(name)) fail("Register browser behavior in the built browser checks under scripts/.");
-      if (unit && (/^(?:node:)?(?:fs|child_process|bun)(?:\/|$)/.test(name) || /(?:^|\/)lint\/|[?&]raw\b/.test(name))) {
+      if (group !== "integration" && /^(?:(?:node:)?(?:child_process|worker_threads)|happy-dom|jsdom|@testing-library\/react|react-dom\/client)(?:\/|$)/.test(name)) {
+        fail("Move runtime tests to an integration test.");
+      }
+      if ((!lint && /[?&]raw\b/.test(name)) || (unit && (/^(?:node:)?(?:fs|bun)(?:\/|$)/.test(name) || /(?:^|\/)lint\//.test(name)))) {
         fail("Import and exercise the implementation. Put source and style contracts in src/lint/catalog and disk or process checks in scripts/.");
       }
       if (/[._](?:test|spec)(?:\.[cm]?[jt]sx?)?$/.test(name)) fail("Import a shared helper instead of registering another test file twice.");
@@ -90,8 +95,10 @@ test("web tests respect their execution group", async () => {
 
 test("CI runs each web group once", async () => {
   const workflow = Bun.YAML.parse(await readSource("../../../.github/workflows/ci.yml")) as {
-    jobs: { test: { strategy: { matrix: { include: { groups?: string }[] } } } };
+    jobs: { test: { steps: { run?: string; env?: { SUITES?: string } }[]; strategy: { matrix: { include: { groups?: string }[] } } } };
   };
+  const step = workflow.jobs.test.steps.find(step => step.env?.SUITES === "${{ matrix.groups }}");
+  expect(step?.run).toContain('bun run --cwd apps/web test:group "${suites[@]}"');
   const selected = workflow.jobs.test.strategy.matrix.include.flatMap(job => job.groups?.split(" ") ?? []);
   expect(selected.sort()).toEqual([...groups].sort());
 });
@@ -135,4 +142,17 @@ test("component tests can execute TSX but cannot inspect its text or launch anot
     'test.skip("missing", fn)',
     'import { readSource } from "@/lint/source"',
   ]) expect(check(code), code).not.toEqual([]);
+});
+
+test("web tests have one supported location and runtime", () => {
+  expect(groupOf("src/app/example.test.ts")).toBe("unit");
+  expect(groupOf("src/lint/catalog/example.test.ts")).toBe("contract");
+  expect(groupOf("scripts/example.test.ts")).toBe("integration");
+  for (const file of ["other/example.test.ts", "src/live/A.integration.test.ts", "src/app/A.contract.test.ts"]) {
+    expect(() => groupOf(file)).toThrow();
+  }
+  expect(violations("src/app/A.integration.test.ts", 'import css from "./A.css?raw"')).toHaveLength(1);
+  const code = 'import { createRoot } from "react-dom/client"';
+  expect(violations("src/app/A.test.ts", code)).toHaveLength(1);
+  expect(violations("src/app/A.integration.test.ts", code)).toEqual([]);
 });

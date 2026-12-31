@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import path from "node:path";
 
-const src = path.join(import.meta.dir, "..");
+const src = path.join(import.meta.dir, "../..");
 const LIVE_APP_DIRS = ["app", "live", "gpu", "lib"];
 const STUDIO_DIRS = ["studio", "experimental"].map(dir => path.join(src, dir));
 const IMPORT_RE = /(?:from|import|glob(?:<[^>]*>)?)\s*\(?\s*["']([^"']+)["']/g;

@@ -4,6 +4,12 @@
 - Investigate failures instead of bypassing checks.
 - Report incomplete verification or unresolved limitations clearly.
 
+## Web test placement
+
+- Keep units beside the code. Live accepts only units.
+- Put shared checks in `src/lint/catalog/` for cards and `src/lint/app/` for the app.
+- Use `*.integration.test.ts` outside Live for runtime tests. Tests in `scripts/` and `vite/` are integrations.
+
 ## Flaky checks
 
 A check that fails once and passes on a rerun has found a race, in the page or in the check. It is a bug report, not bad luck: the reader's phone is often slower than CI.
