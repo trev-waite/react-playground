@@ -1,3 +1,4 @@
+import type { Batch } from "./batch";
 import { station, type Surface } from "./bodywork";
 import { frontAxle } from "./car";
 import type { Part } from "./parts";
@@ -11,6 +12,9 @@ import { cant } from "./wings";
 /** Floats a vertex carries, in order: position, normal, material, surface coordinates and its share of the ride. */
 export const bodyLayout = [3, 3, 1, 2, 1];
 export const stride = 10;
+
+/** A finished mesh in the typed arrays a GPU buffer takes. */
+export const pack = ({ vertices, indices }: Batch) => ({ vertices: new Float32Array(vertices), indices: new Uint32Array(indices) });
 
 /** What a panel is where the view opens the car up: a case that hides its works, the wheels, or a plain shape the detailed cockpit replaces. */
 type Role = "housing" | "wheels" | "standIn";

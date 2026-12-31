@@ -2,7 +2,8 @@ import { circuit } from "./circuit";
 import type { Shot } from "./framing";
 import { dot, minus } from "./maths";
 import { meshBuffer } from "./meshBuffer";
-import { bodyLayout, mesher, stride } from "./mesher";
+import { bodyLayout, mesher, pack, stride } from "./mesher";
+import { boundRuns, type Shape } from "./partRay";
 import { powerUnitSteps } from "./powerUnitMesh";
 import type { RaceCar } from "./raceCar";
 import { wheelArt, wheelDisplay, wheelMesh, wheelPose, wheelTargets } from "./raceWheel";
@@ -10,7 +11,7 @@ import { slices } from "./slices";
 import type { AxleRange } from "./suspension";
 import { suspension } from "./suspensionMesh";
 
-type PowerUnit = (ReturnType<typeof powerUnitSteps> extends Generator<void, infer Result> ? Result : never) & { mounts: AxleRange[] };
+type PowerUnit = (ReturnType<typeof powerUnitSteps> extends Generator<void, infer Result> ? Result : never) & { mounts: AxleRange[]; shape: Shape; wheelShape: Shape };
 
 /** Texture units the wheel's printed artwork and live display stay bound to. */
 const ART = 11,
@@ -48,11 +49,17 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
     yield;
     suspension(car);
     yield;
-    unitMesh.upload(car);
+    const shape: Shape = pack(car);
     car.vertices.length = car.indices.length = 0;
-    unit = { ...parts, mounts: car.axleParts };
+    unitMesh.upload(shape);
     yield;
-    wheel.upload(wheelMesh(stride));
+    shape.runs = yield* boundRuns(shape);
+    yield;
+    const wheelShape: Shape = pack(wheelMesh(stride));
+    wheel.upload(wheelShape);
+    yield;
+    wheelShape.runs = yield* boundRuns(wheelShape);
+    unit = { ...parts, mounts: car.axleParts, shape, wheelShape };
     yield;
     print(ART, wheelArt());
   }

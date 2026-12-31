@@ -13,22 +13,24 @@ import { flaps, leverFoot, leverTop, linkEnd, wingBuffer } from "./flapMesh";
 import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ramp } from "./floor";
 import { loads, operatingLoads, platform } from "./loads";
 import { floorCorner } from "./cornerMesh";
+import { frameShot, type Shot } from "./framing";
 import { floorBody } from "./floorMesh";
 import { bronze, lamp } from "./materials";
 import { table } from "./maths";
-import { mesher, stride } from "./mesher";
+import { mesher, pack, stride } from "./mesher";
+import { boundRuns, partRay, type Shape } from "./partRay";
 import { parts as partInfo } from "./parts";
 import { powerUnitSteps } from "./powerUnitMesh";
 import { finishFragment, fragment } from "./shaders";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
 import { suspension } from "./suspensionMesh";
-import { brakeOpening, suspensionPose } from "./suspension";
+import { brakeOpening, runningFrames, suspensionPose } from "./suspension";
 import { tailpipe } from "./turboMesh";
 import { hubHeight, loadedTread, rearTyre, slickProfile, tyreWake, wheelCenter } from "./tyres";
 import { volumeFlow } from "./volumeFlow";
 import { headrest } from "./seatMesh";
-import { perches, showsShut } from "./views";
+import { home, perches, showsShut } from "./views";
 import { motionField, solvedWake, wakeAmplitude, wakeRise } from "./wake";
 import { wakeMotion } from "./wakeMotion";
 import { washBoxes, washSize } from "./surfacePressure";
@@ -1283,7 +1285,7 @@ test("cutaway picks distinguish the bottom plate, halo, roll hoop and throttle f
   expect(nearest(-.697, .445, -.118)).toBe("throttle");
 });
 
-test("the picking pass has a distinct nonzero colour for every named part", () => {
+test("every part that can be tapped has a name, and every name has a part", () => {
   const wings = wingBuffer();
   const unit = mesher();
   const { parts } = complete(powerUnitSteps(unit));
@@ -1294,8 +1296,107 @@ test("the picking pass has a distinct nonzero colour for every named part", () =
     ...parts.map(p => p.label),
     ...unit.axleParts.map(p => p.label),
   ]);
-  expect(labels.size).toBeLessThanOrEqual(255);
   expect(Object.keys(partInfo).sort()).toEqual([...labels].sort());
+});
+
+test("a ray finds the nearest part where the shader places it: shifted, mounted, turned by a joint, and never behind the eye", () => {
+  const shot = { eye: [0, 0, 5], across: [1, 0, 0], up: [0, 1, 0], forward: [0, 0, -1], scale: 1, aspect: 1, yaw: 0, pitch: 0 } satisfies Shot;
+  const square = (z: number, ride = 0) => {
+    const mesh = mesher();
+    mesh.ride = ride;
+    mesh.grid(0, 1, 1, (u, v) => [u - 0.5, v - 0.5, z]);
+    return pack(mesh);
+  };
+  const ray = (x = 0.02, y = 0.01) => partRay(shot, [x, y], 0, 0);
+  const plain = ray();
+  plain.meet(square(0), "nose");
+  plain.meet(square(6), "seat");
+  expect(plain.part).toBe("nose");
+  plain.meet(square(1), "halo");
+  plain.meet(square(-1), "floor");
+  expect(plain.part).toBe("halo");
+  const wide = ray(0.3);
+  wide.meet(square(0), "nose");
+  expect(wide.part).toBeUndefined();
+  wide.shift(1.5, 0, 0);
+  wide.meet(square(0), "nose");
+  expect(wide.part).toBe("nose");
+  const moved = (x: number) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1]);
+  const mounted = ray(0.3);
+  mounted.mount(moved(1.5), 0, 0);
+  mounted.meet(square(0), "rim");
+  expect(mounted.part).toBe("rim");
+  const jointed = ray(0.3);
+  jointed.joints(new Float32Array([...moved(0), ...moved(1.5)]));
+  jointed.meet(square(0, -1), "engine");
+  expect(jointed.part).toBeUndefined();
+  jointed.meet(square(0, -2), "crank");
+  expect(jointed.part).toBe("crank");
+  const raised = partRay(shot, [0.02, 0.3], 1.5, 0);
+  raised.meet(square(0), "floor");
+  expect(raised.part).toBeUndefined();
+  raised.meet(square(0, 1), "nose");
+  expect(raised.part).toBe("nose");
+});
+
+test("looking only inside the runs a ray passes finds the same part as looking at every triangle", () => {
+  const open = mesher();
+  const unit = complete(powerUnitSteps(open));
+  for (let i = 9; i < open.vertices.length; i += stride) open.vertices[i] = -1 - open.vertices[i]!;
+  suspension(open);
+  const joints = unit.pose(1.1, 0.7, 3, 0.4);
+  const bounded = (mesh: Shape) => ({ ...mesh, runs: complete(boundRuns(mesh)) });
+  const outside = pack(car),
+    inside = pack(open);
+  const quick = [bounded(outside), bounded(inside)] as const;
+  const found = new Set<string>();
+  for (const [yaw, pitch, ride, lean] of [[-0.57, 0.255, 0.045, 0], [0.7, 0.4, 0.09, 0.004], [2.2, -0.5, 0.03, -0.004]] as const) {
+    const view = { ...home, yaw, pitch, panX: 0, panY: 0, panZ: 0 };
+    const shot = frameShot({ view, centre: 0.44, lateral: 0, exhaust: 0, seated: 0, perch: [0, 0, 0], closer: 1, room: 1 }, 1.2);
+    for (const [x, y] of [[-0.5, 0], [-0.25, 0.05], [0, 0], [0.2, -0.05], [0.4, 0]] as const) {
+      const [every, some] = [[outside, inside] as const, quick].map(([shell, works]) => {
+        const skin = partRay(shot, [x, y], ride, lean),
+          engine = partRay(shot, [x, y], ride, lean);
+        skin.meet(shell, car.sections);
+        engine.joints(joints);
+        for (const part of unit.parts) engine.meet(works, part.label, part.start, part.end);
+        return [skin.part, engine.part];
+      });
+      expect(some).toEqual(every!);
+      for (const part of every!) if (part) found.add(part);
+    }
+  }
+  expect(found.size).toBeGreaterThan(10);
+});
+
+test("a ray at any point of the heave spring meets it, however far its mount stretches it", () => {
+  const open = mesher();
+  suspension(open);
+  const every = pack(open),
+    some = { ...every, runs: complete(boundRuns(every)) };
+  const { side, start, end } = open.axleParts.find(part => part.kind === "spring")!;
+  const { frames, update } = runningFrames(true, side);
+  update(95, 0);
+  const frame = frames.spring!;
+  let met = 0;
+  for (const yaw of [-1.16, -0.4, 0.5]) for (const pitch of [0.2, 0.8]) {
+    const view = { ...home, target: -3.4, yaw, pitch, zoom: 1.68, panX: 0, panY: 0, panZ: 0 };
+    const shot = frameShot({ view, centre: 0.355, lateral: 0, exhaust: 0, seated: 0, perch: [0, 0, 0], closer: 1, room: 1 }, 1.5);
+    for (let i = start; i < end; i += 9) {
+      const [x, y, z] = every.vertices.subarray(every.indices[i]! * stride) as unknown as Point;
+      const away = [0, 1, 2].map(k => frame[k]! * x + frame[4 + k]! * y + frame[8 + k]! * z + frame[12 + k]! - shot.eye[k]!) as Point;
+      const [across, up, depth] = [shot.across, shot.up, shot.forward].map(axis => axis[0] * away[0] + axis[1] * away[1] + axis[2] * away[2]) as Point;
+      const [full, quick] = [every, some].map(shape => {
+        const ray = partRay(shot, [(across * shot.scale) / (depth * shot.aspect), (up * shot.scale) / depth], 0.095, 0);
+        ray.mount(frame, 0, 0);
+        ray.meet(shape, "spring", start, end);
+        return ray.part;
+      });
+      expect(quick).toBe(full!);
+      if (full) met++;
+    }
+  }
+  expect(met).toBeGreaterThan(1000);
 });
 
 test("all four brake scoops fit their aperture envelopes and feed stationary drums", () => {

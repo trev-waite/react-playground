@@ -1,5 +1,4 @@
 import { beginLink, uniformsOf } from "@/live/kit/glCanvas";
-import type { Batch } from "./batch";
 import { chassisSteps } from "./bodyMesh";
 import { throatX } from "./car";
 import { fieldRide, isAir } from "./carField";
@@ -11,10 +10,10 @@ import { BACK, flapBox, frameShot, rayThrough } from "./framing";
 import { frozenScene, type ShadowAtlas } from "./frozenScene";
 import type { interior } from "./interior";
 import { mix, smooth, tau, type V } from "./maths";
-import type { Selection } from "./parts";
-import { partPicker } from "./partPicker";
+import type { Part, Selection } from "./parts";
+import { boundRuns, partRay, type Shape } from "./partRay";
 import { meshBuffer, type MeshBuffer } from "./meshBuffer";
-import { bodyLayout, mesher } from "./mesher";
+import { bodyLayout, mesher, pack } from "./mesher";
 import { pacing } from "./pacing";
 import { pressurePaint } from "./pressurePaint";
 import { contourFragment, dyeFragment, dyeVertex, finishFragment, fragment, projection, shadowFragment, shadowVertex, vertex } from "./shaders";
@@ -69,11 +68,6 @@ void main(){
 }`;
   // The browser compiles the shaders while the car is built here.
   const links = {
-    picking: beginLink(gl, vertex, `#version 300 es
-precision highp float;
-uniform float id;
-out vec4 color;
-void main(){color=vec4(id,0.,0.,1.);}`),
     solid: beginLink(gl, vertex, fragment),
     flow: beginLink(gl, dyeVertex, dyeFragment),
     vortex: beginLink(gl, vortexVertex(projection, -throatX), vortexFragment),
@@ -94,7 +88,6 @@ void main(){
     ),
     contour: beginLink(gl, cover, contourFragment),
   };
-  const pack = (part: Batch) => ({ vertices: new Float32Array(part.vertices), indices: new Uint32Array(part.indices) });
   yield;
   const wings = wingBuffer();
   yield;
@@ -102,8 +95,10 @@ void main(){
   yield* chassisSteps(car);
   yield;
   const { panels, axleParts, sections, grids } = car,
-    shell = pack(car);
+    shell: Shape = pack(car);
   car.vertices.length = car.indices.length = 0;
+  yield;
+  shell.runs = yield* boundRuns(shell);
   yield;
   const shadow = shadowRanges(shell);
   yield;
@@ -114,14 +109,12 @@ void main(){
     for (const link of Object.values(links))
       while (link && !gl.getProgramParameter(link.program, parallel.COMPLETION_STATUS_KHR) && !gl.isContextLost()) yield true;
   const solid = links.solid?.finish() ?? null,
-    picking = links.picking?.finish() ?? null,
     flow = links.flow?.finish() ?? null,
     vortexProgram = links.vortex?.finish() ?? null,
     shadowProgram = links.shadow?.finish() ?? null,
     backdrop = links.backdrop?.finish() ?? null,
     contour = links.contour?.finish() ?? null;
-  if (!solid || !picking || !flow || !vortexProgram || !shadowProgram || !backdrop || !contour) {
-    gl.deleteProgram(picking);
+  if (!solid || !flow || !vortexProgram || !shadowProgram || !backdrop || !contour) {
     gl.deleteProgram(contour);
     gl.deleteProgram(vortexProgram);
     gl.deleteProgram(solid);
@@ -187,9 +180,7 @@ void main(){
     gl.uniformMatrix4fv(skin.mount, false, identityFrame);
     return skin;
   }
-  const picker = partPicker(gl, picking);
-  const pickUniforms = carSkin(picking);
-  let drawParts: (() => void) | undefined;
+  let partAt: ((at: [number, number]) => Part | undefined) | undefined;
   const fullSkin = carSkin(solid);
   const air = uniformsOf(gl, flow, names);
   const vortexRenderer = vortexPass(gl, vortexProgram, meshBuffer(gl, [3, 3, 4], gl.TRIANGLE_STRIP));
@@ -707,70 +698,70 @@ void main(){
       if (wheel) inside!.drawDash(car);
       gl.uniform1i(skin.cockpit, cockpit ? 1 : 0);
       const steer = cockpit ? -0.24 * car.state.steer : 0;
-      function drawAssembly(depth: boolean, pass: "all" | "shell" | "mechanism" | "pick" = "all") {
+      /** Draws the opened car, or has a ray meet all of it. */
+      function drawAssembly(depth: boolean, pass: "all" | "shell" | "mechanism" = "all", ray?: ReturnType<typeof partRay>) {
         if (!drive || !inside || !assembly || !transforms) return;
-        const selecting = pass === "pick";
-        const u = depth ? shadowUniforms : selecting ? pickUniforms : skin;
-        gl.uniformMatrix4fv(u.joints, false, transforms);
-        function drawRunning(part: AxleRange, mesh: MeshBuffer) {
+        const u = depth ? shadowUniforms : skin;
+        const pen = ray ?? {
+          joints: (frames: Float32Array) => gl.uniformMatrix4fv(u.joints, false, frames),
+          mount(frame: Float32Array, ride: number, pitch: number) {
+            gl.uniformMatrix4fv(u.mount, false, frame);
+            gl.uniform1f(u.ride, ride);
+            gl.uniform1f(u.pitch, pitch);
+          },
+          shift: (x: number, y: number, z: number) => gl.uniform3f(u.shift, x, y, z),
+        };
+        function draw(mesh: MeshBuffer, shape: Shape, name: Part | typeof sections, start?: number, end?: number) {
+          if (ray) ray.meet(shape, name, start, end);
+          else mesh.draw(start, end);
+        }
+        pen.joints(transforms);
+        function drawRunning(part: AxleRange, mesh: MeshBuffer, shape: Shape) {
           const { front, side, kind } = part;
           if (cockpit && !front && !depth) return;
           const steered = cockpit && front && steeredParts.has(kind);
           const wheel = kind === "rim" || kind === "tread" || kind === "carcass";
           if (axle && (front !== (study === "Front axle") || (drive!.cutaway && (wheel || kind === "drum")))) return;
-          if (pass !== "all" && !selecting) {
+          if (pass !== "all") {
             const moving = kind === "rim" || kind === "tread" || kind === "halfshaft" || kind === "hub" || kind === "brake" || steered;
             if ((pass === "shell" && moving) || (pass === "mechanism" && !moving)) return;
           }
           const rolling = corners[(front ? 0 : 2) + (side > 0 ? 1 : 0)]!.frames[kind];
           const transform = steered ? steeredFrame(rolling ?? identityFrame, side, steer) : rolling;
-          if (transform) {
-            gl.uniformMatrix4fv(u.mount, false, transform);
-            gl.uniform1f(u.ride, 0);
-            gl.uniform1f(u.pitch, 0);
-          }
+          if (transform) pen.mount(transform, 0, 0);
           // The wheel slides off its hub, then the drum off the brake.
           const reach = assembling ? (wheel ? 0.46 : kind === "drum" ? 0.2 : 0) : 0;
-          gl.uniform3f(u.shift, 0, 0, side * reach * spread);
-          if (selecting) picker.identify(part.label);
-          mesh.draw(part.start, part.end);
-          if (transform) {
-            gl.uniformMatrix4fv(u.mount, false, identityFrame);
-            gl.uniform1f(u.ride, shownRide * 0.001);
-            gl.uniform1f(u.pitch, shownPitch);
-          }
+          pen.shift(0, 0, side * reach * spread);
+          draw(mesh, shape, part.label, part.start, part.end);
+          if (transform) pen.mount(identityFrame, shownRide * 0.001, shownPitch);
         }
         if (axle || assembling) {
-          for (const part of axleParts) drawRunning(part, body);
+          for (const part of axleParts) drawRunning(part, body, shell);
         }
         if (axle || (assembling && spread > 0.01)) {
-          for (const part of assembly.mounts) drawRunning(part, inside.unitMesh);
+          for (const part of assembly.mounts) drawRunning(part, inside.unitMesh, assembly.shape);
         }
-        gl.uniform3f(u.shift, 0, 0, 0);
+        pen.shift(0, 0, 0);
         if (assembling && pass !== "mechanism") {
           for (const part of panels) {
             if (cockpit && part === panels.at(-1)) continue;
             const { role } = part;
             if (role === "wheels" || role === "standIn" || (role === "housing" && spread > 0.015)) continue;
             const [x, y, z] = part.delta;
-            gl.uniform3f(
-              u.shift,
+            pen.shift(
               x * spread,
               y * spread,
               (z - (y > 0.7 ? lift : 0)) * spread,
             );
-            if (selecting) picker.draw(body, sections, part.start, part.end);
-            else body.draw(part.start, part.end);
+            draw(body, shell, sections, part.start, part.end);
           }
-          gl.uniform3f(u.shift, 0, 0, 0);
-          if (selecting) picker.draw(wingMesh, wings.sections);
-          else wingMesh.draw();
+          pen.shift(0, 0, 0);
+          draw(wingMesh, wings, wings.sections);
         }
         if (wheel && pass !== "shell") {
-          gl.uniformMatrix4fv(u.joints, false, wheel.joints);
-          if (selecting) picker.identify("steering");
-          inside.wheel.draw();
-          gl.uniformMatrix4fv(u.joints, false, transforms);
+          pen.joints(wheel.joints);
+          draw(inside.wheel, assembly.wheelShape, "steering");
+          pen.joints(transforms);
         }
         if (depth || pass !== "shell") {
           const shut = assembling && spread <= 0.01;
@@ -788,18 +779,18 @@ void main(){
             // Only the parts that turn need their shade drawn again.
             const start = depth && pass === "mechanism" ? piece.turning : piece.start,
               end = pass === "shell" ? piece.turning : piece.end;
-            if (selecting) picker.identify(piece.label);
-            if (start < end) inside.unitMesh.draw(start, end);
+            if (start < end) draw(inside.unitMesh, assembly.shape, piece.label, start, end);
           }
         }
       }
-      drawParts = cockpit ? undefined : () => {
-        project(pickUniforms);
-        if (drive) drawAssembly(false, "pick");
+      partAt = cockpit ? undefined : at => {
+        const ray = partRay(shot, at, shownRide * 0.001, shownPitch);
+        if (drive) drawAssembly(false, "all", ray);
         else {
-          picker.draw(body, sections);
-          picker.draw(wingMesh, wings.sections);
+          ray.meet(shell, sections);
+          ray.meet(wings, wings.sections);
         }
+        return ray.part;
       };
       if (rewing) {
         wings.update(frontOpening, opening);
@@ -999,10 +990,9 @@ void main(){
     pick,
     nearDot: labels.near,
     tap(x: number, y: number): Selection | undefined {
-      if (labels.tap(x, y) || !drawParts) return;
+      if (labels.tap(x, y) || !partAt) return;
       const box = canvas.getBoundingClientRect();
-      const u = (x - box.left) / box.width;
-      const part = picker.read(u, (y - box.top) / box.height, drawParts);
+      const part = partAt([(2 * (x - box.left)) / box.width - 1, 1 - (2 * (y - box.top)) / box.height]);
       if (!part) return;
       const stage = canvas.parentElement!.getBoundingClientRect();
       return { part, at: performance.now(), x: (x - stage.left) / stage.width, y: (y - stage.top) / stage.height };
@@ -1020,7 +1010,6 @@ void main(){
     dispose() {
       disposed = true;
       inside?.dispose();
-      picker.dispose();
       pressure.dispose();
       stopVolume();
       cache.dispose();
