@@ -735,7 +735,7 @@ async function checkInWebKit() {
     await checkTinyWorlds(page);
     await checkF1Vortices(page);
     await checkF1Pressure(page);
-    await checkF1Cockpit(page);
+    await checkF1Interior(page);
     await checkAirLab(page);
   } finally {
     await engine.close();
