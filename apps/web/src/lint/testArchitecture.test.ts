@@ -10,6 +10,18 @@ function memberName(node: ts.Node): string | undefined {
 }
 
 function implementationPath(node: ts.Node): boolean {
+  if (ts.isIdentifier(node)) {
+    for (let scope = node.parent; scope; scope = scope.parent) {
+      if (ts.isFunctionLike(scope) && scope.parameters.some(param => ts.isIdentifier(param.name) && param.name.text === node.text)) return false;
+      if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue;
+      for (const statement of scope.statements) {
+        if (!ts.isVariableStatement(statement)) continue;
+        const list = statement.declarationList;
+        const binding = list.declarations.find(item => ts.isIdentifier(item.name) && item.name.text === node.text);
+        if (binding) return !!(list.flags & ts.NodeFlags.Const) && !!binding.initializer && binding.end < node.end && implementationPath(binding.initializer);
+      }
+    }
+  }
   if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node)) {
     const value = ts.isTemplateExpression(node) ? node.templateSpans.at(-1)!.literal.text : node.text;
     return /\.(?:[cm]?[jt]sx?|s?css)(?:[?#]|$)/i.test(value) && !/(^|\/)(public|dist|fixtures)\//.test(value);
@@ -189,9 +201,10 @@ test("contracts read source and integrations launch processes", () => {
     expect(violations(contract, code)).not.toEqual([]);
     expect(violations(integration, code)).toEqual([]);
   }
-  for (const code of ['Bun.file("./Button.tsx")', 'import { readFile as read } from "node:fs"; read(path.join(root, "Button.css"))', 'fs.readFileSync("./Button.ts")']) {
+  for (const code of ['const path = "./Button.tsx"; await Bun.file(path).text()', 'Bun.file("./Button.tsx")', 'import { readFile as read } from "node:fs"; read(path.join(root, "Button.css"))', 'fs.readFileSync("./Button.ts")']) {
     expect(violations(contract, code)).toEqual([]);
     expect(violations(integration, code)).not.toEqual([]);
   }
+  expect(violations(integration, 'const path = "Button.tsx"; function fixture(path: string) { return Bun.file(path); }')).toEqual([]);
   expect(violations(integration, 'Bun.file("./fixtures/sample.ts"); fs.readFileSync("dist/app.js")')).toEqual([]);
 });
