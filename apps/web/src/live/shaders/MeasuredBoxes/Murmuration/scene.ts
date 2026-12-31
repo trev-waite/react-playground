@@ -1,24 +1,23 @@
-import { meanwhile } from "@/live/shaders/MeasuredBoxes/meanwhile";
 import { boxOf } from "@/live/shaders/MeasuredBoxes/outline";
 import type { Scene } from "@/live/shaders/MeasuredBoxes/startBox";
 import { levelWith, type Place, type View } from "@/live/shaders/MeasuredBoxes/view";
-import { createFlock } from "./flock";
-import { buildRenderer } from "./renderer";
+import { launch, pipelines, type Flight } from "./flight";
+import { createFlock, type Flock } from "./flock";
 import { HALF } from "./shaders";
 
-const MOST_BIRDS = 5000;
-const FEWEST_BIRDS = 3000;
 /** Seconds the flock flies before it is first seen, to find its shape. */
 const FORMING = 4.8;
 /** From the falcon's start to the flock at its most torn. */
-const SPLIT_AFTER = 3.8;
+const SPLIT_AFTER = 3.05;
 
 export function murmuration(): Scene {
   const box = boxOf(HALF, HALF * 5.2);
   // A phone's screen is small enough that fewer birds fill it as well.
   const small = window.matchMedia("(max-width: 50rem), (pointer: coarse)").matches;
-  const flock = createFlock(small ? FEWEST_BIRDS : MOST_BIRDS, HALF);
+  const birds = small ? 3900 : 6500;
+  let flock: Flock;
   let seconds = 0;
+  let flight: Flight | null = null;
 
   /** Where in the flock's own depth a line of sight passes. */
   function through(view: View, at: Place): readonly [number, number, number] {
@@ -33,13 +32,6 @@ export function murmuration(): Scene {
     flock.stoop(x, y, z, [view.right[0], view.right[2]]);
   }
 
-  function* form(): Generator<undefined, void, undefined> {
-    for (let formed = 0; formed < FORMING; formed += 1 / 30) {
-      flock.advance(1 / 30);
-      yield;
-    }
-  }
-
   return {
     box,
     opening: { yaw: 0.5, pitch: 0.13, tallPitch: 0.2 },
@@ -47,11 +39,35 @@ export function murmuration(): Scene {
     pitches: [-0.12, 0.9],
     unasked: { first: 3.5, every: 19 },
 
-    build: gl => meanwhile(buildRenderer(gl, box, flock, () => seconds), form()),
+    * build(session) {
+      let ready: Awaited<ReturnType<typeof pipelines>> | null | undefined;
+      void pipelines(session).then(value => { ready = value; }, () => { ready = null; });
+      while (ready === undefined) yield;
+      if (!ready) return null;
+      flock = createFlock(birds, HALF);
+      const pilot = launch(session, ready, flock, box);
+      flight = pilot;
+      let handed = false;
+      try {
+        let until = performance.now() + 6;
+        for (let formed = 0; formed < FORMING; formed += 1 / 30) {
+          flock.advance(1 / 30, pilot.advance);
+          if (performance.now() > until) {
+            yield;
+            until = performance.now() + 6;
+          }
+        }
+        handed = true;
+        return {
+          draw: frame => pilot.draw(frame, seconds),
+          dispose: pilot.dispose,
+        };
+      } finally { if (!handed) pilot.dispose(); }
+    },
 
     advance(step) {
       seconds += step;
-      flock.advance(step);
+      if (flight) flock.advance(step, flight.advance);
     },
 
     tap(view, at) {

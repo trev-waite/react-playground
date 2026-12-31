@@ -17,11 +17,11 @@ export const STRIDE = 16;
 
 /** Distances to the whole berg's roughened surface, x fastest. */
 type Crust = Float32Array;
-export type Mesh = { corners: ArrayBuffer; triangles: Uint32Array };
+export type Mesh = { corners: ArrayBuffer; triangles: Uint32Array<ArrayBuffer> };
 /** The way up when it was snowed on, and how high the water stood. */
 type Waterline = readonly [number, number, number, number];
 
-const at = (index: number) => (index + 0.5) * HALF_CELL - REACH;
+const finePlace = (index: number) => (index + 0.5) * HALF_CELL - REACH;
 const ease = (from: number, to: number, value: number) => {
   const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
   return t * t * (3 - 2 * t);
@@ -35,29 +35,29 @@ function dice(x: number, y: number, z: number): number {
 
 type Point = { far: number; x: number; y: number; z: number; own: number };
 /** The two nearest of a scatter of points, one to each unit cube: how far off each is, where, and a number of its own. */
-let first: Point = { far: 0, x: 0, y: 0, z: 0, own: 0 };
-let second: Point = { ...first };
+let closest: Point = { far: 0, x: 0, y: 0, z: 0, own: 0 };
+let runnerUp: Point = { ...closest };
 const STEPS = [0, -1, 1] as const;
 function nearest(x: number, y: number, z: number) {
   const [ix, iy, iz] = [Math.floor(x), Math.floor(y), Math.floor(z)];
-  first.far = second.far = Infinity;
+  closest.far = runnerUp.far = Infinity;
   // How near any point of the cells to one side can be. The cell it is in, and those beside, come first.
   const gap = (step: number, part: number) => (step === 0 ? 0 : step < 0 ? part ** 2 : (1 - part) ** 2);
   for (const c of STEPS) {
     const deep = gap(c, z - iz);
     for (const b of STEPS) {
       const high = deep + gap(b, y - iy);
-      if (high >= second.far) continue;
+      if (high >= runnerUp.far) continue;
       for (const a of STEPS) {
-        if (high + gap(a, x - ix) >= second.far) continue;
+        if (high + gap(a, x - ix) >= runnerUp.far) continue;
         const own = dice(ix + a, iy + b, iz + c);
         const px = ix + a + (own & 1023) / 1024;
         const py = iy + b + ((own >>> 10) & 1023) / 1024;
         const pz = iz + c + ((own >>> 20) & 1023) / 1024;
         const far = (px - x) ** 2 + (py - y) ** 2 + (pz - z) ** 2;
-        if (far >= second.far) continue;
-        const kept = second;
-        if (far < first.far) [first, second] = [kept, first];
+        if (far >= runnerUp.far) continue;
+        const kept = runnerUp;
+        if (far < closest.far) [closest, runnerUp] = [kept, closest];
         kept.far = far;
         kept.x = px;
         kept.y = py;
@@ -66,8 +66,8 @@ function nearest(x: number, y: number, z: number) {
       }
     }
   }
-  first.far = Math.sqrt(first.far);
-  second.far = Math.sqrt(second.far);
+  closest.far = Math.sqrt(closest.far);
+  runnerUp.far = Math.sqrt(runnerUp.far);
 }
 
 /** How wide and how tall the flats are that slabs leave behind. */
@@ -100,12 +100,12 @@ function roughnessOf(shape: Shape, up: Waterline) {
     const dry = ease(-0.12, 0.1, high);
     const bent = wander * 0.07;
     nearest((x + bent) / WIDE, y / TALL, (z - bent) / WIDE);
-    const margin = second.far - first.far;
-    const loose = (first.own >>> 21) & 1;
+    const margin = runnerUp.far - closest.far;
+    const loose = (closest.own >>> 21) & 1;
     const outOf = (flat: ReturnType<typeof flatAt>) => flat[0] * x + flat[1] * y + flat[2] * z + flat[3];
-    let out = outOf(flatAt(first));
+    let out = outOf(flatAt(closest));
     // From one flat to the next is a steep face, not a gap.
-    if (margin < 0.14) out += (outOf(flatAt(second)) - out) * (0.5 - (margin / 0.14) * 0.5);
+    if (margin < 0.14) out += (outOf(flatAt(runnerUp)) - out) * (0.5 - (margin / 0.14) * 0.5);
     let depth = Math.max(-0.13, Math.min(0.15, out - smooth)) * (0.35 + 0.65 * ease(0.05, 0.5, high));
     depth += lumps(x * 6.3, y * 6.3, z * 6.3, 12) * 0.012;
     if (dry > 0) {
@@ -118,7 +118,7 @@ function roughnessOf(shape: Shape, up: Waterline) {
     if (dry < 1) {
       // Hollows the sea has melted, with sharp rims.
       nearest(x * 2.7 + wander * 0.4, y * 2.7, z * 2.7);
-      depth += (1 - dry) * (0.045 - Math.min(0.5, first.far * first.far) * 0.19 + lumps(x * 2.9, y * 1.1, z * 2.9, 15) * 0.03);
+      depth += (1 - dry) * (0.045 - Math.min(0.5, closest.far * closest.far) * 0.19 + lumps(x * 2.9, y * 1.1, z * 2.9, 15) * 0.03);
     }
     // The sea eats a notch along its own surface.
     return depth + 0.06 * Math.exp(-(((high - 0.015) / 0.05) ** 2));
@@ -126,7 +126,7 @@ function roughnessOf(shape: Shape, up: Waterline) {
 }
 
 /** Roughens a whole berg, once the way it floats is known. */
-export function* carve(shape: Shape, up: Waterline): Generator<undefined, Crust, undefined> {
+export function carve(shape: Shape, up: Waterline): Crust {
   const { whole } = shape;
   const roughness = roughnessOf(shape, up);
   const crust = new Float32Array(FINE ** 3);
@@ -147,9 +147,8 @@ export function* carve(shape: Shape, up: Waterline): Generator<undefined, Crust,
         const i1 = Math.min(last, Math.max(0, i0 + (i & 1 ? 1 : -1)));
         const along = (row: number) => whole[row + i0]! * 0.75 + whole[row + i1]! * 0.25;
         const smooth = (along(rows[0]) * 0.75 + along(rows[1]) * 0.25) * 0.75 + (along(rows[2]) * 0.75 + along(rows[3]) * 0.25) * 0.25;
-        crust[to] = smooth > OUTER || smooth < INNER ? smooth : smooth + roughness(at(i), at(j), at(k), smooth);
+        crust[to] = smooth > OUTER || smooth < INNER ? smooth : smooth + roughness(finePlace(i), finePlace(j), finePlace(k), smooth);
       }
-      if (j % (FINE / 2) === 0) yield;
     }
   }
   return crust;
@@ -176,7 +175,7 @@ function listOf<T extends Uint32Array | Int16Array>(make: (length: number) => T,
  * Wraps a shape in triangles: one corner in each cell the surface passes through, where it crosses on average, joined
  * across every edge between cells that it cuts.
  */
-export function* wrap(shape: Shape, crust: Crust): Generator<undefined, Mesh, undefined> {
+export function wrap(shape: Shape, crust: Crust): Mesh {
   const { cuts } = shape;
   const layer = FINE * FINE;
   let [below, above] = [new Float32Array(layer), new Float32Array(layer)];
@@ -188,14 +187,14 @@ export function* wrap(shape: Shape, crust: Crust): Generator<undefined, Mesh, un
   let count = 0;
 
   function fill(into: Float32Array, k: number) {
-    const z = at(k);
+    const z = finePlace(k);
     for (let j = 0, to = 0; j < FINE; j++) {
-      const y = at(j);
+      const y = finePlace(j);
       let [low, high] = [FINE, -1];
       for (let i = 0; i < FINE; i++, to++) {
         let far = crust[k * layer + to]!;
         if (far < 0.3) {
-          for (const cut of cuts) far = Math.max(far, cut.side * pastOf(cut, at(i), y, z));
+          for (const cut of cuts) far = Math.max(far, cut.side * pastOf(cut, finePlace(i), y, z));
           if (far < 0) {
             if (high < 0) low = i;
             high = i;
@@ -222,7 +221,7 @@ export function* wrap(shape: Shape, crust: Crust): Generator<undefined, Mesh, un
         crossings++;
       }
     }
-    const [px, py, pz] = [at(i + x / crossings), at(j + y / crossings), at(k + z / crossings)];
+    const [px, py, pz] = [finePlace(i + x / crossings), finePlace(j + y / crossings), finePlace(k + z / crossings)];
     let [nx, ny, nz] = [0, 0, 0];
     for (let a = 0; a < 8; a++) {
       nx += a & 1 ? value[a]! : -value[a]!;
@@ -292,7 +291,6 @@ export function* wrap(shape: Shape, crust: Crust): Generator<undefined, Mesh, un
         if (solid !== value[4]! < 0 && i > 0 && j > 0) face(here[to - FINE - 1]!, here[to - FINE]!, here[to]!, here[to - 1]!, solid);
       }
     }
-    if (k % 2) yield;
   }
   return { corners: corners.all.slice(0, corners.count).buffer, triangles: triangles.all.slice(0, triangles.count) };
 }

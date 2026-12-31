@@ -9,7 +9,7 @@ export const DENSITY = 917 / 1027;
 export const HALF = 4.4;
 const METRES = 1000 / (2 * HALF);
 /** The Earth's pull, in those units and the box's own hurried seconds. */
-const GRAVITY = (9.81 / METRES) * HASTE ** 2;
+export const GRAVITY = (9.81 / METRES) * HASTE ** 2;
 /** Water that has to move with the ice makes it slower to start, bobbing and rolling. */
 const CARRIED = 0.5;
 const CARRIED_ROUND = 0.35;
@@ -57,7 +57,7 @@ export function wayToBox(body: Body, [x, y, z]: Vector): Vector {
   return [a[0] * x + a[1] * y + a[2] * z, b[0] * x + b[1] * y + b[2] * z, c[0] * x + c[1] * y + c[2] * z];
 }
 
-function toBox(body: Body, [x, y, z]: Vector): Vector {
+export function toBox(body: Body, [x, y, z]: Vector): Vector {
   const { center } = body.shape;
   const way = wayToBox(body, [x - center[0], y - center[1], z - center[2]]);
   return [body.place[0] + way[0], body.place[1] + way[1], body.place[2] + way[2]];

@@ -1,6 +1,5 @@
 import type { Scene } from "@/live/shaders/MeasuredBoxes/startBox";
 import { onPlane, type View } from "@/live/shaders/MeasuredBoxes/view";
-import { canGlow } from "@/live/kit/glStore";
 import { BOX, drawBox } from "./box";
 import { CAMERA_DISTANCE, tracePaths } from "./geodesic";
 import { buildRenderer, type Body } from "./renderer";
@@ -25,6 +24,8 @@ export function blackHole(): Scene {
   let seconds = 40;
   let flare = 0;
   let stars: Star[] = [];
+  // A small sample feeds the flare and the two lensed images without waiting for the GPU.
+  const sample = 256;
 
   /** How much brighter the box is at a distance from the hole, for light that left when it was flaring. */
   function lit(distance: number): number {
@@ -79,8 +80,8 @@ export function blackHole(): Scene {
     pitches: [0.075, 1.2],
     unasked: { first: 1.5, every: 21 },
 
-    * build(gl) {
-      const renderer = canGlow(gl) ? yield* buildRenderer(gl, paths) : null;
+    * build(session) {
+      const renderer = yield* buildRenderer(session, paths);
       if (!renderer) return null;
       return {
         draw({ view, scale, labels, ...frame }) {
@@ -94,7 +95,7 @@ export function blackHole(): Scene {
     advance(step) {
       const pieces = Math.max(1, Math.round(step / STAR_STEP));
       for (let piece = 0; piece < pieces; piece++) {
-        for (const star of stars) flare += stepStar(star, step / pieces) * 13;
+        for (const star of stars) flare += stepStar(star, step / pieces, sample) * 13;
       }
       stars = stars.filter(star => star.torn < 0 || glowOf(star) > LEAST_GLOW);
       flare *= Math.exp(-step / 1.1);

@@ -1,351 +1,318 @@
 import { DROPS, FLANK, HALF, REACH, SPIKES, TIP } from "./blob";
 
-/** Texels along each side of the map of the surface. */
-export const SKIN = 352;
-/** And of the map of the shadow. */
-export const SHADE = 256;
-/** The magnet, and then each loose drop. */
+export const SKIN = 384;
+export const GRID = 48;
 export const BEADS = DROPS + 1;
 
-const float = (value: number) => (Number.isInteger(value) ? `${value}.` : `${value}`);
-
-const HEAD = `#version 300 es
-precision highp float;
-precision highp sampler2D;
-const float HALF=${float(HALF)};
-const float FLOOR=${float(-HALF)};
-`;
-
-/** Every way out from the drop's middle, folded flat onto a square. */
-const FOLD = `
-vec2 flatten(vec3 n){
-  n/=abs(n.x)+abs(n.y)+abs(n.z);
-  vec2 p=n.y>=0.?n.xz:(1.-abs(n.zx))*vec2(n.x<0.?-1.:1.,n.z<0.?-1.:1.);
-  return p*${float(0.5 - 1 / SKIN)}+.5;
+export const liquid = `
+struct Fluid {
+  toward: vec3f, distance: f32,
+  right: vec3f, bound: f32,
+  up: vec3f, count: f32,
+  window: vec4f,
+  screen: vec4f,
+  crop: vec4f,
+  drop: vec3f, body: f32,
+  reach: vec4f,
+  egg: vec4f,
+  modes: vec4f,
+  pear: vec4f,
+  crossTerms: vec4f,
+  flow: vec4f,
+  beads: array<vec4f, ${BEADS}>,
+  spikes: array<vec4f, ${SPIKES}>,
 }
-vec3 unfold(vec2 uv){
-  vec2 p=(uv-.5)/${float(0.5 - 1 / SKIN)};
-  vec3 n=vec3(p.x,1.-abs(p.x)-abs(p.y),p.y);
-  if(n.y<0.) n.xz=(1.-abs(n.zx))*vec2(n.x<0.?-1.:1.,n.z<0.?-1.:1.);
-  return normalize(n);
-}
-`;
+@group(0) @binding(0) var<uniform> f: Fluid;
+@group(0) @binding(1) var linear: sampler;
+@group(0) @binding(2) var skin: texture_2d<f32>;
+@group(0) @binding(3) var field: texture_3d<f32>;
+@group(0) @binding(4) var pressure: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(5) var shape: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(6) var shadow: texture_2d<f32>;
+@group(0) @binding(7) var picture: texture_2d<f32>;
+const halfBox=${HALF};
+const pad=0.5-1.0/${SKIN}.0;
+const cells=${GRID};
+const span=3.6;
 
-/** The surface all the way round, worked out once a frame: which way it faces, and how far out it is. */
-export const SKIN_FRAGMENT = `${HEAD}${FOLD}
-uniform vec4 spikes[${SPIKES}];
-uniform vec4 reach;
-uniform float body;
-uniform float egg[6];
-uniform float pear[10];
-out vec4 skin;
-void main(){
-  vec3 n=unfold(gl_FragCoord.xy/${float(SKIN)});
-  float far=body;
-  vec3 slope=vec3(0.);
-  for(int i=0;i<${SPIKES};i++){
-    float turned=2.-2.*dot(n,spikes[i].xyz);
-    if(turned>.8) continue;
-    float s=sqrt(max(0.,turned)+${float(TIP * TIP)});
-    float h=spikes[i].w*exp((${float(TIP)}-s)*${float(1 / FLANK)});
-    far+=h;
-    slope+=spikes[i].xyz*(h*${float(1 / FLANK)}/s);
+fn fold(n: vec3f)->vec2f {
+  let u=n/dot(abs(n),vec3f(1));
+  return 0.5+pad*select((1-abs(u.zx))*select(vec2f(-1),vec2f(1),u.xz>=vec2f(0)),u.xz,u.y>=0);
+}
+fn unfold(uv: vec2f)->vec3f {
+  let p=(uv-0.5)/pad;
+  let h=1-abs(p.x)-abs(p.y);
+  let u=select((1-abs(p.yx))*select(vec2f(-1),vec2f(1),p>=vec2f(0)),p,h>=0);
+  return normalize(vec3f(u.x,h,u.y));
+}
+fn surface(n: vec3f)->vec4f { return textureSampleLevel(skin,linear,fold(n),0); }
+
+// Pressure and its time derivative travel through the volume bounded by the previous surface.
+// Dry neighbours carry no flux. Magnetic normal stress follows the square of the dipole field.
+fn difference(cell: vec3i, p: f32)->f32 {
+  let other=textureLoad(field,cell,0);
+  return other.z*(other.x-p);
+}
+@compute @workgroup_size(4,4,4)
+fn propagate(@builtin(global_invocation_id) id: vec3u) {
+  let cell=vec3i(id);
+  let p=((vec3f(id)+0.5)/f32(cells)-0.5)*span;
+  let r=length(p);
+  if(r>f.bound){textureStore(pressure,cell,vec4f(0));return;}
+  let n=p/r;
+  let radius=max(f.body,surface(n).w);
+  let liquid=smoothstep(-0.045,0.045,radius-r);
+  if(liquid<=0){textureStore(pressure,cell,vec4f(0));return;}
+  let old=textureLoad(field,cell,0);
+  let laplace=difference(cell+vec3i(1,0,0),old.x)+difference(cell-vec3i(1,0,0),old.x)
+             +difference(cell+vec3i(0,1,0),old.x)+difference(cell-vec3i(0,1,0),old.x)
+             +difference(cell+vec3i(0,0,1),old.x)+difference(cell-vec3i(0,0,1),old.x);
+  let offset=f.beads[0].xyz-f.drop;
+  let d=p-offset;
+  let r2=dot(d,d)+0.28;
+  let axis=normalize(vec3f(0.19,1,0.12)+offset*0.28);
+  let axial=dot(d,axis);
+  let stress=f.flow.y*(3*axial*axial/r2-1)/(1+1.8*r2*r2*r2);
+  let dt=f.flow.x;
+  let speed=(old.y+dt*(0.14*laplace+0.055*(stress-old.x)))/(1+0.2*dt);
+  textureStore(pressure,cell,vec4f(old.x+dt*speed,speed,liquid,0));
+}
+fn samplePressure(p: vec3f)->f32 {
+  return textureSampleLevel(field,linear,p/span+0.5,0).x;
+}
+
+// The pressure gradient tilts the surface. The two capillary modes keep the large scale wobble volume-neutral.
+@compute @workgroup_size(8,8)
+fn deform(@builtin(global_invocation_id) id: vec3u) {
+  let n=unfold((vec2f(id.xy)+0.5)/${SKIN}.0);
+  var radius=f.body;
+  var slope=vec3f(0);
+  if(f.flow.z>0){
+    for(var i=0;i<${SPIKES};i++){
+      let spike=f.spikes[i];
+      let turned=2-2*dot(n,spike.xyz);
+      if(turned>0.8){continue;}
+      let s=sqrt(max(0.,turned)+${TIP * TIP});
+      let h=spike.w*exp((${TIP}-s)*${1 / FLANK});
+      radius+=h;
+      slope+=spike.xyz*(h*${1 / FLANK}/s);
+    }
   }
-  float s=sqrt(max(0.,2.-2.*dot(n,reach.xyz))+${float(REACH.tip ** 2)});
-  float h=reach.w*exp((${float(REACH.tip)}-s)*${float(1 / REACH.flank)});
-  far+=h;
-  slope+=reach.xyz*(h*${float(1 / REACH.flank)}/s);
-  vec3 q=n*n;
-  far+=dot(vec3(egg[0],egg[1],egg[2]),q)+egg[3]*n.x*n.y+egg[4]*n.x*n.z+egg[5]*n.y*n.z;
-  slope+=vec3(2.*egg[0]*n.x+egg[3]*n.y+egg[4]*n.z,2.*egg[1]*n.y+egg[3]*n.x+egg[5]*n.z,2.*egg[2]*n.z+egg[4]*n.x+egg[5]*n.y);
-  far+=pear[0]*q.x*n.x+pear[1]*q.y*n.y+pear[2]*q.z*n.z+pear[3]*q.x*n.y+pear[4]*q.x*n.z+pear[5]*q.y*n.x+pear[6]*q.y*n.z+pear[7]*q.z*n.x+pear[8]*q.z*n.y+pear[9]*n.x*n.y*n.z;
-  slope+=vec3(3.*pear[0]*q.x+2.*pear[3]*n.x*n.y+2.*pear[4]*n.x*n.z+pear[5]*q.y+pear[7]*q.z+pear[9]*n.y*n.z,
-    3.*pear[1]*q.y+pear[3]*q.x+2.*pear[5]*n.y*n.x+2.*pear[6]*n.y*n.z+pear[8]*q.z+pear[9]*n.x*n.z,
-    3.*pear[2]*q.z+pear[4]*q.x+pear[6]*q.y+2.*pear[7]*n.z*n.x+2.*pear[8]*n.z*n.y+pear[9]*n.x*n.y);
+  let s=sqrt(max(0.,2-2*dot(n,f.reach.xyz))+${REACH.tip ** 2});
+  let h=f.reach.w*exp((${REACH.tip}-s)*${1 / REACH.flank});
+  radius+=h;
+  slope+=f.reach.xyz*(h*${1 / REACH.flank}/s);
+  let q=n*n;
+  let a=f.egg;
+  let b=f.modes;
+  let c=f.pear;
+  let d=f.crossTerms;
+  radius+=dot(a.xyz,q)+a.w*n.x*n.y+b.x*n.x*n.z+b.y*n.y*n.z;
+  slope+=2*a.xyz*n+vec3f(a.w*n.y+b.x*n.z,a.w*n.x+b.y*n.z,b.x*n.x+b.y*n.y);
+  radius+=dot(vec3f(b.zw,c.x),q*n)+dot(c.yzw,vec3f(q.x*n.y,q.x*n.z,q.y*n.x))
+          +dot(d,vec4f(q.y*n.z,q.z*n.x,q.z*n.y,n.x*n.y*n.z));
+  slope+=vec3f(3*b.z*q.x+2*c.y*n.x*n.y+2*c.z*n.x*n.z+c.w*q.y+d.y*q.z+d.w*n.y*n.z,
+    3*b.w*q.y+c.y*q.x+2*c.w*n.y*n.x+2*d.x*n.y*n.z+d.z*q.z+d.w*n.x*n.z,
+    3*c.x*q.z+c.z*q.x+d.x*q.y+2*d.y*n.z*n.x+2*d.z*n.z*n.y+d.w*n.x*n.y);
+  let p=n*f.body*0.8;
+  let step=span/f32(cells);
+  let x=vec3f(step,0,0);
+  let gradient=vec3f(samplePressure(p+x)-samplePressure(p-x),samplePressure(p+x.yxz)-samplePressure(p-x.yxz),samplePressure(p+x.yzx)-samplePressure(p-x.yzx))/(2*step);
+  let load=samplePressure(p);
+  let summit=radius-f.body;
+  let pressureScale=0.036+summit*0.17;
+  radius+=pressureScale*load;
+  slope=slope*(1+0.17*load)+pressureScale*gradient*f.body*0.8;
   slope-=n*dot(slope,n);
-  skin=vec4(normalize(n*far-slope),far);
-}`;
-
-/** The camera, for anything drawn in the round. */
-const CAMERA = `
-uniform vec3 toward;
-uniform vec3 right;
-uniform vec3 up;
-uniform float distant;
-uniform vec4 window;
-vec4 seen(vec3 p){
-  float depth=distant-dot(p,toward);
-  vec2 at=vec2(dot(p,right),dot(p,up))*window.xy;
-  return vec4(at+window.zw*depth,(depth-distant)/6.*depth,depth);
+  textureStore(shape,id.xy,vec4f(normalize(n*radius-slope),radius));
 }
-`;
 
-/**
- * The studio, dark but for its lights: a big soft one overhead, a narrow one to each side, a low one behind, and a white
- * floor. The lights stay with the camera, as if the box were turned on a stand. `rough` is how wide a cone of
- * directions a pixel mirrors, which every edge is softened by, so that no glint is thinner than a pixel.
- */
-const STUDIO = `
-uniform vec3 toward;
-uniform vec3 right;
-uniform vec4 drop;
-const float LIGHT_Y=6.5;
-float panel(vec2 p,vec2 half_,vec2 soft){
-  vec2 d=smoothstep(half_+soft,half_-soft,abs(p))*min(vec2(1.),half_*1.4/soft);
+fn seen(p: vec3f, window: vec4f)->vec4f {
+  let depth=f.distance-dot(p,f.toward);
+  let at=vec2f(dot(p,f.right),dot(p,f.up))*window.xy;
+  return vec4f(at+window.zw*depth,(0.5+(depth-f.distance)/12)*depth,depth);
+}
+struct Face {
+  @builtin(position) clip: vec4f,
+  @location(0) point: vec3f,
+  @location(1) @interpolate(flat) index: i32,
+}
+@vertex fn body(@location(0) way: vec3f)->Face {
+  var drawn=vec3f(0);
+  if(f.flow.z>0){
+    for(var i=0;i<${SPIKES};i++){
+      let spike=f.spikes[i];
+      let cosine=dot(way,spike.xyz);
+      if(cosine>0.7){drawn+=(spike.xyz-way*cosine)*exp((cosine-1)*22)*min(1.,spike.w*4);}
+    }
+  }
+  let n=normalize(way+drawn*0.55);
+  let point=f.drop+n*surface(n).w;
+  return Face(seen(point,f.window),point,-1);
+}
+@vertex fn bead(@location(0) way: vec3f,@builtin(instance_index) i:u32)->Face {
+  let p=f.beads[i].xyz+way*f.beads[i].w;
+  return Face(seen(p,f.window),p,i32(i));
+}
+
+fn panel(p:vec2f, extent:vec2f, soft:vec2f)->f32 {
+  let d=(1-smoothstep(extent-soft,extent+soft,abs(p)))*min(vec2f(1),extent*1.4/soft);
   return d.x*d.y;
 }
-vec3 studio(vec3 p,vec3 d,float rough){
-  vec3 back=-normalize(vec3(toward.x,0.,toward.z));
-  float side=dot(d,right),ahead=dot(d,back);
-  vec3 c=vec3(.05,.053,.06)+vec3(.30,.31,.33)*exp(-7.*abs(d.y+.03));
-  if(d.y<-.02){
-    // The floor is lit from above, but for the liquid's own shadow on it.
-    float far=(FLOOR-p.y)/d.y;
-    vec2 at=p.xz+d.xz*far,off=at-drop.xz;
-    float shadow=exp(-dot(off,off)*.42),lit=.8/(1.+dot(at,at)*.06);
-    c=mix(c,vec3(.98,.99,1.)*lit*(1.-.86*shadow),smoothstep(-.02,-.16,d.y));
-  }else if(d.y>.02){
-    float far=(LIGHT_Y-p.y)/d.y;
-    vec3 hit=p+d*far;
-    vec2 q=vec2(dot(hit,right),dot(hit,back)-2.4);
-    float box=panel(q,vec2(3.4,2.2),vec2(.22+rough*far));
-    // Hottest where the lamp stands behind the cloth.
-    c+=box*vec3(33.,33.6,34.5)*(.3+.7*exp(-.16*dot(q-vec2(.5,.3),q-vec2(.5,.3))));
+fn studio(p:vec3f, ray:vec3f, rough:f32)->vec3f {
+  let back=-normalize(vec3f(f.toward.x,0,f.toward.z));
+  let side=dot(ray,f.right);
+  let ahead=dot(ray,back);
+  var light=vec3f(0.044,0.052,0.067)+vec3f(0.40,0.43,0.48)*exp(-7*abs(ray.y+0.03));
+  if(ray.y< -0.02){
+    let at=p.xz+ray.xz*((-halfBox-p.y)/ray.y);
+    let off=at-f.drop.xz;
+    let floorLight=0.8/(1+dot(at,at)*0.06)*(1-0.86*exp(-dot(off,off)*0.42));
+    light=mix(light,vec3f(0.98,0.99,1)*floorLight,smoothstep(0.02,0.16,-ray.y));
+  }else if(ray.y>0.02){
+    let far=(6.5-p.y)/ray.y;
+    let hit=p+ray*far;
+    let q=vec2f(dot(hit,f.right),dot(hit,back)-2.4);
+    let box=panel(q,vec2f(3.4,2.2),vec2f(0.22+rough*far));
+    let offset=q-vec2f(0.5,0.3);
+    light+=box*vec3f(33,33.6,34.5)*(0.26+0.74*exp(-0.16*dot(offset,offset)));
   }
-  float rise=d.y/max(length(vec2(side,ahead)),1e-3);
-  float left=atan(ahead+.12*abs(side),-side),rite=atan(ahead+.12*abs(side),side);
-  c+=panel(vec2(left-.42,rise-.55),vec2(.13,.85),vec2(.03,.25)+rough)*vec3(27.,29.,32.)*(1.-.45*smoothstep(-.3,1.4,rise));
-  c+=panel(vec2(rite-.2,rise-.5),vec2(.055,.7),vec2(.02,.2)+rough)*vec3(27.,24.5,21.);
-  c+=panel(vec2(left+.95,rise+.32),vec2(.5,.09),vec2(.2,.05)+rough)*vec3(4.6,4.9,5.6);
-  return c;
+  let rise=ray.y/max(length(vec2f(side,ahead)),0.001);
+  let left=atan2(ahead+0.12*abs(side),-side);
+  let right=atan2(ahead+0.12*abs(side),side);
+  light+=panel(vec2f(left-0.42,rise-0.55),vec2f(0.13,0.85),vec2f(0.03,0.25)+rough)*vec3f(27,29,32)*(1-0.45*smoothstep(-0.3,1.4,rise));
+  light+=panel(vec2f(right-0.2,rise-0.5),vec2f(0.055,0.7),vec2f(0.02,0.2)+rough)*vec3f(27,24.5,21);
+  light+=panel(vec2f(left+0.95,rise+0.32),vec2f(0.5,0.09),vec2f(0.2,0.05)+rough)*vec3f(4.6,4.9,5.6);
+  let bounce=panel(vec2f(right+0.67,rise-0.16),vec2f(0.38,0.93),vec2f(0.21,0.32)+rough);
+  light+=vec3f(1.4,1.64,1.94)*bounce*exp(-2.3*abs(right+0.42));
+  light+=vec3f(5.9,6.5,7.4)*panel(vec2f(left-1.22,rise-0.2),vec2f(0.065,0.52),vec2f(0.04,0.23)+rough);
+  return light;
 }
-vec3 shown(vec3 c){
-  c*=.92;
-  c=c*(c+.022)/(c*(c*.94+.42)+.075);
-  return pow(clamp(c,0.,1.),vec3(1./2.2));
+fn expose(rgb:vec3f)->vec3f {
+  let c=rgb*0.92;
+  return pow(saturate(c*(c+0.022)/(c*(c*0.94+0.42)+0.075)),vec3f(1./2.2));
 }
-`;
-
-/** What a black liquid gives back of the light that falls on it: little of it but edge on. */
-const INKY = `
-const vec3 BASE=vec3(.055,.0535,.0525);
-vec3 mirror(float facing){ return BASE+(1.-BASE)*pow(1.-clamp(facing,0.,1.),5.); }
-// Edge on, a surface mirrors all it sees, in a line thinner than a pixel that would break into dots.
-vec3 faced(vec3 n,vec3 v){
-  float front=dot(n,v);
-  return front<.13?normalize(n+v*(.13-front)):n;
+fn mirror(facing:f32)->vec3f {
+  return mix(vec3f(0.055,0.0535,0.0525),vec3f(1),pow(1-saturate(facing),5));
 }
-`;
-
-/** The other round things that a mirror sees: the nearest one a ray meets, given back as its light. */
-const COMPANY = `
-uniform vec4 beads[${BEADS}];
-uniform int count;
-bool company(vec3 p,vec3 d,int but,float rough,inout vec3 c){
-  float nearest=1e3;
-  int which=-1;
-  for(int i=0;i<count;i++){
-    if(i==but||beads[i].w<=0.) continue;
-    vec3 to=beads[i].xyz-p;
-    float along=dot(to,d);
-    if(along<=0.) continue;
-    float past=beads[i].w*beads[i].w-dot(to,to)+along*along;
-    if(past<=0.) continue;
-    float at=along-sqrt(past);
-    if(at<nearest){ nearest=at; which=i; }
+fn above(p:vec3f)->f32 {
+  let r=max(0.0001,length(p));
+  return r-surface(p/r).w;
+}
+// How far along a ray from the liquid's skin it meets the liquid again, or 0. It marches only within the sphere round it all.
+fn meet(point:vec3f,ray:vec3f,most:f32,steps:i32)->f32 {
+  let along=-dot(point,ray);
+  let disc=f.bound*f.bound-dot(point,point)+along*along;
+  if(disc<=0){return 0;}
+  let exit=min(most,along+sqrt(disc));
+  var far=max(0.035,along-sqrt(disc));
+  var was=0.;
+  var before=0.01;
+  for(var i=0;i<steps && far<exit;i++){
+    let depth=above(point+ray*far);
+    if(depth< -0.004){return mix(was,far,before/(before-depth));}
+    before=max(depth,0.001);
+    was=far;
+    far+=clamp(depth*0.7,0.03,0.3);
   }
-  if(which<0) return false;
-  vec3 q=p+d*nearest,n=(q-beads[which].xyz)/beads[which].w,e=reflect(d,n);
-  c=studio(q,e,rough*3.+.05)*(which==0?vec3(.55,.56,.58):mirror(-dot(d,n)));
-  return true;
+  return 0;
 }
-`;
-
-/** Points are drawn in toward each tip, where the surface bends most. */
-export const LIQUID_VERTEX = `${HEAD}${FOLD}${CAMERA}
-layout(location=0) in vec3 way;
-uniform vec4 spikes[${SPIKES}];
-uniform vec3 middle;
-uniform sampler2D skin;
-out vec3 point;
-out float deep;
-void main(){
-  vec3 drawn=vec3(0.);
-  for(int i=0;i<${SPIKES};i++){
-    float c=dot(way,spikes[i].xyz);
-    if(c>.7) drawn+=(spikes[i].xyz-way*c)*exp((c-1.)*22.)*min(1.,spikes[i].w*4.);
+fn mirrored(p:vec3f,ray:vec3f,rough:f32,skip:i32)->vec3f {
+  var nearest=1e3;
+  var which=-1;
+  for(var i=0;i<i32(f.count);i++){
+    let other=f.beads[i];
+    if(i==skip || other.w<=0){continue;}
+    let to=other.xyz-p;
+    let along=dot(to,ray);
+    if(along<=0){continue;}
+    let past=other.w*other.w-dot(to,to)+along*along;
+    if(past<=0){continue;}
+    let at=along-sqrt(past);
+    if(at>0 && at<nearest){ nearest=at; which=i; }
   }
-  vec3 n=normalize(way+drawn*.55);
-  point=n*textureLod(skin,flatten(n),0.).w;
-  deep=dot(middle+point,toward);
-  gl_Position=seen(middle+point);
-}`;
-
-/** Which way each surface faces, how near it is, and which it is: 1 for the big drop, 2 for the magnet, and on for the loose drops. */
-export const LIQUID_FRAGMENT = `${HEAD}${FOLD}
-uniform sampler2D skin;
-in vec3 point;
-in float deep;
-out vec4 surface;
-void main(){ surface=vec4(flatten(normalize(textureLod(skin,flatten(normalize(point)),0.).xyz)),deep,1.); }`;
-
-export const BEAD_VERTEX = `${HEAD}${CAMERA}
-layout(location=0) in vec3 way;
-uniform vec4 beads[${BEADS}];
-out vec3 normal;
-out float deep;
-flat out float which;
-void main(){
-  vec4 bead=beads[gl_InstanceID];
-  which=float(gl_InstanceID)+2.;
-  normal=way;
-  vec3 point=bead.xyz+way*bead.w;
-  deep=dot(point,toward);
-  gl_Position=seen(point);
-}`;
-
-export const BEAD_FRAGMENT = `${HEAD}${FOLD}
-in vec3 normal;
-in float deep;
-flat in float which;
-out vec4 surface;
-void main(){ surface=vec4(flatten(normalize(normal)),deep,which); }`;
-
-/** Lights what the surfaces show, once for each pixel however many small triangles meet in it. */
-export const LIGHT_FRAGMENT = `${HEAD}${FOLD}${STUDIO}${INKY}${COMPANY}
-uniform vec3 up;
-uniform float distant;
-uniform vec4 window;
-uniform vec2 size;
-uniform vec3 middle;
-uniform float tallest;
-uniform sampler2D surface;
-uniform sampler2D skin;
-out vec4 result;
-// How far a place is outside the liquid, along the way out from the middle.
-float above(vec3 q){ float out_=length(q); return out_-textureLod(skin,flatten(q/out_),0.).w; }
-// How much the surface turns from this pixel to the next, by the side that it goes on to.
-float turned(ivec2 at,ivec2 step_,vec3 n,float which){
-  vec4 a=texelFetch(surface,at+step_,0),b=texelFetch(surface,at-step_,0);
-  float to=a.w==which?length(unfold(a.xy)-n):9.,from=b.w==which?length(unfold(b.xy)-n):9.;
-  float least=min(to,from);
-  return least>8.?0.:least;
-}
-vec3 mirrored(vec3 p,vec3 d,float rough){
-  // What the liquid mirrors is often another of its spikes, which mirrors the lights in its turn.
-  vec3 point=p-middle,c;
-  float was=0.,far=.035,before=.01;
-  for(int i=0;i<9;i++){
-    vec3 q=point+d*far;
-    if(dot(q,q)>tallest*tallest&&dot(q,d)>0.) break;
-    float now=above(q);
-    if(now<-.004){
-      q=point+d*mix(was,far,before/(before-now));
-      vec3 m=normalize(textureLod(skin,flatten(normalize(q)),0.).xyz),e=reflect(d,m);
-      // Down between the spikes it is darker, for each stands in the others' light.
-      float open=smoothstep(-.05,.3,above(q+e*.3));
-      return studio(middle+q,e,rough*2.+.06)*mirror(max(.05,-dot(d,m)))*open;
+  let far=meet(p-f.drop,ray,nearest,16);
+  if(far>0){
+    let q=p-f.drop+ray*far;
+    let normal=normalize(surface(normalize(q)).xyz);
+    let second=reflect(ray,normal);
+    let kept=mirror(max(0.05,-dot(ray,normal)));
+    // A second bounce shows the tips across a valley in one another's flanks.
+    let again=meet(q,second,1e3,9);
+    if(again>0){
+      let r=q+second*again;
+      let last=normalize(surface(normalize(r)).xyz);
+      return studio(f.drop+r,reflect(second,last),rough*3+0.1)*kept*mirror(max(0.05,-dot(second,last)));
     }
-    before=max(now,.001); was=far; far+=clamp(now*.8,.035,.3);
+    return studio(f.drop+q,second,rough*2+0.06)*kept*smoothstep(-0.05,0.12,above(q+second*0.3));
   }
-  return company(p,d,-1,rough,c)?c:studio(p,d,rough);
+  if(which<0){return studio(p,ray,rough);}
+  let q=p+ray*nearest;
+  let normal=normalize(q-f.beads[which].xyz);
+  return studio(q,reflect(ray,normal),rough*3+0.05)*select(mirror(-dot(ray,normal)),vec3f(0.55,0.56,0.58),which==0);
 }
-void main(){
-  ivec2 at=ivec2(gl_FragCoord.xy);
-  vec4 here=texelFetch(surface,at,0);
-  if(here.w<.5){ result=vec4(0.); return; }
-  vec2 sight=(gl_FragCoord.xy/size*2.-1.-window.zw)/window.xy;
-  vec3 way=right*sight.x+up*sight.y-toward,p=toward*distant+way*(distant-here.z);
-  vec3 v=-normalize(way),n=unfold(here.xy);
-  float rough=min(.6,1.5*length(vec2(turned(at,ivec2(1,0),n,here.w),turned(at,ivec2(0,1),n,here.w))));
-  n=faced(n,v);
-  vec3 d=reflect(-v,n),c;
-  int which=int(here.w)-2;
-  if(which<0) c=mirrored(p,d,rough);
-  else{
-    if(!company(p,d,which,rough,c)) c=studio(p,d,rough);
-    // The big drop, as a round thing in the way of what this mirrors.
-    vec3 to=drop.xyz-p;
-    float along=dot(to,d),past=length(to-d*max(along,0.));
-    if(along>0.) c*=mix(.03,1.,smoothstep(drop.w*.92,drop.w*1.08,past));
-  }
-  if(which!=0){ result=vec4(shown(c*mirror(dot(n,v))+vec3(.0012,.001,.0009)),1.); return; }
-  // The magnet is polished steel.
-  result=vec4(shown(c*vec3(.60,.61,.63)+.02),1.);
-}`;
+@fragment fn light(face:Face)->@location(0) vec4f {
+  let p=face.point;
+  let v=normalize(f.toward*f.distance-p);
+  var n:vec3f;
+  if(face.index<0){n=normalize(surface(normalize(p-f.drop)).xyz);}
+  else{n=normalize(p-f.beads[face.index].xyz);}
+  let dx=dpdx(n);
+  let dy=dpdy(n);
+  let rough=min(0.6,1.08*sqrt(dot(dx,dx)+dot(dy,dy)));
+  n=normalize(n+v*max(0.,0.13-dot(n,v)));
+  let ray=reflect(-v,n);
+  let c=mirrored(p,ray,rough,face.index);
+  if(face.index==0){return vec4f(expose(c*vec3f(0.60,0.61,0.63)+0.02),1);}
+  let edge=mirror(dot(n,v));
+  let film=vec3f(0.0012,0.001,0.0009);
+  return vec4f(expose(c*edge+film),1);
+}
 
-/** The way the light that throws the sharper shadow comes down, leaning a little toward the camera. */
-const THROWN = `
-uniform vec2 thrown;
-vec2 landing(vec3 p){ return p.xz+thrown*(p.y-FLOOR); }
+@vertex fn shade(@location(0) way: vec3f,@builtin(instance_index) i:u32)->@builtin(position) vec4f {
+  var point:vec3f;
+  if(i==0){point=f.drop+way*surface(way).w;}
+  else{point=f.beads[i-1].xyz+way*f.beads[i-1].w;}
+  let at=point.xz+normalize(f.toward.xz)*(0.1*(point.y+halfBox));
+  return vec4f(at/halfBox,0,1);
+}
+@fragment fn mask()->@location(0) vec4f {return vec4f(1);}
+
+struct Tile { @builtin(position) clip:vec4f, @location(0) uv:vec2f }
+@vertex fn floorTile(@builtin(vertex_index) i:u32)->Tile {
+  let uv=vec2f(f32(i&1u),f32(i>>1u));
+  let at=(uv*2-1)*halfBox;
+  return Tile(seen(vec3f(at.x,-halfBox,at.y),f.screen),uv);
+}
+// The red and green channels integrate two light sizes over the same silhouette.
+@group(0) @binding(8) var blurred: texture_storage_2d<rgba8unorm, write>;
+fn soften(cell: vec2i, axis: vec2i, horizontal: bool) {
+  var sum=vec2f(0);
+  var weights=vec2f(0);
+  for(var i=-34;i<=34;i++){
+    let sample=textureLoad(shadow,clamp(cell+i*axis,vec2i(0),vec2i(textureDimensions(shadow))-1),0);
+    let weight=exp(-f32(i*i)*vec2f(0.03,0.0034));
+    weights+=weight;
+    sum+=weight*select(sample.rg,sample.rr,horizontal);
+  }
+  textureStore(blurred,cell,vec4f(sum/weights,0,1));
+}
+@compute @workgroup_size(8,8)
+fn horizontal(@builtin(global_invocation_id) id:vec3u){ soften(vec2i(id.xy),vec2i(1,0),true); }
+@compute @workgroup_size(8,8)
+fn vertical(@builtin(global_invocation_id) id:vec3u){ soften(vec2i(id.xy),vec2i(0,1),false); }
+@fragment fn floorShade(tile:Tile)->@location(0) vec4f {
+  let uv=vec2f(tile.uv.x,1-tile.uv.y);
+  let distance=abs(uv-0.5)*2;
+  let edge=1-smoothstep(vec2f(0.72),vec2f(1),distance);
+  let dark=dot(vec2f(0.19,0.33),textureSampleLevel(shadow,linear,uv,0).rg)*edge.x*edge.y;
+  return vec4f(vec3f(0.03,0.034,0.05)*dark,dark);
+}
+@vertex fn lay(@builtin(vertex_index) i:u32)->Tile {
+  let uv=vec2f(f32(i&1u),f32(i>>1u));
+  return Tile(vec4f(uv*2-1,0,1),vec2f(uv.x,1-uv.y)*f.crop.xy);
+}
+@fragment fn pictureColor(tile:Tile)->@location(0) vec4f {
+  return textureSampleLevel(picture,linear,tile.uv,0);
+}
 `;
-
-/** All of it as the overhead light sees it, black on nothing, to be the shadow on the floor. */
-export const SHADE_VERTEX = `${HEAD}${FOLD}${THROWN}
-layout(location=0) in vec3 way;
-uniform vec4 beads[${BEADS}];
-uniform vec3 middle;
-uniform sampler2D skin;
-uniform bool loose;
-void main(){
-  vec4 bead=beads[gl_InstanceID];
-  vec3 p=loose?bead.xyz+way*bead.w:middle+way*textureLod(skin,flatten(way),0.).w;
-  gl_Position=vec4(landing(p)/HALF,0.,1.);
-}`;
-
-export const SHADE_FRAGMENT = `${HEAD}out vec4 result;
-void main(){ result=vec4(1.); }`;
-
-export const FLOOR_VERTEX = `${HEAD}${CAMERA}
-out vec2 place;
-void main(){
-  place=(vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.)*HALF;
-  gl_Position=seen(vec3(place.x,FLOOR,place.y));
-}`;
-
-/** The shadows that all of it leaves on the box's floor: a wide faint one under the big light, and in it the shape itself. */
-export const FLOOR_FRAGMENT = `${HEAD}
-uniform sampler2D shade;
-in vec2 place;
-out vec4 result;
-float around(vec2 uv,float lod,float wide){
-  float sum=0.;
-  for(int i=0;i<8;i++){
-    float turn=float(i)*2.399963,out_=sqrt((float(i)+.5)/8.)*wide;
-    sum+=textureLod(shade,uv+vec2(cos(turn),sin(turn))*out_,lod).r;
-  }
-  return sum/8.;
-}
-void main(){
-  vec2 uv=place/(2.*HALF)+.5;
-  float dark=.33*around(uv,3.,.034)+.34*around(uv,5.,.13);
-  // Gone before the box's own edges, which would otherwise cut it off.
-  vec2 edge=smoothstep(${float(HALF)},${float(HALF - 0.7)},abs(place));
-  dark*=edge.x*edge.y;
-  float grain=fract(52.982919*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
-  dark=max(0.,dark+grain/255.*step(.002,dark));
-  result=vec4(vec3(.03,.034,.05)*dark,dark);
-}`;
-
-/** Lays the picture on the page. Where light and dark meet in a jagged line, looks along that line and blends what it finds. */
-export const LAY_FRAGMENT = `${HEAD}
-uniform sampler2D picture;
-uniform vec4 frame;
-out vec4 result;
-// The page behind it is white.
-float bright(vec4 c){ return dot(c.rgb,vec3(.3,.59,.11))+1.-c.a; }
-void main(){
-  vec2 at=(gl_FragCoord.xy-frame.xy)*frame.zw,e=1./vec2(textureSize(picture,0));
-  vec4 here=textureLod(picture,at,0.);
-  float a=bright(textureLod(picture,at+e*vec2(-.5,-.5),0.)),b=bright(textureLod(picture,at+e*vec2(.5,-.5),0.));
-  float c=bright(textureLod(picture,at+e*vec2(-.5,.5),0.)),d=bright(textureLod(picture,at+e*vec2(.5,.5),0.)),m=bright(here);
-  float least=min(m,min(min(a,b),min(c,d))),most=max(m,max(max(a,b),max(c,d)));
-  result=here;
-  if(most-least<max(.022,most*.07)) return;
-  vec2 way=vec2(c+d-a-b,a+c-b-d);
-  way=clamp(way/(min(abs(way.x),abs(way.y))+max((a+b+c+d)*.03,.008)),-8.,8.)*e;
-  vec4 near=.5*(textureLod(picture,at-way/6.,0.)+textureLod(picture,at+way/6.,0.));
-  vec4 wide=.5*near+.25*(textureLod(picture,at-way*.5,0.)+textureLod(picture,at+way*.5,0.));
-  float found=bright(wide);
-  result=found<least||found>most?near:wide;
-}`;

@@ -1,70 +1,25 @@
-import { FULLSCREEN_VERTEX, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
-import { createStore, linkPrograms, type Target } from "@/live/kit/glStore";
-import { shareOf } from "@/live/shaders/MeasuredBoxes/startBox";
-import { createStrokes, STROKE_VERTEX } from "@/live/shaders/MeasuredBoxes/strokes";
-import { dot, type Vector, type View } from "@/live/shaders/MeasuredBoxes/view";
+import type { GpuSession } from "@/gpu";
+import { STROKE_FLOATS } from "@/live/shaders/MeasuredBoxes/outline";
+import type { Frame } from "@/live/shaders/MeasuredBoxes/startBox";
+import { dot, type Vector } from "@/live/shaders/MeasuredBoxes/view";
 import { CAMERA_DISTANCE, COLUMNS, HALF_ROWS, spansWithin } from "./geodesic";
-import {
-  BLEND_FRAGMENT,
-  DISC_EDGE,
-  FINISH_FRAGMENT,
-  GAS_FRAGMENT,
-  GRAIN_FRAGMENT,
-  GRAIN_VERTEX,
-  GROW_FRAGMENT,
-  LIGHT_FRAGMENT,
-  LIGHT_HEIGHT,
-  LIGHT_WIDTH,
-  MAP_FAR,
-  MAP_HEIGHT,
-  MAP_NEAR,
-  MAP_WIDTH,
-  MOST_BODIES,
-  NOISE_FRAGMENT,
-  NOISE_HEIGHT,
-  NOISE_WIDTH,
-  SHRINK_FRAGMENT,
-  STROKE_FRAGMENT,
-  TRACE_FRAGMENT,
-} from "./shaders";
+import { BLEND, DISC_EDGE, DOWN, DRIFT, FINISH, FLOW, FULLSCREEN, GRAIN_SPRITES, GROW, LIGHT, LIGHT_HEIGHT, LIGHT_WIDTH, MAP_HEIGHT, MAP_WIDTH, MOST_BODIES, NOISE, NOISE_HEIGHT, NOISE_WIDTH, SHRINK, STROKE, TRACE } from "./shaders";
 import { glowOf, GRAINS, type Star } from "./star";
 
 const GLOW_LEVELS = 6;
-const GRAIN_SIZE = 0.17;
-/** The gas is mapped this often, and less so at less detail. In between, the trace turns the map as each orbit turns. */
 const GAS_SECONDS = 0.06;
-/** How far up the gas map a radius lies, as a share. */
-const upMap = (radius: number) => Math.log(Math.min(MAP_FAR, Math.max(MAP_NEAR, radius)) / MAP_NEAR) / Math.log(MAP_FAR / MAP_NEAR);
-const grainSize = (star: Star) => GRAIN_SIZE + Math.min(0.4, star.torn * 0.035);
-/** How far from the hole the picture shows any gas, in tangents. */
-const DISC_REACH = (DISC_EDGE + 1) / Math.sqrt(CAMERA_DISTANCE ** 2 - (DISC_EDGE + 1) ** 2);
-
-/** Most pixels to trace, before frames that come late lower it. */
-const MOST_PIXELS = 1_600_000;
-/** The share of each new frame in the picture, once it is blended with those before it. */
+/** Most pixels to trace, as each follows its light round the hole. */
+const MOST_PIXELS = 1_200_000;
+/** Leave room around the star's widest orbit for the halo. Coordinates are tangents. */
+const REACH = 19 / CAMERA_DISTANCE;
 const FRESH = 0.14;
-/** Looks taken at once for a still picture, and for the first of all, which has none before to blend with. */
-const AT_ONCE = 12;
-/** Radians the view may turn in a frame before what was seen is of no more use. */
 const TURNED = 0.03;
-/** A turn this far between still pictures leaves nothing worth blending. */
-const LEAP = 0.1;
-/** Seconds between pictures of one run of time, at most: a box that sits frames out still draws within this. */
 const GAP = 0.25;
-const TINT = [0.86, 0.9, 1] as const;
 
 /** A whole star in the picture: where, how wide, which way it is drawn out, and how bright. */
 export type Body = { x: number; y: number; radius: number; along: readonly [number, number]; length: number; strength: number; swept: number };
 
-type Frame = {
-  size: CanvasSize;
-  /** CSS pixels per tangent of the angle from the hole. */
-  scale: number;
-  /** Where the hole is, in CSS pixels from the canvas's lower left. */
-  center: readonly [number, number];
-  /** The share of the usual detail to trace the light at. */
-  detail: number;
-  view: View;
+type HoleFrame = Omit<Frame, "labels"> & {
   seconds: number;
   flare: number;
   stars: readonly Star[];
@@ -72,277 +27,300 @@ type Frame = {
   strokes: readonly number[];
 };
 
-type Renderer = { draw(frame: Frame): boolean; dispose(): void };
+type Renderer = { draw(frame: HoleFrame): boolean; dispose(): void };
 
-const SOURCES = {
-  noise: [FULLSCREEN_VERTEX, NOISE_FRAGMENT],
-  gas: [FULLSCREEN_VERTEX, GAS_FRAGMENT],
-  light: [FULLSCREEN_VERTEX, LIGHT_FRAGMENT],
-  grain: [GRAIN_VERTEX, GRAIN_FRAGMENT],
-  trace: [FULLSCREEN_VERTEX, TRACE_FRAGMENT],
-  blend: [FULLSCREEN_VERTEX, BLEND_FRAGMENT],
-  shrink: [FULLSCREEN_VERTEX, SHRINK_FRAGMENT],
-  grow: [FULLSCREEN_VERTEX, GROW_FRAGMENT],
-  finish: [FULLSCREEN_VERTEX, FINISH_FRAGMENT],
-  stroke: [STROKE_VERTEX, STROKE_FRAGMENT],
-} as const;
-type Name = keyof typeof SOURCES;
-
-/** Yields while the shaders are still linking, then returns the renderer. */
-export function* buildRenderer(gl: WebGL2RenderingContext, paths: Float32Array): Generator<undefined, Renderer | null, undefined> {
-  const programs = yield* linkPrograms(gl, SOURCES);
-  if (!programs) return null;
-  const store = createStore(gl, programs);
-  const { cover, target, texture } = store;
-  const uniforms = {
-    gas: uniformsOf(gl, programs.gas, ["noise", "seconds"]),
-    light: uniformsOf(gl, programs.light, ["gas"]),
-    grain: uniformsOf(gl, programs.grain, ["glow", "size"]),
-    trace: uniformsOf(gl, programs.trace, ["paths", "spans", "gas", "light", "center", "scale", "toward", "right", "up", "flare", "bodies", "stretch", "bodyCount", "torn", "band", "thread", "since", "nudge", "phase"]),
-    blend: uniformsOf(gl, programs.blend, ["picture", "before", "fresh", "still"]),
-    shrink: uniformsOf(gl, programs.shrink, ["picture", "texel", "first"]),
-    grow: uniformsOf(gl, programs.grow, ["picture", "size", "texel", "weight"]),
-    finish: uniformsOf(gl, programs.finish, ["picture", "blended", "glow", "size", "part"]),
-    stroke: uniformsOf(gl, programs.stroke, ["picture", "depth", "tint"]),
+async function pipelines(device: GPUDevice, format: GPUTextureFormat) {
+  const module = (code: string) => device.createShaderModule({ code });
+  const fullscreen = module(FULLSCREEN);
+  const render = (code: string, targets: GPUColorTargetState[], buffers?: GPUVertexBufferLayout[]) => {
+    const fragment = module(code);
+    return device.createRenderPipelineAsync({
+      layout: "auto",
+      primitive: { topology: buffers ? "triangle-strip" : "triangle-list" },
+      vertex: { module: buffers ? fragment : fullscreen, entryPoint: "vertex", buffers },
+      fragment: { module: fragment, entryPoint: "main", targets },
+    });
   };
+  const compute = (code: string) => device.createComputePipelineAsync({ layout: "auto", compute: { module: module(code), entryPoint: "main" } });
+  const add: GPUBlendComponent = { srcFactor: "one", dstFactor: "one" };
+  const max: GPUBlendComponent = { ...add, operation: "max" };
+  const plus = { color: add, alpha: add };
+  const hdr = { format: "rgba16float" } as const;
+  const red = { format: "r16float" } as const;
+  const [noise, flow, light, drift, grains, trace, blend, down, mono, tile, shrink, grow, finish, stroke] = await Promise.all([
+    render(NOISE, [{ format: "rgba8unorm" }]),
+    compute(FLOW),
+    render(LIGHT, [red]),
+    compute(DRIFT),
+    render(GRAIN_SPRITES, [{ ...red, blend: plus }], []),
+    render(TRACE, [hdr, red]),
+    render(BLEND, [hdr]),
+    render(DOWN, [hdr]),
+    render(DOWN, [red]),
+    render(DOWN, [{ format: "rgba8unorm" }]),
+    render(SHRINK, [hdr]),
+    render(GROW, [{ ...hdr, blend: plus }]),
+    render(FINISH, [{ format }]),
+    render(STROKE, [{ format, blend: { color: max, alpha: max } }], [{
+      arrayStride: STROKE_FLOATS * 4, stepMode: "instance", attributes: [
+        { shaderLocation: 0, format: "float32x4", offset: 0 },
+        { shaderLocation: 1, format: "float32x4", offset: 16 },
+      ],
+    }]),
+  ]);
+  return { noise, flow, light, drift, grains, trace, blend, down, mono, tile, shrink, grow, finish, stroke };
+}
 
-  function bind(name: Name, into: Target | null, inputs?: readonly WebGLTexture[]) {
-    store.bind(programs![name], into, inputs);
+export function* buildRenderer({ gpu, surface }: GpuSession, paths: Float32Array): Generator<undefined, Renderer | null, undefined> {
+  const device = gpu.gpu;
+  let ready: Awaited<ReturnType<typeof pipelines>> | null | undefined;
+  void pipelines(device, surface.format).then(value => { ready = value; }, error => {
+    console.error(error);
+    ready = null;
+  });
+  while (ready === undefined) yield;
+  if (!ready) return null;
+  const programs = ready;
+  const { queue } = device;
+  const owned = new Set<GPUBuffer | GPUTexture>();
+  function release(item: GPUBuffer | GPUTexture) {
+    item.destroy();
+    owned.delete(item);
   }
+  function buffer(bytes: number, usage: GPUBufferUsageFlags = GPUBufferUsage.UNIFORM) {
+    const buffer = device.createBuffer({ size: bytes, usage: usage | GPUBufferUsage.COPY_DST });
+    owned.add(buffer);
+    return buffer;
+  }
+  function group(pipeline: GPURenderPipeline | GPUComputePipeline, ...inputs: GPUBindingResource[]) {
+    return device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: inputs.map((resource, binding) => ({ resource, binding })) });
+  }
+  function image(width: number, height: number, format: GPUTextureFormat, levels = 1, extra = 0) {
+    const texture = device.createTexture({
+      size: [width, height], format, mipLevelCount: levels, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | extra,
+    });
+    owned.add(texture);
+    return texture;
+  }
+  function table(width: number, format: "r16float" | "rg16float", values: Float32Array) {
+    const texture = image(width, HALF_ROWS * 2, format, 1, GPUTextureUsage.COPY_DST);
+    const data = new Float16Array(values);
+    queue.writeTexture({ texture }, data, { bytesPerRow: data.byteLength / texture.height }, [width, texture.height]);
+    return texture.createView();
+  }
+  const bent = table(COLUMNS, "r16float", paths);
+  const spans = table(1, "rg16float", spansWithin(paths, DISC_EDGE));
+  const sampler = { magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" } as const;
+  const edge = device.createSampler(sampler);
+  const ring = device.createSampler({ ...sampler, addressModeU: "repeat" });
+  const tile = device.createSampler({ ...sampler, addressModeU: "repeat", addressModeV: "repeat" });
+  const camera = buffer(80 + MOST_BODIES * 32);
+  const data = new Float32Array(camera.size / 4);
+  const clock = buffer(16);
+  const exposure = buffer(16);
+  const screen = buffer(32);
+  let wire = buffer(32_768, GPUBufferUsage.VERTEX);
 
-  gl.disable(gl.DEPTH_TEST);
-  gl.disable(gl.BLEND);
-
-  const bent = texture(gl.CLAMP_TO_EDGE, gl.LINEAR);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, COLUMNS, HALF_ROWS * 2, 0, gl.RED, gl.FLOAT, paths);
-  const spans = texture(gl.CLAMP_TO_EDGE, gl.LINEAR);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, 1, HALF_ROWS * 2, 0, gl.RG, gl.FLOAT, spansWithin(paths, DISC_EDGE));
-
-  const noise = target(NOISE_WIDTH, NOISE_HEIGHT, gl.RGBA8, gl.REPEAT, gl.LINEAR_MIPMAP_LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-  bind("noise", noise);
-  cover();
-  gl.bindTexture(gl.TEXTURE_2D, noise.texture);
-  gl.generateMipmap(gl.TEXTURE_2D);
-
-  const gas = target(MAP_WIDTH, MAP_HEIGHT, gl.RGBA16F, gl.REPEAT, gl.LINEAR_MIPMAP_LINEAR);
-  const light = target(LIGHT_WIDTH, LIGHT_HEIGHT, gl.R16F, gl.REPEAT, gl.LINEAR_MIPMAP_LINEAR);
-  const thread = target(MAP_WIDTH, MAP_HEIGHT, gl.R16F, gl.REPEAT, gl.LINEAR_MIPMAP_LINEAR);
-  let mapped = -Infinity;
-
-  const grainBuffer = store.buffer();
-  const aliveBuffer = store.buffer();
-  const grainArray = store.array();
-  gl.bindVertexArray(grainArray);
-  gl.bindBuffer(gl.ARRAY_BUFFER, grainBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, GRAINS * 16, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
-  gl.bindBuffer(gl.ARRAY_BUFFER, aliveBuffer);
-  gl.bufferData(gl.ARRAY_BUFFER, GRAINS, gl.DYNAMIC_DRAW);
-  gl.enableVertexAttribArray(1);
-  gl.vertexAttribPointer(1, 1, gl.UNSIGNED_BYTE, false, 1, 0);
-
-  const lines = createStrokes(gl, store, programs.stroke);
-  const bodyData = new Float32Array(MOST_BODIES * 4);
-  const stretchData = new Float32Array(MOST_BODIES * 4);
-  let picture: Target | null = null;
-  let depth: Target | null = null;
-  let glows: Target[] = [];
-  /** The blended picture, and the one before it. */
-  let blends: [Target, Target] | null = null;
-  let frames = 0;
-  let last: { seconds: number; toward: Vector } | null = null;
-  /** Whether time runs from picture to picture, so the next will add to this one. */
-  let running = false;
-  /** Whether the still picture was only glanced at as it turned, and owes its looks once it stops. */
-  let rough = false;
-
-  function fit(width: number, height: number): { picture: Target; depth: Target; blends: [Target, Target]; anew: boolean } {
-    if (picture && depth && blends && picture.width === width && picture.height === height) return { picture, depth, blends, anew: false };
-    for (const old of [picture, depth, ...(blends ?? []), ...glows]) if (old) store.release(old);
-    depth = target(width, height, gl.R16F, gl.CLAMP_TO_EDGE, gl.LINEAR);
-    picture = target(width, height, gl.RGBA16F, gl.CLAMP_TO_EDGE, gl.LINEAR);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, depth.texture, 0);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
-    glows = [];
-    for (let level = 1; level <= GLOW_LEVELS; level++) {
-      glows.push(target(Math.max(1, width >> level), Math.max(1, height >> level), gl.RGBA16F, gl.CLAMP_TO_EDGE, gl.LINEAR));
-    }
-    const blank = () => {
-      const made = target(width, height, gl.RGBA16F);
-      // Clear beyond the disc, where nothing is blended.
-      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]);
-      return made;
+  function attachment(view: GPUTextureView, loadOp: GPULoadOp = "clear"): GPURenderPassColorAttachment {
+    return { view, loadOp, storeOp: "store", clearValue: [0, 0, 0, 1] };
+  }
+  function cover(encoder: GPUCommandEncoder, pipeline: GPURenderPipeline, target: GPUTextureView, inputs?: GPUBindGroup, add = false) {
+    const pass = encoder.beginRenderPass({ colorAttachments: [attachment(target, add ? "load" : "clear")] });
+    pass.setPipeline(pipeline);
+    if (inputs) pass.setBindGroup(0, inputs);
+    pass.draw(3);
+    pass.end();
+  }
+  function atlas(width: number, height: number, format: GPUTextureFormat, pipeline: GPURenderPipeline, extra = 0) {
+    const texture = image(width, height, format, 7, extra);
+    const levels = Array.from({ length: texture.mipLevelCount }, (_, baseMipLevel) => texture.createView({ baseMipLevel, mipLevelCount: 1 }));
+    const inputs = levels.slice(0, -1).map(view => group(pipeline, edge, view));
+    return {
+      base: levels[0]!,
+      view: texture.createView(),
+      filter(encoder: GPUCommandEncoder) {
+        for (const [i, binding] of inputs.entries()) cover(encoder, pipeline, levels[i + 1]!, binding);
+      },
     };
-    blends = [blank(), blank()];
-    return { picture, depth, blends, anew: true };
   }
 
-  function blurred(map: Target) {
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, map.texture);
-    gl.generateMipmap(gl.TEXTURE_2D);
+  const noise = atlas(NOISE_WIDTH, NOISE_HEIGHT, "rgba8unorm", programs.tile);
+  const light = atlas(LIGHT_WIDTH, LIGHT_HEIGHT, "r16float", programs.mono);
+  const debris = atlas(MAP_WIDTH, MAP_HEIGHT, "r16float", programs.mono);
+  const gas = () => atlas(MAP_WIDTH, MAP_HEIGHT, "rgba16float", programs.down, GPUTextureUsage.STORAGE_BINDING);
+  const a = gas(), b = gas();
+  function phase(previous: typeof a, next: typeof a) {
+    const flow = group(programs.flow, { buffer: clock }, tile, ring, noise.view, previous.base, next.base);
+    const shadow = group(programs.light, ring, next.view);
+    return {
+      trace: group(programs.trace, { buffer: camera }, edge, ring, bent, spans, next.view, light.view, debris.view),
+      update(encoder: GPUCommandEncoder, seconds: number, elapsed: number) {
+        queue.writeBuffer(clock, 0, new Float32Array([seconds, elapsed]));
+        const pass = encoder.beginComputePass();
+        pass.setPipeline(programs.flow);
+        pass.setBindGroup(0, flow);
+        pass.dispatchWorkgroups(Math.ceil(MAP_WIDTH / 8), Math.ceil(MAP_HEIGHT / 8));
+        pass.end();
+        next.filter(encoder);
+        cover(encoder, programs.light, light.base, shadow);
+        light.filter(encoder);
+      },
+    };
   }
+  const first = phase(a, b), second = phase(b, a);
+  let current = second;
+  let mapped = -Infinity;
+  const init = device.createCommandEncoder();
+  cover(init, programs.noise, noise.base);
+  noise.filter(init);
+  queue.submit([init.finish()]);
 
-  function drawGas(seconds: number, detail: number) {
-    if (seconds >= mapped && seconds - mapped < GAS_SECONDS / detail ** 3) return;
-    mapped = seconds;
-    bind("gas", gas, [noise.texture]);
-    gl.uniform1i(uniforms.gas.noise, 0);
-    gl.uniform1f(uniforms.gas.seconds, seconds);
-    cover();
-    blurred(gas);
-    bind("light", light, [gas.texture]);
-    gl.uniform1i(uniforms.light.gas, 0);
-    cover();
-    blurred(light);
+  function orbit(seed: Float32Array) {
+    const grains = buffer(seed.byteLength, GPUBufferUsage.STORAGE);
+    queue.writeBuffer(grains, 0, new Float32Array(seed));
+    const motion = buffer(32);
+    const bind = (program: GPUComputePipeline | GPURenderPipeline) => group(program, { buffer: motion }, { buffer: grains });
+    return { grains, motion, drift: bind(programs.drift), stars: bind(programs.grains), since: 0 };
   }
-
-  function drawThread(torn: readonly Star[]) {
-    bind("grain", thread);
-    gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
-    gl.bindVertexArray(grainArray);
-    for (const star of torn) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, grainBuffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, star.grains);
-      gl.bindBuffer(gl.ARRAY_BUFFER, aliveBuffer);
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, star.alive);
-      gl.uniform1f(uniforms.grain.glow, (16 * glowOf(star)) / GRAINS);
-      gl.uniform1f(uniforms.grain.size, grainSize(star));
-      gl.drawArraysInstanced(gl.POINTS, 0, GRAINS, 2);
+  const orbits = new Map<Star, ReturnType<typeof orbit>>();
+  function particles(encoder: GPUCommandEncoder, stars: readonly Star[]) {
+    for (const [star, state] of orbits) {
+      if (stars.includes(star)) continue;
+      for (const resource of [state.motion, state.grains]) release(resource);
+      orbits.delete(star);
     }
-    gl.disable(gl.BLEND);
-    blurred(thread);
+    for (const star of stars) {
+      if (!star.seed) continue;
+      if (!orbits.has(star)) orbits.set(star, orbit(star.seed));
+    }
+    if (orbits.size === 0) return;
+    const pass = encoder.beginComputePass();
+    pass.setPipeline(programs.drift);
+    for (const [star, state] of orbits) {
+      const elapsed = star.torn - state.since;
+      const steps = Math.max(1, Math.round(elapsed * 120));
+      const size = .118 + Math.min(.4, star.torn * .03);
+      queue.writeBuffer(state.motion, 0, new Float32Array([state.since, elapsed / steps, steps, (16 * glowOf(star)) / GRAINS, size]));
+      pass.setBindGroup(0, state.drift);
+      pass.dispatchWorkgroups(Math.ceil(GRAINS / 64));
+      state.since = star.torn;
+    }
+    pass.end();
+    const paint = encoder.beginRenderPass({ colorAttachments: [attachment(debris.base)] });
+    paint.setPipeline(programs.grains);
+    for (const state of orbits.values()) {
+      paint.setBindGroup(0, state.stars);
+      paint.draw(4, GRAINS * 2);
+    }
+    paint.end();
+    debris.filter(encoder);
   }
 
-  function drawGlow(from: Target) {
-    let source = from;
-    for (const [level, next] of glows.entries()) {
-      bind("shrink", next, [source.texture]);
-      gl.uniform1i(uniforms.shrink.picture, 0);
-      gl.uniform2f(uniforms.shrink.texel, 1 / source.width, 1 / source.height);
-      gl.uniform1i(uniforms.shrink.first, level === 0 ? 1 : 0);
-      cover();
-      source = next;
+  function picture(side: number) {
+    const textures: GPUTexture[] = [];
+    function target(width: number, format: GPUTextureFormat = "rgba16float") {
+      const texture = image(width, width, format);
+      textures.push(texture);
+      return texture.createView();
     }
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
-    for (let level = glows.length - 1; level > 0; level--) {
-      const [small, large] = [glows[level]!, glows[level - 1]!];
-      bind("grow", large, [small.texture]);
-      gl.uniform1i(uniforms.grow.picture, 0);
-      gl.uniform2f(uniforms.grow.size, large.width, large.height);
-      gl.uniform2f(uniforms.grow.texel, 1 / small.width, 1 / small.height);
-      gl.uniform1f(uniforms.grow.weight, 0.72);
-      cover();
+    const color = target(side);
+    const depth = target(side, "r16float");
+    const glow = Array.from({ length: GLOW_LEVELS }, (_, i) => target(side >> (i + 1)));
+    const down = glow.slice(0, -1).map(from => group(programs.down, edge, from));
+    const up = glow.slice(1).map(from => group(programs.grow, edge, from));
+    const left = target(side), right = target(side);
+    function history(last: GPUTextureView, next: GPUTextureView) {
+      return {
+        next,
+        blend: group(programs.blend, { buffer: exposure }, color, last),
+        shrink: group(programs.shrink, edge, next),
+        finish: group(programs.finish, edge, next, glow[0]!, { buffer: screen }),
+        stroke: group(programs.stroke, edge, next, depth, { buffer: screen }),
+      };
     }
-    gl.disable(gl.BLEND);
+    const even = history(left, right), odd = history(right, left);
+    let into = even;
+    return {
+      side,
+      dispose() { for (const item of textures) release(item); },
+      draw(encoder: GPUCommandEncoder, strokes: readonly number[]) {
+        const pass = encoder.beginRenderPass({ colorAttachments: [attachment(color), attachment(depth)] });
+        pass.setPipeline(programs.trace);
+        pass.setBindGroup(0, current.trace);
+        pass.draw(3);
+        pass.end();
+        cover(encoder, programs.blend, into.next, into.blend);
+        cover(encoder, programs.shrink, glow[0]!, into.shrink);
+        for (const [i, binding] of down.entries()) cover(encoder, programs.down, glow[i + 1]!, binding);
+        for (let i = up.length - 1; i >= 0; i--) cover(encoder, programs.grow, glow[i]!, up[i]!, true);
+
+        const frame = encoder.beginRenderPass({ colorAttachments: [attachment(surface.context.getCurrentTexture().createView())] });
+        frame.setPipeline(programs.finish);
+        frame.setBindGroup(0, into.finish);
+        frame.draw(3);
+        const bytes = strokes.length * 4;
+        if (bytes > wire.size) {
+          release(wire);
+          wire = buffer(bytes * 2, GPUBufferUsage.VERTEX);
+        }
+        queue.writeBuffer(wire, 0, new Float32Array(strokes));
+        frame.setPipeline(programs.stroke);
+        frame.setBindGroup(0, into.stroke);
+        frame.setVertexBuffer(0, wire);
+        frame.draw(4, strokes.length / STROKE_FLOATS);
+        frame.end();
+        into = into === even ? odd : even;
+      },
+    };
   }
+
+  let fitted: ReturnType<typeof picture> | null = null;
+  let frames = 0, samples = 0;
+  let last: { seconds: number; toward: Vector } | null = null;
 
   return {
-    draw({ size, scale, center, detail, view, seconds, flare, stars, bodies, strokes }) {
-      const share = shareOf(size, MOST_PIXELS, detail);
-      const { picture, depth, blends, anew } = fit(Math.max(1, Math.round(size.pixelWidth * share)), Math.max(1, Math.round(size.pixelHeight * share)));
-      drawGas(seconds, detail);
-      const torn = stars.filter(star => star.torn >= 0);
-      if (torn.length > 0) drawThread(torn);
-
-      bind("trace", picture, [bent, gas.texture, light.texture, spans, thread.texture]);
-      const at = uniforms.trace;
-      gl.uniform1i(at.paths, 0);
-      gl.uniform1i(at.gas, 1);
-      gl.uniform1i(at.light, 2);
-      gl.uniform1i(at.spans, 3);
-      gl.uniform1i(at.thread, 4);
-      gl.uniform2f(at.center, (center[0] * picture.width) / size.width, (center[1] * picture.height) / size.height);
-      gl.uniform1f(at.scale, (scale * picture.width) / size.width);
-      gl.uniform3f(at.toward, ...view.toward);
-      gl.uniform3f(at.right, ...view.right);
-      gl.uniform3f(at.up, ...view.up);
-      gl.uniform1f(at.flare, flare);
+    draw({ size, view, scale, center, detail, seconds, flare, stars, strokes, bodies }) {
+      // The moving box changes the projection each frame. Quantize the crop so these turns do not reallocate the targets.
+      const dpr = size.pixelWidth / size.width;
+      const diameter = 2 * REACH * scale * dpr;
+      const side = Math.max(128, Math.ceil((Math.min(diameter, Math.sqrt(MOST_PIXELS)) * detail) / 64) * 64);
+      const changed = !fitted || side !== fitted.side;
+      if (!fitted || side !== fitted.side) {
+        fitted?.dispose();
+        fitted = picture(side);
+      }
+      const elapsed = last ? seconds - last.seconds : 0;
+      const turned = last ? Math.acos(Math.min(1, dot(last.toward, view.toward))) : 0;
+      const restart = changed || elapsed > GAP || elapsed < 0 || turned > TURNED;
+      samples = restart || elapsed !== 0 || turned > .000001 ? 1 : samples + 1;
+      last = { seconds, toward: view.toward };
+      const encoder = device.createCommandEncoder();
+      const every = GAS_SECONDS / detail ** 3;
+      if (seconds - mapped >= every) {
+        current = current === first ? second : first;
+        // After a longer gap than usual the gas starts afresh.
+        current.update(encoder, seconds, seconds - mapped > every + GAP ? 0 : seconds - mapped);
+        mapped = seconds;
+      }
+      if (elapsed !== 0 || changed) particles(encoder, stars);
+      frames++;
       const count = Math.min(MOST_BODIES, bodies.length);
+      data.set([...view.toward, side / (2 * REACH), ...view.right, side / 2, ...view.up, flare, count, orbits.size, seconds - mapped,
+        (frames * .618034) % 1, (frames * .754878) % 1 - .5, (frames * .56984) % 1 - .5]);
       for (let i = 0; i < count; i++) {
         const body = bodies[i]!;
-        bodyData.set([body.x, body.y, 1 / body.radius ** 2, body.strength], i * 4);
-        stretchData.set([body.along[0], body.along[1], 1 - 1 / body.length ** 2, body.swept], i * 4);
+        data.set([body.x, body.y, 1 / body.radius ** 2, body.strength], 20 + i * 4);
+        data.set([body.along[0], body.along[1], 1 - 1 / body.length ** 2, body.swept], 20 + (MOST_BODIES + i) * 4);
       }
-      gl.uniform1i(at.bodyCount, count);
-      gl.uniform1i(at.torn, torn.length > 0 ? 1 : 0);
-      if (torn.length > 0) {
-        const low = upMap(Math.min(...torn.map(star => star.nearest - grainSize(star))));
-        const high = upMap(Math.max(...torn.map(star => star.furthest + grainSize(star))));
-        gl.uniform2f(at.band, (low + high) / 2, (high - low) / 2 + 2 / MAP_HEIGHT);
-      }
-      gl.uniform1f(at.since, seconds - mapped);
-      if (count > 0) {
-        gl.uniform4fv(at.bodies, bodyData);
-        gl.uniform4fv(at.stretch, stretchData);
-      }
-
-      // Without a star to glow across the picture, there is nothing to see beyond the disc.
-      const reach = Math.ceil((DISC_REACH * scale * picture.width) / size.width) + 1;
-      const [left, bottom] = [Math.floor((center[0] * picture.width) / size.width) - reach, Math.floor((center[1] * picture.height) / size.height) - reach];
-      const passed = last ? seconds - last.seconds : 0;
-      const turned = last ? Math.acos(Math.min(1, dot(last.toward, view.toward))) : 0;
-      // A resize draws again in the same moment, which says nothing of whether time runs.
-      if (passed !== 0) running = passed > 0 && passed <= GAP;
-      const lost = anew || !last || passed < 0 || passed > GAP || (!running && (turned > LEAP || (rough && turned < 1e-6)));
-      const still = !running && (lost || turned < 1e-6);
-      const looks = !still ? 1 : lost ? AT_ONCE : 0;
-      rough = !running && !still;
-      last = { seconds, toward: view.toward };
-      gl.enable(gl.SCISSOR_TEST);
-      for (let look = 0; look < looks; look++) {
-        frames++;
-        bind("trace", picture, [bent, gas.texture, light.texture, spans, thread.texture]);
-        gl.uniform2f(at.nudge, ((frames * 0.754878) % 1) - 0.5, ((frames * 0.56984) % 1) - 0.5);
-        gl.uniform1f(at.phase, still ? look / looks : (frames * 0.618034) % 1);
-        if (count > 0) gl.scissor(0, 0, picture.width, picture.height);
-        else {
-          gl.disable(gl.SCISSOR_TEST);
-          gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]);
-          gl.clearBufferfv(gl.COLOR, 1, [9, 0, 0, 1]);
-          gl.enable(gl.SCISSOR_TEST);
-          gl.scissor(left, bottom, reach * 2 + 1, reach * 2 + 1);
-        }
-        cover();
-        blends.reverse();
-        bind("blend", blends[0], [picture.texture, blends[1].texture]);
-        gl.uniform1i(uniforms.blend.picture, 0);
-        gl.uniform1i(uniforms.blend.before, 1);
-        gl.uniform1f(uniforms.blend.fresh, lost ? 1 / (look + 1) : Math.min(1, FRESH + turned / TURNED));
-        gl.uniform1i(uniforms.blend.still, still ? 1 : 0);
-        gl.scissor(left, bottom, reach * 2 + 1, reach * 2 + 1);
-        cover();
-      }
-      gl.disable(gl.SCISSOR_TEST);
-
-      drawGlow(picture);
-
-      gl.viewport(0, 0, size.pixelWidth, size.pixelHeight);
-      bind("finish", null, [picture.texture, glows[0]!.texture, blends[0].texture]);
-      gl.uniform1i(uniforms.finish.picture, 0);
-      gl.uniform1i(uniforms.finish.glow, 1);
-      gl.uniform1i(uniforms.finish.blended, 2);
-      gl.uniform4f(uniforms.finish.part, (left + 1) / picture.width, (bottom + 1) / picture.height, (left + reach * 2) / picture.width, (bottom + reach * 2) / picture.height);
-      gl.uniform2f(uniforms.finish.size, size.pixelWidth, size.pixelHeight);
-      cover();
-
-      bind("stroke", null, [blends[0].texture, depth.texture]);
-      gl.uniform1i(uniforms.stroke.picture, 0);
-      gl.uniform1i(uniforms.stroke.depth, 1);
-      gl.uniform3f(uniforms.stroke.tint, ...TINT);
-      gl.enable(gl.BLEND);
-      // The brighter of the two, so where strokes meet or cross makes no bright spot.
-      gl.blendEquation(gl.MAX);
-      lines.draw(strokes, size, center);
-      gl.blendEquation(gl.FUNC_ADD);
-      gl.disable(gl.BLEND);
-      return rough;
+      queue.writeBuffer(camera, 0, data);
+      queue.writeBuffer(screen, 0, new Float32Array([size.pixelWidth, size.pixelHeight, center[0] * dpr, center[1] * dpr, dpr, diameter]));
+      const still = elapsed === 0 && turned < .000001;
+      const fresh = restart ? 1 : still ? 1 / samples : Math.min(1, FRESH + turned / TURNED);
+      queue.writeBuffer(exposure, 0, new Float32Array([fresh, Number(still)]));
+      fitted.draw(encoder, strokes);
+      queue.submit([encoder.finish()]);
+      return samples < 12;
     },
-    dispose: store.dispose,
+    dispose() { for (const item of owned) release(item); },
   };
 }

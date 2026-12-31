@@ -1,4 +1,3 @@
-import { canGlow } from "@/live/kit/glStore";
 import { boxOf } from "@/live/shaders/MeasuredBoxes/outline";
 import type { Scene } from "@/live/shaders/MeasuredBoxes/startBox";
 import { levelWith, type Place, type Vector, type View } from "@/live/shaders/MeasuredBoxes/view";
@@ -40,7 +39,7 @@ export function ferrofluid(): Scene {
     pitches: [-0.4, 1.2],
     unasked: { first: 1.2, every: 7.5 },
 
-    build: gl => (canGlow(gl) ? buildRenderer(gl, box, blob) : null),
+    build: session => buildRenderer(session, box, blob),
 
     advance: seconds => blob.advance(seconds),
 

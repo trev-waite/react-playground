@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useGpu } from "@/gpu";
 import { SegmentedControl } from "@/live/controls/SegmentedControl/SegmentedControl";
 import { blackHole } from "./BlackHole/scene";
 import { boxes } from "./boxes";
@@ -19,6 +20,7 @@ export function MeasuredBoxes() {
   const session = useRef<ReturnType<typeof startBox> | null>(null);
   const [shown, setShown] = useState(boxes[0]);
   const [picked, setPicked] = useState(shown.name);
+  const [lost, setLost] = useState(false);
   const latest = useRef(picked);
   /** The box on screen, or fading in. */
   const arriving = useRef(picked);
@@ -38,6 +40,28 @@ export function MeasuredBoxes() {
       session.current = null;
     };
   }, []);
+
+  const { status } = useGpu(canvasRef, {
+    label: "Measured Boxes",
+    start(gpu) {
+      const active = session.current;
+      setLost(false);
+      active?.connect(gpu);
+      void gpu.gpu.gpu.lost.then(({ reason }) => {
+        // Closing the page's own session also loses its device.
+        if (reason === "destroyed") return;
+        setLost(true);
+        active?.connect(null);
+      });
+      return () => {
+        if (session.current === active) active?.connect(null);
+      };
+    },
+  });
+  const unavailable = status === "unsupported" || status === "error";
+  useEffect(() => {
+    if (unavailable) session.current?.connect(null);
+  }, [unavailable]);
 
   function choose(name: string) {
     const box = named(name);
@@ -65,12 +89,14 @@ export function MeasuredBoxes() {
     if (option instanceof HTMLInputElement) named(option.value)?.load().catch(() => {});
   }
 
+  const message = unavailable
+    ? "Measured Boxes needs WebGPU. Open it in a current Chrome, Edge or Safari."
+    : lost ? "The graphics device disconnected. Reload to try again." : `${shown.name} couldn’t render. Try reloading the page.`;
+
   return (
     <div ref={rootRef} className={`${styles.root} ${styles[shown.look]}`}>
       <button ref={surfaceRef} type="button" className={styles.surface} disabled aria-label={shown.label}>
-        <span className={styles.still} aria-hidden="true">
-          <span />
-        </span>
+        <span className={styles.loading} aria-hidden="true">Preparing {shown.name}…</span>
         <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
         <span ref={marksRef} className={styles.marks} aria-hidden="true">
           {Array.from({ length: EDGE_COUNT }, (_, index) => (
@@ -80,10 +106,15 @@ export function MeasuredBoxes() {
           ))}
         </span>
         <span ref={promptRef} className={styles.hint} aria-hidden="true">
-          {shown.hint}
+          <span className={styles.keys}>Arrow keys to turn · Space to act</span>
+          <span className={styles.turn}>Drag to turn</span>
+          <span>{shown.hint}</span>
         </span>
       </button>
-      <div className={styles.picker} onPointerOver={prepare} onFocus={prepare}>
+      <span className={styles.still} role="status">
+        {message}
+      </span>
+      <div hidden={unavailable || lost} className={styles.picker} onPointerOver={prepare} onFocus={prepare}>
         <SegmentedControl label="Box" options={boxes.map(box => box.name)} value={picked} onChange={choose} />
       </div>
       <span ref={statusRef} className={styles.status} aria-live="polite" />

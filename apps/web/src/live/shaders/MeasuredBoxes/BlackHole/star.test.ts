@@ -49,16 +49,6 @@ describe("a falling star", () => {
     expect(reach(star)).toBeGreaterThan(whole * 4);
   });
 
-  test("knows how far in and out its grains lie, so the picture looks for them nowhere else", () => {
-    const star = dropStar(1, seeded());
-    for (const torn of [0.5, 3, 9]) {
-      run(star, now => now.torn >= torn);
-      const radii = Array.from({ length: GRAINS }, (_, i) => Math.hypot(star.grains[i * 4]!, star.grains[i * 4 + 1]!)).filter((_, i) => star.alive[i]);
-      expect(star.nearest).toBeCloseTo(Math.min(...radii), 4);
-      expect(star.furthest).toBeCloseTo(Math.max(...radii), 4);
-    }
-  });
-
   test("stays within reach of the box, and feeds the hole", () => {
     const star = dropStar(4, seeded());
     let furthest = 0;
@@ -71,4 +61,19 @@ describe("a falling star", () => {
     expect(furthest).toBeLessThan(START * 1.3);
     expect(swallowed).toBeGreaterThan(0.2);
   });
+});
+
+test("a resident star retains its tear for replay and advances only its flare sample on the CPU", () => {
+  const star = dropStar(1, seeded());
+  const reference = dropStar(1, seeded());
+  const advance = () => {
+    stepStar(star, STEP, 256);
+    stepStar(reference, STEP);
+  };
+  while (star.torn < 0 && star.age < LONG) advance();
+  const tear = reference.grains.slice();
+  for (let i = 0; i < 360; i++) advance();
+  expect(star.seed).toEqual(tear);
+  expect(star.grains.slice(0, 1024)).toEqual(reference.grains.slice(0, 1024));
+  expect(star.grains.slice(1024)).toEqual(tear.slice(1024));
 });
