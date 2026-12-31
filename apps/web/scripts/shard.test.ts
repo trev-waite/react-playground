@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { estimates, shardOf, type Part } from "./shard.ts";
+import { estimates, shardOf, soakCommand, type Part } from "./shard.ts";
 
 const parts = Array.from({ length: 7 }, (_, index): Part => [`part ${index}`, async () => {}]);
 
@@ -29,4 +29,13 @@ test("the longest parts go first, and unfamiliar parts get the suite median", ()
   ]);
   expect(shardOf(parts, [], timings)).toEqual(parts);
   expect(() => shardOf([...parts, parts[0]!], [])).toThrow("unique");
+});
+
+test("the printed soak restores CI weights in a fresh shell, including apostrophes", () => {
+  const history = [{ "phone/F1 Aero's cockpit": 7, "routes/paths": 3 }, { "phone/F1 Aero's cockpit": 9 }];
+  const command = soakCommand("check:phone", ["--shard", "2/4"], JSON.stringify(history));
+  const shell = Bun.spawnSync(["sh", "-c", `bun() { echo "$BROWSER_TIMINGS"; echo "$*"; }; ${command}`]);
+  const [sample, args] = shell.stdout.toString().trim().split("\n");
+  expect(JSON.parse(sample!)).toEqual([{ "phone/F1 Aero's cockpit": 8 }]);
+  expect(args).toBe("run check:soak --runs 40 check:phone --shard 2/4");
 });

@@ -9,21 +9,35 @@ function violations(file: string, text: string): string[] {
   const unit = groupOf(file) === "unit";
   const problems: string[] = [];
   const registrations = new Set(["test", "describe", "it"]);
+  let fakeClock = false;
   function visit(node: ts.Node) {
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause;
+      const bindings = clause?.namedBindings;
+      if (clause?.isTypeOnly || (!clause?.name && bindings && ts.isNamedImports(bindings) && bindings.elements.length && bindings.elements.every(item => item.isTypeOnly))) return;
+    }
+    const previousClock = fakeClock;
     function fail(message: string) {
       const { line } = source.getLineAndCharacterOfPosition(node.getStart(source));
       problems.push(`${file}:${line + 1} ${message}`);
     }
     if (ts.isImportSpecifier(node) && registrations.has((node.propertyName ?? node.name).text)) registrations.add(node.name.text);
-    if (ts.isPropertyAccessExpression(node) && registrations.has(node.expression.getText(source)) && /^(only|skip|todo)$/.test(node.name.text)) {
-      fail("Register a runnable test. Focus it locally with bun test -t.");
+    if (ts.isPropertyAccessExpression(node) && /^(only|skip|todo|skipIf|todoIf|if|failing)$/.test(node.name.text)) {
+      let base = node.expression;
+      while (ts.isPropertyAccessExpression(base)) base = base.expression;
+      if (registrations.has(base.getText(source))) fail("Register a runnable test. Focus it locally with bun test -t.");
     }
     if (unit && ts.isImportAttribute(node) && node.name.text === "type" && ts.isStringLiteral(node.value) && node.value.text === "text") {
       fail("Import the implementation as code. Source checks belong in src/lint/catalog.");
     }
     if (unit && ts.isCallExpression(node)) {
       const callee = node.expression.getText(source);
-      const delay = callee === "setTimeout" ? node.arguments[1] : /^Bun\.sleep(Sync)?$/.test(callee) ? node.arguments[0] : undefined;
+      if (/\.use(Fake|Real)Timers$/.test(callee)) fakeClock = callee.endsWith(".useFakeTimers");
+      const url = node.arguments[0];
+      if (callee === "fetch" && url && ts.isNewExpression(url) && url.expression.getText(source) === "URL" && url.arguments?.[1]?.getText(source) === "import.meta.url") {
+        fail("Import the implementation as code. Source checks belong in src/lint/catalog.");
+      }
+      const delay = callee === "setTimeout" && !fakeClock ? node.arguments[1] : /^Bun\.sleep(Sync)?$/.test(callee) ? node.arguments[0] : undefined;
       if (delay && delay.getText(source) !== "0") fail("Drive a fake clock or await the event instead of sleeping.");
     }
     const specifier = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier :
@@ -37,13 +51,14 @@ function violations(file: string, text: string): string[] {
       if (/[._](?:test|spec)(?:\.[cm]?[jt]sx?)?$/.test(name)) fail("Import a shared helper instead of registering another test file twice.");
     }
     if (unit && ts.isIdentifier(node) && node.text === "Bun") {
-      const member = node.parent;
+      const member = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent.parent : node.parent;
       const property = ts.isPropertyAccessExpression(member) ? member.name.text : "";
-      if (!property || /^(file|write|spawn|spawnSync|\$)$/.test(property)) {
+      if (!property || /^(file|mmap|write|spawn|spawnSync|\$)$/.test(property)) {
         fail("Exercise the imported component. Use src/lint/catalog for source contracts or scripts/ for integration tests.");
       }
     }
     ts.forEachChild(node, visit);
+    if (ts.isFunctionLike(node)) fakeClock = previousClock;
   }
   visit(source);
   return problems;
@@ -67,7 +82,16 @@ test("component tests can execute TSX but cannot inspect its text or launch anot
   const check = (text: string) => violations("src/live/buttons/Button/Button.test.tsx", text);
   expect(check('import { Button } from "./Button"; render(<Button />); // Bun.file("Button.tsx")')).toEqual([]);
   expect(check('expect(label()).toBe("test.only");')).toEqual([]);
+  expect(check('import type { Stats } from "node:fs";')).toEqual([]);
+  expect(check("jest.useFakeTimers(); setTimeout(cb, 1000); jest.advanceTimersByTime(1000)")).toEqual([]);
   for (const code of [
+    "test.concurrent.skip('case', fn)",
+    "describe.skipIf(true)('case', fn)",
+    "test.if(false)('case', fn)",
+    "globalThis.Bun.file(path)",
+    "Bun.mmap(path)",
+    'fetch(new URL("./Button.tsx", import.meta.url))',
+    "jest.useFakeTimers(); jest.useRealTimers(); setTimeout(cb, 1000)",
     'import { readFile as read } from "node:fs/promises";',
     'require("fs").readFileSync(path)',
     'import("./Button.tsx?raw")',

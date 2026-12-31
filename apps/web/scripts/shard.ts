@@ -26,6 +26,17 @@ export function estimates(history: Timings[], suite: string): Timings {
   return Object.fromEntries([...samples].map(([name, values]) => [name, median(values)]));
 }
 
+/** A local soak must select exactly the same parts as CI, even without the build's history. */
+export function soakCommand(check: string, args: string[], history?: string): string {
+  const command = ["bun run check:soak --runs 40", check, ...args].join(" ");
+  if (!history || !args.includes("--shard")) return command;
+  const suite = check.slice("check:".length);
+  const weights = estimates(JSON.parse(history), suite);
+  const sample = Object.fromEntries(Object.entries(weights).map(([name, seconds]) => [suite + "/" + name, seconds]));
+  const quoted = JSON.stringify([sample]).replaceAll("'", "\\u0027");
+  return `BROWSER_TIMINGS='${quoted}' ${command}`;
+}
+
 export function shardOf(parts: Part[], argv = process.argv.slice(2), timings: Timings = {}): Part[] {
   const { shard = "1/1" } = parseArgs({ args: argv, options: { shard: { type: "string" } }, strict: false }).values;
   const [, index, count] = (/^(\d+)\/(\d+)$/.exec(String(shard)) ?? []).map(Number);
