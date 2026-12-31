@@ -813,8 +813,9 @@ async function checkBoxSupport() {
 }
 
 async function checkBoxGestures(box: (typeof BOXES)[number]) {
-  // Exercise every renderer and its gestures on a runner without a physical GPU.
-  const software = await chromium.launch({ args: ["--enable-unsafe-webgpu", "--use-angle=swiftshader", "--enable-features=Vulkan"] });
+  // Exercise every renderer and its gestures on a runner without a physical GPU. Without a Vulkan of its own, Chrome on
+  // Linux cannot back a WebGPU canvas, and drops every graphics context on the page when one is first drawn.
+  const software = await chromium.launch({ args: ["--enable-unsafe-webgpu", "--use-angle=swiftshader", "--use-vulkan=swiftshader", "--enable-features=Vulkan"] });
   try {
     await turnBox(box, software);
   } finally {
