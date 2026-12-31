@@ -123,21 +123,22 @@ export function* buildRenderer(session: GpuSession, box: Box, { bodies, seconds,
 
   function makeRoom(width: number, height: number) {
     const targets: GPUTexture[] = [];
-    function view(part: number, depth = false, sampleCount = 1) {
+    function view(size: [number, number], depth = false, sampleCount = 1) {
       const t = device.createTexture({
-        size: [Math.round(width * part), Math.round(height * part)], format: depth ? DEPTH : "rgba8unorm", sampleCount,
+        size, format: depth ? DEPTH : "rgba8unorm", sampleCount,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | (depth || sampleCount > 1 ? 0 : GPUTextureUsage.TEXTURE_BINDING),
       });
       targets.push(t);
       return t.createView();
     }
-    const picture = view(1);
-    const depth = view(1, true);
-    const mirrored = view(MIRROR_SHARE);
-    const sunk = view(MIRROR_SHARE);
-    const fine = view(MIRROR_SHARE, false, MIRROR_SAMPLES);
-    const shallow = view(MIRROR_SHARE, true, MIRROR_SAMPLES);
-    const beams = view(SHAFTS_SHARE);
+    const mirrorSize: [number, number] = [Math.round(width * MIRROR_SHARE), Math.round(height * MIRROR_SHARE)];
+    const picture = view([width, height]);
+    const depth = view([width, height], true);
+    const mirrored = view(mirrorSize);
+    const sunk = view(mirrorSize);
+    const fine = view(mirrorSize, false, MIRROR_SAMPLES);
+    const shallow = view(mirrorSize, true, MIRROR_SAMPLES);
+    const beams = view([Math.round(width * SHAFTS_SHARE), Math.round(height * SHAFTS_SHARE)]);
 
     const groups = wave.views.map(water => {
       const resources: GPUBindingResource[] = [{ buffer: camera }, { buffer: poses }, water, linear, noise.createView(), repeat, sunlight, shadow, beams, mirrored, sunk, picture, { buffer: debris.bits }, wind.view, slanted];
@@ -163,7 +164,7 @@ export function* buildRenderer(session: GpuSession, box: Box, { bodies, seconds,
         lay: bind(programs.lay, 0, 3, 11),
       };
     });
-    return { width, height, picture, depth, mirrored, sunk, fine, shallow, beams, groups, dispose: () => targets.forEach(t => t.destroy()) };
+    return { width, height, mirrorSize, picture, depth, mirrored, sunk, fine, shallow, beams, groups, dispose: () => targets.forEach(t => t.destroy()) };
   }
   let room: ReturnType<typeof makeRoom> | null = null;
 
@@ -212,13 +213,18 @@ export function* buildRenderer(session: GpuSession, box: Box, { bodies, seconds,
     const high = Math.max(1, Math.round(height * MIRROR_SHARE));
     const few = Math.max(1, Math.round(width * SHAFTS_SHARE));
     const low = Math.max(1, Math.round(height * SHAFTS_SHARE));
+    // Both water passes round their viewport and backing texture independently of the main picture.
+    const waterX = wide / held.mirrorSize[0];
+    const waterY = high / held.mirrorSize[1];
+    const span = (2 * box.half * scale * dpr) / box.distance;
     const strokes = outlineBox(box, view, scale, labels);
     queue.writeBuffer(camera, 0, new Float32Array([
       ...view.toward, box.distance, ...view.right, seconds(), ...view.up, ((box.distance - box.half) * part.width) / (scale * dpr * width),
       (2 * scale * dpr) / part.width, (2 * scale * dpr) / part.height, (2 * (center[0] * dpr - part.x)) / part.width - 1, (2 * (center[1] * dpr - part.y)) / part.height - 1,
-      width, height, 1 / held.width, 1 / held.height,
+      waterX / width, waterY / height, 1 / held.width, 1 / held.height,
       part.x / size.pixelWidth, part.y / size.pixelHeight, part.width / width / size.pixelWidth, part.height / height / size.pixelHeight,
       size.pixelWidth, size.pixelHeight, width / held.width, height / held.height, few, low,
+      (span * waterX) / part.width, (span * waterY) / part.height,
     ]));
     update();
 
