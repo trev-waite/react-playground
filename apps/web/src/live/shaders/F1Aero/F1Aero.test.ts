@@ -25,7 +25,7 @@ import { finishFragment, fragment } from "./shaders";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
 import { suspension } from "./suspensionMesh";
-import { brakeOpening, suspensionPose } from "./suspension";
+import { brakeOpening, runningFrames, suspensionPose } from "./suspension";
 import { tailpipe } from "./turboMesh";
 import { hubHeight, loadedTread, rearTyre, slickProfile, tyreWake, wheelCenter } from "./tyres";
 import { volumeFlow } from "./volumeFlow";
@@ -1367,6 +1367,36 @@ test("looking only inside the runs a ray passes finds the same part as looking a
     }
   }
   expect(found.size).toBeGreaterThan(10);
+});
+
+test("a ray at any point of the heave spring meets it, however far its mount stretches it", () => {
+  const open = mesher();
+  suspension(open);
+  const every = pack(open),
+    some = { ...every, runs: complete(boundRuns(every)) };
+  const { side, start, end } = open.axleParts.find(part => part.kind === "spring")!;
+  const { frames, update } = runningFrames(true, side);
+  update(95, 0);
+  const frame = frames.spring!;
+  let met = 0;
+  for (const yaw of [-1.16, -0.4, 0.5]) for (const pitch of [0.2, 0.8]) {
+    const view = { ...home, target: -3.4, yaw, pitch, zoom: 1.68, panX: 0, panY: 0, panZ: 0 };
+    const shot = frameShot({ view, centre: 0.355, lateral: 0, exhaust: 0, seated: 0, perch: [0, 0, 0], closer: 1, room: 1 }, 1.5);
+    for (let i = start; i < end; i += 9) {
+      const [x, y, z] = every.vertices.subarray(every.indices[i]! * stride) as unknown as Point;
+      const away = [0, 1, 2].map(k => frame[k]! * x + frame[4 + k]! * y + frame[8 + k]! * z + frame[12 + k]! - shot.eye[k]!) as Point;
+      const [across, up, depth] = [shot.across, shot.up, shot.forward].map(axis => axis[0] * away[0] + axis[1] * away[1] + axis[2] * away[2]) as Point;
+      const [full, quick] = [every, some].map(shape => {
+        const ray = partRay(shot, [(across * shot.scale) / (depth * shot.aspect), (up * shot.scale) / depth], 0.095, 0);
+        ray.mount(frame, 0, 0);
+        ray.meet(shape, "spring", start, end);
+        return ray.part;
+      });
+      expect(quick).toBe(full!);
+      if (full) met++;
+    }
+  }
+  expect(met).toBeGreaterThan(1000);
 });
 
 test("all four brake scoops fit their aperture envelopes and feed stationary drums", () => {

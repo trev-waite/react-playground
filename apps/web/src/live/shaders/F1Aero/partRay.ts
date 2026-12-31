@@ -56,6 +56,13 @@ export function* boundRuns({ vertices, indices }: Shape) {
 
 /** The nearest the camera draws, where `project` in the shaders clips. */
 const near = 0.12 / 2.01;
+
+/** The most a frame can lengthen anything: 1 when it only turns and moves. */
+function stretchOf(m: Float32Array) {
+  const row = (a: number) => [0, 4, 8].reduce((sum, b) => sum + Math.abs(m[a]! * m[b]! + m[a + 1]! * m[b + 1]! + m[a + 2]! * m[b + 2]!), 0);
+  return Math.sqrt(Math.max(row(0), row(4), row(8)));
+}
+
 /** No part of the car lies further than this from where its pitch is measured, in metres. */
 const carReach = 6;
 
@@ -79,6 +86,7 @@ export function partRay({ eye, across, up, forward, scale, aspect }: Shot, [x, y
     mount: Float32Array = identityFrame,
     rise = ride,
     tilt = pitch,
+    stretch = 1,
     sx = 0,
     sy = 0,
     sz = 0;
@@ -105,7 +113,9 @@ export function partRay({ eye, across, up, forward, scale, aspect }: Shot, [x, y
   /** Whether the ray may touch a run, wherever its vertices ride within the run's stray. */
   function passes({ x, y, z, radius, travel, stray }: Run) {
     place(x, y, z, travel, 0);
-    const room = radius + stray * (Math.abs(rise) + Math.abs(tilt) * carReach) + Math.abs(tilt) * radius;
+    // Joints only turn and move what they hold. A mount may stretch it, as it does the heave spring.
+    const reach = radius * (travel < 0 ? 1 : stretch);
+    const room = reach + stray * (Math.abs(rise) + Math.abs(tilt) * carReach) + Math.abs(tilt) * reach;
     return Math.abs(points[0]!) <= room * reachX && Math.abs(points[1]!) <= room * reachY;
   }
   function look(vertices: Float32Array, indices: Uint32Array, start: number, end: number, name: Part) {
@@ -137,6 +147,7 @@ export function partRay({ eye, across, up, forward, scale, aspect }: Shot, [x, y
     },
     mount(frame: Float32Array, by: number, lean: number) {
       mount = frame;
+      stretch = stretchOf(frame);
       rise = by;
       tilt = lean;
     },
