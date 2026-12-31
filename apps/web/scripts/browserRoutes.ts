@@ -140,7 +140,10 @@ async function checkLetterRegrab() {
   await settle(page, current => isPageOf(current, LETTERPRESS));
   const card = page.locator(`article[data-deck-card="${LETTERPRESS}"]`);
   const letters = card.locator("[data-letter]");
-  await card.getByRole("slider").press("End");
+  const slider = card.getByRole("slider");
+  // React holds back a preview that arrives late, on a timer that passes only when the check runs the clock.
+  for (const deadline = Date.now() + SETTLE_TIMEOUT_MS; !(await slider.count()) && Date.now() < deadline; ) await page.clock.runFor(POLL_MS);
+  await slider.press("End");
   await page.clock.runFor(1500);
   const slot = await letters.first().boundingBox();
   if (!slot) throw new Error("Letterpress should show the first letter in its slot.");
