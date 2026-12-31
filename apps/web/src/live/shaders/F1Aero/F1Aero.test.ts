@@ -13,10 +13,12 @@ import { flaps, leverFoot, leverTop, linkEnd, wingBuffer } from "./flapMesh";
 import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ramp } from "./floor";
 import { loads, operatingLoads, platform } from "./loads";
 import { floorCorner } from "./cornerMesh";
+import type { Shot } from "./framing";
 import { floorBody } from "./floorMesh";
 import { bronze, lamp } from "./materials";
 import { table } from "./maths";
-import { mesher, stride } from "./mesher";
+import { mesher, pack, stride } from "./mesher";
+import { partRay } from "./partRay";
 import { parts as partInfo } from "./parts";
 import { powerUnitSteps } from "./powerUnitMesh";
 import { finishFragment, fragment } from "./shaders";
@@ -1283,7 +1285,7 @@ test("cutaway picks distinguish the bottom plate, halo, roll hoop and throttle f
   expect(nearest(-.697, .445, -.118)).toBe("throttle");
 });
 
-test("the picking pass has a distinct nonzero colour for every named part", () => {
+test("every part that can be tapped has a name, and every name has a part", () => {
   const wings = wingBuffer();
   const unit = mesher();
   const { parts } = complete(powerUnitSteps(unit));
@@ -1294,8 +1296,47 @@ test("the picking pass has a distinct nonzero colour for every named part", () =
     ...parts.map(p => p.label),
     ...unit.axleParts.map(p => p.label),
   ]);
-  expect(labels.size).toBeLessThanOrEqual(255);
   expect(Object.keys(partInfo).sort()).toEqual([...labels].sort());
+});
+
+test("a ray finds the nearest part where the shader places it: shifted, mounted, turned by a joint, and never behind the eye", () => {
+  const shot = { eye: [0, 0, 5], across: [1, 0, 0], up: [0, 1, 0], forward: [0, 0, -1], scale: 1, aspect: 1, yaw: 0, pitch: 0 } satisfies Shot;
+  const square = (z: number, ride = 0) => {
+    const mesh = mesher();
+    mesh.ride = ride;
+    mesh.grid(0, 1, 1, (u, v) => [u - 0.5, v - 0.5, z]);
+    return pack(mesh);
+  };
+  const ray = (x = 0.02, y = 0.01) => partRay(shot, [x, y], 0, 0);
+  const plain = ray();
+  plain.meet(square(0), "nose");
+  plain.meet(square(6), "seat");
+  expect(plain.part).toBe("nose");
+  plain.meet(square(1), "halo");
+  plain.meet(square(-1), "floor");
+  expect(plain.part).toBe("halo");
+  const wide = ray(0.3);
+  wide.meet(square(0), "nose");
+  expect(wide.part).toBeUndefined();
+  wide.shift(1.5, 0, 0);
+  wide.meet(square(0), "nose");
+  expect(wide.part).toBe("nose");
+  const moved = (x: number) => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1]);
+  const mounted = ray(0.3);
+  mounted.mount(moved(1.5), 0, 0);
+  mounted.meet(square(0), "rim");
+  expect(mounted.part).toBe("rim");
+  const jointed = ray(0.3);
+  jointed.joints(new Float32Array([...moved(0), ...moved(1.5)]));
+  jointed.meet(square(0, -1), "engine");
+  expect(jointed.part).toBeUndefined();
+  jointed.meet(square(0, -2), "crank");
+  expect(jointed.part).toBe("crank");
+  const raised = partRay(shot, [0.02, 0.3], 1.5, 0);
+  raised.meet(square(0), "floor");
+  expect(raised.part).toBeUndefined();
+  raised.meet(square(0, 1), "nose");
+  expect(raised.part).toBe("nose");
 });
 
 test("all four brake scoops fit their aperture envelopes and feed stationary drums", () => {
