@@ -231,7 +231,7 @@ const parts: Part[] = [
 
 try {
   // One at a time: a flight is judged frame by frame, and another beside it would take its frames.
-  await runParts(parts);
+  await runParts("flights", parts);
 } finally {
   await browser.close();
   await server.close();

@@ -1051,7 +1051,6 @@ async function checkHiddenForward(revisit: Page) {
 }
 
 const CALM = { reducedMotion: "reduce" } as const;
-/** The scenes a runner draws slowest come first, so each shard takes one of them. */
 const parts: Part[] = [
   ["F1 Aero's vortices", onPage(checkF1Vortices, CALM)],
   ["F1 Aero's pressure", onPage(checkF1Pressure, { ...CALM, hasTouch: true })],
@@ -1072,7 +1071,7 @@ const parts: Part[] = [
 if (process.argv.includes("--webkit")) parts.push(["WebKit", checkInWebKit]);
 
 try {
-  await runParts(parts);
+  await runParts("routes", parts);
 } finally {
   await browser.close();
   await server.close();

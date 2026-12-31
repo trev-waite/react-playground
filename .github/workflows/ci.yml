@@ -68,9 +68,10 @@ jobs:
       matrix:
         include:
           - name: web
-            filter: '@react-playground/web'
+            groups: unit contract
+          - name: integration
+            groups: integration
           - name: packages
-            filter: '!@react-playground/web'
             browsers: chromium webkit
     steps:
       - name: Checkout
@@ -92,16 +93,27 @@ jobs:
         with:
           browsers: ${{ matrix.browsers }}
 
-      - name: Test
+      - name: Test web
+        if: matrix.groups
         env:
-          FILTER: ${{ matrix.filter }}
-        run: bun run test --filter="$FILTER"
+          SUITES: ${{ matrix.groups }}
+        run: |
+          read -ra suites <<< "$SUITES"
+          bun run --cwd apps/web test:group "${suites[@]}"
+
+      - name: Test packages
+        if: matrix.name == 'packages'
+        run: bun run test --filter='!@react-playground/web'
 
   build:
     name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
     outputs:
+      timings: ${{ steps.history.outputs.timings }}
       site-url: ${{ steps.site.outputs.url }}
     steps:
       - name: Checkout
@@ -116,6 +128,27 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Share recent successful main timings with all browser shards
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions"
+          # History is optional. An empty sample keeps the original round-robin distribution.
+          ids="$(timeout 5 gh api "$runs/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=3" --jq '.workflow_runs[].id' || echo '')"
+          history="$(mktemp -d)"
+          for id in $ids; do
+            (
+              if timeout 8 gh api "$runs/runs/$id/logs" > "$history/$id.zip"; then
+                unzip -p "$history/$id.zip" '*.txt' | jq -Rn -c '
+                  [inputs | select(contains(" browser-part ")) | split(" browser-part ")[1] | fromjson? | objects] | add // {}
+                ' > "$history/$id.json"
+              fi
+            ) &
+          done
+          wait
+          echo "timings=$(find "$history" -name '*.json' -exec cat {} + | jq -sc '.')" >> "$GITHUB_OUTPUT"
 
       - name: Read the production origin from wrangler.json
         id: site
@@ -153,6 +186,8 @@ jobs:
   browser:
     name: Browser (${{ matrix.checks }}${{ matrix.shard && format(' {0}', matrix.shard) }})
     needs: build
+    env:
+      BROWSER_TIMINGS: ${{ needs.build.outputs.timings }}
     runs-on: ubuntu-latest
     # Ten for the checks, and ten more to soak one that failed.
     timeout-minutes: 20

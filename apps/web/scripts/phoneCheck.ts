@@ -1326,7 +1326,6 @@ async function checkFoldedMenu(viewport: { width: number; height: number }) {
 
 const CARD_SHARES = 3;
 const cardShare = (share: number): Part => [`cards ${share}/${CARD_SHARES}`, () => checkCards(share - 1, CARD_SHARES)];
-/** The four scenes a runner draws slowest come first, so each of four shards takes one of them. */
 const parts: Part[] = [
   ["pulling F1 Aero's controls up", checkAeroPull],
   ["sliding F1 Aero's controls", checkAeroSliders],
@@ -1350,7 +1349,7 @@ const parts: Part[] = [
 
 try {
   // Four cores a lane: a page starved of them by the page beside it settles late and fails for no fault of its own.
-  await runParts(parts, Math.max(1, Math.floor(availableParallelism() / 4)));
+  await runParts("phone", parts, Math.max(1, Math.floor(availableParallelism() / 4)));
 } finally {
   await browser.close();
   await server.close();
