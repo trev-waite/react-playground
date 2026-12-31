@@ -40,6 +40,7 @@ export function* floorBody(car: Mesher) {
   }
   /** The sidewall's foot, level with the floor ahead of the corner. */
   const sill = (x: number) => step - 0.015 * smooth((x - corner) / 0.16);
+  car.mark("floor");
   // From the kick to the corner the tunnel rises inside the flat outer floor.
   const roof = (x: number, v: number): V => [x, step + ramp(x), mix(-wall, wall, v)];
   grid(weave, 40, 24, (u, v) => roof(mix(rampStart, exit, u), v));
@@ -91,6 +92,7 @@ export function* floorBody(car: Mesher) {
       30,
       24,
     );
+    car.mark("diffuser");
     // Rounded outer edge, rolling up towards the fences.
     grid(weave, 72, 8, (u, v) => {
       const x = mix(lead + 0.02, lipStart, u);
@@ -105,6 +107,7 @@ export function* floorBody(car: Mesher) {
     yield;
     floorCorner(car, s);
     yield;
+    car.mark("floor");
     // The roof turns down into the sidewall round a wide corner.
     grid(weave, 32, 8, (u, v) => {
       const x = mix(rampStart, exit, u);
@@ -148,6 +151,7 @@ export function* floorBody(car: Mesher) {
     const [x, y] = roof(exit, v);
     return [x, y + (podCrest(x) - y) * u, mix(-1, 1, v) * mix(wall - roofCorner(x), podBase, u)];
   });
+  car.mark("diffuser");
   grid(weave, 10, 72, (u, v) => {
     const [x, y, z] = ahead(lead, v);
     const thick = floorTop(x, z) - y;
@@ -198,6 +202,7 @@ export function* floorBody(car: Mesher) {
     return [x, mix(y, shelf, u), z];
   });
   tube(carbon, [-2.71, 0.027, 0], [-2.68, 0.17, 0], 0.009, 0.007, 14, 0.5);
+  car.mark("floor");
   // Plank, 10 mm thick, with its skid blocks flush in the lower face.
   const plankHalf = table([
     [-2.82, 0.075],
@@ -215,6 +220,7 @@ export function* floorBody(car: Mesher) {
       const [, y, z] = plank(x, v);
       return [x, y * u, z];
     });
+  car.mark("plank");
   for (const [x, half] of [
     [-2.57, 0.05],
     [-1.5, 0.05],
@@ -222,6 +228,7 @@ export function* floorBody(car: Mesher) {
   ] as const)
     for (const s of [-1, 1])
       grid(titanium, 1, 1, (u, v) => [x + (u - 0.5) * 0.13, -0.0104, s * (0.028 + half * v)]);
+  car.mark("skid");
   // Inside the inlet, four vanes hang from one thick, round-nosed partition
   // between two splitters. Nothing divides the air above the partition.
   for (const s of [-1, 1]) {

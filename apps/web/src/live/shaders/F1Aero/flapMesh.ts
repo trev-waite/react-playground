@@ -10,7 +10,7 @@ export function wingBuffer() {
   function pose(opening: number) {
     const part = mesher();
     const { rearStart, links } = flaps(part, opening, opening);
-    return { rearStart, links, vertices: new Float32Array(part.vertices), indices: new Uint32Array(part.indices) };
+    return { rearStart, links, sections: part.sections, vertices: new Float32Array(part.vertices), indices: new Uint32Array(part.indices) };
   }
   const low = pose(0),
     mid = pose(50),
@@ -32,11 +32,13 @@ export function wingBuffer() {
   }
   return {
     vertices,
+    sections: low.sections,
     rest: low.vertices,
     indices: low.indices,
     update(front: number, rear: number) {
       if (previousFront !== front) rotate(0, low.rearStart, front, frontRotation(50));
       if (previousRear !== rear) rotate(low.rearStart, low.links, rear, rearRotation(50));
+      stays.grids.length = stays.sections.length = 0;
       stays.vertices.length = stays.indices.length = 0;
       linkages(stays, rear, front);
       vertices.set(stays.vertices, low.links);
@@ -111,6 +113,7 @@ function linkages(car: Mesher, opening: number, frontOpening: number) {
     const joint = frontPoint(2, 0.42, 0.178, 1, s, frontOpening);
     tube(graphite, [-3.89, 0.24, 0.088 * s], joint, 0.006);
   }
+  car.mark("flap");
   // The rear actuator: a ram out of the pod's back swings a lever, whose top pushes the flaps' front edge back by a long link. The link
   // stays over the same face of the flaps all the way round, so nothing has to pass through them.
   const horn = rearTurn(linkEnd[0], linkEnd[1], opening);
@@ -170,6 +173,7 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
     const joint = frontPoint(2, 0.42, 0.178, 1, s, frontOpening);
     ellipsoid(graphite, joint, 0.012, 0.01, 0.011);
   }
+  car.mark("flap");
   const rearStart = vertices.length;
   for (let i = 0; i < 3; i++) {
     const surface = (u: number, v: number, face: number) =>
@@ -186,6 +190,7 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
               p = rearPoint(i, t + (r * Math.cos(tau * v)) / 0.11, z + r * Math.sin(tau * v), 1, opening);
             return [p[0], p[1] + 0.0008 * (k + 1), p[2]];
           }, true);
+    car.mark(i === 0 ? "rear" : i === 1 ? "rearMiddle" : "rearTop");
   }
   // The link pushes on a broad bracket that stands on the middle flap's front edge, beside the link's own end.
   const foot = rearPoint(1, 0.14, 0, 1, 0);
@@ -203,6 +208,7 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
     },
     true,
   );
+  car.mark("actuator");
   // Hooks stand on the mainplane and reach over the same edge, to hold the slot open while the wing is shut.
   for (const z of [-0.5, -0.28, -0.06, 0.06, 0.28, 0.5]) {
     const [root, edge, seat] = [rearPoint(1, 0.24, z, 1, 0), rearPoint(1, 0, z, 0, 0), rearPoint(0, 0.95, z, 1, 0)];
@@ -229,6 +235,7 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
       true,
     );
   }
+  car.mark("slotGap");
   // Two tabs stand on the top flap's trailing edge, new in São Paulo.
   for (const s of [-1, 1]) {
     const tab = (v: number, z: number, r = 1): V => {
@@ -238,7 +245,9 @@ export function flaps(car: Mesher, opening: number, frontOpening: number) {
     grid(graphite, 1, 24, (u, v) => tab(v, mix(0.012, 0.078, u)), true);
     for (const z of [0.012, 0.078]) grid(graphite, 1, 24, (u, v) => tab(v, z, u), true);
   }
+  car.mark("rearTop");
   const links = vertices.length;
   linkages(car, opening, frontOpening);
+  car.mark("actuator");
   return { rearStart, links };
 }

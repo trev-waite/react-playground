@@ -73,14 +73,17 @@ export function* chassisSteps(car: Mesher) {
   yield* nose(car);
   panel();
   yield* floorBody(car);
+  car.mark("fences");
   yield;
   for (const s of [-1, 1]) {
     panel();
     sidepod(car, s);
+    car.mark("pod");
     panel([0, 0.21, 1.02 * s]);
     yield;
   }
   yield* cover(car);
+  car.mark("fin");
   panel([0.4, 0.8, 0]);
   yield;
   // The gearbox casing's belly rises along the diffuser's roof.
@@ -99,6 +102,7 @@ export function* chassisSteps(car: Mesher) {
     1,
     0.62,
   );
+  car.mark("gearbox");
   // A carbon shroud covers each driveshaft, and swells into the casing.
   for (const s of [-1, 1])
     grid(
@@ -116,6 +120,7 @@ export function* chassisSteps(car: Mesher) {
       true,
       u => 1 - u,
     );
+  car.mark("shaftCover");
   panel([0, 0, 0], "housing");
   const pipe: V = [0, tailpipeY, 0];
   lathe(
@@ -156,6 +161,7 @@ export function* chassisSteps(car: Mesher) {
       [x + 0.004, 0.052],
       [x + 0.005, 0.05],
     ]);
+  car.mark("exhaust");
   // The rain light closes the crash structure: an oval ring of lamps on a painted plate, set in a carbon housing.
   const lens = 0.738,
     lightY = 0.3;
@@ -192,6 +198,7 @@ export function* chassisSteps(car: Mesher) {
     },
     true,
   );
+  car.mark("light");
   car.removable = true;
   for (const s of [-1, 1]) {
     yield;
@@ -208,6 +215,7 @@ export function* chassisSteps(car: Mesher) {
       },
       true,
     );
+    car.mark("support");
     laminate(
       weave,
       (u, v) => {
@@ -237,8 +245,10 @@ export function* chassisSteps(car: Mesher) {
       },
       true,
     );
+    car.mark("rearPlate");
     // A thin rod braces the diffuser's lip from the pylon's foot.
     tube(steel, [0.21, 0.41, s * 0.075], [0.312, 0.24, s * 0.258], 0.0028);
+    car.mark("diffuserStay");
     fairing(
       weave,
       [
@@ -261,6 +271,7 @@ export function* chassisSteps(car: Mesher) {
     // The endplate's own lights stay dark on a dry track.
     tube(graphite, [0.735, 0.725, s * endplateBeam(1)], [0.735, 0.868, s * endplateBeam(1)], 0.006);
     tube(black, [0.7385, 0.73, s * endplateBeam(1)], [0.7385, 0.863, s * endplateBeam(1)], 0.0045);
+    car.mark("rearPlate");
   }
   // The actuator stands on the mainplane in a tall pod: upright and blunt ahead, its top falling away to an open back that
   // narrows towards the foot.
@@ -278,6 +289,7 @@ export function* chassisSteps(car: Mesher) {
     const [x, y, z] = pod(1, v);
     return [x - 0.004 * (1 - u), y, z * u];
   });
+  car.mark("actuator");
   panel();
   for (const s of [-1, 1]) {
     yield;

@@ -6,6 +6,7 @@ import { engineSound } from "./engineSound";
 import { signed } from "./Controls";
 import { keepOnCar, panTo, pivotOf } from "./framing";
 import { clamp, dot, type V } from "./maths";
+import type { Selection } from "./parts";
 import { renderer } from "./renderer";
 import { slices } from "./slices";
 import { centred, home, tile, inspectionView, perches, views, type Settings, type View } from "./views";
@@ -16,7 +17,7 @@ type Elements = { canvas: HTMLCanvasElement; probe: HTMLElement; status: HTMLEle
 type Pipeline = NonNullable<ReturnType<typeof renderer> extends Generator<unknown, infer T> ? T : never>;
 /** How far the engine and cockpit are from being shown. */
 export type Interior = "loading" | "ready" | "failed";
-type Events = { onReduce: () => void; onPlay: () => void; onFail: () => void; onInterior: (state: Interior) => void };
+type Events = { onPart: (selection?: Selection) => void; onReduce: () => void; onPlay: () => void; onFail: () => void; onInterior: (state: Interior) => void };
 
 const MIN_ZOOM = 0.37;
 /** Pixels a press may wander and still count as a tap. */
@@ -25,7 +26,7 @@ const TAP_SLOP = 8;
 const SHOWCASE_WAIT = 28;
 
 /** Runs the model on its canvas, and lets the visitor turn it, zoom in and read its pressure. It starts when it first comes on screen. */
-export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: Settings, { onReduce, onPlay, onFail, onInterior }: Events) {
+export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: Settings, { onPart, onReduce, onPlay, onFail, onInterior }: Events) {
   const root = canvas.parentElement!;
   let pipeline: Pipeline | null | undefined;
   let building: ReturnType<typeof slices<Pipeline | null>> | undefined;
@@ -33,6 +34,9 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
   let showing = false;
   let engine: ReturnType<typeof engineSound> | undefined;
   let heard = 0;
+  const touch = matchMedia("(pointer: coarse)").matches;
+  // Full-size colour and depth targets multiply the cost of each pixel on high-density phones.
+  const quality = touch ? { maxDpr: 1.35, resolution: 1024 } : { maxDpr: 1.65, resolution: 2048 };
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   /** Milliseconds the picture is behind, until the next paint. */
   let owed = 0;
@@ -65,10 +69,10 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
         pipeline?.face(state.view);
         if (surface) return;
         surface = startGlCanvas(canvas, {
-          maxDpr: 1.65,
+          maxDpr: quality.maxDpr,
           depth: false,
           build(gl) {
-            building = slices(renderer(gl, canvas, status, tags, spots, state.view));
+            building = slices(renderer(gl, canvas, status, tags, spots, state.view, quality));
             return true;
           },
           resize() {
@@ -244,8 +248,15 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     if (e.pointerType === "mouse") hideReading();
   }
   function up(e: PointerEvent) {
-    if (tap) pipeline?.tapDot(e.clientX, e.clientY);
+    const start = tap;
     tap = undefined;
+    if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_SLOP || seated()) return;
+    if (state.pressure && e.pointerType !== "mouse") {
+      inspect(e);
+      return;
+    }
+    hideReading();
+    onPart(pipeline?.tap(e.clientX, e.clientY));
   }
   function move(e: PointerEvent) {
     if (hold === undefined && e.pointerType === "mouse") {
@@ -295,6 +306,7 @@ export function tunnel({ canvas, probe, status, tags, spots }: Elements, state: 
     if (e.cancelable && (e.touches.length > 1 || state.drive || views[state.focus] !== home || state.view.zoom > 1.1 * home.zoom)) e.preventDefault();
   }
   function recentre() {
+    onPart();
     Object.assign(state.view, centred({ ...state.view, ...resting() }));
     delete root.dataset.away;
     hideReading();

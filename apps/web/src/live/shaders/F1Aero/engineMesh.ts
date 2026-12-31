@@ -69,8 +69,10 @@ export function* engine(kit: UnitMesher) {
   drum(steel, [-0.676, 0, 0], X, 0.009, 0.042, 0.014, 32);
   for (let i = 0; i < 8; i++)
     pin([-0.676, 0.047 * Math.cos((tau * i) / 8), 0.047 * Math.sin((tau * i) / 8)], X, 0.004);
+  finish("engine", false, "crank");
   const timingX = -1.078;
   gear(16, timingX, 0.011, timingModule, 0.008);
+  finish("engine", false, "timing");
   for (let pair = 0; pair < 3; pair++)
     for (const s of [-1, 1]) {
       const x = crankX(pair) + s * 0.0115;
@@ -87,6 +89,7 @@ export function* engine(kit: UnitMesher) {
       }
       for (const side of [-1, 1]) block(titanium, [0, 0.065, side * 0.006], 0.019, 0.088, 0.0035);
       drum(bright, [-0.01, rodLength, 0], X, 0.02, 0.014, 0.009);
+      finish("engine", false, "connectingRod");
       joint(a => [...bankPoint(x, s, crankPose(a, pair, s).height), bankAngle(s)]);
       drum(bright, [0, -0.014, 0], Y, 0.036, 0.03994, 0.029, 36);
       drum(steel, [0, 0.021, 0], Y, 0.004, 0.03994, 0, 36);
@@ -94,6 +97,7 @@ export function* engine(kit: UnitMesher) {
       for (const side of [-1, 1]) drum(steel, [0.036 * side, 0, 0], [side, 0, 0], 0.004, 0.011, 0.006);
       drum(bright, [0, -0.014, 0], Y, 0.003, 0.03995, 0.035, 36);
       for (const y of [0.009, 0.014, 0.018]) drum(black, [0, y, 0], Y, 0.0017, 0.04, 0.039, 32);
+      finish("engine", false, "enginePiston");
       for (const type of [-1, 1]) {
         const dir = valveAxis(s, type);
         joint(a => {
@@ -110,6 +114,7 @@ export function* engine(kit: UnitMesher) {
           drum(bright, at(camBase + 0.003), dir, 0.003, 0.0105, 0, 16);
         }
       }
+      finish("engine", false, "valves");
     }
   // Three idlers per bank keep the cams turning in the crank direction.
   // Choose the tooth module from the final triangular mesh to both cams.
@@ -171,6 +176,7 @@ export function* engine(kit: UnitMesher) {
         }
     }
   }
+  finish("engine", false, "timing");
   still();
   for (let i = 0; i < 4; i++) {
     const x = crankX(0) - 0.05 + i * 0.101;

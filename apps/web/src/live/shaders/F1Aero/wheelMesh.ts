@@ -4,12 +4,12 @@ import { shell } from "./cornerMesh";
 import { alloy, boardCarbon, carbon, graphite, orange, rubber, satin, sidewall, steel, titanium, weave, wheelRing } from "./materials";
 import { along, clamp, cross, minus, mix, pi, smooth, tau, unit, type V } from "./maths";
 import { type Mesher, stride } from "./mesher";
-import { brakeOpening, finStack, rackHeight, rackX, type RunningPart, suspensionPose, turningPlate } from "./suspension";
+import { brakeOpening, finStack, rackHeight, rackX, suspensionPose, turningPlate } from "./suspension";
 import { frontTyre, hubHeight, rearTyre, slickProfile, wheelCenter } from "./tyres";
 
 // Stationary carbon scroll, referenced to the upright rather than the rim.
 // Each row gives x, height, lateral offset, section radii and local lean.
-function brakeDuct(car: Mesher, front: boolean, s: number, hub: V, mark: (kind: RunningPart) => void) {
+function brakeDuct(car: Mesher, front: boolean, s: number, hub: V, mark: (kind: "duct") => void) {
   const { grid, tube, laminate, lathe } = car;
   const [x, y, z] = hub;
   const drumRadius = 0.194;
@@ -422,6 +422,7 @@ export function wheel(car: Mesher, s: number, front = false) {
       16,
     );
   }
+  mark("carrier");
   const radius = brakeOpening(front).diameter * 0.5;
   const calX = hx + (front ? 1 : -1) * (radius - 0.022);
   for (const z of [0.055, 0.109]) {
@@ -498,7 +499,7 @@ export function wheel(car: Mesher, s: number, front = false) {
     tube(graphite, [x, hy + y, plane(0.054)], [x, hy + y, plane(0.12)], 0.009);
     tube(alloy, [calX, hy + y, plane(0.054)], [hx + (front ? 0.047 : -0.047), hy + y * 0.65, plane(0.035)], 0.012);
   }
-  mark("carrier");
+  mark("carrier", "caliper");
   spindle(titanium, [
     [0.027, 0.026],
     [0.044, 0.044],
@@ -657,21 +658,21 @@ export function wheel(car: Mesher, s: number, front = false) {
   car.ride = 1;
   // The joints sit in pockets, so each carbon leg emerges from the skin.
   const socket = (x: number, y: number) => wallWidth(x, y, 0) - 0.02;
-  for (const [x, y, z, end, width] of front
+  for (const [x, y, z, end, width, part] of front
     ? ([
         // The upper rear leg drops well below the forward one for anti-dive.
-        [-3.47, 0.435, socket(-3.47, 0.435), apex, 0.034],
-        [-2.87, 0.345, socket(-2.87, 0.345), apex, 0.033],
-        [-3.47, 0.285, socket(-3.47, 0.285), base, 0.037],
-        [-2.77, 0.262, socket(-2.77, 0.262), heel, 0.034],
-        [rackX, rackHeight, socket(rackX, rackHeight), toe, 0.019],
+        [-3.47, 0.435, socket(-3.47, 0.435), apex, 0.034, "upperWishbone"],
+        [-2.87, 0.345, socket(-2.87, 0.345), apex, 0.033, "upperWishbone"],
+        [-3.47, 0.285, socket(-3.47, 0.285), base, 0.037, "frontLowerForward"],
+        [-2.77, 0.262, socket(-2.77, 0.262), heel, 0.034, "frontLowerRear"],
+        [rackX, rackHeight, socket(rackX, rackHeight), toe, 0.019, "trackRod"],
       ] as const)
     : ([
-        [-0.432, 0.335, 0.151, apex, 0.038],
-        [0.169, 0.365, 0.092, apex, 0.035],
-        [-0.47, 0.208, 0.165, base, 0.041],
-        [0.267, 0.238, 0.068, base, 0.038],
-        [0.264, 0.31, 0.076, toe, 0.023],
+        [-0.432, 0.335, 0.151, apex, 0.038, "upperWishbone"],
+        [0.169, 0.365, 0.092, apex, 0.035, "upperWishbone"],
+        [-0.47, 0.208, 0.165, base, 0.041, "lowerWishbone"],
+        [0.267, 0.238, 0.068, base, 0.038, "lowerWishbone"],
+        [0.264, 0.31, 0.076, toe, 0.023, "toeLink"],
       ] as const)) {
     const a: V = [x, y, s * z];
     car.ride = 1;
@@ -716,8 +717,8 @@ export function wheel(car: Mesher, s: number, front = false) {
       true,
       u => 1 - Math.max(0, at(u)),
     );
+    mark("arms", part);
   }
-  mark("arms");
   link(head, foot, 0.019, 0.58);
   car.ride = 0;
   ellipsoid(titanium, foot, 0.015, 0.016, 0.015);

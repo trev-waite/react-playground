@@ -1,6 +1,7 @@
 import { station } from "./bodywork";
 import { bright, cast, steel } from "./materials";
 import { cross, minus, mix, pi, tau, unit, type V } from "./maths";
+import type { Part } from "./parts";
 import { type Mesher, stride } from "./mesher";
 
 /** Where a joint sits, its turn about the crank's axis and, last, about the wheels'. */
@@ -14,7 +15,7 @@ type Motion = (
 type UnitPart = "exhaust" | "cooling" | "engine" | "battery" | "gearbox" | "cell" | "seat" | "frame";
 
 /** One part's triangles, those that stand still ahead of those from `turning` on, which follow a joint. */
-export type UnitRange = { part: UnitPart; caseSide: number; start: number; turning: number; end: number };
+export type UnitRange = { part: UnitPart; label: Part; caseSide: number; start: number; turning: number; end: number };
 
 export const X: V = [1, 0, 0],
   Y: V = [0, 1, 0],
@@ -45,16 +46,16 @@ export function unitMesher(car: Mesher) {
     for (let i = 0; i < behind.length; i++) indices[split + i] = behind[i]!;
     return split;
   }
-  function finish(part: UnitPart, caseOnly = false) {
+  function finish(part: UnitPart, caseOnly = false, label: Part = part) {
     // Both shells have a tessellation seam at z = 0. Sort their triangles
     // once so the near half can be removed without a fragment discard.
     if (caseOnly && part !== "battery") {
       const split = sort(first, (a, b, c) => vertices[a + 2]! + vertices[b + 2]! + vertices[c + 2]! <= 0);
-      parts.push({ part, caseSide: -1, start: first, turning: split, end: split });
+      parts.push({ part, label, caseSide: -1, start: first, turning: split, end: split });
       first = split;
     }
     const turning = caseOnly ? indices.length : sort(first, a => !vertices[a + 9]);
-    parts.push({ part, caseSide: caseOnly ? (part === "battery" ? 2 : 1) : 0, start: first, turning, end: indices.length });
+    parts.push({ part, label, caseSide: caseOnly ? (part === "battery" ? 2 : 1) : 0, start: first, turning, end: indices.length });
     first = indices.length;
   }
   /** What follows turns with this joint. */

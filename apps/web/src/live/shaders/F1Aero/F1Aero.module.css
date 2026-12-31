@@ -202,6 +202,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+.root .part,
 .root .probe {
   position: absolute;
   pointer-events: none;
@@ -233,6 +234,97 @@
   touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
+}
+
+.root .pick {
+  position: absolute;
+  pointer-events: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 0 0 2px #0008, 0 0 0 5px #fff3;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  animation: picked 550ms ease-out;
+}
+
+@keyframes picked {
+  0%, 40% {
+    opacity: 1;
+  }
+}
+
+.root .part {
+  top: max(84px, 15%);
+  inset-inline: 0;
+  margin-inline: auto;
+  width: min(262px, 100% - 24px);
+  transform: none;
+  white-space: normal;
+  padding: 11px 14px 13px;
+  border-radius: 12px;
+  line-height: 17px;
+  color: var(--body);
+  text-wrap: pretty;
+  animation: part-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@container rig (min-width: 561px) {
+  .root .part {
+    inset-inline: var(--pad);
+    top: calc(var(--pad) + 56px);
+    margin-right: 0;
+  }
+  .root .part[data-side="left"] {
+    top: calc(var(--pad) + 120px);
+    margin-inline: 0 auto;
+  }
+}
+
+@container rig (min-width: 561px) and (max-width: 999px) and (min-height: 471px) {
+  .root .part[data-side] {
+    top: calc(var(--pad) + 156px);
+  }
+}
+
+@keyframes part-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+.root .part b {
+  display: block;
+  margin: 0 26px 4px 0;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.root .part button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--muted);
+  transition: color 120ms;
+}
+
+@media (hover: hover) {
+  .root .part button:hover {
+    color: var(--fg);
+  }
+}
+
+.root .part svg {
+  stroke-width: 1.75;
 }
 
 .root button:focus-visible {
@@ -1276,7 +1368,7 @@
     --tray: 112px;
   }
   /* The page's own arrows stand over this end of a phone held sideways. */
-  .root :is(footer, .notes) {
+  .root :is(footer, .notes, .part[data-side="right"]) {
     right: calc(var(--pad) + 64px);
   }
   .root .dock {

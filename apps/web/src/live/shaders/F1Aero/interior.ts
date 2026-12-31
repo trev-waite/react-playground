@@ -49,6 +49,7 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
     suspension(car);
     yield;
     unitMesh.upload(car);
+    car.vertices.length = car.indices.length = 0;
     unit = { ...parts, mounts: car.axleParts };
     yield;
     wheel.upload(wheelMesh(stride));
