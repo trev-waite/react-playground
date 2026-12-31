@@ -77,7 +77,7 @@ uniform int selectedGear;
 out vec3 P,N;
 out float lift;
 out vec2 uv;
-// Not flat: for each stretch of a mesh drawn with a flat value, Safari keeps another copy of all its indices.
+// Not flat: Safari rewrites the indices of each stretch drawn with a flat value, in a buffer that also spans all before it.
 out float tag;
 out vec3 wingAt;
 void main(){

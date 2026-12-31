@@ -1301,7 +1301,7 @@ test("every part that can be tapped has a name, and every name has a part", () =
   expect(Object.keys(partInfo).sort()).toEqual([...labels].sort());
 });
 
-test("the opened car draws without flat values, which cost Safari a copy of the mesh's indices per draw", () => {
+test("the opened car draws without flat values, for which Safari rewrites the indices of every draw", () => {
   for (const source of [vertex, fragment, circuitVertex, circuitFragment]) expect(source).not.toMatch(/^\s*flat\s/m);
   // So a triangle's corners must agree on what the shaders round.
   const works = mesher();
