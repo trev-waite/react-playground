@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 describe("the pages a landing hides", () => {
-  const read = (file: string) => readFile(path.resolve(import.meta.dirname, file), "utf8");
+  const read = (file: string) => readFile(path.resolve(import.meta.dirname, "../../app/deck", file), "utf8");
 
   test("are every card but the open one, which is marked as current", async () => {
     expect(await read("CardDeck.module.css")).toMatch(
