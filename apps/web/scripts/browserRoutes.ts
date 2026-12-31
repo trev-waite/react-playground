@@ -5,6 +5,7 @@ import { preview } from "vite";
 import { livePath, routeTitle, SITE_TITLE } from "../src/lib/liveRoutes.ts";
 import { readLiveCards, type BuildCard } from "../vite/liveCards.ts";
 import { deckCard, deckTile } from "./deckCards.ts";
+import { limitRewrittenIndices } from "./rewrittenIndices.ts";
 import { runParts, type Part } from "./shard.ts";
 
 /**
@@ -525,8 +526,8 @@ async function checkTinyWorlds(page: Page) {
 }
 
 /** Whether `done` comes true in time: a stage follows a new size or a turned wheel a few frames behind it. */
-const within = async (done: () => Promise<boolean>) => {
-  const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+const within = async (done: () => Promise<boolean>, timeout = SETTLE_TIMEOUT_MS) => {
+  const deadline = Date.now() + timeout;
   while (!(await done())) {
     if (Date.now() > deadline) return false;
     // clock-allow: the pause between polls, under a deadline.
@@ -647,13 +648,21 @@ async function checkF1Pressure(page: Page) {
   expect((await solving).url().startsWith(`${origin}/`), "F1 Aero should solve its volume's airflow in a worker the site serves");
 }
 
-async function checkF1Cockpit(page: Page) {
+async function checkF1Interior(page: Page) {
   const { route, card, button } = await openF1Aero(page);
   const interiorLoaded = () => page.evaluate(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
   expect(!(await interiorLoaded()), "F1 Aero should load its engine and cockpit only once someone asks for them");
+  await button("Power unit").click();
+  await button("V6").click();
+  // Until the engine is drawn, the closed car is there to tap.
+  const opened = async () => {
+    await card.locator("canvas").first().click();
+    return card.getByRole("group", { name: "Part information" }).getByText("V6 engine", { exact: true }).isVisible();
+  };
+  expect(await within(opened, 60_000), "F1 Aero's Power unit should open the car, and a tap should name what is inside");
   await button("Cockpit").click();
   await card.getByRole("group", { name: "Viewpoint" }).waitFor();
-  await page.waitForFunction(() => performance.getEntriesByType("resource").some(entry => /\/interior-[\w-]+\.js/.test(entry.name)));
+  expect(await interiorLoaded(), "F1 Aero's engine and cockpit should come in a file of their own");
   // The wheel's controls take their place only once the cockpit is drawn.
   await card.getByRole("spinbutton", { name: "Strategy" }).waitFor();
   await button("Aero").click();
@@ -737,6 +746,7 @@ async function checkInWebKit() {
 function onPage(run: (page: Page) => Promise<void>, options: BrowserContextOptions = {}) {
   return async () => {
     const context = await browser.newContext({ viewport: VIEWPORT, ...options });
+    await limitRewrittenIndices(context);
     const page = await context.newPage();
     page.on("pageerror", error => failures.push(`page error: ${error.message}`));
     await run(page);
@@ -1055,7 +1065,7 @@ const CALM = { reducedMotion: "reduce" } as const;
 const parts: Part[] = [
   ["F1 Aero's vortices", onPage(checkF1Vortices, CALM)],
   ["F1 Aero's pressure", onPage(checkF1Pressure, { ...CALM, hasTouch: true })],
-  ["F1 Aero's cockpit", onPage(checkF1Cockpit, CALM)],
+  ["F1 Aero's engine and cockpit", onPage(checkF1Interior, CALM)],
   ["Tiny Worlds", onPage(checkTinyWorlds, CALM)],
   ["paths", onPage(checkPaths)],
   ["Letterpress", onPage(checkLetterpressRouting)],
