@@ -4,6 +4,11 @@ import { groupOf, groups, testFiles } from "../../scripts/testGroups";
 import { readSource, report } from "./source";
 import { parse } from "./syntax";
 
+function memberName(node: ts.Node): string | undefined {
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
+}
+
 function violations(file: string, text: string): string[] {
   const source = parse(file, text);
   const unit = groupOf(file) === "unit";
@@ -28,9 +33,10 @@ function violations(file: string, text: string): string[] {
       problems.push(`${file}:${line + 1} ${message}`);
     }
     if (ts.isImportSpecifier(node) && registrations.has((node.propertyName ?? node.name).text)) registrations.add(node.name.text);
-    if (ts.isPropertyAccessExpression(node) && /^(only|skip|todo|skipIf|todoIf|if|failing)$/.test(node.name.text)) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && registrations.has(node.initializer.getText(source))) registrations.add(node.name.text);
+    if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && /^(only|skip|todo|skipIf|todoIf|if|failing)$/.test(memberName(node) ?? "")) {
       let base = node.expression;
-      while (ts.isPropertyAccessExpression(base) && !registrations.has(base.getText(source))) base = base.expression;
+      while ((ts.isPropertyAccessExpression(base) || ts.isElementAccessExpression(base)) && !registrations.has(base.getText(source))) base = base.expression;
       if (registrations.has(base.getText(source))) fail("Register a runnable test. Focus it locally with bun test -t.");
     }
     if (unit && ts.isImportAttribute(node) && node.name.text === "type" && ts.isStringLiteral(node.value) && node.value.text === "text") {
@@ -48,7 +54,7 @@ function violations(file: string, text: string): string[] {
       if (delay && delay.getText(source) !== "0") fail("Drive a fake clock or await the event instead of sleeping.");
     }
     const specifier = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier :
-      ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || node.expression.getText(source) === "require") ? node.arguments[0] : undefined;
+      ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || /^(require|process\.getBuiltinModule)$/.test(node.expression.getText(source))) ? node.arguments[0] : undefined;
     if (specifier && ts.isStringLiteralLike(specifier)) {
       const name = specifier.text;
       if (/^(?:@playwright\/test|playwright(?:-core)?|puppeteer)(?:\/|$)/.test(name)) fail("Register browser behavior in the built browser checks under scripts/.");
@@ -57,9 +63,10 @@ function violations(file: string, text: string): string[] {
       }
       if (/[._](?:test|spec)(?:\.[cm]?[jt]sx?)?$/.test(name)) fail("Import a shared helper instead of registering another test file twice.");
     }
-    if (unit && ts.isIdentifier(node) && node.text === "Bun") {
-      const member = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent.parent : node.parent;
-      const property = ts.isPropertyAccessExpression(member) ? member.name.text : "";
+    const bun = ts.isIdentifier(node) && node.text === "Bun" && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node);
+    const globalBun = memberName(node) === "Bun" && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && node.expression.getText(source) === "globalThis";
+    if (unit && (bun || globalBun) && !ts.isTypeOfExpression(node.parent)) {
+      const property = memberName(node.parent);
       if (!property || /^(file|mmap|write|spawn|spawnSync|\$)$/.test(property)) {
         fail("Exercise the imported component. Use src/lint/catalog for source contracts or scripts/ for integration tests.");
       }
@@ -98,7 +105,14 @@ test("component tests can execute TSX but cannot inspect its text or launch anot
   const suite = "describe('clock', () => { beforeEach(() => jest.useFakeTimers()); afterEach(() => jest.useRealTimers()); test('tick', () => setTimeout(cb, 100)); });";
   expect(check(suite)).toEqual([]);
   expect(check(suite + "test('real', () => setTimeout(cb, 100));")).toHaveLength(1);
+  expect(check('if (typeof Bun !== "undefined") run();')).toEqual([]);
+  expect(check('new Bun.Glob("carvings/*.ts")')).toEqual([]);
   for (const code of [
+    'test["skip"]("case", fn)',
+    'const run = test; run.only("case", fn)',
+    'process.getBuiltinModule("node:fs").readFileSync(path)',
+    'globalThis["Bun"].file(path)',
+
     'import * as b from "bun:test"; b.test.skip("case", fn)',
     'fetch(new URL("./Button.tsx", import.meta.url).href)',
     "test.concurrent.skip('case', fn)",
