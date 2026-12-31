@@ -12,6 +12,7 @@ import { bankPoint, crankPose, crankX, crankY, crownRadius, diffCentre, driveRat
 import { flaps, leverFoot, leverTop, linkEnd, wingBuffer } from "./flapMesh";
 import { channelRise, deck, floorPlan, floorTop, keelHalf, podCrest, podSpan, ramp } from "./floor";
 import { loads, operatingLoads, platform } from "./loads";
+import { circuitFragment, circuitVertex, scenery } from "./circuit";
 import { floorCorner } from "./cornerMesh";
 import { frameShot, type Shot } from "./framing";
 import { floorBody } from "./floorMesh";
@@ -21,7 +22,8 @@ import { mesher, pack, stride } from "./mesher";
 import { boundRuns, partRay, type Shape } from "./partRay";
 import { parts as partInfo } from "./parts";
 import { powerUnitSteps } from "./powerUnitMesh";
-import { finishFragment, fragment } from "./shaders";
+import { finishFragment, fragment, vertex } from "./shaders";
+import { wheelMesh } from "./raceWheel";
 import { shadowRanges } from "./shadowRanges";
 import { streamlines } from "./streamlines";
 import { suspension } from "./suspensionMesh";
@@ -1297,6 +1299,27 @@ test("every part that can be tapped has a name, and every name has a part", () =
     ...unit.axleParts.map(p => p.label),
   ]);
   expect(Object.keys(partInfo).sort()).toEqual([...labels].sort());
+});
+
+test("the opened car draws without flat values, which cost Safari a copy of the mesh's indices per draw", () => {
+  for (const source of [vertex, fragment, circuitVertex, circuitFragment]) expect(source).not.toMatch(/^\s*flat\s/m);
+  // So a triangle's corners must agree on what the shaders round.
+  const works = mesher();
+  complete(powerUnitSteps(works));
+  suspension(works);
+  const meshes = [
+    { ...pack(car), stride, at: 6 },
+    { ...wingBuffer(), stride, at: 6 },
+    { ...pack(works), stride, at: 6 },
+    { ...pack(wheelMesh(stride)), stride, at: 6 },
+    { ...scenery(), stride: 6, at: 5 },
+  ];
+  for (const { vertices, indices, stride, at } of meshes) {
+    const kind = (i: number) => vertices[indices[i]! * stride + at]!;
+    let mixed = 0;
+    for (let i = 0; i < indices.length; i += 3) if (!Number.isInteger(kind(i)) || kind(i) !== kind(i + 1) || kind(i) !== kind(i + 2)) mixed++;
+    expect(mixed).toBe(0);
+  }
 });
 
 test("a ray finds the nearest part where the shader places it: shifted, mounted, turned by a joint, and never behind the eye", () => {
