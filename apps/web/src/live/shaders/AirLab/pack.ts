@@ -17,6 +17,8 @@ const SOLID = 0xffffffff,
   ID = 0x3fffffff;
 
 export type Packed = ReturnType<typeof pack>;
+/** Air that can be drawn: where its cells lie, and what each holds. */
+export type Shown = { grid: Pick<Packed, "windows" | "places" | "seams" | "upstream">; mean: Uint32Array; plan: Pick<Plan, "origin" | "dx0" | "lattice"> };
 
 /** Two words for each brick that levels solve: the bits of its open cells. */
 export function openCells(t: Packed) {

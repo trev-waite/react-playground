@@ -1,11 +1,11 @@
 import type { Case, Laid } from "./cases";
 import type { Plan } from "./grid";
-import type { Packed } from "./pack";
+import type { Packed, Shown } from "./pack";
 import type { Opened } from "./stl";
 
-export type Built = { laid: Laid } | { grid: Packed; plan: Plan; rung: number; size: number } | { opened: Opened } | { error: string; tooFine?: boolean };
-/** A case to lay out, quietly if it was before, one of its grids to grow, or a file to read. */
-export type Job = { lay: Case; again?: true } | { rung: number; size: number } | { read: File };
+export type Built = { laid: Laid; air?: Shown } | { grid: Packed; plan: Plan; rung: number; size: number } | { opened: Opened } | { error: string; tooFine?: boolean };
+/** A case to lay out, with the tile's air if that is to be drawn or quietly if it was laid out before, one of its grids to grow, or a file to read. */
+export type Job = { lay: Case; air?: boolean; again?: true } | { rung: number; size: number } | { read: File };
 
 /** Lays out cases and grows their grids in a worker, which is kept between jobs so its code stays warm. */
 export function builder(done: (built: Built) => void) {

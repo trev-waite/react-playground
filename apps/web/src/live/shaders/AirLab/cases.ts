@@ -20,6 +20,9 @@ export type Case = {
   length: number;
 };
 
+/** What the card's tile shows. Its air comes ready solved. */
+export const tileCase: Case = { model: "Race car", speed: 240, ride: 40, grid: 0, up: 1, turns: 0, length: 1 };
+
 const isAhmed = (model: Model) => model.startsWith("Ahmed");
 
 /** The most detail to give a shape unasked, if there is time for it. */

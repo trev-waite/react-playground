@@ -3,8 +3,8 @@ import { finest, type Plan } from "./grid";
 import { hit } from "./mesh";
 import type { Laid } from "./cases";
 import type { renderPipelines } from "./renderPipelines";
-import { MAX_LEVELS, PLACES, STRIDE, TAPS, TRACERS, TRAIL } from "./renderShaders";
-import type { Solver } from "./solver";
+import { FEW_TRACERS, MAX_LEVELS, PLACES, STRIDE, TAPS, TRACERS, TRAIL } from "./renderShaders";
+import type { Shown } from "./pack";
 import { dot, norm, sub, type V3 } from "./vectors";
 
 export const regions = ["Whole", "Front", "Floor", "Rear", "Wake"] as const;
@@ -22,6 +22,8 @@ export type Look = {
   lens: Lens;
   /** Whether streaks show the air's path in the other views. */
   streaks: boolean;
+  /** Fewer and brighter streaks, for a small picture. */
+  few?: boolean;
   field: Field;
   plane: Plane;
   position: number;
@@ -45,6 +47,8 @@ export function planeAt(p: Plan, plane: Plane, position: number) {
   return lo[0] - 0.05 * p.length + position * (hi[0] - lo[0] + 0.85 * p.length);
 }
 
+/** A solved mean on the GPU, and where its cells lie. */
+export type Air = { grid: Shown["grid"]; mean: GPUBuffer };
 /** Draws the model at once and, when a solver is attached, the air around it. */
 export function createRenderer(device: GPUDevice, context: GPUCanvasContext, format: GPUTextureFormat, pipes: Awaited<ReturnType<typeof renderPipelines>>, { mesh, surface, plan: p }: Laid) {
   const { spots, areas, tapped } = surface;
@@ -208,9 +212,8 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
   let aimed: { part: string } | null = null,
     busy = false;
 
-  // Everything bound to one solver, and the tunnel it runs.
-  function attach(solver: Solver, tunnel: Plan) {
-    const { windows, places, seams, upstream } = solver.grid;
+  // Everything bound to one solver's air, or a tile's, and the tunnel it is in.
+  function attach({ grid: { windows, places, seams, upstream }, mean }: Air, tunnel: Shown["plan"]) {
     const g = new ArrayBuffer(32 + MAX_LEVELS * 32),
       f = new Float32Array(g),
       u = new Uint32Array(g),
@@ -226,7 +229,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
     device.queue.writeBuffer(gridU, 0, g);
     const idsBuf = device.createBuffer({ size: places.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     device.queue.writeBuffer(idsBuf, 0, places as Int32Array<ArrayBuffer>);
-    const reader = (pipe: GPURenderPipeline | GPUComputePipeline) => bind(pipe, 1, { 0: gridU, 1: idsBuf, 2: solver.mean });
+    const reader = (pipe: GPURenderPipeline | GPUComputePipeline) => bind(pipe, 1, { 0: gridU, 1: idsBuf, 2: mean });
     return {
       idsBuf,
       mesh: reader(meshPipe),
@@ -293,9 +296,9 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
     if (half) searching = true;
   }
   return {
-    attach(solver: Solver, tunnel: Plan) {
+    attach(from: Air, tunnel: Shown["plan"]) {
       air?.idsBuf.destroy();
-      air = attach(solver, tunnel);
+      air = attach(from, tunnel);
       layer = 0;
     },
     /** Bytes held on the GPU, with the screen's own buffers. */
@@ -385,9 +388,10 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       const vortices = look.lens === "Vortices",
         section = look.lens === "Section",
         airflow = look.lens === "Airflow",
-        streaks = airflow || look.streaks;
+        streaks = airflow || look.streaks,
+        tracers = look.few ? FEW_TRACERS : TRACERS;
       cam.set([...eye, 0], 32);
-      cam.set([W, H, 0.65 * dpr, airflow ? 0.95 : 0.22], 36);
+      cam.set([W, H, 0.65 * dpr, airflow ? 0.95 : look.few ? 0.6 : 0.22], 36);
       cam.set([...rlo, 0], 40);
       cam.set([...rhi, 0], 44);
       cam.set([fields.indexOf(look.field), planes.indexOf(look.plane), planeAt(p, look.plane, look.position), mesh.half ? 1 : 0], 48);
@@ -419,12 +423,12 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
           }
           const sim = new ArrayBuffer(32);
           new Float32Array(sim).set([Math.min(dt, 0.05) * L * 0.4, Math.min(dt, 0.05), 5, 0]);
-          new Uint32Array(sim).set([head, filled, TRACERS, 0], 4);
+          new Uint32Array(sim).set([head, filled, tracers, 0], 4);
           device.queue.writeBuffer(simU, 0, sim);
           pass.setPipeline(advectPipe);
           pass.setBindGroup(0, groups.advect);
           pass.setBindGroup(1, air.advect);
-          pass.dispatchWorkgroups(Math.ceil(TRACERS / 128));
+          pass.dispatchWorkgroups(Math.ceil(tracers / 128));
         }
         pass.end();
       }
@@ -475,7 +479,7 @@ export function createRenderer(device: GPUDevice, context: GPUCanvasContext, for
       if (streaks) {
         b.setPipeline(trailPipe);
         b.setBindGroup(0, groups.trail);
-        b.draw(TRAIL * 2, TRACERS);
+        b.draw(TRAIL * 2, tracers);
       }
       b.end();
     },

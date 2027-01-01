@@ -1,16 +1,18 @@
 import { expect, test } from "bun:test";
 import { cube } from "../../../../scripts/aero/bench/cases";
+import { layBricks, packTile, tilePlan } from "../../../../scripts/aero/bench/packTile";
 import { atSpeed, finest, grow, layTunnel } from "./grid";
-import { layOut, planRung } from "./cases";
+import { layOut, planRung, tileCase } from "./cases";
 import { builder, type Job } from "./build";
 import { estimate } from "./estimate";
 import { AGAIN, ladder, nextSize, rungAt, work } from "./ladder";
 import { average, balance, readLoads, wild } from "./loads";
 import { boxRuns, extents, frontalArea, hit, type Mesh } from "./mesh";
-import { pack } from "./pack";
+import { openCells, pack } from "./pack";
 import { ahmedMesh, carMesh, sphereMesh, wingMesh } from "./shapes";
 import type { Loads } from "./solver";
 import { guess, orient, prepareSTL, readSTL } from "./stl";
+import { SHUT, tileAir, unit, unpackTile } from "./tileAir";
 import { norm, type V3 } from "./vectors";
 
 const SOLID = 0xffffffff;
@@ -81,6 +83,53 @@ test("a climb starts coarse, ends at the detail asked for, and no two of its gri
     if (laid.plan.road) expect(rungs.every(r => r.seat[1] === 0)).toBe(true);
     if (laid.mesh.half) expect(rungs.every(r => r.seat[2] === 0)).toBe(true);
   }
+});
+
+test("the tile's air was solved around its car as it is now", async () => {
+  const laid = layOut(tileCase),
+    plan = tilePlan(laid),
+    grid = pack(grow(laid.mesh, plan), plan);
+  // Air that is the same everywhere, to tell only where there is any.
+  const even = new Uint32Array(2 * grid.means),
+    open = openCells(grid);
+  grid.shown.forEach((b, i) => {
+    for (let c = 0; c < 64; c++) if (!((open[2 * b + (c >> 5)]! >>> (c & 31)) & 1)) even[2 * (64 * i + c) + 1] = SHUT;
+  });
+  const now = layBricks({ grid, mean: even }),
+    baked = await tileAir(),
+    was = layBricks(baked);
+  let moved = now.kinds.reduce((n, kind, i) => n + (kind === was.kinds[i] ? 0 : 64), 0);
+  if (!moved) now.cells.forEach((of, b) => of.forEach((at, c) => at < 0 !== was.cells[b]![c]! < 0 && moved++));
+  // Rounding moves a few cells between computers.
+  if (moved > 25 || baked.plan.dx0 !== plan.dx0) throw new Error(`The car or its grid has changed since the tile's air was solved (${moved} cells). Run "bun run --cwd apps/web air:tile", a few seconds.`);
+  expect(baked.grid.windows).toEqual(grid.windows);
+});
+
+test("the tile's air unpacks to nearly what was packed, seams and solid cells included", () => {
+  // A brick, no brick, a solid one, and a seam that holds three cells.
+  const cells = 64 + 3 + 1,
+    plan = { origin: [0, 0, 0] as V3, dx0: 1, lattice: 0.1 };
+  const mean = new Uint32Array(2 * cells),
+    held = new Int16Array(mean.buffer);
+  const rest = 40,
+    speed = (n: number, a: number) => 0.5 + 0.4 * Math.sin(0.2 * n + a);
+  for (let n = 0; n < cells - 1; n++) held.set([0, 1, 2, 3].map(a => Math.round(speed(n, a) * unit(a, plan.lattice)) + (a === 3 ? rest : 0)), 4 * n);
+  held[4 * (cells - 1) + 3] = rest;
+  mean.set([0, SHUT], 2 * 9);
+  const windows = [{ lo: [0, 0, 0] as V3, n: [4, 1, 1] as V3, at: 0 }];
+  const grid = { windows, places: new Int32Array([0, -1, -2, -3, 0, 0, 0, 1 << 5, (1 << 2) | (1 << 31), 64]), seams: 4, upstream: cells - 1 };
+  const back = unpackTile(packTile({ grid, mean, plan }), { windows, ...plan });
+  expect([...back.grid.places]).toEqual([0, -1, -2, 1, 0, 0, 0]);
+  const { cells: found } = layBricks(back);
+  expect(found[0]!.indexOf(-1)).toBe(9);
+  expect([...found[1]!].flatMap((at, c) => (at < 0 ? [] : c))).toEqual([5, 34, 63]);
+  const got = new Int16Array(back.mean.buffer);
+  const near = (at: number, n: number) => {
+    for (let a = 0; a < 4; a++) expect(Math.abs(got[4 * at + a]! / unit(a, back.plan.lattice) - speed(n, a))).toBeLessThan(0.1);
+  };
+  for (let n = 0; n < 64; n++) if (n !== 9) near(n, n);
+  [5, 34, 63].forEach((c, k) => near(64 + c, 64 + k));
+  expect(got[4 * back.grid.upstream + 3]).toBe(0);
 });
 
 test("a new speed keeps the grid", () => {

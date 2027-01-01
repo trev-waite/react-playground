@@ -3,6 +3,7 @@ import { type Case, type Laid, layOut, planRung } from "./cases";
 import { grow, TooFine } from "./grid";
 import { pack } from "./pack";
 import { openSTL } from "./stl";
+import { tileAir } from "./tileAir";
 
 const post = (built: Built, transfer: Transferable[] = []) => self.postMessage(built, { transfer });
 let open: { case: Case; laid: Laid } | undefined;
@@ -18,7 +19,8 @@ self.onmessage = async ({ data }: MessageEvent<Job>) => {
       open = { case: data.lay, laid };
       if (data.again) return;
       const { normals, vertices, taps } = laid.surface;
-      return post({ laid }, [normals.buffer, vertices.buffer, taps.buffer]);
+      const air = data.air ? await tileAir() : undefined;
+      return post({ laid, air }, [normals.buffer, vertices.buffer, taps.buffer, ...(air ? [air.mean.buffer, air.grid.places.buffer] : [])]);
     }
     const plan = planRung(open!.case, open!.laid, data.rung, data.size);
     const grid = pack(grow(open!.laid.mesh, plan), plan);

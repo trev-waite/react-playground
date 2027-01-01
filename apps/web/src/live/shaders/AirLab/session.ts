@@ -1,13 +1,13 @@
 import { pausableLoop, type GpuSession } from "@/gpu";
 import { type Built, builder } from "./build";
-import type { Case, Laid } from "./cases";
+import { type Case, type Laid, tileCase } from "./cases";
 import { AGAIN, brief, nextSize, rungAt, work } from "./ladder";
 import type { View } from "./camera";
 import { atSpeed, finest, type Plan, TooFine } from "./grid";
 import { average, type Loaded, type Sample, wild } from "./loads";
-import type { Packed } from "./pack";
+import type { Packed, Shown } from "./pack";
 import { renderPipelines } from "./renderPipelines";
-import { createRenderer, type Look, type Mark, type Reading, type Taps } from "./renderer";
+import { type Air, createRenderer, type Look, type Mark, type Reading, type Taps } from "./renderer";
 import { bytes, createSolver, outOfMemory, type Solver, solverPipelines } from "./solver";
 
 export type Report = {
@@ -70,11 +70,11 @@ type Events = {
   onSweep: (tunnel: Plan) => void;
 };
 
-// A small grid that leaves the page smooth. It rests once the air has formed.
+// Its air was solved ahead of time, as a solve would make the page around it stutter.
 const tile: { case: Case; view: View; look: Partial<Look> } = {
-  case: { model: "Race car", speed: 240, ride: 40, grid: 0, up: 1, turns: 0, length: 1 },
+  case: tileCase,
   view: { yaw: -0.26, pitch: 0.8, zoom: 2, pan: [0.05, 0] },
-  look: { lens: "Pressure", streaks: true, region: "Whole", part: -1 },
+  look: { lens: "Pressure", streaks: true, few: true, region: "Whole", part: -1 },
 };
 // Model lengths of travel for the first air to have passed over the whole model.
 const FILL = 0.4;
@@ -106,6 +106,9 @@ type Run = {
   seconds: number;
 };
 
+/** Air on screen: a run's own, or the tile's. */
+type Drawn = { solver: Air & Pick<Solver, "memory" | "dispose">; plan: Shown["plan"] };
+
 /** Solves and draws whatever `live` asks for, from when the canvas first comes on screen. */
 export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { current: Live }, sharpness: [number, number], { onReport, onProbe, onMarks, onPlace, onSweep }: Events) {
   const device = gpu.gpu;
@@ -122,7 +125,8 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   let laid: Laid | null = null;
   // The grid being solved and the one drawn. They differ while a new grid's mean is still forming.
   let run: Run | null = null,
-    shown: Run | null = null;
+    shown: Drawn | null = null,
+    scene: Drawn | null = null;
   // The next grid, grown ahead of its turn, and the one the worker was last asked for and its size.
   // The climb goes no finer than size `top`, nor further than grid `last`.
   let waiting: { grid: Packed; plan: Plan; rung: number; size: number } | null = null,
@@ -161,6 +165,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     ran = 0,
     rate = 0,
     glow = 1,
+    front = 1,
     beat = 0,
     nextRead = 0;
   let lost = false,
@@ -242,7 +247,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   function stopSolving() {
     if (run !== shown) run?.solver.dispose();
     shown?.solver.dispose();
-    run = shown = null;
+    run = shown = scene = null;
   }
   function clear() {
     stopSolving();
@@ -294,7 +299,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   }
   const worker = builder((built: Built) => {
     const mine = turn;
-    if ("laid" in built) void show(built.laid, mine).catch(give(mine));
+    if ("laid" in built) void show(built, mine).catch(give(mine));
     else if ("grid" in built) {
       // A new speed will want a second of whichever grid it finds.
       const grown = bytes(built.grid);
@@ -307,11 +312,13 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   function start(key: string, form: string, c: Case) {
     if (lost) return;
     const mine = ++turn;
+    if (building === "tile" || key === "tile") sharpness[1] = 2;
     building = key;
+    sharpen();
     speed = c.speed / 3.6;
     onProbe(null);
     mark([]);
-    solverPipes ??= solverPipelines(device);
+    if (key !== "tile") solverPipes ??= solverPipelines(device);
     renderPipes ??= renderPipelines(device, surface.format);
     if (form === shape && laid && run && !leaving) {
       // Only the air's speed is new, so the grid it is on will do, and the next few at this detail.
@@ -337,16 +344,15 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     asked = -1;
     waiting = null;
     forget();
-    worker.ask({ lay: c });
+    worker.ask({ lay: c, air: building === "tile" });
     send("meshing");
   }
   /** Puts a new model on screen. If it is the old one changed, the air already round it carries over. */
-  async function show(next: Laid, mine: number) {
+  async function show({ laid: next, air }: { laid: Laid; air?: Shown }, mine: number) {
     const pipes = await renderPipes!;
     if (mine !== turn) return;
-    const { showing, case: c } = live.current;
-    const name = `${live.current.runs} ${nameOf(showing ? tile.case : c)}`;
-    if (name !== model) stopSolving();
+    const name = `${live.current.runs} ${nameOf(air ? tile.case : live.current.case)}`;
+    if (air || name !== model) stopSolving();
     model = name;
     renderer?.dispose();
     renderer = null;
@@ -354,14 +360,25 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     laid = { ...next, plan: atSpeed(next.plan, speed) };
     unlaid = false;
     top = laid.climb.cells.length - 1;
-    last = showing ? top : hasty() ? Infinity : top + AGAIN;
+    last = hasty() ? Infinity : top + AGAIN;
     await fits(() => {
+      if (air) shown = scene = draw(air);
       renderer = createRenderer(device, surface.context, surface.format, pipes, laid!);
       if (shown) renderer.attach(shown.solver, shown.plan);
     });
     if (mine !== turn) return;
+    if (air) {
+      leaving = false;
+      done = true;
+      return send("running");
+    }
     ask(0, 0);
     send("meshing");
+  }
+  function draw({ grid, mean, plan }: Shown): Drawn {
+    const held = device.createBuffer({ size: mean.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(held, 0, mean as Uint32Array<ArrayBuffer>);
+    return { solver: { grid, mean: held, memory: held.size, dispose: () => held.destroy() }, plan };
   }
   /** Goes on to the grid grown for the next turn. */
   async function next(mine: number) {
@@ -391,7 +408,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     const finer = hasty() ? nextSize(laid!.climb, rung, now, ran, was ? pace(was) : 0) : now + 1;
     run = { solver, plan: tunnel, rung, size: now, before: history[history.length - 1]?.t ?? 0, from, until, samples: [], counted: false, averaged: 0, nextLoad: Math.round(tunnel.through / 8), seconds: 0 };
     leaving = swapping = false;
-    if (!shown) await promote();
+    if (!shown || shown === scene) await promote();
     if (mine !== turn) return;
     ask(rung + 1, finer);
     send("running");
@@ -424,7 +441,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   sized.observe(canvas);
   /** Draws with fewer pixels while a slow GPU has a solve to get through, and with all it has room for once it is done. */
   function sharpen() {
-    const most = Math.min(2, Math.sqrt(PIXELS / Math.max(1, area)));
+    const most = Math.min(building === "tile" ? 1.5 : 2, Math.sqrt(PIXELS / Math.max(1, area)));
     if (done) sharpness[1] = most;
     else sharpness[1] = Math.min(most, (rest > 6 || goal < 10) && sharpness[1] > 1 ? Math.max(1, sharpness[1] - 0.5) : sharpness[1]);
   }
@@ -461,13 +478,13 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     const view = showing ? tile.view : live.current.view;
     const look = showing ? { ...live.current.look, ...tile.look, running: !still.matches } : live.current.look;
     const enc = device.createCommandEncoder();
-    const solving = look.running && !!run && !leaving && !swapping && !(scenery && done);
+    const solving = look.running && !!run && !leaving && !swapping;
     let spent = 0;
     if (run && !swapping) {
       const { solver, plan } = run;
       if (solving) {
         // Once the climb is over there is nothing to hurry for, and the machine can run cooler.
-        const budget = Math.max(2e5, (Math.min(goal, scenery || away || done ? 8 : Infinity) - rest) / cost);
+        const budget = Math.max(2e5, (Math.min(goal, away || done ? 8 : Infinity) - rest) / cost);
         spent = solver.encode(enc, budget - debt, timer && { querySet: timer.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 });
         // Whole levels are run at a time; what one frame overspends the next gives back.
         debt = Math.min(budget, Math.max(0, debt + spent - budget));
@@ -489,9 +506,12 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     // The colours wash down the model with the first air to reach it, and light keeps running along it until the climb ends.
     const gone = run ? run.before + travelled(run) : 0;
     const quiet = scenery || still.matches || !look.running || done ? 0 : run && !leaving ? 0.8 - 0.5 * Math.min(1, run.size / Math.max(1, top)) : 1;
+    // The tile's colours are not this solve's, so on the card's own page they drain away before the first of those come.
+    if (shown === scene && !scenery) front = still.matches ? 0 : Math.max(0, front - dt / 0.5);
+    else front = leaving || scenery || !look.running ? 1 : Math.min(1, gone / FILL);
     glow += (quiet - glow) * Math.min(1, 2 * dt);
     beat = (beat + dt / 2.6) % 1;
-    renderer.draw(enc, eye, look, { front: leaving || !look.running ? 1 : Math.min(1, gone / FILL), glow, beat }, dt, timer && { querySet: timer.set, endOfPassWriteIndex: 2 });
+    renderer.draw(enc, eye, look, { front, glow, beat }, dt, timer && { querySet: timer.set, endOfPassWriteIndex: 2 });
     if (look.lens + look.part !== marked) {
       marked = look.lens + look.part;
       nextRead = 0;
@@ -522,7 +542,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     // together mean this one asked too much. Without a timer the cost is a guess and only this
     // tells how much the GPU can take.
     const ms = dt * 1000;
-    if (solving && !scenery && ms > 0) {
+    if (solving && ms > 0) {
       calm++;
       if (ms > 23) {
         if (calm < 40) goal = 0.93 * (brink = goal);
@@ -543,16 +563,14 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     if (timed > 1) {
       rate = spentTotal / timed;
       spentTotal = timed = 0;
-      if (!scenery) {
-        send("running");
-        sharpen();
-      }
+      send("running");
+      sharpen();
     }
     if (run && run !== shown && !swapping && travelled(run) > FILL) {
       const mine = turn;
       void promote().catch(give(mine));
     }
-    if (run && !leaving && !swapping && !scenery && now > nextRead) {
+    if (run && !leaving && !swapping && now > nextRead) {
       nextRead = now + (pointer ? 90 : 600);
       const r = renderer;
       r.aim(pointer, look);
@@ -565,8 +583,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
         onProbe(live.current.pointer ? d.probe : null);
       });
     }
-    if (scenery) climb();
-    else if (run && !leaving && !swapping && !done && run.solver.step >= run.nextLoad) {
+    if (run && !leaving && !swapping && !done && run.solver.step >= run.nextLoad) {
       const mine = run,
         begun = turn,
         { solver, plan } = mine;
