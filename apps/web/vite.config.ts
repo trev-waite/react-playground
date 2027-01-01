@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import babel from "@rolldown/plugin-babel";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
+import { cardStylesPlugin } from "./vite/cardStylesPlugin.ts";
 import { liveCatalogPlugin } from "./vite/liveCatalogPlugin.ts";
 import { liveRoutesPlugin } from "./vite/liveRoutesPlugin.ts";
 import { liveSourcePlugin } from "./vite/liveSourcePlugin.ts";
@@ -25,6 +26,7 @@ export default defineConfig(({ mode }) => {
       themeTogglePlugin(env),
       liveRoutesPlugin(env),
       vgpuGatePlugin(),
+      cardStylesPlugin(),
     ],
     resolve: {
       alias: {

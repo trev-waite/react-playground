@@ -1,7 +1,7 @@
 import type { GpuSession } from "@/gpu";
 import { outlineBox, type Box } from "@/live/shaders/MeasuredBoxes/outline";
 import type { Frame } from "@/live/shaders/MeasuredBoxes/startBox";
-import { createStrokes } from "@/live/shaders/MeasuredBoxes/strokes";
+import { createStrokes, strokePipeline } from "@/live/shaders/MeasuredBoxes/strokes";
 import { landscape, evening } from "./renderer";
 import { flight, GRID, wings } from "./flightShaders";
 import type { Flock } from "./flock";
@@ -18,12 +18,12 @@ export async function pipelines(session: GpuSession) {
   return Promise.all([compute("sort"), compute("fly"), device.createRenderPipelineAsync({
     layout: "auto", vertex: { module: draw, entryPoint: "vertex" },
     fragment: { module: draw, entryPoint: "fragment", targets },
-  }), landscape(session)]);
+  }), landscape(session), strokePipeline(device, surface.format)]);
 }
 
 export type Flight = ReturnType<typeof launch>;
 
-export function launch(session: GpuSession, [sort, fly, draw, scenery]: Awaited<ReturnType<typeof pipelines>>, flock: Flock, box: Box) {
+export function launch(session: GpuSession, [sort, fly, draw, scenery, stroke]: Awaited<ReturnType<typeof pipelines>>, flock: Flock, box: Box) {
   const { gpu, surface } = session;
   const device = gpu.gpu;
   const { queue } = device;
@@ -42,7 +42,7 @@ export function launch(session: GpuSession, [sort, fly, draw, scenery]: Awaited<
   const forecasts = buffer(batch.byteLength, COPY_SRC | COPY_DST);
   let queued = 0;
   const camera = buffer(112, UNIFORM | COPY_DST);
-  const lines = createStrokes(session, [0.1, 0.09, 0.14]);
+  const lines = createStrokes(device, stroke, [0.1, 0.09, 0.14]);
   const sky = evening(device, scenery, camera);
   const state = () => buffer(flock.count * 64, STORAGE | COPY_DST | COPY_SRC);
   const a = state(), b = state();

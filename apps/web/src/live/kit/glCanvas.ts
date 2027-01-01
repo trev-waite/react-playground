@@ -75,10 +75,6 @@ export function beginLink(gl: WebGL2RenderingContext, vertexSource: string, frag
   };
 }
 
-export function linkProgram(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string): WebGLProgram | null {
-  return beginLink(gl, vertexSource, fragmentSource)?.finish() ?? null;
-}
-
 /** Each program's two shaders, by the name `build` gets the program under. */
 export type ShaderSources<Name extends string> = Readonly<Record<Name, readonly [vertex: string, fragment: string]>>;
 
@@ -113,6 +109,25 @@ export function* linkPrograms<Name extends string>(gl: WebGL2RenderingContext, s
   }
 }
 
+/** How often to ask whether the browser has linked a program, in milliseconds. */
+const LINK_POLL_MS = 8;
+
+/** Calls `done` with the linked programs, or null if any will not link: in this call where the browser cannot link off the page's thread. Returns how to give up. */
+export function whenLinked<Name extends string>(gl: WebGL2RenderingContext, sources: ShaderSources<Name>, done: (programs: Record<Name, WebGLProgram> | null) => void): () => void {
+  const links = linkPrograms(gl, sources);
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  const advance = () => {
+    const step = links.next();
+    if (step.done) done(step.value);
+    else poll = setTimeout(advance, LINK_POLL_MS);
+  };
+  advance();
+  return () => {
+    clearTimeout(poll);
+    links.return(null);
+  };
+}
+
 export function uniformsOf<Name extends string>(gl: WebGL2RenderingContext, program: WebGLProgram, names: readonly Name[]): Record<Name, WebGLUniformLocation | null> {
   const found = {} as Record<Name, WebGLUniformLocation | null>;
   for (const name of names) found[name] = gl.getUniformLocation(program, name);
@@ -133,9 +148,6 @@ function nearScreen(target: Element): boolean {
   const { top, right, bottom, left } = target.getBoundingClientRect();
   return bottom >= -APPROACH && right >= -APPROACH && top <= window.innerHeight + APPROACH && left <= window.innerWidth + APPROACH;
 }
-
-/** How often to ask whether the browser has linked a program, in milliseconds. */
-const LINK_POLL_MS = 8;
 
 type GlCanvasOptions<Name extends string> = {
   maxDpr: number;
@@ -191,8 +203,7 @@ export function startGlCanvas<Name extends string = never>(canvas: HTMLCanvasEle
   });
   if (!gl) return null;
   let ready = false;
-  let linking: ReturnType<typeof linkPrograms<Name>> | null = null;
-  let poll: ReturnType<typeof setTimeout> | undefined;
+  let stopLinking = () => {};
   let size: CanvasSize | null = null;
   let cssWidth = 0;
   let cssHeight = 0;
@@ -262,26 +273,16 @@ export function startGlCanvas<Name extends string = never>(canvas: HTMLCanvasEle
 
   /** Links and builds as far as it can now. False once it has failed. */
   const begin = (): boolean => {
-    linking = linkPrograms(gl, options.programs ?? ({} as ShaderSources<Name>));
-    return advance(linking);
-  };
-  const advance = (links: NonNullable<typeof linking>): boolean => {
-    const step = links.next();
-    if (!step.done) {
-      poll = setTimeout(() => {
-        if (advance(links)) apply();
-        else options.lost();
-      }, LINK_POLL_MS);
-      return true;
-    }
-    linking = null;
-    ready = step.value !== null && options.build(gl, step.value);
-    return ready;
-  };
-  const stopLinking = () => {
-    clearTimeout(poll);
-    linking?.return(null);
-    linking = null;
+    let started = false;
+    let failed = false;
+    stopLinking = whenLinked(gl, options.programs ?? ({} as ShaderSources<Name>), programs => {
+      ready = programs !== null && options.build(gl, programs);
+      if (!started) failed = !ready;
+      else if (ready) apply();
+      else options.lost();
+    });
+    started = true;
+    return !failed;
   };
 
   const lost = (event: Event) => {

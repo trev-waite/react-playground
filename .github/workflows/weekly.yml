@@ -10,6 +10,7 @@ on:
     paths:
       - .github/workflows/weekly.yml
       - apps/web/scripts/checkedPage.ts
+      - apps/web/scripts/shaderWaits.ts
       - apps/web/scripts/worldViewsCheck.ts
       - apps/web/src/live/kit/glCanvas.ts
       - apps/web/src/live/shaders/TinyWorlds/**

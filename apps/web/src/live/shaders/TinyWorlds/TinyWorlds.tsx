@@ -154,8 +154,8 @@ function explore(
         if (!reduced.matches || (!flyer && !waiting)) advanceTraffic(dt);
         const moving = !waiting && roam(driver, dt);
         adjustResolution(moving, delta);
-        engine.paint(view, seconds, true, driver, 0, paths);
-        return moving || (!reduced.matches && 28);
+        const unfinished = engine.paint(view, seconds, true, driver, 0, paths);
+        return moving || unfinished || (!reduced.matches && 28);
       }
       if (!reduced.matches) {
         advanceTraffic(dt);

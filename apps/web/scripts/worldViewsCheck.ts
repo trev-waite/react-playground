@@ -96,7 +96,11 @@ try {
       for (const entry of worlds) {
         if (only && entry.name !== only) continue;
         const scene = await openWorld(entry);
-        if (engine) engine.load(scene);
+        if (engine) {
+          engine.prepare(scene);
+          while (!engine.prepared(scene)) await new Promise(requestAnimationFrame);
+          engine.load(scene);
+        }
         else {
           const links = linkPrograms(gl, openingShaders(scene));
           let step = links.next();
