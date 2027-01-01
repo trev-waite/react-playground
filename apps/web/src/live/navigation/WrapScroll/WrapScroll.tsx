@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { linkProgram, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { boxCreases, boxLayout, envelopeContact, envelopeCreases, envelopeLayout, foldPoseAt, foldYaw, hemUniform, readyFold, type FoldPose, type FoldShape } from "./fold";
@@ -99,6 +99,7 @@ const UNDER_READABLE = 0.45;
 const READY_SHARE = 1;
 /** The longest the sheet waits for an idle moment to repaint, or a shape to ready itself: inside a swap's fade out. */
 const READY_WAIT = 150;
+const FRAME_MS = 16;
 const SHEET_BANDS = 8;
 const BANDS_PER_FRAME = 2;
 /** Antialiasing samples per pixel, as the browser's own antialiased canvas takes. */
@@ -525,19 +526,19 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   /** Sizes the buffers the shape is drawn into; when they don't fit, the page scrolls on without WebGL, as after a lost context. */
   function fitTarget(gl: WebGL2RenderingContext, width: number, height: number) {
     if (target && sizeTarget(gl, target, width, height)) return true;
-    deleteTarget(gl);
+    deleteTarget(gl, target);
+    target = null;
     plain = true;
     drawPlain();
     loop.sleep();
     return false;
   }
 
-  function deleteTarget(gl: WebGL2RenderingContext) {
-    if (!target) return;
-    gl.deleteFramebuffer(target.framebuffer);
-    gl.deleteRenderbuffer(target.color);
-    gl.deleteRenderbuffer(target.depth);
-    target = null;
+  function deleteTarget(gl: WebGL2RenderingContext, made: typeof target) {
+    if (!made) return;
+    gl.deleteFramebuffer(made.framebuffer);
+    gl.deleteRenderbuffer(made.color);
+    gl.deleteRenderbuffer(made.depth);
   }
 
   /** The whole drawing fades as one, so where paper lies over paper neither shows through the other. */
@@ -703,29 +704,35 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
   }
 
   /**
-   * Draws a few vertices with every program under the real draw's state and then clears them away, so the browser
-   * finishes building each one now and not when its shape first shows.
+   * Draws a few vertices with every program under the real draw's state, so the browser finishes building each one now
+   * and not when its shape first shows. Each holds the GPU for a moment, so they take a frame apiece; but soon, as one
+   * left until other cards' shaders are compiling waits for all of them.
    */
-  function warm(gl: WebGL2RenderingContext, plane: Mesh, cube: Mesh, into: NonNullable<typeof target>) {
-    gl.bindFramebuffer(gl.FRAMEBUFFER, into.framebuffer);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthFunc(gl.LEQUAL);
+  function warm(gl: WebGL2RenderingContext, plane: Mesh, cube: Mesh) {
+    const into = makeTarget(gl);
     const keyed = upload(gl, new Float32Array(6), new Uint32Array([0, 1, 2]), new Float32Array(6));
-    for (const [linked, mesh] of [[sphere, plane], [box, keyed], [envelope, keyed], [core, cube]] as const) {
-      if (!linked) continue;
+    const draws = ([[sphere, plane], [box, keyed], [envelope, keyed], [core, cube]] as const).map(([linked, mesh]) => () => {
+      if (!linked) return;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, into.framebuffer);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
       gl.useProgram(linked.program);
       gl.bindVertexArray(mesh.vertexArray);
       if (mesh === cube) gl.drawArrays(gl.TRIANGLES, 0, 3);
       else gl.drawElements(gl.TRIANGLES, 3, mesh.type, 0);
-    }
-    gl.bindVertexArray(null);
-    deleteMesh(gl, keyed);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clearDepth(1);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindVertexArray(null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.flush();
+    });
+    const tidy = () => {
+      deleteMesh(gl, keyed);
+      deleteTarget(gl, into);
+    };
+    [...draws, tidy].forEach((job, i) => setTimeout(() => {
+      if (!listeners.signal.aborted) job();
+    }, i * FRAME_MS));
   }
 
   /** The folded shape's mesh, cut along its creases for this frame's size; made again only when the size changes. */
@@ -808,9 +815,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     return wait ?? false;
   });
 
-  function link<Name extends string>(gl: WebGL2RenderingContext, vertex: string, names: readonly Name[], fragment = SHEET_FRAGMENT): Linked<Name> | null {
-    const program = linkProgram(gl, vertex, fragment);
-    return program ? { program, uniforms: uniformsOf(gl, program, names) } : null;
+  function withUniforms<Name extends string>(gl: WebGL2RenderingContext, program: WebGLProgram, names: readonly Name[]): Linked<Name> {
+    return { program, uniforms: uniformsOf(gl, program, names) };
   }
 
   function deletePrograms(gl: WebGL2RenderingContext) {
@@ -822,15 +828,17 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
     maxDpr: 2,
     antialias: false,
     depth: false,
-    build: gl => {
-      sphere = link(gl, SHEET_VERTEX, SPHERE_UNIFORMS);
-      box = link(gl, BOX_VERTEX, FOLD_UNIFORMS);
-      envelope = link(gl, ENVELOPE_VERTEX, FOLD_UNIFORMS);
-      core = link(gl, CORE_VERTEX, CORE_UNIFORMS, CORE_FRAGMENT);
-      if (!sphere || !box || !envelope || !core) {
-        deletePrograms(gl);
-        return false;
-      }
+    programs: {
+      sphere: [SHEET_VERTEX, SHEET_FRAGMENT],
+      box: [BOX_VERTEX, SHEET_FRAGMENT],
+      envelope: [ENVELOPE_VERTEX, SHEET_FRAGMENT],
+      core: [CORE_VERTEX, CORE_FRAGMENT],
+    },
+    build: (gl, programs) => {
+      sphere = withUniforms(gl, programs.sphere, SPHERE_UNIFORMS);
+      box = withUniforms(gl, programs.box, FOLD_UNIFORMS);
+      envelope = withUniforms(gl, programs.envelope, FOLD_UNIFORMS);
+      core = withUniforms(gl, programs.core, CORE_UNIFORMS);
       const uv = new Float32Array((GRID + 1) * (GRID + 1) * 2);
       for (let row = 0; row <= GRID; row++) {
         for (let column = 0; column <= GRID; column++) {
@@ -854,7 +862,7 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       sphereMesh = upload(gl, uv, indices);
       coreMesh = uploadCube(gl);
       target = makeTarget(gl);
-      warm(gl, sphereMesh, coreMesh, target);
+      warm(gl, sphereMesh, coreMesh);
       foldMeshes = {};
       texture = gl.createTexture();
       textureWidth = textureHeight = 0;
@@ -1004,7 +1012,8 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
         deleteMesh(gl, sphereMesh);
         deleteMesh(gl, coreMesh);
         for (const mesh of Object.values(foldMeshes)) deleteMesh(gl, mesh);
-        deleteTarget(gl);
+        deleteTarget(gl, target);
+        target = null;
         glCanvas.dispose();
       }
       delete root.dataset.still;

@@ -9,7 +9,7 @@ import { createFlick } from "@/live/kit/flick";
 import { startGlCanvas, type GlCanvas } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { renderer } from "./render";
+import { openingShaders, renderer } from "./render";
 import { actionClock, openingView, viewScale, type Camera, type Diorama } from "./scene";
 import { openWorld, worlds, type World } from "./worlds";
 import styles from "./TinyWorlds.module.css";
@@ -59,7 +59,7 @@ function explore(
     }
   }
   const flick = createFlick();
-  let engine: ReturnType<typeof renderer> = null;
+  let engine: ReturnType<typeof renderer> | null = null;
   let surface: GlCanvas | null = null;
   let budget = PIXELS.full;
   let slowFrames = 0;
@@ -194,9 +194,11 @@ function explore(
         surface = startGlCanvas(canvas, {
           depth: false,
           maxDpr: 2,
-          build(gl) {
-            engine = renderer(gl, active);
-            return !!engine;
+          programs: openingShaders(initial),
+          build(gl, programs) {
+            engine = renderer(gl, initial, programs);
+            if (active !== initial) engine.load(active);
+            return true;
           },
           resize(size) {
             if (!engine) return;
@@ -340,13 +342,19 @@ function explore(
   }
 
   let transition: Animation | undefined;
+  /** Set while the picture stays away for a world whose shaders are still linking. */
+  let arrival: ReturnType<typeof setTimeout> | undefined;
+  function stopTransition() {
+    clearTimeout(arrival);
+    arrival = undefined;
+    if (!transition) return;
+    transition.onfinish = null;
+    transition.cancel();
+  }
   function select(next: Diorama) {
     pendingWalk = false;
     pendingAction = false;
-    if (transition) {
-      transition.onfinish = null;
-      transition.cancel();
-    }
+    stopTransition();
     if (next === active) return;
     view.activity = undefined;
     report();
@@ -387,9 +395,14 @@ function explore(
     if (reduced.matches || !loop.visible || !engine) return enter();
     engine.prepare(next);
     const away = { opacity: 0, transform: "scale(.97)" };
-    transition = root.animate([{ opacity: 1, transform: "scale(1)" }, away], { duration: 140, easing: "ease-in" });
-    transition.onfinish = () => {
+    transition = root.animate([{ opacity: 1, transform: "scale(1)" }, away], { duration: 140, easing: "ease-in", fill: "forwards" });
+    transition.onfinish = function arrive() {
+      if (engine && !engine.prepared(next)) {
+        arrival = setTimeout(arrive, 16);
+        return;
+      }
       enter();
+      stopTransition();
       transition = root.animate([away, { opacity: 1, transform: "scale(1)" }], {
         duration: 320,
         easing: "cubic-bezier(.18,.76,.22,1)",
@@ -701,7 +714,7 @@ function explore(
   });
   return {
     prepare(scene: Diorama) {
-      if (scene !== active && transition?.playState !== "running") engine?.prepare(scene);
+      if (scene !== active && transition?.playState !== "running" && !arrival) engine?.prepare(scene);
     },
     select,
     overview,
@@ -710,7 +723,7 @@ function explore(
     activate,
     boost,
     dispose() {
-      transition?.cancel();
+      stopTransition();
       unwatch();
       activation.disconnect();
       events.abort();

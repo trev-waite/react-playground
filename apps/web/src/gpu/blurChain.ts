@@ -14,6 +14,8 @@ type BlurChainOptions = {
 type BlurChain = {
   /** Progressively wider blurs of the source. Bind a level directly: `effect.set({ glow: chain.levels[1] })`. */
   readonly levels: readonly Target[];
+  /** Resolves once `render` can run without waiting for the driver. */
+  compile(): Promise<unknown>;
   /** Full-resolution source size. Levels resize to halves of it. */
   resize(size: readonly [number, number]): void;
   /** Encodes every level into `frame`. Run this once per source change, not per frame. */
@@ -100,6 +102,7 @@ export function createBlurChain(gpu: Gpu, options: BlurChainOptions = {}): BlurC
 
   return {
     levels,
+    compile: () => Promise.all([...horizontal, ...vertical].map(pass => pass.compile({ colors: [format] }))),
     resize(size) {
       let sourceSize: [number, number] = [Math.max(1, size[0]), Math.max(1, size[1])];
       for (let i = 0; i < levelCount; i++) {

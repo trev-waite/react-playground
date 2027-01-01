@@ -24,7 +24,7 @@ export type HeatFrame = {
 
 export type HeatRenderer = (next: HeatFrame) => ReadonlySet<Raster> | undefined;
 
-export function runHeat(
+export async function runHeat(
   { gpu, surface, canvas }: GpuSession,
   connect: (renderer?: HeatRenderer) => void,
 ) {
@@ -57,6 +57,7 @@ export function runHeat(
     label: "Cinder Text heat and char",
     set: { burnTimes: timing, params },
   });
+  await paint.compile({ colors: [surface.format] });
 
   function prepareTexture(next: HeatFrame) {
     slotWidth = 1;

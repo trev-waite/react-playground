@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 import type * as Camera from "../src/live/shaders/TinyWorlds/camera.ts";
+import type * as GlCanvas from "../src/live/kit/glCanvas.ts";
 import type * as Render from "../src/live/shaders/TinyWorlds/render.ts";
 import type * as Scene from "../src/live/shaders/TinyWorlds/scene.ts";
 import type * as Worlds from "../src/live/shaders/TinyWorlds/worlds.ts";
@@ -55,7 +56,8 @@ try {
     async ({ width, height, budget, nudge, changed, spots, save, only }) => {
       const load = (file: string) => import(/* @vite-ignore */ `/src/live/shaders/TinyWorlds/${file}.ts`);
       const { worlds, openWorld }: typeof Worlds = await load("worlds");
-      const { renderer }: typeof Render = await load("render");
+      const { openingShaders, renderer }: typeof Render = await load("render");
+      const { linkPrograms }: typeof GlCanvas = await load("../../kit/glCanvas");
       const { fixedCamera }: typeof Camera = await load("camera");
       const { openingView }: typeof Scene = await load("scene");
       // The host page is an SVG, so ask for an HTML canvas by its namespace.
@@ -66,7 +68,7 @@ try {
       if (!gl) throw new Error("This browser has no WebGL 2.");
       const size = { width, height, pixelWidth: width, pixelHeight: height, dpr: 1 };
       const pixels = () => new Uint8Array(width * height * 4);
-      let engine: ReturnType<typeof renderer> = null;
+      let engine: ReturnType<typeof renderer> | null = null;
 
       function draw(view: Scene.Camera, into: Uint8Array) {
         engine!.paint(view, 0, true);
@@ -93,8 +95,13 @@ try {
         if (only && entry.name !== only) continue;
         const scene = await openWorld(entry);
         if (engine) engine.load(scene);
-        else engine = renderer(gl, scene);
-        if (!engine) throw new Error("The Tiny Worlds renderer failed to start.");
+        else {
+          const links = linkPrograms(gl, openingShaders(scene));
+          let step = links.next();
+          for (; !step.done; step = links.next()) await new Promise(requestAnimationFrame);
+          if (!step.value) throw new Error("The Tiny Worlds renderer failed to start.");
+          engine = renderer(gl, scene, step.value);
+        }
         engine.resize(size, budget);
 
         const opening = openingView(scene);

@@ -137,7 +137,7 @@ fn sampleMask(tex: texture_2d<f32>, uv: vec2f) -> f32 {
 
 type Point = { x: number; y: number };
 
-function startDispersion({ gpu, surface: canvasSurface, canvas }: GpuSession) {
+async function startDispersion({ gpu, surface: canvasSurface, canvas }: GpuSession) {
   const textMask = createTextMask(gpu, {
     text: TEXT,
     font: textFont,
@@ -190,6 +190,7 @@ function startDispersion({ gpu, surface: canvasSurface, canvas }: GpuSession) {
       },
     },
   });
+  await Promise.all([glow.compile(), dispersionEffect.compile({ colors: [canvasSurface.format] })]);
 
   // The mask is sized for the screen, not the canvas, so a zoom just resamples it. Resizes are
   // coalesced and flushed at the top of a frame, since frame() cannot run inside onResize, and a

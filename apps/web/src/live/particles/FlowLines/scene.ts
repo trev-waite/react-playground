@@ -1,6 +1,7 @@
 import { watchTone } from "@/live/kit/Stage/tone";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { addRipple, driftAt, flowAt, mulberry32, POLE_STRIDE, polesOf, pull, scatter, twist, type Ripple, type Source, type Vector } from "./field";
+import { LEVEL_COUNT, LINE_FLOATS, startLines } from "./lines";
 
 const MAX_LINES = 6000;
 const MIN_SPACING = 7;
@@ -9,7 +10,6 @@ const STIFFNESS = 240;
 const DAMPING = 15;
 const SHAKE_SECONDS = 1.6;
 const JITTER = 80;
-const LEVELS = [0.16, 0.36, 0.62, 0.92] as const;
 const AMBIENT_WAIT_MS = 18;
 const SETTLE_SECONDS = 1.2;
 const STILL_PULSE_MS = 700;
@@ -25,9 +25,6 @@ type ActiveRipple = Ripple & { age: number };
 type FlowParts = { stage: HTMLElement; canvas: HTMLCanvasElement; surface: HTMLButtonElement };
 
 export function startFlow({ stage, canvas, surface }: FlowParts) {
-  const context = canvas.getContext("2d");
-  if (!context) return undefined;
-  const ctx = context;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
@@ -52,7 +49,7 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
   let strength = new Float32Array(0);
   let shiftX = new Float32Array(0);
   let shiftY = new Float32Array(0);
-  let level = new Uint8Array(0);
+  let lines = new Float32Array(0);
   let clock = 0;
   let shake = 0;
   let settleUntil = 0;
@@ -96,7 +93,6 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
       const magnitude = Math.sqrt(probe.x * probe.x + probe.y * probe.y);
       const felt = pull(magnitude, reference);
       strength[index] = felt + lift;
-      level[index] = Math.min(LEVELS.length - 1, Math.floor((felt + lift) * LEVELS.length));
       if (settle) {
         if (magnitude > 0) {
           unitX[index] = probe.x / magnitude;
@@ -122,26 +118,16 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
   }
 
   function draw() {
-    ctx.clearRect(0, 0, width, height);
-    ctx.strokeStyle = ink;
-    ctx.lineWidth = 1;
-    ctx.lineCap = "butt";
-    for (let pass = 0; pass < LEVELS.length; pass++) {
-      ctx.globalAlpha = LEVELS[pass]!;
-      ctx.beginPath();
-      for (let index = 0; index < spin.length; index++) {
-        if (level[index] !== pass) continue;
-        const half = (LINE_LENGTH * (0.7 + 0.7 * strength[index]!)) / 2;
-        const dx = unitX[index]! * half;
-        const dy = unitY[index]! * half;
-        const x = points[index * 2]! + shiftX[index]!;
-        const y = points[index * 2 + 1]! + shiftY[index]!;
-        ctx.moveTo(x - dx, y - dy);
-        ctx.lineTo(x + dx, y + dy);
-      }
-      ctx.stroke();
+    for (let index = 0, at = 0; index < spin.length; index++, at += LINE_FLOATS) {
+      const felt = strength[index]!;
+      const half = (LINE_LENGTH * (0.7 + 0.7 * felt)) / 2;
+      lines[at] = points[index * 2]! + shiftX[index]!;
+      lines[at + 1] = points[index * 2 + 1]! + shiftY[index]!;
+      lines[at + 2] = unitX[index]! * half;
+      lines[at + 3] = unitY[index]! * half;
+      lines[at + 4] = Math.min(LEVEL_COUNT - 1, Math.floor(felt * LEVEL_COUNT));
     }
-    ctx.globalAlpha = 1;
+    painter?.paint(lines, ink);
   }
 
   function easeHand(seconds: number): boolean {
@@ -205,14 +191,9 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
     loop.wake();
   }
 
-  function resize(nextWidth: number, nextHeight: number) {
-    if (nextWidth === width && nextHeight === height) return;
+  function scatterLines(nextWidth: number, nextHeight: number) {
     width = nextWidth;
     height = nextHeight;
-    const ratio = Math.min(1.5, window.devicePixelRatio || 1);
-    canvas.width = Math.max(1, Math.round(width * ratio));
-    canvas.height = Math.max(1, Math.round(height * ratio));
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     span = Math.max(1, Math.min(width, height * 1.6));
     const length = Math.max(40, span * 0.13);
     for (const source of sources) source.length = length;
@@ -227,7 +208,7 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
     strength = new Float32Array(count);
     shiftX = new Float32Array(count);
     shiftY = new Float32Array(count);
-    level = new Uint8Array(count);
+    lines = new Float32Array(count * LINE_FLOATS);
     placeSources();
     if (opened || reduced.matches) {
       step(0, true);
@@ -239,14 +220,12 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
       }
       step(0, false);
     }
-    draw();
   }
 
-  const observer = new ResizeObserver(entries => {
-    const box = entries[entries.length - 1]?.contentRect;
-    if (box) resize(Math.round(box.width), Math.round(box.height));
+  const painter = startLines(canvas, stage, (nextWidth, nextHeight) => {
+    if (nextWidth !== width || nextHeight !== height) scatterLines(nextWidth, nextHeight);
+    draw();
   });
-  observer.observe(stage);
 
   const stopTone = watchTone(stage, dark => {
     ink = dark ? "#e3e5e8" : "#1b1c1f";
@@ -422,7 +401,7 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
     stop() {
       cancelPress();
       listeners.abort();
-      observer.disconnect();
+      painter?.stop();
       stopTone();
       loop.stop();
     },

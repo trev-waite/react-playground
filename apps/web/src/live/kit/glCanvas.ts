@@ -79,6 +79,40 @@ export function linkProgram(gl: WebGL2RenderingContext, vertexSource: string, fr
   return beginLink(gl, vertexSource, fragmentSource)?.finish() ?? null;
 }
 
+/** Each program's two shaders, by the name `build` gets the program under. */
+export type ShaderSources<Name extends string> = Readonly<Record<Name, readonly [vertex: string, fragment: string]>>;
+
+/**
+ * Links shaders one at a time, yielding while each is still at it off the page's thread, where the browser can. Given
+ * them all at once, Safari holds the page at the first question until every one is done. Null if any will not link.
+ */
+export function* linkPrograms<Name extends string>(gl: WebGL2RenderingContext, sources: ShaderSources<Name>): Generator<undefined, Record<Name, WebGLProgram> | null, undefined> {
+  const programs = {} as Record<Name, WebGLProgram>;
+  const names = Object.keys(sources) as Name[];
+  if (names.length === 0) return programs;
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  let link: ReturnType<typeof beginLink> = null;
+  let whole = false;
+  try {
+    for (const name of names) {
+      const [vertex, fragment] = sources[name];
+      link = beginLink(gl, vertex, fragment);
+      while (link && parallel && !gl.getProgramParameter(link.program, parallel.COMPLETION_STATUS_KHR) && !gl.isContextLost()) yield;
+      const program = link?.finish();
+      link = null;
+      if (!program) return null;
+      programs[name] = program;
+    }
+    whole = true;
+    return programs;
+  } finally {
+    if (!whole) {
+      link?.dispose();
+      for (const program of Object.values<WebGLProgram>(programs)) gl.deleteProgram(program);
+    }
+  }
+}
+
 export function uniformsOf<Name extends string>(gl: WebGL2RenderingContext, program: WebGLProgram, names: readonly Name[]): Record<Name, WebGLUniformLocation | null> {
   const found = {} as Record<Name, WebGLUniformLocation | null>;
   for (const name of names) found[name] = gl.getUniformLocation(program, name);
@@ -100,19 +134,31 @@ function nearScreen(target: Element): boolean {
   return bottom >= -APPROACH && right >= -APPROACH && top <= window.innerHeight + APPROACH && left <= window.innerWidth + APPROACH;
 }
 
-type GlCanvasOptions = {
+/** How often to ask whether the browser has linked a program, in milliseconds. */
+const LINK_POLL_MS = 8;
+
+type GlCanvasOptions<Name extends string> = {
   maxDpr: number;
   antialias?: boolean;
   /** Whether the canvas's own drawing buffer has a depth buffer; true by default. */
   depth?: boolean;
-  /** Builds the GPU resources. Runs at start and after a lost context comes back; return false when it cannot. */
-  build: (gl: WebGL2RenderingContext) => boolean;
+  /**
+   * The programs `build` needs. They link off the page's thread where the browser can: on a first visit, before the
+   * system has them cached, a big shader holds whoever waits for it for most of a second.
+   */
+  programs?: ShaderSources<Name>;
+  /**
+   * Builds the GPU resources once `programs` have linked: in this call without any, usually after it with some.
+   * Runs again after a lost context comes back; return false when it cannot.
+   */
+  build: (gl: WebGL2RenderingContext, programs: Record<Name, WebGLProgram>) => boolean;
   /**
    * Runs when the canvas takes a new size, after its backing store is resized. Draw here: resizing cleared it. A canvas
    * resized off screen keeps its last picture, and this runs once as it nears the screen: with the same `size` object as before
    * if it is back at its old size, when only the drawing needs doing again. The backing store always matches `size` here.
    */
   resize: (size: CanvasSize) => void;
+  /** The context was lost, or `programs` would not link: show whatever stands in for the canvas. */
   lost: () => void;
   /** The element whose box sets the drawing buffer's size, when the canvas is placed over only part of it; the canvas by default. */
   sizeFrom?: Element;
@@ -120,6 +166,7 @@ type GlCanvasOptions = {
 
 export type GlCanvas = {
   readonly gl: WebGL2RenderingContext;
+  /** Built, and its context not lost. */
   readonly ready: boolean;
   readonly size: CanvasSize | null;
   /** Let CSS scale the last frame during a transition. Zero flushes any deferred resize. */
@@ -133,7 +180,7 @@ export type GlCanvas = {
 };
 
 /** A WebGL2 canvas that tracks its CSS box and pixel ratio, and rebuilds after a lost context. */
-export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOptions): GlCanvas | null {
+export function startGlCanvas<Name extends string = never>(canvas: HTMLCanvasElement, options: GlCanvasOptions<Name>): GlCanvas | null {
   const gl = canvas.getContext("webgl2", {
     alpha: true,
     premultipliedAlpha: true,
@@ -143,8 +190,9 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
     powerPreference: "default",
   });
   if (!gl) return null;
-  let ready = options.build(gl);
-  if (!ready) return null;
+  let ready = false;
+  let linking: ReturnType<typeof linkPrograms<Name>> | null = null;
+  let poll: ReturnType<typeof setTimeout> | undefined;
   let size: CanvasSize | null = null;
   let cssWidth = 0;
   let cssHeight = 0;
@@ -211,18 +259,47 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
   };
 
   const ratio = () => apply();
-  window.addEventListener("resize", ratio);
+
+  /** Links and builds as far as it can now. False once it has failed. */
+  const begin = (): boolean => {
+    linking = linkPrograms(gl, options.programs ?? ({} as ShaderSources<Name>));
+    return advance(linking);
+  };
+  const advance = (links: NonNullable<typeof linking>): boolean => {
+    const step = links.next();
+    if (!step.done) {
+      poll = setTimeout(() => {
+        if (advance(links)) apply();
+        else options.lost();
+      }, LINK_POLL_MS);
+      return true;
+    }
+    linking = null;
+    ready = step.value !== null && options.build(gl, step.value);
+    return ready;
+  };
+  const stopLinking = () => {
+    clearTimeout(poll);
+    linking?.return(null);
+    linking = null;
+  };
 
   const lost = (event: Event) => {
     event.preventDefault();
+    stopLinking();
     ready = false;
     options.lost();
   };
   const restored = () => {
-    ready = options.build(gl);
     size = null;
-    apply();
+    if (begin()) apply();
+    else options.lost();
   };
+  if (!begin()) {
+    observer.disconnect();
+    return null;
+  }
+  window.addEventListener("resize", ratio);
   canvas.addEventListener("webglcontextlost", lost);
   canvas.addEventListener("webglcontextrestored", restored);
 
@@ -246,6 +323,7 @@ export function startGlCanvas(canvas: HTMLCanvasElement, options: GlCanvasOption
       laidOut.observe(box);
     },
     dispose() {
+      stopLinking();
       observer.disconnect();
       laidOut?.disconnect();
       settle();
