@@ -17,7 +17,7 @@ function strayStyles(bundle: Rolldown.OutputBundle, importsOf: (id: string) => r
     reach(chunk, ({ imports }) => imports.map(name => bundle[name]).filter((file): file is Rolldown.OutputChunk => file?.type === "chunk"));
   const entries = chunks.filter(chunk => chunk.isEntry);
   const already = new Set(entries.flatMap(entry => [...loads(entry)]));
-  return [...entries, ...chunks].flatMap(chunk => {
+  return chunks.flatMap(chunk => {
     const root = chunk.facadeModuleId;
     const slug = root && slugFromPreviewPath(root);
     if (!root || !(slug || chunk.isEntry)) return [];

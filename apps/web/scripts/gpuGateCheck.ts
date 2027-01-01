@@ -40,7 +40,7 @@ if (library.length !== 1) {
 async function gpuCards() {
   const live = path.join(webRoot, "src/live");
   const files = (await readdir(live, { recursive: true })).filter(file => /\.tsx?$/.test(file) && !/\.test\./.test(file));
-  const starts = await Promise.all(files.map(async file => /\buseGpu\(|\brequestAdapter\(/.test(await readFile(path.join(live, file), "utf8"))));
+  const starts = await Promise.all(files.map(async file => /\b(useGpu|requestAdapter)\b/.test(await readFile(path.join(live, file), "utf8"))));
   const cards = (await readLiveCards(live)).map(card => card.slug);
   const found = files.filter((_, index) => starts[index]).map(file => {
     const card = cards.find(card => file.startsWith(`${card}/`));
@@ -112,19 +112,92 @@ async function checkWith() {
   if (!fetched) failures.push(`A browser with WebGPU never fetched ${library[0]}: GPU components have no library to draw with.`);
 }
 
-/** A page that notes which cards draw with WebGPU. */
+/** A page that notes which cards have drawn with WebGPU: the GPU has taken commands that draw on the card's canvas. */
 async function drawingPage() {
   // In full motion: reduced, some show a picture instead. And small: the software GPU works out every pixel.
   const page = await checkedPage(software, { viewport: { width: 480, height: 360 } });
   await page.addInitScript(() => {
     const drawn = new Set<string>();
+    const refused = new Set<string>();
     Object.assign(window, { __drawn: drawn });
+    /** The card whose canvas a texture, a view or a pass belongs to, or that an encoder or its commands draw on. */
+    const cards = new WeakMap<object, string>();
+    const encoders = new WeakMap<GPURenderPassEncoder, GPUCommandEncoder>();
+    const devices = new WeakMap<object, GPUDevice>();
+    const pass = (from: object | null | undefined, to: object) => {
+      const card = from && cards.get(from);
+      if (card) cards.set(to, card);
+    };
+
     const { getCurrentTexture } = GPUCanvasContext.prototype;
-    // A card asks for its canvas's picture only to draw it.
     GPUCanvasContext.prototype.getCurrentTexture = function () {
+      const texture = getCurrentTexture.call(this);
       const card = this.canvas instanceof HTMLCanvasElement && this.canvas.closest("[data-deck-card]")?.getAttribute("data-deck-card");
-      if (card) drawn.add(card);
-      return getCurrentTexture.call(this);
+      if (card) cards.set(texture, card);
+      return texture;
+    };
+    const { createView } = GPUTexture.prototype;
+    GPUTexture.prototype.createView = function (descriptor) {
+      const view = createView.call(this, descriptor);
+      pass(this, view);
+      return view;
+    };
+    const { createCommandEncoder } = GPUDevice.prototype;
+    GPUDevice.prototype.createCommandEncoder = function (descriptor) {
+      const encoder = createCommandEncoder.call(this, descriptor);
+      devices.set(encoder, this);
+      return encoder;
+    };
+    const { beginRenderPass, copyTextureToTexture, finish } = GPUCommandEncoder.prototype;
+    GPUCommandEncoder.prototype.beginRenderPass = function (descriptor) {
+      const encoder = beginRenderPass.call(this, descriptor);
+      encoders.set(encoder, this);
+      for (const attachment of descriptor.colorAttachments) {
+        pass(attachment?.view, encoder);
+        pass(attachment?.resolveTarget, encoder);
+      }
+      return encoder;
+    };
+    GPUCommandEncoder.prototype.copyTextureToTexture = function (source, destination, size) {
+      pass(destination.texture, this);
+      copyTextureToTexture.call(this, source, destination, size);
+    };
+    // A pass that only clears the canvas draws nothing.
+    for (const name of ["draw", "drawIndexed", "drawIndirect", "drawIndexedIndirect", "executeBundles"] as const) {
+      const draw = GPURenderPassEncoder.prototype[name] as (this: GPURenderPassEncoder, ...rest: unknown[]) => void;
+      Object.assign(GPURenderPassEncoder.prototype, {
+        [name](this: GPURenderPassEncoder, ...rest: unknown[]) {
+          pass(this, encoders.get(this)!);
+          draw.apply(this, rest);
+        },
+      });
+    }
+    GPUCommandEncoder.prototype.finish = function (descriptor) {
+      const commands = finish.call(this, descriptor);
+      pass(this, commands);
+      devices.set(commands, devices.get(this)!);
+      return commands;
+    };
+    const { submit } = GPUQueue.prototype;
+    GPUQueue.prototype.submit = function (buffers) {
+      const all = [...buffers];
+      const drawing = all.filter(commands => cards.has(commands) && !drawn.has(cards.get(commands)!));
+      if (drawing.length === 0) return submit.call(this, all);
+      const device = devices.get(drawing[0]!)!;
+      device.pushErrorScope("validation");
+      submit.call(this, all);
+      device.popErrorScope().then(
+        error => {
+          for (const commands of drawing) {
+            const card = cards.get(commands)!;
+            if (!error) drawn.add(card);
+            else if (!refused.has(card)) reportError(new Error(`${card}: the GPU refused its drawing: ${error.message}`));
+            if (error) refused.add(card);
+          }
+        },
+        // The device is gone, and the drawing with it.
+        () => {},
+      );
     };
   });
   return page;
