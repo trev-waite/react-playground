@@ -363,15 +363,21 @@ function explore(
     pendingAction = false;
     stopTransition();
     if (next === active) return;
-    view.activity = undefined;
-    report();
-    if (!walker) {
-      view.inside = undefined;
-      onMode({ kind: "overview" });
+    /** Ends what was being played or driven in the world on screen. */
+    function finish() {
+      view.activity = undefined;
+      report();
+      if (!walker) {
+        view.inside = undefined;
+        onMode({ kind: "overview" });
+      }
+      release();
+      dismount();
     }
-    release();
-    dismount();
+    finish();
     function enter() {
+      // That world can still be played while this one's shaders link.
+      finish();
       delete root.dataset.hit;
       paths.clear();
       active = next;
