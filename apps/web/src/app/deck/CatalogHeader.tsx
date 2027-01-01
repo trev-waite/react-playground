@@ -78,11 +78,11 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
     // Scrolling the page or the grid is the reader moving on. Left open, the panel would take their next tap
-    // just to close. Not so a component scrolling its own content, nor the scroll a grid made shorter by a choice
-    // pulls up with it.
+    // just to close. Not so a component scrolling its own content, nor words too long for the field sliding back as it
+    // loses focus, nor the scroll a grid made shorter by a choice pulls up with it.
     function scrolled(event: Event) {
       const target = event.target;
-      if (choosing.current || (target instanceof Element && (target.closest("[data-deck-card]") || panel.current?.contains(target)))) return;
+      if (choosing.current || (target instanceof Element && (target.closest("[data-deck-card]") || root.current?.contains(target)))) return;
       leave();
     }
     window.addEventListener("pointerdown", outside, true);
@@ -157,11 +157,7 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
         aria-controls={filterId}
         data-filtered={chosen.length > 0 || undefined}
         data-searched={query ? "" : undefined}
-        onClick={event => {
-          // Safari and screen readers press a button without focusing it, and focus is what opens a folded dock.
-          event.currentTarget.focus({ preventScroll: true });
-          setOpen(!open);
-        }}
+        onClick={() => setOpen(!open)}
       >
         <span className={styles.sliders}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">

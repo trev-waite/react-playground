@@ -149,8 +149,13 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
   useMotionRender(useMemo(() => (motion ? [motion.chrome, fold] : [fold]), [motion, fold]), draw);
 
   useEffect(() => {
-    if (!shown) return;
+    const dock = dockRef.current;
+    if (!shown || !dock) return;
     scrollFold.lookAway();
+    const open = () => {
+      scrollFold.open();
+      setFolded(false);
+    };
     const onScroll = (event: Event) => {
       const root = document.documentElement;
       const scroller = event.target === document ? root : event.target;
@@ -161,13 +166,15 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
       setFolded(scrollFold.scrolled(scroller.scrollTop, scroller.scrollHeight - height));
     };
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", onScroll, { capture: true });
+    // A press counts as well as focus: a screen reader's may move no focus, or find it already on the button.
+    dock.addEventListener("focusin", open);
+    dock.addEventListener("click", open);
+    return () => {
+      window.removeEventListener("scroll", onScroll, { capture: true });
+      dock.removeEventListener("focusin", open);
+      dock.removeEventListener("click", open);
+    };
   }, [shown, scrollFold]);
-
-  function open() {
-    scrollFold.open();
-    setFolded(false);
-  }
 
   // Safari keeps fixed elements on the layout viewport, which runs on behind the keyboard; the visual viewport ends at it.
   useLayoutEffect(() => {
@@ -205,7 +212,6 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
         data-to={to}
         data-folded={folded || undefined}
         inert={!shown}
-        onFocus={open}
       >
         <div ref={surfaceRef} className={styles.surface}>
           <div className={styles.clip}>

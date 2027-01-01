@@ -508,8 +508,8 @@ async function checkGallery() {
   if (!await comesTrue(page, () => location.pathname !== "/", undefined)) failures.push("After the open filters are swiped off screen, the first tap on a card should open it.");
   await page.goto(url!);
 
-  // With no results the page is at its shortest, and the open filters must still fit on it.
-  await search.fill("no-such-component-123");
+  // With no results the page is at its shortest, and the open filters must still fit on it. Words longer than the field must not close them.
+  await search.fill("no component has a name anywhere near as long as this");
   await page.getByRole("button", { name: "Filter components, All" }).tap();
   await filters.evaluate(panel => Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => undefined));
   const unreachable = await filters.getByRole("button").evaluateAll(options => options
@@ -567,6 +567,21 @@ function searchBarWidth(page: Page, wanted: "folded" | "open") {
   }, wanted);
 }
 
+/** Waits out a swipe's glide: a tap during it only stops it. */
+function stopsScrolling(page: Page) {
+  return page.evaluate(() => new Promise<void>(rested => {
+    let last = NaN;
+    let still = 0;
+    const look = () => {
+      still = scrollY === last ? still + 1 : 0;
+      last = scrollY;
+      if (still < 10) requestAnimationFrame(look);
+      else rested();
+    };
+    look();
+  }));
+}
+
 /** Scrolling down folds the search into a circle and scrolling up opens it, as iOS does with its own bars. */
 async function checkSearchFold(page: Page) {
   const search = page.getByRole("searchbox", { name: "Search components" });
@@ -591,27 +606,19 @@ async function checkSearchFold(page: Page) {
   if (!await searchBarWidth(page, "open")) failures.push("Scrolling up the grid should open the search again.");
   await swipe(600, 200);
   await searchBarWidth(page, "folded");
+  await stopsScrolling(page);
   await page.touchscreen.tap(52, PHONE.viewport.height - 40);
   if (!await comesTrue(page, () => document.activeElement instanceof HTMLInputElement, undefined) || !await searchBarWidth(page, "open")) {
     failures.push("Tapping the folded search should open it with its field ready to type in.");
   }
   await search.evaluate(field => field.blur());
 
-  // As a screen reader presses it: a click with no focus and no finger. At rest, since a page still coasting closes the filters.
+  // As a screen reader presses it: a click with no finger, on a button that may have focus already. At rest, since a page still coasting closes the filters.
+  const filters = page.getByRole("button", { name: /^Filter components/ });
+  await filters.focus();
   await swipe(600, 300);
   await searchBarWidth(page, "folded");
-  await page.evaluate(() => new Promise<void>(rested => {
-    let last = NaN;
-    let still = 0;
-    const look = () => {
-      still = scrollY === last ? still + 1 : 0;
-      last = scrollY;
-      if (still < 10) requestAnimationFrame(look);
-      else rested();
-    };
-    look();
-  }));
-  const filters = page.getByRole("button", { name: /^Filter components/ });
+  await stopsScrolling(page);
   await filters.evaluate(button => (button as HTMLElement).click());
   if (!await searchBarWidth(page, "open") || await filters.getAttribute("aria-expanded") !== "true") {
     failures.push("Pressing the folded search's filter button should open the search with its filters.");
@@ -620,6 +627,7 @@ async function checkSearchFold(page: Page) {
   // Folded, it still grows onto the caption bar of the card it opens, and the view button lands beside that.
   await swipe(600, 300);
   await searchBarWidth(page, "folded");
+  await stopsScrolling(page);
   const shown = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.find(article => {
     const { top, bottom } = article.getBoundingClientRect();
     return top >= 0 && bottom <= innerHeight - 80;
