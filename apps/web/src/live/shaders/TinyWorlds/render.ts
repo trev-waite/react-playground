@@ -533,7 +533,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   const transform = new Float32Array(16);
   const animated = gl.createBuffer();
   let current = initial;
-  const actors = new Mesh(4800);
+  const actors = new Mesh(4800), lent = new Float32Array(4800 * STRIDE * 3);
   function attributes(compact: boolean) {
     const size = compact ? STATIC_BYTES : STRIDE * 4;
     for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
@@ -598,7 +598,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   /** Shades a mesh built for this frame alone. */
   function shadeNow(kit: Kit, vertices: Float32Array) {
     if (!vertices.length) return;
-    const sizes = sortByFamily(vertices, kit.families);
+    const sizes = sortByFamily(vertices, kit.families, lent);
     fill(animated, vertices);
     byFamily(kit, sizes, ({ first, size }) => gl.drawArraysInstanced(gl.TRIANGLES, first, size, current.lighting === "emissive" ? 2 : 1));
   }

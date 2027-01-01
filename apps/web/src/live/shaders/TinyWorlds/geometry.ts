@@ -1,12 +1,11 @@
 import { STRIDE } from "./mesh";
 
 const TRIANGLE = STRIDE * 3;
-let scratch = new Float32Array(0);
 /**
  * Sorts triangles by which family claims their material, those no family claims first, and keeps their order
- * within one. Returns how many vertices each took.
+ * within one. Returns how many vertices each took. Each frame can lend the same `scratch`, as long as it is large enough.
  */
-export function sortByFamily(source: Float32Array, families: readonly { readonly materials: readonly number[] }[] = []) {
+export function sortByFamily(source: Float32Array, families: readonly { readonly materials: readonly number[] }[] = [], scratch?: Float32Array) {
   const sizes = Array.from({ length: families.length + 1 }, () => 0);
   if (!families.length) return [source.length / STRIDE];
   const family = new Uint8Array(64);
@@ -14,15 +13,15 @@ export function sortByFamily(source: Float32Array, families: readonly { readonly
   const of = (i: number) => family[Math.floor(source[i + 6]! / 4 + 0.5)]!;
   for (let i = 0; i < source.length; i += TRIANGLE) sizes[of(i)]! += 3;
   if (sizes.filter(Boolean).length < 2) return sizes;
-  if (scratch.length < source.length) scratch = new Float32Array(source.length);
+  const sorted = scratch && scratch.length >= source.length ? scratch : new Float32Array(source.length);
   let total = 0;
   const next = sizes.map(size => (total += size) - size).map(first => first * STRIDE);
   for (let i = 0; i < source.length; i += TRIANGLE) {
     const k = of(i), to = next[k]!;
-    for (let j = 0; j < TRIANGLE; j++) scratch[to + j] = source[i + j]!;
+    for (let j = 0; j < TRIANGLE; j++) sorted[to + j] = source[i + j]!;
     next[k] = to + TRIANGLE;
   }
-  source.set(scratch.subarray(0, source.length));
+  source.set(sorted.subarray(0, source.length));
   return sizes;
 }
 

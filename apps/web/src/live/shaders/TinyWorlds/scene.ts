@@ -70,7 +70,6 @@ export interface Finishes {
   readonly fragment: string;
 }
 
-/** GLSL hooks share world coordinates, shadow samplers and the supersampled color buffer. */
 /**
  * Shaders for one set. A graphics chip runs a long shader slowly even where most of it is skipped, so materials
  * with a lot of code of their own get a program of their own.
@@ -84,6 +83,7 @@ export interface Shading {
   readonly mirrored?: string;
 }
 
+/** GLSL hooks share world coordinates, shadow samplers and the supersampled color buffer. */
 export interface ArtDirection extends Shading {
   /** Holds `background` when `fragment` does not. */
   readonly sky?: string;
