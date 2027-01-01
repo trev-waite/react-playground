@@ -157,7 +157,11 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
         aria-controls={filterId}
         data-filtered={chosen.length > 0 || undefined}
         data-searched={query ? "" : undefined}
-        onClick={() => setOpen(!open)}
+        onClick={event => {
+          // Safari and screen readers press a button without focusing it, and focus is what opens a folded dock.
+          event.currentTarget.focus({ preventScroll: true });
+          setOpen(!open);
+        }}
       >
         <span className={styles.sliders}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">

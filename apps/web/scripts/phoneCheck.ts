@@ -579,9 +579,14 @@ async function checkSearchFold(page: Page) {
   };
   await swipe(600, 200);
   if (!await searchBarWidth(page, "folded")) failures.push("Scrolling down the grid should fold the search into a 48px circle.");
-  // Where the bar was, the cards show again, and a tap there is theirs.
-  const covered = await page.evaluate(() => document.elementFromPoint(200, innerHeight - 40)?.closest("article[data-deck-card]") === null);
-  if (covered) failures.push("With the search folded, the room it gave up should take taps for the cards under it.");
+  // Where the bar was, the grid shows again, and a tap there is its own.
+  const covered = await page.evaluate(() => {
+    let dock = document.querySelector<HTMLElement>('[role="search"]');
+    while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
+    const { left, right, top, bottom } = dock!.getBoundingClientRect();
+    return dock!.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+  });
+  if (covered) failures.push("With the search folded, the room it gave up should take taps for the grid under it.");
   await swipe(300, 420);
   if (!await searchBarWidth(page, "open")) failures.push("Scrolling up the grid should open the search again.");
   await swipe(600, 200);
@@ -591,6 +596,26 @@ async function checkSearchFold(page: Page) {
     failures.push("Tapping the folded search should open it with its field ready to type in.");
   }
   await search.evaluate(field => field.blur());
+
+  // As a screen reader presses it: a click with no focus and no finger. At rest, since a page still coasting closes the filters.
+  await swipe(600, 300);
+  await searchBarWidth(page, "folded");
+  await page.evaluate(() => new Promise<void>(rested => {
+    let last = NaN;
+    let still = 0;
+    const look = () => {
+      still = scrollY === last ? still + 1 : 0;
+      last = scrollY;
+      if (still < 10) requestAnimationFrame(look);
+      else rested();
+    };
+    look();
+  }));
+  const filters = page.getByRole("button", { name: /^Filter components/ });
+  await filters.evaluate(button => (button as HTMLElement).click());
+  if (!await searchBarWidth(page, "open") || await filters.getAttribute("aria-expanded") !== "true") {
+    failures.push("Pressing the folded search's filter button should open the search with its filters.");
+  }
 
   // Folded, it still grows onto the caption bar of the card it opens, and the view button lands beside that.
   await swipe(600, 300);
@@ -1240,7 +1265,9 @@ async function checkLetterpress() {
 /** The initials at the top of the grid: a tap turns TS to TW, in its place, and follows them home; coming back turns them to TS again. */
 async function checkHomeMark() {
   const page = await checkedPage(browser, PHONE);
-  await page.route(`${HOME_URL}/**`, route => route.fulfill({ contentType: "text/html", body: "<title>Home</title>" }));
+  // No content at first, which leaves the browser on the page to look at the mark after a tap.
+  let answers = false;
+  await page.route(`${HOME_URL}/**`, route => route.fulfill(answers ? { contentType: "text/html", body: "<title>Home</title>" } : { status: 204 }));
   await page.goto(url!);
   await page.locator("article[data-deck-card]").first().waitFor();
   const mark = page.getByRole("link", { name: "back to trevorwaite.com" });
@@ -1252,6 +1279,13 @@ async function checkHomeMark() {
   const box = await mark.boundingBox();
   if (!box || box.width < 44 || box.height < 44) failures.push(`The TS mark should be at least 44px each way to tap, not ${box?.width}x${box?.height}.`);
   if (!(await reads("S"))) failures.push("The mark at the top of the grid should read TS, its S sharp.");
+  const pageshow = (persisted: boolean) => page.evaluate(persisted => dispatchEvent(new PageTransitionEvent("pageshow", { persisted })), persisted);
+  await mark.tap();
+  await pageshow(false);
+  if (!(await reads("W"))) failures.push("A tap on the TS mark should turn it to TW, and the page's own first load ending should not turn it back.");
+  await pageshow(true);
+  if (!(await reads("S"))) failures.push("Shown again from the browser's cache, the mark should read TS again.");
+  answers = true;
   await mark.tap();
   const home = await page.waitForURL(`${HOME_URL}/**`, { timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false);
   if (!home) failures.push(`A tap on the TS mark should go to ${HOME_URL}; it is at ${page.url()}.`);

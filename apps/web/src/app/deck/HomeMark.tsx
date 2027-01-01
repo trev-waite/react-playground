@@ -68,8 +68,10 @@ export function HomeMark() {
   });
 
   useEffect(() => {
-    // Back from the main site, Safari and Chrome show this page as it was left.
-    const back = () => setLeft(false);
+    // Back from the main site, Safari and Chrome show this page as it was left. Its first load ends in a pageshow too.
+    const back = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeft(false);
+    };
     window.addEventListener("pageshow", back);
     return () => {
       window.removeEventListener("pageshow", back);
