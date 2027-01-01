@@ -34,7 +34,7 @@ export function languageOf(fileName: string): CodeLanguage {
   return fileName.endsWith(".css") ? "css" : "tsx";
 }
 
-/** Gives a file's blocks as lines of colored runs, each worked out in the highlighting worker when it is asked for. */
+/** Gives a file's blocks as lines of colored runs, each worked out in the highlighting worker when it is asked for. The worker keeps no block it has given, so ask for each once. */
 export function highlight(code: string, language: CodeLanguage): (block: number) => Promise<Run[][]> {
   const id = ++nextId;
   let sentTo: Worker | null = null;
@@ -44,7 +44,14 @@ export function highlight(code: string, language: CodeLanguage): (block: number)
       // A worker started since the last ask has not seen the file.
       if (sentTo !== highlighter()) send({ id, code, language });
       sentTo = highlighter();
-      pending.set(keyOf(id, block), { resolve, reject });
+      pending.set(keyOf(id, block), {
+        resolve,
+        reject: error => {
+          // The worker cannot go on with a file it failed on, so the next ask sends it again.
+          sentTo = null;
+          reject(error);
+        },
+      });
       send({ id, block });
     });
 }

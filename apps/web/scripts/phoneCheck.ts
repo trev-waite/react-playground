@@ -175,7 +175,7 @@ async function sheetMorphStray(page: Page, bar: Edges): Promise<{ opening: numbe
   }
   return {
     opening: samples.filter(sample => !sample.shutting && sample.progress < 0.99).length,
-    closing: samples.filter(sample => sample.shutting).length,
+    closing: samples.filter(sample => sample.shutting && sample.progress < 0.99).length,
     stray,
   };
 }
