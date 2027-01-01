@@ -3,11 +3,11 @@ import { linkPrograms } from "@/live/kit/glStore";
 import { glide, watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { LETTERS_HEIGHT, LETTERS_WIDTH, letterField } from "./letters";
-import { BUTTON, MATERIALS, OVERHANG } from "./materials";
+import { BUTTON, MATERIALS } from "./materials";
 import { atRest, moveTowards, pressAt, restingPad, type Pad } from "./pad";
 import { MELTED_FRAGMENT } from "./shader";
 
-const UNIFORMS = ["uScale", "uLamp", "uPress", "uMaterial", "uLetters"] as const;
+const UNIFORMS = ["uCanvas", "uLamp", "uPress", "uMaterial", "uLetters"] as const;
 /** In a grid, the lamp sweeps across one button after another and presses it on the way. */
 const SWEEP = { from: { x: -62, y: -34 }, to: { x: 62, y: -10 }, ms: 1300, restMs: 700 } as const;
 
@@ -67,7 +67,7 @@ export function startMeltedButtons(root: HTMLElement): () => void {
     if (!glCanvas || !built || !uniforms || !size) return;
     const { gl } = glCanvas;
     gl.viewport(0, 0, size.pixelWidth, size.pixelHeight);
-    gl.uniform1f(uniforms.uScale, size.pixelWidth / (BUTTON.width + OVERHANG * 2));
+    gl.uniform2f(uniforms.uCanvas, size.pixelWidth, size.pixelHeight);
     for (const { context } of faces) {
       context.canvas.width = size.pixelWidth;
       context.canvas.height = size.pixelHeight;

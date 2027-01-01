@@ -7,16 +7,15 @@ import { BUTTON, LETTERS, OVERHANG } from "./materials";
 export const MELTED_FRAGMENT = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
-uniform float uScale;
+uniform vec2 uCanvas;
 uniform vec2 uLamp;
 uniform float uPress;
 uniform int uMaterial;
 uniform sampler2DArray uLetters;
 out vec4 color;
 
-const vec2 BUTTON = vec2(${BUTTON.width}.0, ${BUTTON.height}.0);
 const vec2 LETTERS = vec2(${LETTERS.width}.0, ${LETTERS.height}.0);
-const vec2 SIZE = BUTTON + ${OVERHANG * 2}.0;
+const float WIDTH = ${BUTTON.width + OVERHANG * 2}.0;
 const int RUBBER = 0;
 const int WAX = 1;
 const int STEEL = 2;
@@ -43,7 +42,7 @@ float fbm(vec2 p, int layers) {
     p = p * 2.03 + 7.1;
     gain *= 0.5;
   }
-  return sum + gain;
+  return sum + gain - 0.03125;
 }
 /** Slow rolling bumps. Sines, because value noise shows its grid at this size. */
 float swell(vec2 p) {
@@ -131,7 +130,7 @@ Surface surface(vec2 p, float d) {
 vec3 film(float x) { return 0.5 + 0.5 * cos(6.2831 * (x + vec3(0.0, 0.33, 0.67))); }
 
 void main() {
-  vec2 p = (gl_FragCoord.xy / uScale - SIZE * 0.5) * vec2(1.0, -1.0);
+  vec2 p = (gl_FragCoord.xy - uCanvas * 0.5) * vec2(1.0, -1.0) * WIDTH / uCanvas.x;
   float d = pad(p);
   float alpha = cover(p, d);
   if (alpha <= 0.0) {
