@@ -51,7 +51,6 @@ export function CodeSheet({ card, attempt, open, theme, onDismiss, onClose, from
   const contentRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
   const byTouch = useRef(false);
-  const titleId = useId();
   const morph = useCaptionMorph(ref, barRef, contentRef, captionRef);
   const growsFrom = useEffectEvent(() => from?.() ?? null);
 
@@ -109,7 +108,7 @@ export function CodeSheet({ card, attempt, open, theme, onDismiss, onClose, from
       className={styles.sheet}
       data-theme={theme}
       tabIndex={-1}
-      aria-labelledby={titleId}
+      aria-label={`${card.title} code`}
       onCancel={event => {
         if (!event.cancelable) {
           // The browser closes it now, as on a second Escape mid-shrink: the bar comes back first, for focus to return to.
@@ -131,20 +130,6 @@ export function CodeSheet({ card, attempt, open, theme, onDismiss, onClose, from
         <div className={styles.clip}>
           <div ref={contentRef} className={styles.content}>
             <div className={styles.body}>
-              <header className={styles.header}>
-                <h2 id={titleId} className={styles.title}>
-                  {card.title}
-                </h2>
-                <button
-                  type="button"
-                  className={styles.close}
-                  aria-label="Close code"
-                  // A key's press counts no clicks.
-                  onClick={event => dismiss(event.detail > 0)}
-                >
-                  <CloseIcon />
-                </button>
-              </header>
               <SourceBoundary key={`${card.slug}:${attempt}`}>
                 <Suspense fallback={<Loading />}>
                   <Files card={card} />
@@ -159,6 +144,15 @@ export function CodeSheet({ card, attempt, open, theme, onDismiss, onClose, from
                 className={styles.prompt}
                 title="Copy a prompt for your coding agent"
               />
+              <button
+                type="button"
+                className={styles.close}
+                aria-label="Close code"
+                // A key's press counts no clicks.
+                onClick={event => dismiss(event.detail > 0)}
+              >
+                <CloseIcon />
+              </button>
             </footer>
           </div>
           <div ref={captionRef} className={styles.caption} aria-hidden="true" />

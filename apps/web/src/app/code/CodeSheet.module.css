@@ -16,8 +16,10 @@
   --sheet-travel: var(--space-4) 0;
   /* Too faint to show. At 0 itself Safari drops the layers, and builds them again midway through the morph, which shows as a hitch. */
   --sheet-unseen: 0.001;
-  --sheet-foot-inset: var(--space-2);
-  --sheet-foot: calc(var(--chrome-control) + 2 * var(--sheet-foot-inset));
+  /* One gap all round, and between the code and the buttons, with the code's corners set inside the sheet's own. */
+  --sheet-radius: var(--grid-radius);
+  --sheet-inset: var(--space-2);
+  --sheet-foot: calc(var(--chrome-control) + 2 * var(--sheet-inset));
   /* Copy feedback swaps icons and labels as the components' own icon swaps do. */
   --icon-swap-dur: 250ms;
   --icon-swap-blur: 2px;
@@ -83,7 +85,7 @@
   position: absolute;
   inset: 0;
   border: 1px solid color-mix(in oklab, var(--morph-from-edge, var(--shell-border-subtle)), var(--shell-border-subtle) calc(var(--morph-paint) * 100%));
-  border-radius: var(--grid-radius);
+  border-radius: var(--sheet-radius);
   background-color: color-mix(in oklab, var(--morph-from-fill, var(--card-surface)), var(--card-surface) calc(var(--morph-paint) * 100%));
   box-shadow:
     var(--card-shadow-contact),
@@ -111,7 +113,7 @@
   translate: 0 calc((1 - var(--morph-in)) * var(--space-1));
 }
 
-/* The name and the code ride the bar's top edge at the sheet's full size, inside its border, whatever size the
+/* The code rides the bar's top edge at the sheet's full size, inside its border, whatever size the
    bar has reached, so a listing of thousands of tokens is never laid out again on the way. */
 .body {
   position: absolute;
@@ -147,6 +149,7 @@
 @media (max-width: 719px), (pointer: coarse) and (max-height: 500px) {
   .sheet {
     --sheet-travel: 0 calc(100% + var(--space-2));
+    --sheet-radius: var(--space-4);
 
     inset: auto calc(var(--space-1) + var(--safe-right)) calc(var(--space-1) + var(--safe-bottom))
       calc(var(--space-1) + var(--safe-left));
@@ -156,7 +159,6 @@
 
   /* Flat on the card, as the caption bar is. */
   .surface {
-    border-radius: var(--space-4);
     box-shadow: none;
   }
 }
@@ -180,23 +182,6 @@
     opacity: 1;
     translate: none;
   }
-}
-
-.header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-}
-
-.title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-title);
-  font-weight: var(--weight-semibold);
-  line-height: 1.2;
-  overflow-wrap: anywhere;
 }
 
 .close,
@@ -223,15 +208,16 @@
     transform 140ms var(--ease-out);
 }
 
-/* Quiet controls: no fill until a pointer is over them, so the one filled button leads. */
+/* The quieter of the two: a tint of the ink, as the caption's Code is beside its filled Reset. */
 .close {
   width: var(--chrome-control);
   padding: 0;
-  background: transparent;
-  color: var(--shell-ink-muted);
+  background: color-mix(in srgb, var(--shell-ink) 8%, transparent);
+  color: var(--shell-ink);
 }
 
-/* The file's Copy is its icon alone, in the code box's top-right corner: a check once copied, an alert if it failed. Its feedback still speaks. */
+/* The file's Copy is its icon alone, in the code box's top-right corner: a check once copied, an alert if it failed. Its feedback still speaks.
+   No fill until a pointer is over it. */
 .copy {
   position: relative;
   width: var(--chrome-control);
@@ -342,9 +328,9 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  margin: 0 var(--space-2);
+  margin: var(--sheet-inset) var(--sheet-inset) 0;
   overflow: hidden;
-  border-radius: var(--space-2);
+  border-radius: calc(var(--sheet-radius) - var(--sheet-inset));
   background: var(--code-surface);
 }
 
@@ -504,7 +490,7 @@
 
 .message {
   margin: 0;
-  padding: var(--space-2) var(--space-3) var(--space-3);
+  padding: var(--space-3);
   font-size: var(--text-body);
   line-height: 1.5;
   color: var(--shell-ink-muted);
@@ -516,22 +502,19 @@
   inset: auto 0 0;
   display: flex;
   justify-content: flex-end;
-  padding: var(--sheet-foot-inset) var(--space-2);
+  gap: var(--space-1);
+  padding: var(--sheet-inset);
   background: inherit;
 }
 
-/* Phones keep their 44px controls but give the header and footer less height, so the code keeps the room. */
+/* Phones keep their 44px controls but give less to the gaps, as the caption bar does, so the code keeps the room. */
 @media (max-width: 719px), (max-height: 640px) {
   .sheet {
-    --sheet-foot-inset: var(--space-1);
-  }
-
-  .header {
-    padding-block: var(--space-1);
+    --sheet-inset: var(--space-1);
   }
 }
 
-/* Upright phones: the prompt button spans the sheet, under the thumb. On its side it keeps its own size. */
+/* Upright phones: the prompt button takes the row, under the thumb. On its side it keeps its own size. */
 @media (max-width: 719px) and (orientation: portrait) {
   .prompt {
     flex: 1;
@@ -539,7 +522,10 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .close:hover,
+  .close:hover {
+    background: color-mix(in srgb, var(--shell-ink) 14%, transparent);
+  }
+
   .copy:hover {
     background: var(--shell-border-subtle);
     color: var(--shell-ink);
@@ -592,7 +578,10 @@
     transform: none;
   }
 
-  .close:active,
+  .close:active {
+    background: color-mix(in srgb, var(--shell-ink) 14%, transparent);
+  }
+
   .copy:active {
     background: var(--shell-border-subtle);
   }
