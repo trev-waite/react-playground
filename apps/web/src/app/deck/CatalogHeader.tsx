@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, typ
 import { SITE_TITLE } from "../../lib/liveRoutes";
 import { categories, toggleCategory, type Category } from "./catalogFilter";
 import { frame } from "../motion/frameLoop";
+import { FilterIcon } from "./FilterIcon";
 import styles from "./CatalogHeader.module.css";
 
 /** The grid's title with the search beside it, or `mark` in its place on a phone, whose search is docked. */
@@ -160,11 +161,7 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
         onClick={() => setOpen(!open)}
       >
         <span className={styles.sliders}>
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">
-            <path d="M3 6h2m4 0h8M3 14h8m4 0h2" />
-            <circle cx="7" cy="6" r="2" />
-            <circle cx="13" cy="14" r="2" />
-          </svg>
+          <FilterIcon />
         </span>
         <span className={styles.close}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">
@@ -172,14 +169,6 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
           </svg>
         </span>
         <span className={styles.badge} aria-hidden="true">{badge}</span>
-        {docked ? (
-          <span className={styles.magnifier}>
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">
-              <circle cx="9" cy="9" r="5.5" />
-              <path d="m13.2 13.2 3.8 3.8" />
-            </svg>
-          </span>
-        ) : null}
       </button>
       <div className={styles.panel} ref={panel} inert={!open} id={filterId} role="group" aria-label="Filter components">
         <div className={styles.frame}>

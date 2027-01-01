@@ -118,7 +118,7 @@ export function springGenerator(
   };
 }
 
-function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
+export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
   const calcBezier = (t: number, a1: number, a2: number) =>
     (((1.0 - 3.0 * a2 + 3.0 * a1) * t + (3.0 * a2 - 6.0 * a1)) * t + 3.0 * a1) * t;
   const tForX = (x: number) => {

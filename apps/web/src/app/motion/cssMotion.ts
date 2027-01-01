@@ -1,5 +1,5 @@
 import { springGenerator } from "./generators";
-import { REDUCED_MOTION, SPRING, type SpringTransition } from "./transitions";
+import { FOLD, REDUCED_MOTION, SPRING, type SpringTransition } from "./transitions";
 
 /** One point of a spring's `linear()` curve per this many milliseconds. */
 const SAMPLE_MS = 10;
@@ -19,12 +19,14 @@ export function springCss(spring: SpringTransition): { duration: string; easing:
 /**
  * The motion vocabulary as CSS custom properties, so CSS transitions move on
  * the same springs as the JS-driven chrome: `--spring-<name>-duration` and
- * `--spring-<name>-easing` for each spring, plus `--reduced-motion-*`.
+ * `--spring-<name>-easing` for each spring, plus `--reduced-motion-*`, and the
+ * whole of `--fold-transition`.
  */
 export function motionProperties(): Record<string, string> {
   const properties: Record<string, string> = {
     "--reduced-motion-duration": `${REDUCED_MOTION.duration * 1000}ms`,
     "--reduced-motion-easing": CSS_EASING[REDUCED_MOTION.ease],
+    "--fold-transition": `${FOLD.duration * 1000}ms cubic-bezier(${FOLD.curve.join(", ")})`,
   };
   for (const [name, spring] of Object.entries(SPRING)) {
     const { duration, easing } = springCss(spring);

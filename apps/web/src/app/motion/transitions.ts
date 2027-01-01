@@ -29,5 +29,12 @@ export const SPRING = {
   pill: { type: "spring", stiffness: 480, damping: 18, mass: 0.45 },
 } as const satisfies Record<string, SpringTransition>;
 
+/**
+ * The phone's search folding and opening as the reader scrolls: the bar by its stylesheet, its icon by the engine.
+ * Quick, but not at full speed from the first frame, which a busy page shows late, and already well along.
+ * A cubic curve, since Safari runs those off the page's own thread, and not a `linear()` one like the springs'.
+ */
+export const FOLD = { duration: 0.28, curve: [0.3, 0.4, 0.2, 1] } as const;
+
 /** Reduced motion keeps state changes legible without travel. */
 export const REDUCED_MOTION = { duration: 0.16, ease: "easeOut" } as const satisfies TweenTransition;
