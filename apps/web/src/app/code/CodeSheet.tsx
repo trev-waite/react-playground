@@ -1,5 +1,6 @@
 import {
   Component,
+  Fragment,
   Suspense,
   use,
   useEffect,
@@ -8,15 +9,16 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import type { SourceFile } from "../../lib/types";
+import type { SiteTheme, SourceFile } from "../../lib/types";
 import { agentPrompt, type PromptCard } from "./agentPrompt";
-import { cardSource, fileTokens } from "./cardSource";
+import { blockTokens, cardSource } from "./cardSource";
+import { BLOCK_LINES, codeBlocks, codeColumns } from "./codeBlocks";
 import { holdPageUnder } from "./sheetTouch";
 import { useCaptionMorph } from "./useCaptionMorph";
-import type { Run } from "./tokenize";
 import styles from "./CodeSheet.module.css";
 
 type CodeSheetProps = {
@@ -24,10 +26,12 @@ type CodeSheetProps = {
   /** The press this sheet shows, so a new one after a failed fetch starts the sheet afresh. */
   attempt: number;
   open: boolean;
+  /** The card's theme, which its caption bar wears too: the sheet is that bar, grown. */
+  theme: SiteTheme;
   /** The reader is closing the sheet (close button, backdrop, or Escape), called at once, before the dialog's queued close event. */
   onDismiss: () => void;
-  /** The dialog has closed, by the reader or because the code failed. */
-  onClose: () => void;
+  /** The dialog has closed, by the reader or because the code failed. `byTouch` when a tap or click closed it, not a key. */
+  onClose: (byTouch: boolean) => void;
   /** The caption bar the sheet grows out of and back into, where it rises from the bottom (see `useCaptionMorph`). */
   from?: () => HTMLElement | null;
 };
@@ -38,15 +42,17 @@ const COPIED_MS = 1600;
 /**
  * A card's source in a modal sheet: one tab per file, a copy button, and the
  * code, plus a prompt that hands the component to the reader's coding agent.
- * Plain text shows at once and takes its colors when the highlighter has
- * loaded, so nothing moves.
+ * Plain text shows at once and takes its colors as the highlighter reaches it,
+ * so nothing moves.
  */
-export function CodeSheet({ card, attempt, open, onDismiss, onClose, from }: CodeSheetProps) {
+export function CodeSheet({ card, attempt, open, theme, onDismiss, onClose, from }: CodeSheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
+  const byTouch = useRef(false);
   const titleId = useId();
-  const morph = useCaptionMorph(ref, bodyRef, captionRef);
+  const morph = useCaptionMorph(ref, barRef, contentRef, captionRef);
   const growsFrom = useEffectEvent(() => from?.() ?? null);
 
   useEffect(() => {
@@ -61,7 +67,8 @@ export function CodeSheet({ card, attempt, open, onDismiss, onClose, from }: Cod
   }, [open, morph]);
 
   /** The reader is closing the sheet: the close button, the backdrop, or Escape. */
-  const dismiss = () => {
+  const dismiss = (touch: boolean) => {
+    byTouch.current = touch;
     onDismiss();
     morph.hide();
   };
@@ -83,7 +90,7 @@ export function CodeSheet({ card, attempt, open, onDismiss, onClose, from }: Cod
       pressed.onBackdrop = onBackdrop(event);
     };
     const dismiss = (event: MouseEvent) => {
-      if (pressed.onBackdrop && onBackdrop(event)) dismissSheet();
+      if (pressed.onBackdrop && onBackdrop(event)) dismissSheet(true);
       pressed.onBackdrop = false;
     };
     const release = holdPageUnder(dialog);
@@ -100,6 +107,7 @@ export function CodeSheet({ card, attempt, open, onDismiss, onClose, from }: Cod
     <dialog
       ref={ref}
       className={styles.sheet}
+      data-theme={theme}
       tabIndex={-1}
       aria-labelledby={titleId}
       onCancel={event => {
@@ -111,43 +119,51 @@ export function CodeSheet({ card, attempt, open, onDismiss, onClose, from }: Cod
         }
         // Escape shrinks the sheet back into its caption bar before it closes.
         event.preventDefault();
-        dismiss();
+        dismiss(false);
       }}
       onClose={() => {
         morph.closed();
-        onClose();
+        onClose(byTouch.current);
+        byTouch.current = false;
       }}
     >
-      <div ref={bodyRef} className={styles.body}>
-        <header className={styles.header}>
-          <h2 id={titleId} className={styles.title}>
-            {card.title}
-          </h2>
-          <button
-            type="button"
-            className={styles.close}
-            aria-label="Close code"
-            onClick={dismiss}
-          >
-            <CloseIcon />
-          </button>
-        </header>
-        <SourceBoundary key={`${card.slug}:${attempt}`}>
-          <Suspense fallback={<Loading />}>
-            <Files card={card} />
-          </Suspense>
-        </SourceBoundary>
-        <footer className={styles.footer}>
-          <CopyButton
-            text={() => agentPrompt(card, window.location.origin)}
-            label="Prompt"
-            name="Copy prompt"
-            className={styles.prompt}
-            title="Copy a prompt for your coding agent"
-          />
-        </footer>
+      <div ref={barRef} className={styles.surface}>
+        <div className={styles.clip}>
+          <div ref={contentRef} className={styles.content}>
+            <div className={styles.body}>
+              <header className={styles.header}>
+                <h2 id={titleId} className={styles.title}>
+                  {card.title}
+                </h2>
+                <button
+                  type="button"
+                  className={styles.close}
+                  aria-label="Close code"
+                  // A key's press counts no clicks.
+                  onClick={event => dismiss(event.detail > 0)}
+                >
+                  <CloseIcon />
+                </button>
+              </header>
+              <SourceBoundary key={`${card.slug}:${attempt}`}>
+                <Suspense fallback={<Loading />}>
+                  <Files card={card} />
+                </Suspense>
+              </SourceBoundary>
+            </div>
+            <footer className={styles.footer}>
+              <CopyButton
+                text={() => agentPrompt(card, window.location.origin)}
+                label="Prompt"
+                name="Copy prompt"
+                className={styles.prompt}
+                title="Copy a prompt for your coding agent"
+              />
+            </footer>
+          </div>
+          <div ref={captionRef} className={styles.caption} aria-hidden="true" />
+        </div>
       </div>
-      <div ref={captionRef} className={styles.caption} aria-hidden="true" />
     </dialog>
   );
 }
@@ -236,43 +252,74 @@ function Files({ card }: { card: PromptCard }) {
         tabIndex={0}
         data-scrolls
       >
-        <TokenBoundary key={file.name} fallback={<Lines file={file} />}>
-          <Suspense fallback={<Lines file={file} />}>
-            <HighlightedLines file={file} />
-          </Suspense>
-        </TokenBoundary>
+        <Listing file={file} />
       </div>
     </div>
   );
 }
 
-function Code({ lines }: { lines: Run[][] }) {
-  // A file's final newline is not a line of its own.
-  const shown = lines.at(-1)?.every(run => run.content === "") ? lines.slice(0, -1) : lines;
+/**
+ * The file in blocks, each holding its text from the start, so find and select
+ * reach all of it, while the browser lays out only those in view (see `.block`)
+ * and only those the reader nears are colored. The longest line, not the lines
+ * laid out so far, sets how far it scrolls sideways.
+ */
+function Listing({ file }: { file: SourceFile }) {
   return (
-    <pre className={styles.pre}>
+    <pre className={styles.pre} style={{ "--columns": codeColumns(file.code) } as CSSProperties}>
       <code>
-        {shown.map((runs, index) => (
-          <span key={index} className={styles.line}>
-            {runs.map((run, at) => (
-              <span key={at} style={run.color ? { color: run.color } : undefined}>
-                {run.content}
-              </span>
-            ))}
-            {"\n"}
-          </span>
+        {codeBlocks(file.code).map((text, index) => (
+          <Block key={index} file={file} index={index} text={text} />
         ))}
       </code>
     </pre>
   );
 }
 
-function Lines({ file }: { file: SourceFile }) {
-  return <Code lines={file.code.split("\n").map(line => [{ content: line }])} />;
+/** The blocks a sheet opens on, colored without waiting to be seen. */
+const OPENING_BLOCKS = 2;
+/** A block takes its color this far before it scrolls into view. */
+const COLOR_AHEAD = "800px 0px";
+
+function Block({ file, index, text }: { file: SourceFile; index: number; text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [near, setNear] = useState(index < OPENING_BLOCKS);
+  const plain = `${text}\n`;
+  const count = text.split("\n").length;
+  const numbers = Array.from({ length: count }, (_, line) => index * BLOCK_LINES + line + 1).join("\n");
+
+  useEffect(() => {
+    const block = ref.current;
+    if (near || !block) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setNear(true);
+    }, { root: block.closest("[data-scrolls]"), rootMargin: COLOR_AHEAD });
+    observer.observe(block);
+    return () => observer.disconnect();
+  }, [near]);
+
+  return (
+    <span ref={ref} className={styles.block} data-numbers={numbers} style={{ "--lines": count } as CSSProperties}>
+      {near ? (
+        <TokenBoundary fallback={plain}>
+          <Suspense fallback={plain}>
+            <Colored file={file} index={index} />
+          </Suspense>
+        </TokenBoundary>
+      ) : (
+        plain
+      )}
+    </span>
+  );
 }
 
-function HighlightedLines({ file }: { file: SourceFile }) {
-  return <Code lines={use(fileTokens(file))} />;
+function Colored({ file, index }: { file: SourceFile; index: number }) {
+  return use(blockTokens(file, index)).map((runs, line) => (
+    <Fragment key={line}>
+      {runs.map((run, at) => (run.color ? <span key={at} style={{ color: run.color }}>{run.content}</span> : run.content))}
+      {"\n"}
+    </Fragment>
+  ));
 }
 
 type CopyButtonProps = {

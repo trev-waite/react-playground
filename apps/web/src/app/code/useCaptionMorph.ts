@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { borrowCaption, type CaptionLoan } from "../bar/captionLoan";
 import type { MorphEnds } from "../bar/morph";
-import { clearMorph, clipSurface, drawMorph, shapeOf, type MorphSurface } from "../bar/surface";
+import { clearMorph, drawMorph, insetSurface, shapeOf, type MorphSurface } from "../bar/surface";
 import { useMotionRender } from "../motion/hooks";
 import { animate, MotionValue } from "../motion/motionValue";
 import { SPRING } from "../motion/transitions";
@@ -11,6 +11,12 @@ const FROM_BOTTOM = "(max-width: 719px), (pointer: coarse) and (max-height: 500p
 /** The bar's paint as the sheet starts, which its stylesheet mixes toward its own by --morph-paint. */
 const FROM_FILL = "--morph-from-fill";
 const FROM_EDGE = "--morph-from-edge";
+
+/** From a caption bar to the sheet over it, measured now. */
+function endsOf(bar: HTMLElement, sheet: HTMLElement): MorphEnds {
+  const to = shapeOf(sheet);
+  return { from: shapeOf(bar), to, within: to };
+}
 
 /** Opens and closes the code sheet: `show` and `hide` stand in for `showModal` and `close`, and `closed` follows any close. */
 type SheetMorph = {
@@ -24,33 +30,34 @@ type SheetMorph = {
 
 /**
  * The code sheet's side of the bottom bar: the morph from a card's caption to
- * its code and back (see ../bar/morph.ts), on the sheet's own spring. The
- * sheet is the bar throughout. It starts in the bar's shape and paint, with the
- * bar's words in `caption`, rests on the bar's bottom edge, and its `content`
- * comes up as it opens, the way the search dock becomes the caption.
+ * its code and back (see ../bar/morph.ts), on the sheet's own spring. It is
+ * drawn the way the search dock becomes the caption: the sheet is only the box
+ * the morph is measured in, and `bar`, inside it, is the bar throughout. It
+ * starts in the caption bar's shape and paint, with its words in `caption`,
+ * rests on its bottom edge, and its `content` comes up as it opens.
  */
 export function useCaptionMorph(
   sheetRef: RefObject<HTMLDialogElement | null>,
+  barRef: RefObject<HTMLElement | null>,
   contentRef: RefObject<HTMLElement | null>,
   captionRef: RefObject<HTMLElement | null>,
 ): SheetMorph {
   const [progress] = useState(() => new MotionValue(1));
   /** The lent bar, the morph's ends, the layout viewport's width they were measured at, which a pinch leaves alone, and the watch on that width. */
-  const held = useRef<{ loan: CaptionLoan; ends: MorphEnds; width: number; turned: AbortController; grown: boolean } | null>(null);
+  const held = useRef<{ loan: CaptionLoan; ends: MorphEnds; width: number; turned: AbortController } | null>(null);
 
   const { morph, draw } = useMemo(() => {
-    /** The sheet clipped to the morph's shape, its paint turning, the arriving content on `content`, and the leaving on `caption`. */
+    /** The bar in the morph's shape, its paint turning, the arriving content on `content`, and the leaving on `caption`. */
     const surface = (): MorphSurface | null => {
-      const sheet = sheetRef.current;
+      const bar = barRef.current;
       const content = contentRef.current;
       const caption = captionRef.current;
-      return sheet && content && caption ? clipSurface(sheet, { out: caption, in: content, paint: sheet, progress: sheet }) : null;
+      return bar && content && caption ? insetSurface(bar, { out: caption, in: content, paint: bar, progress: bar }) : null;
     };
 
     const draw = () => {
       const drawn = surface();
-      // Grown, the sheet is itself until it shrinks: a redraw after a render must not clip it again.
-      if (drawn && held.current && !held.current.grown) drawMorph(drawn, held.current.ends, progress.get());
+      if (drawn && held.current) drawMorph(drawn, held.current.ends, progress.get());
     };
 
     const release = () => {
@@ -66,7 +73,6 @@ export function useCaptionMorph(
       if (!sheet) return;
       for (const property of ["bottom", "max-height", FROM_FILL, FROM_EDGE]) sheet.style.removeProperty(property);
       sheet.removeAttribute("data-shutting");
-      sheet.removeAttribute("data-grown");
     };
 
     /** The bar and the sheet were measured at this width: turned to another, the sheet stays open as itself, and a shrink under way closes it at once. */
@@ -75,7 +81,6 @@ export function useCaptionMorph(
       const shutting = sheetRef.current?.hasAttribute("data-shutting");
       release();
       if (shutting) sheetRef.current?.close();
-      else sheetRef.current?.setAttribute("data-grown", "");
     };
 
     const morph: SheetMorph = {
@@ -101,25 +106,14 @@ export function useCaptionMorph(
         sheet.style.setProperty(FROM_FILL, loan.paint.fill);
         sheet.style.setProperty(FROM_EDGE, loan.paint.edge);
         sheet.showModal();
-        const to = shapeOf(sheet);
-        const from = shapeOf(bar);
         loan.drawInto(caption);
-        caption.style.left = `${from.left - to.left - sheet.clientLeft}px`;
-        caption.style.top = `${from.top - to.top - sheet.clientTop}px`;
         const turned = new AbortController();
         addEventListener("resize", leaveMorph, { signal: turned.signal });
-        held.current = { loan, ends: { from, to, within: to }, width: document.documentElement.clientWidth, turned, grown: false };
+        held.current = { loan, ends: endsOf(bar, sheet), width: document.documentElement.clientWidth, turned };
         progress.jump(0);
         // Before the sheet's first paint, which would otherwise show it whole for a frame.
         draw();
-        // Grown, the sheet is just itself, with no clip to keep while its code scrolls; a shrink clips it again.
-        void animate(progress, 1, SPRING.morphToPage).finished.then(() => {
-          // A close after a stalled frame lands this growth first, with the shrink already begun.
-          if (!held.current || sheet.hasAttribute("data-shutting")) return;
-          held.current.grown = true;
-          surface()?.rest();
-          sheet.setAttribute("data-grown", "");
-        });
+        void animate(progress, 1, SPRING.morphToPage);
       },
       hide() {
         const sheet = sheetRef.current;
@@ -129,8 +123,8 @@ export function useCaptionMorph(
           return;
         }
         sheet.setAttribute("data-shutting", "");
-        sheet.removeAttribute("data-grown");
-        held.current.grown = false;
+        // Safari's toolbars may have come or gone since the sheet opened, and moved the bar under it.
+        held.current.ends = endsOf(held.current.loan.bar, sheet);
         void animate(progress, 0, SPRING.morphToPage).finished.then(() => {
           // The bar is back before the close event, which hands focus to its Code button.
           release();
@@ -140,7 +134,7 @@ export function useCaptionMorph(
       closed: release,
     };
     return { morph, draw };
-  }, [sheetRef, contentRef, captionRef, progress]);
+  }, [sheetRef, barRef, contentRef, captionRef, progress]);
 
   useMotionRender(
     useMemo(() => [progress], [progress]),
