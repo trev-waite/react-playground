@@ -10,6 +10,7 @@ import { beds, metropolis, posts, pylons, SHORE } from "./metropolis";
 import { pedestrians, strides } from "./pedestrians";
 import { citylight } from "./citylight";
 import { coupe, glazing } from "./coupe";
+import { beams, flyline } from "./flyline";
 import { materials } from "./materials";
 import { CLOSE, type AnimationView, type Diorama, type Sight } from "./scene";
 import { chimneys, hologram, jellyfish, orchard, petals, type Shaft, shafts, tickers, traffic } from "./skyway";
@@ -917,8 +918,9 @@ const edges = [
   ...landings.slice(0, 3).map((y, i) => [0.52, y - 0.06, -6.6 + i * 1.2, 0] as const),
 ];
 const vents = [...pots, [-3.3, 0.02, 4.2, 1.05], [1, 0.02, -3.4, 0.9], [5.2, podium + 3 * storey + 1.6, -2.5, 0.85], [-3.9, top + 1, -4.3, 0.9]] as const;
+const bodies = [aerodyne, flyline, ...pedestrians];
 function mist(m: Mesh, t: number, action: number, sight: Sight = { yaw: nightshift.camera.yaw }) {
-  shafts(m, t, sight, headlamps);
+  shafts(m, t, sight, sight.close && sight.driver !== bodies.indexOf(flyline) ? [...headlamps, ...beams(t)] : headlamps);
   tickers(m, t, action);
   hologram(m, t, action);
   jellyfish(m, t, action);
@@ -954,7 +956,7 @@ function floor(x: number, z: number) {
 export const nightshift: Diorama = {
   name: "Nightshift",
   tint: "#ff3d7a",
-  triangles: 245000,
+  triangles: 262000,
   camera: {
     yaw: 0.62, tilt: 0.33, centerY: 116, centerDepth: 0, focus: 0, frame: [436, 412],
     reach: 12.5, closer: 9, softness: 0.12,
@@ -974,7 +976,7 @@ export const nightshift: Diorama = {
   },
   walk: { height: 0.84, speed: 1.5, start: [10.1, 6.95], toward: [0.4, 2.1, -0.6], floor },
   build: metropolis,
-  bodies: [aerodyne, ...pedestrians],
+  bodies,
   animate,
   mist,
 };

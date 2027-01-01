@@ -3,9 +3,10 @@ import { aerodyne, circuit, lean, parked } from "./aerodyne";
 import { avenue, crossings, curb } from "./avenue";
 import { coupe } from "./coupe";
 import { Cable, fall, gravity, rigging, Rooftops, terminal } from "./downpour";
+import { cruise, flyline } from "./flyline";
 import { hover } from "./hover";
 import { Mesh, STRIDE } from "./mesh";
-import { beacons, beds, bridge, expressway, occupied, posts, pylons } from "./metropolis";
+import { beacons, beds, bridge, expressway, metropolis, occupied, posts, pylons } from "./metropolis";
 import { bay03, bay07, block, nightshift } from "./nightshift";
 import { pedestrians, shoe } from "./pedestrians";
 import { traffic } from "./skyway";
@@ -71,6 +72,36 @@ test("the taxi banks into its turn just enough, and clears every roof on the way
     for (const dx of [-1, 0, 1]) for (const dz of [-1, 0, 1]) expect(b.altitude).toBeGreaterThan(roofs.at(b.x + dx, b.z + dz) + 0.25);
   }
   expect(lean(0, 5)).toBe(0);
+});
+
+test("the coupe that cruises the avenue never jumps, banks as hard as it turns, and touches nothing on its way round", () => {
+  const near: [number, number, number][] = [];
+  for (const build of [block, metropolis]) {
+    const scenery = new Mesh(125000);
+    build(scenery);
+    const v = scenery.vertices();
+    for (let i = 0; i < v.length; i += STRIDE) if (Math.abs(v[i]!) < 23 && v[i + 2]! > 2.5 && v[i + 2]! < 16 && v[i + 1]! > 0.6 && v[i + 1]! < 5.5) near.push([v[i]!, v[i + 1]!, v[i + 2]!]);
+  }
+  expect(near.length).toBeGreaterThan(1000);
+  const dt = 0.05;
+  let furthest = 0;
+  for (let t = 0; t < 26; t += dt) {
+    const [a, b, c] = [cruise(t - dt), cruise(t), cruise(t + dt)];
+    expect(Math.hypot(c.x - b.x, c.z - b.z) / dt).toBeCloseTo(3.8, 1);
+    expect(Math.cos(c.heading - b.heading)).toBeGreaterThan(0.99);
+    expect(Math.sin(b.heading) * (c.x - a.x) + Math.cos(b.heading) * (c.z - a.z)).toBeGreaterThan(0.37);
+    const pull = Math.hypot(a.x - 2 * b.x + c.x, a.z - 2 * b.z + c.z) / dt ** 2;
+    expect(Math.tan(Math.abs(b.bank)) * gravity).toBeCloseTo(pull, 0);
+    furthest = Math.max(furthest, Math.abs(b.x));
+    expect(occupied(b.x, b.altitude + 0.3, b.z, 0.7), `${b.x.toFixed(1)}, ${b.z.toFixed(1)}`).toBe(false);
+    const s = Math.sin(b.heading), k = Math.cos(b.heading);
+    for (const [x, y, z] of near) {
+      const ahead = (x - b.x) * s + (z - b.z) * k, side = (x - b.x) * k - (z - b.z) * s;
+      if (Math.abs(ahead) < 1.3 && Math.abs(side) < 0.75) expect(y > b.altitude + 0.95 || y < b.altitude - 0.3, `${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)} at ${t.toFixed(1)} s`).toBe(true);
+    }
+  }
+  expect(furthest).toBeGreaterThan(16);
+  expect(occupied(...flyline.pilot.airspace.start, 1.5)).toBe(false);
 });
 
 test("a pilot can enter no building, but can fly the streets, under the bridge and through the gate", () => {

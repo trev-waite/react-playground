@@ -477,7 +477,7 @@ vec3 environs(vec3 p,vec3 r,float blur){
 vec4 beading(vec3 p,vec3 n,vec3 v){
   float away=riding?length(eye-p):4.;
   float seen=1.-smoothstep(1.6,5.,away);
-  if(seen<=0.||!riding)return vec4(n,0.);
+  if(seen<=0.||!riding||rigid)return vec4(n,0.);
   vec2 uv=abs(n.y)>.55?p.xz:abs(n.x)>.7?p.zy:p.xy;
   vec3 bent=n;
   float wet=0.;
@@ -512,7 +512,8 @@ vec4 painted(vec3 p,vec3 v,vec3 n){
   // Highlights narrower than a pixel are widened instead of left to sparkle as the view moves.
   vec3 dx=dFdx(n),dy=dFdy(n);
   float spread=min(.25,sqrt(.5*(dot(dx,dx)+dot(dy,dy))));
-  float away=riding?length(eye-p):8.,fine=1.-smoothstep(.7,2.6,away);
+  // Flake and beads are placed by where they are in the world, so on something moving they would swim.
+  float away=riding?length(eye-p):8.,fine=rigid?0.:1.-smoothstep(.7,2.6,away);
   vec3 speck=vec3(pick(p.xz*1150.+p.y*710.),pick(p.zy*1190.+p.x*690.),pick(p.xy*1130.+p.z*730.))-.5;
   vec3 m=normalize(n+speck*.34*fine);
   vec3 l=normalize(vec3(.8,1.,.25));

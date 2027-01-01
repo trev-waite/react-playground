@@ -1123,7 +1123,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     if (current.mist) {
       actors.clear();
       const facing = perspective ? Math.atan2(-perspective.basis[6]!, -perspective.basis[8]!) : view.yaw;
-      current.mist(actors, seconds, action, { yaw: facing, eye: perspective?.eye, pixel: units, close: !!near });
+      current.mist(actors, seconds, action, { yaw: facing, eye: perspective?.eye, pixel: units, close: !!near, driver: driver?.index });
       gl.depthMask(false);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
