@@ -730,9 +730,11 @@ function startWrap(root: HTMLElement, scroller: HTMLElement, page: HTMLElement, 
       deleteMesh(gl, keyed);
       deleteTarget(gl, into);
     };
-    [...draws, tidy].forEach((job, i) => setTimeout(() => {
-      if (!listeners.signal.aborted) job();
+    draws.forEach((draw, i) => setTimeout(() => {
+      // Not once the context was lost: the programs went with it, and the draw would land on the page's own canvas.
+      if (!listeners.signal.aborted && coreMesh === cube) draw();
     }, i * FRAME_MS));
+    setTimeout(tidy, draws.length * FRAME_MS);
   }
 
   /** The folded shape's mesh, cut along its creases for this frame's size; made again only when the size changes. */

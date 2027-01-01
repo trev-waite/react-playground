@@ -45,16 +45,24 @@ type Lines = {
 
 /** Draws thousands of short lines over `canvas`, sized to `stage`. `resize` runs for each size it takes, and must paint. */
 export function startLines(canvas: HTMLCanvasElement, stage: HTMLElement, resize: (width: number, height: number) => void): Lines | undefined {
+  let program: WebGLProgram | null = null;
+  let buffer: WebGLBuffer | null = null;
   let uniforms: Record<"resolution" | "dpr" | "ink", WebGLUniformLocation | null> | undefined;
+  /** Stands in while there is no WebGL to draw with. */
+  let flat: Lines | undefined;
   const surface = startGlCanvas(canvas, {
     maxDpr: MAX_DPR,
     depth: false,
     sizeFrom: stage,
     programs: { lines: [VERTEX, FRAGMENT] },
     build(gl, { lines }) {
-      uniforms = uniformsOf(gl, lines, ["resolution", "dpr", "ink"]);
-      gl.useProgram(lines);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      flat?.stop();
+      flat = undefined;
+      program = lines;
+      uniforms = uniformsOf(gl, program, ["resolution", "dpr", "ink"]);
+      gl.useProgram(program);
+      buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       const stride = LINE_FLOATS * 4;
       gl.vertexAttribPointer(0, 4, gl.FLOAT, false, stride, 0);
       gl.vertexAttribPointer(1, 1, gl.FLOAT, false, stride, 16);
@@ -67,12 +75,15 @@ export function startLines(canvas: HTMLCanvasElement, stage: HTMLElement, resize
       return true;
     },
     resize: size => resize(size.width, size.height),
-    lost: () => {},
+    lost: () => {
+      flat ??= startFlatLines(canvas, stage, resize);
+    },
   });
   if (!surface) return startFlatLines(canvas, stage, resize);
   const { gl } = surface;
   return {
     paint(lines, ink) {
+      if (flat) return flat.paint(lines, ink);
       if (!surface.ready || !surface.size || !uniforms) return;
       const { pixelWidth, pixelHeight, dpr } = surface.size;
       const value = Number.parseInt(ink.slice(1), 16);
@@ -84,14 +95,23 @@ export function startLines(canvas: HTMLCanvasElement, stage: HTMLElement, resize
       gl.bufferData(gl.ARRAY_BUFFER, lines, gl.STREAM_DRAW);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, lines.length / LINE_FLOATS);
     },
-    stop: () => surface.dispose(),
+    stop() {
+      flat?.stop();
+      surface.dispose();
+      gl.deleteProgram(program);
+      gl.deleteBuffer(buffer);
+    },
   };
 }
 
-/** The same lines without WebGL. */
-function startFlatLines(canvas: HTMLCanvasElement, stage: HTMLElement, resize: (width: number, height: number) => void): Lines | undefined {
+/** The same lines without WebGL, on a canvas of their own over `cover`: one that WebGL has had will not draw any other way. */
+function startFlatLines(cover: HTMLCanvasElement, stage: HTMLElement, resize: (width: number, height: number) => void): Lines | undefined {
+  const canvas = cover.cloneNode() as HTMLCanvasElement;
   const context = canvas.getContext("2d");
   if (!context) return undefined;
+  cover.after(canvas);
+  // A lost context's canvas can paint as a blank slab.
+  cover.hidden = true;
   const observer = new ResizeObserver(([entry]) => {
     if (!entry) return;
     const { width, height } = entry.contentRect;
@@ -121,6 +141,10 @@ function startFlatLines(canvas: HTMLCanvasElement, stage: HTMLElement, resize: (
         context.stroke();
       }
     },
-    stop: () => observer.disconnect(),
+    stop() {
+      observer.disconnect();
+      canvas.remove();
+      cover.hidden = false;
+    },
   };
 }

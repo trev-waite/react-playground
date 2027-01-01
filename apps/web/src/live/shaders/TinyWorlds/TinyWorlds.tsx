@@ -190,38 +190,44 @@ function explore(
     {
       initiallyVisible: false,
       onVisibleChange(visible) {
-        if (!visible || surface) return;
-        surface = startGlCanvas(canvas, {
-          depth: false,
-          maxDpr: 2,
-          programs: openingShaders(initial),
-          build(gl, programs) {
-            engine = renderer(gl, initial, programs);
-            if (active !== initial) engine.load(active);
-            return true;
-          },
-          resize(size) {
-            if (!engine) return;
-            delete root.dataset.unavailable;
-            root.disabled = false;
-            view.footer = showing || !strip ? 0 : Math.min(0.14, 52 / size.height);
-            if (!showing) centerPicker(strip, false);
-            engine.resize(size, budget);
-            engine.paint(view, seconds, staging, driver, clock.value, paths);
-            if (!staging) loop.wake();
-          },
-          lost() {
-            engine = null;
-            root.disabled = true;
-            root.dataset.unavailable = "";
-            loop.sleep();
-          },
-        });
-        if (!surface) root.dataset.unavailable = "";
-        else if (staging) surface.holdAspect(FLIGHT_ASPECT_TOLERANCE);
+        if (visible && !surface) open();
       },
     },
   );
+
+  /** Starts the canvas on the world now chosen. */
+  function open() {
+    const first = active;
+    surface?.dispose();
+    surface = startGlCanvas(canvas, {
+      depth: false,
+      maxDpr: 2,
+      programs: openingShaders(first),
+      build(gl, programs) {
+        engine = renderer(gl, first, programs);
+        if (active !== first) engine.load(active);
+        return true;
+      },
+      resize(size) {
+        if (!engine) return;
+        delete root.dataset.unavailable;
+        root.disabled = false;
+        view.footer = showing || !strip ? 0 : Math.min(0.14, 52 / size.height);
+        if (!showing) centerPicker(strip, false);
+        engine.resize(size, budget);
+        engine.paint(view, seconds, staging, driver, clock.value, paths);
+        if (!staging) loop.wake();
+      },
+      lost() {
+        engine = null;
+        root.disabled = true;
+        root.dataset.unavailable = "";
+        loop.sleep();
+      },
+    });
+    if (!surface) root.dataset.unavailable = "";
+    else if (staging) surface.holdAspect(FLIGHT_ASPECT_TOLERANCE);
+  }
 
   function boost(held: boolean) {
     boostHeld = held;
@@ -383,7 +389,9 @@ function explore(
         else root.focus({ preventScroll: true });
       }
       Object.assign(goal, view);
-      engine?.load(next);
+      if (engine) engine.load(next);
+        // Still linking the last world's shaders, which would leave this one's to hold the page.
+      else if (surface && root.dataset.unavailable === undefined) open();
       if (loop.visible) engine?.paint(view, seconds, false);
       if (pendingWalk) walk();
       if (pendingAction) {

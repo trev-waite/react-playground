@@ -412,16 +412,22 @@ function withUniforms(gl: WebGL2RenderingContext, { scene, finish }: Linked) {
 function pipeline(gl: WebGL2RenderingContext, art?: ArtDirection) {
   const parallel = gl.getExtension("KHR_parallel_shader_compile");
   const sources = sceneShaders(art);
-  const links = [beginLink(gl, ...sources.scene), beginLink(gl, ...sources.finish)] as const;
+  const geometry = beginLink(gl, ...sources.scene);
+  let lens: ReturnType<typeof beginLink> | undefined;
+  const beginLens = () => (lens ??= beginLink(gl, ...sources.finish));
+  const done = (link: ReturnType<typeof beginLink>) => !parallel || !link || gl.isContextLost() || gl.getProgramParameter(link.program, parallel.COMPLETION_STATUS_KHR);
   return {
     art,
-    /** Whether `finish` can answer without waiting for the browser. */
-    linked: () => !parallel || gl.isContextLost() || links.every(link => !link || gl.getProgramParameter(link.program, parallel.COMPLETION_STATUS_KHR)),
+    /** Whether `finish` can answer without waiting for the browser. Links one after the other, as `linkPrograms` does for Safari. */
+    linked: () => done(geometry) && done(beginLens()),
     dispose() {
-      for (const link of links) link?.dispose();
+      geometry?.dispose();
+      lens?.dispose();
     },
     finish() {
-      const [scene, finish] = links.map(link => link?.finish() ?? null);
+      const second = beginLens();
+      const scene = geometry?.finish() ?? null;
+      const finish = second?.finish() ?? null;
       if (scene && finish) return withUniforms(gl, { scene, finish });
       gl.deleteProgram(scene ?? null);
       gl.deleteProgram(finish ?? null);
