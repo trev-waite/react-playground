@@ -1,0 +1,119 @@
+.pair {
+  --spring: linear(0, 0.12 3%, 0.46 10%, 0.82 19%, 1.02 28%, 1.07 34%, 1.06 40%, 1.01 52%, 0.995 64%, 1);
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  width: 104px;
+  height: 52px;
+  color: #1c2430;
+}
+
+/* A box-shadow would trace the box, not the neck. */
+.shape {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: visible;
+  fill: #ffffff;
+  filter: drop-shadow(0 1px 1px rgba(15, 23, 42, 0.08)) drop-shadow(0 8px 12px rgba(15, 23, 42, 0.12));
+}
+
+.button {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  position: relative;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.button:active {
+  transform: scale(0.92);
+}
+
+/* Pressed, it still answers over its full size, or letting go by its edge would miss it. */
+.button:active::before {
+  content: "";
+  position: absolute;
+  inset: -5%;
+}
+
+.button:focus-visible {
+  outline: 2px solid #1d3fbf;
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .button:hover {
+    background: #f1f3f8;
+  }
+}
+
+.arrow {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.arrow[data-pressed] {
+  animation: nudge 420ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@keyframes nudge {
+  30% {
+    transform: translateX(-4px);
+  }
+}
+
+.tiles {
+  overflow: visible;
+  /* The tiles leave and arrive at the button's round edge. */
+  clip-path: circle(22px);
+  fill: currentColor;
+}
+
+.tiles rect {
+  transform-box: fill-box;
+  transform-origin: 0 0;
+  transition: transform 520ms var(--spring);
+}
+
+/* One tile grows into the page as the other three leave past the button's edge. */
+.tiles[data-view="page"] rect:nth-child(1) {
+  transform: scale(2.154);
+}
+
+.tiles[data-view="page"] rect:nth-child(2) {
+  transform: translate(24px, -24px);
+}
+
+.tiles[data-view="page"] rect:nth-child(3) {
+  transform: translate(-24px, 24px);
+}
+
+.tiles[data-view="page"] rect:nth-child(4) {
+  transform: translate(24px, 24px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrow[data-pressed] {
+    animation: none;
+  }
+
+  .tiles rect {
+    transition: none;
+  }
+}

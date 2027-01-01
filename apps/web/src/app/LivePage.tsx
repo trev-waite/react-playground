@@ -6,7 +6,8 @@ import { routeTitle } from "../lib/liveRoutes";
 import { CatalogHeader, CatalogSearch } from "./deck/CatalogHeader";
 import { categoryCounts, filterCatalog, type Category } from "./deck/catalogFilter";
 import { CardDeck, type DeckView } from "./deck/CardDeck";
-import { BackPill, ChromeBar, DeckChromeSlot, DeckPager, DeckViewButton, ThemeButton } from "./deck/DeckChrome";
+import { BackPill, ChromeBar, DeckChromeSlot, DeckPager, DeckViewButton, ThemeButton, ThemeCorner } from "./deck/DeckChrome";
+import { HomeMark } from "./deck/HomeMark";
 import { SearchDock } from "./deck/SearchDock";
 import { useIsPhone } from "./deck/useDocumentScroll";
 import { RefreshCatalogButton } from "./RefreshCatalogButton";
@@ -58,8 +59,9 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
     setQuery("");
   }
   const slot = useContext(DeckChromeSlot);
-  /** Phones dock the search at the bottom, where a thumb reaches it. */
+  /** Phones dock the search at the bottom, where a thumb reaches it, with the view button beside it unless a host has that. */
   const docked = useIsPhone();
+  const handheld = docked && !slot;
   const theme = useTheme();
   const found = cardIndexForSlug(cards, slug);
   const view: DeckView = found >= 0 ? "page" : "grid";
@@ -143,7 +145,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
     >
       {slot ? (
         createPortal(viewButton, slot)
-      ) : (
+      ) : handheld ? null : (
         <ChromeBar>
           <BackPill>{viewButton}</BackPill>
           <ThemeButton />
@@ -159,8 +161,10 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
         {view === "grid" ? `${cards.length} ${cards.length === 1 ? "component" : "components"}` : card?.title}
       </p>
       <CardDeck
-        header={<CatalogHeader search={docked ? undefined : search} />}
-        dock={docked ? focus => <SearchDock focus={focus} shown={active && view === "grid"}>{search}</SearchDock> : undefined}
+        header={<CatalogHeader mark={handheld ? <HomeMark /> : undefined}>{handheld ? <ThemeCorner /> : docked ? null : search}</CatalogHeader>}
+        dock={docked ? focus => (
+          <SearchDock focus={focus} shown={active && view === "grid"} beside={handheld ? viewButton : undefined}>{search}</SearchDock>
+        ) : undefined}
         dockRoom={docked ? DOCK_ROOM : undefined}
         empty={
           <Status>

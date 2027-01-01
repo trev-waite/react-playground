@@ -1,4 +1,4 @@
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useInsertionEffect, useSyncExternalStore } from "react";
 
 /** Matches the knight site's mobile layout boundary. */
 const PHONE_QUERY = "(max-width: 768px)";
@@ -26,7 +26,8 @@ export function useIsPhone(): boolean {
 export function useDocumentScroll(enabled: boolean): boolean {
   const active = useIsPhone() && enabled;
 
-  useLayoutEffect(() => {
+  // Before any layout effect: cards measure themselves in theirs, and the mark changes their size.
+  useInsertionEffect(() => {
     if (!active) return;
     const root = document.documentElement;
     const restoration = history.scrollRestoration;

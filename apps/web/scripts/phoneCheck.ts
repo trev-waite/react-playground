@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { chromium, type Locator, type Page } from "playwright";
 import { preview } from "vite";
-import { livePath } from "../src/lib/liveRoutes.ts";
+import { codePath, HOME_URL, livePath } from "../src/lib/liveRoutes.ts";
 import type { SourceFile } from "../src/lib/types.ts";
 import { readLiveCards } from "../vite/liveCards.ts";
 import { FRONT_PITCH, FRONT_YAW, orbitRadiansPerPixel } from "../src/live/particles/GandalfHologram/orbit.ts";
@@ -476,6 +476,8 @@ async function checkGallery() {
   await page.getByRole("button", { name: "Filter components, Graphics" }).waitFor();
   const kept = await page.evaluate(() => scrollY);
   if (kept !== 180) failures.push(`Choosing a category should leave the scroll at 180px, not move it to ${kept}px.`);
+  // Scrolling may have folded the search over its filters. Focus opens it.
+  await search.focus();
   await page.getByRole("button", { name: "Filter components, Graphics" }).tap();
   await page.getByRole("button", { name: "All", exact: true }).tap();
   if (await page.locator("article[data-deck-card]").count() !== cards.length) {
@@ -506,8 +508,8 @@ async function checkGallery() {
   if (!await comesTrue(page, () => location.pathname !== "/", undefined)) failures.push("After the open filters are swiped off screen, the first tap on a card should open it.");
   await page.goto(url!);
 
-  // With no results the page is at its shortest, and the open filters must still fit on it.
-  await search.fill("no-such-component-123");
+  // With no results the page is at its shortest, and the open filters must still fit on it. Words longer than the field must not close them.
+  await search.fill("no component has a name anywhere near as long as this");
   await page.getByRole("button", { name: "Filter components, All" }).tap();
   await filters.evaluate(panel => Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished)).then(() => undefined));
   const unreachable = await filters.getByRole("button").evaluateAll(options => options
@@ -521,16 +523,27 @@ async function checkGallery() {
   await page.getByRole("button", { name: "Clear filters" }).tap();
 
   // iOS's own bottom search bar is 48px tall, 28px in from each side. It rests low, where a thumb reaches it, 16px above the safe area.
+  // The view button ends the row, as tall as the search and 8px from it.
   const docked = await page.evaluate(() => {
     let dock = document.querySelector<HTMLElement>('[role="search"]');
     while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
     const { left, right, height, bottom } = dock!.getBoundingClientRect();
-    return { left, right: innerWidth - right, height, bottom: innerHeight - bottom };
+    const button = document.querySelector('button[aria-pressed][aria-label^="Back to"]')!.getBoundingClientRect();
+    return {
+      left,
+      right: innerWidth - button.right,
+      height,
+      bottom: innerHeight - bottom,
+      beside: Math.max(Math.abs(button.left - right - 8), Math.abs(button.top - (bottom - height)), Math.abs(button.bottom - bottom), Math.abs(button.width - height)),
+    };
   });
+  if (docked.beside > 0.5) failures.push(`The view button should be a 48px circle 8px after the docked search, not ${docked.beside.toFixed(1)}px off that.`);
   if (Math.max(Math.abs(docked.left - 28), Math.abs(docked.right - 28), Math.abs(docked.height - 48)) > 0.5) {
     failures.push(`The docked search should match iOS's at 48px tall and 28px from each side, not ${docked.height}px tall, ${docked.left}px and ${docked.right}px in.`);
   }
   if (Math.abs(docked.bottom - 16) > 0.5) failures.push(`The docked search should rest 16px above the bottom of the screen, not ${docked.bottom}px.`);
+
+  await checkSearchFold(page);
 
   // Opening a card from the grid, the search grows and rises onto its caption bar, and hands over to it there.
   const [opened] = cards;
@@ -542,6 +555,89 @@ async function checkGallery() {
   }
 
   await page.close();
+}
+
+/** The bar the search rests in, once it has stopped folding. */
+function searchBarWidth(page: Page, wanted: "folded" | "open") {
+  return comesTrue(page, wanted => {
+    let dock = document.querySelector<HTMLElement>('[role="search"]');
+    while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
+    const width = dock!.firstElementChild!.getBoundingClientRect().width;
+    return Math.abs(width - (wanted === "folded" ? 48 : dock!.getBoundingClientRect().width)) < 0.5;
+  }, wanted);
+}
+
+/** Waits out a swipe's glide: a tap during it only stops it. */
+function stopsScrolling(page: Page) {
+  return page.evaluate(() => new Promise<void>(rested => {
+    let last = NaN;
+    let still = 0;
+    const look = () => {
+      still = scrollY === last ? still + 1 : 0;
+      last = scrollY;
+      if (still < 10) requestAnimationFrame(look);
+      else rested();
+    };
+    look();
+  }));
+}
+
+/** Scrolling down folds the search into a circle and scrolling up opens it, as iOS does with its own bars. */
+async function checkSearchFold(page: Page) {
+  const search = page.getByRole("searchbox", { name: "Search components" });
+  const finger = await page.context().newCDPSession(page);
+  const swipe = async (from: number, to: number) => {
+    for (let step = 0; step <= 12; step++) {
+      await finger.send("Input.dispatchTouchEvent", { type: step ? "touchMove" : "touchStart", touchPoints: [{ x: 200, y: from + (to - from) * step / 12 }] });
+    }
+    await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await swipe(600, 200);
+  if (!await searchBarWidth(page, "folded")) failures.push("Scrolling down the grid should fold the search into a 48px circle.");
+  // Where the bar was, the grid shows again, and a tap there is its own.
+  const covered = await page.evaluate(() => {
+    let dock = document.querySelector<HTMLElement>('[role="search"]');
+    while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
+    const { left, right, top, bottom } = dock!.getBoundingClientRect();
+    return dock!.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+  });
+  if (covered) failures.push("With the search folded, the room it gave up should take taps for the grid under it.");
+  await swipe(300, 420);
+  if (!await searchBarWidth(page, "open")) failures.push("Scrolling up the grid should open the search again.");
+  await swipe(600, 200);
+  await searchBarWidth(page, "folded");
+  await stopsScrolling(page);
+  await page.touchscreen.tap(52, PHONE.viewport.height - 40);
+  if (!await comesTrue(page, () => document.activeElement instanceof HTMLInputElement, undefined) || !await searchBarWidth(page, "open")) {
+    failures.push("Tapping the folded search should open it with its field ready to type in.");
+  }
+  await search.evaluate(field => field.blur());
+
+  // As a screen reader presses it: a click with no finger, on a button that may have focus already. At rest, since a page still coasting closes the filters.
+  const filters = page.getByRole("button", { name: /^Filter components/ });
+  await filters.focus();
+  await swipe(600, 300);
+  if (!await searchBarWidth(page, "folded")) failures.push("Scrolling down with the filter button focused should still fold the search.");
+  await stopsScrolling(page);
+  await filters.evaluate(button => (button as HTMLElement).click());
+  if (!await searchBarWidth(page, "open") || await filters.getAttribute("aria-expanded") !== "true") {
+    failures.push("Pressing the folded search's filter button should open the search with its filters.");
+  }
+
+  // Folded, it still grows onto the caption bar of the card it opens, and the view button lands beside that.
+  // On the grid, above the open filters: a swipe on them is theirs.
+  await swipe(400, 100);
+  if (!await searchBarWidth(page, "folded")) failures.push("Scrolling on from the open filters should fold the search again.");
+  await stopsScrolling(page);
+  const shown = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.find(article => {
+    const { top, bottom } = article.getBoundingClientRect();
+    return top >= 0 && bottom <= innerHeight - 80;
+  })?.getAttribute("data-deck-card") ?? null);
+  if (!shown) throw new Error("No card is whole on screen to open with the search folded.");
+  const landed = await captionHandoffGap(page, shown);
+  if (landed > 0.5) failures.push(`Opening ${shown} with the search folded, the search ends ${landed.toFixed(1)}px off its caption bar.`);
+  await page.goto(url!);
+  await search.waitFor();
 }
 
 /** Every `step`th card's page from the `from`th: at rest, its preview fits unscaled, clear of the toolbars and the pages beside it. */
@@ -561,6 +657,15 @@ async function checkCards(from: number, step: number) {
       const rest = dock!.getBoundingClientRect();
       return Math.abs((bar.left + bar.right) / 2 - (rest.left + rest.right) / 2);
     });
+    const gap = await card.evaluate(article => {
+      const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
+      const button = document.querySelector('button[aria-label="Show all components"]')!.getBoundingClientRect();
+      const last = article.querySelector(":scope > footer > button:last-child")!.getBoundingClientRect();
+      return { beside: button.left - bar.right, level: Math.abs((button.top + button.bottom) / 2 - (last.top + last.bottom) / 2) };
+    });
+    if (Math.abs(gap.beside - 8) > 0.5 || gap.level > 1.5) {
+      failures.push(`On ${title}'s page the view button should sit 8px after the caption bar, level with its buttons, not ${gap.beside.toFixed(1)}px after and ${gap.level.toFixed(1)}px off.`);
+    }
     if (apart > 0.5) failures.push(`${title}'s caption bar is centered ${apart.toFixed(1)}px off the search, so the search cannot grow straight into it.`);
     const beside = await besideShown(page);
     if (beside.length) failures.push(`On ${title}'s page at rest, ${beside.join(" and ")} show beside it, under where Safari's toolbars sit.`);
@@ -1166,6 +1271,87 @@ async function checkLetterpress() {
   await page.close();
 }
 
+/** The initials at the top of the grid: a tap turns TS to TW, in its place, and follows them home; coming back turns them to TS again. */
+async function checkHomeMark() {
+  const page = await checkedPage(browser, PHONE);
+  // No content at first, which leaves the browser on the page to look at the mark after a tap.
+  let answers = false;
+  await page.route(`${HOME_URL}/**`, route => route.fulfill(answers ? { contentType: "text/html", body: "<title>Home</title>" } : { status: 204 }));
+  await page.goto(url!);
+  await page.locator("article[data-deck-card]").first().waitFor();
+  const mark = page.getByRole("link", { name: "back to trevorwaite.com" });
+  const reads = (letter: string) => comesTrue(page, letter => {
+    const letters = Array.from(document.querySelectorAll<HTMLElement>("a[aria-label$='trevorwaite.com'] span > span")).filter(each => each.textContent);
+    const shown = letters.filter(each => getComputedStyle(each).opacity !== "0");
+    return shown.length === 1 && shown[0]!.textContent === letter && getComputedStyle(shown[0]!).filter === "none";
+  }, letter);
+  const box = await mark.boundingBox();
+  if (!box || box.width < 44 || box.height < 44) failures.push(`The TS mark should be at least 44px each way to tap, not ${box?.width}x${box?.height}.`);
+  if (!(await reads("S"))) failures.push("The mark at the top of the grid should read TS, its S sharp.");
+  const pageshow = (persisted: boolean) => page.evaluate(persisted => dispatchEvent(new PageTransitionEvent("pageshow", { persisted })), persisted);
+  await mark.tap();
+  await pageshow(false);
+  if (!(await reads("W"))) failures.push("A tap on the TS mark should turn it to TW, and the page's own first load ending should not turn it back.");
+  await pageshow(true);
+  if (!(await reads("S"))) failures.push("Shown again from the browser's cache, the mark should read TS again.");
+  answers = true;
+  await mark.tap();
+  const home = await page.waitForURL(`${HOME_URL}/**`, { timeout: SETTLE_TIMEOUT_MS }).then(() => true, () => false);
+  if (!home) failures.push(`A tap on the TS mark should go to ${HOME_URL}; it is at ${page.url()}.`);
+  await page.goBack();
+  if (!(await reads("S"))) failures.push("Back from the main site, the mark should read TS again.");
+  await page.close();
+}
+
+/** Safari matches a toolbar to a dialog, or its backdrop whatever its color, under the middle of that edge, 4px in (WebKit's LocalFrameView::fixedContainerEdges). */
+async function checkDialogEdges(page: Page, where: string) {
+  const met = await page.evaluate(() => {
+    const edges = { top: 4, bottom: innerHeight - 4 };
+    return Object.entries(edges).flatMap(([edge, y]) => (document.elementFromPoint(innerWidth / 2, y)?.closest("dialog") ? [edge] : []));
+  });
+  if (met.length) failures.push(`On a phone, ${where} or its backdrop meets the ${met.join(" and ")} of the screen, so Safari's toolbars turn solid there.`);
+}
+
+/** The code sheet leaves Safari's toolbars glass, and its buttons put each file's code, and a prompt whose links answer, on the clipboard. */
+async function checkCodeSheet() {
+  const page = await checkedPage(browser, PHONE);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const slug = "controls";
+  const card = await openPage(page, slug);
+  await card.getByRole("button", { name: "Code" }).tap();
+  const sheet = page.locator("dialog[open]");
+  await sheet.getByRole("button", { name: "Copy code" }).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  await checkDialogEdges(page, "the code sheet");
+
+  const read = async (format: "json" | "md") => {
+    const response = await page.request.get(new URL(codePath(slug, format), url).href);
+    if (!response.ok()) throw new Error(`The ${format} code of ${slug} answered ${response.status()}.`);
+    return response.text();
+  };
+  const copied = async (name: string) => {
+    const button = sheet.getByRole("button", { name });
+    await button.tap();
+    if (!(await comesTrue(page, name => document.querySelector(`dialog[open] [aria-label="${name}"]`)?.getAttribute("data-state") === "copied", name))) {
+      failures.push(`${name} in the code sheet should say it copied.`);
+    }
+    return page.evaluate(() => navigator.clipboard.readText());
+  };
+  const files = JSON.parse(await read("json")) as SourceFile[];
+  const download = await read("md");
+  const tabs = sheet.getByRole("tab");
+  if (await tabs.count() !== files.length) failures.push(`The code sheet should have a tab for each of ${slug}'s ${files.length} files, not ${await tabs.count()}.`);
+  for (const [index, file] of files.entries()) {
+    await tabs.nth(index).tap();
+    if (await copied("Copy code") !== file.code) failures.push(`Copy code should copy ${file.name} exactly.`);
+    if (!download.includes(file.code.trim())) failures.push(`The download ${slug}'s prompt links to should hold ${file.name}.`);
+  }
+  const prompt = await copied("Copy prompt");
+  for (const path of [codePath(slug, "md"), livePath(slug)]) {
+    if (!prompt.split("\n").some(line => line.endsWith(` ${new URL(path, url).href}`))) failures.push(`The copied prompt should link to ${path}.`);
+  }
+  await page.close();
+}
+
 /**
  * With Safari's toolbars collapsed, the search still lands on the caption bar it
  * hands over to, and the pages beside a resting page stay out of sight, now
@@ -1337,6 +1523,8 @@ const parts: Part[] = [
   ["grid", checkGallery],
   cardShare(2),
   ["collapsed toolbars", checkCollapsedToolbars],
+  ["TS mark", checkHomeMark],
+  ["code sheet", checkCodeSheet],
   ["Measured Boxes without WebGPU", checkBoxSupport],
   ...BOXES.map((box): Part => [`${box[0]} under a finger`, () => checkBoxGestures(box)]),
   ["compact hologram", checkCompactHologram],
@@ -1360,4 +1548,4 @@ if (failures.length > 0) {
   console.error(`Phone or standalone checks failed.\n${failures.map(line => `  ${line}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, touch targeting works in Spacing Tidy, Focus Pull, Curve, Particle Text, Letterpress, Tiny Worlds, the four measured boxes, and F1 Aero, Tactile Controls' menu opens clear of its neighbors, and the hologram fits compact screens, large text, and a standalone host.`);
+console.log(`Every card fits its ${PHONE.viewport.width}px phone page under glass toolbars, the search, caption bar, and code sheet morph as one bar with Safari's toolbars collapsed, the TS mark leads home, the code sheet copies its code and prompt, touch targeting works in Spacing Tidy, Focus Pull, Curve, Particle Text, Letterpress, Tiny Worlds, the four measured boxes, and F1 Aero, Tactile Controls' menu opens clear of its neighbors, and the hologram fits compact screens, large text, and a standalone host.`);

@@ -1,3 +1,24 @@
+/* 0 open, 1 folded into a circle at its near end. SearchDock sets it on the bar and on its face. It does not
+   inherit, or every frame of a fold would restyle all the filters inside. */
+@property --dock-fold {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* The search and the button beside it, each fixed on its own, share --keyboard. */
+.row {
+  --beside-room: calc(var(--dock-height) + var(--space-1));
+}
+
+.dock,
+.beside {
+  position: fixed;
+  z-index: 60;
+  bottom: calc(var(--dock-inset) + var(--safe-bottom));
+  height: var(--dock-height);
+}
+
 /* Floats just below where the open card's caption bar rests, and is that bar while the
    card flies: the bottom bar's morph from search to caption (see ../bar/morph.ts),
    0 on the grid and 1 on the page. SearchDock draws it; this sheet reads its frame:
@@ -13,34 +34,38 @@
   --dock-bar: color-mix(in oklab, color-mix(in oklab, var(--from-bar), var(--to-bar) calc(var(--morph-paint) * 100%)) calc(100% - var(--dock-thin) * 100%), transparent);
   --dock-edge: color-mix(in oklab, var(--from-edge), var(--to-edge) calc(var(--morph-paint) * 100%));
 
-  position: fixed;
-  z-index: 60;
-  /* As far from the screen's sides as iOS's own bottom search bar, off the
-     8px grid to match it. */
-  left: calc(28px + var(--safe-left));
-  right: calc(28px + var(--safe-right));
-  bottom: calc(var(--dock-inset) + var(--safe-bottom));
+  left: calc(var(--dock-side) + var(--safe-left));
+  right: calc(var(--dock-side) + var(--safe-right));
   display: flex;
   align-items: center;
-  height: var(--dock-height);
   padding-inline: var(--space-1);
+}
+
+.row[data-paired] .dock {
+  right: calc(var(--dock-side) + var(--beside-room) + var(--safe-right));
+}
+
+/* Folded, only the circle takes a tap: the cards show, and open, where the rest of the bar was. */
+.dock[data-folded] {
+  pointer-events: none;
 }
 
 /* Over the keyboard while the search has it up; the keyboard covers the home
    indicator. SearchDock sets --keyboard. Once the search lets go, the dock is
    back at its rest, where a card's caption bar rises from as the card opens. */
-.dock:focus-within:not([inert]) {
+.dock:focus-within:not([inert]),
+.dock:focus-within:not([inert]) + .beside {
   bottom: calc(var(--dock-inset) + max(var(--safe-bottom), var(--keyboard, 0px)));
 }
 
 /* On the grid the bar is denser glass than a caption bar, so the filters that
    rise out of it read as one sheet over the cards, not the cards' shapes. */
-.dock[data-from="light"] {
+:is(.dock, .beside)[data-from="light"] {
   --from-bar: rgb(255 255 255 / 0.96);
   --from-edge: rgb(28 36 48 / 0.06);
 }
 
-.dock[data-from="dark"] {
+:is(.dock, .beside)[data-from="dark"] {
   --from-bar: rgb(36 39 46 / 0.97);
   --from-edge: rgb(255 255 255 / 0.08);
 }
@@ -52,12 +77,12 @@
 }
 
 /* The caption bar's colors, as each card theme sets them in DeckCard.module.css. */
-.dock[data-to="light"] {
+:is(.dock, .beside)[data-to="light"] {
   --to-bar: rgb(255 255 255 / 0.9);
   --to-edge: rgb(28 36 48 / 0.06);
 }
 
-.dock[data-to="dark"] {
+:is(.dock, .beside)[data-to="dark"] {
   --to-bar: rgb(32 35 42 / 0.84);
   --to-edge: rgb(255 255 255 / 0.08);
 }
@@ -66,7 +91,7 @@
    the fixed dock, so Safari has none to sample. */
 .surface {
   position: absolute;
-  inset: 0;
+  inset: 0 calc((100% - var(--dock-height)) * var(--dock-fold)) 0 0;
   border: 1px solid var(--dock-edge);
   border-radius: var(--space-4);
   background: var(--dock-bar);
@@ -115,8 +140,56 @@
   flex: 1;
   min-width: 0;
   opacity: calc(1 - var(--dock-out));
-  transform: scale(calc(1 - var(--dock-out) * 0.04));
+  /* Folding carries the icon the last 6px to the middle of the circle. */
+  transform: translateX(calc(var(--dock-fold) * -6px)) scale(calc(1 - var(--dock-out) * 0.04));
   transform-origin: left center;
+}
+
+/* The button at the end of the row, a circle of the bar's own glass that turns to the
+   open card's caption colors with it. Painted on a pseudo-element, so Safari has no
+   fixed fill to sample. */
+.beside {
+  --chrome-control: var(--dock-height);
+  --chrome-ink: light-dark(#171b23, #f5f7fa);
+
+  right: calc(var(--dock-side) + var(--safe-right));
+  display: flex;
+  border-radius: 50%;
+  isolation: isolate;
+  color: var(--chrome-ink);
+  transition: color 240ms var(--ease-out);
+}
+
+/* Up and inward: below or centered, the hint would leave the screen. */
+.beside [role="tooltip"] {
+  inset: auto 0 calc(100% + var(--space-1)) auto;
+  translate: none;
+}
+
+.beside[data-from="light"]:not([data-to]),
+.beside[data-to="light"] {
+  color-scheme: light;
+}
+
+.beside[data-from="dark"]:not([data-to]),
+.beside[data-to="dark"] {
+  color-scheme: dark;
+}
+
+.beside::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--to-edge, var(--from-edge));
+  border-radius: inherit;
+  background: var(--to-bar, var(--from-bar));
+  box-shadow: var(--chrome-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  transition:
+    background-color 240ms var(--ease-out),
+    border-color 240ms var(--ease-out);
 }
 
 /* Opaque, in the site's colors, as the caption bar is here. */
@@ -125,8 +198,20 @@
     --dock-bar: var(--card-surface);
   }
 
-  .surface {
+  .beside::before {
+    background: var(--card-surface);
+  }
+
+  .surface,
+  .beside::before {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .beside,
+  .beside::before {
+    transition: none;
   }
 }

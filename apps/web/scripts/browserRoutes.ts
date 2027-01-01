@@ -915,6 +915,7 @@ async function checkPressEdges(page: Page) {
   await page.goto(`${origin}/controls`);
   await settle(page, current => isPageOf(current, "controls") && !current.flying);
   await press("Stepper", page.getByRole("button", { name: "Increase Gap" }));
+  await press("Twin Buttons", page.getByRole("button", { name: "Show all", exact: true }));
 }
 
 /** Digits already rolling stop at the first change after the visitor asks for less motion. */
@@ -989,9 +990,9 @@ async function checkCatalog(catalog: Page) {
     expect((await state(catalog)).path === "/", "Closing filters should keep the grid open.");
   }
   const view = catalog.getByRole("button", { name: `Back to ${first.title}`, exact: true });
-  expect(await catalog.getByRole("link", { name: "Back to trevorwaite.com" }).isVisible(), "The back link should be visible in the grid.");
+  expect(await catalog.getByRole("link", { name: /back to trevorwaite\.com/i }).isVisible(), "The back link should be visible in the grid.");
   await view.click();
-  expect(isPageOf(await settle(catalog, current => current.layout === "pages"), first.slug), "The top view button should open the current card.");
+  expect(isPageOf(await settle(catalog, current => current.layout === "pages"), first.slug), "The view button should open the current card.");
   await catalog.getByRole("button", { name: "Show all components" }).click();
   await settle(catalog, current => current.layout === "grid");
   await catalog.keyboard.press("/");
@@ -1004,6 +1005,8 @@ async function checkCatalog(catalog: Page) {
   expect(await catalog.locator("article[data-deck-card]").count() === cards.length, "Clearing an empty search should restore the phone grid.");
   // From the grid's end, where narrowing it pulls the scroll up with it.
   await catalog.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  // Down there the search may have folded into a circle that covers its filters. Focus opens it.
+  await search.focus();
   await filter.click();
   const shown = () => catalog.locator("article[data-deck-card]").count();
   await catalog.getByRole("button", { name: "Interface", exact: true }).click();
