@@ -2,7 +2,7 @@ import { Mesh, STRIDE } from "../../src/live/shaders/TinyWorlds/mesh";
 import type { Diorama } from "../../src/live/shaders/TinyWorlds/scene";
 
 /** The static set's triangles as the browser draws them, with each one's color, material and outward normal. */
-export function soup(scene: Diorama) {
+export function soup(scene: Pick<Diorama, "build" | "triangles">) {
   const mesh = new Mesh(scene.triangles ?? 25000);
   scene.build(mesh);
   const v = mesh.vertices();

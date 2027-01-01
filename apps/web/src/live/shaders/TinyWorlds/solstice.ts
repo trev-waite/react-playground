@@ -675,7 +675,7 @@ export const solstice: Diorama = {
     },
   },
   camera: { yaw: -0.539, tilt: 0.213, centerY: 4.53, centerDepth: 0.62, focus: -0.086, frame: [32.46, 20.4] },
-  art: { prepass: true, lightMap: loungeLight, fragment: poster, post: paper, reflection: true },
+  art: { prepass: true, lightMap: loungeLight, fragment: poster, post: paper, reflection: 2 },
   build: garden,
   glass(m) {
     m.material = 3;

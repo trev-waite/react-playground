@@ -34,10 +34,11 @@ test("a packed bake unpacks to the same levels, including steps too large for on
 
 test("every baked world's light was baked from the set it draws now", async () => {
   for (const scene of await Promise.all(worlds.map(openWorld))) {
-    const { light } = scene;
-    if (!light) continue;
-    expect(fingerprint(soup(scene).points), `${scene.name} changed since its light was baked; run bun run worlds:light`).toBe(
-      light.fingerprint,
-    );
+    for (const set of [scene, scene.closeup]) {
+      if (!set?.light) continue;
+      expect(fingerprint(soup(set).points), `${scene.name} changed since its light was baked; run bun run worlds:light`).toBe(
+        set.light.fingerprint,
+      );
+    }
   }
 });

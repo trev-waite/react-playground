@@ -13,13 +13,22 @@ import { tracer } from "./light/trace";
 import { pack } from "./light/pack";
 import { fingerprint, soup } from "./light/soup";
 import { glow } from "./light/glow";
-import { GLOW, radiance } from "../src/live/shaders/TinyWorlds/rainlight";
+import { GLOW, radiance } from "../src/live/shaders/TinyWorlds/materials";
 
-const CELL = 0.75;
 const RAYS = 160;
-const REACH = 36;
 
-type World = { file: string; name: string; sky: number[]; sun: number[]; radiance?: Readonly<Record<number, number>> };
+type World = {
+  file: string;
+  name: string;
+  sky: number[];
+  sun: number[];
+  radiance?: Readonly<Record<number, number>>;
+  /** Width of a cell, how far a ray looks, and how many lights each cell tries. */
+  grid?: { cell: number; reach: number; samples: number };
+  /** Bakes the finer set drawn up close, not the whole world. */
+  closeup?: boolean;
+};
+const tabletop = { cell: 0.75, reach: 36, samples: 64 };
 const worlds: Record<string, World> = {
   reach: { file: "reach", name: "reach", sky: [0.66, 0.78, 0.92], sun: [1.15, 1.02, 0.86] },
   halftone: { file: "halftone", name: "halftone", sky: [0.62, 0.38, 0.62], sun: [1.05, 0.62, 0.52] },
@@ -28,7 +37,8 @@ const worlds: Record<string, World> = {
   cay: { file: "cay", name: "cay", sky: [0.18, 0.32, 0.58], sun: [0.38, 0.61, 0.92] },
   solstice: { file: "solstice", name: "solstice", sky: [0.74, 0.74, 0.76], sun: [1.2, 1.0, 0.78] },
   // Lit by its own signs and windows. The shader adds the sky, so nothing here counts it twice.
-  nightshift: { file: "nightshift", name: "nightshift", sky: [0, 0, 0], sun: [0, 0, 0], radiance },
+  nightshift: { file: "nightshift", name: "nightshift", sky: [0, 0, 0], sun: [0, 0, 0], radiance, closeup: true },
+  metropolis: { file: "nightshift", name: "nightshift", sky: [0, 0, 0], sun: [0, 0, 0], radiance, grid: { cell: 12, reach: 200, samples: 96 } },
 };
 
 /** Directions spread evenly over the sphere. */
@@ -45,10 +55,11 @@ for (const key of picked.length ? picked : Object.keys(worlds)) {
   const world = worlds[key];
   if (!world) throw new Error(`No world named ${key}.`);
   const scene = (await import(path.join(root, `${world.file}.ts`)))[world.name];
-  const set = soup(scene);
+  const { cell: CELL, reach: REACH, samples } = world.grid ?? tabletop;
+  const set = soup(world.closeup ? scene.closeup : scene);
   const { points, colors, normals } = set;
   const { cast } = tracer(points);
-  const signs = world.radiance && glow(set, world.radiance, cast);
+  const signs = world.radiance && glow(set, world.radiance, cast, { samples, nearest: CELL * 0.53 });
   const [sx, sz] = scene.art?.sun ?? [-0.55, 0.38];
   const toSun = normalize([sx, 1, sz]);
 
@@ -137,7 +148,7 @@ for (const key of picked.length ? picked : Object.keys(worlds)) {
   // Bounced light changes slowly across a room, so it takes a wider blur than the sky term.
   blur(size, bounce, 3);
   if (!signs) blur(size, bounce, 3);
-  const name = `${world.name}Light`;
+  const name = `${key}Light`;
   const texels = pack(
     size,
     i => bounce[i * 3]! / 2,
@@ -156,7 +167,7 @@ export const ${name} = {
 `;
   await writeFile(path.join(root, "bakes", `${name}.ts`), module);
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
-  console.log(`${scene.name}: ${size.join("×")} cells from ${points.length / 9} triangles in ${seconds}s`);
+  console.log(`${key}: ${size.join("×")} cells from ${points.length / 9} triangles in ${seconds}s`);
 }
 
 function normalize(v: number[]) {

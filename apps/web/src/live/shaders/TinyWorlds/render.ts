@@ -3,15 +3,17 @@ import { FULLSCREEN_VERTEX, beginLink, linkProgram, renderScale, uniformsOf, typ
 import { COCKPIT_FRAGMENT, COCKPIT_VERTEX } from "./cockpit";
 import type { Cockpit } from "./hover";
 import { HORIZON, PLINTH, SKY_PANEL } from "./horizon";
-import { packGeometry, STATIC_BYTES } from "./geometry";
+import { packGeometry, sortByFamily, STATIC_BYTES } from "./geometry";
 import { unpackLight, type BakedLight } from "./light";
 import { Mesh, STRIDE } from "./mesh";
-import { framing, viewScale, type ArtDirection, type Camera, type Diorama, type Finishes, type Motion, type RigidBody } from "./scene";
+import { CLOSE, framing, viewScale, type ArtDirection, type Camera, type Diorama, type Finishes, type Motion, type RigidBody, type Shading } from "./scene";
 
 const SHADOW_SIZE = 1536;
 const LIGHT = `
 uniform vec2 sunSlope;
+uniform float reach;
 vec3 sunlight(vec3 p) {
+  p /= reach;
   return vec3((p.x - sunSlope.x*p.y) / 25., (p.z - sunSlope.y*p.y) / 21., (11.-p.y)/16.);
 }`;
 
@@ -23,7 +25,7 @@ uniform bool overhead;
 void main() {
   vec3 p = (model * vec4(vertex,1.)).xyz;
   vec3 pos = sunlight(p);
-  if (overhead) pos.xy = p.xz / 16.;
+  if (overhead) pos.xy = p.xz / (16.*reach);
   gl_Position = vec4(pos, 1.);
 }`;
 
@@ -36,7 +38,8 @@ uniform vec4 view;
 uniform mat4 model;
 uniform bool mirror;
 uniform bool emissive;
-flat out int material;
+// A plain value: Safari rewrites the index buffer for every range drawn with a flat one.
+out float kind;
 uniform bool rigid;
 uniform bool backdrop;
 uniform mat3 basis;
@@ -44,6 +47,8 @@ uniform vec3 eye;
 uniform bool riding;
 uniform vec2 center;
 uniform vec4 frame;
+// The depth pass links this same source to an empty fragment shader, and both must agree to the last bit.
+invariant gl_Position;
 out vec3 albedo;
 out vec3 uvShadow;
 out vec3 shade;
@@ -58,7 +63,8 @@ void main() {
     worldPos = riding ? basis * vec3(p,1.) : vec3(p,0.);
     return;
   }
-  material = int(floor(light*.25+.5));
+  int material = int(floor(light*.25+.5));
+  kind = float(material);
   // Skip the enclosure in first person and in the mirrored instance below the road.
   if (emissive && (material == ${SKY_PANEL} || material == ${PLINTH}) && (riding || gl_InstanceID == 1)) {
     gl_Position = vec4(0.,0.,0.,1.);
@@ -76,7 +82,7 @@ void main() {
     vec3 point = (position-eye)*basis;
     gl_Position = vec4(point.xy*frame.xy,point.z-.08,point.z);
   } else {
-    gl_Position = vec4((offset - frame.zw) * frame.xy, -depth / 120., 1.);
+    gl_Position = vec4((offset - frame.zw) * frame.xy, -depth / (120.*reach), 1.);
   }
   if (mirror) position.y *= -1.;
   uvShadow = sunlight(position)*0.5 + 0.5;
@@ -137,9 +143,10 @@ float exposure(float width) {
 `;
 
 const SCENE_FRAGMENT = `${COMMON}
-flat in int material;
+in float kind;
 ${HORIZON}
 void main() {
+  int material = int(kind+.5);
   if (backdrop && !emissive) {
     vec3 ray=normalize(worldPos);
     float h=ray.y;
@@ -235,6 +242,8 @@ precision highp float;
 uniform sampler2D picture;
 uniform vec2 size;
 uniform vec3 lens;
+uniform float reach;
+uniform float softness;
 uniform float action;
 uniform bool emissive;
 uniform bool riding;
@@ -243,7 +252,7 @@ uniform highp sampler2D sceneDepth;
 uniform vec2 contact;
 float linearDepth(vec2 uv) {
   float z=textureLod(sceneDepth,uv,0.).x;
-  return riding?.04/max(.00001,1.-z):240.*z;
+  return riding?.04/max(.00001,1.-z):240.*reach*z;
 }
 // Estimate the angle enclosed by opposite samples. Slopes cancel on a plane.
 // Reject discontinuities before they can draw a dark rim around a silhouette.
@@ -258,7 +267,7 @@ float occlusion(vec2 uv,float blur) {
   vec2 pixelsTotal=vec2(textureSize(sceneDepth,0));
   uv=(floor(uv*pixelsTotal)+.5)/pixelsTotal;
   float z=linearDepth(uv);
-  if(z>=(riding?70.:239.99))return 1.;
+  if(z>=(riding?70.:239.99*reach))return 1.;
   vec2 texel=1./pixelsTotal;
   float unit=contact.x*(riding?z:1.);
   float pixels=clamp(floor(.064/unit+.5),2.,8.);
@@ -276,7 +285,7 @@ vec4 miniature(vec2 uv) {
   float focus = mix(lens.z, 0., lens.y);
   float amount = smoothstep(.102, .531, abs(height - focus));
   // Keep near entrances legible when inspecting the model and the horizon sharp on foot.
-  float radius = riding ? 0. : amount * lens.x * (height > focus ? .0038 : .0072);
+  float radius = riding ? 0. : softness * amount * lens.x * (height > focus ? .0038 : .0072);
   float level = max(0.,log2(max(radius, 1.)) - .55) + log2(float(textureSize(picture,0).x) / size.x);
   vec4 color = textureLod(picture, uv, level);
   if (radius > 0.35) {
@@ -328,32 +337,76 @@ void main() {
   }
 }`;
 
-function pipeline(gl: WebGL2RenderingContext, art?: ArtDirection) {
-  const geometry = beginLink(
-    gl,
-    SCENE_VERTEX,
-    art
-      ? `${COMMON}
-flat in int material;
-uniform bool mirror;
+const painted = (fragment: string, mirror = false) => `${COMMON}
+in float kind;
+const bool mirror=${mirror};
 uniform sampler2D reflected;
-uniform bool depthOnly;
 uniform vec2 resolution;
 uniform float seconds;
-${art.fragment}
+${fragment}
 void main() {
-  if (backdrop) { result = vec4(background(worldPos.xy), 1.); return; }
-  if(depthOnly){ result=vec4(0.);return; }
-  if (mirror && (worldPos.y <= 0. || material == 2)) discard;
+  ${/\bbackground\s*\(/.test(fragment) ? "if (backdrop) { result = vec4(background(worldPos.xy), 1.); return; }" : ""}
+  int material = int(kind+.5);
+  ${mirror ? "if (worldPos.y <= 0. || material == 2) discard;" : ""}
   if (additive) { result = vec4(albedo,1.); return; }
   vec3 n = surfaceNormal(worldPos);
   if (mirror) n = -n;
   result = surface(n, material);
-}`
-      : SCENE_FRAGMENT,
-  );
-  const lens = beginLink(
-    gl,
+}`;
+const SKY = (fragment: string) => `${COMMON}
+const bool mirror=false;
+uniform float seconds;
+${fragment}
+void main() { result = vec4(background(worldPos.xy), 1.); }`;
+
+const DEPTH_ONLY = "#version 300 es\nvoid main() {}";
+
+const SCENE_UNIFORMS = [
+  "view",
+  "model",
+  "rigid",
+  "center",
+  "frame",
+  "sun",
+  "sunSlope",
+  "reach",
+  "overhead",
+  "grain",
+  "lightMap",
+  "bakedLight",
+  "bakedOrigin",
+  "bakedSpan",
+  "streetLight",
+  "streetOrigin",
+  "streetSpan",
+  "emissive",
+  "eye",
+  "basis",
+  "riding",
+  "backdrop",
+  "additive",
+  "action",
+  "mirror",
+  "reflected",
+  "resolution",
+  "seconds",
+  "finishes",
+] as const;
+
+function pipeline(gl: WebGL2RenderingContext, art?: ArtDirection) {
+  const links: ReturnType<typeof beginLink>[] = [];
+  const begin = (vertex: string, fragment: string) => links.push(beginLink(gl, vertex, fragment)) - 1;
+  const scene = (fragment: string) => begin(SCENE_VERTEX, fragment);
+  const shade = ({ fragment, families = [], mirrored = fragment }: Shading) => ({
+    families,
+    shaders: [fragment, ...families.map(family => family.fragment)].map(source => scene(painted(source))),
+    mirror: art?.reflection ? scene(painted(mirrored, true)) : undefined,
+  });
+  const world = art ? shade(art) : { families: [], shaders: [scene(SCENE_FRAGMENT)], mirror: undefined };
+  const street = art?.closeup && shade(art.closeup);
+  const sky = art?.sky === undefined ? undefined : scene(SKY(art.sky));
+  const shape = art?.prepass ? scene(DEPTH_ONLY) : undefined;
+  const lens = begin(
     FULLSCREEN_VERTEX,
     art
       ? `${OUTPUT}
@@ -366,46 +419,23 @@ void main() {
   );
   return {
     art,
-    dispose() {
-      geometry?.dispose();
-      lens?.dispose();
-    },
+    dispose: () => links.forEach(link => link?.dispose()),
     finish() {
-      const scene = geometry?.finish() ?? null;
-      const finish = lens?.finish() ?? null;
-      if (!scene || !finish) {
-        gl.deleteProgram(scene);
-        gl.deleteProgram(finish);
+      const programs = links.map(link => link?.finish() ?? null);
+      if (programs.includes(null)) {
+        for (const program of programs) gl.deleteProgram(program);
         return null;
       }
-      const camera = uniformsOf(gl, scene, [
-        "view",
-        "model",
-        "rigid",
-        "center",
-        "frame",
-        "depthOnly",
-        "sun",
-        "sunSlope",
-        "overhead",
-        "grain",
-        "lightMap",
-        "bakedLight",
-        "bakedOrigin",
-        "bakedSpan",
-        "emissive",
-        "eye",
-        "basis",
-        "riding",
-        "backdrop",
-        "additive",
-        "action",
-        "mirror",
-        "reflected",
-        "resolution",
-        "seconds",
-        "finishes",
-      ] as const);
+      const used = <T extends number | undefined>(i: T) => {
+        const program = programs[i!]!;
+        return { program, at: uniformsOf(gl, program, SCENE_UNIFORMS) };
+      };
+      const kit = (set: typeof world) => ({
+        families: set.families,
+        shaders: set.shaders.map(used),
+        mirror: set.mirror === undefined ? undefined : used(set.mirror),
+      });
+      const finish = programs[lens]!;
       const post = uniformsOf(gl, finish, [
         "size",
         "lens",
@@ -415,11 +445,29 @@ void main() {
         "riding",
         "sceneDepth",
         "contact",
+        "reach",
+        "softness",
       ] as const);
-      return { scene, finish, camera, post };
+      const all = ({ shaders, mirror }: ReturnType<typeof kit>) => (mirror ? [...shaders, mirror] : shaders);
+      const far = kit(world), near = street ? kit(street) : far;
+      const backdrop = sky === undefined ? undefined : used(sky), depth = shape === undefined ? undefined : used(shape);
+      const always = [...all(far), ...[backdrop, depth].filter(shader => !!shader)];
+      return {
+        programs,
+        world: far,
+        street: near,
+        sky: backdrop,
+        shape: depth,
+        /** Every program that draws the scene from afar, and up close. */
+        scene: { far: always, near: near === far ? always : [...always, ...all(near)] },
+        finish,
+        post,
+      };
     },
   };
 }
+type Active = NonNullable<ReturnType<ReturnType<typeof pipeline>["finish"]>>;
+type Kit = Active["world"];
 
 export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
   const shadow = linkProgram(gl, SUN_VERTEX, "#version 300 es\nvoid main() {}");
@@ -444,28 +492,26 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 128, 128, 0, gl.RED, gl.UNSIGNED_BYTE, noise);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.activeTexture(gl.TEXTURE0);
-  type Part = { first: number; size: number; pose: RigidBody["pose"] };
-  type Span = Pick<Part, "first" | "size">;
-  let beyond: Span | undefined;
-  const cache = new Map<
-    Diorama,
-    {
-      geometry: ReturnType<typeof upload>;
-      count: number;
-      glazing: number;
-      beyond?: Span;
-      fit?: ReturnType<typeof framing>;
-      parts: Part[];
-    }
-  >();
-  let fit: ReturnType<typeof framing> | undefined;
-  let parts: Part[] = [];
+  type Span = { first: number; size: number };
+  /** A span sorted by family, with how much of it each takes. */
+  type Section = Span & { sizes: readonly number[] };
+  type Part = Section & { pose: RigidBody["pose"]; transform: Float32Array };
+  type Model = {
+    geometry: ReturnType<typeof upload>;
+    set: Section;
+    glazing: Span;
+    fit?: ReturnType<typeof framing>;
+    parts: Part[];
+    beyond?: Section;
+    closeup?: Section;
+    live?: Section;
+    haze?: Section;
+  };
+  const cache = new Map<Diorama, Model>();
+  let model: Model;
   const transform = new Float32Array(16);
   const animated = gl.createBuffer();
-  let scenery: ReturnType<typeof upload>;
   let current = initial;
-  let count = 0,
-    glazing = 0;
   const actors = new Mesh(4800);
   function attributes(compact: boolean) {
     const size = compact ? STATIC_BYTES : STRIDE * 4;
@@ -502,28 +548,44 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
   }
 
   const vao = gl.createVertexArray();
-  function draw(part?: Span) {
-    gl.bindVertexArray(scenery.vao);
+  function draw(part: Span) {
+    gl.bindVertexArray(model.geometry.vao);
     // The second instance supplies the planar reflection below Meridian's streets.
     gl.drawElementsInstanced(
       gl.TRIANGLES,
-      part?.size ?? count,
-      scenery.type,
-      (part?.first ?? 0) * scenery.stride,
+      part.size,
+      model.geometry.type,
+      part.first * model.geometry.stride,
       current.lighting === "emissive" ? 2 : 1,
     );
   }
-  function stream(
-    buffer: WebGLBuffer | null,
-    vertices?: Float32Array,
-    size = 0,
-    copies = current.lighting === "emissive" ? 2 : 1,
-  ) {
+  /** Runs `paintIt` once for each of a kit's programs that has something to draw, on the share that is its own. */
+  function byFamily({ shaders }: Kit, sizes: readonly number[], paintIt: (share: Span, shader: Kit["shaders"][number], family: number) => void) {
+    let first = 0;
+    for (const [family, size] of sizes.entries()) {
+      const shader = shaders[family]!;
+      if (size) {
+        gl.useProgram(shader.program);
+        paintIt({ first, size }, shader, family);
+      }
+      first += size;
+    }
+  }
+  function shade(kit: Kit, section: Section | undefined) {
+    if (section) byFamily(kit, section.sizes, ({ first, size }) => draw({ first: section.first + first, size }));
+  }
+  /** Shades a mesh built for this frame alone. */
+  function shadeNow(kit: Kit, vertices: Float32Array) {
+    if (!vertices.length) return;
+    const sizes = sortByFamily(vertices, kit.families);
+    fill(animated, vertices);
+    byFamily(kit, sizes, ({ first, size }) => gl.drawArraysInstanced(gl.TRIANGLES, first, size, current.lighting === "emissive" ? 2 : 1));
+  }
+  function fill(buffer: WebGLBuffer, vertices?: Float32Array) {
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     if (vertices) gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STREAM_DRAW);
     attributes(false);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices ? vertices.length / STRIDE : size, copies);
   }
 
   let dash:
@@ -566,10 +628,12 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     const { bank, steer, boost } = driver.instruments;
     gl.uniform4f(dash.mount, unit / width, unit / height, driver.kind === "plane" ? bank : -steer, boost);
     gl.uniform3fv(dash.accent, driver.accent);
-    stream(dash.buffer, undefined, dash.size, 2);
+    fill(dash.buffer);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, dash.size, 2);
   }
 
   const shadowSlope = gl.getUniformLocation(shadow, "sunSlope");
+  const shadowReach = gl.getUniformLocation(shadow, "reach");
   const overheadUniform = gl.getUniformLocation(shadow, "overhead");
   const shadowTransform = gl.getUniformLocation(shadow, "model");
   function shadowMap(side: number) {
@@ -626,14 +690,14 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
 
   let baked: WebGLTexture | null = null;
   let uploaded: ArtDirection["lightMap"];
-  const bounce = gl.createTexture();
-  let bounced: BakedLight | undefined;
-  function bake(light: BakedLight | undefined) {
-    if (light === bounced) return;
-    bounced = light;
+  const volumes = [6, 8].map(unit => ({ unit, map: gl.createTexture(), light: undefined as BakedLight | undefined, filled: false }));
+  function bake(volume: (typeof volumes)[number], light: BakedLight | undefined) {
+    if (volume.filled && light === volume.light) return;
+    volume.light = light;
+    volume.filled = true;
     const [nx, ny, nz] = light ? (light.size as [number, number, number]) : [1, 1, 1];
-    gl.activeTexture(gl.TEXTURE6);
-    gl.bindTexture(gl.TEXTURE_3D, bounce);
+    gl.activeTexture(gl.TEXTURE0 + volume.unit);
+    gl.bindTexture(gl.TEXTURE_3D, volume.map);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     // Without a bake, no bounced light and open sky everywhere.
     const texels = light ? unpackLight(light) : new Uint8Array([0, 0, 0, 255]);
@@ -644,7 +708,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       gl.texParameteri(gl.TEXTURE_3D, wrap, gl.CLAMP_TO_EDGE);
     gl.activeTexture(gl.TEXTURE0);
   }
-  bake(undefined);
+  for (const volume of volumes) bake(volume, undefined);
 
   let maps: WebGLTexture | null = null;
   let mapped: Finishes | undefined;
@@ -682,6 +746,32 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.activeTexture(gl.TEXTURE0);
   }
+  function assemble(next: Diorama): Model {
+    const mesh = new Mesh(next.triangles ?? 25000);
+    const section = (add: (mesh: Mesh) => void, kit?: Kit): Section => {
+      const first = mesh.vertices().length;
+      mesh.place(0, 0);
+      mesh.intensity = 1;
+      mesh.material = 0;
+      add(mesh);
+      const added = mesh.vertices().subarray(first);
+      return { first: first / STRIDE, size: added.length / STRIDE, sizes: sortByFamily(added, kit?.families) };
+    };
+    const maybe = (add: ((mesh: Mesh) => void) | undefined, kit?: Kit) => add && section(add, kit);
+    let table = 0;
+    const set = section(m => {
+      if ((!next.art || next.art.table) && next.lighting !== "emissive")
+        m.face(0xefece4, [-24, -1.31, 20], [24, -1.31, 20], [24, -1.31, -20], [-24, -1.31, -20]);
+      table = m.vertices().length;
+      next.build(m);
+    }, active.world);
+    const glazing = section(m => next.glass?.(m));
+    const fit = framing(mesh.vertices().subarray(table));
+    const parts = (next.bodies ?? []).map(body => ({ ...section(m => body.build(m), active.street), pose: body.pose, transform: new Float32Array(16) }));
+    const beyond = maybe(next.walk?.beyond, active.world);
+    const closeup = maybe(next.closeup?.build, active.street), live = maybe(next.closeup?.live, active.street), haze = maybe(next.closeup?.haze, active.world);
+    return { geometry: upload(mesh.vertices()), set, glazing, fit, parts, beyond, closeup, live, haze };
+  }
   function load(next: Diorama) {
     prepare(next);
     let program = programs.get(next.art);
@@ -716,59 +806,30 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.activeTexture(gl.TEXTURE0);
     }
-    bake(next.light);
+    bake(volumes[0]!, next.light);
+    bake(volumes[1]!, next.closeup?.light);
     drawFinishes(next.art?.finishes);
-    if (!next.art?.reflection) releaseMirror();
+    if (next.art?.reflection !== current.art?.reflection) releaseMirror();
     current = next;
-    let model = cache.get(next);
-    if (!model) {
+    const known = cache.get(next);
+    if (known) cache.delete(next);
       // Bound GPU residency when a host supplies a larger gallery.
-      if (cache.size >= 2) {
-        const oldest = cache.keys().next().value!;
-        cache.get(oldest)!.geometry.dispose();
-        cache.delete(oldest);
-      }
-      const mesh = new Mesh(next.triangles ?? 25000);
-      if ((!next.art || next.art.table) && next.lighting !== "emissive")
-        mesh.face(0xefece4, [-24, -1.31, 20], [24, -1.31, 20], [24, -1.31, -20], [-24, -1.31, -20]);
-      const start = mesh.vertices().length;
-      next.build(mesh);
-      const fixed = mesh.vertices().length / STRIDE;
-      mesh.place(0, 0);
-      mesh.material = 0;
-      next.glass?.(mesh);
-      const glazing = mesh.vertices().length / STRIDE - fixed;
-      const fit = framing(mesh.vertices().subarray(start));
-      const parts = (next.bodies ?? []).map(body => {
-        const first = mesh.vertices().length / STRIDE;
-        mesh.place(0, 0);
-        mesh.intensity = 1;
-        mesh.material = 0;
-        body.build(mesh);
-        return { first, size: mesh.vertices().length / STRIDE - first, pose: body.pose };
-      });
-      const first = mesh.vertices().length / STRIDE;
-      mesh.place(0, 0);
-      mesh.material = 0;
-      mesh.intensity = 1;
-      next.walk?.beyond?.(mesh);
-      const vertices = mesh.vertices();
-      const extension = next.walk?.beyond ? { first, size: vertices.length / STRIDE - first } : undefined;
-      model = { geometry: upload(vertices), count: fixed, glazing, fit, parts, beyond: extension };
-    } else cache.delete(next);
+    else if (cache.size >= 2) {
+      const oldest = cache.keys().next().value!;
+      cache.get(oldest)!.geometry.dispose();
+      cache.delete(oldest);
+    }
+    model = known ?? assemble(next);
     cache.set(next, model);
-    beyond = model.beyond;
-    fit = model.fit;
-    glazing = model.glazing;
-    parts = model.parts;
-    scenery = model.geometry;
-    count = model.count;
     if (next.lighting !== "emissive" && next.art?.shadows !== false) {
       const [sx, sz] = next.art?.sun ?? [-0.55, 0.38];
-      gl.useProgram(active.scene);
-      gl.uniform2f(active.camera.sunSlope, sx, sz);
+      for (const { program, at } of active.scene.near) {
+        gl.useProgram(program);
+        gl.uniform2f(at.sunSlope, sx, sz);
+      }
       gl.useProgram(shadow);
       gl.uniform2f(shadowSlope, sx, sz);
+      gl.uniform1f(shadowReach, next.camera.reach ?? 1);
       gl.enable(gl.DEPTH_TEST);
       for (const pass of [depth, canopy]) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, pass.target);
@@ -778,8 +839,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         actors.place(0, 0);
         actors.writeTransform(transform);
         gl.uniformMatrix4fv(shadowTransform, false, transform);
-        draw();
-        for (const [i, part] of parts.entries()) {
+        draw(model.set);
+        for (const [i, part] of model.parts.entries()) {
           if (!next.bodies?.[i]?.shadowAtRest) continue;
           const p = part.pose(0);
           actors.place(p.x, p.z, p.heading, p.altitude, p.bank, p.pitch);
@@ -834,71 +895,88 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
   function scaleFor(w: number, h: number, view: Camera) {
     h *= 1 - (view.footer ?? 0);
     const scale = viewScale(w, h, current);
-    return fit ? Math.min(scale, h / fit(view, current)) : scale;
+    return model.fit ? Math.min(scale, h / model.fit(view, current)) : scale;
   }
 
   let lastRoom: Camera["inside"];
+  let wasNear: unknown;
   function paint(view: Camera, seconds: number, moving: boolean, driver?: Cockpit, action = 0, paths?: Motion) {
     if (!width || !height) return;
-    const { scene, finish, camera, post } = active;
+    const { world, sky, shape, finish, post } = active;
     const scale = scaleFor(width, height, view);
     const perspective = driver ?? view.inside;
+    const reach = current.camera.reach ?? 1;
+    const near = perspective || view.zoom > CLOSE;
+    if (near !== wasNear) dirty = true;
+    wasNear = near;
     if (lastRoom !== view.inside) dirty = true;
     lastRoom = view.inside;
     moving ||= !!driver;
-    if (camera.action && action !== cachedAction) moving = true;
+    if (world.shaders[0]!.at.action && action !== cachedAction) moving = true;
     cachedAction = action;
     gl.viewport(0, 0, width, height);
-    gl.useProgram(scene);
     gl.enable(gl.DEPTH_TEST);
     gl.bindTexture(gl.TEXTURE_2D, depth.map);
-    gl.uniform1f(camera.action, action);
-    gl.uniform1f(camera.seconds, seconds);
-    gl.uniform1i(camera.sun, 0);
-    gl.uniform1i(camera.overhead, 1);
-    gl.uniform1i(camera.grain, 2);
-    gl.uniform1i(camera.lightMap, 4);
-    gl.uniform1i(camera.bakedLight, 6);
-    gl.uniform1i(camera.finishes, 7);
-    const { light } = current;
-    if (light) {
-      const [x, y, z] = light.origin as [number, number, number],
-        [nx, ny, nz] = light.size as [number, number, number];
-      gl.uniform3f(camera.bakedOrigin, x, y, z);
-      gl.uniform3f(camera.bakedSpan, nx * light.cell, ny * light.cell, nz * light.cell);
-    }
-    gl.uniform2f(camera.resolution, width, height);
-    gl.uniform1i(camera.reflected, 3);
     const emissive = current.lighting === "emissive";
-    gl.uniform1i(camera.emissive, Number(emissive));
-    gl.uniform1i(camera.riding, Number(!!perspective));
-    let units = 1 / (scale * view.zoom);
-    if (perspective) {
-      const focal = driver
-        ? Math.min(0.68 * height, 0.64 * width) * (1 - 0.14 * driver.instruments.boost)
-        : Math.min(height * 0.98, width * 0.66) * view.inside!.focal;
-      units = 1 / focal;
-      gl.uniformMatrix3fv(camera.basis, false, perspective.basis);
-      gl.uniform3fv(camera.eye, perspective.eye);
-      gl.uniform4f(camera.frame, (2 * focal) / width, (2 * focal) / height, 0, 0);
-    } else {
-      const radius = 31 * Math.cos(view.tilt);
-      gl.uniform3f(camera.eye, radius * Math.sin(view.yaw), 31 * Math.sin(view.tilt), radius * Math.cos(view.yaw));
-      gl.uniform4f(
-        camera.frame,
-        (2 * scale * view.zoom) / width,
-        (2 * scale * view.zoom) / height,
-        view.x,
-        view.y - height * (view.footer ?? 0) * 0.5 * units,
-      );
+    const focal = driver
+      ? Math.min(0.68 * height, 0.64 * width) * (1 - 0.14 * driver.instruments.boost)
+      : Math.min(height * 0.98, width * 0.66) * (view.inside?.focal ?? 1);
+    const units = 1 / (perspective ? focal : scale * view.zoom);
+    const street = near ? active.street : world;
+    for (const shader of near ? active.scene.near : active.scene.far) {
+      const { program, at: camera } = shader, mirror = shader === world.mirror || shader === street.mirror;
+      gl.useProgram(program);
+      gl.uniform1i(camera.mirror, Number(mirror));
+      gl.uniform1f(camera.action, action);
+      gl.uniform1f(camera.seconds, seconds);
+      gl.uniform1i(camera.sun, 0);
+      gl.uniform1i(camera.overhead, 1);
+      gl.uniform1i(camera.grain, 2);
+      gl.uniform1i(camera.lightMap, 4);
+      gl.uniform1i(camera.bakedLight, 6);
+      gl.uniform1i(camera.finishes, 7);
+      gl.uniform1i(camera.streetLight, 8);
+      gl.uniform1f(camera.reach, reach);
+      for (const [light, origin, span] of [
+        [current.light, camera.bakedOrigin, camera.bakedSpan],
+        [current.closeup?.light, camera.streetOrigin, camera.streetSpan],
+      ] as const) {
+        if (!light) continue;
+        const [x, y, z] = light.origin as [number, number, number],
+          [nx, ny, nz] = light.size as [number, number, number];
+        gl.uniform3f(origin, x, y, z);
+        gl.uniform3f(span, nx * light.cell, ny * light.cell, nz * light.cell);
+      }
+      gl.uniform2f(camera.resolution, width, height);
+      // The mirror pass draws into that image, so it may not hold it as well.
+      gl.uniform1i(camera.reflected, mirror ? 2 : 3);
+      gl.uniform1i(camera.emissive, Number(emissive));
+      gl.uniform1i(camera.riding, Number(!!perspective));
+      if (perspective) {
+        gl.uniformMatrix3fv(camera.basis, false, perspective.basis);
+        gl.uniform3fv(camera.eye, perspective.eye);
+        gl.uniform4f(camera.frame, (2 * focal) / width, (2 * focal) / height, 0, 0);
+      } else {
+        const radius = 31 * Math.cos(view.tilt);
+        gl.uniform3f(camera.eye, radius * Math.sin(view.yaw), 31 * Math.sin(view.tilt), radius * Math.cos(view.yaw));
+        gl.uniform4f(
+          camera.frame,
+          (2 * scale * view.zoom) / width,
+          (2 * scale * view.zoom) / height,
+          view.x,
+          view.y - height * (view.footer ?? 0) * 0.5 * units,
+        );
+      }
+      gl.uniform2f(camera.center, current.camera.centerY, current.camera.centerDepth);
+      gl.uniform4f(camera.view, Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.tilt), Math.sin(view.tilt));
     }
-    gl.uniform2f(camera.center, current.camera.centerY, current.camera.centerDepth);
-    gl.uniform4f(camera.view, Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.tilt), Math.sin(view.tilt));
+    const base = world.shaders[0]!, camera = base.at;
+    const detail = near ? model.closeup : undefined;
     // Reuse the static color and depth while the camera is still.
     if (dirty || moving) {
       if (current.art?.reflection) {
-        const w = Math.ceil(width / 2),
-          h = Math.ceil(height / 2);
+        const w = Math.ceil(width / current.art.reflection),
+          h = Math.ceil(height / current.art.reflection);
         if (!reflection) {
           reflection = { map: gl.createTexture(), depth: gl.createRenderbuffer(), target: gl.createFramebuffer() };
           gl.bindFramebuffer(gl.FRAMEBUFFER, reflection.target);
@@ -907,7 +985,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
           gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          // A ripple can look past the bottom of the picture. Clamped, it would smear the last row up the road.
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, reflection.map, 0);
           gl.bindRenderbuffer(gl.RENDERBUFFER, reflection.depth);
           gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
@@ -915,51 +994,57 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
           gl.activeTexture(gl.TEXTURE0);
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, reflection.target);
-        gl.uniform1i(camera.reflected, 2);
         gl.viewport(0, 0, w, h);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.uniform1i(camera.mirror, 1);
-        draw();
-        gl.uniform1i(camera.mirror, 0);
-        gl.uniform1i(camera.reflected, 3);
+        for (const [kit, section] of [[world, model.set], [street, detail]] as const) {
+          if (!section) continue;
+          gl.useProgram(kit.mirror!.program);
+          draw(section);
+        }
         gl.viewport(0, 0, width, height);
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, moving ? composite : background);
       if (emissive) gl.clearColor(0, 0, 0, 0);
       else gl.clearColor(239 / 255, 236 / 255, 228 / 255, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      // Use the same vertex program in both passes so depth matches down to the last bit.
-      if (current.art?.prepass) {
+      if (shape) {
         gl.colorMask(false, false, false, false);
-        gl.uniform1i(camera.depthOnly, 1);
-        draw();
-        gl.uniform1i(camera.depthOnly, 0);
+        gl.useProgram(shape.program);
+        draw(model.set);
+        if (detail) draw(detail);
         gl.colorMask(true, true, true, true);
         gl.depthFunc(gl.LEQUAL);
       }
       // In a room, let the walls reject the landscape shader before it runs.
       if (perspective) {
-        draw();
-        if (beyond) draw(beyond);
+        shade(world, model.set);
+        shade(world, model.beyond);
+        shade(street, detail);
       }
       if (emissive || current.art || perspective) {
         if (perspective) gl.depthFunc(gl.LEQUAL);
         else gl.disable(gl.DEPTH_TEST);
-        gl.uniform1i(camera.backdrop, 1);
+        const { program, at } = sky ?? base;
+        gl.useProgram(program);
+        gl.uniform1i(at.backdrop, 1);
         gl.bindVertexArray(null);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.uniform1i(camera.backdrop, 0);
+        gl.uniform1i(at.backdrop, 0);
         if (perspective) gl.depthFunc(gl.LESS);
         else gl.enable(gl.DEPTH_TEST);
       }
-      if (!perspective) draw();
-      if (current.art?.prepass && !perspective) gl.depthFunc(gl.LESS);
-      if (glazing) {
+      if (!perspective) {
+        shade(world, model.set);
+        shade(street, detail);
+      }
+      if (shape && !perspective) gl.depthFunc(gl.LESS);
+      if (model.glazing.size) {
+        gl.useProgram(base.program);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
         gl.depthMask(false);
-        draw({ first: count, size: glazing });
+        draw(model.glazing);
         gl.depthMask(true);
         gl.disable(gl.BLEND);
       }
@@ -972,17 +1057,24 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     }
-    if (parts.length) {
-      gl.uniform1i(camera.rigid, 1);
-      for (const [index, part] of parts.entries()) {
-        if (index === driver?.index) continue;
+    if (model.parts.length) {
+      for (const [index, part] of model.parts.entries()) {
         const p = paths?.get(index)?.sample(seconds) ?? part.pose(seconds, action);
         actors.place(p.x, p.z, p.heading, p.altitude, p.bank, p.pitch);
-        actors.writeTransform(transform);
-        gl.uniformMatrix4fv(camera.model, false, transform);
-        draw(part);
+        actors.writeTransform(part.transform);
       }
-      gl.uniform1i(camera.rigid, 0);
+      for (const [family, { program, at }] of street.shaders.entries()) {
+        gl.useProgram(program);
+        gl.uniform1i(at.rigid, 1);
+        for (const [index, part] of model.parts.entries()) {
+          // They are sorted for the finer set's programs. Seen from afar, one program shades them whole.
+          const sizes = street === active.street ? part.sizes : [part.size], size = sizes[family];
+          if (!size || index === driver?.index) continue;
+          gl.uniformMatrix4fv(at.model, false, part.transform);
+          draw({ first: part.first + sizes.slice(0, family).reduce((sum, n) => sum + n, 0), size });
+        }
+        gl.uniform1i(at.rigid, 0);
+      }
     }
     if (current.animate) {
       actors.clear();
@@ -991,31 +1083,32 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       }
-      stream(animated, actors.vertices());
+      shadeNow(street, actors.vertices());
+      if (near) shade(street, model.live);
       if (current.art?.blendAnimation) gl.disable(gl.BLEND);
     }
     if (current.mist) {
       actors.clear();
       const facing = perspective ? Math.atan2(-perspective.basis[6]!, -perspective.basis[8]!) : view.yaw;
-      current.mist(actors, seconds, action, { yaw: facing, eye: perspective?.eye });
-      const particles = actors.vertices();
-      if (particles.length) {
-        gl.depthMask(false);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-        stream(animated, particles);
-        gl.disable(gl.BLEND);
-        gl.depthMask(true);
-      }
+      current.mist(actors, seconds, action, { yaw: facing, eye: perspective?.eye, pixel: units, close: !!near });
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      if (near) shade(world, model.haze);
+      shadeNow(world, actors.vertices());
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
     }
     if (current.trails) {
       actors.clear();
       current.trails(actors, seconds, driver?.index, action, paths);
+      gl.useProgram(base.program);
       gl.uniform1i(camera.additive, 1);
       gl.depthMask(false);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      stream(animated, actors.vertices());
+      fill(animated, actors.vertices());
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, actors.vertices().length / STRIDE, emissive ? 2 : 1);
       gl.disable(gl.BLEND);
       gl.depthMask(true);
       gl.uniform1i(camera.additive, 0);
@@ -1035,6 +1128,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       perspective ? 1 : Math.min(1, view.zoom - 1),
       current.camera.focus,
     );
+    gl.uniform1f(post.reach, reach);
+    gl.uniform1f(post.softness, current.camera.softness ?? 1);
     gl.uniform1f(post.action, action);
     gl.uniform1i(post.sceneDepth, 5);
     gl.uniform2f(post.contact, units, driver ? 0 : emissive ? 0.039 : 0.102);
@@ -1045,10 +1140,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
   }
 
   function dispose() {
-    for (const { scene, finish } of programs.values()) {
-      gl.deleteProgram(scene);
-      gl.deleteProgram(finish);
-    }
+    for (const pass of programs.values()) for (const program of pass.programs) gl.deleteProgram(program);
     pending?.dispose();
     programs.clear();
     if (dash) {
@@ -1064,7 +1156,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.deleteTexture(picture);
     gl.deleteTexture(grain);
     gl.deleteTexture(baked);
-    gl.deleteTexture(bounce);
+    for (const { map } of volumes) gl.deleteTexture(map);
     gl.deleteTexture(maps);
     for (const pass of [depth, canopy]) {
       gl.deleteTexture(pass.map);

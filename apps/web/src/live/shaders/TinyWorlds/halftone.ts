@@ -765,7 +765,7 @@ export const halftone: Diorama = {
     },
   },
   camera: { yaw: -0.64, tilt: 0.31, centerY: 5.29, centerDepth: 1.51, focus: -0.052, frame: [32.5, 24.12] },
-  art: { prepass: true, fragment: press, post: print, reflection: true },
+  art: { prepass: true, fragment: press, post: print, reflection: 2 },
   build: brooklyn,
   bodies: [train(0), train(1), train(2), train(3)],
   animate(m, t, a = 0, active) {

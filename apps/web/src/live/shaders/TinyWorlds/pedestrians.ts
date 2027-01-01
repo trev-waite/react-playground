@@ -1,6 +1,6 @@
 import { rod, skin, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
-import { materials } from "./rainlight";
+import { materials } from "./materials";
 import type { RigidBody } from "./scene";
 
 const { cloth, rubber, vinyl, plating } = materials;

@@ -2,7 +2,8 @@ import { canopy } from "./cockpit";
 import { rod, skin, turn } from "./craft";
 import { gravity } from "./downpour";
 import type { Mesh, XYZ } from "./mesh";
-import { materials } from "./rainlight";
+import { materials } from "./materials";
+import { occupied } from "./metropolis";
 import type { Flyer, Pose, RigidBody } from "./scene";
 
 type Station = readonly [z: number, middle: number, half: number, width: number, square: number];
@@ -46,7 +47,7 @@ function hull(m: Mesh, body: number) {
 function flying(m: Mesh) {
   hull(m, taxi);
   m.material = materials.lamp;
-  m.box(0, 0.6, -0.16, 0.3, 0.075, 0.1, 0xfff0c8);
+  loft(m, 0xfff0c8, [[-0.09, 0.61, 0.006, 0.1, 2.4], [-0.115, 0.63, 0.034, 0.14, 2.6], [-0.16, 0.635, 0.042, 0.15, 2.6], [-0.205, 0.63, 0.034, 0.14, 2.6], [-0.23, 0.61, 0.006, 0.1, 2.4]]);
   for (const s of [-1, 1]) m.box(s * 0.512, 0.13, -0.05, 0.012, 0.016, 1.1, 0x4fe6ff);
   for (const s of [-1, 1]) {
     m.material = materials.rubber;
@@ -105,21 +106,6 @@ export function circuit(seconds: number): Pose {
   };
 }
 
-const smooth = (v: number) => {
-  const t = Math.min(1, Math.max(0, v));
-  return t * t * (3 - 2 * t);
-};
-/** Low over the street, and up and over the blocks. */
-function clearance(x: number, z: number) {
-  let floor = 2.1;
-  for (const [cx, cz, w, d, top] of [[-5.8, -5.1, 5.3, 5.1, 18.6], [6.8, -5.3, 4.3, 4.9, 11.5]] as const) {
-    const away = Math.hypot(Math.max(0, Math.abs(x - cx) - w), Math.max(0, Math.abs(z - cz) - d));
-    floor = Math.max(floor, 2.1 + (top - 2.1) * smooth(1 - away / 3.4));
-  }
-  const beyond = Math.max(z - 9.5, -10.5 - z, 0);
-  return Math.max(floor, 2.1 + 10 * smooth(beyond / 4));
-}
-
 export const aerodyne: RigidBody & { pilot: Flyer } = {
   build: flying,
   pose: circuit,
@@ -127,7 +113,8 @@ export const aerodyne: RigidBody & { pilot: Flyer } = {
     kind: "skiff",
     color: "#8fe4e0",
     cockpit: canopy,
-    cruise: 6.2,
-    airspace: { start: [9.5, 7.6, 14.5], toward: [-3.2, 5.4, 0], radius: 29, ceiling: 24, floor: clearance },
+    // 187 km/h, or 350 with the boost held.
+    cruise: 26,
+    airspace: { start: [64, 52, 88], toward: [-38, 62, -56], radius: 235, ceiling: 330, floor: () => 2.1, solid: (x, y, z) => occupied(x, y, z, 1.5) },
   },
 };

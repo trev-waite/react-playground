@@ -1,16 +1,21 @@
 import { aerodyne, circuit, parked } from "./aerodyne";
+import { metropolisLight } from "./bakes/metropolisLight";
 import { nightshiftLight } from "./bakes/nightshiftLight";
 import { dice, disc, rod, slab, stroke, strip, turn, turned } from "./craft";
 import { Cable, drips, rain, rigging, Rooftops, steam } from "./downpour";
+import { amber, cyan, grow, iron, pink, red, round, shaft, soot, vault, violet, zinc } from "./highrise";
 import { Mesh, type XYZ } from "./mesh";
+import { metropolis, pylons } from "./metropolis";
 import { pedestrians, strides } from "./pedestrians";
-import { materials, rainlight } from "./rainlight";
-import type { AnimationView, Diorama, Sight } from "./scene";
+import { citylight } from "./citylight";
+import { coupe, glazing } from "./coupe";
+import { materials } from "./materials";
+import { CLOSE, type AnimationView, type Diorama, type Sight } from "./scene";
+import { chimneys, hologram, jellyfish, orchard, petals, type Shaft, shafts, tickers, traffic } from "./skyway";
 
-const { concrete, brick, street, pane, neon, steel, plating, paving, cloth, paint, glass, paper, screen, lamp, rubber, skyline } = materials;
+const { concrete, brick, street, pane, neon, steel, plating, paving, cloth, paint, glass, paper, screen, lamp, rubber } = materials;
 
-const pink = 0xff2a6d, cyan = 0x19e3ff, red = 0xff2b12, amber = 0xff9a2e, green = 0x35ff8a, violet = 0x8d4bff;
-const iron = 0x2c2f31, zinc = 0x8a9094, soot = 0x17191a, pale = 0xa7aaa4, grey = 0x85888a;
+const green = 0x35ff8a, pale = 0xa7aaa4, grey = 0x85888a;
 const curb = 0.14, bay = 1.5, storey = 1.6, podium = 3.2;
 
 type Stroke = readonly (readonly [number, number])[];
@@ -54,6 +59,12 @@ function pipe(m: Mesh, points: XYZ[], r: number, color: number, finish: number =
   }
 }
 
+/** A sheet bent in a quarter circle from the wall, where it is highest, to its lip. */
+function awning(m: Mesh, color: number, x0: number, x1: number, y: number, rise: number, reach: number, z = 0) {
+  const at = (x: number, k: number): XYZ => [x, y + rise * Math.cos((turn * k) / 20), z + reach * Math.sin((turn * k) / 20)];
+  for (let k = 0; k < 5; k++) m.face(color, at(x0, k + 1), at(x1, k + 1), at(x1, k), at(x0, k));
+}
+
 /** A split air conditioner's outdoor half, hung on brackets with its back to the wall at z = 0. */
 function condenser(m: Mesh, x: number, y: number, z = 0, w = 0.44) {
   const h = w * 0.72, d = w * 0.42;
@@ -72,6 +83,53 @@ function condenser(m: Mesh, x: number, y: number, z = 0, w = 0.44) {
 }
 
 const shades = { dark: 0x0c1013, warm: 0xffb766, white: 0xffe6c2, cool: 0xa9d8f0, teal: 0x4fd6c6, rose: 0xff6f8d };
+
+/** What a landlord or a tenant has done to a window since it was built. `kind` decides, and most are left alone. */
+function glazed(m: Mesh, x: number, y: number, kind: number, color: number, tone: number) {
+  const low = y + 0.54, high = y + 1.44, left = x + 0.14, right = x + 1.36, z = -0.1;
+  const sheet = (x0: number, x1: number, y0: number, y1: number, lift = 0) => m.face(color, [x0, y0, z + lift], [x1, y0, z + lift], [x1, y1, z + lift], [x0, y1, z + lift]);
+  if (kind < 0.13) {
+    // Plated over, with two portholes cut through.
+    m.material = plating;
+    const r = 0.235, cy = (low + high) / 2, half = (right - left) / 4;
+    for (const cx of [left + half, right - half]) {
+      const rim = Array.from({ length: 24 }, (_, i): [number, number] => [Math.cos((turn * i) / 24), Math.sin((turn * i) / 24)]);
+      const edge = ([c, s]: [number, number]): XYZ => {
+        const k = Math.min(half / Math.max(1e-6, Math.abs(c)), (high - low) / 2 / Math.max(1e-6, Math.abs(s)));
+        return [cx + c * k, cy + s * k, z];
+      };
+      for (let i = 0; i < 24; i++) {
+        const p = rim[i]!, q = rim[(i + 1) % 24]!, at = ([c, s]: [number, number], k: number, lift: number): XYZ => [cx + c * k, cy + s * k, z + lift];
+        m.face(0x5f686b, edge(p), edge(q), at(q, r, 0), at(p, r, 0));
+        m.face(iron, at(p, r + 0.035, 0.002), at(q, r + 0.035, 0.002), at(q, r + 0.02, 0.035), at(p, r + 0.02, 0.035));
+        m.face(iron, at(p, r + 0.02, 0.035), at(q, r + 0.02, 0.035), at(q, r - 0.01, 0), at(p, r - 0.01, 0));
+      }
+    }
+  } else if (kind < 0.26) {
+    // Louvred shutters, one of them slid aside.
+    m.material = steel;
+    const from = kind < 0.2 ? left : (left + right) / 2, wide = (right - left) / 2;
+    for (let i = 0; i < 13; i++) m.box(from + wide / 2, low + 0.02 + i * 0.068, z + 0.03, wide, 0.05, 0.03, 0x4f6a63, 0);
+    m.material = plating;
+    for (const u of [from + 0.015, from + wide - 0.015]) m.box(u, low, z + 0.035, 0.035, high - low, 0.05, iron);
+  } else if (kind < 0.38) {
+    // Bricked down to three slots.
+    m.material = concrete;
+    const wide = (right - left) / 7;
+    for (const i of [0, 2, 4, 6]) sheet(left + i * wide, left + (i + 1) * wide, low, high, 0.03);
+    for (const i of [1, 3, 5]) for (const s of [0, 1]) m.face(color, [left + (i + s) * wide, low, -0.12], [left + (i + s) * wide, low, z + 0.03], [left + (i + s) * wide, high, z + 0.03], [left + (i + s) * wide, high, -0.12]);
+  } else if (kind < 0.47) {
+    // Pushed out over the street in a box of its own.
+    const out = 0.3;
+    m.material = pane;
+    m.intensity = tone === shades.dark ? 1 : 0.9;
+    m.face(tone, [left, low, out], [right, low, out], [right, high, out], [left, high, out]);
+    m.intensity = 1;
+    m.material = plating;
+    for (const s of [left, right]) m.box(s, low - 0.05, out / 2 - 0.06, 0.05, high - low + 0.1, out + 0.16, iron);
+    for (const h of [low - 0.06, high]) m.box((left + right) / 2, h, out / 2 - 0.06, right - left + 0.1, 0.07, out + 0.18, 0x5f686b);
+  }
+}
 
 interface Face { bays: number; from: number; floors: number; finish: number; color: number; seed: number; balconies?: boolean; units?: number; lit?: number; skip?: (i: number, j: number) => boolean }
 /** One side of a block, drawn looking at it: bays run along +x from the corner, and the wall plane is z = 0. */
@@ -99,14 +157,26 @@ function elevation(m: Mesh, { bays, from, floors, finish, color, seed, balconies
       const tone = a < lit ? (c < 0.52 ? shades.warm : c < 0.72 ? shades.white : c < 0.87 ? shades.cool : c < 0.95 ? shades.teal : shades.rose) : shades.dark;
       m.face(tone, [x + 0.14, y + 0.54, -0.12], [x + 1.36, y + 0.54, -0.12], [x + 1.36, y + 1.44, -0.12], [x + 0.14, y + 1.44, -0.12]);
       m.intensity = 1;
+      if (!(balconies && d < 0.55)) glazed(m, x, y, (a * 91.7 + b * 13.1) % 1, color, tone);
       if (balconies && d < 0.55) {
-        m.material = concrete;
-        m.box(x + 0.75, y + 0.06, 0.26, bay - 0.08, 0.07, 0.5, pale);
-        m.material = b < 0.5 ? steel : concrete;
-        if (b < 0.72) m.box(x + 0.75, y + 0.13, 0.49, bay - 0.1, 0.42, 0.03, [0x3f5c63, 0x7a4a33, 0x6d7270][Math.floor(c * 3)]!);
-        else for (let s = 0; s < 11; s++) rod(m, [x + 0.07 + s * 0.136, y + 0.13, 0.49], [x + 0.07 + s * 0.136, y + 0.56, 0.49], 0.009, iron, 0.009, 4);
-        m.material = plating;
-        rod(m, [x + 0.05, y + 0.58, 0.49], [x + 1.45, y + 0.58, 0.49], 0.018, iron, 0.018, 6);
+        // Each one bows out over the street.
+        const rim = (k: number, h: number, back = 0): XYZ => [x + 0.05 + (1.4 * k) / 8, y + h, 0.27 + 0.27 * Math.sin((Math.PI * k) / 8) ** 0.6 - back];
+        const solid = b < 0.72, tint = [0x3f5c63, 0x7a4a33, 0x6d7270][Math.floor(c * 3)]!;
+        for (let k = 0; k < 8; k++) {
+          const n = k + 1, inner = (q: number, h: number): XYZ => [rim(q, h)[0], y + h, 0];
+          m.material = concrete;
+          m.face(pale, rim(k, 0.06), rim(n, 0.06), rim(n, 0.13), rim(k, 0.13));
+          m.face(pale, rim(k, 0.13), rim(n, 0.13), inner(n, 0.13), inner(k, 0.13));
+          m.face(pale, inner(k, 0.06), inner(n, 0.06), rim(n, 0.06), rim(k, 0.06));
+          m.material = b < 0.5 ? steel : concrete;
+          if (solid) {
+            m.face(tint, rim(k, 0.13, 0.01), rim(n, 0.13, 0.01), rim(n, 0.55, 0.01), rim(k, 0.55, 0.01));
+            m.face(tint, rim(n, 0.13, 0.04), rim(k, 0.13, 0.04), rim(k, 0.55, 0.04), rim(n, 0.55, 0.04));
+          } else rod(m, rim(k, 0.13, 0.02), rim(k, 0.56, 0.02), 0.009, iron, 0.009, 4);
+          m.material = plating;
+          rod(m, rim(k, 0.57, 0.025), rim(n, 0.57, 0.025), 0.018, iron, 0.018, 4);
+        }
+        for (const k of [0, 8]) rod(m, rim(k, 0.57, 0.025), [rim(k, 0)[0], y + 0.57, 0], 0.018, iron, 0.018, 4);
         if (a > 0.4) {
           // Washing left out in the rain.
           m.material = cloth;
@@ -120,7 +190,7 @@ function elevation(m: Mesh, { bays, from, floors, finish, color, seed, balconies
       } else if (d > 1 - units) condenser(m, x + 0.42 + 0.6 * b, y + 0.1, 0.06, 0.42);
       if (c > 0.82) {
         m.material = steel;
-        m.face(0x48646a, [x + 0.08, y + 1.34, 0.42], [x + 1.42, y + 1.34, 0.42], [x + 1.42, y + 1.56, 0.06], [x + 0.08, y + 1.56, 0.06]);
+        awning(m, 0x48646a, x + 0.08, x + 1.42, y + 1.3, 0.28, 0.44);
       }
     }
   }
@@ -191,7 +261,7 @@ function megablock(m: Mesh) {
   // Lift house, tanks, chillers and aerials.
   m.material = concrete;
   m.box(-8.4, top, -7.3, 3.1, 1.5, 2.6, grey);
-  m.box(-8.4, top + 1.5, -7.3, 3.3, 0.12, 2.8, pale);
+  vault(m, -10.05, -6.75, -8.7, -5.9, top + 1.5, 0.7, pale, 12);
   m.material = steel;
   m.box(-7.5, top, -5.97, 0.6, 1.2, 0.05, 0x59382c);
   m.material = lamp;
@@ -333,7 +403,7 @@ function arcade(m: Mesh) {
   m.box(-1.48, curb, -0.82, 1.46, 0.92, 0.07, 0x342723);
   // A short awning over the bar.
   m.material = cloth;
-  m.face(0x5c1c22, [-2.25, 2.3, 0.28], [-0.62, 2.3, 0.28], [-0.62, 2.62, -0.56], [-2.25, 2.62, -0.56]);
+  awning(m, 0x5c1c22, -2.25, -0.62, 2.3, 0.32, 0.84, -0.56);
   m.face(0x4a161b, [-2.25, 2.14, 0.29], [-0.62, 2.14, 0.29], [-0.62, 2.3, 0.28], [-2.25, 2.3, 0.28]);
   for (const [i, glyph] of ["バ", "ー"].entries()) tubes(m, glyph, violet, 0.017, (u, v, lift) => [-1.86 + i * 0.46 + u * 0.38, 2.68 + v * 0.34, -0.55 + lift]);
   for (const x of [-9.95, -8.95]) vending(m, x, 0.02, x < -9 ? 0xa3242a : 0x1d5c86);
@@ -388,6 +458,28 @@ function fireEscape(m: Mesh) {
   for (let j = 0; j < 9; j++) rod(m, [0.45, 1.6 + j * 0.2, -6.4], [0.45, 1.6 + j * 0.2, -6.12], 0.011, iron, 0.011, 4);
 }
 
+/** A round bay on a street corner, glazed on every floor under a bell of copper. */
+function turret(m: Mesh, x: number, z: number, from: number, floors: number, color: number) {
+  const wall = round(x, z, 0.95, 16), top = from + floors * storey + 0.2;
+  m.material = brick;
+  shaft(m, color, [[from - 0.5, grow(wall, -0.6)], [from, wall], [top, wall]], true);
+  m.material = concrete;
+  for (let j = 0; j <= floors; j++) shaft(m, pale, [[from + j * storey + (j < floors ? 0.3 : 0.1), grow(wall, 0.07)], [from + j * storey + (j < floors ? 0.36 : 0.22), grow(wall, 0.07)]], true);
+  const glass = grow(wall, 0.02);
+  for (let j = 0; j < floors; j++)
+    for (let i = 0; i < 10; i++) {
+      const [a, b] = [glass[i]!, glass[i + 1]!], y = from + j * storey + 0.42;
+      m.material = pane;
+      m.intensity = j === 1 ? 1 : 0.8;
+      m.face(j === 1 ? shades.dark : j ? shades.white : shades.warm, [a[0], y, a[1]], [b[0], y, b[1]], [b[0], y + 0.95, b[1]], [a[0], y + 0.95, a[1]]);
+      m.intensity = 1;
+      m.material = plating;
+      rod(m, [a[0], y, a[1]], [a[0], y + 0.95, a[1]], 0.022, iron, 0.022, 4);
+    }
+  m.material = steel;
+  turned(m, [x, top, z], [[0.02, 1.08], [0.14, 1.04], [0.3, 0.8], [0.5, 0.56], [0.8, 0.34], [1.2, 0.1], [1.5, 0.02]], 0x4f7a6c, 16);
+}
+
 const shop = { left: 3.9, right: 8.6, back: -3.1, counter: -1.15 };
 const pots: readonly [number, number, number, number][] = [[5, 1.16, -2.05, 0.5], [6.6, 1.16, -2.05, 0.62]];
 /** Three storeys of old brick with a noodle bar open to the street. */
@@ -432,9 +524,8 @@ function tenement(m: Mesh) {
 
   // A shed of corrugated steel, a glowing skylight and ducts up on the roof.
   m.material = steel;
-  m.box(7.9, roof, -7.1, 2.6, 1.24, 2.4, 0x4c6668);
-  m.face(0x7a5a45, [6.5, roof + 1.24, -5.75], [9.3, roof + 1.24, -5.75], [9.3, roof + 1.6, -8.45], [6.5, roof + 1.6, -8.45]);
-  for (const x of [6.6, 9.2]) m.face(0x4c6668, [x, roof + 1.24, -5.9], [x, roof + 1.24, -8.3], [x, roof + 1.58, -8.3]);
+  m.box(7.9, roof, -7.1, 2.6, 0.9, 2.4, 0x4c6668);
+  vault(m, 6.55, 9.25, -8.4, -5.8, roof + 0.9, 0.85, 0x7a5a45, 12);
   m.box(7.1, roof, -5.87, 0.62, 1.05, 0.05, 0x5b3a2e);
   m.material = pane;
   m.face(shades.warm, [7.9, roof + 0.44, -5.88], [8.8, roof + 0.44, -5.88], [8.8, roof + 1.02, -5.88], [7.9, roof + 1.02, -5.88]);
@@ -457,6 +548,8 @@ function tenement(m: Mesh) {
   m.material = plating;
   rod(m, [8.9, roof + 1.5, -7.9], [8.9, roof + 3, -7.9], 0.03, iron, 0.015, 6);
   for (let i = 0; i < 6; i++) rod(m, [8.9, roof + 2.2 + i * 0.12, -8.2 + i * 0.03], [8.9, roof + 2.2 + i * 0.12, -7.6 - i * 0.03], 0.009, zinc, 0.009, 4);
+
+  turret(m, 3, -1.1, podium + 0.3, high, wall);
 
   // Karaoke, upright on the far corner.
   m.material = steel;
@@ -554,6 +647,53 @@ function gable(m: Mesh) {
   for (const [row, count] of [[0, 3], [1, 4], [2, 3]] as const)
     for (let i = 0; i < count; i++) for (const [r, color] of [[0.66, cyan], [0.47, 0x2f8bff]] as const)
       arc((i - (count - 1) / 2) * 1.36, -0.5 - row * 0.5, r, 0.16, Math.PI - 0.16, color, 0.022);
+}
+
+/** Smaller signs at street level, each bent from tube and held off the wall. */
+function neons(m: Mesh) {
+  const sign = (x: number, y: number, z: number, size: number, lines: readonly (readonly [number, readonly (readonly [number, number])[]])[], r = 0.016) => {
+    for (const [color, line] of lines) {
+      const points = line.map(([u, v]): XYZ => [x + u * size, y + v * size, z]);
+      m.material = neon;
+      stroke(m, points, r, color, 8);
+      m.material = rubber;
+      for (const p of [points[0]!, points.at(-1)!]) rod(m, [p[0], p[1], z - 0.09], p, r * 1.3, soot, r * 1.3, 5);
+    }
+  };
+  const curve = (count: number, at: (t: number) => readonly [number, number]) => Array.from({ length: count + 1 }, (_, i) => at(i / count));
+  const heart = (k: number) => curve(26, t => {
+    const a = t * turn;
+    return [k * 0.5 * Math.sin(a) ** 3, k * (0.406 * Math.cos(a) - 0.156 * Math.cos(2 * a) - 0.0625 * Math.cos(3 * a) - 0.031 * Math.cos(4 * a))] as const;
+  });
+  // Over the machines by the shutters, and beside the hotel's door.
+  sign(-9.45, 2.74, -0.5, 0.62, [[pink, heart(1)], [red, heart(0.66)]]);
+  sign(-3.55, 2.02, -0.66, 0.34, [[pink, [[-0.5, 0], [0.5, 0], [0.16, 0.3]]], [pink, [[0.5, 0], [0.16, -0.3]]]], 0.012);
+  // A glass with something green in it, above the bar.
+  sign(-0.95, 2.86, -0.5, 0.4, [[cyan, [[-0.5, 0.5], [0, -0.06], [0.5, 0.5], [-0.5, 0.5]]], [cyan, [[0, -0.06], [0, -0.56]]], [cyan, [[-0.26, -0.56], [0.26, -0.56]]], [green, [[-0.28, 0.27], [0.28, 0.27]]], [red, [[0.1, 0.14], [0.36, 0.72]]]], 0.011);
+  // Two bars of cold light run up the corner of the block and break off at different heights.
+  m.material = lamp;
+  m.intensity = 0.55;
+  for (const [x, y0, y1] of [[-0.62, 8.4, 12.3], [-0.84, 7.3, 11.1]] as const) m.box(x, y0, -0.3, 0.05, y1 - y0, 0.05, 0x9fd0ff);
+  m.intensity = 1;
+  // The landlord's mark on the far corner, in red: a column of type with a hexagon under it.
+  m.material = steel;
+  m.box(-10.92, 4.3, 0.24, 0.2, 6.6, 0.86, 0x2a0f0e);
+  const mark = (v: number, u: number, s: number): XYZ => [-10.92 + s * 0.15, v, 0.24 - s * u];
+  for (const s of [-1, 1]) {
+    m.material = neon;
+    const random = dice(606);
+    for (let i = 0; i < 7; i++) {
+      const y = 5.9 + i * 0.66;
+      for (const h of [0, 0.19, 0.38]) if (random() < 0.85) rod(m, mark(y + h, -0.2, s), mark(y + h, 0.1 + 0.1 * random(), s), 0.019, red, 0.019, 8);
+      for (const u of [-0.12, 0.06]) if (random() < 0.7) rod(m, mark(y + 0.06 * random(), u, s), mark(y + 0.4, u, s), 0.019, red, 0.019, 8);
+    }
+    const hex = Array.from({ length: 7 }, (_, i) => mark(5.05 + 0.31 * Math.cos((turn * i) / 6), 0.31 * Math.sin((turn * i) / 6), s));
+    stroke(m, hex, 0.022, red, 8);
+    rod(m, mark(4.9, 0, s), mark(5.2, 0, s), 0.022, red, 0.022, 8);
+    for (const u of [-0.37, 0.37]) rod(m, mark(4.42, u, s), mark(10.78, u, s), 0.014, red, 0.014, 8);
+  }
+  m.material = plating;
+  for (const y of [5, 7.6, 10.2]) rod(m, [-10.92, y, -0.7], [-10.92, y, -0.18], 0.04, iron, 0.04, 6);
 }
 
 function footbridge(m: Mesh) {
@@ -694,92 +834,25 @@ function clutter(m: Mesh) {
   m.place(0, 0);
 }
 
-/** The ground the block stands on, cut through: paving, fill, clay and what runs in it. */
-function cutaway(m: Mesh) {
-  m.place(0, 0);
-  const layers = [[-0.3, -0.02, 11.5, 10.5, 0x4a4b4b], [-0.74, -0.3, 11.49, 10.49, 0x5d5346], [-1.5, -0.74, 11.5, 10.5, 0x41362d]] as const;
-  for (const [low, high, x, z, color] of layers) {
-    m.material = concrete;
-    m.face(color, [-x, low, z], [x, low, z], [x, high, z], [-x, high, z]);
-    m.face(color, [x, low, z], [x, low, -z], [x, high, -z], [x, high, z]);
-    m.face(color, [x, low, -z], [-x, low, -z], [-x, high, -z], [x, high, -z]);
-    m.face(color, [-x, low, -z], [-x, low, z], [-x, high, z], [-x, high, -z]);
-  }
-  m.material = plating;
-  for (const [s, x, z] of [[0, 11.5, 10.5], [1, 11.5, 10.5]] as const) {
-    if (s) for (const u of [-1, 1]) m.box(u * (x + 0.02), -1.72, 0, 0.16, 0.24, 2 * z + 0.2, 0x1b1e20);
-    else for (const u of [-1, 1]) m.box(0, -1.72, u * (z + 0.02), 2 * x + 0.2, 0.24, 0.16, 0x1b1e20);
-  }
-  const mouth = (at: (a: number, b: number, lift: number) => XYZ, r: number, color: number, hole: number) => {
-    const rim = (q: number, lift: number) => Array.from({ length: 20 }, (_, i) => at(q * Math.cos((turn * i) / 20), q * Math.sin((turn * i) / 20), lift));
-    strip(m, color, rim(r, -0.01), rim(r, 0.05));
-    strip(m, color, rim(r, 0.05), rim(r * 0.82, 0.05));
-    strip(m, soot, rim(r * 0.82, 0.05), rim(r * 0.8, 0.008));
-    const end = rim(r * 0.82, 0.008);
-    for (let i = 0; i < 20; i++) m.face(hole, at(0, 0, 0.008), end[i]!, end[(i + 1) % 20]!);
-  };
-  for (const [x, y, r, c] of [[-7.6, -1.08, 0.33, 0x8c8a84], [-3.2, -0.55, 0.13, 0x6c4334], [-2.8, -0.55, 0.13, 0x6c4334], [2.1, -1.12, 0.24, 0x5f6567], [6.8, -0.6, 0.16, 0x8c6a2f], [7.3, -0.6, 0.16, 0x8c6a2f], [7.05, -0.9, 0.16, 0x8c6a2f]] as const)
-    mouth((a, b, lift) => [x + a, y + b, 10.5 + lift], r, c, 0x060707);
-  for (const [z, y, r, c] of [[5.4, -1, 0.42, 0x8c8a84], [7.6, -0.58, 0.14, 0x6c4334], [-2.4, -0.6, 0.15, 0x8c6a2f], [-2.85, -0.6, 0.15, 0x8c6a2f], [-7, -1.1, 0.22, 0x5f6567]] as const)
-    mouth((a, b, lift) => [11.5 + lift, y + b, z - a], r, c, 0x060707);
-}
+/** Where the coupe is parked: nose along the avenue, outside the noodle bar. */
+const bay07 = { x: 6.55, z: 2.98, heading: Math.PI / 2 };
+const headlamps = [-0.29, 0.29].map((x): Shaft => [[bay07.x + 1.1, 0.11, bay07.z - x], [bay07.x + 4.3, 0.02, bay07.z - x * 1.9], 0.05, 0.62, 0.34, true]);
+const windows = new Mesh(900);
+windows.place(bay07.x, bay07.z, bay07.heading);
+glazing(windows);
 
-/** The blocks around this one, seen only from the street or the air. */
-function neighborhood(m: Mesh) {
-  const random = dice(2049);
-  m.place(0, 0);
-  m.material = street;
-  const road = (x0: number, x1: number, z0: number, z1: number) => m.face(0x1c1d1f, [x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]);
-  road(-60, -11.5, 2.2, 8.6);
-  road(11.5, 60, 2.2, 8.6);
-  for (const s of [-1, 1]) for (const [z, d] of [[-9.1, 22.6], [9.55, 1.9]] as const) {
-    m.material = paving;
-    m.box(s * 35.75, -0.3, z, 48.5, 0.3 + curb, d, 0x8c8a84);
-  }
-  const tower = (x: number, z: number, w: number, d: number, h: number) => {
-    m.material = skyline;
-    const c = [0x6d7172, 0x7a6a60, 0x5c666b, 0x807f78][Math.floor(random() * 4)]!;
-    m.box(x, 0, z, w, h, d, c);
-    m.box(x + (random() - 0.5) * w * 0.4, h, z + (random() - 0.5) * d * 0.4, w * 0.4, 0.5 + random() * 1.4, d * 0.4, c);
-    if (random() < 0.45) {
-      const y = 1.2 + random() * Math.min(5, h * 0.4), tall = 1.6 + random() * 2.6, face = z < 5 ? z + d / 2 : z - d / 2;
-      m.material = neon;
-      const color = [pink, cyan, amber, red, green][Math.floor(random() * 5)]!;
-      const u = x + (random() - 0.5) * (w - 1);
-      for (const s of [-0.22, 0.22]) rod(m, [u + s, y, face + (z < 5 ? 0.14 : -0.14)], [u + s, y + tall, face + (z < 5 ? 0.14 : -0.14)], 0.045, color, 0.045, 10);
-    }
-  };
-  for (const s of [-1, 1]) for (let i = 0; i < 9; i++) {
-    const w = 4 + random() * 2, x = s * (14.4 + i * 5.3);
-    tower(x, -3.6 - random() * 0.5, w, 6.4, 5 + random() * 5.6 + i * 0.7);
-    tower(x + 1, -13 - random() * 3, w + 1, 7, 8 + random() * 3 + i);
-  }
-  for (let i = -9; i <= 9; i++) tower(i * 5.2 + random(), 14.2 + random() * 0.6, 4.3 + random() * 0.7, 7, 4.5 + random() * 5.5 + Math.abs(i) * 0.5);
-  for (let i = -7; i <= 7; i++) {
-    tower(i * 6.6, -19 - random() * 3, 5.6, 6, 7 + random() * 3.6);
-    tower(i * 8, 24 + random() * 3, 6.6, 7, 8 + random() * 3.4);
-    tower(i * 9, -33 - random() * 4, 7.4, 8, 12 + random() * 13);
-    tower(i * 9, 37 + random() * 4, 7.4, 8, 12 + random() * 13);
-  }
-  m.material = steel;
-  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) for (const [z, dir] of [[1.86, 1], [8.94, -1]] as const) {
-    const x = s * (15 + i * 9);
-    m.material = steel;
-    rod(m, [x, curb, z], [x, 3.95, z], 0.06, 0x3c4a4c, 0.045, 8);
-    rod(m, [x, 3.95, z], [x, 4.05, z + dir * 1.1], 0.036, 0x3c4a4c, 0.036, 6);
-    m.material = lamp;
-    m.box(x, 3.98, z + dir * 1.25, 0.18, 0.03, 0.5, 0xffb066);
-  }
-}
-
-function build(m: Mesh) {
+/** The block on foot, at the size a walker sees it. */
+export function block(m: Mesh) {
   pavement(m);
   megablock(m);
   tenement(m);
   gable(m);
+  neons(m);
   footbridge(m);
   clutter(m);
-  cutaway(m);
+  m.place(bay07.x, bay07.z, bay07.heading);
+  coupe(m);
+  m.place(0, 0);
 }
 
 const wires = rigging(() => [
@@ -813,25 +886,27 @@ function hang(m: Mesh, t: number) {
 }
 
 function animate(m: Mesh, t: number, _action?: number, view?: AnimationView) {
-  const roaming = view === "pilot" || !!view?.inside;
-  const end = roaming ? 60 : 11.5;
-  const skim = 0.006;
-  m.place(0, 0);
+  if (view !== "pilot" && !view?.inside && (view?.zoom ?? CLOSE) < CLOSE) return;
+  hang(m, t);
+  strides(m, t);
+}
+/** The wet road, the big screen and the car's windows. */
+function live(m: Mesh) {
+  const end = 60, skim = 0.006;
   m.material = street;
   m.face(0x1c1d1f, [-end, skim, 8.6], [end, skim, 8.6], [end, skim, 2.2], [-end, skim, 2.2]);
   m.face(0x1c1d1f, [-0.5, skim, 2.2], [2.5, skim, 2.2], [2.5, skim, -10.5], [-0.5, skim, -10.5]);
   m.material = screen;
   m.face(0x3aa6ad, [-9.4, 6.9, 0.012], [-5.1, 6.9, 0.012], [-5.1, 11.2, 0.012], [-9.4, 11.2, 0.012]);
-  hang(m, t);
-  strides(m, t);
+  m.stamp(windows, 0, 0, 0, 1, 0.1, 0.165, 0.19);
 }
 
 let roofs: Rooftops | undefined;
 /** Measured off the finished set the first time it rains. */
 function shelter() {
   if (!roofs) {
-    const m = new Mesh(nightshift.triangles!);
-    build(m);
+    const m = new Mesh(70000);
+    block(m);
     roofs = new Rooftops(m.vertices());
   }
   return roofs;
@@ -844,43 +919,59 @@ const edges = [
   ...landings.slice(0, 3).map((y, i) => [0.52, y - 0.06, -6.6 + i * 1.2, 0] as const),
 ];
 const vents = [...pots, [-3.3, 0.02, 4.2, 1.05], [1, 0.02, -3.4, 0.9], [5.2, podium + 3 * storey + 1.6, -2.5, 0.85], [-3.9, top + 1, -4.3, 0.9]] as const;
-function mist(m: Mesh, t: number, _action: number, sight: Sight = { yaw: nightshift.camera.yaw }) {
+function mist(m: Mesh, t: number, action: number, sight: Sight = { yaw: nightshift.camera.yaw }) {
+  shafts(m, t, sight, headlamps);
+  tickers(m, t, action);
+  hologram(m, t, action);
+  jellyfish(m, t, action);
+  chimneys(m, t, sight);
+  traffic(m, t, sight);
+  if (!sight.close) return;
+  petals(m, t, action);
   steam(m, t, vents, sight, materials.steam);
   drips(m, t, edges, sight, materials.rain);
-  rain(m, t, sight.eye ? 650 : 900, shelter(), sight, materials.rain);
+  rain(m, t, 460, shelter(), sight, materials.rain);
 }
 
 const solid: readonly (readonly [x0: number, x1: number, z0: number, z1: number])[] = [
-  [-11.1, -0.3, -9.7, -0.5], [2.1, 10.3, -9.7, -0.25], [-10.3, -8.6, -0.5, 0.15], [-7.7, -4.9, 7.1, 8.4],
+  [-11.1, -0.3, -9.7, -0.5], [2.1, 10.3, -9.7, -0.25], [-10.3, -8.6, -0.5, 0.15], [-7.7, -4.9, 7.1, 8.4], [5.25, 7.85, 2.3, 3.66],
   [1.35, 2.5, -6.1, -3.4], [10.3, 11.5, -8.4, -4], [-10.7, -10.1, 9.1, 9.7], [2.35, 3.3, 9.6, 10.2],
   [-5.3, -3.5, 9.5, 10.3], [8.3, 10.1, 9.5, 10.3],
   ...lampposts.map(([x, z]) => [x - 0.14, x + 0.14, z - 0.14, z + 0.14] as const),
+  ...pylons.map(([x, z]) => [x - 2.8, x + 2.8, z - 2.8, z + 2.8] as const),
 ];
+/** The block, then the avenue and the quay beyond it in both directions. */
 function floor(x: number, z: number) {
-  if (Math.abs(x) > 11.1 || z > 10.1 || z < -9.9) return;
+  const inside = Math.abs(x) < 11.5;
+  if (z > 19 - 0.6 || z < (inside ? -9.9 : -0.4) || Math.abs(x) > 140 || (x < -34 && z > 10.4)) return;
   for (const [x0, x1, z0, z1] of solid) if (x > x0 && x < x1 && z > z0 && z < z1) return;
-  const road = (z > 2.2 && z < 8.6) || (z <= 2.2 && x > -0.5 && x < 2.5);
+  const road = (z > 2.2 && z < 8.6) || (z <= 2.2 && x > -0.5 && x < 2.5) || (z < 8.6 && [-75, -30, 30, 80].some(at => Math.abs(x - at) < 4.5));
   return road ? 0 : curb;
 }
 
 export const nightshift: Diorama = {
   name: "Nightshift",
   tint: "#ff3d7a",
-  triangles: 150000,
-  camera: { yaw: 0.62, tilt: 0.42, centerY: 6.5, centerDepth: 0, focus: 0.02, frame: [31.6, 28.6] },
-  art: rainlight,
-  light: nightshiftLight,
+  triangles: 245000,
+  camera: {
+    yaw: 0.62, tilt: 0.33, centerY: 116, centerDepth: 0, focus: 0, frame: [436, 412],
+    reach: 12.5, closer: 9, softness: 0.12,
+  },
+  art: citylight,
+  light: metropolisLight,
+  closeup: { build: block, light: nightshiftLight, live, haze: orchard },
   action: {
     label: "Cut the power",
     reverseLabel: "Restore power",
     icon: "M11 2 4 11h5l-1 7 7-9h-5l1-7ZM2 2l16 16",
     reverseIcon: "M11 2 4 11h5l-1 7 7-9h-5l1-7Z",
-    target: [-10.1, 5.5, 9.4],
-    radius: 0.8,
+    // The power station.
+    target: [-120, 26, 100],
+    radius: 18,
     duration: 1.5,
   },
-  walk: { height: 0.84, speed: 1.5, start: [7.9, 7.2], toward: [-1.6, 3.1, -0.6], floor, beyond: neighborhood },
-  build,
+  walk: { height: 0.84, speed: 1.5, start: [9.9, 7.3], toward: [0.4, 2.1, -0.6], floor },
+  build: metropolis,
   bodies: [aerodyne, ...pedestrians],
   animate,
   mist,

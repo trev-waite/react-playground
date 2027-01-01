@@ -1,6 +1,6 @@
 import { person } from "./person";
 import { describe, expect, test } from "bun:test";
-import { packGeometry, STATIC_BYTES } from "./geometry";
+import { packGeometry, sortByFamily, STATIC_BYTES } from "./geometry";
 import { Mesh, STRIDE } from "./mesh";
 import { PLINTH, SKY_PANEL } from "./horizon";
 import { openWorld, worlds as catalog } from "./worlds";
@@ -11,6 +11,21 @@ import { route, town } from "./town";
 import { flight, ride, trails, vehicles } from "./traffic";
 
 const worlds = await Promise.all(catalog.map(openWorld));
+
+test("triangles are sorted by the program that shades them, and keep their order within it", () => {
+  const m = new Mesh(12), families = [{ materials: [4, 9] }, { materials: [2] }];
+  const drawn = [2, 0, 9, 2, 7, 4, 0];
+  for (const [i, material] of drawn.entries()) {
+    m.material = material;
+    m.face(0xffffff, [i, 0, 0], [i, 1, 0], [i, 0, 1]);
+  }
+  const v = m.vertices(), before = v.slice();
+  expect(sortByFamily(v)).toEqual([21]);
+  expect(v).toEqual(before);
+  expect(sortByFamily(v, families)).toEqual([9, 6, 6]);
+  expect(Array.from({ length: 7 }, (_, i) => v[i * 3 * STRIDE])).toEqual([1, 4, 6, 2, 5, 0, 3]);
+  expect(v.filter((_, i) => i % STRIDE === 6).every((code, i) => Math.round(code / 4) === drawn[v[Math.floor(i / 3) * 3 * STRIDE]!])).toBe(true);
+});
 
 describe("Diorama", () => {
   for (const scene of worlds) {
@@ -35,9 +50,11 @@ describe("Diorama", () => {
         mesh.place(0, 0);
         body.build(mesh);
       }
-      mesh.place(0, 0);
-      mesh.material = 0;
-      scene.walk?.beyond?.(mesh);
+      for (const add of [scene.walk?.beyond, scene.closeup?.build, scene.closeup?.live, scene.closeup?.haze]) {
+        mesh.place(0, 0);
+        mesh.material = 0;
+        add?.(mesh);
+      }
       expect(mesh.vertices().every(Number.isFinite)).toBe(true);
       expect(mesh.vertices().buffer).toBe(buffer);
       const original = mesh.vertices().slice();

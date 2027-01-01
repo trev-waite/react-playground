@@ -1,13 +1,12 @@
 import type { tracer } from "./trace";
 
 type Soup = { points: Float32Array; colors: Float32Array; normals: Float32Array; materials: Uint8Array };
-const SAMPLES = 64;
 
 /**
  * Light straight from the signs, windows and lamps of a night world. Picks points on the
  * glowing triangles, brightest and largest most often, and adds those each place can see.
  */
-export function glow({ points, colors, normals, materials }: Soup, radiance: Readonly<Record<number, number>>, cast: ReturnType<typeof tracer>["cast"]) {
+export function glow({ points, colors, normals, materials }: Soup, radiance: Readonly<Record<number, number>>, cast: ReturnType<typeof tracer>["cast"], { samples, nearest }: { samples: number; nearest: number }) {
   const lights: { t: number; share: number; color: number[] }[] = [];
   let total = 0;
   for (let t = 0; t < materials.length; t++) {
@@ -34,8 +33,8 @@ export function glow({ points, colors, normals, materials }: Soup, radiance: Rea
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   return (p: readonly number[]) => {
     const sum = [0, 0, 0];
-    for (let i = 0; i < SAMPLES; i++) {
-      const { t, color } = pick(((i + random()) / SAMPLES) * total);
+    for (let i = 0; i < samples; i++) {
+      const { t, color } = pick(((i + random()) / samples) * total);
       let u = random(), v = random();
       if (u + v > 1) [u, v] = [1 - u, 1 - v];
       const d = [0, 1, 2].map(k => points[t * 9 + k]! * (1 - u - v) + points[t * 9 + 3 + k]! * u + points[t * 9 + 6 + k]! * v - p[k]!);
@@ -45,7 +44,7 @@ export function glow({ points, colors, normals, materials }: Soup, radiance: Rea
       const hit = cast(p, d.map(v => v / far), far - 0.03);
       if (hit) continue;
       // A cell stands for the air around it, so nothing gets nearer than half its width.
-      const gain = (facing * total) / (SAMPLES * 2 * Math.PI * Math.max(0.16, far * far));
+      const gain = (facing * total) / (samples * 2 * Math.PI * Math.max(nearest * nearest, far * far));
       for (let k = 0; k < 3; k++) sum[k]! += color[k]! * gain;
     }
     return sum;

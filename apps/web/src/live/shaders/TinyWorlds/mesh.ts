@@ -44,6 +44,13 @@ export class Mesh {
     }
     this.cursor += count;
   }
+
+  // The same, in the colors it was drawn with.
+  copy(source: Mesh, x: number, y: number, z: number, scale: number) {
+    const start = this.cursor;
+    this.stamp(source, x, y, z, scale, 0, 0, 0);
+    for (let i = start, j = 0; i < this.cursor; i += STRIDE, j += STRIDE) this.buffer.set(source.buffer.subarray(j + 3, j + 6), i + 3);
+  }
   private x = 0;
   private y = 0;
   private z = 0;

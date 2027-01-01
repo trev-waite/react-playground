@@ -1,12 +1,15 @@
 import { expect, test } from "bun:test";
 import { aerodyne, circuit, lean } from "./aerodyne";
 import { Cable, fall, gravity, rigging, Rooftops, terminal } from "./downpour";
-import { Mesh } from "./mesh";
-import { nightshift } from "./nightshift";
+import { hover } from "./hover";
+import { Mesh, STRIDE } from "./mesh";
+import { beacons, bridge, expressway, occupied, pylons } from "./metropolis";
+import { block, nightshift } from "./nightshift";
 import { shoe } from "./pedestrians";
+import { traffic } from "./skyway";
 
-const set = new Mesh(nightshift.triangles!);
-nightshift.build(set);
+const set = new Mesh(70000);
+block(set);
 const roofs = new Rooftops(set.vertices());
 
 test("raindrops fall as fast as Gunn and Kinzer measured", () => {
@@ -68,14 +71,80 @@ test("the taxi banks into its turn just enough, and clears every roof on the way
   expect(lean(0, 5)).toBe(0);
 });
 
-test("a pilot is kept above everything on the block", () => {
-  const { floor } = aerodyne.pilot.airspace;
-  for (let x = -11.4; x < 11.5; x += 0.3) for (let z = -10.4; z < 10.5; z += 0.3) {
+test("a pilot can enter no building, but can fly the streets, under the bridge and through the gate", () => {
+  for (let x = -11.4; x < 11.5; x += 0.3) for (let z = -9.4; z < 0; z += 0.3) {
     const top = roofs.at(x, z);
-    // Poles, wires and signs over the street are thin enough to fly between.
-    if (z > 1 || (x > -0.6 && x < 2.6) || x > 10.2 || top < 3.3) continue;
-    expect(floor(x, z), `over ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeGreaterThan(top + 0.3);
+    // Poles, wires and the alley between the blocks are left open.
+    if ((x > -0.6 && x < 2.6) || x > 10.2 || top < 3.3) continue;
+    expect(occupied(x, top - 0.4, z, 1.5), `over ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
   }
+  for (let x = -140; x < 140; x += 5) expect(occupied(x, 12, 5.4, 1.5), `avenue at ${x}`).toBe(false);
+  for (let z = -140; z < 60; z += 5) expect(occupied(-30, 30, z, 1.5), `street at ${z}`).toBe(false);
+  for (let z = 60; z < 140; z += 2) expect(occupied(50, 6, z, 1.5)).toBe(false);
+  expect(occupied(50, bridge.deck, bridge.z, 1.5)).toBe(true);
+  for (let z = -90; z < -50; z += 2) expect(occupied(55, 76, z, 1.5)).toBe(false);
+  expect(occupied(-52, 200, -70, 1.5)).toBe(true);
+  const { start } = aerodyne.pilot.airspace;
+  expect(occupied(...start, 1.5)).toBe(false);
+});
+
+test("a taxi flown flat out never ends up inside a tower", () => {
+  const craft = hover(aerodyne.pilot, 0);
+  let met = 0;
+  for (let i = 0; i < 9000; i++) {
+    craft.aim(Math.sin(i * 0.0009) * 9, Math.sin(i * 0.0031) * 0.5);
+    craft.advance(1 / 60, false, 0, 1, true);
+    const [x, y, z] = craft.eye as unknown as [number, number, number];
+    expect(occupied(x, y, z, 1.45)).toBe(false);
+    if (occupied(x, y, z, 2.2)) met++;
+  }
+  // It did fly into some, and slid along them.
+  expect(met).toBeGreaterThan(20);
+});
+
+test("no lane of traffic runs through a building", () => {
+  const lights = new Mesh(4800);
+  for (let t = 0; t < 30; t += 0.25) {
+    lights.clear();
+    traffic(lights, t, { yaw: 0 });
+    const v = lights.vertices();
+    for (let i = 0; i < v.length; i += STRIDE * 6) {
+      const [x, y, z] = [0, 1, 2].map(k => (v[i + k]! + v[i + STRIDE * 2 + k]!) / 2) as [number, number, number];
+      // Warning lights are fixed to towers, and cars do cross the bridge and the road beyond it.
+      if (beacons.some(([X, Y, Z]) => Math.hypot(x - X, y - Y, z - Z) < 0.1)) continue;
+      if (Math.abs(y - bridge.deck - 0.5) < 0.5) continue;
+      expect(occupied(x, y, z, 0), `${x.toFixed(1)}, ${y.toFixed(1)}, ${z.toFixed(1)} at ${t} s`).toBe(false);
+    }
+  }
+});
+
+test("the road off the bridge bends smoothly and clears every building beside it", () => {
+  const path = expressway();
+  for (const side of [-3.6, 0, 3.6]) for (const [x, , z] of expressway(side)) expect(occupied(x, bridge.deck + 4, z, 0), `${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(false);
+  for (let i = 2; i < path.length; i++) {
+    const [a, b, c] = [path[i - 2]!, path[i - 1]!, path[i]!];
+    const turned = Math.atan2(c[0] - b[0], c[2] - b[2]) - Math.atan2(b[0] - a[0], b[2] - a[2]);
+    if (Math.hypot(b[0] - a[0], b[2] - a[2]) > 0.01 && Math.hypot(c[0] - b[0], c[2] - b[2]) > 0.01) expect(Math.cos(turned)).toBeGreaterThan(0.97);
+  }
+  expect(occupied(-75, bridge.deck, 0, 0)).toBe(true);
+});
+
+test("nobody on foot walks through the parked car or a screen tower, and there is a way past each", () => {
+  const { floor } = nightshift.walk!, feet = [...pylons.map(([x, z]) => [x, z, 2.6] as const), [6.55, 2.98, 0.45] as const];
+  for (const [x, z, r] of feet) {
+    for (let a = 0; a < 6.28; a += 0.3) expect(floor(x + r * Math.cos(a), z + r * Math.sin(a)), `${x}, ${z}`).toBeUndefined();
+    for (let at = x - 5; at <= x + 5; at += 0.25) expect(floor(at, 5.4), `road beside ${x}`).toBe(0);
+  }
+});
+
+test("the busiest view of the city still fits the buffer it is drawn from", () => {
+  const air = new Mesh(4800), { buffer } = air.vertices();
+  for (const sight of [{ yaw: 0.62 }, { yaw: 0.62, close: true }, { yaw: 2, eye: [0, 40, 140], pixel: 0.001, close: true }])
+    for (let t = 0; t < 12; t += 1.5) {
+      air.clear();
+      nightshift.mist!(air, t, 0, sight);
+      expect(air.vertices().buffer).toBe(buffer);
+    }
 });
 
 test("a walker's shoe stays where it was put down until it lifts", () => {

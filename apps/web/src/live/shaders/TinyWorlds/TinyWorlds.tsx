@@ -410,13 +410,14 @@ function explore(
   function zoom(x: number, y: number) {
     spin = 0;
     const closer = goal.zoom === 1;
-    goal.zoom = closer ? 2.35 : 1;
+    goal.zoom = closer ? (active.camera.closer ?? 2.35) : 1;
     orbitMode();
     pan(closer ? x : 0, closer ? y : 0);
     root.setAttribute("aria-pressed", String(closer));
     loop.wake();
   }
 
+  const reach = () => active.camera.reach ?? 1;
   function scaleFor(box: DOMRect) {
     return engine?.scaleFor(box.width, box.height, view) ?? viewScale(box.width, box.height, active);
   }
@@ -494,7 +495,7 @@ function explore(
       const body = rider();
       if (body) {
         // Step from the last position, so the view answers at once after it has met its limit.
-        const distance = Math.max(142, held.scale * 12);
+        const distance = Math.max(142, held.scale * 12 * reach());
         body.aim(body.target.yaw - dx / distance, body.target.pitch - dy / distance);
         held.x = event.clientX;
         held.y = event.clientY;
@@ -505,8 +506,8 @@ function explore(
       if (goal.zoom > 1) {
         pan(held.start.x - dx / (held.scale * goal.zoom), held.start.y + dy / (held.scale * goal.zoom));
       } else {
-        goal.yaw = held.start.yaw - dx / (held.scale * 7.5);
-        goal.tilt = tilt(held.start.tilt + dy / (held.scale * 28));
+        goal.yaw = held.start.yaw - dx / (held.scale * 7.5 * reach());
+        goal.tilt = tilt(held.start.tilt + dy / (held.scale * 28 * reach()));
       }
       flick.add({ x: event.clientX, y: event.clientY, at: event.timeStamp });
       loop.wake();
@@ -537,7 +538,7 @@ function explore(
         (rect.top + (rect.height * (1 - (view.footer ?? 0))) / 2 - drag.y) / drag.scale,
       );
     } else if (goal.zoom === 1 && !reduced.matches) {
-      spin = limit(-flick.velocity(event.timeStamp).x / (drag.scale * 7.5), 3.5);
+      spin = limit(-flick.velocity(event.timeStamp).x / (drag.scale * 7.5 * reach()), 3.5);
     }
   }
 

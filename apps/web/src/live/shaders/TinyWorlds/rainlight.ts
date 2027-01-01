@@ -1,22 +1,11 @@
-import type { ArtDirection } from "./scene";
-import { LAYERS, weathering } from "./weathering";
-
-export const materials = {
-  concrete: 0, brick: 1, street: 2, pane: 3, neon: 4, steel: 5, plating: 6, paving: 7, cloth: 8,
-  paint: 9, glass: 10, paper: 11, screen: 12, rain: 13, steam: 14, lamp: 15, rubber: 16, skyline: 17, vinyl: 18,
-} as const;
-const k = materials;
-
-/** How strongly each glowing material shines, in linear light. The baker and the shader share it. */
-export const radiance: Readonly<Record<number, number>> = {
-  [k.pane]: 0.85, [k.neon]: 7.5, [k.paper]: 2.3, [k.screen]: 2.4, [k.lamp]: 9,
-};
-/** The bake stores the square root of light over this, so dim corners keep their steps. */
-export const GLOW = 3;
+import { GLOW, materials as k } from "./materials";
+import type { Shading } from "./scene";
+import { LAYERS } from "./weathering";
 
 const f = (v: number) => v.toFixed(3);
 
-const shading = `
+/** What both of Nightshift's shaders need before they can look up the light at a point. */
+export const supply = `
 uniform highp sampler2DArray finishes;
 const vec3 dome=vec3(.042,.070,.086);
 const vec3 mist=vec3(.0135,.0245,.0300);
@@ -39,10 +28,13 @@ float supply(){
   float beat=pick(vec2(floor(action*23.),71.));
   return mix(1.,step(.46,beat)*(.3+.7*beat),smoothstep(0.,.08,action));
 }
-vec4 field(vec3 p){
-  vec4 t=texture(bakedLight,(p-bakedOrigin)/bakedSpan);
-  return vec4(t.rgb*t.rgb*${f(GLOW)}*power,t.a);
-}
+`;
+
+/** The bake stores the square root of light over `GLOW`. */
+export const stored = `*${f(GLOW)}*power`;
+
+/** The film curve, the sky, and the air between a point and the eye. */
+export const weather = `
 // Narkowicz's fit to the ACES film curve, written for display with a square root.
 vec3 film(vec3 c){
   c*=1.9;
@@ -58,160 +50,39 @@ vec3 cloud(vec3 ray){
   vec3 c=mix(vec3(.052,.092,.108),vec3(.010,.017,.025),smoothstep(-.02,.62,h));
   return c+vec3(.075,.030,.040)*exp(-7.*abs(h-.02))*(.6+.4*ray.x);
 }
-vec3 city(vec3 ray){
-  float h=ray.y;
-  float a=atan(ray.x,ray.z);
-  vec3 c=cloud(ray);
-  for(int i=0;i<3;i++){
-    float j=float(i);
-    vec2 lot=vec2(a*(9.+5.*j)+j*7.,j);
-    float own=pick(lot+vec2(0.,11.*j));
-    float top=.50-.11*j-.30*own*own+.05*step(.3,fract(lot.x))*step(fract(lot.x),.7);
-    float solid=1.-smoothstep(top-.003,top+.003,h);
-    vec3 wall=mix(vec3(.040,.071,.084),vec3(.013,.022,.028),(j+1.)/3.5);
-    wall+=vec3(.03,.045,.05)*exp(-9.*max(h,0.));
-    vec2 pane=vec2(lot.x*17.,h*(128.-22.*j));
-    vec2 in2=abs(fract(pane)-.5);
-    float on=step(.83,pick(pane+j*31.))*step(in2.x,.30)*step(in2.y,.24);
-    vec3 tint=mix(vec3(.9,.52,.22),vec3(.34,.62,.72),step(.6,pick(pane+9.)));
-    wall+=tint*on*(.07+.09*j)*(.4+pick(pane+63.))*power;
-    c=mix(c,wall,solid);
-  }
-  return c;
-}
-vec3 background(vec2 p){
-  power=supply();
-  if(riding){
-    vec3 ray=normalize(worldPos);
-    if(ray.y<-.02)return film(mist*2.2);
-    return film(city(ray));
-  }
-  float h=(p.y+.4)*mix(.35,1.,view.z*view.z);
-  float drift=texture(grain,p*vec2(.0011,.0023)).r*.6+texture(grain,p*vec2(.0031,.0062)).r*.4;
-  vec3 c=mix(vec3(.030,.055,.066),vec3(.0065,.0115,.017),smoothstep(-2.,15.,h));
-  c=mix(c,vec3(.006,.009,.0125),smoothstep(1.,9.,-h));
-  c*=.78+.5*drift;
-  // Light the signs throw into the rain around the model.
-  float on=power;
-  c+=on*vec3(.030,.011,.016)*exp(-.016*dot(p-vec2(3.,-1.),p-vec2(3.,-1.)));
-  c+=on*vec3(.006,.030,.032)*exp(-.014*dot(p-vec2(-7.,6.),p-vec2(-7.,6.)));
-  float depth=((-1.72-center.x)*view.z-p.y)/view.w+center.y;
-  vec2 q=abs(p.x*vec2(view.x,-view.y)+depth*view.yx)-vec2(11.5,10.5);
-  float d=length(max(q,0.))+min(max(q.x,q.y),0.);
-  c*=1.-.86*exp(-max(d,0.)*.5)*step(p.y,4.);
-  return film(c);
-}
-
-float ggx(float nh,float a2){float b=nh*nh*(a2-1.)+1.;return a2/(3.14159*b*b);}
-vec3 glint(vec3 n,vec3 v,vec3 l,float rough,vec3 f0){
-  vec3 h=normalize(v+l);
-  float nl=max(dot(n,l),0.),nv=max(dot(n,v),.02),a=rough*rough;
-  float vis=.5/max(.02,nl*mix(nv,1.,a)+nv*mix(nl,1.,a));
-  return (f0+(1.-f0)*fifth(1.-max(dot(h,v),0.)))*min(ggx(max(dot(n,h),0.),max(a*a,.0009))*vis*nl,24.);
-}
-// Karis's fit for how much of the surroundings a rough surface returns.
-vec3 sheen(vec3 f0,float rough,float nv){
-  vec4 r=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
-  float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
-  vec2 ab=vec2(-1.04,1.04)*a+r.zw;
-  return f0*ab.x+ab.y;
+// A broken sheet of cloud at one height, met on the way from a point to the eye.
+float sheet(vec3 p,vec3 v,float high,float thick){
+  float under=smoothstep(0.,thick,high-p.y);
+  if(under<=0.||v.y<.02)return 0.;
+  vec2 q=p.xz+v.xz*(high-p.y)/v.y;
+  float body=texture(grain,q*.00062+vec2(seconds*.00011,high)).r*.62+texture(grain,q*.0021-vec2(seconds*.0002,0.)).r*.38;
+  vec2 rim=smoothstep(vec2(${f(150)}),vec2(${f(118)}),abs(q));
+  return under*smoothstep(.47,.74,body)*rim.x*rim.y;
 }
 vec3 air(vec3 c,vec3 p,vec3 glow){
-  float far=riding?length(eye-p):max(0.,2.-shade.z)*.62;
-  vec3 lit=mist*2.2+.055*glow;
-  return mix(c,lit,1.-exp(-far*(riding?.030:.021)));
-}
-`;
-
-const wet = `
-// Rings from drops, after Lagarde. Each layer keeps its own clock so the pattern never repeats in step.
-vec2 rings(vec2 p,float away){
-  vec2 sum=vec2(0.);
-  for(int i=0;i<2;i++){
-    float j=float(i);
-    if(j>.5&&away>3.5)break;
-    vec2 q=p*(2.3+.9*j)+j*vec2(3.7,9.1);
-    vec2 cell=floor(q);
-    float own=pick(cell+j*17.);
-    float clock=seconds*(.92+.13*j)+own+.31*j;
-    float turnNo=floor(clock),age=clock-turnNo;
-    vec2 at=.34+.32*vec2(pick(cell+turnNo*vec2(5.,3.)),pick(cell.yx+turnNo*vec2(7.,11.)+40.));
-    vec2 to=fract(q)-at;
-    float r=length(to);
-    float front=(r-age*.42)*30.;
-    float wave=sin(clamp(front,-9.4,0.))*exp(front*.16)*step(front,0.);
-    float fade=(1.-age)*(1.-age)*(1.-smoothstep(.22,.34,r));
-    sum+=to/max(r,.02)*wave*fade;
-  }
-  return sum;
-}
-float flood(vec2 q,float tone){
-  float low=texture(grain,q*vec2(.0068,.0092)+.37).r*.86+.07;
-  float gutter=max(1.-abs(q.y-2.42)*2.6,1.-abs(q.y-8.38)*2.6)*step(1.6,q.y);
-  float ruts=.16*exp(-5.*pow(abs(abs(q.y-5.4)-1.62)-.42,2.));
-  float alley=(1.-smoothstep(1.6,2.4,q.y))*.34*(1.-abs(q.x-1.)*.8);
-  return smoothstep(.52,.78,low+.34*max(gutter,0.)+ruts+max(alley,0.)-.34*(tone-.3));
-}
-float stripes(vec2 q,float tone){
-  float w=.02;
-  float worn=smoothstep(.14,.36,tone+.07);
-  float dash=step(fract(q.x/2.4),.5)*(1.-smoothstep(.045,.045+w,abs(q.y-5.4)));
-  float cross=step(abs(q.x-3.6),1.05)*step(abs(q.y-5.4),2.9)*(1.-smoothstep(.13,.13+w,abs(fract((q.y-5.4)/.62)-.5)*.62));
-  dash*=step(1.7,abs(q.x-3.6));
-  float stop=(1.-smoothstep(.08,.08+w,abs(q.x-1.75)))*step(5.5,q.y)*step(q.y,8.2);
-  float side=(1.-smoothstep(.03,.03+w,min(abs(q.y-2.9),abs(q.y-7.9))))*step(1.5,abs(q.x-3.6));
-  return max(max(dash,cross),max(stop,side))*worn;
-}
-vec4 street(vec3 p,vec3 v){
-  vec2 q=p.xz;
-  // The layer that ripples lies over this one and hides it.
-  if(p.y<.003)return vec4(film(vec3(.008)),1.);
-  vec4 m=texture(finishes,vec3(q/1.6,${f(LAYERS.asphalt)}));
-  float water=flood(q,m.a);
-  float away=riding?length(eye-p):0.;
-  // Rings are finer than a pixel past a few metres, and only standing water shows them.
-  vec2 ripple=water>.02&&away<9.?rings(q,away)*(1.-smoothstep(5.,9.,away)*.8):vec2(0.);
-  float gust=grit(q*vec2(7.,11.)+seconds*vec2(2.1,.9))-.5;
-  vec2 breeze=vec2(gust,-gust);
-  vec2 slope=mix((m.rg-.5)*.55,ripple*.22+breeze*.02,water);
-  vec3 n=normalize(vec3(slope.x,1.,slope.y));
-  float paint=p.z>2.2?stripes(q,m.a):0.;
-  vec3 base=mix(vec3(.046,.048,.051)*(.35+2.2*m.a)*(.72+.5*water),vec3(.44,.43,.39)*(.45+m.a),paint);
-  base*=mix(.52,.30,water);
-  vec4 near=field(p+vec3(0.,.42,0.));
-  float lit=skylight();
-  vec3 c=base*(near.rgb+dome*(.3+.7*near.a)+vec3(.12,.155,.18)*lit);
-  // Each tap looks further up the mirrored street, which draws lights out into long wet streaks.
-  vec2 uv=gl_FragCoord.xy/resolution;
-  float unit=riding?.76/max(.5,away*away)+.3/max(1.,away):view.w/max(.0001,length(dFdy(q))*resolution.y);
-  float rough=mix(.42,riding?.05:.11,water);
-  vec2 bend=vec2(dot(slope,vec2(view.x,-view.y)),-dot(slope,view.yx))*unit*mix(.55,.9,water);
+  // Haze thins out by a third every twenty metres up, so streets glow and summits stay sharp.
   if(riding){
-    vec3 side=normalize(cross(v,vec3(0.,1.,0.)));
-    bend=vec2(-dot(slope,side.xz),dot(slope,v.xz))*unit*mix(.5,.9,water);
+    vec3 to=p-eye;
+    float far=length(to),rise=to.y/32.;
+    float low=exp(-eye.y/32.),sum=abs(rise)<.01?low:low*(1.-exp(-rise))/rise;
+    float near=1.-exp(-far*.030*step(abs(p.x),11.6)*step(abs(p.z),10.6)*.4);
+    return mix(c,mist*2.3+vec3(.012,.014,.014)*power+.11*glow,max(near,1.-exp(-far*(.0085*sum+.0017))));
   }
-  float dither=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-  vec3 image=vec3(0.);
-  float sum=0.;
-  for(int i=0;i<4;i++){
-    float at=(float(i)+dither)/4.;
-    float lift=(at-.32)*rough*6.5*unit;
-    vec4 tap=texture(reflected,uv+bend*(1.+at)+vec2((dither-.5)*rough*.18*unit,-lift));
-    float w=1.1-at;
-    image+=w*mix(mist*2.6,unfilm(tap.rgb),tap.a);
-    sum+=w;
-  }
-  float nv=clamp(dot(n,v),.02,1.);
-  float mirrorLike=.035+.965*fifth(1.-nv);
-  c+=image/sum*mix(.34+.6*mirrorLike,.36+.9*mirrorLike,water);
-  c+=near.rgb*.03;
-  // Crowns where drops strike.
-  c+=(near.rgb+dome*3.)*.10*smoothstep(.5,1.,abs(ripple.x)+abs(ripple.y));
-  return vec4(film(air(c,p,near.rgb)),1.);
+  float thick=(.95*exp(-max(p.y,0.)/24.)*.36/max(view.w,.2)+max(0.,90.-shade.z)*.0014)*smoothstep(-6.,1.,p.y);
+  vec3 v=directionToEye(p);
+  float mean=dot(glow,vec3(.3,.5,.2));
+  vec3 lit=mist*1.5+vec3(.004,.007,.009)+.24*max(vec3(0.),mix(vec3(mean),glow,1.8));
+  // Streets hold the light of their own lamps and shopfronts.
+  float land=max(smoothstep(24.,10.,p.z),smoothstep(-30.,-44.,p.x));
+  lit+=power*land*vec3(.105,.041,.011)*exp(-max(p.y,0.)*.075)*(.25+.75*smoothstep(.03,.34,mean));
+  c=mix(c,lit,1.-exp(-thick));
+  float veil=.62*sheet(p,v,66.,46.);
+  c=mix(c,mist*2.6+vec3(.020,.020,.022)*power+.10*glow,veil);
+  return mix(c,mist*3.1+vec3(.012,.016,.020)*power,.5*sheet(p,v,158.,60.));
 }
 `;
 
-const rooms = `
+const chamber = `
 // Trace the eye's line into a box-shaped room behind the pane, so each window has a real interior.
 vec3 room(vec3 p,vec3 v,vec3 n,vec3 lamp){
   bool side=abs(n.x)>.5;
@@ -220,6 +91,7 @@ vec3 room(vec3 p,vec3 v,vec3 n,vec3 lamp){
   vec2 along=vec2(side?p.z+8.1:p.x+(shop?8.:11.),p.y);
   vec2 size=vec2(shop?4.5:1.5,high),id=floor(along/size);
   float own=pick(id+(side?61.:0.)+(p.x>1.?23.:0.)),other=pick(id.yx+37.+(side?19.:0.));
+  float tenant=pick(id+91.);
   vec2 at=along-id*size;
   vec2 dir=vec2(side?-v.z:-v.x,-v.y);
   float into=max(.04,abs(side?v.x:v.z));
@@ -265,6 +137,17 @@ vec3 room(vec3 p,vec3 v,vec3 n,vec3 lamp){
     }
     return c;
   }
+  if(high<2.){
+    // Some tenants leave a television on, some string lamps across the ceiling, and a few grow things under violet.
+    if(tenant>.90)c*=mix(vec3(.30,.55,1.3),vec3(.7,.8,1.1),pick(vec2(floor(seconds*5.),id.x)))*(.55+.7*pick(vec2(floor(seconds*8.),id.y+3.)));
+    else if(tenant>.82)c*=vec3(1.1,.28,1.35);
+    else if(tenant>.70){
+      float s=deep*.3/into;
+      vec2 a=at+dir*s;
+      float bulb=length(vec2((fract(a.x*5.)-.5)*.2,a.y-1.22-.07*sin(a.x*4.2)));
+      c+=mix(vec3(1.,.5,.15),vec3(.2,.8,1.),step(.5,pick(vec2(floor(a.x*5.),4.))))*smoothstep(.035,.012,bulb)*1.4*power;
+    }
+  }
   float stands=smoothstep(.09,.05,abs(at.x+dir.x*(deep*.4/into)-size.x*(.25+.5*other)))*step(at.y+dir.y*(deep*.4/into),high*.52)*step(.62,own);
   c*=1.-.82*stands;
   if(high<2.&&other>.50){
@@ -275,41 +158,9 @@ vec3 room(vec3 p,vec3 v,vec3 n,vec3 lamp){
   }
   return c;
 }
-vec3 beads(vec3 p,vec2 uv,vec3 n){
-  // Rain standing on a pane or a hood: two sizes of drop, each a tiny lens.
-  vec2 q=uv*17.;
-  vec2 cell=floor(q);
-  float r=.16+.26*pick(cell+13.);
-  vec2 to=fract(q)-.3-.4*vec2(pick(cell),pick(cell+29.));
-  float inside=step(length(to),r)*step(.42,pick(cell+51.));
-  return vec3(to/r*inside,inside);
-}
-vec4 pane(vec3 p,vec3 v,vec3 n){
-  vec3 lamp=albedo*albedo*power*(p.y<3.2?.78:1.7);
-  vec2 uv=abs(n.x)>.5?p.zy:p.xy;
-  vec3 drop=mirror?vec3(0.):beads(p,uv,n);
-  vec3 bent=normalize(v+vec3(drop.x,drop.y*1.2,drop.x)*.5);
-  vec3 c=room(p,bent,n,lamp);
-  float nv=max(dot(n,v),.03);
-  vec3 r=reflect(-v,normalize(n+vec3(drop.xy,0.)*.4));
-  vec3 near=field(p+r*1.2).rgb;
-  if(!mirror)c+=(cloud(r)*.9+near*.55)*(.05+.95*fifth(1.-nv));
-  // City dust rinsed into runs by the rain.
-  float dirt=smoothstep(.45,.95,texture(grain,vec2(uv.x*.11,uv.y*.006)).r);
-  c=c*(1.-.2*dirt)+.05*dirt*(dome+.3*near);
-  // The sash: a mullion up the middle and a transom, each catching a little light on its edge.
-  if(p.y>3.2){
-    vec2 at=vec2(fract((abs(n.x)>.5?p.z+9.6:p.x+11.)/1.5)*1.5-.75,fract(p.y/1.6)*1.6-1.17);
-    vec2 w=fwidth(at),d=vec2(min(abs(at.x),.61-abs(at.x)),min(abs(at.y),min(.27-at.y,at.y+.63)));
-    vec2 bar=1.-smoothstep(vec2(.020),vec2(.020)+w,d);
-    float edge=step(.010,d.x)*step(.010,d.y);
-    c=mix(c,vec3(.020,.023,.025)*(near*1.6+dome*3.)*(3.+7.*edge)+.002,max(bar.x,bar.y));
-  }
-  return vec4(film(mirror?c:air(c,p,near)),1.);
-}
 `;
 
-const glows = `
+export const carp = `
 // Distance into a koi seen from above, nose toward +x, and how far along its back.
 vec2 fish(vec2 p,float t,float size){
   p/=size;
@@ -364,6 +215,166 @@ vec3 koi(vec2 p,float t){
   }
   return c;
 }
+`;
+
+const field = `
+uniform sampler3D streetLight;
+uniform vec3 streetOrigin;
+uniform vec3 streetSpan;
+// Light in the air at a point: a coarse grid over the city, and a fine one over the block that can be walked.
+vec4 field(vec3 p){
+  vec3 q=(p-streetOrigin)/streetSpan;
+  vec3 edge=min(q,1.-q);
+  float inside=smoothstep(0.,.06,min(min(edge.x,edge.z),edge.y+.06));
+  vec4 near=vec4(0.),far=vec4(0.);
+  if(inside>0.)near=texture(streetLight,q);
+  if(inside<1.)far=texture(bakedLight,(p-bakedOrigin)/bakedSpan);
+  return mix(vec4(far.rgb*far.rgb${stored},far.a),vec4(near.rgb*near.rgb${stored},near.a),inside);
+}
+`;
+
+const polish = `
+float ggx(float nh,float a2){float b=nh*nh*(a2-1.)+1.;return a2/(3.14159*b*b);}
+vec3 glint(vec3 n,vec3 v,vec3 l,float rough,vec3 f0){
+  vec3 h=normalize(v+l);
+  float nl=max(dot(n,l),0.),nv=max(dot(n,v),.02),a=rough*rough;
+  float vis=.5/max(.02,nl*mix(nv,1.,a)+nv*mix(nl,1.,a));
+  return (f0+(1.-f0)*fifth(1.-max(dot(h,v),0.)))*min(ggx(max(dot(n,h),0.),max(a*a,.0009))*vis*nl,24.);
+}
+// Karis's fit for how much of the surroundings a rough surface returns.
+vec3 sheen(vec3 f0,float rough,float nv){
+  vec4 r=rough*vec4(-1.,-.0275,-.572,.022)+vec4(1.,.0425,1.04,-.04);
+  float a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
+  vec2 ab=vec2(-1.04,1.04)*a+r.zw;
+  return f0*ab.x+ab.y;
+}
+`;
+
+const wet = `
+// Rings from drops, after Lagarde. Each layer keeps its own clock so the pattern never repeats in step.
+vec2 rings(vec2 p,float away){
+  vec2 sum=vec2(0.);
+  for(int i=0;i<2;i++){
+    float j=float(i);
+    if(j>.5&&away>3.5)break;
+    vec2 q=p*(2.3+.9*j)+j*vec2(3.7,9.1);
+    vec2 cell=floor(q);
+    float own=pick(cell+j*17.);
+    float clock=seconds*(.92+.13*j)+own+.31*j;
+    float turnNo=floor(clock),age=clock-turnNo;
+    vec2 at=.34+.32*vec2(pick(cell+turnNo*vec2(5.,3.)),pick(cell.yx+turnNo*vec2(7.,11.)+40.));
+    vec2 to=fract(q)-at;
+    float r=length(to);
+    float front=(r-age*.42)*30.;
+    float wave=sin(clamp(front,-9.4,0.))*exp(front*.16)*step(front,0.);
+    float fade=(1.-age)*(1.-age)*(1.-smoothstep(.22,.34,r));
+    sum+=to/max(r,.02)*wave*fade;
+  }
+  return sum;
+}
+float flood(vec2 q,float tone){
+  float low=texture(grain,q*vec2(.0068,.0092)+.37).r*.86+.07;
+  float gutter=max(1.-abs(q.y-2.42)*2.6,1.-abs(q.y-8.38)*2.6)*step(1.6,q.y);
+  float ruts=.16*exp(-5.*pow(abs(abs(q.y-5.4)-1.62)-.42,2.));
+  float alley=(1.-smoothstep(1.6,2.4,q.y))*.34*(1.-abs(q.x-1.)*.8);
+  return smoothstep(.52,.78,low+.34*max(gutter,0.)+ruts+max(alley,0.)-.34*(tone-.3));
+}
+float stripes(vec2 q,float tone){
+  float w=.02;
+  float worn=smoothstep(.14,.36,tone+.07);
+  float dash=step(fract(q.x/2.4),.5)*(1.-smoothstep(.045,.045+w,abs(q.y-5.4)));
+  float cross=step(abs(q.x-3.6),1.05)*step(abs(q.y-5.4),2.9)*(1.-smoothstep(.13,.13+w,abs(fract((q.y-5.4)/.62)-.5)*.62));
+  dash*=step(1.7,abs(q.x-3.6));
+  float stop=(1.-smoothstep(.08,.08+w,abs(q.x-1.75)))*step(5.5,q.y)*step(q.y,8.2);
+  float side=(1.-smoothstep(.03,.03+w,min(abs(q.y-2.9),abs(q.y-7.9))))*step(1.5,abs(q.x-3.6));
+  return max(max(dash,cross),max(stop,side))*worn;
+}
+vec4 street(vec3 p,vec3 v){
+  vec2 q=p.xz;
+  // The layer that ripples lies over this one and hides it.
+  bool road=abs(p.x)<60.&&p.z>2.2&&p.z<8.6,alley=p.x>-.5&&p.x<2.5&&p.z>-10.5&&p.z<2.2;
+  if(p.y<.003&&(road||alley)&&(!riding||length(eye-p)<30.))return vec4(film(vec3(.008)),1.);
+  vec4 m=texture(finishes,vec3(q/1.6,${f(LAYERS.asphalt)}));
+  float water=flood(q,m.a);
+  float away=riding?length(eye-p):0.;
+  // Rings are finer than a pixel past a few metres, and only standing water shows them.
+  vec2 ripple=water>.02&&away<9.?rings(q,away)*(1.-smoothstep(5.,9.,away)*.8):vec2(0.);
+  float gust=grit(q*vec2(7.,11.)+seconds*vec2(2.1,.9))-.5;
+  vec2 breeze=vec2(gust,-gust);
+  vec2 slope=mix((m.rg-.5)*.55,ripple*.22+breeze*.02,water);
+  vec3 n=normalize(vec3(slope.x,1.,slope.y));
+  float paint=p.z>2.2&&p.z<8.6?stripes(q,m.a):0.;
+  vec3 base=mix(vec3(.046,.048,.051)*(.35+2.2*m.a)*(.72+.5*water),vec3(.44,.43,.39)*(.45+m.a),paint);
+  base*=mix(.52,.30,water);
+  vec4 near=field(p+vec3(0.,.42,0.));
+  float lit=skylight();
+  vec3 c=base*(near.rgb+dome*(.3+.7*near.a)+vec3(.12,.155,.18)*lit);
+  // Each tap looks further up the mirrored street, which draws lights out into long wet streaks.
+  vec2 uv=gl_FragCoord.xy/resolution;
+  float unit=riding?.76/max(.5,away*away)+.3/max(1.,away):view.w/max(.0001,length(dFdy(q))*resolution.y);
+  float rough=mix(.42,riding?.05:.11,water);
+  vec2 bend=vec2(dot(slope,vec2(view.x,-view.y)),-dot(slope,view.yx))*unit*mix(.55,.9,water);
+  if(riding){
+    vec3 side=normalize(cross(v,vec3(0.,1.,0.)));
+    bend=vec2(-dot(slope,side.xz),dot(slope,v.xz))*unit*mix(.5,.9,water);
+  }
+  float dither=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  vec3 image=vec3(0.);
+  float sum=0.;
+  for(int i=0;i<4;i++){
+    float at=(float(i)+dither)/4.;
+    float lift=(at-.32)*rough*6.5*unit;
+    vec4 tap=texture(reflected,uv+bend*(1.+at)+vec2((dither-.5)*rough*.18*unit,-lift));
+    float w=1.1-at;
+    image+=w*mix(mist*2.6,unfilm(tap.rgb),tap.a);
+    sum+=w;
+  }
+  float nv=clamp(dot(n,v),.02,1.);
+  float mirrorLike=.035+.965*fifth(1.-nv);
+  c+=image/sum*mix(.34+.6*mirrorLike,.36+.9*mirrorLike,water);
+  c+=near.rgb*.03;
+  // Crowns where drops strike.
+  c+=(near.rgb+dome*3.)*.10*smoothstep(.5,1.,abs(ripple.x)+abs(ripple.y));
+  return vec4(film(air(c,p,near.rgb)),1.);
+}
+`;
+
+const windows = `
+vec3 beads(vec3 p,vec2 uv,vec3 n){
+  // Rain standing on a pane or a hood: two sizes of drop, each a tiny lens.
+  vec2 q=uv*17.;
+  vec2 cell=floor(q);
+  float r=.16+.26*pick(cell+13.);
+  vec2 to=fract(q)-.3-.4*vec2(pick(cell),pick(cell+29.));
+  float inside=step(length(to),r)*step(.42,pick(cell+51.));
+  return vec3(to/r*inside,inside);
+}
+vec4 pane(vec3 p,vec3 v,vec3 n){
+  vec3 lamp=albedo*albedo*power*(p.y<3.2?.78:1.7);
+  vec2 uv=abs(n.x)>.5?p.zy:p.xy;
+  vec3 drop=mirror?vec3(0.):beads(p,uv,n);
+  vec3 bent=normalize(v+vec3(drop.x,drop.y*1.2,drop.x)*.5);
+  vec3 c=room(p,bent,n,lamp);
+  float nv=max(dot(n,v),.03);
+  vec3 r=reflect(-v,normalize(n+vec3(drop.xy,0.)*.4));
+  vec3 near=field(p+r*1.2).rgb;
+  if(!mirror)c+=(cloud(r)*.9+near*.55)*(.05+.95*fifth(1.-nv));
+  // City dust rinsed into runs by the rain.
+  float dirt=smoothstep(.45,.95,texture(grain,vec2(uv.x*.11,uv.y*.006)).r);
+  c=c*(1.-.2*dirt)+.05*dirt*(dome+.3*near);
+  // The sash: a mullion up the middle and a transom, each catching a little light on its edge.
+  if(p.y>3.2){
+    vec2 at=vec2(fract((abs(n.x)>.5?p.z+9.6:p.x+11.)/1.5)*1.5-.75,fract(p.y/1.6)*1.6-1.17);
+    vec2 w=fwidth(at),d=vec2(min(abs(at.x),.61-abs(at.x)),min(abs(at.y),min(.27-at.y,at.y+.63)));
+    vec2 bar=1.-smoothstep(vec2(.020),vec2(.020)+w,d);
+    float edge=step(.010,d.x)*step(.010,d.y);
+    c=mix(c,vec3(.020,.023,.025)*(near*1.6+dome*3.)*(3.+7.*edge)+.002,max(bar.x,bar.y));
+  }
+  return vec4(film(mirror?c:air(c,p,near)),1.);
+}
+`;
+
+const glows = `
 vec4 glowing(vec3 p,vec3 v,vec3 n,int m){
   vec3 c=albedo*albedo,near=field(p+n*.4).rgb;
   float on=power,nv=clamp(dot(n,v),0.,1.);
@@ -389,56 +400,162 @@ vec4 glowing(vec3 p,vec3 v,vec3 n,int m){
 }
 `;
 
-const surface = `
-vec4 surface(vec3 n,int m){
-  power=supply();
-  vec3 p=worldPos,v=directionToEye(p);
-  if(m==${k.rain}){
-    float across=1.-pow(abs(albedo.g*2.-1.),2.);
-    vec3 c=field(p).rgb*.9+dome*3.4+vec3(.035,.05,.06);
-    return vec4(film(c),albedo.r*across*.62);
+const bodywork = `
+// What a mirror on the street would show. The block is two walls, a road and a sky, so a ray is followed to
+// whichever it meets: box projection, with the signs and shopfronts painted where they stand.
+vec3 environs(vec3 p,vec3 r,float blur){
+  vec3 sky=cloud(r)*1.5;
+  if(r.y<-.02){
+    float t=p.y/-r.y;
+    vec3 q=p+r*min(t,9.);
+    return field(vec3(q.x,.5,q.z)).rgb*.17+dome*.10;
   }
-  if(m==${k.steam}){
-    vec2 q=albedo.gb*2.-1.;
-    float r=dot(q,q);
-    vec2 flow=vec2(p.x-p.z*.8,p.y)+.06*q;
-    float curl=texture(grain,flow*.034-vec2(0.,seconds*.011)).r*.55+texture(grain,flow*.079-vec2(seconds*.004,seconds*.027)).r*.45;
-    vec4 lit=field(p);
-    vec3 c=lit.rgb*.62+dome*(1.2+1.6*lit.a);
-    return vec4(film(c),albedo.r*pow(max(0.,1.-r),1.6)*smoothstep(.16,.84,curl)*.46);
+  vec3 c=sky;
+  if(r.z<-.02){
+    float t=(p.z+.6)/-r.z;
+    vec3 q=p+r*t;
+    float soft=.02+blur*t;
+    if(q.y<14.&&abs(q.x)<11.){
+      bool noodles=q.x>2.5;
+      c=noodles?vec3(.030,.012,.009):vec3(.018,.020,.021);
+      // The open shop, its counter and the tubes along its ceiling.
+      vec2 a=abs(q.xy-vec2(6.25,1.5))-vec2(2.35,.92);
+      float open=smoothstep(soft,-soft,max(a.x,a.y));
+      vec2 shelf=vec2(q.x*5.7,(q.y-1.2)/.36);
+      float goods=step(.25,fract(shelf.x))*step(fract(shelf.y),.3+.4*pick(shelf))*step(1.2,q.y)*step(q.y,1.95);
+      vec3 inside=vec3(1.,.50,.20)*(.22+.20*smoothstep(.6,2.3,q.y)+.6*smoothstep(.06+soft,0.,abs(q.y-2.25)))*(1.-.75*goods*smoothstep(.16,.04,soft));
+      c=mix(c,inside*(q.y<.85?.22:1.),open);
+      vec2 s=abs(q.xy-vec2(-5.8,1.3))-vec2(2.1,1.1);
+      c=mix(c,vec3(.50,.66,.58)*(.55+.45*step(.1,fract(q.x*1.2))),smoothstep(soft,-soft,max(s.x,s.y)));
+      // Neon: the sign over the shop and the frame round it.
+      vec2 f=abs(q.xy-vec2(6.25,2.89));
+      float frame=abs(max(f.x-2.41,f.y-.33));
+      c+=vec3(1.,.36,.05)*.9*exp(-frame*frame/(.0016+soft*soft*.3))*.05/(.03+soft);
+      float glyph=step(fract((q.x-5.1)/.64),.74)*step(5.1,q.x)*step(q.x,7.66)*smoothstep(.27,.20,f.y);
+      c+=vec3(1.,.035,.012)*.85*glyph*(.5+.5*sin(q.x*21.)*sin(q.y*17.));
+      // Flats above, and the big screen.
+      if(q.y>3.2){
+        vec2 id=floor(vec2(q.x/1.5,q.y/1.6)),at=abs(fract(vec2(q.x/1.5,q.y/1.6))-vec2(.5,.62));
+        float lit=step(.45,pick(id+3.))*smoothstep(soft,-soft,at.x-.4)*smoothstep(soft,-soft,at.y-.28);
+        c+=mix(vec3(1.,.55,.22),vec3(.45,.78,.9),step(.72,pick(id+9.)))*lit*.42;
+      }
+      vec2 k=abs(q.xy-vec2(-7.25,9.05))-2.15;
+      c=mix(c,vec3(.04,.42,.46),smoothstep(soft,-soft,max(k.x,k.y)));
+      c*=mix(.03,1.,power);
+    }
+  }else{
+    // Across the water the city is a band of scattered windows.
+    float a=atan(r.x,r.z),h=r.y;
+    float band=smoothstep(.42,.05,h);
+    vec2 w=vec2(a*70.,h*110.);
+    vec2 mid=abs(fract(w)-.5);
+    float seen=step(.78,pick(w))*step(max(mid.x,mid.y),.32)*smoothstep(.5,.1,blur*6.);
+    c+=mix(vec3(1.,.56,.24),vec3(.30,.72,.86),step(.6,pick(w+5.)))*(seen*.5+.05)*band*power;
   }
-  if(m==${k.street})return street(p,v);
-  if(m==${k.pane})return pane(p,v,n);
-  if(m==${k.neon}||m==${k.lamp}||m==${k.paper}||m==${k.screen})return glowing(p,v,n,m);
-
+  // Lanterns of the street lamps, each a long tile of light.
+  for(int i=0;i<2;i++){
+    vec3 lamp=vec3(i==0?8.9:5.9,4.12,i==0?3.13:7.67)-p;
+    float t=lamp.y/max(.05,r.y);
+    vec2 d=abs(p.xz+r.xz*t-p.xz-lamp.xz)-vec2(.09,.25);
+    float e=max(d.x,d.y),soft=.03+blur*2.5;
+    c+=vec3(1.,.44,.13)*3.2*power*smoothstep(soft,-soft*.4,e)*step(.05,r.y)/(1.+14.*blur);
+  }
+  return c;
+}
+// Water standing on a panel in beads, and running down a flank in threads.
+vec4 beading(vec3 p,vec3 n,vec3 v){
+  float away=riding?length(eye-p):4.;
+  float seen=1.-smoothstep(1.6,5.,away);
+  if(seen<=0.||!riding)return vec4(n,0.);
+  vec2 uv=abs(n.y)>.55?p.xz:abs(n.x)>.7?p.zy:p.xy;
+  vec3 bent=n;
+  float wet=0.;
+  for(int i=0;i<2;i++){
+    float scale=i==0?58.:121.;
+    vec2 q=uv*scale,cell=floor(q);
+    float own=pick(cell+float(i)*31.);
+    vec2 to=fract(q)-.28-.44*vec2(pick(cell+7.),pick(cell+19.));
+    float r=.10+.24*own*own,d=length(to);
+    float in2=smoothstep(r,r*.72,d)*step(.5,pick(cell+53.));
+    vec2 lean=to/r*in2;
+    vec3 t=abs(n.y)>.55?vec3(lean.x,0.,lean.y):abs(n.x)>.7?vec3(0.,lean.y,lean.x):vec3(lean,0.);
+    bent+=t*.5*seen;
+    wet=max(wet,in2);
+  }
+  return vec4(normalize(bent),wet*seen);
+}
+// Car paint in three coats: color, metal flake, and lacquer over both with its own sharper reflection.
+vec4 painted(vec3 p,vec3 v,vec3 n){
+  vec4 around=field(p+n*.34);
+  vec3 near=around.rgb;
+  float nv=clamp(dot(n,v),.02,1.);
+  // A film thinner than a wavelength of light lies over the violet, so its color turns as the panel does.
   vec3 base=albedo*albedo;
+  bool pearl=albedo.b>.9&&albedo.r<.7;
+  if(pearl){
+    vec3 flip=.5+.5*cos(6.2832*(vec3(0.,.36,.70)+.62*(1.-nv)+vec3(.02)));
+    base=mix(vec3(.17,.012,.34),vec3(.01,.30,.36),smoothstep(.12,.78,1.-nv))*(.55+.9*flip);
+  }
+  if(mirror)return vec4(film(base*(near*.5+dome*(.3+.7*around.a))),1.);
+  vec4 drop=beading(p,n,v);
+  // Highlights narrower than a pixel are widened instead of left to sparkle as the view moves.
+  vec3 dx=dFdx(n),dy=dFdy(n);
+  float spread=min(.25,sqrt(.5*(dot(dx,dx)+dot(dy,dy))));
+  float away=riding?length(eye-p):8.,fine=1.-smoothstep(.7,2.6,away);
+  vec3 speck=vec3(pick(p.xz*1150.+p.y*710.),pick(p.zy*1190.+p.x*690.),pick(p.xy*1130.+p.z*730.))-.5;
+  vec3 m=normalize(n+speck*.34*fine);
+  vec3 l=normalize(vec3(.8,1.,.25));
+  vec3 ambient=dome*(.3+.7*around.a)*(.72+.28*n.y);
+  vec3 c=base*(near*.42+ambient*1.1);
+  float lit=.5+.5*around.a;
+  c+=lit*vec3(.27,.365,.425)*(base*max(dot(n,l),0.)*.7+glint(m,v,l,.34+.3*spread,base)*.9);
+  // The flake throws back a broad, colored image of the street; the lacquer a sharp, colorless one.
+  vec3 broad=reflect(-v,m),sharp=reflect(-v,drop.xyz);
+  c+=(base*1.3+.02)*environs(p,broad,.16)*(.8+.9*fine*speck.x);
+  float coat=.045+.955*fifth(1.-clamp(dot(drop.xyz,v),.02,1.));
+  float low=smoothstep(.02,.16,p.y);
+  c=c*(1.-coat)+environs(p,sharp,.004+.20*spread)*coat*mix(.35,1.,low)*1.5;
+  c+=glint(drop.xyz,v,l,.10+.3*spread,vec3(.04))*vec3(.27,.365,.425)*lit;
+  c*=1.-.16*drop.a;
+  // Road spray dulls the lowest hand's width.
+  float spray=smoothstep(.16,.05,p.y)*(.4+.6*texture(grain,p.xz*.11+p.y*.05).r);
+  c=mix(c,vec3(.030,.029,.027)*(near+ambient*2.),spray*.55);
+  return vec4(film(air(c,p,near)),1.);
+}
+// Twill: bundles of fiber crossing over and under, each catching light along its own length.
+vec4 woven(vec3 p,vec3 v,vec3 n){
+  vec4 around=field(p+n*.34);
+  vec3 near=around.rgb,ambient=dome*(.3+.7*around.a);
+  vec2 uv=(abs(n.y)>.6?p.xz:abs(n.x)>.6?p.zy:p.xy)*270.;
+  vec2 cell=floor(uv);
+  float over=step(mod(cell.x+cell.y,4.),1.5),fade=1.-smoothstep(.35,1.1,fwidth(uv.x)+fwidth(uv.y));
+  float round=mix(.5,abs(fract(over>.5?uv.y:uv.x)-.5)*2.,fade);
+  vec3 base=albedo*albedo*(1.+.9*(over-.5)*fade);
+  vec3 c=base*(near*1.1+ambient*1.8);
+  if(!mirror){
+    vec3 tilt=normalize(n+(over>.5?vec3(.16,0.,0.):vec3(0.,0.,.16))*(round-.5)*fade);
+    float nv=clamp(dot(n,v),.02,1.);
+    c+=environs(p,reflect(-v,tilt),.05)*(.045+.955*fifth(1.-nv))*(.9+.5*(over-.5)*fade)*mix(.3,1.,smoothstep(.10,.24,p.y));
+  }
+  return vec4(film(mirror?c:air(c,p,near)),1.);
+}
+// Smoked glass over the cabin: the darker and more like a mirror, the more it is seen along.
+vec4 tinted(vec3 p,vec3 v,vec3 n){
+  vec4 drop=beading(p,n,v);
+  float nv=clamp(dot(n,v),.02,1.),coat=.06+.94*fifth(1.-nv);
+  vec3 near=field(p+n*.34).rgb;
+  vec3 seen=environs(p,reflect(-v,drop.xyz),.006)*1.2;
+  float body=.26+.34*(1.-nv);
+  vec3 c=albedo*albedo*(near*.25+dome)+seen*coat;
+  c+=(near*.5+dome)*drop.a*.10;
+  float a=clamp(body+coat+drop.a*.10,0.,1.);
+  return vec4(film(c/a),a);
+}
+`;
+
+const plain = `  vec3 base=albedo*albedo;
   bool flatTop=abs(n.y)>.7,up=n.y>.7;
   vec2 uv=flatTop?p.xz:abs(n.x)>.7?p.zy:p.xy;
-  if(mirror){
-    vec4 around=field(p+n*.5);
-    vec3 c=base*(around.rgb+dome*(.3+.7*around.a));
-    return vec4(film(c),1.);
-  }
-  if(m==${k.skyline}){
-    // Blocks past the edge of the model share the same rooms, seen through a painted-on frame.
-    vec2 along=vec2(abs(n.x)>.5?p.z+8.1:p.x+11.,p.y)/vec2(1.5,1.6);
-    vec2 inside=abs(fract(along)-vec2(.5,.56));
-    vec2 w=fwidth(along);
-    float hole=(1.-smoothstep(.37,.37+w.x,inside.x))*(1.-smoothstep(.29,.29+w.y,inside.y))*float(!flatTop);
-    float frame=max(1.-smoothstep(.012,.012+w.x,inside.x),1.-smoothstep(.02,.02+w.y,abs(inside.y-.27)));
-    float own=pick(along+floor(albedo.r*400.));
-    vec3 lamp=mix(vec3(1.,.50,.18),vec3(.50,.78,.84),step(.6,pick(along+33.)))*step(.58,own)*power;
-    vec4 wall=texture(finishes,vec3(uv/3.,0.));
-    vec3 near=field(p+n*.5).rgb;
-    float run=texture(grain,vec2(uv.x*.083,uv.y*.0042+.3)).r;
-    float ledge=1.-.5*smoothstep(.30,.34,inside.y)*smoothstep(.5,.0,fract(along.y));
-    vec3 c=base*(.3+1.3*wall.a)*(1.-.5*smoothstep(.4,.8,run))*ledge*(dome*1.5+near*.5);
-    if(hole>0.&&riding&&p.y<14.){
-      vec3 glass=room(p,v,n,lamp*1.1)+cloud(reflect(-v,n))*(.05+.95*fifth(1.-max(dot(n,v),.03)));
-      c=mix(c,mix(glass,vec3(.008,.011,.013),frame),hole);
-    }else c=mix(c,lamp*.3+.006,hole*(1.-frame));
-    return vec4(film(air(c,p,near)),1.);
-  }
   float rough=.72,metal=0.,porous=1.,bump=0.;
   vec4 map=vec4(.5,.5,.7,.5);
   if(!rigid){
@@ -512,25 +629,35 @@ vec4 surface(vec3 n,int m){
     return vec4(film(c+seen*.3+near*.12),.16+.6*rim);
   }
   return vec4(film(air(c,p,near)),1.);
-}
+`;
+/** In the mirror pass a wall is only its color and the light that reaches it. */
+const plainly = `  vec3 base=albedo*albedo;
+  vec4 around=min(field(p+n*.5),.8);
+  return vec4(film(base*(around.rgb+dome*(.3+.7*around.a))),1.);
+`;
+const body = `  if(m==${k.lacquer})return painted(p,v,n);
+  if(m==${k.carbon})return woven(p,v,n);
+`, lit = `  if(m==${k.pane})return pane(p,v,n);
+`, glow = `  if(m==${k.neon}||m==${k.lamp}||m==${k.paper}||m==${k.screen})return glowing(p,v,n,m);
 `;
 
-export const rainlight: ArtDirection = {
-  sun: [0.8, 0.25],
-  reflection: true,
-  prepass: true,
-  blendAnimation: true,
-  finishes: weathering,
-  fragment: shading + wet + rooms + glows + surface,
-  post: `
-vec3 finish(vec2 uv,vec3 c){
-  float lod=log2(float(textureSize(picture,0).y));
-  vec3 tight=max(vec3(0.),textureLod(picture,uv,lod-7.5).rgb-.42);
-  vec3 wide=max(vec3(0.),textureLod(picture,uv,lod-5.3).rgb-.22);
-  c=1.-(1.-c)*(1.-min(vec3(1.),.66*tight+.48*wide));
-  vec2 q=uv-.5;
-  c*=1.-.42*dot(q,q)*(riding?1.3:.8);
-  float dust=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
-  return c+.022*dust;
-}`,
+/** A family's `surface`, from the lines that pick among its materials. */
+export const surface = (lines: string) => `
+vec4 surface(vec3 n,int m){
+  power=supply();
+  vec3 p=worldPos,v=directionToEye(p);
+${lines}}
+`;
+const base = supply + field + weather;
+
+/** The block that can be walked: every surface mapped, wet, and lit from the finer bake. */
+export const rainlight: Shading = {
+  fragment: base + polish + surface(plain),
+  families: [
+    { materials: [k.street], fragment: base + wet + surface("  return street(p,v);\n") },
+    { materials: [k.pane, k.neon, k.lamp, k.paper, k.screen], fragment: base + chamber + windows + carp + glows + surface(`${lit}  return glowing(p,v,n,m);\n`) },
+    // Last, so the car's windows are drawn over whatever stands behind them.
+    { materials: [k.lacquer, k.carbon, k.tint], fragment: base + polish + bodywork + surface(`${body}  return tinted(p,v,n);\n`) },
+  ],
+  mirrored: base + polish + chamber + windows + carp + glows + bodywork + surface(body + lit + glow + plainly),
 };

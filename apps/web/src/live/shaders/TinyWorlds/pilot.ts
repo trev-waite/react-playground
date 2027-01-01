@@ -1,6 +1,6 @@
 import { look } from "./camera";
 import { tireLift } from "./vehicles";
-import type { Camera, Diorama, Motion, Pose, RigidBody, Route } from "./scene";
+import { CLOSE, type Camera, type Diorama, type Motion, type Pose, type RigidBody, type Route } from "./scene";
 
 export function project(scene: Diorama, view: Camera, point: Pick<Pose, "x" | "z" | "altitude">) {
   const c = Math.cos(view.yaw),
@@ -35,6 +35,8 @@ export function pick(
   }
   let nearest = -1,
     distance = Infinity;
+  // In a set this large nothing that moves can be aimed at until the view closes in.
+  if ((scene.camera.reach ?? 1) > 1 && view.zoom < CLOSE) return nearest;
   scene.bodies?.forEach(({ pose, pilot }, i) => {
     if (!pilot) return;
     const p = { ...(paths?.get(i)?.sample(seconds) ?? pose(seconds, progress)) };

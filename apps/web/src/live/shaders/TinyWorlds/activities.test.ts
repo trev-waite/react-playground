@@ -33,11 +33,19 @@ test("each selector identifies one scene and each shortcut addresses a real inte
       }
     }
     if (!art) continue;
-    expect(art.fragment).toMatch(/vec3\s+background\s*\(\s*vec2\s+\w+\s*\)/);
-    expect(art.fragment).toMatch(/vec4\s+surface\s*\(\s*vec3\s+\w+\s*,\s*int\s+\w+\s*\)/);
+    expect(art.sky ?? art.fragment).toMatch(/vec3\s+background\s*\(\s*vec2\s+\w+\s*\)/);
     expect(art.post).toMatch(/vec3\s+finish\s*\(\s*vec2\s+\w+\s*,\s*vec3\s+\w+\s*\)/);
-    if (art.prepass) expect(art.fragment).not.toMatch(/\bdiscard\b/);
-    if (art.reflection) expect(art.fragment).toMatch(/texture\s*\(\s*reflected\s*,/);
+    let reflects = false;
+    for (const { fragment, families = [], mirrored = fragment } of [art, ...(art.closeup ? [art.closeup] : [])]) {
+      for (const shader of [fragment, mirrored, ...families.map(family => family.fragment)]) {
+        expect(shader).toMatch(/vec4\s+surface\s*\(\s*vec3\s+\w+\s*,\s*int\s+\w+\s*\)/);
+        if (art.prepass) expect(shader).not.toMatch(/\bdiscard\b/);
+        reflects ||= /texture\s*\(\s*reflected\s*,/.test(shader);
+      }
+      const claimed = families.flatMap(family => family.materials);
+      expect(new Set(claimed).size).toBe(claimed.length);
+    }
+    if (art.reflection) expect(reflects).toBe(true);
   }
 });
 
