@@ -12,12 +12,14 @@ import path from "node:path";
 import { tracer } from "./light/trace";
 import { pack } from "./light/pack";
 import { fingerprint, soup } from "./light/soup";
+import { glow } from "./light/glow";
+import { GLOW, radiance } from "../src/live/shaders/TinyWorlds/rainlight";
 
 const CELL = 0.75;
 const RAYS = 160;
 const REACH = 36;
 
-type World = { file: string; name: string; sky: number[]; sun: number[] };
+type World = { file: string; name: string; sky: number[]; sun: number[]; radiance?: Readonly<Record<number, number>> };
 const worlds: Record<string, World> = {
   reach: { file: "reach", name: "reach", sky: [0.66, 0.78, 0.92], sun: [1.15, 1.02, 0.86] },
   halftone: { file: "halftone", name: "halftone", sky: [0.62, 0.38, 0.62], sun: [1.05, 0.62, 0.52] },
@@ -25,6 +27,8 @@ const worlds: Record<string, World> = {
   onsen: { file: "onsen", name: "onsen", sky: [0.72, 0.74, 0.8], sun: [1.15, 1.0, 0.84] },
   cay: { file: "cay", name: "cay", sky: [0.18, 0.32, 0.58], sun: [0.38, 0.61, 0.92] },
   solstice: { file: "solstice", name: "solstice", sky: [0.74, 0.74, 0.76], sun: [1.2, 1.0, 0.78] },
+  // Lit by its own signs and windows. The shader adds the sky, so nothing here counts it twice.
+  nightshift: { file: "nightshift", name: "nightshift", sky: [0, 0, 0], sun: [0, 0, 0], radiance },
 };
 
 /** Directions spread evenly over the sphere. */
@@ -41,8 +45,10 @@ for (const key of picked.length ? picked : Object.keys(worlds)) {
   const world = worlds[key];
   if (!world) throw new Error(`No world named ${key}.`);
   const scene = (await import(path.join(root, `${world.file}.ts`)))[world.name];
-  const { points, colors, normals } = soup(scene);
+  const set = soup(scene);
+  const { points, colors, normals } = set;
   const { cast } = tracer(points);
+  const signs = world.radiance && glow(set, world.radiance, cast);
   const [sx, sz] = scene.art?.sun ?? [-0.55, 0.38];
   const toSun = normalize([sx, 1, sz]);
 
@@ -59,13 +65,19 @@ for (const key of picked.length ? picked : Object.keys(worlds)) {
   const sky = new Float32Array(cells),
     bounce = new Float32Array(cells * 3),
     inside = new Uint8Array(cells);
+  const center = (x: number, y: number, z: number) => [x, y, z].map((v, k) => origin[k]! + (v + 0.5) * CELL);
+  // What the signs light directly, kept whole so the bounce below can look up what reached each surface.
+  const direct = new Float32Array(signs ? cells * 3 : 0);
+  if (signs)
+    for (let cell = 0; cell < cells; cell++)
+      direct.set(signs(center(cell % size[0], Math.floor(cell / size[0]) % size[1], Math.floor(cell / size[0] / size[1]))), cell * 3);
 
   const started = performance.now();
   for (let z = 0; z < size[2]; z++)
     for (let y = 0; y < size[1]; y++)
       for (let x = 0; x < size[0]; x++) {
         const cell = x + size[0] * (y + size[1] * z);
-        const p = [origin[0]! + (x + 0.5) * CELL, origin[1]! + (y + 0.5) * CELL, origin[2]! + (z + 0.5) * CELL];
+        const p = center(x, y, z);
         // Turn the ray set a different way in each cell, so neighbors do not share its gaps.
         const turn = ((cell * 0.618034) % 1) * 2 * Math.PI,
           c = Math.cos(turn),
@@ -92,6 +104,14 @@ for (const key of picked.length ? picked : Object.keys(worlds)) {
           }
           // One bounce: the surface's own sunlight and a share of sky, tinted by its color.
           const at = [p[0]! + d[0]! * hit.distance, p[1]! + d[1]! * hit.distance, p[2]! + d[2]! * hit.distance];
+          if (signs) {
+            const [u, v, w] = at.map((a, k) => Math.max(0, Math.min(size[k]! - 1, Math.floor((a + n[k]! * 0.4 - origin[k]!) / CELL))));
+            const from = (u! + size[0] * (v! + size[1] * w!)) * 3;
+            r += colors[t * 3]! ** 2 * direct[from]!;
+            g += colors[t * 3 + 1]! ** 2 * direct[from + 1]!;
+            b += colors[t * 3 + 2]! ** 2 * direct[from + 2]!;
+            continue;
+          }
           const facing = Math.max(0, n[0]! * toSun[0]! + n[1]! * toSun[1]! + n[2]! * toSun[2]!);
           const lit =
             facing > 0 && !cast([at[0]! + n[0]! * 0.01, at[1]! + n[1]! * 0.01, at[2]! + n[2]! * 0.01], toSun, REACH)
@@ -110,11 +130,13 @@ for (const key of picked.length ? picked : Object.keys(worlds)) {
         bounce[cell * 3 + 2] = b / RAYS;
       }
 
+  // Neon spans far more light than a texel can hold in even steps, so its square root is stored.
+  if (signs) for (let i = 0; i < bounce.length; i++) bounce[i] = 2 * Math.sqrt((bounce[i]! + direct[i]!) / GLOW);
   fillSolids(size, inside, sky, bounce);
   blur(size, sky, 1);
   // Bounced light changes slowly across a room, so it takes a wider blur than the sky term.
   blur(size, bounce, 3);
-  blur(size, bounce, 3);
+  if (!signs) blur(size, bounce, 3);
   const name = `${world.name}Light`;
   const texels = pack(
     size,

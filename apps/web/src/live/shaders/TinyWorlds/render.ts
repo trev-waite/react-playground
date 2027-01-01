@@ -6,7 +6,7 @@ import { HORIZON, PLINTH, SKY_PANEL } from "./horizon";
 import { packGeometry, STATIC_BYTES } from "./geometry";
 import { unpackLight, type BakedLight } from "./light";
 import { Mesh, STRIDE } from "./mesh";
-import { framing, viewScale, type ArtDirection, type Camera, type Diorama, type Motion, type RigidBody } from "./scene";
+import { framing, viewScale, type ArtDirection, type Camera, type Diorama, type Finishes, type Motion, type RigidBody } from "./scene";
 
 const SHADOW_SIZE = 1536;
 const LIGHT = `
@@ -404,6 +404,7 @@ void main() {
         "reflected",
         "resolution",
         "seconds",
+        "finishes",
       ] as const);
       const post = uniformsOf(gl, finish, [
         "size",
@@ -644,6 +645,43 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.activeTexture(gl.TEXTURE0);
   }
   bake(undefined);
+
+  let maps: WebGLTexture | null = null;
+  let mapped: Finishes | undefined;
+  function drawFinishes(finishes: Finishes | undefined) {
+    if (finishes === mapped) return;
+    gl.deleteTexture(maps);
+    maps = null;
+    mapped = undefined;
+    const program = finishes && linkProgram(gl, FULLSCREEN_VERTEX, finishes.fragment);
+    if (!program) return;
+    mapped = finishes;
+    const { size, layers } = finishes;
+    maps = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, maps);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.floor(Math.log2(size)) + 1, gl.RGBA8, size, size, layers);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const sharp = gl.getExtension("EXT_texture_filter_anisotropic");
+    if (sharp) gl.texParameteri(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 2);
+    const target = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.viewport(0, 0, size, size);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(program);
+    gl.bindVertexArray(null);
+    const at = uniformsOf(gl, program, ["layer", "size"] as const);
+    gl.uniform1f(at.size, size);
+    for (let layer = 0; layer < layers; layer++) {
+      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, maps, 0, layer);
+      gl.uniform1i(at.layer, layer);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    gl.deleteFramebuffer(target);
+    gl.deleteProgram(program);
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.activeTexture(gl.TEXTURE0);
+  }
   function load(next: Diorama) {
     prepare(next);
     let program = programs.get(next.art);
@@ -679,6 +717,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       gl.activeTexture(gl.TEXTURE0);
     }
     bake(next.light);
+    drawFinishes(next.art?.finishes);
     if (!next.art?.reflection) releaseMirror();
     current = next;
     let model = cache.get(next);
@@ -820,6 +859,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.uniform1i(camera.grain, 2);
     gl.uniform1i(camera.lightMap, 4);
     gl.uniform1i(camera.bakedLight, 6);
+    gl.uniform1i(camera.finishes, 7);
     const { light } = current;
     if (light) {
       const [x, y, z] = light.origin as [number, number, number],
@@ -956,7 +996,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     }
     if (current.mist) {
       actors.clear();
-      current.mist(actors, seconds, action);
+      const facing = perspective ? Math.atan2(-perspective.basis[6]!, -perspective.basis[8]!) : view.yaw;
+      current.mist(actors, seconds, action, { yaw: facing, eye: perspective?.eye });
       const particles = actors.vertices();
       if (particles.length) {
         gl.depthMask(false);
@@ -1024,6 +1065,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.deleteTexture(grain);
     gl.deleteTexture(baked);
     gl.deleteTexture(bounce);
+    gl.deleteTexture(maps);
     for (const pass of [depth, canopy]) {
       gl.deleteTexture(pass.map);
       gl.deleteFramebuffer(pass.target);

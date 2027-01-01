@@ -169,6 +169,24 @@ export function slab(
   disc(m, color, prev, [x, y + h, z]);
 }
 
+/** Joins rings of points into one smooth skin. Each ring closes on itself. */
+export function skin(m: Mesh, color: number, rings: readonly XYZ[][]) {
+  const n = rings[0]!.length;
+  const normals = rings.map((rim, k) => {
+    const before = rings[Math.max(0, k - 1)]!, after = rings[Math.min(rings.length - 1, k + 1)]!;
+    return rim.map((_, i): XYZ => {
+      const a = before[i]!, b = after[i]!, c = rim[(i + n - 1) % n]!, d = rim[(i + 1) % n]!;
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - c[0], vy = d[1] - c[1], vz = d[2] - c[2];
+      return [vy * uz - vz * uy, vz * ux - vx * uz, vx * uy - vy * ux];
+    });
+  });
+  for (let k = 1; k < rings.length; k++)
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, from = rings[k - 1]!, to = rings[k]!, below = normals[k - 1]!, above = normals[k]!;
+      m.face(color, from[i]!, from[j]!, to[j]!, to[i]!, [below[i]!, below[j]!, above[j]!, above[i]!]);
+    }
+}
+
 export function boulder(
   m: Mesh,
   x: number,

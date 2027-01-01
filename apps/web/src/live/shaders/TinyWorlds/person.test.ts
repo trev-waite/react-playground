@@ -54,6 +54,7 @@ describe("First-person exploration", () => {
     ["Onsen", 6, 6.3, -5, 6.3],
     ["Solstice", -4.7, 0, -4.7, 8.85],
     ["Noël Cay", 3.1, 4.25, 3.1, .81],
+    ["Nightshift", 1, 9.2, 1, -9],
   ] as const) {
     test(`${name} has a continuous route from (${x},${z}) to (${a},${b})`, () => {
       const walk = worlds.find(scene => scene.name === name)!.walk!;

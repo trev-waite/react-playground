@@ -60,6 +60,14 @@ export type RigidBody = {
   pose(seconds: number, action?: number): Pose;
 };
 
+/** Square material maps drawn once by a fragment shader when a world loads, into the layers of one texture. */
+export interface Finishes {
+  readonly size: number;
+  readonly layers: number;
+  /** Reads `uniform int layer` and `uniform float size`. */
+  readonly fragment: string;
+}
+
 /** GLSL hooks share world coordinates, shadow samplers and the supersampled color buffer. */
 export interface ArtDirection {
   readonly fragment: string;
@@ -74,6 +82,8 @@ export interface ArtDirection {
   readonly blendAnimation?: boolean;
   /** RG8 visibility atlas. The world maps its own surface coordinates into it. */
   readonly lightMap?: { width: number; height: number; pixels: string };
+  /** Bound to `uniform sampler2DArray finishes`, which the fragment declares. */
+  readonly finishes?: Finishes;
   /** Mirror the static set across y=0. */
   readonly reflection?: boolean;
 }
@@ -117,7 +127,7 @@ export interface Diorama {
   /** Only moving parts go into this scratch buffer. Time pauses offscreen. */
   animate?(mesh: Mesh, seconds: number, action?: number, view?: AnimationView): void;
   /** Translucent particles test against the scene without occluding one another. */
-  mist?(mesh: Mesh, seconds: number, action: number): void;
+  mist?(mesh: Mesh, seconds: number, action: number, sight?: Sight): void;
   /** Additive light geometry, depth tested against the opaque pass. */
   trails?(mesh: Mesh, seconds: number, hidden?: number, action?: number, paths?: Motion): void;
 }
@@ -159,6 +169,9 @@ export function actionClock(scene: Diorama) {
     },
   };
 }
+
+/** Which way the camera faces, and where it stands in first person. */
+export type Sight = { yaw: number; eye?: ArrayLike<number> };
 
 export type AnimationView = "pilot" | { inside?: Pick<FixedCamera, "eye">; activity?: Pick<Activity, "draw"> };
 export type Camera = {
