@@ -22,6 +22,9 @@ const moss = 0x9c9d45,
   bark = 0x61311e,
   coal = 0x4d3836,
   cream = 0xffe2b6;
+/** Materials shaded as a glossy coat over their paint. */
+const lacquer = 3,
+  tile = 5;
 const porch = stairs(3, 4.57, 0, .36, .164, .49, .17);
 const pail = { x: 5.87, z: 2.92 };
 const falls = { x: 2.8, y: 5.98, z: -3.98, width: 1.88, run: 1.91, drop: 4.02 };
@@ -98,14 +101,24 @@ vec4 surface(vec3 n,int k) {
   }
   if(k==4)return vec4(c,1.);
   vec3 eyeDir=directionToEye(p);
+  // Lacquer fills the grain of the wood beneath it.
+  if(k==${lacquer})grainy*=.25;
   n=reliefNormal(p,n,.013*grainy);
-  float rim=pow(1.-clamp(dot(n,eyeDir),0.,1.),3.);
   float ao=cover(p,n);
   vec4 field=baked(p,n);
+  const vec3 L=normalize(vec3(-.55,1.,.38));
+  const vec3 sunColor=vec3(1.27,1.04,.83);
+  if(k==${lacquer}||k==${tile}){
+    bool glazed=k==${tile};
+    vec3 fill=(glazed?vec3(.53,.431,.383):vec3(.5,.31,.2))*(.55+.45*field.a)+.35*field.rgb;
+    c=studioLight(albedo*(1.+grainy),n,eyeDir,L,sunColor*(glazed?1.:1.5)*sunlit,fill,glazed?.36:.19,0.);
+    return vec4(c*(.67+.33*ao),1.);
+  }
+  float rim=pow(1.-clamp(dot(n,eyeDir),0.,1.),3.);
   c*=1.+grainy*(albedo.g>albedo.r*.91&&albedo.b<.4?.45:1.);
   c*=(vec3(.72,.62,.59)+.14*n.y)*(.55+.45*field.a)+.5*field.rgb+.33*light*sunlit+vec3(.05,.06,.08)*sunlit;
   c*=.73+.27*ao;
-  vec3 lacquer=studioLight(albedo,n,eyeDir,normalize(vec3(-.55,1.,.38)),vec3(1.27,1.04,.83)*sunlit,vec3(.53,.431,.383),.414+.087*grainy,0.);
+  vec3 lacquer=studioLight(albedo,n,eyeDir,L,sunColor*sunlit,vec3(.53,.431,.383),.414+.087*grainy,0.);
   c=mix(c,lacquer*(1.+grainy*.63)*(.67+.33*ao),.29);
   c+=vec3(.14,.095,.06)*rim+.018;
   vec3 porch=vec3(abs(p.x+5.64)-1.96,p.y-2.93,p.z-4.87);
@@ -171,8 +184,10 @@ function roof(m: Mesh, x: number, y: number, z: number, w: number, d: number, h:
         rod(m, at(j), at(j + 1), 0.044, bark, 0.044, 4);
       }
   }
+  if (tiled) m.material = tile;
   for (const u of [-1, 1]) rod(m, point(u, -1, -0.1), point(u, 1, -0.1), 0.15, paint, 0.15, 10);
   rod(m, point(0, -1.05, 0.03), point(0, 1.05, 0.03), 0.23, paint, 0.23, 14);
+  m.material = 0;
   rod(m, point(0, 1.05, 0.03), point(0, 1.1, 0.03), 0.17, brass, 0.17, 14);
 }
 
@@ -235,11 +250,13 @@ function bathhouse(m: Mesh) {
   }
   for (let i = 0; i < porch.count; i++) slab(m, 0, porch.bottom(i), porch.center(i), 3.85, porch.thickness, porch.depth, 0.05, maple);
   roof(m, 0, 3.39, 0, 7.65, 6.24, 1.77, coal, true);
+  m.material = tile;
   for (let i = -9; i <= 9; i++) {
     const v = i / 9;
     m.place(-5.64, 1.3 + v * 3.12, 0, 4.41 + .115 * v * v);
     carving(m, kawara, i % 2 ? 0x583e37 : 0x61463e, 1);
   }
+  m.material = 0;
   m.place(-5.64, 1.3, 0, 1.02);
   roof(m, 0, 2.89, 3.17, 6, 1.9, 0.78, 0x754532);
   slab(m, -1.96, 3.87, 0.65, 1.04, 1.69, 1.04, 0.14, walnut);
@@ -332,14 +349,17 @@ function bridge(m: Mesh) {
       b = (i + 1) / 10;
     m.face(i % 2 ? maple : 0xe5a161, p(a, 1e-3, 1.2), p(b - 0.003, 0, 1.2), p(b - 0.003, 0, -1.2), p(a, 0, -1.2));
     for (const v of [-1.2, 1.2]) {
+      m.material = lacquer;
       m.face(red, p(a, 0, v), p(b, 0, v), p(b, -0.44, v), p(a, -0.44, v));
       rod(m, p(a, 0.9, v), p(b, 0.9, v), 0.112, red, 0.112, 8);
       rod(m, p(a, 0, v), p(b, 0, v), 0.075, red);
       if (i % 5 === 0 || i === 9) {
         const u = i === 9 ? 1 : a;
         rod(m, p(u, 0, v), p(u, 1.08, v), 0.14, red, 0.14, 10);
+        m.material = 0;
         m.oval(...p(u, 1.15, v), 0.163, 0.163, 0.163, brass, 16, 8);
       }
+      m.material = 0;
     }
   }
   m.place(0, 0);
