@@ -4,6 +4,8 @@
 
 `.github/workflows/weekly.yml` runs the checks too slow for every pull request, on Mondays and when `main` changes what they cover. While its last run on `main` has not passed, every CI run repeats those checks itself, so pull requests fail until one fixes them.
 
+Cloudflare adds two scripts to every page. `_headers` allows its Web Analytics, which has an address of its own. It blocks the bot detection one, which is inline and differs on each request: headers as fixed as these could allow it only along with every other inline script.
+
 ## Caching
 
 Every response keeps Cloudflare's default, `public, max-age=0, must-revalidate`: a browser checks every file with Cloudflare on each visit. An unchanged script, style or font answers with an empty 304. Pages carry no ETag, so they download again. `check:deploy` keeps `Cache-Control` out of `_headers`, because those rules match by URL alone. A year-long rule for `/assets/*` would also cover a missing file's 404, and one rule per file runs into Cloudflare's limit of 100.
