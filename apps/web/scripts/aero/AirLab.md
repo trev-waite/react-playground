@@ -2,6 +2,8 @@
 
 Air Lab solves the air around any closed shape on the GPU, in the browser. Nothing in the solver knows what the shape is. The same code and constants run every case below.
 
+The card's preview in the grid solves nothing. It draws the race car's air from `tileField.ts`, which `bun run air:tile` solves ahead of time on cells twice as large as the first a climb takes. A test fails if the car changes without it.
+
 ## Measured against
 
 `bun run air:check` solves each shape as the app does and compares its loads with published ones. The limits were set before the solver was first run against them. Each figure is the mean of four climbs that start from different grid positions, with the error one climb shows.

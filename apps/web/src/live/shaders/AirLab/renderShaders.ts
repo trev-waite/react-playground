@@ -5,6 +5,8 @@ export const MAX_LEVELS = 10;
 export const TRAIL = 24;
 export const STRIDE = 3;
 export const TRACERS = 9000;
+// As many as a small picture has room for. Drawing them all there would take most of its time.
+export const FEW_TRACERS = 1000;
 // Points sampled for the hover probe (first) and the pressure taps.
 export const TAPS = 257;
 // Points spread over the whole surface, among which the strongest are found.

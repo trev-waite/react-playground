@@ -80,7 +80,7 @@ describe("idea service", () => {
     const after = await stat(sourcePath);
     expect(after.ino).toBe(before.ino);
     expect(after.mtimeMs).toBe(before.mtimeMs);
-    expect(
+    await expect(
       service.update(created.id, {
         name: "Stale browser edit",
         draft,
