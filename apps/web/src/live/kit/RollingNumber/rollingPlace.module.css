@@ -1,0 +1,25 @@
+.place {
+  display: grid;
+  justify-items: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Keeps the place one line tall while it is empty. */
+.place::before {
+  content: "\200b";
+}
+
+.place > *,
+.place::before {
+  grid-area: 1 / 1;
+}
+
+.place span {
+  display: block;
+}
+
+/* Always a layer of its own: made one only to roll, a digit would step sideways a fraction of a pixel as it came to rest. */
+.place > span {
+  will-change: transform;
+}

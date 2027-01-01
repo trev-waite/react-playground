@@ -1,7 +1,7 @@
 import { checkedPage } from "./checkedPage.ts";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { chromium, webkit, type BrowserContextOptions, type Page } from "playwright";
+import { chromium, webkit, type BrowserContextOptions, type Locator, type Page } from "playwright";
 import { preview } from "vite";
 import { livePath, routeTitle, SITE_TITLE } from "../src/lib/liveRoutes.ts";
 import { readLiveCards, type BuildCard } from "../vite/liveCards.ts";
@@ -891,6 +891,54 @@ async function checkReducedMotion(calm: Page) {
   expect(between.length === 0, `with reduced motion the card should jump between tile and page, but ${between.length} frames showed it in between (first: ${between[0]}px)`);
 }
 
+/** A button that shrinks under the pointer still takes a click let go on its very edge. */
+async function checkPressEdges(page: Page) {
+  const press = async (name: string, button: Locator) => {
+    const still = () => button.evaluate(async element => {
+      await Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})));
+    });
+    await button.evaluate(element => {
+      element.removeAttribute("data-clicked");
+      element.addEventListener("click", () => element.setAttribute("data-clicked", ""));
+    });
+    await still();
+    const box = (await button.boundingBox())!;
+    await page.mouse.move(box.x + 0.5, box.y + box.height / 2);
+    await page.mouse.down();
+    await still();
+    await page.mouse.up();
+    expect(await button.getAttribute("data-clicked") !== null, `${name} should take a click on its left edge`);
+  };
+  await page.goto(`${origin}/tactile`);
+  await settle(page, current => isPageOf(current, "tactile") && !current.flying);
+  await press("Tactile Controls' count button", page.getByRole("button", { name: /^Clicked/ }));
+  await press("Seamless Button", page.getByRole("button", { name: "Continue" }));
+  await page.getByRole("radio", { name: "Grain" }).click();
+  await press("Seamless Button in Grain", page.getByRole("button", { name: "Continue" }));
+  await page.goto(`${origin}/controls`);
+  await settle(page, current => isPageOf(current, "controls") && !current.flying);
+  await press("Stepper", page.getByRole("button", { name: "Increase Gap" }));
+}
+
+/** Digits already rolling stop at the first change after the visitor asks for less motion. */
+async function checkRollsStop(page: Page) {
+  await page.goto(`${origin}/controls`);
+  await settle(page, current => isPageOf(current, "controls") && !current.flying);
+  /** Steps once and holds what rolls where it is, so a slow runner cannot miss it. */
+  const step = () => page.getByRole("group", { name: "Gap" }).evaluate(async group => {
+    group.querySelector<HTMLButtonElement>('button[aria-label^="Increase"]')!.click();
+    await new Promise(requestAnimationFrame);
+    const rolls = group.getAnimations({ subtree: true }).filter(animation => !(animation instanceof CSSTransition));
+    for (const roll of rolls) roll.pause();
+    return rolls.length;
+  });
+  const before = await step();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const after = await step();
+  expect(before > 0, "Stepper's digits should roll to a new number");
+  expect(after === 0, `with reduced motion Stepper's digits should stop, but ${after} still move`);
+}
+
 /** Search, filters and the way back from them, on a phone and a desktop. */
 async function checkCatalog(catalog: Page) {
   await catalog.setViewportSize({ width: 390, height: 844 });
@@ -1076,6 +1124,8 @@ const parts: Part[] = [
   ["navigation", onPage(checkNavigation)],
   ["keyboard focus", onPage(checkKeyboardFocus)],
   ["reduced motion", onPage(checkReducedMotion, CALM)],
+  ["press edges", onPage(checkPressEdges)],
+  ["rolls stop", onPage(checkRollsStop)],
   ["Air Lab", onPage(checkAirLab, CALM)],
   ["F1 Aero’s part notes", onPage(checkF1PartLayout, { ...CALM, hasTouch: true, isMobile: true })],
 ];

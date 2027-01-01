@@ -305,7 +305,7 @@
   font-size: var(--text-body);
   font-weight: var(--weight-semibold);
   cursor: pointer;
-  transition: transform 140ms var(--ease-out), opacity 160ms ease;
+  transition: opacity 160ms ease;
 }
 
 /* The quieter of the two: a tint of the card's ink, beside the filled reset. */
@@ -325,7 +325,7 @@
   font-size: var(--text-body);
   font-weight: var(--weight-semibold);
   cursor: pointer;
-  transition: transform 140ms var(--ease-out), background-color 160ms ease;
+  transition: background-color 160ms ease;
 }
 
 /* The two buttons are one group: half the footer's gap between them. */
@@ -392,10 +392,8 @@
   outline-offset: 2px;
 }
 
-.code:active {
-  transform: scale(0.97);
-}
-
+/* At once, not over time: a scale that animates gets a layer only while it runs, and the word steps sideways as it ends. */
+.code:active,
 .reset:active {
   transform: scale(0.97);
 }

@@ -1,4 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type RefObject } from "react";
+import { RollingDigit } from "@/live/kit/RollingNumber/RollingDigit";
+import { useStagger } from "@/live/kit/RollingNumber/useStagger";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { useShowcaseSteps } from "@/live/kit/useShowcaseSteps";
 import { visibleLoop } from "@/live/kit/visibleLoop";
@@ -28,18 +30,6 @@ type CodeFieldProps = {
 
 type Judged = { code: string; count: number };
 
-/** One place in the code. The digit that was there rolls out as the new one rolls in. */
-function Slot({ index, digit }: { index: number; digit: string }) {
-  const [roll, setRoll] = useState({ from: "", to: digit });
-  if (roll.to !== digit) setRoll({ from: roll.to, to: digit });
-  return (
-    <span className={styles.slot} style={placeOf(index)}>
-      {roll.from && <span key={`out-${roll.from}-${digit}`} className={styles.out}>{roll.from}</span>}
-      {digit && <span key={`in-${digit}`} className={styles.in}>{digit}</span>}
-    </span>
-  );
-}
-
 function placeOf(index: number): CSSProperties {
   return { "--place": index, left: `${(lineStart(index) / BOX.width) * 100}%` } as CSSProperties;
 }
@@ -56,6 +46,7 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
   /** Answers not shown yet, by code. Some codes work only once, so typing one again waits for the answer already asked for. */
   const asked = useRef(new Map<string, boolean | Promise<boolean>>());
   const hintId = useId();
+  const delays = useStagger(code.padEnd(DIGITS));
 
   const right = state === "right";
   /** Red holds until the next digit is typed. The words stay longer, to be read. */
@@ -148,7 +139,11 @@ export function CodeField({ label, check, messages, demo = [] }: CodeFieldProps)
             <path ref={pathRef} />
           </svg>
           <div key={`standing-${fallen.count}`} className={styles.digits} aria-hidden="true">
-            {SLOTS.map(index => <Slot key={index} index={index} digit={code[index] ?? ""} />)}
+            {SLOTS.map(index => (
+              <span key={index} className={styles.slot} style={placeOf(index)}>
+                <RollingDigit digit={code[index] ?? ""} falls={index < code.length} delay={delays[DIGITS - 1 - index]} />
+              </span>
+            ))}
           </div>
           {fallen.code && (
             <div key={`fallen-${fallen.count}`} className={styles.fallen} aria-hidden="true">

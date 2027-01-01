@@ -1,0 +1,101 @@
+.root {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  container-type: inline-size;
+}
+
+.grid {
+  --width: round(down, min(40cqi, 168px), 2px);
+  display: grid;
+  grid-template-columns: repeat(2, var(--width));
+  gap: 40px 24px;
+}
+
+@container (width >= 560px) {
+  .grid {
+    --width: round(down, clamp(136px, 22cqi, 168px), 2px);
+    grid-template-columns: repeat(3, var(--width));
+    gap: 72px 56px;
+  }
+}
+
+.button {
+  appearance: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: round(var(--width) * 48 / 124, 2px);
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.button:focus-visible {
+  outline: 2px solid #1b1e25;
+  outline-offset: 16px;
+}
+
+/* The material runs 32 units past a button of 124 by 48. In whole pixels, or the browser blurs the grain to fit. */
+.canvas {
+  --overhang: round(var(--width) * 32 / 124, 1px);
+  position: absolute;
+  top: calc(var(--overhang) * -1);
+  left: calc(var(--overhang) * -1);
+  width: calc(100% + var(--overhang) * 2);
+  height: calc(100% + var(--overhang) * 2);
+  opacity: 0;
+  transition: opacity 240ms ease-out;
+  pointer-events: none;
+}
+
+.root[data-live] .canvas {
+  opacity: 1;
+}
+
+/* The canvas draws the word; this is its text for everything that cannot see the canvas. */
+.label {
+  position: relative;
+  color: transparent;
+  font: 650 16px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* Hidden, not removed: a lost context needs the canvas's box to come back at the right size. */
+.root[data-still] .canvas {
+  visibility: hidden;
+}
+
+.root[data-still] .button {
+  background: #23262e;
+  box-shadow: 0 0 16px 12px #23262e;
+}
+
+.root[data-still] .label {
+  color: #f1f3f7;
+}
+
+@media (forced-colors: active) {
+  .canvas {
+    visibility: hidden;
+  }
+
+  .button {
+    border: 1px solid ButtonBorder;
+    background: ButtonFace;
+  }
+
+  .label {
+    color: ButtonText;
+  }
+
+  .button:focus-visible {
+    outline-color: Highlight;
+  }
+}

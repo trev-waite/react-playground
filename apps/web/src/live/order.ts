@@ -48,4 +48,5 @@ export const cardOrder: readonly string[] = [
   "shaders/TinyWorlds",
   "shaders/MeasuredBoxes",
   "buttons/SwellButton",
+  "buttons/MeltedButtons",
 ];
