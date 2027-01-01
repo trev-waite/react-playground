@@ -429,7 +429,7 @@ vec4 hologram(vec3 p,vec3 v,vec3 n){
   float along=albedo.r,round=albedo.g;
   if(shape==1){
     // A jellyfish: a thin bell, seen best at its rim, ribbed, with a pulse of light running out to its skirt.
-    float rim=pow(1.-abs(dot(normalize(n),v)),1.7),rib=pow(.5+.5*cos(round*6.2832*16.),5.);
+    float rim=pow(max(0.,1.-abs(dot(normalize(n),v))),1.7),rib=pow(.5+.5*cos(round*6.2832*16.),5.);
     float beat=smoothstep(.16,0.,abs(along-fract(seconds*.28)*1.3));
     float line=.72+.28*sin(p.y*5.-seconds*2.);
     vec3 hue=mix(vec3(.95,.12,.78),vec3(.26,.42,1.),along);
@@ -461,11 +461,11 @@ vec4 hologram(vec3 p,vec3 v,vec3 n){
   vec3 pearl=vec3(.62,.92,1.),flame=vec3(1.,.20,.05);
   float patchy=smoothstep(.48,.54,texture(grain,vec2(along*.062+.21,cos(round*6.2832)*.0075+.4)).r);
   vec3 hue=mix(pearl,flame,patchy*smoothstep(.0,.06,along));
-  float rim=pow(1.-abs(dot(normalize(n),v)),1.6);
+  float rim=pow(max(0.,1.-abs(dot(normalize(n),v))),1.6);
   float w=fwidth(p.y);
   float line=mix(.62+.38*sin(p.y*7.+seconds*3.),.62,smoothstep(.12,.4,w));
   float glitch=step(.985,pick(vec2(floor(p.y*.7),floor(seconds*7.))));
-  float a=(fin?.95*pow(1.-along,1.25)*(.62+.38*sin(round*70.)):.42+.55*rim)*line*(1.-.7*glitch);
+  float a=(fin?.95*pow(max(0.,1.-along),1.25)*(.62+.38*sin(round*70.)):.42+.55*rim)*line*(1.-.7*glitch);
   if(fin)hue=mix(flame,pearl,smoothstep(.05,.55,along+.12*sin(round*23.)));
   float eyeAt=length(vec2((along-.075)*4.4,abs(abs(round-.5)-.25)*2.2-.10));
   hue*=smoothstep(.07,.10,eyeAt+(fin?1.:0.));

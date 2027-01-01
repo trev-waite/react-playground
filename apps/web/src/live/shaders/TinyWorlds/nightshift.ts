@@ -902,14 +902,11 @@ function live(m: Mesh) {
 }
 
 let roofs: Rooftops | undefined;
-/** Measured off the finished set the first time it rains. */
-function shelter() {
-  if (!roofs) {
-    const m = new Mesh(70000);
-    block(m);
-    roofs = new Rooftops(m.vertices());
-  }
-  return roofs;
+/** Measures where rain lands while the set is being built, so the first look up close does not build it again. */
+function sheltered(m: Mesh) {
+  const first = m.vertices().length;
+  block(m);
+  return (roofs ??= new Rooftops(m.vertices().subarray(first)));
 }
 
 const edges = [
@@ -930,7 +927,7 @@ function mist(m: Mesh, t: number, action: number, sight: Sight = { yaw: nightshi
   petals(m, t, action);
   steam(m, t, vents, sight, materials.steam);
   drips(m, t, edges, sight, materials.rain);
-  rain(m, t, 460, shelter(), sight, materials.rain);
+  rain(m, t, 460, roofs ?? sheltered(new Mesh(70000)), sight, materials.rain);
 }
 
 const solid: readonly (readonly [x0: number, x1: number, z0: number, z1: number])[] = [
@@ -959,7 +956,7 @@ export const nightshift: Diorama = {
   },
   art: citylight,
   light: metropolisLight,
-  closeup: { build: block, light: nightshiftLight, live, haze: orchard },
+  closeup: { build: sheltered, light: nightshiftLight, live, haze: orchard },
   action: {
     label: "Cut the power",
     reverseLabel: "Restore power",

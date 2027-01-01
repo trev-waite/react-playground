@@ -275,7 +275,7 @@ vec2 rings(vec2 p,float away){
 float flood(vec2 q,float tone){
   float low=texture(grain,q*vec2(.0068,.0092)+.37).r*.86+.07;
   float gutter=max(1.-abs(q.y-2.42)*2.6,1.-abs(q.y-8.38)*2.6)*step(1.6,q.y);
-  float ruts=.16*exp(-5.*pow(abs(abs(q.y-5.4)-1.62)-.42,2.));
+  float rut=abs(abs(q.y-5.4)-1.62)-.42,ruts=.16*exp(-5.*rut*rut);
   float alley=(1.-smoothstep(1.6,2.4,q.y))*.34*(1.-abs(q.x-1.)*.8);
   return smoothstep(.52,.78,low+.34*max(gutter,0.)+ruts+max(alley,0.)-.34*(tone-.3));
 }

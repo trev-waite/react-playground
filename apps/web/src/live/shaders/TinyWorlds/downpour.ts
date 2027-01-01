@@ -26,27 +26,28 @@ const noise = (i: number, k: number) => {
 const CELL = 0.2;
 const HALF = 12;
 const SIDE = (2 * HALF) / CELL;
+const cell = (v: number) => Math.max(0, Math.min(SIDE - 1, Math.floor((v + HALF) / CELL)));
 
 /** The highest surface over each patch of ground, so a drop stops at the roof, awning or road it really meets. */
 export class Rooftops {
   private readonly height = new Float32Array(SIDE * SIDE);
   constructor(vertices: Float32Array) {
     for (let i = 0; i < vertices.length; i += STRIDE * 3) {
-      const at = (corner: number, axis: number) => vertices[i + corner * STRIDE + axis]!;
-      const [ax, ay, az] = [at(0, 0), at(0, 1), at(0, 2)];
-      const ux = at(1, 0) - ax, uy = at(1, 1) - ay, uz = at(1, 2) - az;
-      const vx = at(2, 0) - ax, vy = at(2, 1) - ay, vz = at(2, 2) - az;
+      const j = i + STRIDE, k = j + STRIDE;
+      const ax = vertices[i]!, ay = vertices[i + 1]!, az = vertices[i + 2]!;
+      const ux = vertices[j]! - ax, uy = vertices[j + 1]! - ay, uz = vertices[j + 2]! - az;
+      const vx = vertices[k]! - ax, vy = vertices[k + 1]! - ay, vz = vertices[k + 2]! - az;
       const area = ux * vz - uz * vx;
       if (Math.abs(area) < 1e-7) continue;
-      const cell = (v: number) => Math.max(0, Math.min(SIDE - 1, Math.floor((v + HALF) / CELL)));
-      const xs = [ax, ax + ux, ax + vx], zs = [az, az + uz, az + vz];
-      for (let z = cell(Math.min(...zs)); z <= cell(Math.max(...zs)); z++)
-        for (let x = cell(Math.min(...xs)); x <= cell(Math.max(...xs)); x++) {
+      const x0 = cell(ax + Math.min(0, ux, vx)), x1 = cell(ax + Math.max(0, ux, vx));
+      const z0 = cell(az + Math.min(0, uz, vz)), z1 = cell(az + Math.max(0, uz, vz));
+      for (let z = z0; z <= z1; z++)
+        for (let x = x0; x <= x1; x++) {
           const px = (x + 0.5) * CELL - HALF - ax, pz = (z + 0.5) * CELL - HALF - az;
           const s = (px * vz - pz * vx) / area, t = (ux * pz - uz * px) / area;
           if (s < 0 || t < 0 || s + t > 1) continue;
-          const y = ay + s * uy + t * vy, k = x + z * SIDE;
-          if (y > this.height[k]!) this.height[k] = y;
+          const y = ay + s * uy + t * vy, at = x + z * SIDE;
+          if (y > this.height[at]!) this.height[at] = y;
         }
     }
   }
