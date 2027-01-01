@@ -8,10 +8,10 @@ import { occupied } from "./metropolis";
 import type { Flyer, Pose, RigidBody } from "./scene";
 import type { Shaft } from "./skyway";
 
-const { lacquer, carbon, glass, plating, rubber, lamp } = materials;
+const { lacquer, carbon, plating, rubber, lamp } = materials;
 
 const body = 0xdedbd0, black = 0x0d0e10, stripe = 0xe0301a, alloy = 0x9a9da0, smoke = 0x0a0f12;
-const ice = 0xe6f4ff, tail = 0xff1a10, lift = 0xff7a2e, plasma = 0x6fb8ff;
+const ice = 0xe6f4ff, tail = 0xff1a10, lift = 0xff7a2e;
 
 const nose = 1.1, stern = -1.1;
 /** Half the width at the shoulder, the shoulder's height, and the height along the middle, from tail to nose. */
@@ -106,7 +106,8 @@ function shell(m: Mesh) {
 /** The glass runs right round. Roof, pillars and the long fall to the tail are laid over it in body color. */
 function house(m: Mesh) {
   const top = (z: number) => 0.06 + 0.46 * ease(-0.66, -0.22, z);
-  m.material = glass;
+  // Lacquer over black, for the same sharp reflections as the paint.
+  m.material = lacquer;
   panel(m, smoke, onHouse, [...span(-0.95, 0.4, 20), 0.45, 0.49, 0.515, 0.532], () => span(0, 1, 12));
   m.material = lacquer;
   panel(m, body, onHouse, span(-0.95, 0.19, 18), z => span(top(z), 0.64, 6), 0.006);
@@ -195,7 +196,7 @@ function trim(m: Mesh) {
     m.material = lacquer;
     const [x, y, z] = side([0.5, 0.43, 0.285]);
     m.oval(x, y, z, 0.046, 0.03, 0.036, body, 14, 8);
-    m.material = glass;
+    m.material = lacquer;
     m.oval(x, y, z - 0.008, 0.04, 0.025, 0.032, smoke, 14, 8);
   });
 }
@@ -213,7 +214,7 @@ function face(m: Mesh) {
   m.intensity = 0.7;
   inlay(m, ice, onNose, span(0.6, 0.9, 5).map(f => [f, 0.45] as const), 0.009, 0.005);
   m.intensity = 1;
-  const middleOf: XYZ = [0.315, 0.345, 0.945], aim: XYZ = [0.1, 0.4, 0.911];
+  const middleOf: XYZ = [0.315, 0.338, 0.93], aim: XYZ = [0.1, 0.4, 0.911];
   both(side => {
     const u: XYZ = [1, 0, -0.1097], v: XYZ = [-0.0437, 0.9153, -0.397];
     const at = (r: number, a: number, out: number): XYZ => side([0, 1, 2].map(k => middleOf[k]! + r * (Math.cos(a) * u[k]! + 1.06 * Math.sin(a) * v[k]!) + aim[k]! * out) as XYZ);
@@ -232,7 +233,7 @@ function face(m: Mesh) {
     lathe(body, [[0.082, -0.15], [0.08, -0.05], [0.071, -0.006], [0.063, 0.003], [0.057, 0.005]]);
     m.material = plating;
     lathe(0xb9bdc0, [[0.057, 0.005], [0.053, 0.008], [0.05, 0.002]]);
-    m.material = glass;
+    m.material = lacquer;
     lathe(smoke, [[0.05, 0.002], [0.036, 0.01], [0.018, 0.015], [0.0005, 0.016]]);
     m.material = lamp;
     lathe(ice, [[0.0485, 0.0045], [0.044, 0.0085]]);
@@ -247,32 +248,19 @@ function face(m: Mesh) {
   });
 }
 
-/** One bar of red right across, and two jets where the exhausts would be. */
+/** One bar of red right across, over a row of cells. */
 function rump(m: Mesh) {
   m.material = lacquer;
   panel(m, body, onTail, span(0, 1, 10), () => across);
   m.material = rubber;
   panel(m, black, onTail, span(0.56, 0.86, 3), () => span(0, 1, 12), 0.003);
-  panel(m, black, onTail, span(0.02, 0.3, 3), () => span(0, 0.72, 8), 0.004);
+  panel(m, black, end(stern, -1, 0.054), [0, 0.1, 0.2, 0.3], () => across.filter(f => f < 0.75));
   m.material = lamp;
   m.intensity = 0.95;
   inlay(m, tail, onTail, span(0, 0.99, 14).map(f => [f, 0.75] as const), 0.016, 0.006);
   m.intensity = 0.4;
   for (let i = 0; i < 9; i++) inlay(m, tail, onTail, [[0.16 + i * 0.088, 0.63], [0.22 + i * 0.088, 0.63]], 0.007, 0.006);
   m.intensity = 1;
-  for (const s of [-1, 1]) {
-    const ring = (r: number, back: number): XYZ[] => Array.from({ length: 20 }, (_, i) => [s * 0.1 + r * 1.3 * Math.sin((turn * i) / 20), 0.196 + r * Math.cos((turn * i) / 20), swept(0.1, stern) - 0.028 - back]);
-    const rings = [ring(0.032, 0), ring(0.033, 0.03), ring(0.0295, 0.034), ring(0.026, 0.02)];
-    m.material = plating;
-    for (let k = 1; k < rings.length; k++) for (let i = 0; i < 20; i++) m.face(k > 2 ? 0x1c1f22 : alloy, rings[k - 1]![i]!, rings[k - 1]![(i + 1) % 20]!, rings[k]![(i + 1) % 20]!, rings[k]![i]!);
-    m.material = lamp;
-    for (const [r, hue, power, back] of [[0.026, plasma, 0.55, 0.022], [0.013, ice, 1, 0.025]] as const) {
-      m.intensity = power;
-      const rim = ring(r, back), hub: XYZ = [s * 0.1, 0.196, rim[0]![2]];
-      for (let i = 0; i < 20; i++) m.face(hue, hub, rim[i]!, rim[(i + 1) % 20]!);
-    }
-    m.intensity = 1;
-  }
 }
 
 /** In the air the wheels fold flat, outer face down, and lift on a ring of light between five broad spokes. */

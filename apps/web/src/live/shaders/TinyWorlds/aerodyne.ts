@@ -20,18 +20,18 @@ const loft = (m: Mesh, color: number, stations: readonly Station[]) => skin(m, c
 const taxi = 0xd08a16, slate = 0x2a3038, trim = 0x17181a, white = 0xfff0d8, red = 0xff2418;
 
 function hull(m: Mesh, body: number) {
-  m.material = materials.paint;
+  m.material = materials.lacquer;
   loft(m, body, [
     [1.16, 0.2, 0.01, 0.2, 2], [1.12, 0.2, 0.06, 0.34, 2.6], [0.94, 0.21, 0.11, 0.43, 3.2], [0.6, 0.23, 0.15, 0.47, 3.6],
     [0.2, 0.25, 0.17, 0.49, 3.8], [-0.35, 0.26, 0.18, 0.5, 3.8], [-0.8, 0.28, 0.17, 0.48, 3.6], [-1.08, 0.3, 0.13, 0.44, 3.2],
     [-1.18, 0.31, 0.07, 0.38, 2.8], [-1.2, 0.31, 0.01, 0.3, 2],
   ]);
-  m.material = materials.glass;
+  m.material = materials.lacquer;
   loft(m, 0x0d1418, [
     [0.72, 0.34, 0.02, 0.24, 2.4], [0.48, 0.38, 0.1, 0.35, 2.8], [0.2, 0.42, 0.15, 0.37, 3], [-0.16, 0.43, 0.16, 0.37, 3],
     [-0.52, 0.41, 0.13, 0.35, 2.8], [-0.86, 0.38, 0.05, 0.28, 2.4],
   ]);
-  m.material = materials.paint;
+  m.material = materials.lacquer;
   loft(m, body, [[0.1, 0.57, 0.006, 0.2, 2.4], [0.02, 0.575, 0.018, 0.28, 3], [-0.34, 0.575, 0.018, 0.27, 3], [-0.44, 0.55, 0.006, 0.2, 2.4]]);
   for (const s of [-1, 1]) {
     m.material = materials.lamp;

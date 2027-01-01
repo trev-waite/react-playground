@@ -14,7 +14,7 @@ export type Lot = { x0: number; x1: number; z0: number; z1: number; top: number;
 export type Site = Lot & { seed: number; office: boolean };
 
 /** An outline seen from above, running from the left round the front to the right. */
-type Plan = readonly (readonly [x: number, z: number])[];
+export type Plan = readonly (readonly [x: number, z: number])[];
 
 export const oval = (x: number, z: number, w: number, d: number, sides = 28, square = 2): Plan =>
   Array.from({ length: sides }, (_, i) => {
@@ -200,6 +200,19 @@ function braces(m: Mesh, x0: number, x1: number, z: number, y0: number, y1: numb
 export function pylon(m: Mesh, x: number, z: number, top: number, seed: number) {
   m.material = concrete;
   shaft(m, 0x3a4043, [[0, round(x, z, 2.6, 16)], [3, round(x, z, 1.5, 16)], [top, round(x, z, 1.3, 16)]]);
+  // Lines of light up the flare of its foot, and a collar over them, so it is not a black wall to anyone on the quay.
+  const glow = seed % 2 ? cyan : amber;
+  m.material = lamp;
+  m.intensity = 0.55;
+  for (let i = 0; i < 8; i++) {
+    const a = (turn * (i + 0.5)) / 8, at = (y: number): XYZ => {
+      const r = 2.66 - (1.1 * y) / 3;
+      return [x + r * Math.sin(a), y, z + r * Math.cos(a)];
+    };
+    rod(m, at(0.35), at(2.7), 0.03, glow, 0.03, 4);
+  }
+  turned(m, [x, 3.1, z], [[0, 1.5], [0, 1.58], [0.1, 1.58], [0.1, 1.5]], glow, 20);
+  m.intensity = 1;
   const count = Math.round(top / 11);
   for (let i = 0; i < count; i++) {
     const y = top - 5.5 - i * 7.4, r = 3.3 - 0.25 * (i % 2), rim = round(x, z, r, 24);

@@ -3,6 +3,7 @@ import { dice, rod, stroke, turn, turned } from "./craft";
 import { amber, cyan, dome, glassy, glazed, halo, iron, type Lot, mast, oval, pink, pylon, red, round, rounded, screen, shaft, type Site, soot, stand, tenement, tower, vault, violet, walls, warm, zinc } from "./highrise";
 import { materials } from "./materials";
 import type { Mesh, XYZ } from "./mesh";
+import { freighter, tug } from "./vessels";
 
 const { concrete, street, steel, plating, paving, lamp, flats, offices, water } = materials;
 
@@ -61,6 +62,8 @@ const spire = { x: -52, z: -70 };
 const drums = [{ x: 98, z: -126, r: 11.5, top: 196 }, { x: 131, z: -116, r: 11.5, top: 166 }] as const;
 const stacks = [[-132, 128, 74], [-120, 128, 74], [-108, 128, 74]] as const;
 const coolers = [[-88, 138], [-60, 138]] as const;
+/** Where the container ship lies at anchor. */
+const berth = { x: 66, z: 62, heading: 1.16 } as const;
 const landmarks: readonly Lot[] = [
   { x0: spire.x - 18, x1: spire.x + 18, z0: spire.z - 20, z1: spire.z + 20, top: 30 },
   { x0: spire.x - 13.5, x1: spire.x + 13.5, z0: spire.z - 14.5, z1: spire.z + 14.5, top: 152 },
@@ -76,6 +79,11 @@ const landmarks: readonly Lot[] = [
   { x0: -146, x1: -94, z0: 84, z1: 116, top: 22 },
   ...coolers.map(([x, z]): Lot => ({ x0: x - 10.5, x1: x + 10.5, z0: z - 10.5, z1: z + 10.5, top: 41 })),
   { x0: -11.2, x1: -0.3, z0: -9.8, z1: 0.5, top: 14.6 }, { x0: 2.2, x1: 10.4, z0: -9.8, z1: 0.7, top: 9.7 },
+  // The ship lies across the grid, so short boxes step along it.
+  ...Array.from({ length: 11 }, (_, i): Lot => {
+    const along = -25 + i * 5, x = berth.x + along * Math.sin(berth.heading), z = berth.z + along * Math.cos(berth.heading);
+    return { x0: x - 5, x1: x + 5, z0: z - 5.5, z1: z + 5.5, top: along < -18 ? 14 : 10 };
+  }),
   ...stacks.map(([x, z, top]): Lot => ({ x0: x - 4, x1: x + 4, z0: z - 4, z1: z + 4, top })),
   ...pylons.map(([x, z, top]): Lot => ({ x0: x - 3.6, x1: x + 3.6, z0: z - 3.6, z1: z + 3.6, top: top + 7 })),
 ];
@@ -323,6 +331,10 @@ function powerhouse(m: Mesh) {
   stand(m, -146, -94, 84, 110, 0, 13, 0x686d6d);
   m.material = steel;
   for (let i = 0; i < 4; i++) vault(m, -146 + i * 13, -133 + i * 13, 84, 110, 13, 6.4, 0x59605f, 10);
+  // Tall windows down the turbine hall, lit from the machines inside.
+  m.material = lamp;
+  for (const x of [-144, -140, -136, -104, -100, -96]) for (const y of [2.5, 7.3]) stand(m, x - 1.1, x + 1.1, 110, 110.06, y, y + 4, random() < 0.75 ? 0x8a5a28 : 0x3a5f66);
+  for (let i = 0; i < 6; i++) for (const y of [2.5, 7.3]) stand(m, -94, -93.94, 85.8 + i * 4.1, 88 + i * 4.1, y, y + 4, random() < 0.75 ? 0x8a5a28 : 0x3a5f66);
   m.material = flats;
   shaft(m, walls[2], [[0, rounded(-120, 112, 26, 4, 3.6)], [11, rounded(-120, 112, 26, 4, 3.6)]]);
   for (const [x, z, h] of stacks) {
@@ -383,7 +395,20 @@ function docks(m: Mesh) {
       rod(m, [x, 37, z], [x - 13, 27, z + v], 0.13, iron, 0.13, 4);
     }
     m.box(x + 12, 23.4, z, 3, 2.2, 3, 0x35607a);
+    // Ties and braces between the legs, rails under them, and a container on its way down.
+    for (const s of [-1, 1]) {
+      rod(m, [x + s * 3.8, 9, z - 3.75], [x + s * 3.8, 9, z + 3.75], 0.3, amberish, 0.3, 4);
+      rod(m, [x - 3.8, 9, z + s * 3.75], [x + 3.8, 9, z + s * 3.75], 0.3, amberish, 0.3, 4);
+      for (const e of [-1, 1]) rod(m, [x + e * 3.8, 9, z + s * 3.75], [x - e * 3.4, 25.6, z + s * 3.25], 0.17, amberish, 0.17, 4);
+      m.box(x + s * 4, 0, z, 1.1, 0.9, 10, 0x3b4144);
+    }
+    for (const u of [-1, 1]) for (const v of [-1, 1]) rod(m, [x + 12 + u, 23.4, z + v * 0.9], [x + 12 + u, 15.4, z + v * 0.9], 0.05, iron, 0.05, 3);
+    m.box(x + 12, 15.2, z, 3.4, 0.25, 2.3, 0xb9a23a);
+    m.box(x + 12, 13.9, z, 3.3, 1.28, 2.3, z > 100 ? 0x2a5a70 : 0x8a3b22);
     m.material = lamp;
+    m.box(x + 12, 23.9, z + 1.52, 2.2, 1, 0.04, warm);
+    m.box(x + 28.6, 27.2, z, 0.5, 0.5, 0.5, red);
+    m.box(x, 37.2, z, 0.5, 0.5, 0.5, red);
     for (let i = 0; i < 5; i++) m.box(x - 10 + i * 8.4, 25.8, z, 0.8, 0.16, 0.5, 0xffe2b0);
     m.material = steel;
   }
@@ -521,12 +546,19 @@ function ground(m: Mesh) {
   for (let z = sz + 6; z < EDGE; z += 11) {
     m.material = lamp;
     m.box(sx - 1.6, 3.9, z, 0.6, 0.2, 0.5, warm);
+    m.material = plating;
+    m.box(sx - 1.6, 0, z, 0.14, 3.9, 0.14, iron);
   }
   // Street lamps read from above as chains of light.
-  const lights = (x: number, z: number) => m.box(x, 4, z, 0.5, 0.1, 0.5, warm);
+  const lights = (x: number, z: number) => {
+    m.material = lamp;
+    m.box(x, 4, z, 0.5, 0.1, 0.5, warm);
+    m.material = plating;
+    m.box(x, 0, z, 0.1, 4, 0.1, iron);
+  };
   m.intensity = 0.8;
-  for (const at of crossings.x) for (let z = -EDGE + 5; z < (at > sx ? sz : EDGE); z += 10) for (const s of [-1, 1]) lights(at + s * (half - 1.2), z + s * 2.5);
-  for (const at of crossings.z) for (let x = -EDGE + 4; x < EDGE; x += 10) for (const s of [-1, 1]) lights(x + s * 2.5, at + s * (half - 1.2));
+  for (const at of crossings.x) for (let z = -EDGE + 5; z < (at > sx ? sz : EDGE); z += 10) for (const s of [-1, 1]) lights(at + s * (half + 0.25), z + s * 2.5);
+  for (const at of crossings.z) for (let x = -EDGE + 4; x < EDGE; x += 10) for (const s of [-1, 1]) lights(x + s * 2.5, at + s * (half + 0.25));
   for (const x of posts.x) for (const [side, z] of posts.z.entries()) {
     const out = side ? -1 : 1;
     m.material = lamp;
@@ -591,41 +623,11 @@ function section(m: Mesh) {
 
 /** A container ship at anchor and barges on the move between tides. */
 function shipping(m: Mesh) {
-  const random = dice(31);
-  const hull = (length: number, beam: number, depth: number, color: number) => {
-    m.material = steel;
-    // Full amidships, drawn to a stem that rakes forward as it rises, and round at the stern.
-    const plan = (k: number, rake: number): readonly (readonly [number, number])[] =>
-      Array.from({ length: 24 }, (_, i) => {
-        const a = (turn * i) / 24, c = Math.cos(a), s = Math.sin(a), bow = s > 0;
-        return [-beam * k * Math.sign(c) * Math.abs(c) ** (bow ? 0.62 : 0.3), length * (bow ? (0.5 + rake) * s : -0.47 * Math.abs(s) ** 0.5)] as const;
-      });
-    shaft(m, color, [[TIDE - 0.3, plan(0.8, -0.05)], [TIDE + depth * 0.5, plan(0.96, -0.02)], [TIDE + depth, plan(1, 0.02)]]);
-  };
-  m.place(66, 62, 1.16);
-  hull(62, 6.6, 5.4, 0x6a2a20);
-  const deck = TIDE + 5.4;
-  for (let i = 0; i < 11; i++) for (let j = 0; j < 5; j++) {
-    const high = 2 + Math.floor(random() * 4);
-    for (let k = 0; k < high; k++) m.box(-4.9 + j * 2.45, deck + k * 1.3, 22 - i * 3.5, 2.3, 1.28, 3.3, [0x8a3b22, 0x2a5a70, 0x8c7b2a, 0x5f6567, 0x3b6b4c, 0x7c2b3d][Math.floor(random() * 6)]!);
-  }
-  m.material = flats;
-  shaft(m, 0xa7aaa4, [[deck, rounded(0, -22.3, 5.4, 2.7, 1.3)], [deck + 9.5, rounded(0, -22.3, 5.4, 2.7, 1.3)]]);
-  m.material = steel;
-  rod(m, [0, deck, -26.4], [0, deck + 12.5, -27], 1.3, 0x8a3b22, 1.1, 12);
-  m.material = lamp;
-  m.intensity = 0.5;
-  stand(m, -6, 6, -19.6, -19.3, deck + 8, deck + 8.8, 0xfff0d0);
-  m.intensity = 1;
-  for (const [x, z, yaw] of [[116, 40, 0.5], [20, 84, 2.2], [128, 134, 2.5], [-16, 132, 0.9]] as const) {
+  m.place(berth.x, berth.z, berth.heading);
+  freighter(m, TIDE);
+  for (const [x, z, yaw, color] of [[116, 40, 0.5, 0x7a2f22], [20, 84, 2.2, 0x24506a], [128, 134, 2.5, 0x2f5a44], [-16, 132, 0.9, 0x8a6a22]] as const) {
     m.place(x, z, yaw);
-    hull(15, 2.3, 1.5, 0x31424a);
-    m.material = flats;
-    shaft(m, 0xa7aaa4, [[TIDE + 1.5, rounded(0, -3.8, 1.5, 1.8, 0.8)], [TIDE + 4.4, rounded(0, -3.8, 1.4, 1.6, 0.8)]]);
-    m.material = steel;
-    rod(m, [0, TIDE + 1.5, -5.8], [0, TIDE + 6, -6], 0.45, 0x8a3b22, 0.4, 10);
-    m.material = lamp;
-    m.box(0, TIDE + 5.2, -3.6, 0.5, 0.4, 0.5, 0xffe0b0);
+    tug(m, TIDE, color);
   }
   m.place(0, 0);
 }

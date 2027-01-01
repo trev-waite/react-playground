@@ -113,7 +113,8 @@ test("a pilot can enter no building, but can fly the streets, under the bridge a
   }
   for (let x = -140; x < 140; x += 5) expect(occupied(x, 12, avenue.middle, 1.5), `avenue at ${x}`).toBe(false);
   for (let z = -140; z < 60; z += 5) expect(occupied(-30, 30, z, 1.5), `street at ${z}`).toBe(false);
-  for (let z = 60; z < 140; z += 2) expect(occupied(50, 6, z, 1.5)).toBe(false);
+  for (let z = 66; z < 140; z += 2) expect(occupied(50, 6, z, 1.5)).toBe(false);
+  expect(occupied(66, 6, 62, 0)).toBe(true);
   expect(occupied(50, bridge.deck, bridge.z, 1.5)).toBe(true);
   for (let z = -90; z < -50; z += 2) expect(occupied(55, 76, z, 1.5)).toBe(false);
   expect(occupied(-52, 200, -70, 1.5)).toBe(true);
