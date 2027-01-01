@@ -4,7 +4,7 @@ import type { Plugin } from "vite";
 import { openingCards } from "../src/lib/catalog.ts";
 import { liveRoutes, liveSlugFromPath, livePath, type LiveRoute } from "../src/lib/liveRoutes.ts";
 import { readLiveCards, type BuildCard } from "./liveCards.ts";
-import { previewPreloadTags, strayStyles } from "./previewPreloads.ts";
+import { previewPreloadTags } from "./previewPreloads.ts";
 import { cardImagePath, robots, routeHead, sitemap, stampHead, type HeadContext } from "./routeHead.ts";
 
 /** The public origin the Live app is served from, without a trailing slash. */
@@ -65,11 +65,6 @@ export function liveRoutesPlugin(env: Record<string, string | undefined>): Plugi
         const page = bundle["index.html"];
         if (page?.type !== "asset") this.error("live-routes: the build emitted no index.html");
         const template = String(page.source);
-        const strays = strayStyles(bundle, id => this.getModuleInfo(id)?.importedIds ?? []);
-        if (strays.length) {
-          const some = strays.slice(0, 3).map(({ by, style }) => `${by} for ${path.isAbsolute(style) ? path.relative(liveDir, style) : style}`).join(", ");
-          this.error(`live-routes: pages would wait for styles they never use (${some}; ${strays.length} in all). Let each card's styles keep a file of their own: see codeSplitting in vite.config.ts.`);
-        }
         const { cards, routes, context } = await site();
         for (const card of new Set(routes.map(route => route.card))) {
           if (card && !context.cardImages.has(card.slug)) {

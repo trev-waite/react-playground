@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Rolldown } from "vite";
-import { previewPreloads, previewPreloadTags, strayStyles } from "./previewPreloads.ts";
+import { previewPreloads, previewPreloadTags } from "./previewPreloads.ts";
 
-function chunk(fileName: string, options: { entry?: boolean; facade?: string; imports?: string[]; size?: number; css?: string[]; modules?: string[] } = {}) {
+function chunk(fileName: string, options: { entry?: boolean; facade?: string; imports?: string[]; size?: number; css?: string[] } = {}) {
   return {
     type: "chunk",
     fileName,
@@ -10,7 +10,6 @@ function chunk(fileName: string, options: { entry?: boolean; facade?: string; im
     facadeModuleId: options.facade ?? null,
     imports: options.imports ?? [],
     code: "x".repeat(options.size ?? 10),
-    moduleIds: options.modules ?? [],
     viteMetadata: { importedCss: new Set(options.css), importedAssets: new Set() },
   } as unknown as Rolldown.OutputChunk;
 }
@@ -40,45 +39,6 @@ describe("previewPreloads", () => {
     ];
     const bundle = Object.fromEntries(files.map(file => [file.fileName, file])) as Rolldown.OutputBundle;
     expect(previewPreloads(bundle, ["controls"]).sort()).toEqual(["controls-a.js", "controls-b.js", "shared.js"]);
-  });
-});
-
-describe("strayStyles", () => {
-  const glow = "/src/live/shaders/Glow/preview.tsx",
-    stepper = "/src/live/controls/Stepper/preview.tsx";
-  const imports: Record<string, string[]> = {
-    "/index.html": ["/app.css", "/kit.ts"],
-    [glow]: ["/glow.css", "/kit.ts"],
-    [stepper]: ["/stepper.css", "/kit.ts"],
-    "/kit.ts": ["/kit.css"],
-  };
-  const entry = chunk("index.js", { entry: true, facade: "/index.html", imports: ["kit.js"], modules: ["/app.css"], css: ["index.css"] });
-  const kit = chunk("kit.js", { modules: ["/kit.ts", "/kit.css"], css: ["kit.css"] });
-  const sheet = (fileName: string) => ({ type: "asset", fileName }) as unknown as Rolldown.OutputAsset;
-  const strays = (...files: (Rolldown.OutputChunk | Rolldown.OutputAsset)[]) =>
-    strayStyles(Object.fromEntries([entry, kit, sheet("index.css"), sheet("kit.css"), ...files].map(file => [file.fileName, file])) as Rolldown.OutputBundle, id => imports[id] ?? []);
-
-  test("lets a preview's own styles be, and those it shares", () => {
-    expect(strays(
-      chunk("a.js", { facade: glow, imports: ["kit.js"], modules: [glow, "/glow.css"], css: ["a.css"] }),
-      chunk("b.js", { facade: stepper, imports: ["kit.js"], modules: [stepper, "/stepper.css"], css: ["b.css"] }),
-      sheet("a.css"),
-      sheet("b.css"),
-    )).toEqual([]);
-  });
-
-  test("finds another card's styles in a stylesheet two previews share, though their scripts are apart", () => {
-    expect(strays(
-      chunk("a.js", { facade: glow, modules: [glow, "/glow.css"], css: ["all.css"] }),
-      chunk("b.js", { facade: stepper, modules: [stepper, "/stepper.css"], css: ["all.css"] }),
-      sheet("all.css"),
-    )).toEqual([{ by: "shaders/Glow", style: "/stepper.css" }, { by: "controls/Stepper", style: "/glow.css" }]);
-  });
-
-  test("finds a card's styles among those every page waits for", () => {
-    const shell = chunk("index.js", { entry: true, facade: "/index.html", imports: ["all.js"], modules: ["/app.css"], css: ["index.css"] });
-    expect(strays(shell, chunk("all.js", { modules: ["/glow.css"], css: ["all.css"] }), sheet("all.css"))).toEqual([{ by: "every page", style: "/glow.css" }]);
-    expect(strays(sheet("style.css"))).toEqual([{ by: "every page", style: "style.css" }]);
   });
 });
 

@@ -4,8 +4,9 @@ import { SHADER_WAIT } from "./shaderWaits.ts";
 import { runParts, type Part } from "./shard.ts";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { chromium, type Page } from "playwright";
+import { chromium, errors, type Page } from "playwright";
 import { preview } from "vite";
+import { readLiveCards } from "../vite/liveCards.ts";
 
 /**
  * Checks the split `src/gpu/vgpuGate.ts` promises: the GPU library is fetched only where `navigator.gpu` exists, and
@@ -35,8 +36,12 @@ async function gpuCards() {
   const live = path.join(webRoot, "src/live");
   const files = (await readdir(live, { recursive: true })).filter(file => /\.tsx?$/.test(file) && !/\.test\./.test(file));
   const starts = await Promise.all(files.map(async file => /\buseGpu\(|\brequestAdapter\(/.test(await readFile(path.join(live, file), "utf8"))));
-  const cards = files.filter(file => file.endsWith("/preview.tsx")).map(file => path.dirname(file));
-  const found = files.filter((_, index) => starts[index]).map(file => cards.find(card => file.startsWith(`${card}/`)) ?? file);
+  const cards = (await readLiveCards(live)).map(card => card.slug);
+  const found = files.filter((_, index) => starts[index]).map(file => {
+    const card = cards.find(card => file.startsWith(`${card}/`));
+    if (!card) throw new Error(`src/live/${file} starts WebGPU outside any card, so this cannot tell which cards to open.`);
+    return card;
+  });
   return [...new Set(found)].sort();
 }
 
@@ -123,7 +128,10 @@ async function checkCard(slug: string) {
     if (slug === DUSK_GLOBE) await deckCard(page, slug).getByRole("switch", { name: "Fill the globe with cloud" }).click({ timeout: TIMEOUT_MS });
     await page
       .waitForFunction(slug => (window as unknown as { __drawn: Set<string> }).__drawn.has(slug), slug, { timeout: TIMEOUT_MS })
-      .catch(() => failures.push(`${slug}: it never drew with WebGPU, so nothing here could tell how it compiles its shaders.`));
+      .catch(error => {
+        if (!(error instanceof errors.TimeoutError)) throw error;
+        failures.push(`${slug}: it never drew with WebGPU, so nothing here could tell how it compiles its shaders.`);
+      });
   });
 }
 
