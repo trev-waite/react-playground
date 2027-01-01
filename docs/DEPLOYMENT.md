@@ -2,6 +2,8 @@
 
 `.github/workflows/ci.yml` checks every pull request and deploys `main` to [studio.trevorwaite.com](https://studio.trevorwaite.com), a Cloudflare Worker that serves only static assets.
 
+`.github/workflows/weekly.yml` runs the checks too slow for every pull request, on Mondays and when `main` changes what they cover. While its last run on `main` has not passed, every CI run repeats those checks itself, so pull requests fail until one fixes them.
+
 ## Caching
 
 Every response keeps Cloudflare's default, `public, max-age=0, must-revalidate`: a browser checks every file with Cloudflare on each visit. An unchanged script, style or font answers with an empty 304. Pages carry no ETag, so they download again. `check:deploy` keeps `Cache-Control` out of `_headers`, because those rules match by URL alone. A year-long rule for `/assets/*` would also cover a missing file's 404, and one rule per file runs into Cloudflare's limit of 100.
