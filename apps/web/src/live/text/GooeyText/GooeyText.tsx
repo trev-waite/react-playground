@@ -246,8 +246,8 @@ export function GooeyText({ words = DEFAULT_WORDS }: GooeyTextProps) {
 
   const { status } = useGpu(canvasRef, {
     label: `Gooey Text: ${words.join(" ")}`,
-    start: ({ gpu, surface, canvas }) => {
-      const renderer = createGooRenderer(gpu, surface, lines);
+    start: async ({ gpu, surface, canvas }) => {
+      const renderer = await createGooRenderer(gpu, surface, lines);
       const repaint = () => {
         if (latestRef.current) renderer.paint(latestRef.current);
       };

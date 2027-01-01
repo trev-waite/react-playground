@@ -44,11 +44,17 @@ function host() {
   };
   let asked = 0;
   let settled = 0;
-  const state = { hidden: false, timers: [] as { ms: number; pulse: () => void; stopped: boolean }[] };
+  const state = { hidden: false, now: 0, listening: false, use: () => {}, timers: [] as { ms: number; pulse: () => void; stopped: boolean }[] };
   const keepAwake = gpuWaker({
     // A detection asks for both adapters, one after the other.
     gpu: async powerPreference => (await detection(Math.floor(asked++ / 2)).gpus)[powerPreference],
     hidden: () => state.hidden,
+    now: () => state.now,
+    onUse: used => {
+      state.use = used;
+      state.listening = true;
+      return () => void (state.listening = false);
+    },
     every: (ms, pulse) => {
       const timer = { ms, pulse, stopped: false };
       state.timers.push(timer);
@@ -104,12 +110,33 @@ describe("keepGpuAwake", () => {
     expect(gpu.submissions).toHaveLength(1);
   });
 
-  test("never starts a timer on a machine with one GPU", async () => {
+  test("lets the GPU sleep once the page has gone unused for a minute, and wakes it at the first use after", async () => {
+    const { keepAwake, state, detected } = host();
+    const gpu = device();
+    const release = keepAwake(gpu);
+    await detected(true);
+    state.now = 50_000;
+    state.use();
+    expect(gpu.submissions).toEqual([]);
+    state.now = 100_000;
+    state.timers[0]!.pulse();
+    expect(gpu.submissions).toHaveLength(1);
+    state.now = 120_000;
+    state.timers[0]!.pulse();
+    expect(gpu.submissions).toHaveLength(1);
+    state.use();
+    expect(gpu.submissions).toHaveLength(2);
+    release();
+    expect(state.listening).toBe(false);
+  });
+
+  test("never starts a timer, or listens, on a machine with one GPU", async () => {
     const { keepAwake, state, detected } = host();
     keepAwake(device());
     keepAwake(device());
     await detected(false);
     expect(state.timers).toEqual([]);
+    expect(state.listening).toBe(false);
   });
 
   test("shares one timer between sessions, and stops it only when the last is released", async () => {

@@ -1,0 +1,47 @@
+name: Weekly
+
+# For checks too slow for every pull request. CI's "Last weekly run" job fails pull requests while main's last run here did.
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  # Also when main changes what it draws or how it checks, so a fix is on record at once and not a week later.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/weekly.yml
+      - apps/web/scripts/checkedPage.ts
+      - apps/web/scripts/worldViewsCheck.ts
+      - apps/web/src/live/kit/glCanvas.ts
+      - apps/web/src/live/shaders/TinyWorlds/**
+      - bun.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  views:
+    name: Tiny Worlds views
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install Chromium
+        uses: ./.github/actions/playwright
+        with:
+          browsers: chromium
+
+      - name: Check every Tiny World from every view
+        run: bun run --cwd apps/web check:views

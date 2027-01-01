@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createFlick } from "@/live/kit/flick";
-import { FULLSCREEN_VERTEX, linkProgram, showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { FULLSCREEN_VERTEX, showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { glide, watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { createSlab, insideSlab, resizeSlab, slabHalf, stepSlab, stillSlab, toLocal, toWorld, type Hold, type Point, type Slab } from "./slab";
@@ -151,12 +151,13 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
   const glCanvas = startGlCanvas(canvas, {
     depth: false,
     maxDpr: 2,
-    build: gl => {
-      program = linkProgram(gl, FULLSCREEN_VERTEX, GLASS_FRAGMENT);
-      backdropProgram = linkProgram(gl, FULLSCREEN_VERTEX, BACKDROP_FRAGMENT);
+    programs: { glass: [FULLSCREEN_VERTEX, GLASS_FRAGMENT], dots: [FULLSCREEN_VERTEX, BACKDROP_FRAGMENT] },
+    build: (gl, { glass, dots }) => {
+      program = glass;
+      backdropProgram = dots;
       backdrop = gl.createTexture();
       backdropTarget = gl.createFramebuffer();
-      if (!program || !backdropProgram || !backdrop || !backdropTarget) return false;
+      if (!backdrop || !backdropTarget) return false;
       gl.bindTexture(gl.TEXTURE_2D, backdrop);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -191,7 +192,6 @@ function startGlass(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLC
     root.dataset.still = "";
     return () => delete root.dataset.still;
   }
-  showLive(root, surface, true);
 
   function pointIn(event: PointerEvent): Point {
     const box = canvas.getBoundingClientRect();

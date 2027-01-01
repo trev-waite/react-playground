@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { linkProgram, showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { DISPLAY_FONT } from "@/live/kit/Stage/tone";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { glyphsOf, layoutWords, packAtlas, type Box, type Glyph, type Layout } from "./layout";
@@ -294,9 +294,9 @@ function startLiftOff(root: HTMLElement, canvas: HTMLCanvasElement, button: HTML
   const glCanvas = startGlCanvas(canvas, {
     depth: false,
     maxDpr: 2,
-    build: gl => {
-      program = linkProgram(gl, LETTER_VERTEX, LETTER_FRAGMENT);
-      if (!program) return false;
+    programs: { letters: [LETTER_VERTEX, LETTER_FRAGMENT] },
+    build: (gl, { letters }) => {
+      program = letters;
       vertexArray = gl.createVertexArray();
       instances = gl.createBuffer();
       gl.bindVertexArray(vertexArray);

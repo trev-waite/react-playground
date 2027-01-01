@@ -182,20 +182,22 @@ function createRack(holder: HTMLElement): Rack {
   return rack;
 }
 
-function startFocusInDisplayFace(session: GpuSession, rack: Rack, holder: HTMLElement): () => void {
-  let stop = startFocus(session, rack, holder);
-  let stopped = false;
+async function startFocusInDisplayFace(session: GpuSession, rack: Rack, holder: HTMLElement) {
   const font = `400 100px ${DISPLAY_FONT}`;
   const text = POEM.join(" ");
-  if (!document.fonts.check(font, text)) {
-    void document.fonts.load(font, text).then(() => {
+  // Asked before the poem is drawn: the face can arrive while the shaders compile, too late for this drawing.
+  const inFace = document.fonts.check(font, text);
+  let stop = await startFocus(session, rack, holder);
+  let stopped = false;
+  if (!inFace) {
+    void document.fonts.load(font, text).then(async () => {
       if (stopped) return;
       try {
-        const typed = startFocus(session, rack, holder);
+        const typed = await startFocus(session, rack, holder);
         stop();
         stop = typed;
       } catch (error) {
-        console.error("Focus Pull could not redraw its poem in the display face", error);
+        if (!stopped) console.error("Focus Pull could not redraw its poem in the display face", error);
       }
     }, () => {});
   }
@@ -205,7 +207,7 @@ function startFocusInDisplayFace(session: GpuSession, rack: Rack, holder: HTMLEl
   };
 }
 
-function startFocus({ gpu, surface, canvas }: GpuSession, rack: Rack, holder: HTMLElement) {
+async function startFocus({ gpu, surface, canvas }: GpuSession, rack: Rack, holder: HTMLElement) {
   const raster = document.createElement("canvas");
   const layout = rasterPoem(raster, POEM, RASTER_WIDTH);
   const texture = gpu.gpu.createTexture({
@@ -229,6 +231,7 @@ function startFocus({ gpu, surface, canvas }: GpuSession, rack: Rack, holder: HT
       params: { resolution: [1, 1], page: [1, 1], lens: [1, 0], tilt: 0.9, focus: 0.5, presence: 0, dark: 0, accent: 1, depth: 1 },
     },
   });
+  await Promise.all([blur.compile(), paint.compile({ colors: [surface.format] })]);
   const unsubscribeError = gpu.onError(error => console.error("Focus Pull could not draw", error));
   const rows = layout.rows.filter(Number.isFinite);
   rack.lines(rows);

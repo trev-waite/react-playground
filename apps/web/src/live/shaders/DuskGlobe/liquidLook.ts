@@ -1,5 +1,5 @@
-import { startGlCanvas, type CanvasSize } from "@/live/kit/glCanvas";
-import { canGlow, createStore, linkPrograms, type GlStore, type Target } from "@/live/kit/glStore";
+import { linkPrograms, startGlCanvas, type CanvasSize } from "@/live/kit/glCanvas";
+import { canGlow, createStore, type GlStore, type Target } from "@/live/kit/glStore";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { CAUSTIC_SOURCES, castCaustic } from "./caustic";
 import { LIQUID_SOURCES, pourLiquid, type Drop, type Liquid, type Puff, type Stir } from "./liquid";

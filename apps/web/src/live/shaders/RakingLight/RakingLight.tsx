@@ -120,7 +120,7 @@ function wordWidth(context: CanvasRenderingContext2D | null): number {
   return context.measureText(WORD).width / 100;
 }
 
-function startPress({ gpu, surface, canvas }: GpuSession, lamp: Lamp, stage: HTMLElement) {
+async function startPress({ gpu, surface, canvas }: GpuSession, lamp: Lamp, stage: HTMLElement) {
   const mask = createTextMask(gpu, { text: WORD, font: textFont, label: "Raking Light word", softness: 0.0016, scale: { height: 1 / MASK_HEIGHT, width: 1 }, fitWidth: 1 });
   const shoulders = createBlurChain(gpu, { levels: 3, radius: 3, format: "r8unorm", label: "Raking Light shoulders" });
   const linear = sampler(gpu, { minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
@@ -135,6 +135,7 @@ function startPress({ gpu, surface, canvas }: GpuSession, lamp: Lamp, stage: HTM
   };
   const bake = effect(gpu, BAKE, { label: "Emboss paper", set: inputs });
   const press = effect(gpu, SHADER, { label: "Raking Light", set: { ...inputs, paperRelief: relief } });
+  await Promise.all([shoulders.compile(), bake.compile(relief), press.compile({ colors: [surface.format] })]);
   const unsubscribeError = gpu.onError(error => console.error("Raking Light could not draw", error));
 
   const measurer = document.createElement("canvas").getContext("2d");

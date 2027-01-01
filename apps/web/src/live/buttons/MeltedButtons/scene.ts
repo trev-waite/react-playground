@@ -1,5 +1,4 @@
-import { FULLSCREEN_VERTEX, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
-import { linkPrograms } from "@/live/kit/glStore";
+import { FULLSCREEN_VERTEX, linkPrograms, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { glide, watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { LETTERS_HEIGHT, LETTERS_WIDTH, letterField } from "./letters";

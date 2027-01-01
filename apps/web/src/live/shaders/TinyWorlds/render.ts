@@ -328,12 +328,10 @@ void main() {
   }
 }`;
 
-function pipeline(gl: WebGL2RenderingContext, art?: ArtDirection) {
-  const geometry = beginLink(
-    gl,
-    SCENE_VERTEX,
-    art
-      ? `${COMMON}
+/** The shaders that draw a world, and the lens it is seen through. */
+function sceneShaders(art?: ArtDirection) {
+  const scene = art
+    ? `${COMMON}
 flat in int material;
 uniform bool mirror;
 uniform sampler2D reflected;
@@ -350,85 +348,98 @@ void main() {
   if (mirror) n = -n;
   result = surface(n, material);
 }`
-      : SCENE_FRAGMENT,
-  );
-  const lens = beginLink(
-    gl,
-    FULLSCREEN_VERTEX,
-    art
-      ? `${OUTPUT}
+    : SCENE_FRAGMENT;
+  const finish = art
+    ? `${OUTPUT}
 ${art.post}
 void main() {
   vec2 uv = gl_FragCoord.xy / size;
   result = vec4(finish(uv,miniature(uv).rgb),1.);
 }`
-      : LENS,
-  );
+    : LENS;
+  return { scene: [SCENE_VERTEX, scene], finish: [FULLSCREEN_VERTEX, finish] } as const;
+}
+
+/** What `renderer` needs linked to open on a world. */
+export function openingShaders({ art }: Diorama) {
+  return { shadow: [SUN_VERTEX, "#version 300 es\nvoid main() {}"], ...sceneShaders(art) } as const;
+}
+
+type Linked = Record<keyof ReturnType<typeof sceneShaders>, WebGLProgram>;
+
+function withUniforms(gl: WebGL2RenderingContext, { scene, finish }: Linked) {
+  const camera = uniformsOf(gl, scene, [
+    "view",
+    "model",
+    "rigid",
+    "center",
+    "frame",
+    "depthOnly",
+    "sun",
+    "sunSlope",
+    "overhead",
+    "grain",
+    "lightMap",
+    "bakedLight",
+    "bakedOrigin",
+    "bakedSpan",
+    "emissive",
+    "eye",
+    "basis",
+    "riding",
+    "backdrop",
+    "additive",
+    "action",
+    "mirror",
+    "reflected",
+    "resolution",
+    "seconds",
+  ] as const);
+  const post = uniformsOf(gl, finish, [
+    "size",
+    "lens",
+    "action",
+    "picture",
+    "emissive",
+    "riding",
+    "sceneDepth",
+    "contact",
+  ] as const);
+  return { scene, finish, camera, post };
+}
+
+/** Links the shaders of a world to come, while another shows. */
+function pipeline(gl: WebGL2RenderingContext, art?: ArtDirection) {
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  const sources = sceneShaders(art);
+  const geometry = beginLink(gl, ...sources.scene);
+  let lens: ReturnType<typeof beginLink> | undefined;
+  const beginLens = () => (lens ??= beginLink(gl, ...sources.finish));
+  const done = (link: ReturnType<typeof beginLink>) => !parallel || !link || gl.isContextLost() || gl.getProgramParameter(link.program, parallel.COMPLETION_STATUS_KHR);
   return {
     art,
+    /** Whether `finish` can answer without waiting for the browser. Links one after the other, as `linkPrograms` does for Safari. */
+    linked: () => done(geometry) && done(beginLens()),
     dispose() {
       geometry?.dispose();
       lens?.dispose();
     },
     finish() {
+      const second = beginLens();
       const scene = geometry?.finish() ?? null;
-      const finish = lens?.finish() ?? null;
-      if (!scene || !finish) {
-        gl.deleteProgram(scene);
-        gl.deleteProgram(finish);
-        return null;
-      }
-      const camera = uniformsOf(gl, scene, [
-        "view",
-        "model",
-        "rigid",
-        "center",
-        "frame",
-        "depthOnly",
-        "sun",
-        "sunSlope",
-        "overhead",
-        "grain",
-        "lightMap",
-        "bakedLight",
-        "bakedOrigin",
-        "bakedSpan",
-        "emissive",
-        "eye",
-        "basis",
-        "riding",
-        "backdrop",
-        "additive",
-        "action",
-        "mirror",
-        "reflected",
-        "resolution",
-        "seconds",
-      ] as const);
-      const post = uniformsOf(gl, finish, [
-        "size",
-        "lens",
-        "action",
-        "picture",
-        "emissive",
-        "riding",
-        "sceneDepth",
-        "contact",
-      ] as const);
-      return { scene, finish, camera, post };
+      const finish = second?.finish() ?? null;
+      if (scene && finish) return withUniforms(gl, { scene, finish });
+      gl.deleteProgram(scene ?? null);
+      gl.deleteProgram(finish ?? null);
+      return null;
     },
   };
 }
 
-export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
-  const shadow = linkProgram(gl, SUN_VERTEX, "#version 300 es\nvoid main() {}");
-  if (!shadow) return null;
-  const first = pipeline(gl, initial.art).finish();
+/** Opens on `initial`, with its `openingShaders` linked. */
+export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow, ...opening }: Linked & { shadow: WebGLProgram }) {
+  const first = withUniforms(gl, opening);
   let pending: ReturnType<typeof pipeline> | undefined;
-  if (!first) {
-    gl.deleteProgram(shadow);
-    return null;
-  }
   const programs = new Map([[initial.art, first]]);
   let active = first;
   const grain = gl.createTexture();
@@ -621,6 +632,11 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       pending = undefined;
     }
     if (!programs.has(next.art)) pending ??= pipeline(gl, next.art);
+  }
+
+  /** Whether a world given to `prepare` can load without holding the page. */
+  function prepared(next: Diorama) {
+    return !pending || pending.art !== next.art || pending.linked();
   }
 
   let baked: WebGLTexture | null = null;
@@ -1033,5 +1049,5 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.deleteTexture(compositeDepth);
     for (const buffer of [baseColor, baseDepth]) gl.deleteRenderbuffer(buffer);
   }
-  return { prepare, load, resize, paint, scaleFor, dispose };
+  return { prepare, prepared, load, resize, paint, scaleFor, dispose };
 }

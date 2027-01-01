@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { FULLSCREEN_VERTEX, linkProgram, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { FULLSCREEN_VERTEX, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { DISPLAY_FONT } from "@/live/kit/Stage/tone";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
@@ -187,9 +187,9 @@ function startSwell(root: HTMLElement, canvas: HTMLCanvasElement, button: HTMLBu
     depth: false,
     maxDpr: 2,
     antialias: false,
-    build: gl => {
-      program = linkProgram(gl, FULLSCREEN_VERTEX, SWELL_FRAGMENT);
-      if (!program) return false;
+    programs: { swell: [FULLSCREEN_VERTEX, SWELL_FRAGMENT] },
+    build: (gl, { swell }) => {
+      program = swell;
       vertexArray = gl.createVertexArray();
       uniforms = uniformsOf(gl, program, UNIFORMS);
       const texture = (target: number) => {

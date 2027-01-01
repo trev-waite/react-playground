@@ -1,5 +1,5 @@
 import { createFlick } from "@/live/kit/flick";
-import { linkProgram, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { follow, type Spring } from "@/live/kit/spring";
 import { visibleLoop } from "@/live/kit/visibleLoop";
@@ -217,9 +217,9 @@ export function startRibbon({ stage, canvas, surface }: RibbonParts) {
   const glCanvas = startGlCanvas(canvas, {
     maxDpr: 2,
     depth: false,
-    build: gl => {
-      program = linkProgram(gl, FILAMENT_VERTEX, FILAMENT_FRAGMENT);
-      if (!program) return false;
+    programs: { filaments: [FILAMENT_VERTEX, FILAMENT_FRAGMENT] },
+    build: (gl, { filaments }) => {
+      program = filaments;
       uniforms = uniformsOf(gl, program, UNIFORMS);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
