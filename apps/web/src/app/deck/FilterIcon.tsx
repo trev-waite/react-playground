@@ -1,7 +1,7 @@
 import { createContext, use, useEffect, useRef, useState } from "react";
 import { cubicBezier } from "../motion/generators";
-import { useMotionRender, useMotionValue, useReducedMotion } from "../motion/hooks";
-import { animate } from "../motion/motionValue";
+import { useMotionRender, useMotionValue } from "../motion/hooks";
+import { animate, type MotionValue } from "../motion/motionValue";
 import { FOLD } from "../motion/transitions";
 
 /** A line with a knob on it: where the line runs from and to, and the knob's center and radius. */
@@ -31,21 +31,23 @@ function iconPath(progress: number): string {
   }).join("");
 }
 
+/** Sends the icon to its folded or open form from wherever it is now: turned round partway, in only as long as the way back, as the bar's own transition does. */
+export function turnIcon(fold: MotionValue, folded: boolean, reducedMotion: boolean) {
+  // Stopped first: a turn still waiting for its first frame has gone nowhere yet, but would go on.
+  fold.stop();
+  const target = folded ? 1 : 0;
+  animate(fold, target, { duration: reducedMotion ? 0 : FOLD.duration * Math.abs(target - fold.get()), ease: foldEase });
+}
+
 /** The filters' two sliders, whose own lines move into a magnifier as the dock folds, and back. */
 export function FilterIcon() {
   const folded = use(DockFolded);
   const path = useRef<SVGPathElement>(null);
-  const reducedMotion = useReducedMotion();
   const fold = useMotionValue(folded ? 1 : 0);
   const [values] = useState(() => [fold]);
   const [drawn] = useState(() => iconPath(fold.get()));
 
-  useEffect(() => {
-    const target = folded ? 1 : 0;
-    // Turned round partway, it takes only as long as the way back, as the bar's own transition does.
-    const way = Math.abs(target - fold.get());
-    if (way > 0) animate(fold, target, { duration: reducedMotion ? 0 : FOLD.duration * way, ease: foldEase });
-  }, [folded, fold, reducedMotion]);
+  useEffect(() => turnIcon(fold, folded, matchMedia("(prefers-reduced-motion: reduce)").matches), [folded, fold]);
 
   useEffect(() => () => fold.stop(), [fold]);
 
