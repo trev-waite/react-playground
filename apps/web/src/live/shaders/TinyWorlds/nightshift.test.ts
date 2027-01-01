@@ -129,8 +129,8 @@ test("the road off the bridge bends smoothly and clears every building beside it
   expect(occupied(-75, bridge.deck, 0, 0)).toBe(true);
 });
 
-test("nobody on foot walks through the parked car or a screen tower, and there is a way past each", () => {
-  const { floor } = nightshift.walk!, feet = [...pylons.map(([x, z]) => [x, z, 2.6] as const), [6.55, 2.98, 0.45] as const];
+test("nobody on foot walks through the parked car, a screen tower, a bollard or the bus stop, and there is a way past each", () => {
+  const { floor } = nightshift.walk!, feet = [...pylons.map(([x, z]) => [x, z, 2.6] as const), [6.55, 2.98, 0.45] as const, [-7.4, 2.02, 0.08] as const, [7.8, 2.02, 0.08] as const, [-0.6, 9.9, 0.15] as const];
   for (const [x, z, r] of feet) {
     for (let a = 0; a < 6.28; a += 0.3) expect(floor(x + r * Math.cos(a), z + r * Math.sin(a)), `${x}, ${z}`).toBeUndefined();
     for (let at = x - 5; at <= x + 5; at += 0.25) expect(floor(at, 5.4), `road beside ${x}`).toBe(0);

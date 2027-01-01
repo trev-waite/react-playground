@@ -77,8 +77,8 @@ export interface Finishes {
 export interface Shading {
   /** Shades every material no family claims. */
   readonly fragment: string;
-  /** Drawn after the rest, in this order. */
-  readonly families?: readonly { readonly materials: readonly number[]; readonly fragment: string }[];
+  /** Drawn after the rest, in this order. One that is `moving` is drawn again each frame while the camera rests. */
+  readonly families?: readonly { readonly materials: readonly number[]; readonly fragment: string; readonly moving?: boolean }[];
   /** Shades every material in the mirror pass, where `mirror` is true. Without it `fragment` does. */
   readonly mirrored?: string;
 }

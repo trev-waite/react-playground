@@ -96,7 +96,7 @@ vec4 mirrored(vec3 p,vec3 v,bool sea){
   for(int i=0;i<3;i++){
     float at=(float(i)+dither)/3.;
     vec2 to=vec2(dot(slope,vec2(view.x,-view.y))*26.,-(at-.25)*(7.+16.*gust)*(sea?1.:1.3-pool)+b*(sea?22.:1.))*unit*(riding&&sea?3.:1.);
-    vec4 tap=texture(reflected,uv+to*(resolution.y/resolution));
+    vec4 tap=texture(reflected,folded(uv+to*(resolution.y/resolution)));
     float w=1.1-at;
     image+=w*mix(mist*(riding?1.4:2.2),unfilm(tap.rgb),tap.a);
     sum+=w;
@@ -536,8 +536,8 @@ export const citylight: ArtDirection = {
   fragment: base + surface(plain),
   families: [
     { materials: [k.flats, k.offices], fragment: base + facade + surface("  return facade(p,v,n,m);\n") },
-    { materials: [k.advert], fragment: base + carp + signs + surface("  return hoarding(p,v,n);\n") },
-    { materials: [k.street, k.water], fragment: base + wet + surface(water) },
+    { materials: [k.advert], moving: true, fragment: base + carp + signs + surface("  return hoarding(p,v,n);\n") },
+    { materials: [k.street, k.water], moving: true, fragment: base + wet + surface(water) },
     { materials: [k.beam, k.rain, k.steam, k.spark, k.holo], fragment: base + lights + surface(haze) },
   ],
   mirrored: base + facade + carp + signs + surface(`  if(m==${k.flats}||m==${k.offices})return facade(p,v,n,m);

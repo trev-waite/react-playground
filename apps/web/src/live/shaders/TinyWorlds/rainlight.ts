@@ -40,6 +40,8 @@ vec3 film(vec3 c){
   c*=1.9;
   return sqrt(clamp(c*(2.51*c+.03)/(c*(2.43*c+.59)+.14),0.,1.));
 }
+// A ripple can look past the edge of the mirrored picture. Folded back, it meets the street again instead of a smear.
+vec2 folded(vec2 at){return vec2(at.x,1.-abs(1.-mod(at.y,2.)));}
 vec3 unfilm(vec3 c){
   c*=c;
   return c*(.14+.5*c)/(1.9*(1.06-c));
@@ -315,8 +317,9 @@ vec4 street(vec3 p,vec3 v){
   float rough=mix(.42,riding?.05:.11,water);
   vec2 bend=vec2(dot(slope,vec2(view.x,-view.y)),-dot(slope,view.yx))*unit*mix(.55,.9,water);
   if(riding){
-    vec3 side=normalize(cross(v,vec3(0.,1.,0.)));
-    bend=vec2(-dot(slope,side.xz),dot(slope,v.xz))*unit*mix(.5,.9,water);
+    // Straight down there is no sideways, and no bend to draw either.
+    vec2 side=vec2(-v.z,v.x)/max(length(v.xz),.001);
+    bend=vec2(-dot(slope,side),dot(slope,v.xz))*unit*mix(.5,.9,water);
   }
   float dither=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   vec3 image=vec3(0.);
@@ -324,7 +327,7 @@ vec4 street(vec3 p,vec3 v){
   for(int i=0;i<4;i++){
     float at=(float(i)+dither)/4.;
     float lift=(at-.32)*rough*6.5*unit;
-    vec4 tap=texture(reflected,uv+bend*(1.+at)+vec2((dither-.5)*rough*.18*unit,-lift));
+    vec4 tap=texture(reflected,folded(uv+bend*(1.+at)+vec2((dither-.5)*rough*.18*unit,-lift)));
     float w=1.1-at;
     image+=w*mix(mist*2.6,unfilm(tap.rgb),tap.a);
     sum+=w;

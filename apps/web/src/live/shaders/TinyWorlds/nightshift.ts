@@ -710,6 +710,7 @@ function footbridge(m: Mesh) {
   for (const s of [-1, 1]) m.box((x0 + x1) / 2, y + 0.75, z + s * 0.62, x1 - x0, 0.045, 0.05, iron);
 }
 
+const bollards = [-7.4, -6.5, -5.6, -4.7, 4.2, 5.4, 6.6, 7.8];
 const lampposts = [[-3.1, 1.86, 0], [8.9, 1.86, 0], [-8.3, 8.94, Math.PI], [5.9, 8.94, Math.PI]] as const;
 function pavement(m: Mesh) {
   m.place(0, 0);
@@ -756,7 +757,7 @@ function pavement(m: Mesh) {
   }
   m.place(0, 0);
   m.material = steel;
-  for (const x of [-7.4, -6.5, -5.6, -4.7, 4.2, 5.4, 6.6, 7.8]) {
+  for (const x of bollards) {
     rod(m, [x, curb, 2.02], [x, curb + 0.46, 2.02], 0.045, 0xb08a2c, 0.045, 10);
     m.oval(x, curb + 0.46, 2.02, 0.046, 0.03, 0.046, 0xb08a2c, 10, 4);
   }
@@ -933,7 +934,8 @@ function mist(m: Mesh, t: number, action: number, sight: Sight = { yaw: nightshi
 const solid: readonly (readonly [x0: number, x1: number, z0: number, z1: number])[] = [
   [-11.1, -0.3, -9.7, -0.5], [2.1, 10.3, -9.7, -0.25], [-10.3, -8.6, -0.5, 0.15], [-7.7, -4.9, 7.1, 8.4], [5.25, 7.85, 2.3, 3.66],
   [1.35, 2.5, -6.1, -3.4], [10.3, 11.5, -8.4, -4], [-10.7, -10.1, 9.1, 9.7], [2.35, 3.3, 9.6, 10.2],
-  [-5.3, -3.5, 9.5, 10.3], [8.3, 10.1, 9.5, 10.3],
+  [-5.3, -3.5, 9.5, 10.3], [8.3, 10.1, 9.5, 10.3], [-0.9, -0.3, 9.7, 10.1],
+  ...bollards.map(x => [x - 0.12, x + 0.12, 1.9, 2.14] as const),
   ...lampposts.map(([x, z]) => [x - 0.14, x + 0.14, z - 0.14, z + 0.14] as const),
   ...pylons.map(([x, z]) => [x - 2.8, x + 2.8, z - 2.8, z + 2.8] as const),
 ];

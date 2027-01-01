@@ -595,6 +595,14 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   function shade(kit: Kit, section: Section | undefined) {
     if (section) byFamily(kit, section.sizes, ({ first, size }) => draw({ first: section.first + first, size }));
   }
+  /** Shades what moves in the static set over the picture kept of it. */
+  function refresh(kit: Kit, { first, sizes }: Section) {
+    gl.depthFunc(gl.LEQUAL);
+    byFamily(kit, sizes, (share, _, family) => {
+      if (kit.families?.[family - 1]?.moving) draw({ first: first + share.first, size: share.size });
+    });
+    gl.depthFunc(gl.LESS);
+  }
   /** Shades a mesh built for this frame alone. */
   function shadeNow(kit: Kit, vertices: Float32Array) {
     if (!vertices.length) return;
@@ -1010,8 +1018,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
           gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          // A ripple can look past the bottom of the picture. Clamped, it would smear the last row up the road.
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, reflection.map, 0);
           gl.bindRenderbuffer(gl.RENDERBUFFER, reflection.depth);
           gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
@@ -1081,6 +1088,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       // WebKit can silently skip color when color and depth share a blit.
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      refresh(world, model.set);
     }
     if (model.parts.length) {
       for (const [index, part] of model.parts.entries()) {
