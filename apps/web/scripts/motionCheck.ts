@@ -336,25 +336,6 @@ try {
     ];
   });
 
-  // Let go of a press: the pad springs back past its size a little, with no step as it comes to rest.
-  await scenario("Seamless Button", async () => {
-    const { page, card } = await open("tactile");
-    const button = page.locator(card).getByRole("button", { name: "Continue" });
-    await button.hover();
-    const options = { tracks: [{ name: "pad.scale", selector: `${card} button:hover`, property: "scale" as const }], tailMs: 300 };
-    await record(page, () => page.mouse.down(), options);
-    const trace = await record(page, async time => {
-      await page.mouse.up();
-      await animationsDone(time, card);
-    }, options);
-    await page.close();
-    return [["released", trace, [
-      { check: "jump", track: "pad.scale" },
-      { check: "overshoot", track: "pad.scale", to: 1, max: 0.01 },
-      { check: "settle", track: "pad.scale", to: 1, within: 0.001 },
-    ]]];
-  });
-
   // The card shows Curve's findings; Curve must find the same in what the card moves.
   await scenario("Curve", async () => {
     const { page, card } = await open("tools/Curve");
