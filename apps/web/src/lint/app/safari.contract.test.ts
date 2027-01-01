@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import path from "node:path";
 
-const web = path.join(import.meta.dir, "../..");
+const web = path.join(import.meta.dir, "../../..");
 const read = (file: string) => Bun.file(path.join(web, file)).text();
 
 /** The declarations of the first rule whose selector is exactly `selector`. */

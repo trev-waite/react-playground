@@ -25,10 +25,10 @@ struct Camera {
   right:vec3f, seconds:f32,
   up:vec3f, px:f32,
   window:vec4f,
-  size:vec2f, share:vec2f,
+  waterShare:vec2f, share:vec2f,
   frame:vec4f,
   canvas:vec2f, used:vec2f,
-  shaftsSize:vec2f,
+  shaftsSize:vec2f, waterSpan:vec2f,
 }
 struct Body {
   turn:mat3x3f,
@@ -412,8 +412,7 @@ struct Water {
   let d=normalize(point-eyeAt());
   let slope=input.slope;
   let right=cam.right;
-  let pos=input.pos;
-  let share=cam.share;
+
   // The wind's waves twice over, the second smaller and turned, so that the patch is never seen to repeat.
   let gust=smoothstep(.3,.7,textureSample(noise,repeat,vec3f(p*.045+.01*cam.seconds,.3)).w);
   let a=textureSample(wind,slanted,p/${PATCH_SPAN}.);
@@ -423,7 +422,7 @@ struct Water {
   let rough=(a.w+.3*b.w)*blown*blown;
   let pinch=(a.z+.3*b.z)*blown;
   var n=normalize(vec3f(-slope.x-ripple.x,1.,-slope.y-ripple.y));
-  let at=pos.xy*share;
+  let at=input.pos.xy*cam.waterShare;
   if(dot(d,n)>-.012){n=normalize(n-d*(dot(d,n)+.012));}
   let f=mirror(dot(-d,n));
   var r=reflect(d,n);
@@ -431,9 +430,10 @@ struct Water {
   let sun=sunAt(point+vec3f(0.,.02,0.));
 
   // The mirrored ice wavers across, and is drawn out toward whoever looks.
-  let push=vec2f(dot(n.xz,right.xz)*.055,-dot(n.xz,d.xz)*.17);
+  let push=cam.waterSpan*vec2f(dot(n.xz,right.xz)*.055,-dot(n.xz,d.xz)*.17);
+  let spread=push*.4+vec2f(0.,cam.waterSpan.y*.008);
   var ice=vec4f(0.);
-  for(var i=0;i<3;i++){ice+=textureSampleLevel(mirrored,linear,at+push*(.6+.4*f32(i))+vec2f(0.,(f32(i)-1.)*.008),0.)/3.;}
+  for(var i=0;i<3;i++){ice+=textureSampleLevel(mirrored,linear,at+push+spread*(f32(i)-1.),0.)/3.;}
   ice=vec4f(ice.rgb*ice.rgb*4.,ice.a);
   let sky=skyAt(r)*(.55+.45*sun);
   let over=mix(sky,ice.rgb/max(ice.a*ice.a,1e-3),ice.a);
@@ -441,7 +441,7 @@ struct Water {
   // What lies deep sways with the broad waves; the small ones only blur it.
   let bent=-slope-ripple*.4;
   let sway=vec2f(dot(bent,right.xz)*.035,dot(bent,d.xz)*.03);
-  var low=textureSampleLevel(sunk,linear,at+sway,0.);
+  var low=textureSampleLevel(sunk,linear,at+cam.waterSpan*sway,0.);
   low=vec4f(low.rgb*low.rgb*4./max(low.a*low.a,1e-3),low.a);
   // Light goes in through the backs of the waves and comes out of their crests green.
   let churned=1.-exp(-seaAt(p).g*3.2);
