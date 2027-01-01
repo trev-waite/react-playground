@@ -1,4 +1,5 @@
 import type { Browser, BrowserContext, BrowserContextOptions } from "playwright";
+import { SHADER_WAIT, watchShaderWaits } from "./shaderWaits.ts";
 
 /**
  * Safari may end a page that holds about 1.5 GB on an iPhone, less on one with little memory: https://webkit.org/b/277848.
@@ -8,21 +9,28 @@ import type { Browser, BrowserContext, BrowserContextOptions } from "playwright"
  */
 const MAX_MB = 32;
 const FAILURE = "[Safari index budget]";
+/**
+ * Chrome's flags for WebGPU without a physical GPU, as on a CI runner. Without a Vulkan of its own, Chrome on Linux cannot
+ * back a WebGPU canvas, and drops every graphics context on the page when one is first drawn.
+ */
+export const SOFTWARE_WEBGPU = ["--enable-unsafe-webgpu", "--use-angle=swiftshader", "--use-vulkan=swiftshader", "--enable-features=Vulkan"];
+
 const guarded = new WeakSet<BrowserContext>();
 
-/** All built checks share the budget, including those that do not otherwise collect page errors. */
+/** All built checks share the budget and the watch for shader waits, including those that do not otherwise collect page errors. */
 export async function checkedPage(host: Browser | BrowserContext, options?: BrowserContextOptions) {
   const page = await host.newPage(options);
   const context = page.context();
   if (guarded.has(context)) return page;
   guarded.add(context);
   context.on("weberror", error => {
-    if (error.error().message.includes(FAILURE)) {
+    if ([FAILURE, SHADER_WAIT].some(failure => error.error().message.includes(failure))) {
       console.error(error.error().message);
       process.exitCode = 1;
     }
   });
   await limitRewrittenIndices(context);
+  await watchShaderWaits(context);
   return page;
 }
 

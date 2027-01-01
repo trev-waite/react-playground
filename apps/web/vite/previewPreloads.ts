@@ -28,6 +28,27 @@ export function previewPreloads(bundle: Rolldown.OutputBundle, cards: readonly s
   return preloads.sort((a, b) => size(a) - size(b));
 }
 
+/**
+ * Styles a preview would wait for though nothing it imports uses them, such as every card's when one file holds them all.
+ * `importsOf` names what a module imports.
+ */
+export function strayStyles(bundle: Rolldown.OutputBundle, importsOf: (id: string) => readonly string[]): { slug: string; style: string }[] {
+  const strays: { slug: string; style: string }[] = [];
+  for (const chunk of Object.values(bundle)) {
+    const preview = chunk.type === "chunk" && chunk.facadeModuleId;
+    const slug = preview && slugFromPreviewPath(preview);
+    if (!slug) continue;
+    const used = new Set([preview]);
+    for (const id of used) for (const imported of importsOf(id)) used.add(imported);
+    for (const fileName of previewPreloads(bundle, [slug])) {
+      for (const id of (bundle[fileName] as Rolldown.OutputChunk).moduleIds) {
+        if (id.endsWith(".css") && !used.has(id)) strays.push({ slug, style: id });
+      }
+    }
+  }
+  return strays;
+}
+
 /** The stylesheets those chunks wait for before they run. */
 function previewStyles(bundle: Rolldown.OutputBundle, chunks: readonly string[]): string[] {
   return [...new Set(chunks.flatMap(fileName => [...((bundle[fileName] as Rolldown.OutputChunk).viteMetadata?.importedCss ?? [])]))];

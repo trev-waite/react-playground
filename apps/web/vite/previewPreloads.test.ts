@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Rolldown } from "vite";
-import { previewPreloads, previewPreloadTags } from "./previewPreloads.ts";
+import { previewPreloads, previewPreloadTags, strayStyles } from "./previewPreloads.ts";
 
-function chunk(fileName: string, options: { entry?: boolean; facade?: string; imports?: string[]; size?: number; css?: string[] } = {}) {
+function chunk(fileName: string, options: { entry?: boolean; facade?: string; imports?: string[]; size?: number; css?: string[]; modules?: string[] } = {}) {
   return {
     type: "chunk",
     fileName,
@@ -10,6 +10,7 @@ function chunk(fileName: string, options: { entry?: boolean; facade?: string; im
     facadeModuleId: options.facade ?? null,
     imports: options.imports ?? [],
     code: "x".repeat(options.size ?? 10),
+    moduleIds: options.modules ?? [],
     viteMetadata: { importedCss: new Set(options.css), importedAssets: new Set() },
   } as unknown as Rolldown.OutputChunk;
 }
@@ -40,6 +41,26 @@ describe("previewPreloads", () => {
     const bundle = Object.fromEntries(files.map(file => [file.fileName, file])) as Rolldown.OutputBundle;
     expect(previewPreloads(bundle, ["controls"]).sort()).toEqual(["controls-a.js", "controls-b.js", "shared.js"]);
   });
+});
+
+test("strayStyles finds the styles a preview waits for but never uses, and lets shared ones be", () => {
+  const glow = "/src/live/shaders/Glow/preview.tsx",
+    stepper = "/src/live/controls/Stepper/preview.tsx";
+  const imports: Record<string, string[]> = { [glow]: ["/glow.css", "/kit.ts"], [stepper]: ["/stepper.css", "/kit.ts"], "/kit.ts": ["/kit.css"] };
+  const strays = (files: Rolldown.OutputChunk[]) =>
+    strayStyles(Object.fromEntries(files.map(file => [file.fileName, file])) as Rolldown.OutputBundle, id => imports[id] ?? []);
+  const kit = chunk("kit.js", { modules: ["/kit.ts", "/kit.css"] });
+  expect(strays([
+    chunk("a.js", { facade: glow, imports: ["kit.js"], modules: [glow, "/glow.css"] }),
+    chunk("b.js", { facade: stepper, imports: ["kit.js"], modules: [stepper, "/stepper.css"] }),
+    kit,
+  ])).toEqual([]);
+  expect(strays([
+    chunk("a.js", { facade: glow, imports: ["all.js"], modules: [glow] }),
+    chunk("b.js", { facade: stepper, imports: ["kit.js"], modules: [stepper, "/stepper.css"] }),
+    chunk("all.js", { imports: ["kit.js"], modules: ["/glow.css", "/stepper.css"] }),
+    kit,
+  ])).toEqual([{ slug: "shaders/Glow", style: "/stepper.css" }]);
 });
 
 describe("previewPreloadTags", () => {

@@ -1,5 +1,5 @@
 import { NORMAL_VERTEX, NORMAL_FRAGMENT, FINISHES } from "./surface";
-import { FULLSCREEN_VERTEX, beginLink, linkProgram, renderScale, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { FULLSCREEN_VERTEX, beginLink, renderScale, uniformsOf, whenLinked, type CanvasSize } from "@/live/kit/glCanvas";
 import { COCKPIT_FRAGMENT, COCKPIT_VERTEX } from "./cockpit";
 import type { Cockpit } from "./hover";
 import { HORIZON, PLINTH, SKY_PANEL } from "./horizon";
@@ -536,6 +536,9 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.drawArraysInstanced(gl.TRIANGLES, 0, vertices ? vertices.length / STRIDE : size, copies);
   }
 
+  /** Draws every cockpit. Links once a world with one loads, long before anyone sits in it; null if it will not. */
+  let dashProgram: WebGLProgram | null | undefined;
+  let stopDash: (() => void) | undefined;
   let dash:
     | {
       program: WebGLProgram;
@@ -547,18 +550,18 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     }
     | undefined;
 
+  /** Draws the cockpit over the scene, and says whether it is still waiting for its shaders. */
   function cockpit(driver: Cockpit) {
     const build = current.bodies?.[driver.index]?.pilot?.cockpit;
     if (!build) return;
     if (!dash) {
-      const program = linkProgram(gl, COCKPIT_VERTEX, COCKPIT_FRAGMENT);
-      if (!program) return;
+      if (!dashProgram) return dashProgram === undefined;
       dash = {
-        program,
+        program: dashProgram,
         buffer: gl.createBuffer(),
         build,
         size: 0,
-        ...uniformsOf(gl, program, ["mount", "accent"] as const),
+        ...uniformsOf(gl, dashProgram, ["mount", "accent"] as const),
       };
     }
     if (dash.build !== build || !dash.size) {
@@ -695,6 +698,10 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.activeTexture(gl.TEXTURE0);
     }
     bake(next.light);
+    if (next.bodies?.some(body => body.pilot?.cockpit))
+      stopDash ??= whenLinked(gl, { dash: [COCKPIT_VERTEX, COCKPIT_FRAGMENT] }, programs => {
+        dashProgram = programs?.dash ?? null;
+      });
     if (!next.art?.reflection) releaseMirror();
     current = next;
     let model = cache.get(next);
@@ -995,7 +1002,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.depthMask(true);
       gl.uniform1i(camera.additive, 0);
     }
-    if (driver) cockpit(driver);
+    const unfinished = driver && cockpit(driver);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(finish);
@@ -1017,6 +1024,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.uniform1i(post.riding, Number(!!perspective));
     gl.uniform1i(post.emissive, Number(emissive));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return unfinished;
   }
 
   function dispose() {
@@ -1025,11 +1033,10 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.deleteProgram(finish);
     }
     pending?.dispose();
+    stopDash?.();
     programs.clear();
-    if (dash) {
-      gl.deleteBuffer(dash.buffer);
-      gl.deleteProgram(dash.program);
-    }
+    if (dash) gl.deleteBuffer(dash.buffer);
+    gl.deleteProgram(dashProgram ?? null);
     gl.deleteProgram(shadow);
     releaseMirror();
     gl.deleteVertexArray(vao);

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
+import { whenLinked } from "@/live/kit/glCanvas";
 import { visibleLoop, type FrameRequest } from "@/live/kit/visibleLoop";
 import { advanceOrbit, decayOrbit, dragAxis, FRONT_PITCH, FRONT_YAW, orbitRadiansPerPixel, releaseSpeed, sampleFlick, TURN_STEP, type Flick, type PointerSample } from "./orbit";
-import { DROP_SECONDS, makeProjection, SETTLED_SECONDS } from "./projection";
+import { DROP_SECONDS, HOLOGRAM_SHADERS, makeProjection, SETTLED_SECONDS } from "./projection";
 import styles from "./GandalfHologram.module.css";
 import still from "./still.module.css";
 
@@ -47,11 +48,8 @@ function startHologram(
     return undefined;
   }
 
-  let projection = makeProjection(gl);
-  if (!projection) {
-    root.dataset.still = "";
-    return undefined;
-  }
+  let projection: ReturnType<typeof makeProjection> = null;
+  let stopLinking = () => {};
   const yaw: Rotation = { angle: FRONT_YAW, goal: FRONT_YAW, velocity: 0 };
   const pitch: Rotation = { angle: FRONT_PITCH, goal: FRONT_PITCH, velocity: 0 };
   const rotations = [yaw, pitch];
@@ -67,6 +65,14 @@ function startHologram(
   let height = 0;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
   let reducedMotion = reduced.matches;
+
+  function project(gl: WebGL2RenderingContext) {
+    stopLinking = whenLinked(gl, HOLOGRAM_SHADERS, programs => {
+      projection = programs && makeProjection(gl, programs.hologram);
+      if (projection) measure();
+      else root.dataset.still = "";
+    });
+  }
 
   function draw(at = performance.now()) {
     if (!projection || !width || !height) return;
@@ -306,6 +312,7 @@ function startHologram(
   function contextLost(event: Event) {
     event.preventDefault();
     loop.sleep();
+    stopLinking();
     projection = null;
     cancelDrag();
     viewport.tabIndex = -1;
@@ -318,8 +325,7 @@ function startHologram(
   }
 
   function contextRestored() {
-    if (gl) projection = makeProjection(gl);
-    measure();
+    if (gl) project(gl);
   }
 
   function changeVisibility() {
@@ -357,10 +363,12 @@ function startHologram(
   reduced.addEventListener("change", changeMotion);
   document.addEventListener("visibilitychange", changeVisibility);
   window.addEventListener("resize", measureAfterSettling);
+  project(gl);
 
   return {
     dispose() {
       loop.stop();
+      stopLinking();
       window.clearTimeout(dropTimer);
       window.clearTimeout(sizeTimer);
       resize.disconnect();

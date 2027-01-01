@@ -1,4 +1,3 @@
-import type { GpuSession } from "@/gpu";
 import type { CanvasSize } from "@/live/kit/glCanvas";
 import { STROKE_FLOATS } from "./outline";
 
@@ -24,18 +23,21 @@ struct Wire {
   return vec4f(cam.ink,1.0)*alpha;
 }`;
 
-export function createStrokes({ gpu, surface }: GpuSession, ink: readonly number[]) {
-  const device = gpu.gpu;
+const stride = STROKE_FLOATS * 4;
+
+export function strokePipeline(device: GPUDevice, format: GPUTextureFormat) {
   const module = device.createShaderModule({ code: shader });
   const blend: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
-  const stride = STROKE_FLOATS * 4;
-  const pipeline = device.createRenderPipeline({
+  return device.createRenderPipelineAsync({
     layout: "auto", primitive: { topology: "triangle-strip" },
     vertex: { module, entryPoint: "wire", buffers: [{ arrayStride: stride, stepMode: "instance", attributes: [
       { shaderLocation: 0, offset: 0, format: "float32x4" }, { shaderLocation: 1, offset: 16, format: "float32x4" },
     ] }] },
-    fragment: { module, entryPoint: "ink", targets: [{ format: surface.format, blend: { color: blend, alpha: blend } }] },
+    fragment: { module, entryPoint: "ink", targets: [{ format, blend: { color: blend, alpha: blend } }] },
   });
+}
+
+export function createStrokes(device: GPUDevice, pipeline: GPURenderPipeline, ink: readonly number[]) {
   const camera = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const frame = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: camera } }] });
   // The near and far edges can be in the same submission.

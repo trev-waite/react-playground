@@ -1,4 +1,5 @@
-import { circuit } from "./circuit";
+import { whenLinked } from "@/live/kit/glCanvas";
+import { circuit, circuitFragment, circuitVertex } from "./circuit";
 import type { Shot } from "./framing";
 import { dot, minus } from "./maths";
 import { meshBuffer } from "./meshBuffer";
@@ -22,6 +23,11 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
   const unitMesh = meshBuffer(gl, bodyLayout),
     wheel = meshBuffer(gl, bodyLayout);
   const dashboard = wheelDisplay();
+  // The browser compiles the circuit's shaders while the rest is built here.
+  let road: WebGLProgram | null | undefined;
+  const stopLinking = whenLinked(gl, { road: [circuitVertex, circuitFragment] }, programs => {
+    road = programs?.road ?? null;
+  });
   let track: ReturnType<typeof circuit> | undefined;
   let unit: PowerUnit | undefined;
   let dashClock = -1,
@@ -62,6 +68,7 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
     unit = { ...parts, mounts: car.axleParts, shape, wheelShape };
     yield;
     print(ART, wheelArt());
+    while (road === undefined) yield true;
   }
   const job = slices(build());
   let lastProjection: number[] = [];
@@ -77,7 +84,7 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
     },
     pose: wheelPose,
     drawCircuit(shot: Shot, car: RaceCar, real: boolean, elapsed: number) {
-      if (track === undefined) track = circuit(gl);
+      if (road) track ??= circuit(gl, road);
       track?.draw(shot, car, real, elapsed);
     },
     drawDash(car: RaceCar) {
@@ -115,7 +122,9 @@ export function interior(gl: WebGL2RenderingContext, spots: HTMLElement) {
       }
     },
     dispose() {
+      stopLinking();
       track?.dispose();
+      gl.deleteProgram(road ?? null);
       unitMesh.dispose();
       wheel.dispose();
       for (const sheet of sheets) gl.deleteTexture(sheet);
