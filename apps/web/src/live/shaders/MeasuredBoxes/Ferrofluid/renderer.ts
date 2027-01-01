@@ -1,7 +1,7 @@
 import type { GpuSession } from "@/gpu";
 import { outlineBox, type Box } from "@/live/shaders/MeasuredBoxes/outline";
 import { shareOf, type Frame, type Painter } from "@/live/shaders/MeasuredBoxes/startBox";
-import { createStrokes } from "@/live/shaders/MeasuredBoxes/strokes";
+import { createStrokes, strokePipeline } from "@/live/shaders/MeasuredBoxes/strokes";
 import { dot, project, type Vector } from "@/live/shaders/MeasuredBoxes/view";
 import { SPIKES, type Blob } from "./blob";
 import { BEADS, GRID, liquid, SKIN } from "./shaders";
@@ -71,6 +71,7 @@ async function compile(device: GPUDevice, format: GPUTextureFormat) {
       layout: "auto", vertex: { module, entryPoint: "shade", buffers: [vertices] },
       fragment: { module, entryPoint: "mask", targets: [{ format: "r8unorm" }] },
     }),
+    strokePipeline(device, format),
   ]);
 }
 
@@ -86,8 +87,8 @@ export function* buildRenderer(session: GpuSession, box: Box, blob: Blob): Gener
   const simple = ball(COARSE);
   while (ready === undefined) yield;
   if (!ready) return null;
-  const [propagate, deform, horizontal, vertical, body, bead, floor, lay, shade] = ready;
-  const lines = createStrokes(session, INK);
+  const [propagate, deform, horizontal, vertical, body, bead, floor, lay, shade, stroke] = ready;
+  const lines = createStrokes(device, stroke, INK);
   const owned: (GPUTexture | GPUBuffer)[] = [];
   const { RENDER_ATTACHMENT, TEXTURE_BINDING, STORAGE_BINDING } = GPUTextureUsage;
   function map(format: GPUTextureFormat, side: number, usage: number, depth = 1) {

@@ -1,4 +1,4 @@
-import { linkProgram, uniformsOf } from "@/live/kit/glCanvas";
+import { uniformsOf } from "@/live/kit/glCanvas";
 import type { Shot } from "./framing";
 import { mix, smooth } from "./maths";
 import { meshBuffer } from "./meshBuffer";
@@ -211,9 +211,8 @@ export function scenery() {
   return { vertices, indices, ranges };
 }
 
-export function circuit(gl: WebGL2RenderingContext) {
-  const program = linkProgram(gl, circuitVertex, circuitFragment);
-  if (!program) return null;
+/** Draws with `program`, linked from the two shaders above. */
+export function circuit(gl: WebGL2RenderingContext, program: WebGLProgram) {
   const u = uniformsOf(gl, program, ["across", "up", "forward", "eye", "scale", "pose", "atlas", "real", "blur"]);
   const mesh = meshBuffer(gl, [3, 3]);
   const data = scenery();
@@ -253,7 +252,6 @@ export function circuit(gl: WebGL2RenderingContext) {
     dispose() {
       gl.deleteTexture(tex);
       mesh.dispose();
-      gl.deleteProgram(program);
     },
   };
 }

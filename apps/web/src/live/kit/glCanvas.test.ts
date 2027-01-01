@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { canvasSize, renderScale, startGlCanvas, type CanvasSize } from "./glCanvas";
+import { canvasSize, renderScale, startGlCanvas, whenLinked, type CanvasSize } from "./glCanvas";
 import { createFlick } from "./flick";
 
 describe("GL canvas size", () => {
@@ -193,6 +193,7 @@ describe("GL canvas on and off screen", () => {
   });
 
   describe("linking its programs", () => {
+    let parallel: { COMPLETION_STATUS_KHR: string } | null = null;
     let linked = false;
     let links = true;
     let live = 0;
@@ -215,13 +216,14 @@ describe("GL canvas on and off screen", () => {
 
     beforeEach(() => {
       jest.useFakeTimers();
+      parallel = { COMPLETION_STATUS_KHR: "complete" };
       linked = false;
       links = true;
       live = 0;
       log = [];
       const gl = {
         LINK_STATUS: "link",
-        getExtension: () => ({ COMPLETION_STATUS_KHR: "complete" }),
+        getExtension: () => parallel,
         createShader: () => ({}),
         createProgram: () => ({ number: ++live }),
         deleteProgram: (program: unknown) => program && live--,
@@ -262,6 +264,15 @@ describe("GL canvas on and off screen", () => {
       }
       expect(log).toEqual(["lost"]);
       expect(live).toBe(0);
+    });
+
+    test("a browser that cannot link off the page's thread gets them at once", () => {
+      parallel = null;
+      const got: unknown[] = [];
+      whenLinked(canvas.getContext("webgl2")!, { paint: ["vertex", "fragment"] }, programs => got.push(Object.keys(programs!)));
+      expect(got).toEqual([["paint"]]);
+      const surface = startLinking()!;
+      expect(surface.ready).toBe(true);
     });
 
     test("disposed or lost while they link, it drops them and never builds", () => {

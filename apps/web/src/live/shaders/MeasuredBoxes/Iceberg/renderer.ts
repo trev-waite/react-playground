@@ -1,7 +1,7 @@
 import type { GpuSession } from "@/gpu";
 import { outlineBox, type Box } from "@/live/shaders/MeasuredBoxes/outline";
 import { shareOf, type Frame, type Painter } from "@/live/shaders/MeasuredBoxes/startBox";
-import { createStrokes } from "@/live/shaders/MeasuredBoxes/strokes";
+import { createStrokes, strokePipeline } from "@/live/shaders/MeasuredBoxes/strokes";
 import { project } from "@/live/shaders/MeasuredBoxes/view";
 import { CHIPS, createDebris, debrisPipeline, DROPS, type Debris } from "./debris";
 import { rowsOf, type Body } from "./floating";
@@ -46,7 +46,7 @@ async function pipelines({ gpu, surface }: GpuSession) {
     });
   }
 
-  const [shade, ice, submerged, reflection, cut, shafts, walls, ocean, rim, lay, chip, drop, grain, waves, fall, blow] = await Promise.all([
+  const [shade, ice, submerged, reflection, cut, shafts, walls, ocean, rim, lay, chip, drop, grain, waves, fall, blow, stroke] = await Promise.all([
     render("shade", "", back, { ...depth, format: "depth24plus" }),
     render("ice", "face", back, depth),
     render("ice", "face", back, depth, MIRROR_SAMPLES),
@@ -63,8 +63,9 @@ async function pipelines({ gpu, surface }: GpuSession) {
     wavePipelines(device),
     debrisPipeline(device),
     windPipeline(device),
+    strokePipeline(device, surface.format),
   ]);
-  return { shade, ice, submerged, reflection, cut, shafts, walls, ocean, rim, lay, chip, drop, grain, waves, fall, blow };
+  return { shade, ice, submerged, reflection, cut, shafts, walls, ocean, rim, lay, chip, drop, grain, waves, fall, blow, stroke };
 }
 
 export function* buildRenderer(session: GpuSession, box: Box, { bodies, seconds, connect }: IceScene): Generator<undefined, Painter | null, undefined> {
@@ -78,7 +79,7 @@ export function* buildRenderer(session: GpuSession, box: Box, { bodies, seconds,
   while (ready === undefined) yield;
   if (!ready) return null;
   const programs = ready;
-  const lines = createStrokes(session, INK);
+  const lines = createStrokes(device, programs.stroke, INK);
   const wave = createSea(device, programs.waves);
   const linear = device.createSampler({ minFilter: "linear", magFilter: "linear" });
   const debris = createDebris(device, programs.fall, wave, linear);

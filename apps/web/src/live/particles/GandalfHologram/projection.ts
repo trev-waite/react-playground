@@ -99,20 +99,12 @@ void main() {
   outColor = vec4(vLight.rgb * alpha, alpha);
 }`;
 
-function compile(gl: WebGL2RenderingContext, stage: number, source: string) {
-  const shader = gl.createShader(stage);
-  if (!shader) return null;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  return shader;
-}
-
 let sculpture: HologramSculpture | undefined;
 
-export function makeProjection(gl: WebGL2RenderingContext) {
-  const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX_SOURCE);
-  const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SOURCE);
-  const program = gl.createProgram();
+export const HOLOGRAM_SHADERS = { hologram: [VERTEX_SOURCE, FRAGMENT_SOURCE] } as const;
+
+/** Draws with `program`, linked from `HOLOGRAM_SHADERS`, and owns it. */
+export function makeProjection(gl: WebGL2RenderingContext, program: WebGLProgram) {
   const pointArray = gl.createVertexArray();
   const depthArray = gl.createVertexArray();
   const pointBuffer = gl.createBuffer();
@@ -128,21 +120,7 @@ export function makeProjection(gl: WebGL2RenderingContext) {
     gl.deleteBuffer(indexBuffer);
   }
 
-  if (!vertex || !fragment || !program || !pointArray || !depthArray || !pointBuffer || !depthBuffer || !indexBuffer) {
-    gl.deleteShader(vertex);
-    gl.deleteShader(fragment);
-    dispose();
-    return null;
-  }
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, fragment);
-  gl.linkProgram(program);
-  const linked = gl.getProgramParameter(program, gl.LINK_STATUS);
-  gl.detachShader(program, vertex);
-  gl.detachShader(program, fragment);
-  gl.deleteShader(vertex);
-  gl.deleteShader(fragment);
-  if (!linked) {
+  if (!pointArray || !depthArray || !pointBuffer || !depthBuffer || !indexBuffer) {
     dispose();
     return null;
   }
