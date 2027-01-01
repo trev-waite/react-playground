@@ -111,7 +111,7 @@ function house(m: Mesh, deck: number, random: () => number) {
   for (let i = 0; i < 5; i++) {
     const y = deck + i * storey, inset = i * 0.16;
     m.material = plating;
-    stand(m, -x + inset, x - inset, back + inset, front - inset, y, y + storey, white);
+    stand(m, -x + inset, x - inset, back + inset, front - inset, y, y + storey - 0.1, white);
     stand(m, -x + inset - 0.35, x - inset + 0.35, back + inset - 0.35, front - inset + 0.35, y + storey - 0.1, y + storey, 0x7f8683);
     const [l, r, b, f] = [-x + inset - 0.02, x - inset + 0.02, back + inset - 0.02, front - inset + 0.02];
     panes(m, [l, f], [r, f], y + 0.55, 0.62, 9, lit);

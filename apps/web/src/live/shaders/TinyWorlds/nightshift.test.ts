@@ -3,13 +3,13 @@ import { aerodyne, circuit, lean, parked } from "./aerodyne";
 import { avenue, crossings, curb } from "./avenue";
 import { coupe } from "./coupe";
 import { Cable, fall, gravity, rigging, Rooftops, terminal } from "./downpour";
-import { cruise, flyline } from "./flyline";
+import { beams, cruise, flyline } from "./flyline";
 import { hover } from "./hover";
 import { Mesh, STRIDE } from "./mesh";
-import { beacons, beds, bridge, expressway, metropolis, occupied, posts, pylons } from "./metropolis";
+import { beacons, beds, bridge, expressway, metropolis, occupied, posts, pylons, streetlamps } from "./metropolis";
 import { bay03, bay07, block, nightshift } from "./nightshift";
 import { pedestrians, shoe } from "./pedestrians";
-import { traffic } from "./skyway";
+import { type Shaft, traffic } from "./skyway";
 
 const set = new Mesh(70000);
 block(set);
@@ -104,6 +104,21 @@ test("the coupe that cruises the avenue never jumps, banks as hard as it turns, 
   expect(occupied(...flyline.pilot.airspace.start, 1.5)).toBe(false);
 });
 
+test("no street lamp stands in a road, and the coupe's beams lean with it", () => {
+  for (const [x, z] of streetlamps) {
+    const along = [...crossings.x.map(at => Math.abs(x - at)), ...crossings.z.map(at => Math.abs(z - at))].filter(far => far < crossings.half - 0.2);
+    expect(along, `${x}, ${z}`).toEqual([]);
+    expect(z > avenue.near && z < avenue.far).toBe(false);
+  }
+  let steepest = 0;
+  for (let t = 0; t < 26; t += 0.1) {
+    const [left, right] = beams(t) as [Shaft, Shaft], { bank } = cruise(t);
+    expect(Math.abs(left[0][1] - right[0][1])).toBeCloseTo(0.632 * Math.abs(Math.sin(bank)), 2);
+    steepest = Math.max(steepest, Math.abs(bank));
+  }
+  expect(steepest).toBeGreaterThan(0.4);
+});
+
 test("a pilot can enter no building, but can fly the streets, under the bridge and through the gate", () => {
   for (let x = -11.4; x < 11.5; x += 0.3) for (let z = -9.4; z < 0; z += 0.3) {
     const top = roofs.at(x, z);
@@ -114,7 +129,8 @@ test("a pilot can enter no building, but can fly the streets, under the bridge a
   for (let x = -140; x < 140; x += 5) expect(occupied(x, 12, avenue.middle, 1.5), `avenue at ${x}`).toBe(false);
   for (let z = -140; z < 60; z += 5) expect(occupied(-30, 30, z, 1.5), `street at ${z}`).toBe(false);
   for (let z = 66; z < 140; z += 2) expect(occupied(50, 6, z, 1.5)).toBe(false);
-  expect(occupied(66, 6, 62, 0)).toBe(true);
+  // The ship's hold, a crane's cab and the radar over her bridge.
+  for (const [x, y, z] of [[66, 6, 62], [75.26, 13, 66.03], [46.4, 18, 53.5]] as const) expect(occupied(x, y, z, 1.5), `${x}, ${y}, ${z}`).toBe(true);
   expect(occupied(50, bridge.deck, bridge.z, 1.5)).toBe(true);
   for (let z = -90; z < -50; z += 2) expect(occupied(55, 76, z, 1.5)).toBe(false);
   expect(occupied(-52, 200, -70, 1.5)).toBe(true);
@@ -196,7 +212,7 @@ test("parked cars stand inside their bay, and traffic on the avenue keeps inside
 });
 
 test("nobody on foot walks through the parked car, a screen tower, a bollard, a hedge, a bench, a lamp post or the bus stop, and there is a way past each", () => {
-  const { floor } = nightshift.walk!, feet = [...pylons.map(([x, z]) => [x, z, 2.6] as const), [6.55, 2.86, 0.45] as const, [-5.45, 2.86, 0.45] as const, [-7.4, 2.02, 0.08] as const, [7.8, 2.02, 0.08] as const, [-0.6, 7.9, 0.15] as const, [beds.x[4]!, 14.9, 0.3] as const, [beds.x[4]!, 14, 0.1] as const, [posts.x[20]!, posts.z[1], 0.05] as const];
+  const { floor } = nightshift.walk!, feet = [...pylons.map(([x, z]) => [x, z, 2.6] as const), [6.55, 2.86, 0.45] as const, [-5.45, 2.86, 0.45] as const, [-7.4, 2.02, 0.08] as const, [7.8, 2.02, 0.08] as const, [-0.6, 7.9, 0.15] as const, [beds.x[4]!, 14.9, 0.3] as const, [beds.x[4]!, 14, 0.1] as const, [posts.x[20]!, posts.z[1], 0.05] as const, ...streetlamps.filter(([, z]) => z > -0.4 && z < 10).map(([x, z]) => [x, z, 0.05] as const)];
   for (const [x, z, r] of feet) {
     for (let a = 0; a < 6.28; a += 0.3) expect(floor(x + r * Math.cos(a), z + r * Math.sin(a)), `${x}, ${z}`).toBeUndefined();
     for (let at = x - 5; at <= x + 5; at += 0.25) expect(floor(at, avenue.middle), `road beside ${x}`).toBe(0);

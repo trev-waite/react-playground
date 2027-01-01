@@ -18,6 +18,15 @@ export const SHORE = { x: -34.5, z: 17 } as const;
 const every = (from: number, step: number, to: number) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step);
 /** Where the quay's hedges and the benches in front of them have their middles, and how far each reaches from there. */
 export const beds = { x: every(SHORE.x + 10.5, 9, EDGE - 3), hedge: { half: 2.1, z: [SHORE.z - 2.5, SHORE.z - 1.7] }, bench: { half: 0.9, z: [SHORE.z - 3.1, SHORE.z - 2.85] } } as const;
+/** Lamp posts along the gutters of the wider streets, leaving out the junctions. */
+export const streetlamps: readonly (readonly [x: number, z: number])[] = (() => {
+  const { x: xs, z: zs, half } = crossings, beside = half - 0.1, clear = half + 0.5;
+  return [
+    ...xs.flatMap(at => every(-EDGE + 5, 10, at > SHORE.x ? avenue.near : EDGE).flatMap(z => [-1, 1].map(s => [at + s * beside, z + s * 2.5] as const)))
+      .filter(([x, z]) => zs.every(row => Math.abs(z - row) > clear) && (z < avenue.near - 0.5 || (z > avenue.far + 0.5 && x < SHORE.x))),
+    ...zs.flatMap(at => every(-EDGE + 4, 10, EDGE).flatMap(x => [-1, 1].map(s => [x + s * 2.5, at + s * beside] as const))).filter(([x]) => xs.every(column => Math.abs(x - column) > clear)),
+  ];
+})();
 /** Lamp posts down both sides of the avenue, past the finer set's own. */
 export const posts = { x: every(-EDGE + 4, 9, EDGE).filter(x => Math.abs(x) > 13), z: [avenue.near - 0.3, avenue.far + 0.3] } as const;
 
@@ -64,6 +73,11 @@ const stacks = [[-132, 128, 74], [-120, 128, 74], [-108, 128, 74]] as const;
 const coolers = [[-88, 138], [-60, 138]] as const;
 /** Where the container ship lies at anchor. */
 const berth = { x: 66, z: 62, heading: 1.16 } as const;
+/** A box round a part of the ship, from its place along and across the deck. */
+const aboard = (across: number, along: number, reach: number, base: number, top: number): Lot => {
+  const s = Math.sin(berth.heading), c = Math.cos(berth.heading), x = berth.x + across * c + along * s, z = berth.z - across * s + along * c;
+  return { x0: x - reach, x1: x + reach, z0: z - reach, z1: z + reach, base, top };
+};
 const landmarks: readonly Lot[] = [
   { x0: spire.x - 18, x1: spire.x + 18, z0: spire.z - 20, z1: spire.z + 20, top: 30 },
   { x0: spire.x - 13.5, x1: spire.x + 13.5, z0: spire.z - 14.5, z1: spire.z + 14.5, top: 152 },
@@ -84,6 +98,9 @@ const landmarks: readonly Lot[] = [
     const along = -25 + i * 5, x = berth.x + along * Math.sin(berth.heading), z = berth.z + along * Math.cos(berth.heading);
     return { x0: x - 5, x1: x + 5, z0: z - 5.5, z1: z + 5.5, top: along < -18 ? 14 : 10 };
   }),
+  // Her cranes and their jibs, the ends of the bridge, the radar, the funnel and the foremast.
+  ...[[10.1, -1], [-3.9, 1]].flatMap(([z, way]) => [aboard(0, z!, 1.4, 0, 14.2), ...[2, 4.5, 7, 9.5].map(k => aboard(0, z! + way! * (k + 1), 1.4, 12.2 + k * 0.45, 14 + k * 0.45))]),
+  aboard(-6.4, -21.2, 1.6, 10.8, 13.4), aboard(6.4, -21.2, 1.6, 10.8, 13.4), aboard(0, -21.3, 1.5, 0, 18.8), aboard(0, -27, 1.8, 0, 15.8), aboard(0, 27.6, 0.6, 0, 12.2),
   ...stacks.map(([x, z, top]): Lot => ({ x0: x - 4, x1: x + 4, z0: z - 4, z1: z + 4, top })),
   ...pylons.map(([x, z, top]): Lot => ({ x0: x - 3.6, x1: x + 3.6, z0: z - 3.6, z1: z + 3.6, top: top + 7 })),
 ];
@@ -550,15 +567,13 @@ function ground(m: Mesh) {
     m.box(sx - 1.6, 0, z, 0.14, 3.9, 0.14, iron);
   }
   // Street lamps read from above as chains of light.
-  const lights = (x: number, z: number) => {
+  m.intensity = 0.8;
+  for (const [x, z] of streetlamps) {
     m.material = lamp;
     m.box(x, 4, z, 0.5, 0.1, 0.5, warm);
     m.material = plating;
     m.box(x, 0, z, 0.1, 4, 0.1, iron);
-  };
-  m.intensity = 0.8;
-  for (const at of crossings.x) for (let z = -EDGE + 5; z < (at > sx ? sz : EDGE); z += 10) for (const s of [-1, 1]) lights(at + s * (half + 0.25), z + s * 2.5);
-  for (const at of crossings.z) for (let x = -EDGE + 4; x < EDGE; x += 10) for (const s of [-1, 1]) lights(x + s * 2.5, at + s * (half + 0.25));
+  }
   for (const x of posts.x) for (const [side, z] of posts.z.entries()) {
     const out = side ? -1 : 1;
     m.material = lamp;

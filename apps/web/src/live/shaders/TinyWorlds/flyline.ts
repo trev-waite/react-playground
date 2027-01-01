@@ -3,7 +3,7 @@ import { canopy } from "./cockpit";
 import { rod, turn } from "./craft";
 import { gravity } from "./downpour";
 import { materials } from "./materials";
-import type { Mesh, XYZ } from "./mesh";
+import { Mesh, type XYZ } from "./mesh";
 import { occupied } from "./metropolis";
 import type { Flyer, Pose, RigidBody } from "./scene";
 import type { Shaft } from "./skyway";
@@ -370,10 +370,13 @@ export function cruise(seconds: number): Pose {
   };
 }
 
+/** Carries points from the car to the world, however it leans. */
+const frame = new Mesh(1);
 /** Its headlamps, and the glow each ring throws down, as the two ends and the widths of each. */
 export function beams(seconds: number): Shaft[] {
-  const { x, z, altitude, heading } = cruise(seconds), s = Math.sin(heading), c = Math.cos(heading);
-  const at = (side: number, y: number, ahead: number): XYZ => [x + side * c + ahead * s, altitude + y, z - side * s + ahead * c];
+  const { x, z, altitude, heading, bank, pitch } = cruise(seconds);
+  frame.place(x, z, heading, altitude, bank, pitch);
+  const at = (side: number, y: number, ahead: number): XYZ => frame.point(side, y, ahead);
   return [
     ...[-0.316, 0.316].map((side): Shaft => [at(side, 0.34, 1), at(side * 1.6, -0.5, 5.4), 0.05, 0.7, 0.3, true]),
     ...axles.flatMap(({ z: ahead }) => [-1, 1].map((side): Shaft => [at(side * 0.42, 0.1, ahead), at(side * 0.5, -0.75, ahead), 0.1, 0.2, 0.4, false])),

@@ -25,7 +25,7 @@ float crest(float u,float kind){
   if(kind<.3)return .05*step(k,.4);
   if(kind<.55)return .075*sqrt(max(0.,1.-k*k))-.02;
   if(kind<.8)return .07*u;
-  return .03*step(k,.7)+.10*smoothstep(.45,0.,k)*smoothstep(.45,0.,k);
+  return .03*step(k,.7)+.10*(1.-smoothstep(0.,.45,k))*(1.-smoothstep(0.,.45,k));
 }
 vec3 city(vec3 ray){
   float h=ray.y+.012*eye.y/(1.+.01*eye.y)*.2;
@@ -219,12 +219,12 @@ vec4 facade(vec3 p,vec3 v,vec3 n,int m){
   if(glassy&&glazing==2){
     // Lifts run up the outside, a lit car in each shaft.
     float shaft=along.x/14.+seed*3.,high=abs(fract(seconds*.021+pick(vec2(floor(shaft),3.))*7.)*2.-1.)*140.;
-    lamp+=vec3(1.,.86,.62)*1.6*power*step(fract(shaft),.072)*smoothstep(1.9,1.3,abs(p.y-high));
+    lamp+=vec3(1.,.86,.62)*1.6*power*step(fract(shaft),.072)*(1.-smoothstep(1.3,1.9,abs(p.y-high)));
   }
   if(mirror)return vec4(film(mix(base*(near*.9+ambient*.8),lamp,pane)),1.);
   vec4 wall=texture(finishes,vec3(vec2(along.x*cell.x,p.y)/(glassy?4.8:3.),glassy?5.:0.));
   float run=texture(grain,vec2(along.x*.075,p.y*.0031+seed)).r;
-  float ledge=1.-.45*smoothstep(.30,.34,inside.y)*smoothstep(.5,0.,fract(along.y))*(1.-smoothstep(.3,.9,s));
+  float ledge=1.-.45*smoothstep(.30,.34,inside.y)*(1.-smoothstep(0.,.5,fract(along.y)))*(1.-smoothstep(.3,.9,s));
   vec3 skin=base*(.35+1.3*wall.a)*(1.-.55*smoothstep(.42,.8,run))*ledge;
   vec3 l=normalize(vec3(.8,1.,.25));
   float lit=max(0.,dot(n,l))*(riding?.5:skylight());
@@ -233,14 +233,14 @@ vec4 facade(vec3 p,vec3 v,vec3 n,int m){
     // Condensers on brackets, drainpipes, and slabs that stick out past the wall.
     float own=pick(floor(along)+seed*13.+5.);
     vec2 at=fract(along)-vec2(.3+.4*fract(own*9.),.15);
-    vec2 box_=smoothstep(w,-w,abs(at)-vec2(.17,.10));
+    vec2 box_=(1.-smoothstep(-w,w,abs(at)-vec2(.17,.10)));
     float unit=box_.x*box_.y*step(.58,own);
-    float drum=smoothstep(.075,.06,length((at+vec2(.05,0.))*cell));
+    float drum=(1.-smoothstep(.06,.075,length((at+vec2(.05,0.))*cell)));
     vec3 tin=vec3(.20,.21,.20)*mix(1.,.16,drum)*(near*1.2+ambient*2.6+lit*.5);
-    c*=1.-.6*smoothstep(.0,.07,-at.y-.10)*smoothstep(.20,.14,abs(at.x))*step(at.y,-.1)*step(.58,own);
+    c*=1.-.6*smoothstep(.0,.07,-at.y-.10)*(1.-smoothstep(.14,.20,abs(at.x)))*step(at.y,-.1)*step(.58,own);
     c=mix(c,tin,unit*(1.-smoothstep(.25,.5,s)));
     float slot=abs(fract(along.x+.5)-.5)*cell.x;
-    c*=1.-.45*smoothstep(.09,.03,slot)*step(.5,pick(vec2(floor(along.x+.5),seed*5.)));
+    c*=1.-.45*(1.-smoothstep(.03,.09,slot))*step(.5,pick(vec2(floor(along.x+.5),seed*5.)));
   }
   float nv=max(dot(n,v),.03),gloss=.05+.95*fifth(1.-nv);
   vec3 glass;
@@ -261,7 +261,7 @@ vec4 facade(vec3 p,vec3 v,vec3 n,int m){
     glass=mix(glass,base*2.2*(near*1.6+ambient*2.+lit*vec3(.42,.56,.64)),strut*(1.-.5*smoothstep(.5,1.6,s)));
   }
   if(porthole){
-    float ring=smoothstep(w.x*1.5,0.,abs(length(inside)-half_.x-.03)-.03)*(1.-smoothstep(.2,.5,s));
+    float ring=(1.-smoothstep(0.,w.x*1.5,abs(length(inside)-half_.x-.03)-.03))*(1.-smoothstep(.2,.5,s));
     c=mix(c,vec3(.30,.31,.30)*(near*1.3+ambient*2.+lit*.6),ring);
   }
   // Louvres, mullions and slab edges divide the glass up close.
@@ -274,7 +274,7 @@ vec4 facade(vec3 p,vec3 v,vec3 n,int m){
   c+=base*power*vec3(.55,.34,.20)*exp(-p.y*.11)*.16;
   if(p.y<3.1){
     float shop=step(.3,pick(vec2(floor(along.x/3.),seed*7.)));
-    c+=shop*power*mix(vec3(.9,.36,.10),vec3(.25,.62,.60),pick(vec2(floor(along.x/3.),3.)))*(away<46.?.06:.34)*smoothstep(3.,2.2,p.y)*step(.3,p.y);
+    c+=shop*power*mix(vec3(.9,.36,.10),vec3(.25,.62,.60),pick(vec2(floor(along.x/3.),3.)))*(away<46.?.06:.34)*(1.-smoothstep(2.2,3.,p.y))*step(.3,p.y);
   }
   return vec4(film(air(c,p,near)),1.);
 }
@@ -295,9 +295,9 @@ vec4 hoarding(vec3 p,vec3 v,vec3 n){
     q*=.86;
     float r=length(q*vec2(1.,1.2)),blink=smoothstep(.97,1.,sin(t*.37));
     float lid=.58*(1.-q.x*q.x*.8)*(1.-blink)-abs(q.y+.05*q.x);
-    float iris=smoothstep(.47,.40,r),ray=texture(grain,vec2(atan(q.y,q.x)*.11,r*.02)).r;
+    float iris=(1.-smoothstep(.40,.47,r)),ray=texture(grain,vec2(atan(q.y,q.x)*.11,r*.02)).r;
     vec3 ball=vec3(.32,.30,.31)*(1.-.65*abs(q.x))*smoothstep(-.02,.26,lid);
-    c=mix(ball,mix(vec3(.01,.16,.20),vec3(.85,.30,.03),smoothstep(.38,.15,r))*(.25+1.5*ray),iris);
+    c=mix(ball,mix(vec3(.01,.16,.20),vec3(.85,.30,.03),(1.-smoothstep(.15,.38,r)))*(.25+1.5*ray),iris);
     c*=smoothstep(.13,.165,r)*.97+.03;
     c+=.9*exp(-110.*dot(q-vec2(-.13,.15),q-vec2(-.13,.15)));
     float fold=abs(abs(q.y)-.70*(1.-q.x*q.x*.55));
@@ -311,10 +311,10 @@ vec4 hoarding(vec3 p,vec3 v,vec3 n){
     float smoke=texture(grain,vec2(q.x*.012+t*.0006,q.y*.03)).r*.6+texture(grain,vec2(q.x*.03-t*.0009,q.y*.07)).r*.4;
     c=mix(vec3(.20,.020,.012),vec3(.035,.006,.016),uv.y);
     c+=vec3(.75,.075,.02)*exp(-3.2*max(r-.5,0.))*.5;
-    c=mix(c,mix(vec3(.95,.055,.01),vec3(1.,.44,.10),smoothstep(-.2,.75,q.y)),smoothstep(.53,.515,r));
-    c*=mix(1.,.22+1.1*smoke,smoothstep(.75,-.5,q.y));
+    c=mix(c,mix(vec3(.95,.055,.01),vec3(1.,.44,.10),smoothstep(-.2,.75,q.y)),(1.-smoothstep(.515,.53,r)));
+    c*=mix(1.,.22+1.1*smoke,(1.-smoothstep(-.5,.75,q.y)));
     float hill=-.52+.20*texture(grain,vec2(q.x*.010+.3,.2)).r+.07*texture(grain,vec2(q.x*.05,.6)).r;
-    c=mix(c,vec3(.006,.003,.006),smoothstep(.01,-.01,q.y-hill));
+    c=mix(c,vec3(.006,.003,.006),(1.-smoothstep(-.01,.01,q.y-hill)));
   }else if(which<2.5){
     // Blocks of strokes, set in columns and read downward.
     float lanes=tall>3.?1.:3.;
@@ -351,7 +351,7 @@ vec4 hoarding(vec3 p,vec3 v,vec3 n){
       float stick=length(a-d*clamp(dot(a,d),0.,.86));
       sum+=vec3(1.,.16,.05)*(glow*.8/(stick*stick*12.+glow*.6));
     }
-    float puff=step(.06,q.y)*step(q.x,.1)*smoothstep(.95,.1,q.y);
+    float puff=step(.06,q.y)*step(q.x,.1)*(1.-smoothstep(.1,.95,q.y));
     float wisp=abs(abs(q.x+.36)-.13+.05*sin(q.y*9.-t*1.7));
     sum+=vec3(.55,.80,1.)*puff*(glow*.5/(wisp*wisp*14.+glow*.6));
     c=sum*.52;
@@ -378,15 +378,15 @@ vec4 hoarding(vec3 p,vec3 v,vec3 n){
       vec2 b=vec2(uv.x-.5,fract(top)-.5);
       for(int i=0;i<3;i++){
         float j=float(i),key=pick(vec2(row,j*7.+floor(p.y*.02)));
-        ink+=step(.16,key)*smoothstep(.050,.028,abs(b.y+.27-.27*j))*step(abs(b.x),.13+.16*key);
-        ink+=step(.44,pick(vec2(row+9.,j)))*smoothstep(.030,.016,abs(b.x+.20-.20*j))*step(abs(b.y),.16+.2*key);
+        ink+=step(.16,key)*(1.-smoothstep(.028,.050,abs(b.y+.27-.27*j)))*step(abs(b.x),.13+.16*key);
+        ink+=step(.44,pick(vec2(row+9.,j)))*(1.-smoothstep(.016,.030,abs(b.x+.20-.20*j)))*step(abs(b.y),.16+.2*key);
       }
     }
     vec2 h=vec2(uv.x-.5,uv.y*lanes-.72);
     vec2 a=abs(h);
     float hex=abs(max(a.x*.866+a.y*.5,a.y)-.31);
-    ink+=smoothstep(.040,.020,hex)+smoothstep(.030,.014,abs(h.x))*step(a.y,.16);
-    float edge=smoothstep(.055,.030,min(uv.x,1.-uv.x));
+    ink+=(1.-smoothstep(.020,.040,hex))+(1.-smoothstep(.014,.030,abs(h.x)))*step(a.y,.16);
+    float edge=(1.-smoothstep(.030,.055,min(uv.x,1.-uv.x)));
     c=vec3(.16,.006,.004)+vec3(1.,.085,.030)*(min(1.,ink)*1.5+.75*edge);
   }else if(which>4.5){
     // A face behind a visor, hair streaming off it, printed in four flat inks.
@@ -410,7 +410,7 @@ vec4 hoarding(vec3 p,vec3 v,vec3 n){
     c=mix(c,vec3(.62,.10,.05),step(abs(g.x+.05-.3*g.y),.018)*step(abs(g.y+.02),.13)*step(0.,head));
     c=mix(c,vec3(.52,.03,.06),step(length(vec2(g.x*1.,(g.y+.27)*3.6)),.125));
     c=mix(c,vec3(.72,.14,.06),step(length(vec2(g.x,(g.y+.37)*4.)),.09));
-    float visor=max(abs(g.x)-.43,abs(g.y-.15-.05*g.x*g.x)-.092+.05*smoothstep(.1,0.,abs(g.x)));
+    float visor=max(abs(g.x)-.43,abs(g.y-.15-.05*g.x*g.x)-.092+.05*(1.-smoothstep(0.,.1,abs(g.x))));
     vec3 lens=mix(vec3(.03,.02,.10),vec3(.10,.85,.95),step(.5,fract(g.x*1.3-g.y*1.1-t*.13))*.65);
     c=mix(c,lens,step(visor,0.)*step(-.02,head+.05));
     c*=c*.78;
@@ -429,7 +429,7 @@ vec4 hoarding(vec3 p,vec3 v,vec3 n){
   float module=pick(floor(uv*vec2(9.,14.))+which);
   // Lamps stand in columns. They show as columns from across the street and melt together beyond it.
   float column=uv.x*84.,blur=fwidth(column);
-  c*=mix(.62+.76*smoothstep(.5,.12,abs(fract(column)-.5)),1.,smoothstep(.25,.75,blur));
+  c*=mix(.62+.76*(1.-smoothstep(.12,.5,abs(fract(column)-.5))),1.,smoothstep(.25,.75,blur));
   c=mix(vec3(.006),c*(1.+.08*scan)*(.93+.14*module)*1.35,power);
   return vec4(film(mirror?c*1.3:air(c,p,near)),1.);
 }
@@ -450,7 +450,7 @@ vec4 hologram(vec3 p,vec3 v,vec3 n){
   if(shape==1){
     // A jellyfish: a thin bell, seen best at its rim, ribbed, with a pulse of light running out to its skirt.
     float rim=pow(max(0.,1.-abs(dot(normalize(n),v))),1.7),rib=pow(.5+.5*cos(round*6.2832*16.),5.);
-    float beat=smoothstep(.16,0.,abs(along-fract(seconds*.28)*1.3));
+    float beat=(1.-smoothstep(0.,.16,abs(along-fract(seconds*.28)*1.3)));
     float line=.72+.28*sin(p.y*5.-seconds*2.);
     vec3 hue=mix(vec3(.95,.12,.78),vec3(.26,.42,1.),along);
     vec3 c=hue*(.55+.9*rim)+vec3(.9,.75,1.)*(.22*rib+.75*beat+.5*smoothstep(.93,1.,along));
@@ -467,7 +467,7 @@ vec4 hologram(vec3 p,vec3 v,vec3 n){
       ink+=step(.45,pick(id+j*41.+2.))*step(abs(f.x-.27-.23*j),.055)*step(abs(f.y-.5),.14+.24*key);
     }
     ink=mix(min(1.,ink),.42,smoothstep(.2,.7,fwidth(g.x)));
-    float edge=smoothstep(.07,.02,min(round,1.-round)),front=step(0.,dot(normalize(n),v));
+    float edge=(1.-smoothstep(.02,.07,min(round,1.-round))),front=step(0.,dot(normalize(n),v));
     vec3 hue=mix(vec3(1.,.42,.05),vec3(.10,.90,1.),step(.5,pick(vec2(floor(g.x/12.),5.))));
     return vec4(hue*(.8+.5*edge),(.05+ink*.9+edge*.7)*mix(.28,1.,front)*power);
   }

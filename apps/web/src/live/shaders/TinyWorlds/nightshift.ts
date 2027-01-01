@@ -6,7 +6,7 @@ import { dice, disc, rod, slab, stroke, strip, turn, turned } from "./craft";
 import { Cable, drips, rain, rigging, Rooftops, steam } from "./downpour";
 import { amber, cyan, grow, iron, pink, red, round, shaft, soot, vault, violet, zinc } from "./highrise";
 import { Mesh, type XYZ } from "./mesh";
-import { beds, metropolis, posts, pylons, SHORE } from "./metropolis";
+import { beds, metropolis, posts, pylons, SHORE, streetlamps } from "./metropolis";
 import { pedestrians, strides } from "./pedestrians";
 import { citylight } from "./citylight";
 import { coupe, glazing } from "./coupe";
@@ -941,11 +941,14 @@ const solid: readonly (readonly [x0: number, x1: number, z0: number, z1: number]
   ...lampposts.map(([x, z]) => [x - 0.14, x + 0.14, z - 0.14, z + 0.14] as const),
   ...pylons.map(([x, z]) => [x - 2.8, x + 2.8, z - 2.8, z + 2.8] as const),
 ];
+/** The few street lamps that stand where anyone can walk. */
+const kerbside = streetlamps.filter(([, z]) => z > -0.6 && z < SHORE.z);
 /** The block, then the avenue and the quay beyond it in both directions. */
 function floor(x: number, z: number) {
   const inside = Math.abs(x) < 11.5;
   if (z > SHORE.z - 1.6 || z < (inside ? -9.9 : -0.4) || Math.abs(x) > 140 || (x < -34 && z > 10.4)) return;
   for (const [x0, x1, z0, z1] of solid) if (x > x0 && x < x1 && z > z0 && z < z1) return;
+  if (kerbside.some(([px, pz]) => Math.abs(x - px) < 0.1 && Math.abs(z - pz) < 0.1)) return;
   const past = Math.abs(x) > 13 && posts.z.some(at => Math.abs(z - at) < 0.1) && posts.x.some(at => Math.abs(x - at) < 0.1);
   if (past || [beds.hedge, beds.bench].some(({ half, z: [z0, z1] }) => z > z0 - 0.1 && z < z1 + 0.1 && beds.x.some(at => Math.abs(x - at) < half + 0.1))) return;
   const { near, far } = avenue, { half } = crossings;

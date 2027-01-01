@@ -59,7 +59,7 @@ float sheet(vec3 p,vec3 v,float high,float thick){
   if(under<=0.||v.y<.02)return 0.;
   vec2 q=p.xz+v.xz*(high-p.y)/v.y;
   float body=texture(grain,q*.00062+vec2(seconds*.00011,high)).r*.62+texture(grain,q*.0021-vec2(seconds*.0002,0.)).r*.38;
-  vec2 rim=smoothstep(vec2(${f(150)}),vec2(${f(118)}),abs(q));
+  vec2 rim=(1.-smoothstep(vec2(${f(118)}),vec2(${f(150)}),abs(q)));
   return under*smoothstep(.47,.74,body)*rim.x*rim.y;
 }
 vec3 air(vec3 c,vec3 p,vec3 glow){
@@ -76,7 +76,7 @@ vec3 air(vec3 c,vec3 p,vec3 glow){
   float mean=dot(glow,vec3(.3,.5,.2));
   vec3 lit=mist*1.5+vec3(.004,.007,.009)+.24*max(vec3(0.),mix(vec3(mean),glow,1.8));
   // Streets hold the light of their own lamps and shopfronts.
-  float land=max(smoothstep(24.,10.,p.z),smoothstep(-30.,-44.,p.x));
+  float land=max((1.-smoothstep(10.,24.,p.z)),(1.-smoothstep(-44.,-30.,p.x)));
   lit+=power*land*vec3(.105,.041,.011)*exp(-max(p.y,0.)*.075)*(.25+.75*smoothstep(.03,.34,mean));
   c=mix(c,lit,1.-exp(-thick));
   float veil=.62*sheet(p,v,66.,46.);
@@ -148,10 +148,10 @@ vec3 room(vec3 p,vec3 v,vec3 n,vec3 lamp){
       float s=deep*.3/into;
       vec2 a=at+dir*s;
       float bulb=length(vec2((fract(a.x*5.)-.5)*.2,a.y-1.22-.07*sin(a.x*4.2)));
-      c+=mix(vec3(1.,.5,.15),vec3(.2,.8,1.),step(.5,pick(vec2(floor(a.x*5.),4.))))*smoothstep(.035,.012,bulb)*1.4*power;
+      c+=mix(vec3(1.,.5,.15),vec3(.2,.8,1.),step(.5,pick(vec2(floor(a.x*5.),4.))))*(1.-smoothstep(.012,.035,bulb))*1.4*power;
     }
   }
-  float stands=smoothstep(.09,.05,abs(at.x+dir.x*(deep*.4/into)-size.x*(.25+.5*other)))*step(at.y+dir.y*(deep*.4/into),high*.52)*step(.62,own);
+  float stands=(1.-smoothstep(.05,.09,abs(at.x+dir.x*(deep*.4/into)-size.x*(.25+.5*other))))*step(at.y+dir.y*(deep*.4/into),high*.52)*step(.62,own);
   c*=1.-.82*stands;
   if(high<2.&&other>.50){
     // Blinds or a drawn curtain, lit from behind.
@@ -167,7 +167,7 @@ export const carp = `
 // Distance into a koi seen from above, nose toward +x, and how far along its back.
 vec2 fish(vec2 p,float t,float size){
   p/=size;
-  float back=smoothstep(.55,-1.1,p.x);
+  float back=(1.-smoothstep(-1.1,.55,p.x));
   p.y+=.15*back*sin(p.x*3.1+t*2.6);
   float along=clamp((p.x+.72)/1.5,0.,1.);
   float girth=.225*pow(along,.62)*pow(1.-along,.40)*1.9;
@@ -404,7 +404,7 @@ vec4 glowing(vec3 p,vec3 v,vec3 n,int m){
     vec2 cell=q*21.;
     vec3 lit=koi((floor(cell)+.5)/21.,seconds);
     float w=fwidth(cell.x);
-    float lens=mix(1.35*smoothstep(.56,.2,length(fract(cell)-.5)),.72,smoothstep(.25,.6,w));
+    float lens=mix(1.35*(1.-smoothstep(.2,.56,length(fract(cell)-.5))),.72,smoothstep(.25,.6,w));
     c=mix(vec3(.006),lit*lens*1.25,on);
   }
   return vec4(film(mirror?c:air(c,p,near)),1.);
@@ -431,36 +431,36 @@ vec3 environs(vec3 p,vec3 r,float blur){
       c=noodles?vec3(.030,.012,.009):vec3(.018,.020,.021);
       // The open shop, its counter and the tubes along its ceiling.
       vec2 a=abs(q.xy-vec2(6.25,1.5))-vec2(2.35,.92);
-      float open=smoothstep(soft,-soft,max(a.x,a.y));
+      float open=(1.-smoothstep(-soft,soft,max(a.x,a.y)));
       vec2 shelf=vec2(q.x*5.7,(q.y-1.2)/.36);
       float goods=step(.25,fract(shelf.x))*step(fract(shelf.y),.3+.4*pick(shelf))*step(1.2,q.y)*step(q.y,1.95);
-      vec3 inside=vec3(1.,.50,.20)*(.22+.20*smoothstep(.6,2.3,q.y)+.6*smoothstep(.06+soft,0.,abs(q.y-2.25)))*(1.-.75*goods*smoothstep(.16,.04,soft));
+      vec3 inside=vec3(1.,.50,.20)*(.22+.20*smoothstep(.6,2.3,q.y)+.6*(1.-smoothstep(0.,.06+soft,abs(q.y-2.25))))*(1.-.75*goods*(1.-smoothstep(.04,.16,soft)));
       c=mix(c,inside*(q.y<.85?.22:1.),open);
       vec2 s=abs(q.xy-vec2(-5.8,1.3))-vec2(2.1,1.1);
-      c=mix(c,vec3(.50,.66,.58)*(.55+.45*step(.1,fract(q.x*1.2))),smoothstep(soft,-soft,max(s.x,s.y)));
+      c=mix(c,vec3(.50,.66,.58)*(.55+.45*step(.1,fract(q.x*1.2))),(1.-smoothstep(-soft,soft,max(s.x,s.y))));
       // Neon: the sign over the shop and the frame round it.
       vec2 f=abs(q.xy-vec2(6.25,2.89));
       float frame=abs(max(f.x-2.41,f.y-.33));
       c+=vec3(1.,.36,.05)*.9*exp(-frame*frame/(.0016+soft*soft*.3))*.05/(.03+soft);
-      float glyph=step(fract((q.x-5.1)/.64),.74)*step(5.1,q.x)*step(q.x,7.66)*smoothstep(.27,.20,f.y);
+      float glyph=step(fract((q.x-5.1)/.64),.74)*step(5.1,q.x)*step(q.x,7.66)*(1.-smoothstep(.20,.27,f.y));
       c+=vec3(1.,.035,.012)*.85*glyph*(.5+.5*sin(q.x*21.)*sin(q.y*17.));
       // Flats above, and the big screen.
       if(q.y>3.2){
         vec2 id=floor(vec2(q.x/1.5,q.y/1.6)),at=abs(fract(vec2(q.x/1.5,q.y/1.6))-vec2(.5,.62));
-        float lit=step(.45,pick(id+3.))*smoothstep(soft,-soft,at.x-.4)*smoothstep(soft,-soft,at.y-.28);
+        float lit=step(.45,pick(id+3.))*(1.-smoothstep(-soft,soft,at.x-.4))*(1.-smoothstep(-soft,soft,at.y-.28));
         c+=mix(vec3(1.,.55,.22),vec3(.45,.78,.9),step(.72,pick(id+9.)))*lit*.42;
       }
       vec2 k=abs(q.xy-vec2(-7.25,9.05))-2.15;
-      c=mix(c,vec3(.04,.42,.46),smoothstep(soft,-soft,max(k.x,k.y)));
+      c=mix(c,vec3(.04,.42,.46),(1.-smoothstep(-soft,soft,max(k.x,k.y))));
       c*=mix(.03,1.,power);
     }
   }else{
     // Across the water the city is a band of scattered windows.
     float a=atan(r.x,r.z),h=r.y;
-    float band=smoothstep(.42,.05,h);
+    float band=(1.-smoothstep(.05,.42,h));
     vec2 w=vec2(a*70.,h*110.);
     vec2 mid=abs(fract(w)-.5);
-    float seen=step(.78,pick(w))*step(max(mid.x,mid.y),.32)*smoothstep(.5,.1,blur*6.);
+    float seen=step(.78,pick(w))*step(max(mid.x,mid.y),.32)*(1.-smoothstep(.1,.5,blur*6.));
     c+=mix(vec3(1.,.56,.24),vec3(.30,.72,.86),step(.6,pick(w+5.)))*(seen*.5+.05)*band*power;
   }
   // Lanterns of the street lamps, each a long tile of light.
@@ -469,7 +469,7 @@ vec3 environs(vec3 p,vec3 r,float blur){
     float t=lamp.y/max(.05,r.y);
     vec2 d=abs(p.xz+r.xz*t-p.xz-lamp.xz)-vec2(.09,.25);
     float e=max(d.x,d.y),soft=.03+blur*2.5;
-    c+=vec3(1.,.44,.13)*3.2*power*smoothstep(soft,-soft*.4,e)*step(.05,r.y)/(1.+14.*blur);
+    c+=vec3(1.,.44,.13)*3.2*power*(1.-smoothstep(-soft*.4,soft,e))*step(.05,r.y)/(1.+14.*blur);
   }
   return c;
 }
@@ -487,7 +487,7 @@ vec4 beading(vec3 p,vec3 n,vec3 v){
     float own=pick(cell+float(i)*31.);
     vec2 to=fract(q)-.28-.44*vec2(pick(cell+7.),pick(cell+19.));
     float r=.10+.24*own*own,d=length(to);
-    float in2=smoothstep(r,r*.72,d)*step(.5,pick(cell+53.));
+    float in2=(1.-smoothstep(r*.72,r,d))*step(.5,pick(cell+53.));
     vec2 lean=to/r*in2;
     vec3 t=abs(n.y)>.55?vec3(lean.x,0.,lean.y):abs(n.x)>.7?vec3(0.,lean.y,lean.x):vec3(lean,0.);
     bent+=t*.5*seen;
@@ -530,7 +530,7 @@ vec4 painted(vec3 p,vec3 v,vec3 n){
   c+=glint(drop.xyz,v,l,.10+.3*spread,vec3(.04))*vec3(.27,.365,.425)*lit;
   c*=1.-.16*drop.a;
   // Road spray dulls the lowest hand's width.
-  float spray=smoothstep(.16,.05,p.y)*(.4+.6*texture(grain,p.xz*.11+p.y*.05).r);
+  float spray=(1.-smoothstep(.05,.16,p.y))*(.4+.6*texture(grain,p.xz*.11+p.y*.05).r);
   c=mix(c,vec3(.030,.029,.027)*(near+ambient*2.),spray*.55);
   return vec4(film(air(c,p,near)),1.);
 }
