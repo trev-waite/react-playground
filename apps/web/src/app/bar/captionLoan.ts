@@ -24,8 +24,6 @@ export type CaptionLoan = {
   readonly bar: HTMLElement;
   /** The bar's laid-out size, unrounded and before any flight's scale, so what lands on it lands to the subpixel. */
   readonly size: { width: number; height: number };
-  /** The bar's corner radius as laid out. */
-  readonly radius: number;
   /** The bar's fill made opaque, and its edge, for a surface that starts or ends as the bar. Opaque because a bar may let its card show through, but a surface growing out of it covers what it grows over. */
   readonly paint: { fill: string; edge: string };
   /** Draws the bar's words into `into` at the bar's size, in its card's colors, to stand in for it. */
@@ -58,7 +56,6 @@ export function borrowCaption(bar: HTMLElement, holder: CaptionHolder): CaptionL
   const loan: CaptionLoan = {
     bar,
     size: { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) },
-    radius: Number.parseFloat(style.borderTopLeftRadius),
     paint: { fill: opaque(style.backgroundColor), edge: style.borderTopColor },
     drawInto(into) {
       const copy = bar.cloneNode(true) as HTMLElement;

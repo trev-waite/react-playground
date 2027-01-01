@@ -11,14 +11,11 @@
  * passes through, to the surface drawing it.
  */
 
-/** Distances from the viewport's top and left to each edge of a box. */
+/** A form's outline in the viewport: the distances from its top and left to each edge. Every form has the same corners. */
 export type Edges = { top: number; right: number; bottom: number; left: number };
 
-/** A form's outline in the viewport: its edges and its corner radius. */
-export type Shape = Edges & { radius: number };
-
 /** The two forms a morph runs between, and the box its surface is measured in. */
-export type MorphEnds = { from: Shape; to: Shape; within: Edges };
+export type MorphEnds = { from: Edges; to: Edges; within: Edges };
 
 /** How far a morph's content has got, each part from 0 to 1. */
 export type MorphFrame = {
@@ -66,13 +63,12 @@ function mix(from: number, to: number, progress: number): number {
 }
 
 /** The outline at `progress`, edge by edge. A spring's overshoot carries the shape on past `to`, as it carries everything else. */
-export function mixShape(from: Shape, to: Shape, progress: number): Shape {
+export function mixShape(from: Edges, to: Edges, progress: number): Edges {
   return {
     top: mix(from.top, to.top, progress),
     right: mix(from.right, to.right, progress),
     bottom: mix(from.bottom, to.bottom, progress),
     left: mix(from.left, to.left, progress),
-    radius: mix(from.radius, to.radius, progress),
   };
 }
 

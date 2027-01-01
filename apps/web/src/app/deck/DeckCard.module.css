@@ -270,7 +270,7 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .title {
@@ -286,7 +286,8 @@
   font-size: var(--text-body);
   font-weight: var(--weight-regular);
   line-height: 1.4;
-  color: var(--card-ink);
+  color: var(--card-ink-muted);
+  text-wrap: pretty;
 }
 
 .reset {
@@ -333,11 +334,9 @@
   margin-left: calc(var(--space-1) - var(--space-2));
 }
 
-/* Phones give the caption the width: the footer spans the card and the buttons keep only their icons,
-   along the bottom where a thumb is. */
+/* On a narrow screen the footer spans the card. */
 @media (max-width: 719px) {
   .footer {
-    align-items: flex-end;
     gap: var(--space-1);
     width: calc(var(--page-width) - var(--space-5) - var(--beside-caption));
     max-width: none;
@@ -345,6 +344,14 @@
 
   .code + .reset {
     margin-left: 0;
+  }
+}
+
+/* A phone on its side is short, so the words and buttons share a row, and the buttons keep only their icons,
+   along the bottom where a thumb is. */
+@media (min-width: 481px) and (max-width: 719px) {
+  .footer {
+    align-items: flex-end;
   }
 
   .captionFrame:not(:last-child) .caption {
@@ -369,19 +376,32 @@
   }
 }
 
-/* Beside the view button, a small phone has no width left for words next to the buttons, so they go under them. */
-@media (max-width: 380px) {
-  :global(:root[data-scroll="document"]) .footer {
+/* Upright, the words take the whole width, as far in from the top as from the sides, and the buttons share
+   the row below, level with the view button. */
+@media (max-width: 480px) {
+  .footer {
     display: grid;
-    grid-template: minmax(0, 1fr) auto / 1fr auto;
+    grid-template: minmax(0, 1fr) auto / 1fr 1fr;
+    row-gap: var(--space-2);
+    padding-top: var(--space-3);
   }
 
-  :global(:root[data-scroll="document"]) .captionFrame {
+  .captionFrame {
     grid-column: 1 / -1;
   }
 
-  :global(:root[data-scroll="document"]) .code:last-child {
-    grid-column: 2;
+  .captionFrame:not(:last-child) .caption {
+    padding-right: var(--space-2);
+  }
+
+  .reset,
+  .code {
+    justify-content: center;
+    margin: 0;
+  }
+
+  .code:last-child {
+    grid-column: 1 / -1;
   }
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { borrowCaption, captionBarOf, type CaptionLoan } from "../bar/captionLoan";
-import type { MorphEnds, Shape } from "../bar/morph";
+import type { Edges, MorphEnds } from "../bar/morph";
 import { clearMorph, drawMorph, framedOn, insetSurface, shapeOf, type MorphSurface } from "../bar/surface";
 import { px, useAnimatedValues, useMotionRender, useReducedMotion } from "../motion/hooks";
 import { useTheme } from "../theme/theme";
@@ -85,12 +85,11 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
     // The dock, not the bar as it is: folded, the bar is only the dock's near end.
     const within = dock.getBoundingClientRect();
     const middle = (within.left + within.right) / 2;
-    const landed: Shape = {
+    const landed: Edges = {
       top: bottom - loan.size.height,
       right: middle + loan.size.width / 2,
       bottom,
       left: middle - loan.size.width / 2,
-      radius: loan.radius,
     };
     return { loan, ends: { from, to: landed, within } };
   };
