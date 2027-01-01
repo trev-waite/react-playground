@@ -910,26 +910,31 @@ async function checkPressEdges(page: Page) {
     expect(await button.getAttribute("data-clicked") !== null, `${name} should take a click on its left edge`);
   };
   await page.goto(`${origin}/tactile`);
+  await settle(page, current => isPageOf(current, "tactile") && !current.flying);
   await press("Tactile Controls' count button", page.getByRole("button", { name: /^Clicked/ }));
   await press("Seamless Button", page.getByRole("button", { name: "Continue" }));
   await page.getByRole("radio", { name: "Grain" }).click();
   await press("Seamless Button in Grain", page.getByRole("button", { name: "Continue" }));
   await page.goto(`${origin}/controls`);
+  await settle(page, current => isPageOf(current, "controls") && !current.flying);
   await press("Stepper", page.getByRole("button", { name: "Increase Gap" }));
 }
 
 /** Digits already rolling stop at the first change after the visitor asks for less motion. */
 async function checkRollsStop(page: Page) {
   await page.goto(`${origin}/controls`);
-  const more = page.getByRole("button", { name: "Increase Gap" });
-  const rolling = () => page.getByRole("group", { name: "Gap" }).evaluate(group =>
-    group.getAnimations({ subtree: true }).filter(animation => !(animation instanceof CSSTransition)).length,
-  );
-  await more.click();
-  const before = await rolling();
+  await settle(page, current => isPageOf(current, "controls") && !current.flying);
+  /** Steps once and holds what rolls where it is, so a slow runner cannot miss it. */
+  const step = () => page.getByRole("group", { name: "Gap" }).evaluate(async group => {
+    group.querySelector<HTMLButtonElement>('button[aria-label^="Increase"]')!.click();
+    await new Promise(requestAnimationFrame);
+    const rolls = group.getAnimations({ subtree: true }).filter(animation => !(animation instanceof CSSTransition));
+    for (const roll of rolls) roll.pause();
+    return rolls.length;
+  });
+  const before = await step();
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await more.click();
-  const after = await rolling();
+  const after = await step();
   expect(before > 0, "Stepper's digits should roll to a new number");
   expect(after === 0, `with reduced motion Stepper's digits should stop, but ${after} still move`);
 }
