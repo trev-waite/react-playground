@@ -273,7 +273,7 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
   const give = (mine: number) => (e: unknown) => {
     if (mine !== turn) return;
     swapping = false;
-    if (e instanceof TooFine && run && leaving) retry(live.current.showing ? tile.case : live.current.case);
+    if (e instanceof TooFine && leaving && (run || (scene && building !== "tile"))) retry(live.current.showing ? tile.case : live.current.case);
     else if (e instanceof TooFine && run) settle();
     else fail(e instanceof Error ? e.message : String(e));
   };
@@ -476,7 +476,9 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     const scenery = showing || building === "tile";
     if (live.current.sweeping && !scenery) sweep(live.current.look, dt);
     const view = showing ? tile.view : live.current.view;
-    const look = showing ? { ...live.current.look, ...tile.look, running: !still.matches } : live.current.look;
+    // Away from the grid the tile's air is not the case's own, so no view may show it.
+    const foreign = !showing && shown === scene;
+    const look: Look = showing ? { ...live.current.look, ...tile.look, running: !still.matches } : foreign ? { ...live.current.look, lens: "Pressure", streaks: false } : live.current.look;
     const enc = device.createCommandEncoder();
     const solving = look.running && !!run && !leaving && !swapping;
     let spent = 0;
@@ -506,8 +508,8 @@ export function startAirLab({ gpu, surface, canvas }: GpuSession, live: { curren
     // The colours wash down the model with the first air to reach it, and light keeps running along it until the climb ends.
     const gone = run ? run.before + travelled(run) : 0;
     const quiet = scenery || still.matches || !look.running || done ? 0 : run && !leaving ? 0.8 - 0.5 * Math.min(1, run.size / Math.max(1, top)) : 1;
-    // The tile's colours are not this solve's, so on the card's own page they drain away before the first of those come.
-    if (shown === scene && !scenery) front = still.matches ? 0 : Math.max(0, front - dt / 0.5);
+    // The tile's colours drain away before the first of the card's own come.
+    if (foreign && !scenery) front = still.matches ? 0 : Math.max(0, front - dt / 0.5);
     else front = leaving || scenery || !look.running ? 1 : Math.min(1, gone / FILL);
     glow += (quiet - glow) * Math.min(1, 2 * dt);
     beat = (beat + dt / 2.6) % 1;
