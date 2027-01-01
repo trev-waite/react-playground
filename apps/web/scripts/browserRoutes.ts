@@ -918,6 +918,7 @@ async function checkPressEdges(page: Page) {
   await page.goto(`${origin}/controls`);
   await settle(page, current => isPageOf(current, "controls") && !current.flying);
   await press("Stepper", page.getByRole("button", { name: "Increase Gap" }));
+  await press("Twin Buttons", page.getByRole("button", { name: "Show all", exact: true }));
 }
 
 /** Digits already rolling stop at the first change after the visitor asks for less motion. */

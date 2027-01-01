@@ -617,7 +617,7 @@ async function checkSearchFold(page: Page) {
   const filters = page.getByRole("button", { name: /^Filter components/ });
   await filters.focus();
   await swipe(600, 300);
-  await searchBarWidth(page, "folded");
+  if (!await searchBarWidth(page, "folded")) failures.push("Scrolling down with the filter button focused should still fold the search.");
   await stopsScrolling(page);
   await filters.evaluate(button => (button as HTMLElement).click());
   if (!await searchBarWidth(page, "open") || await filters.getAttribute("aria-expanded") !== "true") {
@@ -626,7 +626,7 @@ async function checkSearchFold(page: Page) {
 
   // Folded, it still grows onto the caption bar of the card it opens, and the view button lands beside that.
   await swipe(600, 300);
-  await searchBarWidth(page, "folded");
+  if (!await searchBarWidth(page, "folded")) failures.push("Scrolling on from the open filters should fold the search again.");
   await stopsScrolling(page);
   const shown = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.find(article => {
     const { top, bottom } = article.getBoundingClientRect();

@@ -29,8 +29,7 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  /* The tiles leave and arrive at the button's round edge. */
-  overflow: hidden;
+  position: relative;
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -41,6 +40,13 @@
 
 .button:active {
   transform: scale(0.92);
+}
+
+/* Pressed, it still answers over its full size, or letting go by its edge would miss it. */
+.button:active::before {
+  content: "";
+  position: absolute;
+  inset: -5%;
 }
 
 .button:focus-visible {
@@ -74,6 +80,8 @@
 
 .tiles {
   overflow: visible;
+  /* The tiles leave and arrive at the button's round edge. */
+  clip-path: circle(22px);
   fill: currentColor;
 }
 
