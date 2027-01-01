@@ -67,8 +67,8 @@ export function liveRoutesPlugin(env: Record<string, string | undefined>): Plugi
         const template = String(page.source);
         const strays = strayStyles(bundle, id => this.getModuleInfo(id)?.importedIds ?? []);
         if (strays.length) {
-          const some = strays.slice(0, 3).map(({ slug, style }) => `${slug} for ${path.relative(liveDir, style)}`).join(", ");
-          this.error(`live-routes: previews would wait for styles they never use (${some}; ${strays.length} in all). Let each card's styles keep a file of their own: see codeSplitting in vite.config.ts.`);
+          const some = strays.slice(0, 3).map(({ by, style }) => `${by} for ${path.isAbsolute(style) ? path.relative(liveDir, style) : style}`).join(", ");
+          this.error(`live-routes: pages would wait for styles they never use (${some}; ${strays.length} in all). Let each card's styles keep a file of their own: see codeSplitting in vite.config.ts.`);
         }
         const { cards, routes, context } = await site();
         for (const card of new Set(routes.map(route => route.card))) {

@@ -18,7 +18,7 @@ export const SOFTWARE_WEBGPU = ["--enable-unsafe-webgpu", "--use-angle=swiftshad
 const guarded = new WeakSet<BrowserContext>();
 
 /** All built checks share the budget and the watch for shader waits, including those that do not otherwise collect page errors. */
-export async function checkedPage(host: Browser | BrowserContext, options?: BrowserContextOptions) {
+export async function checkedPage(host: Browser | BrowserContext, options?: BrowserContextOptions, { parallelShaders = true } = {}) {
   const page = await host.newPage(options);
   const context = page.context();
   if (guarded.has(context)) return page;
@@ -30,7 +30,7 @@ export async function checkedPage(host: Browser | BrowserContext, options?: Brow
     }
   });
   await limitRewrittenIndices(context);
-  await watchShaderWaits(context);
+  await watchShaderWaits(context, parallelShaders);
   return page;
 }
 

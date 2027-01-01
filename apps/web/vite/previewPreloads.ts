@@ -28,27 +28,6 @@ export function previewPreloads(bundle: Rolldown.OutputBundle, cards: readonly s
   return preloads.sort((a, b) => size(a) - size(b));
 }
 
-/**
- * Styles a preview would wait for though nothing it imports uses them, such as every card's when one file holds them all.
- * `importsOf` names what a module imports.
- */
-export function strayStyles(bundle: Rolldown.OutputBundle, importsOf: (id: string) => readonly string[]): { slug: string; style: string }[] {
-  const strays: { slug: string; style: string }[] = [];
-  for (const chunk of Object.values(bundle)) {
-    const preview = chunk.type === "chunk" && chunk.facadeModuleId;
-    const slug = preview && slugFromPreviewPath(preview);
-    if (!slug) continue;
-    const used = new Set([preview]);
-    for (const id of used) for (const imported of importsOf(id)) used.add(imported);
-    for (const fileName of previewPreloads(bundle, [slug])) {
-      for (const id of (bundle[fileName] as Rolldown.OutputChunk).moduleIds) {
-        if (id.endsWith(".css") && !used.has(id)) strays.push({ slug, style: id });
-      }
-    }
-  }
-  return strays;
-}
-
 /** The stylesheets those chunks wait for before they run. */
 function previewStyles(bundle: Rolldown.OutputBundle, chunks: readonly string[]): string[] {
   return [...new Set(chunks.flatMap(fileName => [...((bundle[fileName] as Rolldown.OutputChunk).viteMetadata?.importedCss ?? [])]))];
@@ -69,4 +48,38 @@ export function previewPreloadTags(bundle: Rolldown.OutputBundle, cards: readonl
     ...previewStyles(bundle, chunks).map(fileName => preload(fileName, { rel: "preload", as: "style" })),
     ...chunks.map(fileName => preload(fileName, { rel: "modulepreload" })),
   ];
+}
+
+/**
+ * Styles a page would wait for though nothing it runs uses them, such as every card's when one file holds them all: for
+ * each preview, and for the entry, whose styles every page waits for. A stylesheet no chunk owns up to counts too, since
+ * every page loads it. `importsOf` names what a module imports.
+ */
+export function strayStyles(bundle: Rolldown.OutputBundle, importsOf: (id: string) => readonly string[]): { by: string; style: string }[] {
+  const strays: { by: string; style: string }[] = [];
+  const chunks = Object.values(bundle).filter((file): file is Rolldown.OutputChunk => file.type === "chunk");
+  /** The style modules in each stylesheet. */
+  const sheets = new Map<string, Set<string>>();
+  for (const chunk of chunks) {
+    for (const sheet of chunk.viteMetadata?.importedCss ?? []) {
+      const held = sheets.get(sheet) ?? new Set();
+      for (const id of chunk.moduleIds) if (id.endsWith(".css")) held.add(id);
+      sheets.set(sheet, held);
+    }
+  }
+  for (const file of Object.keys(bundle)) {
+    if (file.endsWith(".css") && !sheets.get(file)?.size) strays.push({ by: "every page", style: file });
+  }
+  for (const chunk of chunks) {
+    const slug = chunk.facadeModuleId && slugFromPreviewPath(chunk.facadeModuleId);
+    if (!chunk.facadeModuleId || !(slug || chunk.isEntry)) continue;
+    const used = new Set([chunk.facadeModuleId]);
+    for (const id of used) for (const imported of importsOf(id)) used.add(imported);
+    const loaded = new Set(slug ? previewPreloads(bundle, [slug]) : [chunk.fileName]);
+    if (!slug) for (const fileName of loaded) for (const imported of (bundle[fileName] as Rolldown.OutputChunk).imports) loaded.add(imported);
+    for (const id of new Set(previewStyles(bundle, [...loaded]).flatMap(sheet => [...(sheets.get(sheet) ?? [])]))) {
+      if (!used.has(id)) strays.push({ by: slug || "every page", style: id });
+    }
+  }
+  return strays;
 }
