@@ -144,6 +144,7 @@ function explore(
   const loop = visibleLoop(
     root,
     (_, delta) => {
+      if (arrival) return arrival();
       if (!engine || staging) return;
       const dt = Math.min(delta / 1000, 0.1);
       if (driver) {
@@ -222,6 +223,7 @@ function explore(
         engine = null;
         root.disabled = true;
         root.dataset.unavailable = "";
+        arrival?.();
         loop.sleep();
       },
     });
@@ -348,10 +350,9 @@ function explore(
   }
 
   let transition: Animation | undefined;
-  /** Set while the picture stays away for a world whose shaders are still linking. */
-  let arrival: ReturnType<typeof setTimeout> | undefined;
+  /** Set while a world waits for its shaders to link. Shows it once they have; until then, asks for another frame to look again. */
+  let arrival: (() => true | void) | undefined;
   function stopTransition() {
-    clearTimeout(arrival);
     arrival = undefined;
     if (!transition) return;
     transition.onfinish = null;
@@ -400,22 +401,28 @@ function explore(
       }
       loop.wake();
     }
-    if (reduced.matches || !loop.visible || !engine) return enter();
+    if (!loop.visible || !engine) return enter();
     engine.prepare(next);
     const away = { opacity: 0, transform: "scale(.97)" };
-    transition = root.animate([{ opacity: 1, transform: "scale(1)" }, away], { duration: 140, easing: "ease-in", fill: "forwards" });
-    transition.onfinish = function arrive() {
+    const arrive = () => {
       if (engine && !engine.prepared(next)) {
-        arrival = setTimeout(arrive, 16);
-        return;
+        arrival = arrive;
+        return true;
       }
       enter();
       stopTransition();
+      if (reduced.matches) return;
       transition = root.animate([away, { opacity: 1, transform: "scale(1)" }], {
         duration: 320,
         easing: "cubic-bezier(.18,.76,.22,1)",
       });
     };
+    const leave = () => {
+      if (arrive()) loop.wake();
+    };
+    if (reduced.matches) return leave();
+    transition = root.animate([{ opacity: 1, transform: "scale(1)" }, away], { duration: 140, easing: "ease-in", fill: "forwards" });
+    transition.onfinish = leave;
   }
 
   function tilt(angle: number) {

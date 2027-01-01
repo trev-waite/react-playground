@@ -155,7 +155,7 @@ export function startFlow({ stage, canvas, surface }: FlowParts) {
     }
   }
 
-  const loop = visibleLoop(canvas, (now, delta) => {
+  const loop = visibleLoop(stage, (now, delta) => {
     const seconds = Math.min(delta, 50) / 1000;
     if (!opened || held) return undefined;
     if (reduced.matches) {
