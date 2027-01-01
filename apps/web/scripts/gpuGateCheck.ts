@@ -120,20 +120,20 @@ async function drawingPage() {
     const drawn = new Set<string>();
     const refused = new Set<string>();
     Object.assign(window, { __drawn: drawn });
-    /** The card whose canvas a texture, a view or a pass belongs to, or that an encoder or its commands draw on. */
-    const cards = new WeakMap<object, string>();
+    /** The cards whose canvases a texture, a view or a pass belongs to, or that an encoder or its commands draw on. */
+    const cards = new WeakMap<object, Set<string>>();
     const encoders = new WeakMap<GPURenderPassEncoder, GPUCommandEncoder>();
-    const devices = new WeakMap<object, GPUDevice>();
+    const devices = new WeakMap<GPUQueue, GPUDevice>();
     const pass = (from: object | null | undefined, to: object) => {
-      const card = from && cards.get(from);
-      if (card) cards.set(to, card);
+      const passed = from && cards.get(from);
+      if (passed) cards.set(to, new Set([...(cards.get(to) ?? []), ...passed]));
     };
 
     const { getCurrentTexture } = GPUCanvasContext.prototype;
     GPUCanvasContext.prototype.getCurrentTexture = function () {
       const texture = getCurrentTexture.call(this);
       const card = this.canvas instanceof HTMLCanvasElement && this.canvas.closest("[data-deck-card]")?.getAttribute("data-deck-card");
-      if (card) cards.set(texture, card);
+      if (card) cards.set(texture, new Set([card]));
       return texture;
     };
     const { createView } = GPUTexture.prototype;
@@ -142,11 +142,11 @@ async function drawingPage() {
       pass(this, view);
       return view;
     };
-    const { createCommandEncoder } = GPUDevice.prototype;
-    GPUDevice.prototype.createCommandEncoder = function (descriptor) {
-      const encoder = createCommandEncoder.call(this, descriptor);
-      devices.set(encoder, this);
-      return encoder;
+    const { requestDevice } = GPUAdapter.prototype;
+    GPUAdapter.prototype.requestDevice = async function (descriptor) {
+      const device = await requestDevice.call(this, descriptor);
+      devices.set(device.queue, device);
+      return device;
     };
     const { beginRenderPass, copyTextureToTexture, finish } = GPUCommandEncoder.prototype;
     GPUCommandEncoder.prototype.beginRenderPass = function (descriptor) {
@@ -162,12 +162,13 @@ async function drawingPage() {
       pass(destination.texture, this);
       copyTextureToTexture.call(this, source, destination, size);
     };
-    // A pass that only clears the canvas draws nothing.
+    // A pass that only clears the canvas draws nothing, nor does a draw of no vertices or instances.
     for (const name of ["draw", "drawIndexed", "drawIndirect", "drawIndexedIndirect", "executeBundles"] as const) {
       const draw = GPURenderPassEncoder.prototype[name] as (this: GPURenderPassEncoder, ...rest: unknown[]) => void;
       Object.assign(GPURenderPassEncoder.prototype, {
         [name](this: GPURenderPassEncoder, ...rest: unknown[]) {
-          pass(this, encoders.get(this)!);
+          const empty = !name.endsWith("Indirect") && (rest[0] === 0 || rest[1] === 0 || (rest[0] as { length?: number }).length === 0);
+          if (!empty) pass(this, encoders.get(this)!);
           draw.apply(this, rest);
         },
       });
@@ -175,21 +176,19 @@ async function drawingPage() {
     GPUCommandEncoder.prototype.finish = function (descriptor) {
       const commands = finish.call(this, descriptor);
       pass(this, commands);
-      devices.set(commands, devices.get(this)!);
       return commands;
     };
     const { submit } = GPUQueue.prototype;
     GPUQueue.prototype.submit = function (buffers) {
       const all = [...buffers];
-      const drawing = all.filter(commands => cards.has(commands) && !drawn.has(cards.get(commands)!));
-      if (drawing.length === 0) return submit.call(this, all);
-      const device = devices.get(drawing[0]!)!;
+      const drawing = new Set(all.flatMap(commands => [...(cards.get(commands) ?? [])]).filter(card => !drawn.has(card)));
+      if (drawing.size === 0) return submit.call(this, all);
+      const device = devices.get(this)!;
       device.pushErrorScope("validation");
       submit.call(this, all);
       device.popErrorScope().then(
         error => {
-          for (const commands of drawing) {
-            const card = cards.get(commands)!;
+          for (const card of drawing) {
             if (!error) drawn.add(card);
             else if (!refused.has(card)) reportError(new Error(`${card}: the GPU refused its drawing: ${error.message}`));
             if (error) refused.add(card);
