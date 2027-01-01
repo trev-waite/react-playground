@@ -4,7 +4,7 @@
 
 `.github/workflows/weekly.yml` runs the checks too slow for every pull request, on Mondays and when `main` changes what they cover. While its last run on `main` has not passed, every CI run repeats those checks itself, so pull requests fail until one fixes them.
 
-Cloudflare adds two scripts to every page. `_headers` allows its Web Analytics, which has an address of its own. It blocks the bot detection one, which is inline and differs on each request, so allowing it would allow any inline script.
+Cloudflare adds two scripts to every page. `_headers` allows its Web Analytics, which has an address of its own. It blocks the bot detection one, which is inline and differs on each request: headers as fixed as these could allow it only along with every other inline script.
 
 ## Caching
 
