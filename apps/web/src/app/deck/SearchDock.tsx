@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { borrowCaption, captionBarOf, type CaptionLoan } from "../bar/captionLoan";
 import type { Edges, MorphEnds } from "../bar/morph";
 import { clearMorph, drawMorph, framedOn, insetSurface, shapeOf, type MorphSurface } from "../bar/surface";
-import { px, useAnimatedValues, useMotionRender, useReducedMotion } from "../motion/hooks";
+import { px, useMotionRender } from "../motion/hooks";
 import { useTheme } from "../theme/theme";
 import type { DeckFocus } from "./CardDeck";
 import type { Rect } from "./deckLayout";
+import { DockFolded } from "./FilterIcon";
 import { ScrollFold } from "./scrollFold";
 import styles from "./SearchDock.module.css";
 
@@ -22,10 +23,6 @@ type Held = { loan: CaptionLoan; ends: MorphEnds };
 
 /** The button's top beside a caption on a page that ends at `foot`, and in the dock, once a flight between the two needs it. */
 type Raised = { foot: number; page: number; dock: number | null };
-
-const INSTANT = { duration: 0 } as const;
-/** Off at once, as the finger that scrolls is, then easing out. CatalogHeader.module.css times the words and icons to it. */
-const FOLD = { duration: 0.3, ease: (progress: number) => 1 - (1 - progress) ** 3 } as const;
 
 /** From a caption bar's bottom edge up to the middle of its buttons, which the view button beside it lines up with. */
 const CAPTION_BUTTON_RISE = 30;
@@ -47,8 +44,9 @@ function captionBottom(bar: HTMLElement, page: Rect): number {
  * place, takes over; as it leaves, the dock takes the caption back.
  *
  * Scrolling down the grid folds the search into a circle, as iOS minimizes its
- * own bars, and scrolling up opens it again. The button beside it stays put,
- * and rides up with the bar to sit beside the caption on a page.
+ * own bars, and scrolling up opens it again. The stylesheet runs the fold, off
+ * the page's own thread, by sliding the bar's far end. The button beside it
+ * stays put, and rides up with the bar to sit beside the caption on a page.
  */
 export function SearchDock({ focus, shown, beside, children }: SearchDockProps) {
   const rowRef = useRef<HTMLDivElement>(null);
@@ -56,8 +54,8 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
   const raised = useRef<Raised | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const endRef = useRef<HTMLDivElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
-  const faceRef = useRef<HTMLDivElement>(null);
   const held = useRef<Held | null>(null);
   const theme = useTheme();
   const motion = focus?.motion;
@@ -66,24 +64,23 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
   const to = focus?.card.surface[theme].theme ?? theme;
   const [scrollFold] = useState(() => new ScrollFold());
   const [folded, setFolded] = useState(false);
-  const reducedMotion = useReducedMotion();
-  const { fold } = useAnimatedValues({ fold: folded ? 1 : 0 }, reducedMotion ? INSTANT : FOLD);
 
-  const release = (surface: MorphSurface, caption: HTMLElement) => {
+  const release = (dock: HTMLElement, surface: MorphSurface, caption: HTMLElement) => {
     held.current?.loan.giveBack();
     held.current = null;
+    dock.removeAttribute("data-morphs");
     caption.replaceChildren();
     clearMorph(surface);
   };
 
   /** Takes the card's caption bar, and works out the morph from where the dock rests to where the bar will. */
-  const hold = (dock: HTMLElement, surface: HTMLElement, bar: HTMLElement, caption: HTMLElement, page: Rect): Held => {
+  const hold = (dock: HTMLElement, end: HTMLElement, bar: HTMLElement, caption: HTMLElement, page: Rect): Held => {
     const loan = borrowCaption(bar, "dock");
     loan.drawInto(caption);
-    const from = shapeOf(surface);
     const bottom = captionBottom(bar, page);
-    // The dock, not the bar as it is: folded, the bar is only the dock's near end.
-    const within = dock.getBoundingClientRect();
+    const within = shapeOf(dock);
+    // The bar as it shows now, folded or on the way.
+    const from: Edges = { ...within, right: shapeOf(end).right };
     const middle = (within.left + within.right) / 2;
     const landed: Edges = {
       top: bottom - loan.size.height,
@@ -91,6 +88,7 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
       bottom,
       left: middle - loan.size.width / 2,
     };
+    dock.setAttribute("data-morphs", "");
     return { loan, ends: { from, to: landed, within } };
   };
 
@@ -127,26 +125,25 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
   const draw = () => {
     const dock = dockRef.current;
     const element = surfaceRef.current;
+    const end = endRef.current;
     const caption = captionRef.current;
-    if (!dock || !element || !caption) return;
+    if (!dock || !element || !end || !caption) return;
     const surface = insetSurface(element, framedOn(dock));
     const progress = motion?.chrome.get() ?? 0;
     // A card at rest on its page shows its own caption bar; at any other time the dock has it.
     const docked = progress < 1 || motion?.chrome.animation !== undefined;
     dock.style.visibility = docked ? "" : "hidden";
 
-    for (const part of [element, faceRef.current]) part?.style.setProperty("--dock-fold", String(fold.get()));
-
     const card = progress > 0 && slug ? document.querySelector(`article[data-deck-card=${JSON.stringify(slug)}]`) : null;
     const own = card && captionBarOf(card);
     raise(progress, own);
     const bar = docked ? own : null;
-    if (held.current && held.current.loan.bar !== bar) release(surface, caption);
-    if (bar && page && !held.current) held.current = hold(dock, element, bar, caption, page);
+    if (held.current && held.current.loan.bar !== bar) release(dock, surface, caption);
+    if (bar && page && !held.current) held.current = hold(dock, end, bar, caption, page);
     if (held.current) drawMorph(surface, held.current.ends, progress);
   };
 
-  useMotionRender(useMemo(() => (motion ? [motion.chrome, fold] : [fold]), [motion, fold]), draw);
+  useMotionRender(useMemo(() => (motion ? [motion.chrome] : []), [motion]), draw);
 
   useEffect(() => {
     const dock = dockRef.current;
@@ -218,7 +215,15 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
             <div ref={captionRef} className={styles.caption} aria-hidden="true" />
           </div>
         </div>
-        <div ref={faceRef} className={styles.face}>{children}</div>
+        <div className={styles.near}>
+          <div className={styles.end} />
+        </div>
+        <div className={styles.far}>
+          <div ref={endRef} className={styles.end} />
+        </div>
+        <div className={styles.face}>
+          <DockFolded value={folded}>{children}</DockFolded>
+        </div>
       </div>
       {beside ? (
         <div ref={besideRef} className={styles.beside} data-from={theme} data-to={shown ? undefined : to}>

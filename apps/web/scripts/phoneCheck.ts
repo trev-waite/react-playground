@@ -563,7 +563,9 @@ function searchBarWidth(page: Page, wanted: "folded" | "open") {
   return comesTrue(page, wanted => {
     let dock = document.querySelector<HTMLElement>('[role="search"]');
     while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
-    const width = dock!.firstElementChild!.getBoundingClientRect().width;
+    // Its near end stays at the dock's. Its far end, the last layer under the search itself, slides.
+    const end = dock!.querySelector(":scope > :nth-last-child(2) > *")!.getBoundingClientRect().right;
+    const width = end - dock!.getBoundingClientRect().left;
     return Math.abs(width - (wanted === "folded" ? 48 : dock!.getBoundingClientRect().width)) < 0.5;
   }, wanted);
 }
