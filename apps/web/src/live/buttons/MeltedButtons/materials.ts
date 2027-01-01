@@ -22,4 +22,6 @@ export const MATERIALS: readonly Material[] = [
 /** The button's box in the units the shader works in. The stylesheet scales it. */
 export const BUTTON = { width: 124, height: 48 } as const;
 /** How far the material runs past the button on every side, in the same units. */
-export const OVERHANG = 44;
+export const OVERHANG = 32;
+/** The box the longest name needs, with room around it for the shading at its edges. */
+export const LETTERS = { width: 96, height: 32 } as const;

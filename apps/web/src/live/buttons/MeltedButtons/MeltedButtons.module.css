@@ -7,7 +7,7 @@
 }
 
 .grid {
-  --width: min(40cqi, 168px);
+  --width: round(down, min(40cqi, 168px), 2px);
   display: grid;
   grid-template-columns: repeat(2, var(--width));
   gap: 40px 24px;
@@ -15,7 +15,7 @@
 
 @container (width >= 560px) {
   .grid {
-    --width: clamp(136px, 22cqi, 168px);
+    --width: round(down, clamp(136px, 22cqi, 168px), 2px);
     grid-template-columns: repeat(3, var(--width));
     gap: 72px 56px;
   }
@@ -26,7 +26,7 @@
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 124 / 48;
+  height: round(var(--width) * 48 / 124, 2px);
   padding: 0;
   border: 0;
   border-radius: 16px;
@@ -43,13 +43,14 @@
   outline-offset: 16px;
 }
 
-/* The material runs 44 units past a button of 124 by 48. */
+/* The material runs 32 units past a button of 124 by 48. In whole pixels, or the browser blurs the grain to fit. */
 .canvas {
+  --overhang: round(var(--width) * 32 / 124, 1px);
   position: absolute;
-  top: calc(100% * -44 / 48);
-  left: calc(100% * -44 / 124);
-  width: calc(100% * 212 / 124);
-  height: calc(100% * 136 / 48);
+  top: calc(var(--overhang) * -1);
+  left: calc(var(--overhang) * -1);
+  width: calc(100% + var(--overhang) * 2);
+  height: calc(100% + var(--overhang) * 2);
   opacity: 0;
   transition: opacity 240ms ease-out;
   pointer-events: none;

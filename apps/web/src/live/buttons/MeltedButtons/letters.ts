@@ -1,4 +1,4 @@
-import { BUTTON, type Material } from "./materials";
+import { LETTERS, type Material } from "./materials";
 
 /** Texels per button unit. Distances stay smooth between texels, so this is enough at any screen density. */
 const DETAIL = 3;
@@ -6,8 +6,8 @@ const DETAIL = 3;
 const REACH = 8;
 const FAR = 1e20;
 
-export const LETTERS_WIDTH = BUTTON.width * DETAIL;
-export const LETTERS_HEIGHT = BUTTON.height * DETAIL;
+export const LETTERS_WIDTH = LETTERS.width * DETAIL;
+export const LETTERS_HEIGHT = LETTERS.height * DETAIL;
 
 /** Squared distance to the nearest source along one line of `grid` (Felzenszwalb and Huttenlocher). */
 function sweep(grid: Float64Array, offset: number, stride: number, length: number, line: Float64Array, roots: Int32Array, bounds: Float64Array) {
@@ -66,7 +66,7 @@ export function letterField(context: CanvasRenderingContext2D, { name, font, spa
   context.letterSpacing = spacing ?? "0px";
   context.textAlign = "center";
   const ink = context.measureText(name);
-  context.fillText(name, BUTTON.width / 2, (BUTTON.height + ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2);
+  context.fillText(name, LETTERS.width / 2, (LETTERS.height + ink.actualBoundingBoxAscent - ink.actualBoundingBoxDescent) / 2);
   const { data } = context.getImageData(0, 0, LETTERS_WIDTH, LETTERS_HEIGHT);
   const coverage = Float32Array.from({ length: LETTERS_WIDTH * LETTERS_HEIGHT }, (_, i) => data[i * 4 + 3]! / 255);
   return distances(coverage, LETTERS_WIDTH, LETTERS_HEIGHT).map(cells => Math.min(REACH, Math.max(-REACH, cells / DETAIL)));

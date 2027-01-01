@@ -149,7 +149,7 @@ export function startMeltedButtons(root: HTMLElement): () => void {
 
   const glCanvas = startGlCanvas(shared, {
     depth: false,
-    maxDpr: 3,
+    maxDpr: 2,
     sizeFrom: faces[0]?.context.canvas,
     build: gl => {
       build = building(gl, pen);

@@ -1,4 +1,4 @@
-import { BUTTON, OVERHANG } from "./materials";
+import { BUTTON, LETTERS, OVERHANG } from "./materials";
 
 /**
  * One button: a soft pad of material that thins out to nothing, lit by one lamp above it.
@@ -15,6 +15,7 @@ uniform sampler2DArray uLetters;
 out vec4 color;
 
 const vec2 BUTTON = vec2(${BUTTON.width}.0, ${BUTTON.height}.0);
+const vec2 LETTERS = vec2(${LETTERS.width}.0, ${LETTERS.height}.0);
 const vec2 SIZE = BUTTON + ${OVERHANG * 2}.0;
 const int RUBBER = 0;
 const int WAX = 1;
@@ -34,14 +35,15 @@ float noise(vec2 p) {
   f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
-float fbm(vec2 p) {
+/** Each layer is twice as fine. Any finer than a pixel would show as a weave, so grain asks for fewer; the rest count as their average. */
+float fbm(vec2 p, int layers) {
   float gain = 0.5, sum = 0.0;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < layers; i++) {
     sum += gain * noise(p);
     p = p * 2.03 + 7.1;
     gain *= 0.5;
   }
-  return sum;
+  return sum + gain;
 }
 /** Slow rolling bumps. Sines, because value noise shows its grid at this size. */
 float swell(vec2 p) {
@@ -61,7 +63,9 @@ float crack(vec2 p) {
   }
   return sqrt(second) - sqrt(nearest);
 }
-float pile(vec2 p) { return fbm(vec2(p.x * 1.1 + p.y * 0.35, p.y * 0.8)); }
+/** Turned off the pixels' own axes, so the two grids never line up into a weave. */
+const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);
+float pile(vec2 p) { return fbm(vec2(p.x * 1.1 + p.y * 0.35, p.y * 0.8), 2); }
 
 /** Distance to the pad's edge: negative inside. Wax and oil run a little unevenly. */
 float pad(vec2 p) {
@@ -75,7 +79,7 @@ float pad(vec2 p) {
 float letter(vec2 p) {
   p /= 1.0 - 0.035 * uPress;
   if (uMaterial == OIL) p += 0.8 * vec2(sin(p.y * 0.3 + 1.0), sin(p.x * 0.24));
-  float s = texture(uLetters, vec3(p / BUTTON + 0.5, float(uMaterial))).r;
+  float s = texture(uLetters, vec3(p / LETTERS + 0.5, float(uMaterial))).r;
   if (uMaterial == RUBBER) return s + 0.15;
   if (uMaterial == WAX) return s + 0.55 + 0.4 * (noise(p * 0.5) - 0.5);
   if (uMaterial == VELVET) return s + 0.55 + 0.8 * (noise(vec2(p.x * 2.6 + p.y, p.y * 1.3)) - 0.5);
@@ -83,17 +87,45 @@ float letter(vec2 p) {
   return s + 0.15;
 }
 
-float height(vec2 p) {
-  float d = pad(p);
+/** How much of the page the material covers: 1 on the pad, thinning to 0. */
+float cover(vec2 p, float d) {
+  if (uMaterial != VELVET) return pow(1.0 - smoothstep(0.0, 1.0, clamp((d + 3.0) / mix(26.0, 34.0, uPress), 0.0, 1.0)), 1.6);
+  float soft = pow(1.0 - smoothstep(-4.0, 24.0 + uPress * 8.0, d), 1.15);
+  if (soft <= 0.0) return 0.0;
+  float fray = noise(p * 2.4) * 0.6 + noise(vec2(p.x * 3.6 + p.y, p.y * 1.5)) * 0.4;
+  return mix(1.0, smoothstep(-0.10, 0.34, soft - fray * 0.72) * smoothstep(0.0, 0.55, soft) * 0.75 + 0.25 * soft * soft, smoothstep(-5.0, 2.0, d));
+}
+
+/** A point on the surface. The color reads the same grain and letters that shape it, so neither is worked out twice. */
+struct Surface {
+  float height;
+  float letter;
+  /** Rubber's pebbles, velvet's pile, or how far the nearest crack in the glaze is. */
+  float grain;
+};
+
+Surface surface(vec2 p, float d) {
   float z = (1.0 - smoothstep(-8.0, 15.0 + uPress * 5.0, d)) * mix(9.0, 5.5, uPress);
   float body = 1.0 - smoothstep(-2.0, 14.0, d);
   float s = letter(p);
-  if (uMaterial == RUBBER) return z + body * (0.95 * fbm(p * 0.72) + 0.22 * noise(p * 1.9)) + 1.1 * smoothstep(-1.5, 1.1, s);
-  if (uMaterial == WAX) return z + body * (3.0 * swell(p * 1.5 + 40.0) + 0.07 * fbm(p * 0.6)) - 1.3 * smoothstep(-2.4, 1.6, s);
-  if (uMaterial == STEEL) return z + body * (0.13 * noise(vec2(p.x * 0.05, p.y * 3.1)) + 0.08 * noise(vec2(p.x * 0.11, p.y * 6.0))) - 1.3 * smoothstep(-0.5, 1.0, s);
-  if (uMaterial == VELVET) return z + 0.75 * pile(p) + 0.5 * noise(p * 2.9) + 0.9 * smoothstep(-1.6, 1.4, s);
-  if (uMaterial == OIL) return z + body * 3.4 * swell(p * 1.25 + 20.0) + 1.5 * smoothstep(-1.4, 1.5, s);
-  return z + body * (0.9 * fbm(p * 0.06) - 0.22 * (1.0 - smoothstep(0.0, 0.07, crack(p * 0.085)))) + 0.3 * smoothstep(-2.0, 1.6, s);
+  float grain = 0.0;
+  if (uMaterial == RUBBER) {
+    grain = fbm(TURN * p * 0.72, 2);
+    z += body * (0.95 * grain + 0.22 * noise(TURN * p * 1.3)) + 1.1 * smoothstep(-1.5, 1.1, s);
+  } else if (uMaterial == WAX) {
+    z += body * (3.0 * swell(p * 1.5 + 40.0) + 0.07 * fbm(p * 0.6, 3)) - 1.3 * smoothstep(-2.4, 1.6, s);
+  } else if (uMaterial == STEEL) {
+    z += body * (0.13 * noise(vec2(p.x * 0.05, p.y * 3.1)) + 0.08 * noise(vec2(p.x * 0.11, p.y * 6.0))) - 1.3 * smoothstep(-0.5, 1.0, s);
+  } else if (uMaterial == VELVET) {
+    grain = pile(p);
+    z += 0.75 * grain + 0.5 * noise(TURN * p * 2.0) + 0.9 * smoothstep(-1.6, 1.4, s);
+  } else if (uMaterial == OIL) {
+    z += body * 3.4 * swell(p * 1.25 + 20.0) + 1.5 * smoothstep(-1.4, 1.5, s);
+  } else {
+    grain = crack(p * 0.085);
+    z += body * (0.9 * fbm(p * 0.06, 4) - 0.22 * (1.0 - smoothstep(0.0, 0.07, grain))) + 0.3 * smoothstep(-2.0, 1.6, s);
+  }
+  return Surface(z, s, grain);
 }
 
 vec3 film(float x) { return 0.5 + 0.5 * cos(6.2831 * (x + vec3(0.0, 0.33, 0.67))); }
@@ -101,19 +133,25 @@ vec3 film(float x) { return 0.5 + 0.5 * cos(6.2831 * (x + vec3(0.0, 0.33, 0.67))
 void main() {
   vec2 p = (gl_FragCoord.xy / uScale - SIZE * 0.5) * vec2(1.0, -1.0);
   float d = pad(p);
-  const float STEP = 0.35;
-  float across = height(p + vec2(STEP, 0.0)) - height(p - vec2(STEP, 0.0));
-  float down = height(p + vec2(0.0, STEP)) - height(p - vec2(0.0, STEP));
-  vec3 normal = normalize(vec3(-across, -down, 2.0 * STEP));
+  float alpha = cover(p, d);
+  if (alpha <= 0.0) {
+    color = vec4(0.0);
+    return;
+  }
+  /** About two pixels. Any closer, and the finest grain is all the slope sees. */
+  const vec2 STEP = vec2(0.7, 0.0);
+  Surface here = surface(p, d);
+  float across = surface(p + STEP.xy, pad(p + STEP.xy)).height - here.height;
+  float down = surface(p + STEP.yx, pad(p + STEP.yx)).height - here.height;
+  vec3 normal = normalize(vec3(-across, -down, STEP.x));
   vec3 toLamp = normalize(vec3(uLamp - p, 58.0));
   vec3 halfway = normalize(toLamp + vec3(0.0, 0.0, 1.0));
   float lit = max(dot(normal, toLamp), 0.0);
   float shine = max(dot(normal, halfway), 0.0);
   float graze = 1.0 - normal.z;
 
-  float alpha = pow(1.0 - smoothstep(0.0, 1.0, clamp((d + 3.0) / mix(26.0, 34.0, uPress), 0.0, 1.0)), 1.6);
   float thin = 1.0 - alpha;
-  float s = letter(p);
+  float s = here.letter;
   /** Shade in the crease around a raised letter. */
   float crease = smoothstep(-2.6, -0.4, s) * (1.0 - smoothstep(-0.4, 0.5, s));
   /** Glints dim around the word, so it stays readable. */
@@ -123,7 +161,7 @@ void main() {
   if (uMaterial == RUBBER) {
     float ink = smoothstep(-0.7, 0.8, s);
     /** Rubbed pale on the high spots of the grain. */
-    vec3 body = mix(vec3(0.105, 0.118, 0.145), vec3(0.56, 0.60, 0.67) * (0.62 + 0.75 * fbm(p * 0.72)), ink);
+    vec3 body = mix(vec3(0.105, 0.118, 0.145), vec3(0.56, 0.60, 0.67) * (0.62 + 0.75 * here.grain), ink);
     c = body * (0.45 + 0.95 * lit) * (1.0 - 0.25 * crease) + vec3(0.55, 0.62, 0.75) * pow(shine, 10.0) * 0.17;
     c = mix(c, vec3(0.24, 0.29, 0.40), thin * 0.5);
   } else if (uMaterial == WAX) {
@@ -147,14 +185,11 @@ void main() {
     c = mix(mix(c, vec3(0.36, 0.40, 0.47), thin * 0.45), cut, ink);
   } else if (uMaterial == VELVET) {
     float ink = smoothstep(-1.0, 1.1, s);
-    float fibre = pile(p);
+    float fibre = here.grain;
     float sheen = pow(graze, 0.9) * 0.85;
     c = vec3(0.135, 0.055, 0.24) * (0.5 + 0.75 * fibre) * (0.6 + 0.6 * lit) * (1.0 - 0.25 * crease);
     c += vec3(0.62, 0.42, 0.95) * sheen * (0.35 + 0.9 * lit) * (0.45 + fibre) * (1.0 - 0.6 * ink);
     c = mix(c, vec3(0.86, 0.74, 1.0) * (0.55 + 0.8 * fibre) * (0.55 + 0.6 * lit), ink);
-    float fray = noise(p * 2.4) * 0.6 + noise(vec2(p.x * 3.6 + p.y, p.y * 1.5)) * 0.4;
-    float soft = pow(1.0 - smoothstep(-4.0, 24.0 + uPress * 8.0, d), 1.15);
-    alpha = mix(1.0, smoothstep(-0.10, 0.34, soft - fray * 0.72) * smoothstep(0.0, 0.55, soft) * 0.75 + 0.25 * soft * soft, smoothstep(-5.0, 2.0, d));
   } else if (uMaterial == OIL) {
     float ink = smoothstep(-0.7, 0.9, s);
     vec3 rainbow = film((1.0 - smoothstep(-5.0, 22.0, d)) * 1.56 + 0.69 * swell(p * 1.1 + 9.0) + graze * 0.5);
@@ -165,8 +200,8 @@ void main() {
     c += glint * (pow(shine, 160.0) * 0.95 + pow(shine, 26.0) * 0.10);
   } else {
     float ink = smoothstep(-1.4, 1.1, s);
-    float cracked = 1.0 - smoothstep(0.0, 0.055, crack(p * 0.085));
-    c = mix(vec3(0.025, 0.20, 0.185), vec3(0.19, 0.56, 0.48), clamp(thin * 0.9 + 0.22 * fbm(p * 0.07), 0.0, 1.0));
+    float cracked = 1.0 - smoothstep(0.0, 0.055, here.grain);
+    c = mix(vec3(0.022, 0.182, 0.168), vec3(0.19, 0.56, 0.48), clamp(thin * 0.9 + 0.22 * fbm(p * 0.07, 4), 0.0, 1.0));
     c = mix(c, mix(vec3(0.66, 0.88, 0.76), vec3(0.90, 0.96, 0.86), smoothstep(-0.4, 1.2, s)), ink * 0.92) * (0.58 + 0.58 * lit);
     c = mix(c, vec3(0.01, 0.09, 0.085), cracked * 0.55 * (1.0 - thin));
     c += vec3(0.95, 1.0, 0.98) * glint * (pow(shine, 120.0) * 0.85 + pow(shine, 18.0) * 0.09);
