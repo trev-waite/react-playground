@@ -625,7 +625,8 @@ async function checkSearchFold(page: Page) {
   }
 
   // Folded, it still grows onto the caption bar of the card it opens, and the view button lands beside that.
-  await swipe(600, 300);
+  // On the grid, above the open filters: a swipe on them is theirs.
+  await swipe(400, 100);
   if (!await searchBarWidth(page, "folded")) failures.push("Scrolling on from the open filters should fold the search again.");
   await stopsScrolling(page);
   const shown = await page.locator("article[data-deck-card]").evaluateAll(articles => articles.find(article => {
