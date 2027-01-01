@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { RollingNumber } from "@/live/kit/RollingNumber/RollingNumber";
 import styles from "./Stepper.module.css";
 
 type StepperProps = {
@@ -12,12 +13,10 @@ type StepperProps = {
 
 export function Stepper({ label, defaultValue = 0, min = -Infinity, max = Infinity, step = 1, onChange }: StepperProps) {
   const [value, setValue] = useState(defaultValue);
-  const [direction, setDirection] = useState<"up" | "down">("up");
 
   function change(delta: number) {
     const next = Math.min(max, Math.max(min, value + delta));
     if (next === value) return;
-    setDirection(delta > 0 ? "up" : "down");
     setValue(next);
     onChange?.(next);
   }
@@ -36,11 +35,9 @@ export function Stepper({ label, defaultValue = 0, min = -Infinity, max = Infini
           <path d="M3.5 8h9" />
         </svg>
       </button>
-      <output className={styles.value} aria-live="polite">
-        <span key={value} className={styles.digits} data-direction={direction}>
-          {value}
-        </span>
-      </output>
+      <span className={styles.value}>
+        <RollingNumber value={value} />
+      </span>
       <button
         type="button"
         className={styles.button}

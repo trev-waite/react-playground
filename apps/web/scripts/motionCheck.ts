@@ -290,6 +290,71 @@ try {
       { check: "settle", track: "lines.width", to, within: 0.1 },
     ]]];
   });
+
+  // A second step while the digits roll: the one cut short carries on from where it was, and the last passes its line only a little.
+  await scenario("Stepper", async () => {
+    const { page, card } = await open("controls");
+    /** A place's three digits take turns, and the one it opens with stands in the second. */
+    const digit = (turn: number) => `${card} [role="group"] [aria-hidden="true"] > :first-child > span > :nth-child(${turn})`;
+    const trace = await record(page, async time => {
+      const more = page.locator(`${card} button[aria-label^="Increase"]`);
+      await more.click();
+      await time.advance(120);
+      await more.click();
+      await time.advance(700);
+    }, {
+      tracks: [
+        { name: "cut-short.y", selector: `${digit(3)} > span`, property: "y" },
+        { name: "last.y", selector: digit(1), property: "y" },
+      ],
+      tailMs: 300,
+    });
+    await page.close();
+    /** A digit's frames from its highest place, and for one that leaves, only to its lowest: it goes back to its line once it is out of sight. */
+    const fall = (track: number, leaves: boolean): Trace => {
+      const places = trace.frames.map(frame => frame.values[track]!);
+      const start = places.indexOf(Math.min(...places));
+      const frames = trace.frames.slice(start, leaves ? places.lastIndexOf(Math.max(...places)) + 1 : undefined);
+      const from = frames[0]!.t;
+      const end = (leaves ? frames.at(-1)!.t : trace.end) - from;
+      return parseTrace({
+        version: 1,
+        names: [trace.names[track]!],
+        actionEnd: Math.min(end, trace.actionEnd - from),
+        end,
+        frames: frames.map(({ t, values }) => ({ t: t - from, values: [values[track]!] })),
+      });
+    };
+    const to = trace.frames.at(-1)!.values[1]!;
+    return [
+      ["the digit cut short", fall(0, true), [{ check: "jump", track: "cut-short.y" }]],
+      ["the last digit landing", fall(1, false), [
+        { check: "jump", track: "last.y" },
+        { check: "overshoot", track: "last.y", to, max: 2 },
+        { check: "settle", track: "last.y", to, within: 0.1 },
+      ]],
+    ];
+  });
+
+  // Let go of a press: the pad springs back past its size a little, with no step as it comes to rest.
+  await scenario("Seamless Button", async () => {
+    const { page, card } = await open("tactile");
+    const button = page.locator(card).getByRole("button", { name: "Continue" });
+    await button.hover();
+    const options = { tracks: [{ name: "pad.scale", selector: `${card} button:hover`, property: "scale" as const }], tailMs: 300 };
+    await record(page, () => page.mouse.down(), options);
+    const trace = await record(page, async time => {
+      await page.mouse.up();
+      await animationsDone(time, card);
+    }, options);
+    await page.close();
+    return [["released", trace, [
+      { check: "jump", track: "pad.scale" },
+      { check: "overshoot", track: "pad.scale", to: 1, max: 0.01 },
+      { check: "settle", track: "pad.scale", to: 1, within: 0.001 },
+    ]]];
+  });
+
   // The card shows Curve's findings; Curve must find the same in what the card moves.
   await scenario("Curve", async () => {
     const { page, card } = await open("tools/Curve");

@@ -1,8 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { rollingPlace } from "@/live/kit/RollingNumber/rollingPlace";
+import { staggerFrom } from "@/live/kit/RollingNumber/stagger";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { visibleLoop, type VisibleLoop } from "@/live/kit/visibleLoop";
 import { useShowcase } from "@/live/kit/useShowcase";
-import { clockDigits } from "./clockDigits";
 import { cityClock, DAY, QUARTER, ribbon, snap } from "./time";
 import styles from "./TimeFold.module.css";
 
@@ -19,6 +20,18 @@ type TimeFoldProps = {
   initialTime?: Date;
   onChange?: (instant: Date) => void;
 };
+
+/** Rolls a clock's digits to each time it is given: down as time moves on, up as it turns back. */
+function rollingClock(clock: HTMLElement) {
+  const show = Array.from(clock.children, digit => rollingPlace(digit.firstElementChild as HTMLElement));
+  let shown = "";
+  return (time: string, later: boolean) => {
+    const digits = time.replace(":", "");
+    const delays = staggerFrom(shown, digits).toReversed();
+    show.forEach((turn, i) => turn(digits[i]!, { falls: later, delay: delays[i]! }));
+    shown = digits;
+  };
+}
 
 function Ribbon({ timeZone, origin }: { timeZone: string; origin: number }) {
   const { labels, strokes } = useMemo(() => ribbon(timeZone, origin), [timeZone, origin]);
@@ -54,33 +67,26 @@ export function TimeFold({ cities = CITIES, initialTime, onChange }: TimeFoldPro
     const element = root.current;
     if (!element) return;
     const tapes = Array.from(element.querySelectorAll<HTMLElement>(`.${styles.tape}`));
-    const clocks = clockDigits(element, Array.from(element.querySelectorAll<HTMLElement>(`.${styles.time}`)));
+    const clocks = Array.from(element.querySelectorAll<HTMLElement>(`.${styles.time}`), clock => rollingClock(clock));
     const dates = element.querySelectorAll<HTMLElement>(`.${styles.date}`);
-    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let last: number | undefined;
-    let changedAt = -Infinity;
     paint.current = value => {
       const transform = `translate3d(${-value / (DAY * 3) * 100}%, 0, 0)`;
       for (const tape of tapes) tape.style.transform = transform;
       const step = snap(value);
       if (last === step) return;
-      const now = performance.now();
-      const direction = step - (last ?? step);
-      const elapsed = Math.abs(direction) > 1 ? Math.min(150, now - changedAt) : now - changedAt;
-      const interval = elapsed / Math.max(1, Math.abs(direction));
-      changedAt = now;
+      const later = step > (last ?? step);
       last = step;
       const text = rows.map(({ name, read }, i) => {
         const { date, time } = read(origin + step * QUARTER);
         if (dates[i]!.textContent !== date) dates[i]!.textContent = date;
-        clocks.update(i, time, reduced.matches ? 0 : direction, interval);
+        clocks[i]!(time, later);
         return `${name} ${date} ${time}`;
       });
       element.setAttribute("aria-valuenow", String(step));
       element.setAttribute("aria-valuetext", text.join(", "));
     };
     paint.current(position.current);
-    return clocks.stop;
   }, [origin, rows]);
 
   useLayoutEffect(() => () => settle.current?.stop(), []);
@@ -184,7 +190,7 @@ export function TimeFold({ cities = CITIES, initialTime, onChange }: TimeFoldPro
               {row.name}<span className={styles.date}>{row.date}</span>
               <span className={styles.time}>
                 {row.time.split("").map((digit, i) => digit === ":" ? digit : (
-                  <span key={i} className={styles.digit}><span>{digit}</span><span /></span>
+                  <span key={i} className={styles.digit}><span /></span>
                 ))}
               </span>
             </div>
