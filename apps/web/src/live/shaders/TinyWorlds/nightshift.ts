@@ -8,6 +8,7 @@ import { amber, cyan, grow, iron, pink, red, round, shaft, soot, vault, violet, 
 import { Mesh, type XYZ } from "./mesh";
 import { beds, metropolis, posts, pylons, SHORE, streetlamps } from "./metropolis";
 import { pedestrians, strides } from "./pedestrians";
+import { arrow, bottle, bulkhead, cabinet, caddy, carton, cook, litter, posters, pot, ramen, sack, sitter } from "./props";
 import { citylight } from "./citylight";
 import { coupe, glazing } from "./coupe";
 import { beams, flyline } from "./flyline";
@@ -15,7 +16,7 @@ import { materials } from "./materials";
 import { CLOSE, type AnimationView, type Diorama, type Sight } from "./scene";
 import { chimneys, hologram, jellyfish, orchard, petals, type Shaft, shafts, tickers, traffic } from "./skyway";
 
-const { concrete, brick, street, pane, neon, steel, plating, paving, cloth, paint, glass, paper, screen, lamp, rubber } = materials;
+const { concrete, brick, street, pane, neon, steel, plating, paving, cloth, paper, screen, lamp, rubber } = materials;
 
 const green = 0x35ff8a, pale = 0xa7aaa4, grey = 0x85888a;
 const bay = 1.5, storey = 1.6, podium = 3.2;
@@ -569,7 +570,11 @@ function noodles(m: Mesh) {
   m.material = paving;
   m.box(middle, curb - 0.06, (back - 0.6) / 2, wide, 0.07, -0.6 - back, 0x76706a);
   m.material = plating;
-  m.box(middle, curb, back + 0.02, wide, 2.3, 0.05, 0xb9bdb8);
+  m.box(middle, curb, back, wide, 2.3, 0.05, 0xb9bdb8);
+  // White tile behind the range.
+  m.material = brick;
+  m.box(middle, curb, back + 0.03, wide, 2.3, 0.05, 0xd9d6ca);
+  m.material = plating;
   for (const x of [left + 0.03, right - 0.03]) m.box(x, curb, (back - 0.6) / 2, 0.06, 2.3, -0.6 - back, 0x5e4a3c);
   m.material = concrete;
   m.box(middle, 2.38, (back - 0.6) / 2, wide, 0.06, -0.6 - back, 0x4a4440);
@@ -584,20 +589,46 @@ function noodles(m: Mesh) {
     turned(m, [x, curb, -0.48], [[0, 0.13], [0.02, 0.13], [0.04, 0.025], [0.4, 0.025]], zinc, 12);
     m.material = cloth;
     turned(m, [x, curb + 0.4, -0.48], [[0, 0.11], [0.02, 0.135], [0.06, 0.13], [0.075, 0.02]], 0xa12c24, 16);
-    m.material = rubber;
-    turned(m, [x + 0.08, curb + 0.68, counter + 0.1], [[0, 0.04], [0.03, 0.075], [0.065, 0.09], [0.06, 0.08], [0.04, 0.01]], i % 2 ? 0xd9d4c8 : 0x1b1c1e, 14);
+    if (i !== 4) ramen(m, [x + 0.02, curb + 0.68, counter + 0.16], i * 1.3, i % 2 ? 0xd9d4c8 : 0x23262a);
+    if (i < 4) caddy(m, [x + 0.39, curb + 0.68, counter + 0.02]);
   }
+  sitter(m, [left + 0.66 + 0.78, -0.56], Math.PI, curb + 0.475, { coat: 0x31424f, skin: 0xc08c70, hair: 0x14100e, cut: "parka", pack: 0x23272b, glow: 0x35e0ff }, 2);
+  sitter(m, [left + 0.66 + 0.78 * 2, -0.56], Math.PI + 0.12, curb + 0.475, { coat: 0x7a2b33, skin: 0xd3a488, hair: 0x2c6c78, cut: "parka", long: true }, 5);
+  cook(m, [middle + 0.25, -1.6], 0.1, curb);
   m.material = plating;
   m.box(middle - 0.4, curb, -2.1, 3.2, 0.66, 0.6, 0x9da2a3);
-  for (const [x, y, z] of pots) turned(m, [x, y - 0.36, z], [[0, 0.23], [0.3, 0.235], [0.32, 0.26], [0.34, 0.235], [0.3, 0.22], [0.26, 0.02]], 0xb4b8b9, 20);
+  for (const [x, y, z] of pots) pot(m, [x, y - 0.36, z], 0.2, 0.3, false);
+  pot(m, [5.75, curb + 0.66, -2.1], 0.14, 0.17, true);
+  // A hood of pressed steel over the range, its filters and a strip light.
+  m.material = plating;
   m.box(middle - 0.4, 1.9, -2.2, 3.1, 0.34, 0.7, 0x8f9596);
+  for (let i = 0; i < 14; i++) m.box(middle - 1.84 + i * 0.22, 1.885, -2.1, 0.17, 0.02, 0.44, 0x3d4244);
+  m.material = lamp;
+  m.box(middle - 0.4, 1.9, -1.84, 2.8, 0.02, 0.03, 0xffe0b0);
+  // Cold drinks behind a lit door.
+  m.material = plating;
+  m.box(8.2, curb, -2.72, 0.66, 1.5, 0.5, 0xc4c8c8);
+  m.material = lamp;
+  m.intensity = 0.22;
+  m.box(8.2, curb + 0.12, -2.462, 0.54, 1.18, 0.004, 0xbfe9ff);
+  m.intensity = 1;
+  for (let j = 0; j < 4; j++) {
+    m.material = plating;
+    m.box(8.2, curb + 0.13 + j * 0.3, -2.42, 0.54, 0.012, 0.07, 0x8f9699);
+    for (let i = 0; i < 7; i++) bottle(m, [7.975 + i * 0.075, curb + 0.142 + j * 0.3, -2.42], 0.19 + 0.03 * (i % 2), 0.026, [0x1f5a33, 0x6a3a12, 0x9fb9bf, 0x7c1f1a][(i + j) % 4]!, [0xe6e0cf, 0xc2382a, 0x2f6d9c][(i * 2 + j) % 3]!);
+  }
+  // A tap for beer.
+  m.material = plating;
+  rod(m, [left + 0.42, curb + 0.68, counter - 0.04], [left + 0.42, curb + 0.98, counter - 0.04], 0.032, 0xc9a24a, 0.03, 12);
+  rod(m, [left + 0.42, curb + 0.93, counter - 0.04], [left + 0.42, curb + 0.91, counter + 0.09], 0.012, zinc, 0.01, 8);
+  rod(m, [left + 0.42, curb + 0.98, counter - 0.02], [left + 0.42, curb + 1.12, counter + 0.02], 0.011, soot, 0.016, 8);
   for (const y of [1.2, 1.56]) {
     m.material = plating;
     m.box(middle, y, back + 0.14, wide - 0.3, 0.03, 0.22, 0x6b7072);
     for (let i = 0; i < 24; i++) {
-      m.material = i % 3 ? paint : cloth;
-      const h = 0.1 + 0.13 * random(), x = left + 0.3 + i * 0.175;
-      rod(m, [x, y + 0.03, back + 0.14], [x, y + 0.03 + h, back + 0.14], 0.042, [0x2c5a38, 0x6b2b1d, 0xcfc5ae, 0x274b63, 0xb98a35][Math.floor(random() * 5)]!, 0.026, 8);
+      const h = 0.19 + 0.11 * random(), x = left + 0.3 + i * 0.15 + 0.02 * random();
+      if (x > 7.75) continue;
+      bottle(m, [x, y + 0.03, back + 0.14], h, 0.033 + 0.008 * random(), [0x1c4a2a, 0x4a1c10, 0x9a8a5a, 0x1b3346, 0x7a4a14][Math.floor(random() * 5)]!, [0xe6e0cf, 0xb3251c, 0x24506a, 0xd8b24a][Math.floor(random() * 4)]!);
     }
   }
   // Paper menus, warm tubes, and the curtain over the way in.
@@ -605,12 +636,27 @@ function noodles(m: Mesh) {
   m.intensity = 0.62;
   for (let i = 0; i < 9; i++) m.box(left + 0.5 + i * 0.46, 1.9, back + 0.06, 0.2, 0.36, 0.015, i % 4 === 1 ? 0xffd88a : 0xffeccb);
   m.intensity = 1;
+  // Each says what it costs, brushed from the top down.
+  m.material = rubber;
+  for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) {
+    const x = left + 0.5 + i * 0.46, y = 2.2 - j * 0.08, z = back + 0.072;
+    for (let k = 0; k < 3; k++) if (random() < 0.75) m.box(x + (random() - 0.5) * 0.04, y - k * 0.018, z, 0.05 + 0.05 * random(), 0.008, 0.003, 0x2a1712);
+    m.box(x + (random() - 0.5) * 0.07, y - 0.045, z, 0.009, 0.06, 0.003, 0x2a1712);
+  }
   m.material = lamp;
   for (const z of [-0.95, -1.7, -2.6]) m.box(middle, 2.33, z, 3.6, 0.04, 0.11, 0xffc78a);
   m.material = cloth;
   for (let i = 0; i < 6; i++) {
     const x = left + 0.62 + i * 0.7;
-    m.face(i % 2 ? 0x8f2219 : 0x9c271d, [x - 0.33, 1.72, -0.46], [x + 0.33, 1.72, -0.44], [x + 0.335, 2.3, -0.5], [x - 0.335, 2.3, -0.5]);
+    // Each panel hangs in soft folds and has blown a little out of line with the next.
+    const sway = 0.03 * Math.sin(i * 2.1), at = (u: number, v: number): XYZ => [x + (u - 0.5) * (0.65 + 0.02 * v), 2.3 - 0.58 * v - 0.012 * Math.sin(u * 9 + i) * v, -0.5 + v * (0.05 + sway) + 0.026 * v * Math.sin(u * 13 + i * 1.9) + 0.012 * Math.sin(u * 29 + i)];
+    for (let a = 0; a < 14; a++) for (let b = 0; b < 4; b++) {
+      const way = (u: number, v: number): XYZ => {
+        const [p, q] = [at(u - 0.01, v), at(u + 0.01, v)], dx = q[0] - p[0], dz = q[2] - p[2], size = Math.hypot(dx, dz);
+        return [-dz / size, -0.06, dx / size];
+      };
+      m.face(i % 2 ? 0x9a241a : 0xa82a1f, at(a / 14, (b + 1) / 4), at((a + 1) / 14, (b + 1) / 4), at((a + 1) / 14, b / 4), at(a / 14, b / 4), [way(a / 14, (b + 1) / 4), way((a + 1) / 14, (b + 1) / 4), way((a + 1) / 14, b / 4), way(a / 14, b / 4)]);
+    }
   }
   rod(m, [left, 2.31, -0.5], [right, 2.31, -0.5], 0.018, 0x6b4328, 0.018, 8);
   m.material = steel;
@@ -768,7 +814,30 @@ export const bay07 = { x: 6.55, z: 2.86, heading: Math.PI / 2 } as const, bay03 
 
 /** Posts, wires, bins and the other things a street collects. */
 function clutter(m: Mesh) {
-  const random = dice(1337);
+  const random = dice(1337), { near, far } = avenue;
+  // Lamps and a sign light the alley, and its walls have been papered over for years.
+  for (const [x, z, way, hue] of [[-0.24, -1.9, 1, 0xffb869], [2.44, -4.3, -1, 0xffb869], [-0.24, -6.4, 1, 0x9fe6d0], [2.44, -8.6, -1, 0xffb869]] as const) bulkhead(m, [x, 1.72, z], way, hue);
+  // Long tubes over the back doors do most of the work.
+  for (const [x, z, way, hue] of [[-0.24, -3.2, 1, 0xffc98a], [2.44, -6.2, -1, 0xbfeaff], [-0.24, -8.6, 1, 0xffc98a]] as const) {
+    m.material = plating;
+    m.box(x + way * 0.05, 2.46, z, 0.1, 0.05, 1.3, 0x4a5053);
+    m.material = lamp;
+    m.intensity = 1.5;
+    m.box(x + way * 0.06, 2.425, z, 0.05, 0.034, 1.2, hue);
+    m.intensity = 1;
+  }
+  arrow(m, (u, v) => [2.41, 2.15 + v, -2.45 + u], 0xff3d7a);
+  posters(m, (u, v, out) => [2.5 - out, 0.34 + v, -0.95 - u], 71, 13, 1.15, 0.62);
+  posters(m, (u, v, out) => [-0.5 + out, 0.3 + v, -3.9 + u], 29, 9, 0.9, 0.6);
+  posters(m, (u, v, out) => [-10.95 + u, 0.55 + v, -0.57 + out], 5, 5, 0.1, 0.9);
+  for (const [x, y, z, w, h, e, angle, open] of [[0.12, 0, -2.75, 0.36, 0.3, 0.3, 0.2, true], [0.1, 0, -3.14, 0.3, 0.24, 0.34, -0.1, false], [0.11, 0.24, -3.12, 0.24, 0.17, 0.24, 0.35, false], [2.2, 0, -2.9, 0.34, 0.22, 0.28, -0.3, true], [0.06, 0, -5.4, 0.3, 0.34, 0.3, 0.1, false]] as const) carton(m, [x, y, z], [w, h, e], angle, open);
+  cabinet(m, [2.78, curb, 7.95], [0.62, 0.66, 0.3], Math.PI, 0x5c2f2a);
+  cabinet(m, [-6.5, curb, 7.95], [0.46, 0.78, 0.3], Math.PI, 0x37524a);
+  litter(m, [
+    ...Array.from({ length: 34 }, () => [-11 + 22 * random(), random() < 0.5 ? near + 0.05 + 0.2 * random() ** 2 : far - 0.05 - 0.2 * random() ** 2, 0] as const).filter(([x, z]) => z > 4 || x < -0.7 || x > 2.7),
+    ...Array.from({ length: 26 }, () => [-0.1 + 2.3 * random(), -0.8 - 7 * random(), 0] as const),
+    ...Array.from({ length: 18 }, () => [-10.5 + 21 * random(), 7.6 + 2.6 * random(), curb] as const),
+  ], 41);
   m.place(-10.4, 7.4);
   m.material = concrete;
   rod(m, [0, curb, 0], [0, 7.6, 0], 0.1, 0x8f918e, 0.07, 16);
@@ -794,25 +863,13 @@ function clutter(m: Mesh) {
   m.material = rubber;
   for (const x of [-0.2, 0.2]) for (const z of [-0.38, 0.38]) rod(m, [x - 0.03, 0.07, z], [x + 0.03, 0.07, z], 0.07, soot, 0.07, 10);
   const sacks: [number, number, number][] = [[1.95, -3.95, 0.25], [1.6, -4.05, 0.2], [2.1, -3.6, 0.19], [10.75, -4.2, 0.27], [10.6, -4.75, 0.2]];
-  for (const [x, z, r] of sacks) {
-    m.place(x, z, random() * 6, x > 3 ? curb : 0);
-    m.oval(0, r * 0.62, 0, r, r * 0.74, r * 0.9, 0x14171a, 14, 9);
-    m.oval(r * 0.1, r * 1.34, 0, r * 0.16, r * 0.2, r * 0.16, 0x14171a, 8, 5);
-  }
+  for (const [i, [x, z, r]] of sacks.entries()) sack(m, [x, x > 3 ? curb : 0, z], r, i + 1, i % 2 ? 0x15181b : 0x1b2420);
   for (let i = 0; i < 7; i++) {
     m.place(10.85 + 0.05 * random(), -7.9 + (i % 3) * 0.56, (random() - 0.5) * 0.2, curb + Math.floor(i / 3) * 0.36);
     m.material = steel;
     for (let j = 0; j < 4; j++) m.box(0, 0.02 + j * 0.085, 0, 0.46, 0.06, 0.46, [0xa84a1e, 0x2f6b87, 0x9a8b2f][i % 3]!);
   }
-  // Newspaper stand, post box and planters by the far curb.
-  m.place(2.6, 7.9);
-  m.material = steel;
-  for (const [x, c] of [[0, 0x8f2a22], [0.42, 0x2f5d73]] as const) {
-    slab(m, x, curb + 0.2, 0, 0.36, 0.56, 0.34, 0.02, c);
-    for (const s of [-0.12, 0.12]) rod(m, [x + s, curb, 0], [x + s, curb + 0.2, 0], 0.018, iron, 0.018, 5);
-  }
-  m.material = glass;
-  for (const x of [0, 0.42]) m.box(x, curb + 0.42, -0.172, 0.28, 0.26, 0.01, 0x0e1416);
+  // Planters by the far curb.
   m.place(0, 0);
   for (const x of [-4.4, 9.2]) {
     m.material = concrete;
@@ -959,7 +1016,7 @@ function floor(x: number, z: number) {
 export const nightshift: Diorama = {
   name: "Nightshift",
   tint: "#ff3d7a",
-  triangles: 275000,
+  triangles: 340000,
   camera: {
     yaw: 0.62, tilt: 0.33, centerY: 116, centerDepth: 0, focus: 0, frame: [436, 412],
     reach: 12.5, closer: 9, softness: 0.12,

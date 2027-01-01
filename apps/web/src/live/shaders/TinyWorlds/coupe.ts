@@ -230,7 +230,9 @@ function face(m: Mesh) {
       const [cx] = side([x, 0, 0]);
       slab(m, cx, 0.088, z, 0.031, 0.032, 0.026, 0.006, 0x1d2023);
       m.material = lamp;
-      m.box(cx, 0.0945, z + 0.0128, 0.021, 0.019, 0.002, ice);
+      m.box(cx, 0.0955, z + 0.0128, 0.0235, 0.0042, 0.002, ice);
+      m.box(cx, 0.1095, z + 0.0128, 0.0235, 0.0026, 0.002, ice);
+      m.oval(cx, 0.1037, z + 0.0125, 0.0052, 0.0048, 0.003, ice, 10, 5);
     }
     // A canard at each corner.
     m.material = carbon;
@@ -315,20 +317,29 @@ function rump(m: Mesh) {
   m.intensity = 0.7;
   badge(m, [0, lip(0) - 0.099, swept(0, -1.13) + 0.002], 0.021, tail, (u, v) => [-u, v, 0], 0.0016);
   m.intensity = 1;
-  // Twin ducts, with the cores still hot inside.
-  for (const s of [-1, 1]) {
-    const z = -1.125, ring = (r: number, back: number): XYZ[] => Array.from({ length: 24 }, (_, i) => [s * 0.13 + r * 1.35 * Math.sin((turn * i) / 24), 0.222 + r * Math.cos((turn * i) / 24), z - back]);
-    const rings = [ring(0.036, -0.01), ring(0.038, 0.012), ring(0.0345, 0.0145), ring(0.031, 0.008), ring(0.029, -0.03)];
+  // Two slots let the heat out, still glowing at the back behind their blades.
+  both(side => {
+    const slot = (x: number, y: number, out: number): XYZ => side(at(x, y, out));
     m.material = plating;
-    for (let k = 1; k < rings.length; k++) for (let i = 0; i < 24; i++) m.face(k > 2 ? 0x1c1f22 : 0x9a9fa3, rings[k - 1]![i]!, rings[k - 1]![(i + 1) % 24]!, rings[k]![(i + 1) % 24]!, rings[k]![i]!);
-    m.material = lamp;
-    for (const [r, hue, power] of [[0.029, 0xff4a10, 0.26], [0.0145, 0xffb070, 0.5]] as const) {
-      const rim = ring(r, r > 0.02 ? 0.0075 : 0.0085), [cx, cy, cz] = [s * 0.13, 0.222, rim[0]![2]];
-      m.intensity = power;
-      for (let i = 0; i < 24; i++) m.face(hue, [cx, cy, cz], rim[i]!, rim[(i + 1) % 24]!);
+    for (const [y0, y1] of [[0.148, 0.153], [0.177, 0.182]] as const) for (let i = 0; i < 6; i++) {
+      const [p, q] = [0.1 + i * 0.03, 0.13 + i * 0.03];
+      m.face(0x8d9397, slot(p, y0, 0.014), slot(q, y0, 0.014), slot(q, y1, 0.014), slot(p, y1, 0.014));
+      m.face(0x3a3e41, slot(p, y1, 0.014), slot(q, y1, 0.014), slot(q, y1, -0.012), slot(p, y1, -0.012));
     }
+    m.material = lamp;
+    m.intensity = 0.3;
+    for (let i = 0; i < 6; i++) m.face(0xff5a1c, slot(0.103 + i * 0.03, 0.154, -0.008), slot(0.127 + i * 0.03, 0.154, -0.008), slot(0.127 + i * 0.03, 0.176, -0.008), slot(0.103 + i * 0.03, 0.176, -0.008));
     m.intensity = 1;
-  }
+    // The corner behind the wheel: a vent cut through to the arch, and a marker lamp.
+    m.material = rubber;
+    panel(m, black, onFlank, span(-1.085, -0.985, 4), z => span(0.15, 0.262 + 0.1 * (z + 1.085), 4), 0.0022);
+    m.material = carbon;
+    for (let i = 0; i < 5; i++) inlay(m, 0x24272b, onFlank, [[0.165 + i * 0.021, -1.085], [0.165 + i * 0.021, -0.988]], 0.006, 0.006);
+    m.material = lamp;
+    m.intensity = 0.8;
+    inlay(m, tail, onFlank, [[0.298, -1.1], [0.3, -1.01]], 0.0065, 0.003);
+    m.intensity = 1;
+  });
   // The diffuser climbs from the floor, split by fins.
   m.material = carbon;
   both(side => {
@@ -336,8 +347,7 @@ function rump(m: Mesh) {
     for (let i = 0; i < 6; i++) for (let k = 0; k < 4; k++) m.face(black, side(ramp(i * 0.07, k / 4)), side(ramp((i + 1) * 0.07, k / 4)), side(ramp((i + 1) * 0.07, (k + 1) / 4)), side(ramp(i * 0.07, (k + 1) / 4)));
     for (const x of [0.035, 0.12, 0.205, 0.29, 0.37]) {
       const [, y, z] = ramp(x, 1);
-      for (const w of [-0.0025, 0.0025]) m.face(0x191b1e, side([x + w, 0.058, -0.92]), side([x + w, 0.04, z - 0.012]), side([x + w, y, z - 0.012]), side([x + w, y, z]));
-      m.face(0x191b1e, side([x - 0.0025, 0.04, z - 0.012]), side([x + 0.0025, 0.04, z - 0.012]), side([x + 0.0025, y, z - 0.012]), side([x - 0.0025, y, z - 0.012]));
+      for (const w of [-0.0025, 0.0025]) m.face(0x191b1e, side([x + w, 0.058, -0.92]), side([x + w, 0.066, z + 0.02]), side([x + w, y, z + 0.012]), side([x + w, y, z + 0.02]));
     }
   });
   m.material = lamp;

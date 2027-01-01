@@ -104,6 +104,8 @@ export interface ArtDirection extends Shading {
   readonly finishes?: Finishes;
   /** Mirror the static set across y=0, in an image this many times smaller than the picture. */
   readonly reflection?: number;
+  /** Keep ever softer copies of that image too, for surfaces too rough to show it sharp. */
+  readonly softReflection?: boolean;
 }
 
 /** Y is up. The model sits at y=0, within a 40.5 × 37.5 view at the default scale. */

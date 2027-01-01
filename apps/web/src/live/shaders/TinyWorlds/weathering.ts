@@ -62,13 +62,14 @@ vec3 concrete(vec2 uv){
   float grain=fbm(vec2(uv.x+level,uv.y),vec2(5.,96.));
   float joint=1.-smoothstep(.0,.05,edge);
   vec3 bubble=stones(uv,46.);
-  float pore=(1.-smoothstep(.1,.24,bubble.x))*step(.72,bubble.z);
+  float pore=(1.-smoothstep(.06,.18,bubble.x))*step(.86,bubble.z);
   float broad=fbm(uv,vec2(3.)),fine=fbm(uv,vec2(40.));
   vec2 tie=abs(fract(uv*vec2(2.,3.)+.25)-.5)*vec2(1.5,1.);
-  float hole=1.-smoothstep(.022,.03,length(tie));
+  float hole=1.-smoothstep(.010,.016,length(tie));
   float split=cracks(uv,5.);
-  float height=.5+.07*level+.09*grain+.05*joint+.07*fine-.3*pore-.5*hole-.3*split;
-  float tone=.5+.42*(broad-.5)+.16*(level-.5)+.3*(fine-.5)+.2*(grain-.5)-.16*pore-.3*hole-.2*split;
+  float stain=smoothstep(.45,.72,fbm(uv*vec2(1.,1.)+.23,vec2(9.,2.)));
+  float height=.5+.07*level+.09*grain+.05*joint+.07*fine-.2*pore-.35*hole-.16*split;
+  float tone=.54+.62*(broad-.5)+.16*(level-.5)+.3*(fine-.5)+.2*(grain-.5)-.16*pore-.3*hole-.1*split-.24*stain;
   return vec3(height,.74+.24*(fine-.5)-.14*(broad-.5),tone);
 }
 vec3 asphalt(vec2 uv){
@@ -99,8 +100,9 @@ vec3 brick(vec2 uv){
   float face=smoothstep(.055,.13,min(side.x,side.y));
   float own=hash(id+.5);
   float chipped=smoothstep(.62,.7,fbm(uv+.17,vec2(22.)))*.5;
-  float height=.2+face*(.56+.1*own-.2*chipped)+.12*fine;
-  float tone=mix(.3+.2*fine,.42+.34*own+.3*(broad-.5)+.2*(fine-.5),face);
+  float height=.3+face*(.34+.2*own-.24*chipped)+.16*fine;
+  float burnt=step(.86,hash(id+9.5))*.24,soot=smoothstep(.48,.75,fbm(uv+.4,vec2(4.,3.)));
+  float tone=mix(.24+.2*fine,.34+.5*own+.5*(broad-.5)+.3*(fine-.5)-burnt,face)*(1.-.34*soot);
   return vec3(height,mix(.94,.6+.3*fine,face),tone);
 }
 vec3 paving(vec2 uv){
@@ -112,7 +114,8 @@ vec3 paving(vec2 uv){
   float fine=fbm(uv,vec2(64.)),broad=fbm(uv,vec2(4.)),own=hash(id+2.5);
   float pit=(1.-smoothstep(.1,.3,stones(uv,58.).x))*.3;
   float height=.16+face*(.6+.08*own)+.16*fine-pit*.3;
-  float tone=mix(.18,.44+.22*(own-.5)+.4*(broad-.5)+.22*(fine-.5)-.2*pit,face);
+  float gum=(1.-smoothstep(.16,.24,stones(uv+.13,17.).x))*step(.8,stones(uv+.13,17.).z);
+  float tone=mix(.16,.44+.26*(own-.5)+.72*(broad-.5)+.26*(fine-.5)-.14*pit-.16*gum,face);
   return vec3(height,.74+.3*(fine-.5),tone);
 }
 vec3 plating(vec2 uv){

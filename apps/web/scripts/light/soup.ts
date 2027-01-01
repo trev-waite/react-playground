@@ -1,4 +1,4 @@
-import { Mesh, STRIDE } from "../../src/live/shaders/TinyWorlds/mesh";
+import { Mesh, STRIDE, unpackNormal } from "../../src/live/shaders/TinyWorlds/mesh";
 import type { Diorama } from "../../src/live/shaders/TinyWorlds/scene";
 
 /** The static set's triangles as the browser draws them, with each one's color, material and outward normal. */
@@ -20,7 +20,7 @@ export function soup(scene: Pick<Diorama, "build" | "triangles">) {
     // A carved model stores its own smooth normal; a flat face's comes from its winding.
     const packed = v[a + 7]!;
     let n: number[];
-    if (packed) n = [(packed % 256) - 128, (Math.floor(packed / 256) % 256) - 128, Math.floor(packed / 65536) - 128];
+    if (packed) n = unpackNormal(packed);
     else {
       const p = points.subarray(t * 9, t * 9 + 9);
       const e1 = [p[3]! - p[0]!, p[4]! - p[1]!, p[5]! - p[2]!],

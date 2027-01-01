@@ -5,9 +5,9 @@ export const materials = {
   lacquer: 24, carbon: 25, tint: 26, beam: 27,
 } as const;
 
-/** How strongly each glowing material shines, in linear light. The baker and the shader share it. */
+/** How strongly each glowing material lights what is round it. Tubes are so thin that they need to shine far harder than they look. */
 export const radiance: Readonly<Record<number, number>> = {
-  [materials.pane]: 0.85, [materials.neon]: 7.5, [materials.paper]: 2.3, [materials.screen]: 2.4, [materials.lamp]: 9,
+  [materials.pane]: 0.95, [materials.neon]: 12, [materials.paper]: 4, [materials.screen]: 2.6, [materials.lamp]: 11,
   [materials.flats]: 0.16, [materials.offices]: 0.55, [materials.advert]: 1.3,
 };
 /** The bake stores the square root of light over this, so dim corners keep their steps. */

@@ -198,8 +198,23 @@ function braces(m: Mesh, x0: number, x1: number, z: number, y0: number, y1: numb
 
 /** A mast of drums wrapped in screens, under a red halo. Nobody lives in it. */
 export function pylon(m: Mesh, x: number, z: number, top: number, seed: number) {
-  m.material = concrete;
-  shaft(m, 0x3a4043, [[0, round(x, z, 2.6, 16)], [3, round(x, z, 1.5, 16)], [top, round(x, z, 1.3, 16)]]);
+  m.material = plating;
+  shaft(m, 0x4f585c, [[0, round(x, z, 2.6, 24)], [3, round(x, z, 1.5, 24)], [top, round(x, z, 1.3, 24)]]);
+  // Ribs up the mast, collars where its sections bolt together, and hatches round its foot.
+  for (let i = 0; i < 8; i++) {
+    const a = (turn * i) / 8, at = (r: number, y: number): XYZ => [x + r * Math.sin(a), y, z + r * Math.cos(a)];
+    rod(m, at(1.52, 3.2), at(1.32, top), 0.09, 0x343b3e, 0.07, 5);
+    rod(m, at(2.62, 0.05), at(1.54, 3), 0.1, 0x343b3e, 0.1, 5);
+  }
+  for (let y = 5; y < top - 6; y += 4.6) turned(m, [x, y, z], [[0, 1.44], [0.06, 1.62], [0.3, 1.62], [0.36, 1.44]], 0x343b3e, 24);
+  for (const k of [0.5, 2.5, 4.5, 6.5]) {
+    const a = (turn * k) / 8, out: XYZ = [Math.sin(a), 0, Math.cos(a)], at = (u: number, y: number, lift: number): XYZ => {
+      const r = 2.64 - (1.1 * y) / 3 + lift;
+      return [x + out[0] * r + out[2] * u, y, z + out[2] * r - out[0] * u];
+    };
+    m.face(0x6b3a2a, at(-0.42, 0.22, 0.02), at(0.42, 0.22, 0.02), at(0.42, 1.3, 0.02), at(-0.42, 1.3, 0.02));
+    for (let i = 0; i < 5; i++) m.face(0x15181a, at(-0.3, 0.9 + i * 0.07, 0.035), at(0.3, 0.9 + i * 0.07, 0.035), at(0.3, 0.935 + i * 0.07, 0.035), at(-0.3, 0.935 + i * 0.07, 0.035));
+  }
   // Lines of light up the flare of its foot, and a collar over them, so it is not a black wall to anyone on the quay.
   const glow = seed % 2 ? cyan : amber;
   m.material = lamp;

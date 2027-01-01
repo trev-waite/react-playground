@@ -40,7 +40,7 @@ test("each selector identifies one scene and each shortcut addresses a real inte
       for (const shader of [fragment, mirrored, ...families.map(family => family.fragment)]) {
         expect(shader).toMatch(/vec4\s+surface\s*\(\s*vec3\s+\w+\s*,\s*int\s+\w+\s*\)/);
         if (art.prepass) expect(shader).not.toMatch(/\bdiscard\b/);
-        reflects ||= /texture\s*\(\s*reflected\s*,/.test(shader);
+        reflects ||= /texture(?:Lod)?\s*\(\s*reflected\s*,/.test(shader);
       }
       const claimed = families.flatMap(family => family.materials);
       expect(new Set(claimed).size).toBe(claimed.length);

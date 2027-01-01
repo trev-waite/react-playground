@@ -1,10 +1,19 @@
-import { dice, rod, turn, turned } from "./craft";
+import { dice, rod, stroke, turn, turned } from "./craft";
 import { amber, cyan, grow, iron, type Plan, red, rounded, shaft, stand, warm } from "./highrise";
 import { materials } from "./materials";
 import type { Mesh, XYZ } from "./mesh";
 
-const { steel, plating, lamp, rubber } = materials;
+const { steel, plating, lamp, rubber, cloth, paper } = materials;
 const white = 0xa9ada8, orange = 0xc2501c, zinced = 0x8d9496, green = 0x35ff8a, day = 0xdff2ff;
+
+const alphabet: Readonly<Record<string, readonly (readonly (readonly [number, number])[])[]>> = {
+  M: [[[0, 0], [0, 1], [0.4, 0.4], [0.8, 1], [0.8, 0]]], E: [[[0.7, 0], [0, 0], [0, 1], [0.7, 1]], [[0, 0.5], [0.55, 0.5]]], R: [[[0, 0], [0, 1], [0.6, 1], [0.7, 0.78], [0.6, 0.52], [0, 0.52]], [[0.35, 0.52], [0.72, 0]]],
+  I: [[[0.3, 0], [0.3, 1]]], D: [[[0, 0], [0, 1], [0.45, 1], [0.72, 0.75], [0.72, 0.25], [0.45, 0], [0, 0]]], A: [[[0, 0], [0.38, 1], [0.76, 0]], [[0.16, 0.36], [0.6, 0.36]]], N: [[[0, 0], [0, 1], [0.7, 0], [0.7, 1]]],
+};
+/** Plain painted capitals, each a little over a unit wide, on the surface `at` maps to. */
+function write(m: Mesh, word: string, at: (u: number, v: number) => XYZ, r: number, color: number) {
+  for (const [i, c] of [...word].entries()) for (const line of alphabet[c]!) stroke(m, line.map(([u, v]) => at(i * 1.2 + u, v)), r, color, 4);
+}
 
 /** A hull seen from above: full amidships, drawn to a stem that rakes forward as it rises, and round at the stern. */
 const waterline = (length: number, beam: number, k: number, rake: number): Plan =>
@@ -16,7 +25,7 @@ const waterline = (length: number, beam: number, k: number, rake: number): Plan 
 /** Red below the load line, then the owner's color, with a bright strake under the deck. */
 function hull(m: Mesh, length: number, beam: number, depth: number, tide: number, color: number) {
   const at = (k: number, rake: number) => waterline(length, beam, k, rake);
-  m.material = steel;
+  m.material = plating;
   shaft(m, 0x8a2c20, [[tide - 0.3, at(0.8, -0.05)], [tide + depth * 0.2, at(0.885, -0.035)]]);
   shaft(m, color, [[tide + depth * 0.2, at(0.885, -0.035)], [tide + depth * 0.5, at(0.96, -0.02)], [tide + depth, at(1, 0.02)]]);
   shaft(m, white, [[tide + depth * 0.87, grow(at(0.992, 0.013), 0.03)], [tide + depth * 0.93, grow(at(0.996, 0.016), 0.03)]], false, false);
@@ -47,6 +56,39 @@ function rail(m: Mesh, points: readonly XYZ[], high: number) {
 export function freighter(m: Mesh, tide: number) {
   const random = dice(31), length = 62, beam = 6.6, deck = tide + 5.4;
   hull(m, length, beam, 5.4, tide, 0x22313a);
+  // Her name on both bows and across the stern, the marks that show how deep she sits, rust under every scupper, and portholes aft.
+  const flank = (s: number, z: number, y: number, out: number): XYZ => {
+    const k = 0.8 + 0.2 * Math.min(1, (y - tide + 0.3) / (5.4 * 0.5 + 0.3)) ** 0.8, t = Math.min(0.999, Math.max(-0.999, z > 0 ? z / (length * 0.52) : z / (length * 0.47)));
+    const x = z > 0 ? beam * k * (1 - t * t) ** 0.31 : beam * k * (1 - t ** 4) ** 0.15;
+    return [s * (x + out), y, z];
+  };
+  m.material = paper;
+  m.intensity = 0.5;
+  for (const s of [-1, 1]) write(m, "MERIDIAN", (u, v) => flank(s, s > 0 ? 24.5 - u * 1.25 : 24.5 - (9.6 - u) * 1.25, deck - 1.75 + v * 1.1, 0.07), 0.075, 0xf4f1e6);
+  m.intensity = 1;
+  for (const s of [-1, 1]) {
+    m.material = cloth;
+    for (let i = 0; i < 9; i++) m.face(0xe8e4d8, flank(s, 27, tide + 0.2 + i * 0.42, 0.06), flank(s, 27.5, tide + 0.2 + i * 0.42, 0.06), flank(s, 27.5, tide + 0.34 + i * 0.42, 0.06), flank(s, 27, tide + 0.34 + i * 0.42, 0.06));
+    for (let i = 0; i < 26; i++) {
+      const z = -27 + i * 2.05 + random() * 0.7, w = 0.1 + 0.16 * random(), low = deck - 1.1 - 2.9 * random();
+      m.face([0x6a3016, 0x54260f, 0x7a3c1a][i % 3]!, flank(s, z - w * 0.4, low, 0.05), flank(s, z + w * 0.4, low, 0.05), flank(s, z + w, deck - 0.55, 0.05), flank(s, z - w, deck - 0.55, 0.05));
+    }
+    for (let i = 0; i < 8; i++) {
+      const [x, y, z] = flank(s, -25.5 + i * 1.5, deck - 1.45, 0.03);
+      m.material = lamp;
+      m.intensity = 0.5;
+      m.oval(x, y, z, 0.05, 0.24, 0.24, 0xffcf8f, 10, 5);
+      m.intensity = 1;
+      m.material = plating;
+      stroke(m, Array.from({ length: 11 }, (_, k): XYZ => [x + s * 0.03, y + 0.28 * Math.sin((turn * k) / 10), z + 0.28 * Math.cos((turn * k) / 10)]), 0.045, 0x9aa09f, 4);
+    }
+    // Floodlights on the rails wash down the side.
+    m.material = lamp;
+    for (let i = 0; i < 5; i++) {
+      const [x, , z] = flank(s, -17 + i * 9, deck, 0.5);
+      m.box(x, deck - 0.3, z, 0.5, 0.12, 1.1, day);
+    }
+  }
   // The forecastle: a raised bow with its windlass, foremast and anchors.
   const bow = waterline(length, beam, 1, 0.02).filter(([, z]) => z > 24);
   m.material = steel;

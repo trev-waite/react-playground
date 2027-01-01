@@ -31,7 +31,9 @@ function hull(m: Mesh, body: number) {
     [0.72, 0.34, 0.02, 0.24, 2.4], [0.48, 0.38, 0.1, 0.35, 2.8], [0.2, 0.42, 0.15, 0.37, 3], [-0.16, 0.43, 0.16, 0.37, 3],
     [-0.52, 0.41, 0.13, 0.35, 2.8], [-0.86, 0.38, 0.05, 0.28, 2.4],
   ]);
+  // Pillars stand between the windows, and their frames are black.
   m.material = materials.lacquer;
+  for (const s of [-1, 1]) for (const [z0, z1] of [[0.3, 0.1], [-0.13, -0.15], [-0.52, -0.42]] as const) rod(m, [s * 0.372, 0.37, z0], [s * 0.285, 0.578, z1], 0.014, body, 0.012, 7);
   loft(m, body, [[0.1, 0.57, 0.006, 0.2, 2.4], [0.02, 0.575, 0.018, 0.28, 3], [-0.34, 0.575, 0.018, 0.27, 3], [-0.44, 0.55, 0.006, 0.2, 2.4]]);
   for (const s of [-1, 1]) {
     m.material = materials.lamp;
@@ -43,34 +45,104 @@ function hull(m: Mesh, body: number) {
   }
 }
 
+/** One of the two letters' worth of strokes on the roof sign, in a unit square. */
+const letters = {
+  T: [[[0, 1], [1, 1]], [[0.5, 1], [0.5, 0]]], A: [[[0, 0], [0.5, 1], [1, 0]], [[0.2, 0.36], [0.8, 0.36]]],
+  X: [[[0, 0], [1, 1]], [[0, 1], [1, 0]]], I: [[[0.5, 0], [0.5, 1]]],
+} as const;
+
 /** Ducted fans tilt at each corner in place of wheels. */
 function flying(m: Mesh) {
+  const { lacquer, lamp, rubber, plating, carbon } = materials;
   hull(m, taxi);
-  m.material = materials.lamp;
-  loft(m, 0xfff0c8, [[-0.09, 0.61, 0.006, 0.1, 2.4], [-0.115, 0.63, 0.034, 0.14, 2.6], [-0.16, 0.635, 0.042, 0.15, 2.6], [-0.205, 0.63, 0.034, 0.14, 2.6], [-0.23, 0.61, 0.006, 0.1, 2.4]]);
-  for (const s of [-1, 1]) m.box(s * 0.512, 0.13, -0.05, 0.012, 0.016, 1.1, 0x4fe6ff);
-  for (const s of [-1, 1]) {
-    m.material = materials.rubber;
-    for (const z of [0.38, -0.12, -0.6]) m.box(s * 0.489, 0.2, z, 0.014, 0.15, 0.009, trim);
-    for (let i = 0; i < 22; i++) m.box(s * 0.497, 0.205 + 0.022 * (i % 2), 0.44 - i * 0.046, 0.014, 0.022, 0.046, trim);
+  // The sign: a white box with its word on both faces.
+  m.material = lamp;
+  m.intensity = 0.34;
+  loft(m, 0xfff3dc, [[-0.05, 0.645, 0.004, 0.17, 5], [-0.06, 0.645, 0.045, 0.185, 5], [-0.16, 0.645, 0.045, 0.185, 5], [-0.17, 0.645, 0.004, 0.17, 5]]);
+  m.intensity = 1;
+  m.material = rubber;
+  for (const s of [-1, 1]) for (const [i, c] of (["T", "A", "X", "I"] as const).entries()) for (const line of letters[c]) {
+    const at = ([u, v]: readonly [number, number]): XYZ => [s * (-0.125 + i * 0.068 + u * 0.046), 0.617 + v * 0.056, s > 0 ? -0.047 : -0.173];
+    for (let k = 1; k < line.length; k++) rod(m, at(line[k - 1]!), at(line[k]!), 0.0052, trim, 0.0052, 5);
   }
+  m.box(0, 0.586, -0.11, 0.26, 0.016, 0.07, trim);
+  for (const s of [-1, 1]) {
+    const out = (z: number) => 0.497 - 0.02 * Math.abs(z + 0.1) ** 2;
+    // Doors: two a side, each with its seams, handle and a deep sill. Checkers run under the windows.
+    m.material = rubber;
+    for (const z of [0.42, -0.1, -0.62]) m.box(s * out(z), 0.13, z, 0.007, 0.24, 0.0065, trim);
+    for (const y of [0.13, 0.366]) m.box(s * 0.494, y, -0.1, 0.007, 0.0065, 1.04, trim);
+    for (const z of [0, -0.52]) m.box(s * 0.502, 0.318, z, 0.014, 0.012, 0.075, trim);
+    for (let i = 0; i < 26; i++) m.box(s * (out(0.5 - i * 0.046) + 0.001), 0.235 + 0.021 * (i % 2), 0.5 - i * 0.046, 0.005, 0.021, 0.046, trim);
+    m.material = plating;
+    m.box(s * 0.5, 0.098, -0.1, 0.05, 0.035, 1.12, 0x5a6063);
+    m.material = lamp;
+    m.intensity = 0.7;
+    m.box(s * 0.526, 0.112, -0.1, 0.005, 0.008, 1.08, 0x4fe6ff);
+    m.intensity = 1;
+    // Headlamps in two tiers under a brow, and stacked tail lamps.
+    m.material = rubber;
+    m.box(s * 0.3, 0.178, 1.07, 0.22, 0.086, 0.06, 0x0b0c0d);
+    m.material = plating;
+    for (const x of [0.235, 0.3, 0.365]) rod(m, [s * x, 0.228, 1.085], [s * x, 0.228, 1.106], 0.026, 0xaab0b2, 0.028, 14);
+    m.material = lamp;
+    for (const x of [0.235, 0.3, 0.365]) m.oval(s * x, 0.228, 1.104, 0.02, 0.02, 0.008, white, 12, 6);
+    m.box(s * 0.3, 0.186, 1.1, 0.19, 0.008, 0.01, 0xff9a2a);
+    for (const [y, hue] of [[0.3, red], [0.272, red], [0.244, 0xff9a2a]] as const) m.box(s * 0.33, y, -1.178, 0.17, 0.018, 0.03, hue);
+    // Mirrors on stalks.
+    m.material = rubber;
+    rod(m, [s * 0.4, 0.4, 0.36], [s * 0.5, 0.425, 0.35], 0.007, trim, 0.006, 5);
+    m.material = lacquer;
+    m.oval(s * 0.53, 0.425, 0.345, 0.04, 0.026, 0.026, taxi, 12, 7);
+  }
+  // Grille, bumpers, plate, and a strip of roof rails.
+  m.material = rubber;
+  m.box(0, 0.178, 1.1, 0.36, 0.08, 0.03, 0x0b0c0d);
+  m.material = plating;
+  for (let i = 0; i < 5; i++) m.box(0, 0.186 + i * 0.015, 1.118, 0.34, 0.005, 0.008, 0x9aa0a3);
+  m.box(0, 0.118, 1.09, 0.86, 0.042, 0.12, 0x6d7477);
+  m.box(0, 0.17, -1.17, 0.84, 0.045, 0.1, 0x6d7477);
+  for (const s of [-1, 1]) rod(m, [s * 0.27, 0.6, 0.02], [s * 0.27, 0.6, -0.34], 0.007, 0x6d7477, 0.007, 6);
+  m.material = materials.cloth;
+  m.box(0, 0.23, -1.186, 0.19, 0.06, 0.01, 0xe2ddcc);
+  // Its belly: a keel between two long vents, with lamps along them.
+  m.material = carbon;
+  m.box(0, 0.07, -0.1, 0.62, 0.03, 1.5, trim);
+  m.material = plating;
+  m.box(0, 0.05, -0.1, 0.16, 0.026, 1.3, 0x4a5054);
+  for (const s of [-1, 1]) for (let i = 0; i < 9; i++) m.box(s * 0.2, 0.058, -0.56 + i * 0.115, 0.13, 0.014, 0.05, 0x33383b);
+  m.material = lamp;
+  for (const s of [-1, 1]) for (let i = 0; i < 4; i++) m.box(s * 0.1, 0.052, -0.5 + i * 0.27, 0.02, 0.01, 0.09, 0x8fd4ff);
   for (const s of [-1, 1])
     for (const z of [0.7, -0.74]) {
-      const x = s * 0.56, y = 0.16;
-      m.material = materials.plating;
-      const rim = (r: number, h: number): XYZ[] =>
-        Array.from({ length: 18 }, (_, i) => [x + r * Math.sin((turn * i) / 18), y + h, z + r * Math.cos((turn * i) / 18)]);
-      skin(m, 0x5a5f63, [rim(0.15, -0.07), rim(0.2, -0.05), rim(0.215, 0.02), rim(0.19, 0.08), rim(0.165, 0.06), rim(0.15, -0.07)]);
-      m.material = materials.rubber;
-      for (let i = 0; i < 6; i++) {
-        const a = (turn * i) / 6;
-        rod(m, [x, y, z], [x + 0.16 * Math.sin(a), y + 0.01, z + 0.16 * Math.cos(a)], 0.016, trim, 0.01, 4);
+      // Each fan: a cowl with a lip, a stator, seven blades, and the burner lit beneath.
+      const x = s * 0.62, y = 0.17;
+      const rim = (r: number, h: number): XYZ[] => Array.from({ length: 28 }, (_, i) => [x + r * Math.sin((turn * i) / 28), y + h, z + r * Math.cos((turn * i) / 28)]);
+      m.material = lacquer;
+      skin(m, taxi, [rim(0.168, -0.092), rim(0.196, -0.08), rim(0.214, -0.02), rim(0.212, 0.04), rim(0.196, 0.072)]);
+      m.material = plating;
+      skin(m, 0x8f9699, [rim(0.196, 0.072), rim(0.186, 0.084), rim(0.174, 0.074), rim(0.168, 0.03), rim(0.166, -0.092)]);
+      skin(m, trim, [rim(0.215, -0.006), rim(0.2165, -0.004), rim(0.2165, 0.01), rim(0.215, 0.012)]);
+      m.material = carbon;
+      m.box(s * 0.5, y - 0.025, z, 0.16, 0.06, 0.2, 0x1c1f21);
+      m.material = rubber;
+      for (let i = 0; i < 7; i++) {
+        const a = (turn * i) / 7, on = (q: number, b: number, h: number): XYZ => [x + q * Math.sin(a + b), y + h, z + q * Math.cos(a + b)];
+        m.face(0x2a2e31, on(0.03, 0, 0.02), on(0.16, 0.1, 0.006), on(0.16, 0.42, 0.034), on(0.03, 0.9, 0.034));
       }
-      m.material = materials.lamp;
-      m.box(x, y - 0.062, z, 0.07, 0.01, 0.07, 0x8fd4ff);
+      for (let i = 0; i < 3; i++) {
+        const a = (turn * i) / 3;
+        rod(m, [x, y - 0.05, z], [x + 0.168 * Math.sin(a), y - 0.05, z + 0.168 * Math.cos(a)], 0.01, trim, 0.01, 5);
+      }
+      m.material = plating;
+      m.oval(x, y + 0.03, z, 0.036, 0.028, 0.036, 0x7d8487, 12, 7);
+      m.material = lamp;
+      m.intensity = 0.7;
+      skin(m, 0x7fd0ff, [rim(0.16, -0.076), rim(0.128, -0.07)]);
+      m.intensity = 0.25;
+      skin(m, 0x7fd0ff, [rim(0.128, -0.07), rim(0.03, -0.062)]);
+      m.intensity = 1;
     }
-  m.material = materials.rubber;
-  m.box(0, 0.07, -0.1, 0.5, 0.03, 1.1, trim);
   m.material = 0;
 }
 

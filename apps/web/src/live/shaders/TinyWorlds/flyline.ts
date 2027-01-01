@@ -10,7 +10,7 @@ import type { Shaft } from "./skyway";
 
 const { lacquer, carbon, plating, rubber, lamp } = materials;
 
-const body = 0xdedbd0, black = 0x0d0e10, stripe = 0xe0301a, alloy = 0x9a9da0, smoke = 0x0a0f12;
+const body = 0xb4b8bc, black = 0x0d0e10, stripe = 0xe0301a, alloy = 0x9a9da0, smoke = 0x0a0f12;
 const ice = 0xe6f4ff, tail = 0xff1a10, lift = 0xff7a2e;
 
 const nose = 1.1, stern = -1.1;
@@ -163,8 +163,47 @@ function engine(m: Mesh) {
   m.intensity = 1;
 }
 
+/** What hangs under it: a keel, a pair of long intakes, landing skids and a row of lamps. */
+function belly(m: Mesh) {
+  const flat = (z: number) => sill(z) - 0.006;
+  m.material = plating;
+  both(side => {
+    for (const [x0, x1, z0, z1] of [[0.02, 0.15, -0.95, -0.3], [0.02, 0.15, -0.26, 0.3], [0.17, 0.29, -0.3, 0.38], [0.02, 0.2, 0.34, 0.9]] as const) {
+      const [a, b] = [flat(z0) - 0.006, flat(z1) - 0.006];
+      m.face(0x3c4246, side([x0, a, z0]), side([x1, a, z0]), side([x1, b, z1]), side([x0, b, z1]));
+      m.face(0x23272a, side([x1, a, z0]), side([x1, b, z1]), side([x1, flat(z1), z1]), side([x1, flat(z0), z0]));
+    }
+    rod(m, side([0.235, 0.078, -0.3]), side([0.235, 0.078, 0.36]), 0.016, 0x54595d, 0.016, 8);
+    for (const z of [-0.24, 0.3]) rod(m, side([0.235, 0.078, z]), side([0.235, 0.1, z]), 0.01, 0x54595d, 0.01, 6);
+    m.material = rubber;
+    for (let i = 0; i < 9; i++) m.face(0x0c0d0e, side([0.19, flat(-0.2) - 0.0075, -0.24 + i * 0.06]), side([0.27, flat(-0.2) - 0.0075, -0.24 + i * 0.06]), side([0.27, flat(-0.2) - 0.0075, -0.215 + i * 0.06]), side([0.19, flat(-0.2) - 0.0075, -0.215 + i * 0.06]));
+    m.material = lamp;
+    m.intensity = 0.6;
+    for (let i = 0; i < 6; i++) m.box(side([0.085, 0, 0])[0], flat(0) - 0.012, -0.2 + i * 0.09, 0.035, 0.004, 0.018, lift);
+    m.intensity = 1;
+    m.material = plating;
+  });
+}
+
 function trim(m: Mesh) {
   const up = (z: number, a: number, b: number, lean = 0) => span(a, b, 6).map(k => [sill(z) + (shoulder(z) - sill(z)) * k, z + lean * (k - a)] as const);
+  // A spoiler under the chin, tow eye, washers, the fuel flap, sill jacks and the seams a bumper bolts up to.
+  m.material = rubber;
+  panel(m, black, onNose, span(0.015, 0.075, 2), () => across, 0.014);
+  inlay(m, black, onNose, across.map(f => [f, 0.6] as const), 0.0048, 0.002);
+  inlay(m, black, onTail, across.map(f => [f, 0.47] as const), 0.0048, 0.002);
+  for (const z of [0.92, 0.955]) inlay(m, black, onDeck, [[0.05, z], [0.15, z - 0.004]], 0.009, 0.002);
+  inlay(m, black, onDeck, [[0.07, 0.478], [0.25, 0.44]], 0.02, 0.002);
+  inlay(m, black, onFlank, Array.from({ length: 17 }, (_, i) => [0.315 + 0.024 * Math.sin((turn * i) / 16), 0.5 + 0.024 * Math.cos((turn * i) / 16)] as const), 0.0032, 0.002);
+  m.material = plating;
+  for (const s of [0.05, 0.2]) {
+    const p = onDeck(s, 0.5);
+    both(side => rod(m, side([p[0] + 0.02, p[1] + 0.012, p[2] - 0.012]), side([p[0] - 0.13 * (s > 0.1 ? 1 : 0.7), p[1] + 0.05, p[2] - 0.075]), 0.0032, 0x1a1c1e, 0.0022, 5));
+  }
+  m.material = lamp;
+  m.intensity = 0.55;
+  inlay(m, 0xff9a2a, onFlank, [[0.3, 0.965], [0.3, 1.02]], 0.014, 0.004);
+  m.intensity = 1;
   m.material = rubber;
   const shut = 0.005;
   inlay(m, black, onFlank, up(0.39, 0.16, 1, -0.02), shut);
@@ -298,6 +337,13 @@ function rings(m: Mesh) {
       m.intensity = 0.7;
       lathe(lift, [[rim - 0.026, 0.011], [0.03, 0.011]], 20);
       m.intensity = 1;
+      // Turbine blades show between the spokes, and a brace carries the ring from the arch.
+      m.material = plating;
+      for (let i = 0; i < 14; i++) {
+        const q = (turn * i) / 14;
+        m.face(0x3d4246, at(0.035, q, 0.014), at(rim - 0.03, q + 0.1, 0.018), at(rim - 0.03, q + 0.26, 0.028), at(0.035, q + 0.2, 0.022));
+      }
+      for (const q of [0.6, 2.54]) rod(m, at(r * 0.98, q, -0.02), side([0.3, 0.27, hub[2] + 0.1 * Math.cos(q)]), 0.012, 0x6d7478, 0.014, 7);
       m.material = plating;
       for (let i = 0; i < 5; i++) {
         const from = (turn * (i + 0.5)) / 5;
@@ -327,6 +373,7 @@ function build(m: Mesh) {
   face(m);
   rump(m);
   rings(m);
+  belly(m);
   m.material = 0;
   m.intensity = 1;
 }
@@ -378,7 +425,7 @@ export function beams(seconds: number): Shaft[] {
   frame.place(x, z, heading, altitude, bank, pitch);
   const at = (side: number, y: number, ahead: number): XYZ => frame.point(side, y, ahead);
   return [
-    ...[-0.316, 0.316].map((side): Shaft => [at(side, 0.34, 1), at(side * 1.6, -0.5, 5.4), 0.05, 0.7, 0.3, true]),
+    ...[-0.316, 0.316].map((side): Shaft => [at(side, 0.34, 1), at(side * 1.6, -0.5, 5.4), 0.05, 0.6, 0.15, true]),
     ...axles.flatMap(({ z: ahead }) => [-1, 1].map((side): Shaft => [at(side * 0.42, 0.1, ahead), at(side * 0.5, -0.75, ahead), 0.1, 0.2, 0.4, false])),
   ];
 }

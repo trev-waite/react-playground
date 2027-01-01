@@ -1022,8 +1022,9 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
           gl.bindFramebuffer(gl.FRAMEBUFFER, reflection.target);
           gl.activeTexture(gl.TEXTURE3);
           gl.bindTexture(gl.TEXTURE_2D, reflection.map);
-          gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          const soft = current.art.softReflection;
+          gl.texStorage2D(gl.TEXTURE_2D, soft ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA8, w, h);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, soft ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, reflection.map, 0);
@@ -1040,6 +1041,11 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
           if (!section) continue;
           gl.useProgram(kit.mirror!.program);
           draw(section);
+        }
+        if (current.art.softReflection) {
+          gl.activeTexture(gl.TEXTURE3);
+          gl.generateMipmap(gl.TEXTURE_2D);
+          gl.activeTexture(gl.TEXTURE0);
         }
         gl.viewport(0, 0, width, height);
       }
