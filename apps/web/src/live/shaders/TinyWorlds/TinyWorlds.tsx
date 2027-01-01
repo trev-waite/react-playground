@@ -401,7 +401,7 @@ function explore(
       }
       loop.wake();
     }
-    if (!loop.visible || !engine) return enter();
+    if (!engine) return enter();
     engine.prepare(next);
     const away = { opacity: 0, transform: "scale(.97)" };
     const arrive = () => {
@@ -411,7 +411,7 @@ function explore(
       }
       enter();
       stopTransition();
-      if (reduced.matches) return;
+      if (reduced.matches || !loop.visible) return;
       transition = root.animate([away, { opacity: 1, transform: "scale(1)" }], {
         duration: 320,
         easing: "cubic-bezier(.18,.76,.22,1)",
@@ -420,7 +420,7 @@ function explore(
     const leave = () => {
       if (arrive()) loop.wake();
     };
-    if (reduced.matches) return leave();
+    if (reduced.matches || !loop.visible) return leave();
     transition = root.animate([{ opacity: 1, transform: "scale(1)" }, away], { duration: 140, easing: "ease-in", fill: "forwards" });
     transition.onfinish = leave;
   }

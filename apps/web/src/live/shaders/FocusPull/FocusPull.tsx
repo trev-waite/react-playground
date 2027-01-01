@@ -183,11 +183,13 @@ function createRack(holder: HTMLElement): Rack {
 }
 
 async function startFocusInDisplayFace(session: GpuSession, rack: Rack, holder: HTMLElement) {
-  let stop = await startFocus(session, rack, holder);
-  let stopped = false;
   const font = `400 100px ${DISPLAY_FONT}`;
   const text = POEM.join(" ");
-  if (!document.fonts.check(font, text)) {
+  // Asked before the poem is drawn: the face can arrive while the shaders compile, too late for this drawing.
+  const inFace = document.fonts.check(font, text);
+  let stop = await startFocus(session, rack, holder);
+  let stopped = false;
+  if (!inFace) {
     void document.fonts.load(font, text).then(async () => {
       if (stopped) return;
       try {
