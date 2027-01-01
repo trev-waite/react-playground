@@ -1,9 +1,14 @@
+import { avenue, crossings } from "./avenue";
 import { materials as k } from "./materials";
-import { carp, rainlight, stored, supply, surface, weather } from "./rainlight";
+import { carp, lightAt, polish, rainlight, stored, supply, surface, weather } from "./rainlight";
 import type { ArtDirection } from "./scene";
 import { LAYERS, weathering } from "./weathering";
 
 const f = (v: number) => v.toFixed(3);
+
+/** GLSL for the signed distance from `at` to the closest of these. */
+const nearest = (at: string, lines: readonly number[]) =>
+  lines.slice(1).reduce((best, line) => `closest(${best},${at}-(${f(line)}))`, `${at}-(${f(lines[0]!)})`);
 
 const field = `
 vec4 field(vec3 p){
@@ -78,6 +83,21 @@ vec3 background(vec2 p){
 
 const wet = `
 uniform vec4 frame;
+// Lane lines, which say how wide a street is from any height: two lanes along the quay, four everywhere else.
+float closest(float a,float b){return abs(a)<abs(b)?a:b;}
+float lanes(vec2 q){
+  float w=max(length(fwidth(q))*.7,.01);
+  vec2 to=vec2(${nearest("q.x", crossings.x)},${nearest("q.y", crossings.z)}),off=abs(to);
+  bool north=off.x<${f(crossings.half)},east=off.y<${f(crossings.half)},quay=q.y>${f(avenue.near)}&&q.y<${f(avenue.far)};
+  if(north&&(east||quay))return 0.;
+  float across=quay?abs(q.y-${f(avenue.middle)}):north?off.x:off.y,along=north?q.y:q.x;
+  if(!quay&&!north&&!east)return 0.;
+  float dash=step(fract(along/4.8),.5);
+  float middle=clamp((.06+w-across)/w,0.,1.),second=clamp((.06+w-abs(across-(quay?1.5:1.75)))/w,0.,1.);
+  // The avenue's middle is dashed and its bays are on one side. A wide street has a solid middle.
+  float line=quay?max(middle*dash,second*step(q.y,${f(avenue.middle)})):max(middle,second*dash);
+  return line*min(1.,.12/w);
+}
 // The harbour and the streets are both seen in the mirror pass. Water stands below the street, so its image drops by twice the difference.
 vec4 mirrored(vec3 p,vec3 v,bool sea){
   float away=riding?length(eye-p):0.;
@@ -103,7 +123,7 @@ vec4 mirrored(vec3 p,vec3 v,bool sea){
   }
   vec3 near=field(vec3(p.x,3.,p.z)).rgb;
   float nv=clamp(v.y,.02,1.);
-  vec3 c=sea?vec3(.0035,.009,.011)+near*.02+mist*.5*gust:vec3(.030,.031,.033)*(1.-.5*pool)*(near*1.2+dome*1.4);
+  vec3 c=sea?vec3(.0035,.009,.011)+near*.02+mist*.5*gust:mix(vec3(.030,.031,.033)*(1.-.5*pool),vec3(.30),lanes(q))*(near*1.2+dome*1.4);
   c+=image/sum*(.16+.84*fifth(1.-nv))*(sea?1.25:.45+.9*pool);
   return vec4(film(air(c,p,near)),1.);
 }
@@ -487,17 +507,34 @@ vec4 shaft(vec3 p){
 const water = `  if(m==${k.water}&&n.y<.5)return depths(p,n);
   return mirrored(p,v,m==${k.water});
 `;
+// The pavement is shaded just as the finer set shades its own, so nothing shows where one stops and the other starts.
+const pavement = `${lightAt("ground")}vec4 slabs(vec3 p,vec3 v,vec3 n,vec3 base){
+  vec4 around=ground(p+n*.52),map=texture(finishes,vec3(p.xz/2.4,${f(LAYERS.paving)}));
+  float soaked=smoothstep(.10,.52,around.a),pores=clamp((map.b-.5)/.4,0.,1.);
+  float pool=smoothstep(.52,.70,texture(grain,p.xz*.0139+.6).r-.2*(map.a-.5))*soaked;
+  base*=(.18+1.64*map.a*map.a+.55*map.a)*mix(1.,mix(1.,.34,pores),soaked)*(1.-.35*pool);
+  float rough=max(.06,mix(map.b*mix(1.,mix(.42,.62,pores),soaked),.07,pool));
+  vec2 s=(map.rg-.5)*1.1;
+  n=normalize(mix(normalize(n+vec3(s.x,0.,s.y)),vec3(0.,1.,0.),pool));
+  vec3 near=around.rgb,ambient=dome*(.22+.78*around.a)*(.72+.28*n.y),l=normalize(vec3(.8,1.,.25)),r=reflect(-v,n);
+  vec3 c=base*(near+ambient)+skylight()*vec3(.27,.365,.425)*(base*max(dot(n,l),0.)*.8+glint(n,v,l,max(rough,.22),vec3(.04))*.55);
+  vec3 seen=ground(p+r*(1.15+.9*(1.-rough))).rgb*(1.35-.5*rough)+mix(ambient*1.4,cloud(r),(1.-rough)*around.a);
+  c+=seen*sheen(vec3(.04),rough,clamp(dot(n,v),.02,1.))*(soaked*.5+1.);
+  return vec4(film(air(c,p,near)),1.);
+}
+`;
 const plain = `  vec3 base=albedo*albedo;
   if(m==${k.lamp}||m==${k.neon}||m==${k.paper}){
     vec3 c=base*mix(.06,2.6,power);
     return vec4(film(mirror?c:air(c,p,vec3(0.))),1.);
   }
-  // Everything else is a kit of plain parts: poured, pressed or painted, and all of it wet on top.
   bool up=n.y>.7;
+  if(m==${k.paving}&&up&&!mirror)return slabs(p,v,n,base);
+  // Everything else is a kit of plain parts: poured, pressed or painted, and all of it wet on top.
   vec4 around=field(p+n*2.);
   vec3 near=around.rgb;
   vec2 uv=abs(n.y)>.7?p.xz:abs(n.x)>.7?p.zy:p.xy;
-  vec4 map=texture(finishes,vec3(uv/3.,m==${k.plating}?${f(LAYERS.plating)}:m==${k.paving}?${f(LAYERS.paving)}:${f(LAYERS.concrete)}));
+  vec4 map=texture(finishes,vec3(uv/3.,m==${k.plating}?${f(LAYERS.plating)}:${f(LAYERS.concrete)}));
   float run=texture(grain,vec2(uv.x*.071,uv.y*(up?.071:.0046)+.3)).r;
   vec3 ambient=dome*(.25+.75*around.a)*(.72+.28*n.y);
   vec3 c=base*(up?.34:.52)*(.25+1.3*map.a)*(1.-.5*smoothstep(.4,.85,run));
@@ -533,14 +570,14 @@ export const citylight: ArtDirection = {
   prepass: true,
   blendAnimation: true,
   finishes: weathering,
-  fragment: base + surface(plain),
+  fragment: base + polish + pavement + surface(plain),
   families: [
     { materials: [k.flats, k.offices], fragment: base + facade + surface("  return facade(p,v,n,m);\n") },
     { materials: [k.advert], moving: true, fragment: base + carp + signs + surface("  return hoarding(p,v,n);\n") },
     { materials: [k.street, k.water], moving: true, fragment: base + wet + surface(water) },
     { materials: [k.beam, k.rain, k.steam, k.spark, k.holo], fragment: base + lights + surface(haze) },
   ],
-  mirrored: base + facade + carp + signs + surface(`  if(m==${k.flats}||m==${k.offices})return facade(p,v,n,m);
+  mirrored: base + polish + pavement + facade + carp + signs + surface(`  if(m==${k.flats}||m==${k.offices})return facade(p,v,n,m);
   if(m==${k.advert})return hoarding(p,v,n);
 ${plain}`),
   sky: supply + weather + horizon,

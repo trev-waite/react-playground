@@ -1,11 +1,12 @@
 import { aerodyne, circuit, parked } from "./aerodyne";
+import { avenue, crossings, curb } from "./avenue";
 import { metropolisLight } from "./bakes/metropolisLight";
 import { nightshiftLight } from "./bakes/nightshiftLight";
 import { dice, disc, rod, slab, stroke, strip, turn, turned } from "./craft";
 import { Cable, drips, rain, rigging, Rooftops, steam } from "./downpour";
 import { amber, cyan, grow, iron, pink, red, round, shaft, soot, vault, violet, zinc } from "./highrise";
 import { Mesh, type XYZ } from "./mesh";
-import { metropolis, pylons } from "./metropolis";
+import { metropolis, pylons, SHORE } from "./metropolis";
 import { pedestrians, strides } from "./pedestrians";
 import { citylight } from "./citylight";
 import { coupe, glazing } from "./coupe";
@@ -16,7 +17,7 @@ import { chimneys, hologram, jellyfish, orchard, petals, type Shaft, shafts, tic
 const { concrete, brick, street, pane, neon, steel, plating, paving, cloth, paint, glass, paper, screen, lamp, rubber } = materials;
 
 const green = 0x35ff8a, pale = 0xa7aaa4, grey = 0x85888a;
-const curb = 0.14, bay = 1.5, storey = 1.6, podium = 3.2;
+const bay = 1.5, storey = 1.6, podium = 3.2;
 
 type Stroke = readonly (readonly [number, number])[];
 /** Katakana as single strokes in a unit square, the way a glass bender lays out a sign. */
@@ -243,12 +244,12 @@ function megablock(m: Mesh) {
     m.place(x, z, angle);
     m.material = concrete;
     for (let i = 0; i < bays; i++) {
-      m.box((i + 0.5) * bay, curb - 0.14, -0.13, bay - 0.012, podium - 0.2, 0.28, i % 3 === 1 ? 0x6e7070 : 0x787a79);
+      m.box((i + 0.5) * bay, 0, -0.13, bay - 0.012, podium - 0.2, 0.28, i % 3 === 1 ? 0x6e7070 : 0x787a79);
       if (i % 2) continue;
       m.material = steel;
-      m.box((i + 0.5) * bay, curb, 0.01, 0.62, 1.42, 0.05, [0x39535a, 0x5b3a2e, 0x4b4f50][(i / 2) % 3]!);
+      m.box((i + 0.5) * bay, curb, 0.01, 0.5, 1.1, 0.05, [0x39535a, 0x5b3a2e, 0x4b4f50][(i / 2) % 3]!);
       m.material = lamp;
-      m.box((i + 0.5) * bay, 1.78, 0.05, 0.26, 0.05, 0.07, i % 4 ? 0xffb46a : 0x9fe6ff);
+      m.box((i + 0.5) * bay, 1.42, 0.05, 0.26, 0.05, 0.07, i % 4 ? 0xffb46a : 0x9fe6ff);
       m.material = concrete;
     }
     m.box((bays * bay) / 2, podium - 0.16, 0, bays * bay + 0.1, 0.2, 0.36, pale);
@@ -263,7 +264,7 @@ function megablock(m: Mesh) {
   m.box(-8.4, top, -7.3, 3.1, 1.5, 2.6, grey);
   vault(m, -10.05, -6.75, -8.7, -5.9, top + 1.5, 0.7, pale, 12);
   m.material = steel;
-  m.box(-7.5, top, -5.97, 0.6, 1.2, 0.05, 0x59382c);
+  m.box(-7.5, top, -5.97, 0.5, 1.1, 0.05, 0x59382c);
   m.material = lamp;
   m.box(-7.5, top + 1.28, -5.93, 0.2, 0.05, 0.08, 0xffb46a);
   for (const [x, z, r, h] of [[-3.6, -7.5, 0.85, 1.7], [-1.9, -7.9, 0.62, 1.35]] as const) {
@@ -396,7 +397,7 @@ function arcade(m: Mesh) {
   m.material = brick;
   m.box(-2.95, curb, -1.1, 1.1, 2.3, 0.06, 0x54302a);
   m.material = steel;
-  m.box(-2.95, curb, -1.05, 0.72, 1.7, 0.05, 0x3a1b22);
+  m.box(-2.95, curb, -1.05, 0.72, 1.25, 0.05, 0x3a1b22);
   m.material = lamp;
   m.box(-2.95, 2.3, -0.86, 0.6, 0.04, 0.1, 0xff5b86);
   m.material = steel;
@@ -501,15 +502,15 @@ function tenement(m: Mesh) {
   elevation(m, { ...side, bays: 6, seed: 12, units: 0.6, lit: 0.5 });
   m.place(0, 0);
   m.material = brick;
-  m.box(x1 - 0.14, curb - 0.14, (z0 + z1) / 2, 0.28, podium - 0.0, z1 - z0, wall);
-  m.box(x0 + 0.14, curb - 0.14, (z0 + z1) / 2, 0.28, podium, z1 - z0, wall);
-  m.box((x0 + x1) / 2, curb - 0.14, z0 + 0.14, x1 - x0, podium, 0.28, wall);
-  m.box((x0 + shop.left) / 2, curb - 0.14, z1 - 0.14, shop.left - x0, podium, 0.28, wall);
-  m.box((x1 + shop.right) / 2, curb - 0.14, z1 - 0.14, x1 - shop.right, podium, 0.28, wall);
+  m.box(x1 - 0.14, 0, (z0 + z1) / 2, 0.28, podium, z1 - z0, wall);
+  m.box(x0 + 0.14, 0, (z0 + z1) / 2, 0.28, podium, z1 - z0, wall);
+  m.box((x0 + x1) / 2, 0, z0 + 0.14, x1 - x0, podium, 0.28, wall);
+  m.box((x0 + shop.left) / 2, 0, z1 - 0.14, shop.left - x0, podium, 0.28, wall);
+  m.box((x1 + shop.right) / 2, 0, z1 - 0.14, x1 - shop.right, podium, 0.28, wall);
   m.box((shop.left + shop.right) / 2, 2.42, z1 - 0.14, shop.right - shop.left, podium - 2.42, 0.28, wall);
   m.material = steel;
-  m.box(3.2, curb, z1 + 0.01, 0.72, 1.56, 0.05, 0x2f4a50);
-  m.box(x1 + 0.01, curb, -3.4, 0.05, 1.56, 0.74, 0x5b3a2e);
+  m.box(3.2, curb, z1 + 0.01, 0.5, 1.1, 0.05, 0x2f4a50);
+  m.box(x1 + 0.01, curb, -3.4, 0.05, 1.1, 0.5, 0x5b3a2e);
   m.material = pane;
   m.intensity = 0.9;
   m.face(shades.warm, [x1 + 0.005, 1, -6.4], [x1 + 0.005, 1, -7.5], [x1 + 0.005, 2, -7.5], [x1 + 0.005, 2, -6.4]);
@@ -711,45 +712,43 @@ function footbridge(m: Mesh) {
 }
 
 const bollards = [-7.4, -6.5, -5.6, -4.7, 4.2, 5.4, 6.6, 7.8];
-const lampposts = [[-3.1, 1.86, 0], [8.9, 1.86, 0], [-8.3, 8.94, Math.PI], [5.9, 8.94, Math.PI]] as const;
+const lampposts = [[-3.1, 1.86, 0], [8.9, 1.86, 0], [-8.3, 6.94, Math.PI], [5.9, 6.94, Math.PI]] as const;
 function pavement(m: Mesh) {
+  const { near, far } = avenue;
   m.place(0, 0);
   m.material = street;
-  m.face(0x1c1d1f, [-11.5, 0, 8.6], [11.5, 0, 8.6], [11.5, 0, 2.2], [-11.5, 0, 2.2]);
-  m.face(0x1c1d1f, [-0.5, 0, 2.2], [2.5, 0, 2.2], [2.5, 0, -10.5], [-0.5, 0, -10.5]);
-  for (const [x, z, w, d] of [[-6, -4.15, 11, 12.7], [7, -4.15, 9, 12.7], [0, 9.55, 23, 1.9]] as const) {
-    m.material = paving;
-    m.box(x, -0.3, z, w - 0.24, 0.3 + curb, d - 0.24, 0x8c8a84);
-    m.material = concrete;
-    for (const s of [-1, 1]) {
-      m.box(x + s * (w / 2 - 0.06), -0.3, z, 0.12, 0.3 + curb + 0.008, d, pale);
-      m.box(x, -0.3, z + s * (d / 2 - 0.06), w, 0.3 + curb + 0.008, 0.12, pale);
-    }
-  }
+  m.face(0x1c1d1f, [-11.5, 0, far], [11.5, 0, far], [11.5, 0, near], [-11.5, 0, near]);
+  m.face(0x1c1d1f, [-0.5, 0, near], [2.5, 0, near], [2.5, 0, -10.5], [-0.5, 0, -10.5]);
+  m.material = paving;
+  for (const [x0, x1, z0, z1] of [[-11.5, -0.5, -10.5, near], [2.5, 11.5, -10.5, near], [-11.5, 11.5, far, 10.5]] as const) m.box((x0 + x1) / 2, -0.3, (z0 + z1) / 2, x1 - x0, 0.3 + curb, z1 - z0, 0x8c8a84);
+  // Curbstones only where there is a road to step down to.
+  m.material = concrete;
+  for (const [x0, x1, z] of [[-11.5, -0.5, near - 0.06], [2.5, 11.5, near - 0.06], [-11.5, 11.5, far + 0.06]] as const) m.box((x0 + x1) / 2, -0.3, z, x1 - x0, 0.304 + curb, 0.124, pale);
+  for (const x of [-0.56, 2.56]) m.box(x, -0.3, (near - 10.5) / 2, 0.124, 0.304 + curb, near + 10.5, pale);
   // Raised yellow studs guide a cane along the walk and stop it at the crossing.
   m.material = paving;
-  for (const [x, z, w, d] of [[-6.1, 1.35, 9.8, 0.3], [6.9, 1.35, 7.8, 0.3], [0, 9.35, 21, 0.3]] as const) m.box(x, curb, z, w, 0.012, d, 0xc59a35);
-  for (let i = 0; i < 66; i++) for (const [z, skip] of [[1.35, true], [9.35, false]] as const) {
+  for (const [x, z, w, d] of [[-6.1, 1.35, 9.8, 0.2], [6.9, 1.35, 7.8, 0.2], [0, 7.35, 21, 0.2]] as const) m.box(x, curb, z, w, 0.012, d, 0xc59a35);
+  for (let i = 0; i < 66; i++) for (const [z, skip] of [[1.35, true], [7.35, false]] as const) {
     const x = -10.9 + i * 0.335;
     if (skip && x > -1.3 && x < 3.1) continue;
-    for (const s of [-0.08, 0.08]) m.box(x, curb + 0.01, z + s, 0.24, 0.014, 0.03, 0xd6aa40);
+    for (const s of [-0.05, 0.05]) m.box(x, curb + 0.01, z + s, 0.24, 0.01, 0.025, 0xd6aa40);
   }
   m.material = plating;
-  for (const [x, z] of [[-3.3, 4.2], [1, -3.4], [8.4, 6.6]] as const) {
-    turned(m, [x, 0, z], [[0.008, 0.34], [0.016, 0.33], [0.016, 0.29], [0.011, 0.285], [0.012, 0.01]], 0x55595a, 28);
-    for (let i = 0; i < 8; i++) for (const r of [0.1, 0.2]) {
-      const a = (turn * i) / 8 + r * 4;
-      m.box(x + r * Math.sin(a), 0.012, z + r * Math.cos(a), 0.05, 0.008, 0.05, 0x6d7173);
+  for (const [x, z] of [[-3.3, 4.2], [1, -3.4], [8.4, 5.75]] as const) {
+    turned(m, [x, 0, z], [[0.004, 0.18], [0.008, 0.175], [0.008, 0.155], [0.005, 0.15], [0.006, 0.01]], 0x55595a, 28);
+    for (let i = 0; i < 8; i++) for (const r of [0.05, 0.105]) {
+      const a = (turn * i) / 8 + r * 8;
+      m.box(x + r * Math.sin(a), 0.006, z + r * Math.cos(a), 0.025, 0.004, 0.025, 0x6d7173);
     }
   }
-  for (const x of [-9.6, -5, 5, 10.4]) for (const z of [2.36, 8.44]) for (let i = 0; i < 7; i++) m.box(x - 0.24 + i * 0.08, 0.008, z, 0.03, 0.014, 0.22, 0x3c4041);
+  for (const x of [-9.6, -5, 5, 10.4]) for (const z of [near + 0.16, far - 0.16]) for (let i = 0; i < 7; i++) m.box(x - 0.24 + i * 0.08, 0.008, z, 0.03, 0.014, 0.22, 0x3c4041);
 
   for (const [x, z, angle] of lampposts) {
     m.place(x, z, angle, curb);
     m.material = steel;
-    turned(m, [0, 0, 0], [[0, 0.13], [0.3, 0.12], [0.34, 0.07], [3.7, 0.045]], 0x3c4a4c, 14);
-    stroke(m, [[0, 3.65, 0], [0, 3.95, 0.18], [0, 4.05, 0.55], [0, 4.05, 1.05]], 0.038, 0x3c4a4c, 10);
-    m.box(0, 1.1, 0.06, 0.16, 0.3, 0.08, 0x5d6264);
+    turned(m, [0, 0, 0], [[0, 0.085], [0.3, 0.08], [0.34, 0.05], [3.7, 0.032]], 0x3c4a4c, 14);
+    stroke(m, [[0, 3.65, 0], [0, 3.95, 0.18], [0, 4.05, 0.55], [0, 4.05, 1.05]], 0.028, 0x3c4a4c, 10);
+    m.box(0, 0.75, 0.05, 0.11, 0.2, 0.06, 0x5d6264);
     m.material = plating;
     slab(m, 0, 4, 1.25, 0.24, 0.085, 0.66, 0.04, 0x6a7072);
     m.material = lamp;
@@ -766,9 +765,9 @@ function pavement(m: Mesh) {
 /** Posts, wires, bins and the other things a street collects. */
 function clutter(m: Mesh) {
   const random = dice(1337);
-  m.place(-10.4, 9.4);
+  m.place(-10.4, 7.4);
   m.material = concrete;
-  rod(m, [0, curb, 0], [0, 7.6, 0], 0.15, 0x8f918e, 0.11, 16);
+  rod(m, [0, curb, 0], [0, 7.6, 0], 0.1, 0x8f918e, 0.07, 16);
   m.material = plating;
   for (const y of [6.3, 7.1]) {
     m.box(0, y, 0, 1.5, 0.08, 0.1, zinc);
@@ -781,15 +780,15 @@ function clutter(m: Mesh) {
   for (let i = 0; i < 9; i++) rod(m, [0, 1.3 + i * 0.4, 0], [i % 2 ? 0.28 : -0.28, 1.3 + i * 0.4, 0], 0.014, zinc, 0.014, 5);
   m.place(0, 0);
 
-  m.place(-6.3, 7.75, Math.PI / 2);
+  m.place(-5.45, 2.86, Math.PI / 2);
   parked(m);
   // Bins, bags and crates in the alley.
   m.place(1.9, -5.2, 0.05);
   m.material = steel;
-  slab(m, 0, 0.1, 0, 0.9, 0.72, 1.7, 0.05, 0x2f5a4e);
-  m.face(0x274b41, [-0.48, 0.84, 0.88], [0.48, 0.96, 0.88], [0.48, 0.96, -0.88], [-0.48, 0.84, -0.88]);
+  slab(m, 0, 0.1, 0, 0.6, 0.44, 1, 0.04, 0x2f5a4e);
+  m.face(0x274b41, [-0.32, 0.56, 0.52], [0.32, 0.64, 0.52], [0.32, 0.64, -0.52], [-0.32, 0.56, -0.52]);
   m.material = rubber;
-  for (const x of [-0.3, 0.3]) for (const z of [-0.65, 0.65]) rod(m, [x - 0.03, 0.07, z], [x + 0.03, 0.07, z], 0.07, soot, 0.07, 10);
+  for (const x of [-0.2, 0.2]) for (const z of [-0.38, 0.38]) rod(m, [x - 0.03, 0.07, z], [x + 0.03, 0.07, z], 0.07, soot, 0.07, 10);
   const sacks: [number, number, number][] = [[1.95, -3.95, 0.25], [1.6, -4.05, 0.2], [2.1, -3.6, 0.19], [10.75, -4.2, 0.27], [10.6, -4.75, 0.2]];
   for (const [x, z, r] of sacks) {
     m.place(x, z, random() * 6, x > 3 ? curb : 0);
@@ -802,7 +801,7 @@ function clutter(m: Mesh) {
     for (let j = 0; j < 4; j++) m.box(0, 0.02 + j * 0.085, 0, 0.46, 0.06, 0.46, [0xa84a1e, 0x2f6b87, 0x9a8b2f][i % 3]!);
   }
   // Newspaper stand, post box and planters by the far curb.
-  m.place(2.6, 9.9);
+  m.place(2.6, 7.9);
   m.material = steel;
   for (const [x, c] of [[0, 0x8f2a22], [0.42, 0x2f5d73]] as const) {
     slab(m, x, curb + 0.2, 0, 0.36, 0.56, 0.34, 0.02, c);
@@ -813,30 +812,30 @@ function clutter(m: Mesh) {
   m.place(0, 0);
   for (const x of [-4.4, 9.2]) {
     m.material = concrete;
-    slab(m, x, curb, 9.85, 1.5, 0.38, 0.5, 0.05, 0x8d8f8c);
+    slab(m, x, curb, 7.85, 1.5, 0.38, 0.5, 0.05, 0x8d8f8c);
     m.material = cloth;
     for (let i = 0; i < 46; i++) {
-      const u = x - 0.66 + random() * 1.32, w = 9.7 + random() * 0.3, h = 0.25 + random() * 0.4, a = random() * turn;
+      const u = x - 0.66 + random() * 1.32, w = 7.7 + random() * 0.3, h = 0.25 + random() * 0.4, a = random() * turn;
       m.face(i % 3 ? 0x2b4a2c : 0x40602f, [u, curb + 0.34, w], [u + 0.1 * Math.sin(a), curb + 0.34 + h * 0.7, w + 0.1 * Math.cos(a)], [u + 0.2 * Math.sin(a), curb + 0.34 + h, w + 0.2 * Math.cos(a)], [u + 0.06 * Math.sin(a + 1), curb + 0.34 + h * 0.6, w + 0.06 * Math.cos(a + 1)]);
     }
   }
   // Bus stop sign with a lit face.
-  m.place(-0.6, 9.9);
+  m.place(-0.6, 7.9);
   m.material = steel;
-  rod(m, [0, curb, 0], [0, 1.9, 0], 0.03, zinc, 0.03, 8);
+  rod(m, [0, curb, 0], [0, 1.38, 0], 0.03, zinc, 0.03, 8);
   m.material = lamp;
   m.intensity = 0.42;
-  m.box(0, 1.5, 0, 0.4, 0.5, 0.05, 0xeaf4ff);
+  m.box(0, 1.02, 0, 0.3, 0.38, 0.05, 0xeaf4ff);
   m.intensity = 1;
   m.material = plating;
-  m.box(0, 1.46, 0, 0.46, 0.04, 0.08, iron);
-  m.box(0, 2, 0, 0.46, 0.04, 0.08, iron);
-  m.box(0, 1.84, 0.03, 0.4, 0.1, 0.01, 0xa33328);
+  m.box(0, 0.98, 0, 0.35, 0.04, 0.08, iron);
+  m.box(0, 1.4, 0, 0.35, 0.04, 0.08, iron);
+  m.box(0, 1.28, 0.03, 0.3, 0.08, 0.01, 0xa33328);
   m.place(0, 0);
 }
 
 /** Where the coupe is parked: nose along the avenue, outside the noodle bar. */
-const bay07 = { x: 6.55, z: 2.98, heading: Math.PI / 2 };
+const bay07 = { x: 6.55, z: 2.86, heading: Math.PI / 2 };
 const headlamps = [-0.29, 0.29].map((x): Shaft => [[bay07.x + 1.1, 0.11, bay07.z - x], [bay07.x + 4.3, 0.02, bay07.z - x * 1.9], 0.05, 0.62, 0.34, true]);
 const windows = new Mesh(900);
 windows.place(bay07.x, bay07.z, bay07.heading);
@@ -857,9 +856,9 @@ export function block(m: Mesh) {
 }
 
 const wires = rigging(() => [
-  new Cable([-9.75, 7.18, 9.4], [-10.6, 5.2, -0.35], 1.03),
-  new Cable([-10.1, 7.18, 9.4], [-10.3, 5.2, -0.35], 1.045),
-  new Cable([-9.75, 6.38, 9.4], [3.6, 5.1, -0.4], 1.02, [], 20),
+  new Cable([-9.75, 7.18, 7.4], [-10.6, 5.2, -0.35], 1.03),
+  new Cable([-10.1, 7.18, 7.4], [-10.3, 5.2, -0.35], 1.045),
+  new Cable([-9.75, 6.38, 7.4], [3.6, 5.1, -0.4], 1.02, [], 20),
   new Cable([-0.3, 7.7, -1.6], [2.3, 6.9, -1.6], 1.06),
   new Cable([-0.3, 6.5, -2.4], [2.3, 7.3, -3], 1.05),
   new Cable([-0.3, 3.1, -0.3], [2.44, 3, -0.3], 1.09, [3, 7, 11]),
@@ -893,10 +892,10 @@ function animate(m: Mesh, t: number, _action?: number, view?: AnimationView) {
 }
 /** The wet road, the big screen and the car's windows. */
 function live(m: Mesh) {
-  const end = 60, skim = 0.006;
+  const end = 60, skim = 0.006, { near, far } = avenue;
   m.material = street;
-  m.face(0x1c1d1f, [-end, skim, 8.6], [end, skim, 8.6], [end, skim, 2.2], [-end, skim, 2.2]);
-  m.face(0x1c1d1f, [-0.5, skim, 2.2], [2.5, skim, 2.2], [2.5, skim, -10.5], [-0.5, skim, -10.5]);
+  m.face(0x1c1d1f, [-end, skim, far], [end, skim, far], [end, skim, near], [-end, skim, near]);
+  m.face(0x1c1d1f, [-0.5, skim, near], [2.5, skim, near], [2.5, skim, -10.5], [-0.5, skim, -10.5]);
   m.material = screen;
   m.face(0x3aa6ad, [-9.4, 6.9, 0.012], [-5.1, 6.9, 0.012], [-5.1, 11.2, 0.012], [-9.4, 11.2, 0.012]);
   m.stamp(windows, 0, 0, 0, 1, 0.1, 0.165, 0.19);
@@ -932,9 +931,9 @@ function mist(m: Mesh, t: number, action: number, sight: Sight = { yaw: nightshi
 }
 
 const solid: readonly (readonly [x0: number, x1: number, z0: number, z1: number])[] = [
-  [-11.1, -0.3, -9.7, -0.5], [2.1, 10.3, -9.7, -0.25], [-10.3, -8.6, -0.5, 0.15], [-7.7, -4.9, 7.1, 8.4], [5.25, 7.85, 2.3, 3.66],
-  [1.35, 2.5, -6.1, -3.4], [10.3, 11.5, -8.4, -4], [-10.7, -10.1, 9.1, 9.7], [2.35, 3.3, 9.6, 10.2],
-  [-5.3, -3.5, 9.5, 10.3], [8.3, 10.1, 9.5, 10.3], [-0.9, -0.3, 9.7, 10.1],
+  [-11.1, -0.3, -9.7, -0.5], [2.1, 10.3, -9.7, -0.25], [-10.3, -8.6, -0.5, 0.15], [-6.8, -4.1, 2.25, 3.47], [5.25, 7.85, 2.25, 3.47],
+  [1.45, 2.5, -5.85, -3.4], [10.3, 11.5, -8.4, -4], [-10.7, -10.1, 7.1, 7.7], [2.35, 3.3, 7.6, 8.2],
+  [-5.3, -3.5, 7.5, 8.3], [8.3, 10.1, 7.5, 8.3], [-0.9, -0.3, 7.7, 8.1],
   ...bollards.map(x => [x - 0.12, x + 0.12, 1.9, 2.14] as const),
   ...lampposts.map(([x, z]) => [x - 0.14, x + 0.14, z - 0.14, z + 0.14] as const),
   ...pylons.map(([x, z]) => [x - 2.8, x + 2.8, z - 2.8, z + 2.8] as const),
@@ -942,9 +941,10 @@ const solid: readonly (readonly [x0: number, x1: number, z0: number, z1: number]
 /** The block, then the avenue and the quay beyond it in both directions. */
 function floor(x: number, z: number) {
   const inside = Math.abs(x) < 11.5;
-  if (z > 19 - 0.6 || z < (inside ? -9.9 : -0.4) || Math.abs(x) > 140 || (x < -34 && z > 10.4)) return;
+  if (z > SHORE.z - 1.6 || z < (inside ? -9.9 : -0.4) || Math.abs(x) > 140 || (x < -34 && z > 10.4)) return;
   for (const [x0, x1, z0, z1] of solid) if (x > x0 && x < x1 && z > z0 && z < z1) return;
-  const road = (z > 2.2 && z < 8.6) || (z <= 2.2 && x > -0.5 && x < 2.5) || (z < 8.6 && [-75, -30, 30, 80].some(at => Math.abs(x - at) < 4.5));
+  const { near, far } = avenue, { half } = crossings;
+  const road = (z > near && z < far) || (z <= near && x > -0.5 && x < 2.5) || (z < far && crossings.x.some(at => Math.abs(x - at) < half));
   return road ? 0 : curb;
 }
 
@@ -969,7 +969,7 @@ export const nightshift: Diorama = {
     radius: 18,
     duration: 1.5,
   },
-  walk: { height: 0.84, speed: 1.5, start: [9.9, 7.3], toward: [0.4, 2.1, -0.6], floor },
+  walk: { height: 0.84, speed: 1.5, start: [10.1, 6.95], toward: [0.4, 2.1, -0.6], floor },
   build: metropolis,
   bodies: [aerodyne, ...pedestrians],
   animate,

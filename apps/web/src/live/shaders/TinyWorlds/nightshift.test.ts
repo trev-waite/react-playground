@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { aerodyne, circuit, lean } from "./aerodyne";
+import { avenue } from "./avenue";
+import { coupe } from "./coupe";
 import { Cable, fall, gravity, rigging, Rooftops, terminal } from "./downpour";
 import { hover } from "./hover";
 import { Mesh, STRIDE } from "./mesh";
@@ -78,7 +80,7 @@ test("a pilot can enter no building, but can fly the streets, under the bridge a
     if ((x > -0.6 && x < 2.6) || x > 10.2 || top < 3.3) continue;
     expect(occupied(x, top - 0.4, z, 1.5), `over ${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(true);
   }
-  for (let x = -140; x < 140; x += 5) expect(occupied(x, 12, 5.4, 1.5), `avenue at ${x}`).toBe(false);
+  for (let x = -140; x < 140; x += 5) expect(occupied(x, 12, avenue.middle, 1.5), `avenue at ${x}`).toBe(false);
   for (let z = -140; z < 60; z += 5) expect(occupied(-30, 30, z, 1.5), `street at ${z}`).toBe(false);
   for (let z = 60; z < 140; z += 2) expect(occupied(50, 6, z, 1.5)).toBe(false);
   expect(occupied(50, bridge.deck, bridge.z, 1.5)).toBe(true);
@@ -129,11 +131,25 @@ test("the road off the bridge bends smoothly and clears every building beside it
   expect(occupied(-75, bridge.deck, 0, 0)).toBe(true);
 });
 
+test("the road is as wide as its cars need: a parked one fits the bay, and a moving one has a real lane's room", () => {
+  const car = new Mesh(70000), metres = 2;
+  coupe(car);
+  // It is built about its own middle.
+  const wide = car.vertices().reduce((most, v, i) => (i % STRIDE ? most : Math.max(most, Math.abs(v))), 0) * 2 * metres;
+  expect(wide).toBeGreaterThan(1.8);
+  expect(wide).toBeLessThan(2.3);
+  expect((avenue.bay - avenue.near) * metres).toBeGreaterThan(wide);
+  for (const lane of [avenue.middle - avenue.bay, avenue.far - avenue.middle]) {
+    expect(lane * metres).toBeGreaterThanOrEqual(2.75);
+    expect(lane * metres).toBeLessThanOrEqual(3.6);
+  }
+});
+
 test("nobody on foot walks through the parked car, a screen tower, a bollard or the bus stop, and there is a way past each", () => {
-  const { floor } = nightshift.walk!, feet = [...pylons.map(([x, z]) => [x, z, 2.6] as const), [6.55, 2.98, 0.45] as const, [-7.4, 2.02, 0.08] as const, [7.8, 2.02, 0.08] as const, [-0.6, 9.9, 0.15] as const];
+  const { floor } = nightshift.walk!, feet = [...pylons.map(([x, z]) => [x, z, 2.6] as const), [6.55, 2.86, 0.45] as const, [-5.45, 2.86, 0.45] as const, [-7.4, 2.02, 0.08] as const, [7.8, 2.02, 0.08] as const, [-0.6, 7.9, 0.15] as const];
   for (const [x, z, r] of feet) {
     for (let a = 0; a < 6.28; a += 0.3) expect(floor(x + r * Math.cos(a), z + r * Math.sin(a)), `${x}, ${z}`).toBeUndefined();
-    for (let at = x - 5; at <= x + 5; at += 0.25) expect(floor(at, 5.4), `road beside ${x}`).toBe(0);
+    for (let at = x - 5; at <= x + 5; at += 0.25) expect(floor(at, avenue.middle), `road beside ${x}`).toBe(0);
   }
 });
 

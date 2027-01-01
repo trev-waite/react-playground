@@ -42,10 +42,10 @@ const lanes: readonly Lane[] = [
   lane([[-e, 172, -40], [-90, 172, -36], [-22, 176, -40], [-20, 180, -94], [40, 184, -96], [e, 184, -60]], 27, 40, 1600, 24),
   lane([[-76.8, bridge.deck + 0.5, -e], [-76.8, bridge.deck + 0.5, bridge.z + 1.8], [e, bridge.deck + 0.5, bridge.z + 1.8]], 14, 38, 1800, 35.8),
   lane([[e, bridge.deck + 0.5, bridge.z - 1.8], [-73.2, bridge.deck + 0.5, bridge.z - 1.8], [-73.2, bridge.deck + 0.5, -e]], 14, 38, 2000, 32.2),
-  lane([[-e, 0.5, 4], [-60, 0.5, 4], [-13, 0.5, 4]], 9, 14, 2200),
-  lane([[e, 0.5, 6.8], [60, 0.5, 6.8], [13, 0.5, 6.8]], 9, 14, 2400),
-  lane([[-73.4, 0.5, e], [-73.4, 0.5, 0], [-73.4, 0.5, -e]], 9, 20, 2600),
-  lane([[31.5, 0.5, -e], [31.5, 0.5, -60], [31.5, 0.5, 1]], 9, 12, 2800),
+  lane([[-e, 0.5, 4.25], [-60, 0.5, 4.25], [-13, 0.5, 4.25]], 9, 14, 2200),
+  lane([[e, 0.5, 5.75], [60, 0.5, 5.75], [13, 0.5, 5.75]], 9, 14, 2400),
+  lane([[-72.4, 0.5, -e], [-72.4, 0.5, 0], [-72.4, 0.5, e]], 9, 20, 2600),
+  lane([[32.6, 0.5, -e], [32.6, 0.5, -60], [32.6, 0.5, 1]], 9, 12, 2800),
 ];
 
 /** Every craft in the lanes as the two lights that can be made out from a distance: white ahead, red behind. */
@@ -240,7 +240,7 @@ const cherry = (() => {
   grow([0, 0, 0], [0.05, 1, 0.02], 0.52, 0.03, 4);
   return m;
 })();
-const trees = [[-4.4, 9.85, 1.05], [9.2, 9.85, 1.25], [-0.2, 10.15, 0.8], [14, 9.7, 1.1], [-15.5, 1.4, 1.2], [14.6, 1.5, 1]] as const;
+const trees = [[-4.4, 7.85, 1.05], [9.2, 7.85, 1.25], [-0.2, 8.15, 0.8], [14, 7.7, 1.1], [-15.5, 1.4, 1.2], [14.6, 1.5, 1]] as const;
 export function orchard(m: Mesh) {
   for (const [x, z, size] of trees) m.copy(cherry, x, 0.4, z, size);
 }
@@ -258,7 +258,7 @@ export function petals(m: Mesh, t: number, action: number) {
 }
 
 export type Shaft = readonly [from: XYZ, to: XYZ, narrow: number, wide: number, strength: number, cold: boolean];
-const lamps: readonly Shaft[] = [[-3.1, 3.13], [8.9, 3.13], [-8.3, 7.67], [5.9, 7.67]].map(([x, z]) => [[x!, 4.1, z!], [x!, 0.1, z!], 0.12, 1.35, 0.3, false] as const);
+const lamps: readonly Shaft[] = [[-3.1, 3.13], [8.9, 3.13], [-8.3, 5.67], [5.9, 5.67]].map(([x, z]) => [[x!, 4.1, z!], [x!, 0.1, z!], 0.12, 1.35, 0.3, false] as const);
 /** Headlamps, street lamps, and searchlights sweeping the underside of the cloud. */
 export function shafts(m: Mesh, t: number, { yaw, eye, close }: Sight, beams: readonly Shaft[]) {
   m.place(0, 0);

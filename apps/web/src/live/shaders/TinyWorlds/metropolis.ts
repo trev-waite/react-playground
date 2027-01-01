@@ -1,3 +1,4 @@
+import { avenue, crossings, curb } from "./avenue";
 import { dice, rod, stroke, turn, turned } from "./craft";
 import { amber, cyan, dome, glassy, glazed, halo, iron, type Lot, mast, oval, pink, pylon, red, round, rounded, screen, shaft, type Site, soot, stand, tenement, tower, vault, violet, walls, warm, zinc } from "./highrise";
 import { materials } from "./materials";
@@ -12,7 +13,7 @@ const ROOTS = -17;
 /** The harbour's surface, below the quay. */
 const TIDE = -2.4;
 /** The harbour's two dry sides. */
-const SHORE = { x: -34.5, z: 20 };
+export const SHORE = { x: -34.5, z: 17 } as const;
 
 const site = (x0: number, x1: number, z0: number, z1: number, top: number, office = false): Site => ({ x0, x1, z0, z1, top, office, seed: Math.round(x0 * 31 + z0 * 17 + top * 7) });
 
@@ -50,7 +51,7 @@ const warren: readonly Site[] = (() => {
 /** Where the suspension bridge runs, and how high its deck is over the quay. */
 export const bridge = { z: 108, deck: 17, from: -34.5, towers: [8, 104] as const };
 /** Masts of screens along the quay. */
-export const pylons = [[24, 14.6, 30], [62, 14.6, 38], [104, 14.6, 31], [-24, 14.6, 25]] as const;
+export const pylons = [[24, 12.2, 30], [62, 12.2, 38], [104, 12.2, 31], [-24, 12.2, 25]] as const;
 const spire = { x: -52, z: -70 };
 const drums = [{ x: 98, z: -126, r: 11.5, top: 196 }, { x: 131, z: -116, r: 11.5, top: 166 }] as const;
 const stacks = [[-132, 128, 74], [-120, 128, 74], [-108, 128, 74]] as const;
@@ -462,34 +463,35 @@ function flyover(m: Mesh) {
   for (let z = 80; z > -EDGE; z -= 15) if (![[-2, 20], [-50, -40], [-100, -90]].some(([a, b]) => z > a! && z < b!)) column(-75, z);
 }
 
-/** Streets along each axis: where the middle runs and how wide the gap between buildings is. */
-const avenues = { x: [[-75, 9], [-30, 9], [30, 9], [80, 9]], z: [[-45, 9], [-95, 9]] } as const;
-
 function ground(m: Mesh) {
   const { x: sx, z: sz } = SHORE;
-  const curb = 0.14;
+  const { half } = crossings, { near, far } = avenue;
   m.material = street;
   const road = (x0: number, x1: number, z0: number, z1: number) => m.face(0x1c1d1f, [x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0]);
   road(-EDGE, EDGE, -EDGE, sz);
   road(-EDGE, sx, sz, EDGE);
   // Pavements: everything between the streets is raised a curb above them.
-  const xs = [-EDGE, ...avenues.x.flatMap(([at, w]) => [at - w / 2, at + w / 2]), EDGE], rows = [[-EDGE, -99.5], [-90.5, -49.5], [-40.5, 2.2], [8.6, 66], [70, EDGE]] as const;
+  const xs = [-EDGE, ...crossings.x.flatMap(at => [at - half, at + half]), EDGE], rows = [[-EDGE, -99.5], [-90.5, -49.5], [-40.5, near], [far, 66], [70, EDGE]] as const;
   m.material = paving;
   const pave = (x0: number, x1: number, z0: number, z1: number) => stand(m, x0, x1, z0, z1, 0, curb, 0x8c8a84);
   for (let i = 0; i < xs.length; i += 2)
     for (const [z0, z1] of rows) {
       const x0 = xs[i]!, x1 = xs[i + 1]!;
-      if (z0 > 8 && x0 > sx) continue;
+      if (z0 >= far && x0 > sx) continue;
       // The finer set brings its own paving.
-      if (x0 < 0 && x1 > 0 && z1 === 2.2) {
-        pave(x0, -11.6, z0, z1);
-        pave(11.6, x1, z0, z1);
-        pave(-11.6, 11.6, z0, -10.6);
+      if (x0 < 0 && x1 > 0 && z1 === near) {
+        pave(x0, -11.5, z0, z1);
+        pave(11.5, x1, z0, z1);
+        pave(-11.5, 11.5, z0, -10.5);
       } else pave(x0, x1, z0, z1);
     }
-  pave(sx, -11.6, 8.6, sz - 1);
-  pave(11.6, EDGE, 8.6, sz - 1);
-  pave(-11.6, 11.6, 10.6, sz - 1);
+  pave(sx, -11.5, far, sz - 1);
+  pave(11.5, EDGE, far, sz - 1);
+  pave(-11.5, 11.5, 10.5, sz - 1);
+  // The avenue's curbstones, up to the finer set's own.
+  m.material = concrete;
+  for (const [x0, x1, z] of [[sx, -11.5, far], [11.5, EDGE, far], [-25.5, -11.5, near - 0.12], [11.5, 25.5, near - 0.12], [34.5, 75.5, near - 0.12], [84.5, EDGE, near - 0.12], [-70.5, -34.5, near - 0.12], [-EDGE, -79.5, near - 0.12]] as const)
+    stand(m, x0, x1, z, z + 0.12, 0, curb + 0.004, 0xa7aaa4);
   // The quay, its wall and the lamps along it.
   m.material = concrete;
   stand(m, sx, EDGE, sz - 1, sz, ROOTS, 0.5, 0x7d7f7c);
@@ -499,6 +501,15 @@ function ground(m: Mesh) {
     rod(m, [x, 0, sz - 1.6], [x, 3.9, sz - 1.6], 0.09, iron, 0.07, 5);
     m.material = lamp;
     m.box(x, 3.9, sz - 1.4, 0.5, 0.2, 0.6, warm);
+    // Beds of clipped hedge and a bench between the lamps, so the quay is plainly a place to walk.
+    const middle = x + 4.5;
+    if (middle > EDGE - 3) continue;
+    m.material = concrete;
+    stand(m, middle - 2.1, middle + 2.1, sz - 2.5, sz - 1.7, curb, curb + 0.24, 0x7d7f7c);
+    m.material = paving;
+    stand(m, middle - 1.95, middle + 1.95, sz - 2.38, sz - 1.82, curb + 0.24, curb + 0.5, 0x4f7a48);
+    m.material = steel;
+    stand(m, middle - 0.9, middle + 0.9, sz - 3.1, sz - 2.85, curb + 0.17, curb + 0.23, 0x8a5a38);
   }
   for (let z = sz + 6; z < EDGE; z += 11) {
     m.material = lamp;
@@ -507,9 +518,9 @@ function ground(m: Mesh) {
   // Street lamps read from above as chains of light.
   const lights = (x: number, z: number) => m.box(x, 4, z, 0.5, 0.1, 0.5, warm);
   m.intensity = 0.8;
-  for (const [at, w] of avenues.x) for (let z = -EDGE + 5; z < (at > sx ? sz : EDGE); z += 10) for (const s of [-1, 1]) lights(at + s * (w / 2 - 1.2), z + s * 2.5);
-  for (const [at, w] of avenues.z) for (let x = -EDGE + 4; x < EDGE; x += 10) for (const s of [-1, 1]) lights(x + s * 2.5, at + s * (w / 2 - 1.2));
-  for (let x = -EDGE + 4; x < EDGE; x += 9) if (Math.abs(x) > 13) for (const [z, out] of [[1.9, 1], [8.9, -1]] as const) {
+  for (const at of crossings.x) for (let z = -EDGE + 5; z < (at > sx ? sz : EDGE); z += 10) for (const s of [-1, 1]) lights(at + s * (half - 1.2), z + s * 2.5);
+  for (const at of crossings.z) for (let x = -EDGE + 4; x < EDGE; x += 10) for (const s of [-1, 1]) lights(x + s * 2.5, at + s * (half - 1.2));
+  for (let x = -EDGE + 4; x < EDGE; x += 9) if (Math.abs(x) > 13) for (const [z, out] of [[near - 0.3, 1], [far + 0.3, -1]] as const) {
     m.material = lamp;
     m.box(x, 3.98, z + out * 1.2, 0.18, 0.03, 0.5, warm);
     m.material = plating;

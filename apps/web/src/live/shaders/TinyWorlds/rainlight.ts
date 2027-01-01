@@ -1,3 +1,4 @@
+import { avenue } from "./avenue";
 import { GLOW, materials as k } from "./materials";
 import type { Shading } from "./scene";
 import { LAYERS } from "./weathering";
@@ -219,12 +220,12 @@ vec3 koi(vec2 p,float t){
 }
 `;
 
-const field = `
+export const lightAt = (name: string) => `
 uniform sampler3D streetLight;
 uniform vec3 streetOrigin;
 uniform vec3 streetSpan;
 // Light in the air at a point: a coarse grid over the city, and a fine one over the block that can be walked.
-vec4 field(vec3 p){
+vec4 ${name}(vec3 p){
   vec3 q=(p-streetOrigin)/streetSpan;
   vec3 edge=min(q,1.-q);
   float inside=smoothstep(0.,.06,min(min(edge.x,edge.z),edge.y+.06));
@@ -234,8 +235,9 @@ vec4 field(vec3 p){
   return mix(vec4(far.rgb*far.rgb${stored},far.a),vec4(near.rgb*near.rgb${stored},near.a),inside);
 }
 `;
+const field = lightAt("field");
 
-const polish = `
+export const polish = `
 float ggx(float nh,float a2){float b=nh*nh*(a2-1.)+1.;return a2/(3.14159*b*b);}
 vec3 glint(vec3 n,vec3 v,vec3 l,float rough,vec3 f0){
   vec3 h=normalize(v+l);
@@ -276,25 +278,29 @@ vec2 rings(vec2 p,float away){
 }
 float flood(vec2 q,float tone){
   float low=texture(grain,q*vec2(.0068,.0092)+.37).r*.86+.07;
-  float gutter=max(1.-abs(q.y-2.42)*2.6,1.-abs(q.y-8.38)*2.6)*step(1.6,q.y);
-  float rut=abs(abs(q.y-5.4)-1.62)-.42,ruts=.16*exp(-5.*rut*rut);
+  float gutter=max(1.-abs(q.y-${f(avenue.near + 0.22)})*2.6,1.-abs(q.y-${f(avenue.far - 0.22)})*2.6)*step(1.6,q.y);
+  float rut=abs(abs(q.y-${f(avenue.middle)})-.75)-.4,ruts=.16*exp(-22.*rut*rut);
   float alley=(1.-smoothstep(1.6,2.4,q.y))*.34*(1.-abs(q.x-1.)*.8);
   return smoothstep(.52,.78,low+.34*max(gutter,0.)+ruts+max(alley,0.)-.34*(tone-.3));
 }
-float stripes(vec2 q,float tone){
-  float w=.02;
+float stripes(vec2 q,float tone,float w){
   float worn=smoothstep(.14,.36,tone+.07);
-  float dash=step(fract(q.x/2.4),.5)*(1.-smoothstep(.045,.045+w,abs(q.y-5.4)));
-  float cross=step(abs(q.x-3.6),1.05)*step(abs(q.y-5.4),2.9)*(1.-smoothstep(.13,.13+w,abs(fract((q.y-5.4)/.62)-.5)*.62));
+  float dash=step(fract(q.x/2.4),.5)*(1.-smoothstep(.045,.045+w,abs(q.y-${f(avenue.middle)})));
+  float across=q.y-${f((avenue.near + avenue.far) / 2)},cross=step(abs(q.x-3.6),1.05)*step(abs(across),1.95)*(1.-smoothstep(.13,.13+w,abs(fract(across/.62)-.5)*.62));
   dash*=step(1.7,abs(q.x-3.6));
-  float stop=(1.-smoothstep(.08,.08+w,abs(q.x-1.75)))*step(5.5,q.y)*step(q.y,8.2);
-  float side=(1.-smoothstep(.03,.03+w,min(abs(q.y-2.9),abs(q.y-7.9))))*step(1.5,abs(q.x-3.6));
-  return max(max(dash,cross),max(stop,side))*worn;
+  // Traffic keeps left, so each way waits on its own side of the crossing.
+  bool left=q.y<${f(avenue.middle)};
+  float stop=(1.-smoothstep(.08,.08+w,abs(q.x-(left?1.95:5.25))))*step(${f(avenue.bay + 0.1)},q.y)*step(q.y,${f(avenue.far - 0.2)})*step(.1,abs(q.y-${f(avenue.middle)}));
+  float bays=1.-smoothstep(.03,.03+w,min(abs(q.y-${f(avenue.bay)}),q.y<${f(avenue.bay)}?abs(fract((q.x-8.05)/3.+.5)-.5)*3.:1.));
+  bays*=step(3.04,abs(q.x-2.05));
+  return max(max(dash,cross),max(stop,bays))*worn;
 }
 vec4 street(vec3 p,vec3 v){
   vec2 q=p.xz;
+  // From above a painted line is thinner than a pixel, so its edge widens to keep it in sight.
+  float soft=clamp(length(fwidth(q))*.7,.02,.10);
   // The layer that ripples lies over this one and hides it.
-  bool road=abs(p.x)<60.&&p.z>2.2&&p.z<8.6,alley=p.x>-.5&&p.x<2.5&&p.z>-10.5&&p.z<2.2;
+  bool road=abs(p.x)<60.&&p.z>${f(avenue.near)}&&p.z<${f(avenue.far)},alley=p.x>-.5&&p.x<2.5&&p.z>-10.5&&p.z<${f(avenue.near)};
   if(p.y<.003&&(road||alley)&&(!riding||length(eye-p)<30.))return vec4(film(vec3(.008)),1.);
   vec4 m=texture(finishes,vec3(q/1.6,${f(LAYERS.asphalt)}));
   float water=flood(q,m.a);
@@ -305,7 +311,7 @@ vec4 street(vec3 p,vec3 v){
   vec2 breeze=vec2(gust,-gust);
   vec2 slope=mix((m.rg-.5)*.55,ripple*.22+breeze*.02,water);
   vec3 n=normalize(vec3(slope.x,1.,slope.y));
-  float paint=p.z>2.2&&p.z<8.6?stripes(q,m.a):0.;
+  float paint=p.z>${f(avenue.near)}&&p.z<${f(avenue.far)}?stripes(q,m.a,soft):0.;
   vec3 base=mix(vec3(.046,.048,.051)*(.35+2.2*m.a)*(.72+.5*water),vec3(.44,.43,.39)*(.45+m.a),paint);
   base*=mix(.52,.30,water);
   vec4 near=field(p+vec3(0.,.42,0.));
@@ -457,7 +463,7 @@ vec3 environs(vec3 p,vec3 r,float blur){
   }
   // Lanterns of the street lamps, each a long tile of light.
   for(int i=0;i<2;i++){
-    vec3 lamp=vec3(i==0?8.9:5.9,4.12,i==0?3.13:7.67)-p;
+    vec3 lamp=vec3(i==0?8.9:5.9,4.12,i==0?3.13:5.67)-p;
     float t=lamp.y/max(.05,r.y);
     vec2 d=abs(p.xz+r.xz*t-p.xz-lamp.xz)-vec2(.09,.25);
     float e=max(d.x,d.y),soft=.03+blur*2.5;
