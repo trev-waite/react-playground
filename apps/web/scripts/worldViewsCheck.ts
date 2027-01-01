@@ -70,7 +70,9 @@ try {
       const pixels = () => new Uint8Array(width * height * 4);
       let engine: ReturnType<typeof renderer> | null = null;
 
-      function draw(view: Scene.Camera, into: Uint8Array) {
+      /** Draws in a frame of its own, as the card does: the page's limits are for one frame. */
+      async function draw(view: Scene.Camera, into: Uint8Array) {
+        await new Promise(requestAnimationFrame);
         engine!.paint(view, 0, true);
         gl!.readPixels(0, 0, width, height, gl!.RGBA, gl!.UNSIGNED_BYTE, into);
       }
@@ -146,12 +148,12 @@ try {
           again = pixels(),
           nudged = pixels();
         // The first frame after a load can still be settling its textures.
-        draw(candidates[0]![1], first);
+        await draw(candidates[0]![1], first);
         for (const [name, view, moved] of candidates) {
-          draw(view, first);
+          await draw(view, first);
           const png = save ? canvas.toDataURL("image/png") : undefined;
-          draw(view, again);
-          draw(moved, nudged);
+          await draw(view, again);
+          await draw(moved, nudged);
           results.push({ world: scene.name, name, repeat: difference(first, again), flicker: difference(first, nudged), png });
         }
       }
