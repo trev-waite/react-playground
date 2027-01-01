@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
-import { aerodyne, circuit, lean } from "./aerodyne";
-import { avenue } from "./avenue";
+import { aerodyne, circuit, lean, parked } from "./aerodyne";
+import { avenue, crossings, curb } from "./avenue";
 import { coupe } from "./coupe";
 import { Cable, fall, gravity, rigging, Rooftops, terminal } from "./downpour";
 import { hover } from "./hover";
 import { Mesh, STRIDE } from "./mesh";
-import { beacons, bridge, expressway, occupied, pylons } from "./metropolis";
-import { block, nightshift } from "./nightshift";
-import { shoe } from "./pedestrians";
+import { beacons, beds, bridge, expressway, occupied, posts, pylons } from "./metropolis";
+import { bay03, bay07, block, nightshift } from "./nightshift";
+import { pedestrians, shoe } from "./pedestrians";
 import { traffic } from "./skyway";
 
 const set = new Mesh(70000);
@@ -131,22 +131,40 @@ test("the road off the bridge bends smoothly and clears every building beside it
   expect(occupied(-75, bridge.deck, 0, 0)).toBe(true);
 });
 
-test("the road is as wide as its cars need: a parked one fits the bay, and a moving one has a real lane's room", () => {
-  const car = new Mesh(70000), metres = 2;
-  coupe(car);
-  // It is built about its own middle.
-  const wide = car.vertices().reduce((most, v, i) => (i % STRIDE ? most : Math.max(most, Math.abs(v))), 0) * 2 * metres;
-  expect(wide).toBeGreaterThan(1.8);
-  expect(wide).toBeLessThan(2.3);
-  expect((avenue.bay - avenue.near) * metres).toBeGreaterThan(wide);
-  for (const lane of [avenue.middle - avenue.bay, avenue.far - avenue.middle]) {
+test("parked cars stand inside their bay, and traffic on the avenue keeps inside a lane of real width", () => {
+  const metres = 2, { near, bay, middle, far } = avenue;
+  for (const [build, at] of [[coupe, bay07], [parked, bay03]] as const) {
+    const car = new Mesh(70000);
+    car.place(at.x, at.z, at.heading);
+    build(car);
+    const z = car.vertices().filter((_, i) => i % STRIDE === 2);
+    expect(z.reduce((a, b) => Math.min(a, b))).toBeGreaterThan(near);
+    expect(z.reduce((a, b) => Math.max(a, b))).toBeLessThan(bay);
+  }
+  for (const lane of [middle - bay, far - middle]) {
     expect(lane * metres).toBeGreaterThanOrEqual(2.75);
     expect(lane * metres).toBeLessThanOrEqual(3.6);
   }
+  const lights = new Mesh(4800), half = 0.5, ways = new Set<boolean>();
+  for (let t = 0; t < 30; t += 0.5) {
+    lights.clear();
+    traffic(lights, t, { yaw: 0 });
+    const v = lights.vertices();
+    for (let i = 0; i < v.length; i += STRIDE * 6) {
+      const [x, y, z] = [0, 1, 2].map(k => (v[i + k]! + v[i + STRIDE * 2 + k]!) / 2) as [number, number, number];
+      // At the junctions others drive across.
+      if (Math.abs(y - 0.5) > 0.1 || z < near || z > far || crossings.x.some(at => Math.abs(x - at) < crossings.half)) continue;
+      const left = z < middle;
+      ways.add(left);
+      expect(z - half).toBeGreaterThan(left ? bay : middle);
+      expect(z + half).toBeLessThan(left ? middle : far);
+    }
+  }
+  expect(ways.size).toBe(2);
 });
 
-test("nobody on foot walks through the parked car, a screen tower, a bollard or the bus stop, and there is a way past each", () => {
-  const { floor } = nightshift.walk!, feet = [...pylons.map(([x, z]) => [x, z, 2.6] as const), [6.55, 2.86, 0.45] as const, [-5.45, 2.86, 0.45] as const, [-7.4, 2.02, 0.08] as const, [7.8, 2.02, 0.08] as const, [-0.6, 7.9, 0.15] as const];
+test("nobody on foot walks through the parked car, a screen tower, a bollard, a hedge, a bench, a lamp post or the bus stop, and there is a way past each", () => {
+  const { floor } = nightshift.walk!, feet = [...pylons.map(([x, z]) => [x, z, 2.6] as const), [6.55, 2.86, 0.45] as const, [-5.45, 2.86, 0.45] as const, [-7.4, 2.02, 0.08] as const, [7.8, 2.02, 0.08] as const, [-0.6, 7.9, 0.15] as const, [beds.x[4]!, 14.9, 0.3] as const, [beds.x[4]!, 14, 0.1] as const, [posts.x[20]!, posts.z[1], 0.05] as const];
   for (const [x, z, r] of feet) {
     for (let a = 0; a < 6.28; a += 0.3) expect(floor(x + r * Math.cos(a), z + r * Math.sin(a)), `${x}, ${z}`).toBeUndefined();
     for (let at = x - 5; at <= x + 5; at += 0.25) expect(floor(at, avenue.middle), `road beside ${x}`).toBe(0);
@@ -160,6 +178,15 @@ test("the busiest view of the city still fits the buffer it is drawn from", () =
       air.clear();
       nightshift.mist!(air, t, 0, sight);
       expect(air.vertices().buffer).toBe(buffer);
+    }
+});
+
+test("everyone out walking keeps to the pavement they are drawn on", () => {
+  const { floor } = nightshift.walk!;
+  for (const { pose } of pedestrians)
+    for (let t = 0; t < 60; t += 0.1) {
+      const { x, z } = pose(t, 0);
+      expect(floor(x, z), `${x.toFixed(1)}, ${z.toFixed(1)}`).toBe(curb);
     }
 });
 

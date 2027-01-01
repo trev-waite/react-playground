@@ -14,6 +14,11 @@ const ROOTS = -17;
 const TIDE = -2.4;
 /** The harbour's two dry sides. */
 export const SHORE = { x: -34.5, z: 17 } as const;
+const every = (from: number, step: number, to: number) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step);
+/** Where the quay's hedges and the benches in front of them have their middles, and how far each reaches from there. */
+export const beds = { x: every(SHORE.x + 10.5, 9, EDGE - 3), hedge: { half: 2.1, z: [SHORE.z - 2.5, SHORE.z - 1.7] }, bench: { half: 0.9, z: [SHORE.z - 3.1, SHORE.z - 2.85] } } as const;
+/** Lamp posts down both sides of the avenue, past the finer set's own. */
+export const posts = { x: every(-EDGE + 4, 9, EDGE).filter(x => Math.abs(x) > 13), z: [avenue.near - 0.3, avenue.far + 0.3] } as const;
 
 const site = (x0: number, x1: number, z0: number, z1: number, top: number, office = false): Site => ({ x0, x1, z0, z1, top, office, seed: Math.round(x0 * 31 + z0 * 17 + top * 7) });
 
@@ -491,7 +496,7 @@ function ground(m: Mesh) {
   // The avenue's curbstones, up to the finer set's own.
   m.material = concrete;
   for (const [x0, x1, z] of [[sx, -11.5, far], [11.5, EDGE, far], [-25.5, -11.5, near - 0.12], [11.5, 25.5, near - 0.12], [34.5, 75.5, near - 0.12], [84.5, EDGE, near - 0.12], [-70.5, -34.5, near - 0.12], [-EDGE, -79.5, near - 0.12]] as const)
-    stand(m, x0, x1, z, z + 0.12, 0, curb + 0.004, 0xa7aaa4);
+    stand(m, x0, x1, z - 0.004, z + 0.124, 0, curb + 0.004, 0xa7aaa4);
   // The quay, its wall and the lamps along it.
   m.material = concrete;
   stand(m, sx, EDGE, sz - 1, sz, ROOTS, 0.5, 0x7d7f7c);
@@ -501,15 +506,17 @@ function ground(m: Mesh) {
     rod(m, [x, 0, sz - 1.6], [x, 3.9, sz - 1.6], 0.09, iron, 0.07, 5);
     m.material = lamp;
     m.box(x, 3.9, sz - 1.4, 0.5, 0.2, 0.6, warm);
-    // Beds of clipped hedge and a bench between the lamps, so the quay is plainly a place to walk.
-    const middle = x + 4.5;
-    if (middle > EDGE - 3) continue;
+  }
+  // Clipped hedges and benches between the lamps, so the quay is plainly a place to walk.
+  const { hedge, bench } = beds;
+  for (const x of beds.x) {
     m.material = concrete;
-    stand(m, middle - 2.1, middle + 2.1, sz - 2.5, sz - 1.7, curb, curb + 0.24, 0x7d7f7c);
+    stand(m, x - hedge.half, x + hedge.half, ...hedge.z, curb, curb + 0.24, 0x7d7f7c);
     m.material = paving;
-    stand(m, middle - 1.95, middle + 1.95, sz - 2.38, sz - 1.82, curb + 0.24, curb + 0.5, 0x4f7a48);
+    stand(m, x - hedge.half + 0.15, x + hedge.half - 0.15, hedge.z[0] + 0.12, hedge.z[1] - 0.12, curb + 0.24, curb + 0.5, 0x4f7a48);
+    for (const s of [-1, 1]) stand(m, x + s * 0.7 - 0.05, x + s * 0.7 + 0.05, bench.z[0] + 0.03, bench.z[1] - 0.03, curb, curb + 0.17, 0x3a3d3e);
     m.material = steel;
-    stand(m, middle - 0.9, middle + 0.9, sz - 3.1, sz - 2.85, curb + 0.17, curb + 0.23, 0x8a5a38);
+    stand(m, x - bench.half, x + bench.half, ...bench.z, curb + 0.17, curb + 0.23, 0x8a5a38);
   }
   for (let z = sz + 6; z < EDGE; z += 11) {
     m.material = lamp;
@@ -520,7 +527,8 @@ function ground(m: Mesh) {
   m.intensity = 0.8;
   for (const at of crossings.x) for (let z = -EDGE + 5; z < (at > sx ? sz : EDGE); z += 10) for (const s of [-1, 1]) lights(at + s * (half - 1.2), z + s * 2.5);
   for (const at of crossings.z) for (let x = -EDGE + 4; x < EDGE; x += 10) for (const s of [-1, 1]) lights(x + s * 2.5, at + s * (half - 1.2));
-  for (let x = -EDGE + 4; x < EDGE; x += 9) if (Math.abs(x) > 13) for (const [z, out] of [[near - 0.3, 1], [far + 0.3, -1]] as const) {
+  for (const x of posts.x) for (const [side, z] of posts.z.entries()) {
+    const out = side ? -1 : 1;
     m.material = lamp;
     m.box(x, 3.98, z + out * 1.2, 0.18, 0.03, 0.5, warm);
     m.material = plating;

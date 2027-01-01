@@ -23,7 +23,7 @@ const walkers: readonly Walker[] = [
   { left: -8.3, right: -1.1, z: 0.66, depth: 0.5, speed: 0.66, from: 9.4, coat: 0x23282e, umbrella: 0xdfeef2, clear: true },
   { left: 3.4, right: 9.3, z: 0.58, depth: 0.5, speed: 0.6, from: 2.6, coat: 0x6d5a3c, umbrella: 0x15181c, clear: false },
   { left: -3, right: 5.3, z: 7, depth: 0.34, speed: 0.72, from: 6, coat: 0x1d3540, umbrella: 0xdfeef2, clear: true },
-  { left: -7.6, right: 1.7, z: 0.5, depth: 0.84, speed: 0.7, from: 14.4, coat: 0x54262a, umbrella: 0x7c1d1f, clear: false },
+  { left: -7.6, right: -0.9, z: 0.5, depth: 0.84, speed: 0.7, from: 14.4, coat: 0x54262a, umbrella: 0x7c1d1f, clear: false },
 ];
 
 /** Round a long oval on the pavement. */

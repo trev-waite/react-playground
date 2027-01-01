@@ -1,4 +1,4 @@
-import { avenue } from "./avenue";
+import { avenue, crossings } from "./avenue";
 import { GLOW, materials as k } from "./materials";
 import type { Shading } from "./scene";
 import { LAYERS } from "./weathering";
@@ -293,7 +293,9 @@ float stripes(vec2 q,float tone,float w){
   float stop=(1.-smoothstep(.08,.08+w,abs(q.x-(left?1.95:5.25))))*step(${f(avenue.bay + 0.1)},q.y)*step(q.y,${f(avenue.far - 0.2)})*step(.1,abs(q.y-${f(avenue.middle)}));
   float bays=1.-smoothstep(.03,.03+w,min(abs(q.y-${f(avenue.bay)}),q.y<${f(avenue.bay)}?abs(fract((q.x-8.05)/3.+.5)-.5)*3.:1.));
   bays*=step(3.04,abs(q.x-2.05));
-  return max(max(dash,cross),max(stop,bays))*worn;
+  // Nothing is painted where another street crosses.
+  float open=${crossings.x.map(at => `step(${f(crossings.half)},abs(q.x-(${f(at)})))`).join("*")};
+  return max(max(dash,cross),max(stop,bays))*worn*open;
 }
 vec4 street(vec3 p,vec3 v){
   vec2 q=p.xz;

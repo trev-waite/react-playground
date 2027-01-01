@@ -6,7 +6,7 @@ import { dice, disc, rod, slab, stroke, strip, turn, turned } from "./craft";
 import { Cable, drips, rain, rigging, Rooftops, steam } from "./downpour";
 import { amber, cyan, grow, iron, pink, red, round, shaft, soot, vault, violet, zinc } from "./highrise";
 import { Mesh, type XYZ } from "./mesh";
-import { metropolis, pylons, SHORE } from "./metropolis";
+import { beds, metropolis, posts, pylons, SHORE } from "./metropolis";
 import { pedestrians, strides } from "./pedestrians";
 import { citylight } from "./citylight";
 import { coupe, glazing } from "./coupe";
@@ -762,6 +762,9 @@ function pavement(m: Mesh) {
   }
 }
 
+/** Where the two parked cars stand, nose along the avenue: the coupe outside the noodle bar, the other by the shops. */
+export const bay07 = { x: 6.55, z: 2.86, heading: Math.PI / 2 } as const, bay03 = { x: -5.45, z: 2.86, heading: Math.PI / 2 } as const;
+
 /** Posts, wires, bins and the other things a street collects. */
 function clutter(m: Mesh) {
   const random = dice(1337);
@@ -780,13 +783,13 @@ function clutter(m: Mesh) {
   for (let i = 0; i < 9; i++) rod(m, [0, 1.3 + i * 0.4, 0], [i % 2 ? 0.28 : -0.28, 1.3 + i * 0.4, 0], 0.014, zinc, 0.014, 5);
   m.place(0, 0);
 
-  m.place(-5.45, 2.86, Math.PI / 2);
+  m.place(bay03.x, bay03.z, bay03.heading);
   parked(m);
   // Bins, bags and crates in the alley.
   m.place(1.9, -5.2, 0.05);
   m.material = steel;
   slab(m, 0, 0.1, 0, 0.6, 0.44, 1, 0.04, 0x2f5a4e);
-  m.face(0x274b41, [-0.32, 0.56, 0.52], [0.32, 0.64, 0.52], [0.32, 0.64, -0.52], [-0.32, 0.56, -0.52]);
+  m.box(0, 0.54, 0, 0.64, 0.05, 1.04, 0x274b41);
   m.material = rubber;
   for (const x of [-0.2, 0.2]) for (const z of [-0.38, 0.38]) rod(m, [x - 0.03, 0.07, z], [x + 0.03, 0.07, z], 0.07, soot, 0.07, 10);
   const sacks: [number, number, number][] = [[1.95, -3.95, 0.25], [1.6, -4.05, 0.2], [2.1, -3.6, 0.19], [10.75, -4.2, 0.27], [10.6, -4.75, 0.2]];
@@ -834,8 +837,6 @@ function clutter(m: Mesh) {
   m.place(0, 0);
 }
 
-/** Where the coupe is parked: nose along the avenue, outside the noodle bar. */
-const bay07 = { x: 6.55, z: 2.86, heading: Math.PI / 2 };
 const headlamps = [-0.29, 0.29].map((x): Shaft => [[bay07.x + 1.1, 0.11, bay07.z - x], [bay07.x + 4.3, 0.02, bay07.z - x * 1.9], 0.05, 0.62, 0.34, true]);
 const windows = new Mesh(900);
 windows.place(bay07.x, bay07.z, bay07.heading);
@@ -943,6 +944,8 @@ function floor(x: number, z: number) {
   const inside = Math.abs(x) < 11.5;
   if (z > SHORE.z - 1.6 || z < (inside ? -9.9 : -0.4) || Math.abs(x) > 140 || (x < -34 && z > 10.4)) return;
   for (const [x0, x1, z0, z1] of solid) if (x > x0 && x < x1 && z > z0 && z < z1) return;
+  const past = Math.abs(x) > 13 && posts.z.some(at => Math.abs(z - at) < 0.1) && posts.x.some(at => Math.abs(x - at) < 0.1);
+  if (past || [beds.hedge, beds.bench].some(({ half, z: [z0, z1] }) => z > z0 - 0.1 && z < z1 + 0.1 && beds.x.some(at => Math.abs(x - at) < half + 0.1))) return;
   const { near, far } = avenue, { half } = crossings;
   const road = (z > near && z < far) || (z <= near && x > -0.5 && x < 2.5) || (z < far && crossings.x.some(at => Math.abs(x - at) < half));
   return road ? 0 : curb;

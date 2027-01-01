@@ -509,13 +509,15 @@ const water = `  if(m==${k.water}&&n.y<.5)return depths(p,n);
 `;
 // The pavement is shaded just as the finer set shades its own, so nothing shows where one stops and the other starts.
 const pavement = `${lightAt("ground")}vec4 slabs(vec3 p,vec3 v,vec3 n,vec3 base){
-  vec4 around=ground(p+n*.52),map=texture(finishes,vec3(p.xz/2.4,${f(LAYERS.paving)}));
+  vec4 map=texture(finishes,vec3(p.xz/2.4,${f(LAYERS.paving)}));
+  vec2 s=(map.rg-.5)*1.1;
+  n=normalize(n+vec3(s.x,0.,s.y));
+  vec4 around=ground(p+n*.52);
   float soaked=smoothstep(.10,.52,around.a),pores=clamp((map.b-.5)/.4,0.,1.);
   float pool=smoothstep(.52,.70,texture(grain,p.xz*.0139+.6).r-.2*(map.a-.5))*soaked;
   base*=(.18+1.64*map.a*map.a+.55*map.a)*mix(1.,mix(1.,.34,pores),soaked)*(1.-.35*pool);
   float rough=max(.06,mix(map.b*mix(1.,mix(.42,.62,pores),soaked),.07,pool));
-  vec2 s=(map.rg-.5)*1.1;
-  n=normalize(mix(normalize(n+vec3(s.x,0.,s.y)),vec3(0.,1.,0.),pool));
+  n=normalize(mix(n,vec3(0.,1.,0.),pool));
   vec3 near=around.rgb,ambient=dome*(.22+.78*around.a)*(.72+.28*n.y),l=normalize(vec3(.8,1.,.25)),r=reflect(-v,n);
   vec3 c=base*(near+ambient)+skylight()*vec3(.27,.365,.425)*(base*max(dot(n,l),0.)*.8+glint(n,v,l,max(rough,.22),vec3(.04))*.55);
   vec3 seen=ground(p+r*(1.15+.9*(1.-rough))).rgb*(1.35-.5*rough)+mix(ambient*1.4,cloud(r),(1.-rough)*around.a);
