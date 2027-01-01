@@ -127,9 +127,9 @@ async function collapseToolbars(page: Page) {
 }
 
 type Edges = { top: number; right: number; bottom: number; left: number };
-type MorphSample = { progress: number; shutting: boolean; clip: string; box: Edges };
+type MorphSample = { progress: number; shutting: boolean; drawn: Edges; box: Edges };
 
-/** Records the code sheet's morph at every frame from now until it has opened and closed again: its progress, its clip, and its box. */
+/** Records the code sheet's morph at every frame from now until it has opened and closed again: its progress, its bar, and the box the bar grows to fill. */
 function recordSheetMorph(page: Page) {
   return page.evaluate(() => {
     const samples: MorphSample[] = [];
@@ -139,13 +139,17 @@ function recordSheetMorph(page: Page) {
       const sheet = document.querySelector("dialog");
       opened ||= Boolean(sheet?.open);
       if (opened && !sheet?.open) return;
-      if (sheet?.open && sheet.style.clipPath) {
-        const { top, right, bottom, left } = sheet.getBoundingClientRect();
+      const bar = sheet?.firstElementChild as HTMLElement | null | undefined;
+      if (sheet?.open && bar?.style.inset) {
+        const edges = (element: Element) => {
+          const { top, right, bottom, left } = element.getBoundingClientRect();
+          return { top, right, bottom, left };
+        };
         samples.push({
-          progress: Number.parseFloat(sheet.style.getPropertyValue("--morph-progress")),
+          progress: Number.parseFloat(bar.style.getPropertyValue("--morph-progress")),
           shutting: sheet.hasAttribute("data-shutting"),
-          clip: sheet.style.clipPath,
-          box: { top, right, bottom, left },
+          drawn: edges(bar),
+          box: edges(sheet),
         });
       }
       requestAnimationFrame(log);
@@ -162,13 +166,10 @@ function recordSheetMorph(page: Page) {
 async function sheetMorphStray(page: Page, bar: Edges): Promise<{ opening: number; closing: number; stray: number }> {
   const samples = await page.evaluate(() => (window as unknown as { sheetMorph: MorphSample[] }).sheetMorph);
   let stray = 0;
-  for (const { progress, clip, box } of samples) {
-    // inset() as the browser gives it back: one to four lengths, the missing ones copied as in `margin`.
-    const [top = NaN, right = top, bottom = top, left = right] = (/^inset\(([^)]*?) round /.exec(clip)?.[1] ?? "").split(" ").map(Number.parseFloat);
-    const drawn = { top: box.top + top, right: box.right - right, bottom: box.bottom - bottom, left: box.left + left };
+  for (const { progress, drawn, box } of samples) {
     for (const side of ["top", "right", "bottom", "left"] as const) {
       const off = Math.abs(drawn[side] - (bar[side] + (box[side] - bar[side]) * progress));
-      // An unreadable clip or progress is as far off as can be.
+      // An unreadable progress is as far off as can be.
       stray = Number.isNaN(off) ? Infinity : Math.max(stray, off);
     }
   }
@@ -1423,7 +1424,7 @@ async function checkCollapsedToolbars() {
   await article.getByRole("button", { name: "Code" }).tap();
   await page.locator("dialog[open]").waitFor({ timeout: SETTLE_TIMEOUT_MS });
   // Grown, if it grows at all: the samples below say whether it did.
-  if (await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined)) {
+  if (await comesTrue(page, () => document.querySelector<HTMLElement>("dialog[open] > div")?.style.getPropertyValue("--morph-progress") === "1", undefined)) {
     const rest = await page.locator("dialog[open]").evaluate(sheet => sheet.getBoundingClientRect().bottom);
     if (Math.abs(rest - bar.bottom) > 0.5) {
       failures.push(`${shown}'s code sheet should rest on the caption bar's bottom edge, as one surface; it rests ${(bar.bottom - rest).toFixed(1)}px above it.`);
@@ -1453,7 +1454,7 @@ async function checkCollapsedToolbars() {
 
   // Escape shrinks the sheet; a second Escape as it shrinks the browser lets no page stop, which closes it at once, with focus still back on Code.
   await article.getByRole("button", { name: "Code" }).tap();
-  await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined);
+  await comesTrue(page, () => document.querySelector<HTMLElement>("dialog[open] > div")?.style.getPropertyValue("--morph-progress") === "1", undefined);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   const escaped = await comesTrue(page, () => {
@@ -1464,7 +1465,7 @@ async function checkCollapsedToolbars() {
 
   // Turned on its side with the sheet open, the phone shows the whole sheet, which then closes.
   await article.getByRole("button", { name: "Code" }).tap();
-  if (!(await comesTrue(page, () => document.querySelector<HTMLDialogElement>("dialog[open]")?.style.getPropertyValue("--morph-progress") === "1", undefined))) {
+  if (!(await comesTrue(page, () => document.querySelector<HTMLElement>("dialog[open] > div")?.style.getPropertyValue("--morph-progress") === "1", undefined))) {
     const state = await page.evaluate(() => `open: ${Boolean(document.querySelector("dialog[open]"))}, at ${location.pathname}`);
     failures.push(`${shown}'s code sheet should open and grow again once escaped (${state}).`);
     await page.close();

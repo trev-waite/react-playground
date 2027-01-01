@@ -204,6 +204,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
           card={codeCard}
           attempt={code.attempt}
           open={codeOpen}
+          theme={codeCard.surface[theme].theme}
           onDismiss={sheet.abandon}
           onClose={sheet.closed}
           from={() => {

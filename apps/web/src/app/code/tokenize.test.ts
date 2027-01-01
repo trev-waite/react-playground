@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { tokenize } from "./tokenize";
+import { BLOCK_LINES } from "./codeBlocks";
+import { tokenizeBlocks, type CodeLanguage, type Run } from "./tokenize";
+
+async function tokenize(code: string, language: CodeLanguage) {
+  const lines: Run[][] = [];
+  for await (const block of tokenizeBlocks(code, language)) lines.push(...block);
+  return lines;
+}
 
 const join = (lines: { content: string }[][]) => lines.map(line => line.map(run => run.content).join("")).join("\n");
 
@@ -19,5 +26,15 @@ describe("tokenize", () => {
     const lines = await tokenize(".a {\n  color: red;\n}", "css");
     expect(lines).toHaveLength(3);
     expect(lines.flat().some(run => run.color?.startsWith("var(--code-token-"))).toBe(true);
+  });
+
+  test("carries on from one block to the next, as inside a comment or a template", async () => {
+    const inside = Array.from({ length: BLOCK_LINES + 5 }, (_, index) => `const a${index} = 1;`);
+    const colorsOf = (lines: Run[][]) => new Set(lines.flat().map(run => run.color));
+    for (const [open, close] of [["/*", "*/"], ["const s = `", "`;"]]) {
+      const lines = await tokenize([open, ...inside, close, "const b = 1;"].join("\n"), "tsx");
+      expect(colorsOf(lines.slice(1, 1 + inside.length)).size).toBe(1);
+      expect(colorsOf(lines.slice(-1)).size).toBeGreaterThan(1);
+    }
   });
 });

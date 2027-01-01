@@ -32,9 +32,12 @@ export function useCodeSheet() {
   /** Each card's tries again so far, kept when the toast is dismissed, so pressing Code again never resets the count. */
   const tries = useRef(new Map<string, number>());
 
-  function returnFocus() {
+  /** Back to the Code button, with no ring when a touch sent it there: Safari would show one for any focus a script gives. */
+  function returnFocus(byTouch = false) {
     const target = origin.current;
-    if (target?.isConnected) target.focus({ preventScroll: true });
+    const options: FocusOptions & { focusVisible?: boolean } = { preventScroll: true };
+    if (byTouch) options.focusVisible = false;
+    if (target?.isConnected) target.focus(options);
   }
 
   function load(card: CodeSlug, retries: number) {
@@ -118,9 +121,9 @@ export function useCodeSheet() {
       returnFocus();
     },
     /** The dialog has closed, by the reader or for a failure. Focus returns to Code unless the toast now holds it. */
-    closed: () => {
+    closed: (byTouch: boolean) => {
       setCode(current => current && { ...current, open: false });
-      if (!failing.current) returnFocus();
+      if (!failing.current) returnFocus(byTouch);
     },
   };
 }

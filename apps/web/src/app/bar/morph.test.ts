@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { insetWithin, mixShape, MORPH_PHASES, morphFrame, type Shape } from "./morph";
+import { insetWithin, mixShape, MORPH_PHASES, morphFrame, type Edges } from "./morph";
 
 describe("morphFrame", () => {
   test("starts in the leaving form and ends in the arriving one", () => {
@@ -27,13 +27,13 @@ describe("morphFrame", () => {
 });
 
 describe("mixShape", () => {
-  const bar: Shape = { top: 718, right: 416, bottom: 780, left: 24, radius: 32 };
-  const sheet: Shape = { top: 70, right: 432, bottom: 780, left: 8, radius: 32 };
+  const bar: Edges = { top: 718, right: 416, bottom: 780, left: 24 };
+  const sheet: Edges = { top: 70, right: 432, bottom: 780, left: 8 };
 
   test("runs from one form's outline to the other's", () => {
     expect(mixShape(bar, sheet, 0)).toEqual(bar);
     expect(mixShape(bar, sheet, 1)).toEqual(sheet);
-    expect(mixShape(bar, sheet, 0.5)).toEqual({ top: 394, right: 424, bottom: 780, left: 16, radius: 32 });
+    expect(mixShape(bar, sheet, 0.5)).toEqual({ top: 394, right: 424, bottom: 780, left: 16 });
   });
 
   test("an edge the two share stays put, so the sheet grows straight up out of the bar", () => {

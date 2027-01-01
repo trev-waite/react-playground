@@ -5,15 +5,18 @@ type Pending = { resolve: (lines: Run[][]) => void; reject: (error: Error) => vo
 
 let worker: Worker | null = null;
 let nextId = 0;
-const pending = new Map<number, Pending>();
+/** Asks not yet answered, by file and block. */
+const pending = new Map<string, Pending>();
+const keyOf = (id: number, block: number) => `${id}:${block}`;
 
-/** The highlighting worker, started on first use. If it dies, every waiting file falls back to plain text and the next ask starts a new one. */
+/** The highlighting worker, started on first use. If it dies, every waiting block stays plain text and the next ask starts a new one. */
 function highlighter(): Worker {
   if (worker) return worker;
   const started = new Worker(new URL("./highlightWorker.ts", import.meta.url), { type: "module" });
   started.onmessage = ({ data }: MessageEvent<HighlightResult>) => {
-    const waiting = pending.get(data.id);
-    pending.delete(data.id);
+    const key = keyOf(data.id, data.block);
+    const waiting = pending.get(key);
+    pending.delete(key);
     if ("lines" in data) waiting?.resolve(data.lines);
     else waiting?.reject(new Error(data.error));
   };
@@ -31,14 +34,19 @@ export function languageOf(fileName: string): CodeLanguage {
   return fileName.endsWith(".css") ? "css" : "tsx";
 }
 
-/** The file's lines as colored runs, worked out in the highlighting worker. */
-export function highlight(code: string, language: CodeLanguage): Promise<Run[][]> {
-  return new Promise((resolve, reject) => {
-    const id = ++nextId;
-    pending.set(id, { resolve, reject });
-    const request: HighlightRequest = { id, code, language };
-    highlighter().postMessage(request);
-  });
+/** Gives a file's blocks as lines of colored runs, each worked out in the highlighting worker when it is asked for. */
+export function highlight(code: string, language: CodeLanguage): (block: number) => Promise<Run[][]> {
+  const id = ++nextId;
+  let sentTo: Worker | null = null;
+  const send = (request: HighlightRequest) => highlighter().postMessage(request);
+  return block =>
+    new Promise((resolve, reject) => {
+      // A worker started since the last ask has not seen the file.
+      if (sentTo !== highlighter()) send({ id, code, language });
+      sentTo = highlighter();
+      pending.set(keyOf(id, block), { resolve, reject });
+      send({ id, block });
+    });
 }
 
 let warmed = false;
@@ -47,6 +55,6 @@ let warmed = false;
 export function warmHighlighter(): void {
   if (warmed) return;
   warmed = true;
-  highlight("export const a = <b className={c}>d</b>;", "tsx").catch(() => {});
-  highlight(".a { color: red; }", "css").catch(() => {});
+  highlight("export const a = <b className={c}>d</b>;", "tsx")(0).catch(() => {});
+  highlight(".a { color: red; }", "css")(0).catch(() => {});
 }

@@ -1,15 +1,39 @@
-import { tokenize, type CodeLanguage, type Run } from "./tokenize";
+import { tokenizeBlocks, type CodeLanguage, type Run } from "./tokenize";
 
-export type HighlightRequest = { id: number; code: string; language: CodeLanguage };
-export type HighlightResult = { id: number; lines: Run[][] } | { id: number; error: string };
+/** A file, sent once, and then an ask for each of its blocks as the reader nears it. */
+export type HighlightRequest = { id: number; code: string; language: CodeLanguage } | { id: number; block: number };
+export type HighlightResult = { id: number; block: number; lines: Run[][] } | { id: number; block: number; error: string };
+
+/** A file's blocks so far, and the work on it, one ask after another. */
+type Reading = { rest: AsyncGenerator<Run[][], void>; done: Run[][][]; turn: Promise<void> };
+
+const files = new Map<number, Reading>();
+
+/** Works the file out as far as `block`, and no further. */
+async function readTo(file: Reading, block: number): Promise<void> {
+  while (file.done.length <= block) {
+    const next = await file.rest.next();
+    if (next.done) return;
+    file.done.push(next.value);
+  }
+}
 
 /** Highlights off the main thread: compiling a grammar's patterns would otherwise freeze the sheet for a long moment. */
 self.onmessage = async ({ data }: MessageEvent<HighlightRequest>) => {
+  if ("code" in data) {
+    files.set(data.id, { rest: tokenizeBlocks(data.code, data.language), done: [], turn: Promise.resolve() });
+    return;
+  }
+  const { id, block } = data;
+  const answer = (result: HighlightResult) => self.postMessage(result);
   try {
-    const result: HighlightResult = { id: data.id, lines: await tokenize(data.code, data.language) };
-    self.postMessage(result);
+    const file = files.get(id);
+    if (!file) throw new Error("The file was never sent");
+    await (file.turn = file.turn.then(() => readTo(file, block)));
+    const lines = file.done[block];
+    if (!lines) throw new Error("The file has no such block");
+    answer({ id, block, lines });
   } catch (error) {
-    const result: HighlightResult = { id: data.id, error: error instanceof Error ? error.message : "Highlighting failed" };
-    self.postMessage(result);
+    answer({ id, block, error: error instanceof Error ? error.message : "Highlighting failed" });
   }
 };

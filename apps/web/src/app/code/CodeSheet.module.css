@@ -1,4 +1,5 @@
-/* Code colors: ink for names, a quiet grey for structure, the accent for strings. */
+/* The sheet is the box its bar rests and morphs in, and slides in with where it does not morph: nothing of it shows.
+   Code colors: ink for names, a quiet grey for structure, the accent for strings. */
 .sheet {
   --code-surface: #f5f6f8;
   --code-foreground: var(--shell-ink);
@@ -13,6 +14,10 @@
   --code-token-function: var(--shell-ink);
   --code-token-parameter: var(--shell-ink);
   --sheet-travel: var(--space-4) 0;
+  /* Too faint to show. At 0 itself Safari drops the layers, and builds them again midway through the morph, which shows as a hitch. */
+  --sheet-unseen: 0.001;
+  --sheet-foot-inset: var(--space-2);
+  --sheet-foot: calc(var(--chrome-control) + 2 * var(--sheet-foot-inset));
   /* Copy feedback swaps icons and labels as the components' own icon swaps do. */
   --icon-swap-dur: 250ms;
   --icon-swap-blur: 2px;
@@ -21,21 +26,17 @@
 
   position: fixed;
   inset: var(--space-2) calc(var(--space-2) + var(--safe-right)) var(--space-2) auto;
-  flex-direction: column;
+  container-type: size;
   width: min(640px, calc(100vw - var(--space-4)));
   max-width: none;
   height: auto;
   max-height: none;
   margin: 0;
   padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--shell-border-subtle);
-  border-radius: var(--grid-radius);
-  background: var(--card-surface);
+  overflow: visible;
+  border: 0;
+  background: none;
   color: var(--shell-ink);
-  box-shadow:
-    var(--card-shadow-contact),
-    0 24px 64px rgba(15, 15, 17, 0.18);
   overscroll-behavior: contain;
   opacity: 0;
   translate: var(--sheet-travel);
@@ -46,7 +47,7 @@
     overlay var(--spring-panel-duration) allow-discrete;
 }
 
-:global(:root[data-theme="dark"]) .sheet {
+.sheet[data-theme="dark"] {
   --code-surface: #16181d;
   --code-line-number: #808a9b;
   --code-token-keyword: #a2abbb;
@@ -62,7 +63,6 @@
 }
 
 .sheet[open] {
-  display: flex;
   opacity: 1;
   translate: 0 0;
 }
@@ -72,6 +72,66 @@
     opacity: 0;
     translate: var(--sheet-travel);
   }
+}
+
+/* The bar, in its code form: the bottom bar's morph from caption to code, drawn as the dock draws search to
+   caption (see ../deck/SearchDock.module.css). useCaptionMorph sets its inset as it morphs, and its paint
+   turns from the caption bar's by --morph-paint. */
+.surface {
+  --morph-paint: 1;
+
+  position: absolute;
+  inset: 0;
+  border: 1px solid color-mix(in oklab, var(--morph-from-edge, var(--shell-border-subtle)), var(--shell-border-subtle) calc(var(--morph-paint) * 100%));
+  border-radius: var(--grid-radius);
+  background-color: color-mix(in oklab, var(--morph-from-fill, var(--card-surface)), var(--card-surface) calc(var(--morph-paint) * 100%));
+  box-shadow:
+    var(--card-shadow-contact),
+    0 24px 64px rgba(15, 15, 17, 0.18);
+}
+
+/* Shows as much of the code as the bar has grown to. */
+.clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: inherit;
+}
+
+/* Everything the sheet shows, as one: the arriving content, which rises into place as it comes in, as
+   the caption does in the dock. What loads into it while the sheet grows comes up with the rest. */
+.content {
+  --morph-in: 1;
+
+  position: absolute;
+  inset: 0;
+  background: inherit;
+  opacity: max(var(--sheet-unseen), var(--morph-in));
+  translate: 0 calc((1 - var(--morph-in)) * var(--space-1));
+}
+
+/* The name and the code ride the bar's top edge at the sheet's full size, inside its border, whatever size the
+   bar has reached, so a listing of thousands of tokens is never laid out again on the way. */
+.body {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  width: calc(100cqw - 2px);
+  height: calc(100cqh - 2px);
+  padding-bottom: var(--sheet-foot);
+}
+
+/* The caption bar's words, the leaving content, on the bar's bottom edge, where they rest when it is the caption again. */
+.caption {
+  --morph-out: 1;
+
+  position: absolute;
+  bottom: -1px;
+  left: -1px;
+  opacity: max(var(--sheet-unseen), 1 - var(--morph-out));
 }
 
 /* Clear, so the card stays as it is behind the sheet; it is there to take the tap outside that closes it.
@@ -92,7 +152,12 @@
       calc(var(--space-1) + var(--safe-left));
     width: auto;
     height: min(85dvh, calc(100dvh - var(--space-7) - var(--safe-top)));
+  }
+
+  /* Flat on the card, as the caption bar is. */
+  .surface {
     border-radius: var(--space-4);
+    box-shadow: none;
   }
 }
 
@@ -103,17 +168,10 @@
   }
 }
 
-/* Growing out of the caption bar, the sheet is the bar: the bottom bar's morph from caption to code
-   (see useCaptionMorph), drawn with the dock's frame (see ../bar/surface.ts). It has no slide or fade
-   of its own, no shadow until it has grown, since its clip would cut it, and its paint turns from the bar's by --morph-paint. */
+/* Growing out of the caption bar (see useCaptionMorph), the sheet has no slide or fade of its own. */
 .sheet[data-grows] {
-  --morph-paint: 1;
-
   opacity: 1;
   translate: none;
-  border-color: color-mix(in oklab, var(--morph-from-edge, var(--shell-border-subtle)), var(--shell-border-subtle) calc(var(--morph-paint) * 100%));
-  background-color: color-mix(in oklab, var(--morph-from-fill, var(--card-surface)), var(--card-surface) calc(var(--morph-paint) * 100%));
-  box-shadow: none;
   transition: none;
 }
 
@@ -122,34 +180,6 @@
     opacity: 1;
     translate: none;
   }
-}
-
-.sheet[data-grown] {
-  box-shadow:
-    var(--card-shadow-contact),
-    0 8px 32px rgba(15, 15, 17, 0.16);
-  transition: box-shadow 200ms var(--ease-out);
-}
-
-/* Everything the sheet shows, as one: the arriving content, which rises into place as it comes in, as
-   the caption does in the dock. What loads into it while the sheet grows comes up with the rest. */
-.body {
-  --morph-in: 1;
-
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  opacity: var(--morph-in);
-  translate: 0 calc((1 - var(--morph-in)) * var(--space-1));
-}
-
-/* The caption bar's words where the bar is, the leaving content, while the sheet grows out of it or back into it. */
-.caption {
-  --morph-out: 1;
-
-  position: absolute;
-  opacity: calc(1 - var(--morph-out));
 }
 
 .header {
@@ -426,32 +456,36 @@
 }
 
 .pre {
-  width: max-content;
+  --gutter: calc(5ch + var(--space-2));
+
+  width: calc(var(--gutter) + var(--columns) * 1ch + var(--space-3));
   min-width: 100%;
   margin: 0;
-  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  padding: var(--space-2) 0;
   font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.8125rem;
   line-height: 1.6;
   tab-size: 2;
-  counter-reset: line;
 }
 
-.line {
-  counter-increment: line;
+/* Lines as one box, skipped by layout and paint until it nears the screen: a file can run to twenty thousand. */
+.block {
+  position: relative;
+  display: block;
+  padding-left: var(--gutter);
+  content-visibility: auto;
+  contain-intrinsic-height: calc(var(--lines) * 1lh);
 }
 
 /* Numbers sit in a gutter of their own and never copy with the code. */
-.line::before {
-  content: counter(line);
-  display: inline-block;
+.block::before {
+  content: attr(data-numbers);
+  position: absolute;
+  inset: 0 auto auto 0;
   width: 5ch;
-  margin-right: var(--space-2);
   padding-right: 4px;
   color: var(--code-line-number);
   text-align: right;
-  -webkit-user-select: none;
-  user-select: none;
 }
 
 .loading {
@@ -476,20 +510,23 @@
   color: var(--shell-ink-muted);
 }
 
+/* Rides the bar's bottom edge, over the code. */
 .footer {
+  position: absolute;
+  inset: auto 0 0;
   display: flex;
-  flex-shrink: 0;
   justify-content: flex-end;
-  padding: var(--space-2);
+  padding: var(--sheet-foot-inset) var(--space-2);
+  background: inherit;
 }
 
 /* Phones keep their 44px controls but give the header and footer less height, so the code keeps the room. */
 @media (max-width: 719px), (max-height: 640px) {
-  .header {
-    padding-block: var(--space-1);
+  .sheet {
+    --sheet-foot-inset: var(--space-1);
   }
 
-  .footer {
+  .header {
     padding-block: var(--space-1);
   }
 }
