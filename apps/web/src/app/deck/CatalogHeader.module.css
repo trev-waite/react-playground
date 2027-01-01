@@ -8,6 +8,11 @@
   padding-block: var(--bar-room) var(--space-3);
 }
 
+/* A phone has no bar above it to clear. */
+.header[data-marked] {
+  padding-block: var(--space-3) var(--space-2);
+}
+
 .title {
   position: relative;
   width: fit-content;
@@ -20,6 +25,15 @@
 
 .initials {
   display: none;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .rays {
@@ -402,8 +416,12 @@
     width: 100%;
   }
 
+  .header[data-marked] {
+    grid-template-columns: 1fr auto;
+  }
+
   :global([data-layer="live"]) .header,
-  :global([data-theme-toggle]) .header {
+  :global([data-theme-toggle]) .header:not([data-marked]) {
     grid-template-columns: auto minmax(0, 1fr);
     gap: var(--space-4);
     padding-top: var(--bar-room);
@@ -445,6 +463,54 @@
 
 .search[data-docked] label {
   padding-inline-start: 0;
+}
+
+/* Gone before the folding bar's end reaches the words, and back once it has passed them. */
+.search[data-docked] :is(label, .clear) {
+  transition: opacity 160ms ease 100ms;
+}
+
+:global([data-folded]) .search[data-docked] :is(label, .clear) {
+  opacity: 0;
+  transition: opacity 80ms ease;
+}
+
+/* Folded, the bar is a circle with a magnifier. The field's own label covers it, so a tap goes straight to typing. */
+.magnifier,
+:global([data-folded]) .search[data-docked] .trigger .sliders {
+  opacity: 0;
+  transform: scale(0.4) rotate(-30deg);
+}
+
+:global([data-folded]) .search[data-docked] .magnifier {
+  opacity: 1;
+  transform: none;
+}
+
+:global([data-folded]) .search[data-docked] label::after {
+  content: "";
+  position: absolute;
+  inset-block: -2px;
+  left: calc((var(--chrome-control) + var(--space-1)) * -1);
+  width: var(--dock-height);
+  pointer-events: auto;
+}
+
+/* Words in the search are out of sight in the circle, so a dot says they are there. */
+.magnifier::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--space-1);
+  height: var(--space-1);
+  border-radius: 50%;
+  background: var(--shell-accent);
+  opacity: 0;
+}
+
+.trigger[data-searched]:not([data-filtered]) .magnifier::after {
+  opacity: 1;
 }
 
 /* Over the whole bar: as wide as the dock, down to its bottom edge. */
@@ -494,7 +560,14 @@
   transition: opacity 200ms var(--ease-out) 60ms;
 }
 
+/* Nothing floats over the top of the grid on a phone, so on its side the filters take that room too. */
+:global(:root[data-scroll="document"]) .search[data-docked] .options {
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - var(--space-2) - var(--dock-inset) - var(--bar) - var(--space-3));
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .search[data-docked] :is(label, .clear),
+  :global([data-folded]) .search[data-docked] :is(label, .clear),
   .search,
   .search button,
   .search .trigger,

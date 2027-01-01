@@ -24,6 +24,11 @@
   transform-origin: 50% 50%;
 }
 
+/* Nothing floats over the top of a phone's page, so the preview takes the room. */
+:global(:root[data-scroll="document"]) .card {
+  --preview-top: calc(var(--space-2) + var(--chrome-growth) / 4);
+}
+
 .card[data-theme="dark"] {
   --card-ink: #f5f7fa;
   --card-on-ink: #1c2430;
@@ -143,14 +148,17 @@
 }
 
 .footer {
+  /* Room at the end of the row for the view button, which SearchDock keeps beside the caption on phones. */
+  --beside-caption: 0px;
+
   position: absolute;
-  left: 50%;
+  left: calc(50% - var(--beside-caption) / 2);
   bottom: calc(var(--footer-bottom) + var(--safe-bottom));
   display: flex;
   align-items: center;
   gap: var(--space-2);
   width: max-content;
-  max-width: min(560px, calc(var(--page-width) - var(--space-6)));
+  max-width: min(560px, calc(var(--page-width) - var(--space-6) - var(--beside-caption)));
   min-height: 60px;
   max-height: max(62px, calc(var(--page-height) - var(--preview-top) - var(--footer-bottom) - var(--footer-gap) - var(--safe-top) - var(--safe-bottom) - var(--preview-min-height)));
   padding: clamp(3px, (100svh - 280px) / 8 + 3px, var(--space-1)) var(--space-1);
@@ -161,6 +169,10 @@
      costs a filter pass every frame the card moves for no visible change. */
   background: var(--card-bar);
   translate: -50% 0;
+}
+
+:global(:root[data-scroll="document"]) .footer {
+  --beside-caption: calc(var(--dock-height) + var(--space-1));
 }
 
 /* Lent to the search dock as the card flies, or to the code sheet as it grows (see ../bar/captionLoan.ts), which draws it meanwhile. */
@@ -321,11 +333,22 @@
   margin-left: calc(var(--space-1) - var(--space-2));
 }
 
-/* Phones give the caption the width: the footer spans the card and the buttons keep only their icons. */
+/* Phones give the caption the width: the footer spans the card and the buttons keep only their icons,
+   along the bottom where a thumb is. */
 @media (max-width: 719px) {
   .footer {
-    width: calc(var(--page-width) - var(--space-4));
+    align-items: flex-end;
+    gap: var(--space-1);
+    width: calc(var(--page-width) - var(--space-5) - var(--beside-caption));
     max-width: none;
+  }
+
+  .code + .reset {
+    margin-left: 0;
+  }
+
+  .captionFrame:not(:last-child) .caption {
+    padding-right: 0;
   }
 
   .reset,
@@ -343,6 +366,22 @@
     overflow: hidden;
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
+  }
+}
+
+/* Beside the view button, a small phone has no width left for words next to the buttons, so they go under them. */
+@media (max-width: 380px) {
+  :global(:root[data-scroll="document"]) .footer {
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / 1fr auto;
+  }
+
+  :global(:root[data-scroll="document"]) .captionFrame {
+    grid-column: 1 / -1;
+  }
+
+  :global(:root[data-scroll="document"]) .code:last-child {
+    grid-column: 2;
   }
 }
 

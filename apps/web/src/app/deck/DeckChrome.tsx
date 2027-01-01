@@ -1,4 +1,5 @@
 import { createContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { HOME_URL } from "../../lib/liveRoutes";
 import { useAnimatedValues, useMotionRender, useReducedMotion } from "../motion/hooks";
 import { REDUCED_MOTION, SPRING, type Transition } from "../motion/transitions";
 import { ThemeIcon } from "../theme/ThemeIcon";
@@ -105,8 +106,6 @@ function useBorderBoxSize(ref: RefObject<HTMLElement | null>) {
   return size;
 }
 
-const HOME_URL = "https://trevorwaite.com";
-
 /** The way back to the main site, whether or not the visitor came from it. */
 function HomeLink() {
   const hint = "Back to trevorwaite.com";
@@ -134,6 +133,15 @@ function HomeLink() {
         {hint}
       </span>
     </span>
+  );
+}
+
+/** The theme button at the top right of a phone's grid, where there is no bar for it. */
+export function ThemeCorner() {
+  return (
+    <div className={styles.corner}>
+      <ThemeButton />
+    </div>
   );
 }
 

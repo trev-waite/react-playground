@@ -1,0 +1,56 @@
+/* Placed in ems of the title's type, which the site serves itself. */
+.mark {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  width: calc(1.5em + var(--space-2));
+  height: var(--chrome-control);
+  padding-left: var(--space-1);
+  border-radius: var(--space-1);
+  font: 400 2.25rem/1 "Instrument Serif", serif;
+  letter-spacing: -0.035em;
+  text-decoration: none;
+  color: var(--shell-ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mark:focus-visible {
+  outline: 2px solid var(--shell-ink);
+  outline-offset: -2px;
+}
+
+.letters {
+  position: relative;
+  transition: opacity 160ms ease;
+}
+
+.mark:active .letters {
+  opacity: 0.5;
+}
+
+/* The second letter: the S, and the W that takes its place. */
+.letter,
+.rays {
+  position: absolute;
+  top: 0;
+}
+
+.letter {
+  left: 0.426em;
+}
+
+.letter[data-waiting] {
+  opacity: 0;
+}
+
+.rays {
+  left: 0;
+  width: 0.38em;
+  transform: translate(0.758em, 0.025em);
+  color: var(--shell-accent);
+}
+
+.rays svg {
+  display: block;
+  width: 100%;
+}

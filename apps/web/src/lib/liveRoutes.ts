@@ -1,4 +1,6 @@
 export const SITE_TITLE = "Trev’s Studio";
+/** The main site, which the studio is a part of. */
+export const HOME_URL = "https://trevorwaite.com";
 export const SITE_DESCRIPTION = "Small React components, built and tuned one at a time.";
 
 /** What a route needs to know of a card: enough to address it and to title its page. */

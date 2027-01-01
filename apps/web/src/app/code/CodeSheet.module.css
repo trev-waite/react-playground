@@ -74,8 +74,14 @@
   }
 }
 
+/* Safari turns a toolbar solid wherever a dialog's backdrop meets its edge of the screen. So the backdrop
+   stops short of both, and its shadow, which Safari takes no color from, dims on past them under the glass. */
 .sheet::backdrop {
-  background: rgba(15, 17, 21, 0.32);
+  --dim: rgba(15, 17, 21, 0.32);
+
+  inset-block: var(--space-1);
+  background: var(--dim);
+  box-shadow: 0 0 0 128px var(--dim);
   opacity: 0;
   transition:
     opacity 200ms var(--ease-out),

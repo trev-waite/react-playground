@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import path from "node:path";
+import { HOME_URL } from "../../lib/liveRoutes";
 
 const src = path.join(import.meta.dir, "../..");
 const LIVE_APP_DIRS = ["app", "live", "gpu", "lib"];
@@ -39,7 +40,9 @@ describe("Top bar", () => {
     const read = (file: string) => Bun.file(path.join(src, file)).text();
     const chrome = await read("app/deck/DeckChrome.tsx");
     expect(chrome).toMatch(/<HomeLink \/>\s*\{children\}\s*<\/div>/);
-    expect(chrome).toContain('"https://trevorwaite.com"');
+    expect(HOME_URL).toBe("https://trevorwaite.com");
+    expect(chrome).toContain("href={HOME_URL}");
+    expect(await read("app/deck/HomeMark.tsx")).toContain("href={HOME_URL}");
     expect(await read("app/LivePage.tsx")).toMatch(/<ChromeBar>\s*<BackPill>\{viewButton\}<\/BackPill>/);
     expect(await read("studio/StudioApp.tsx")).toMatch(/<ChromeBar>\s*<BackPill>\s*<DeckSlot/);
     const homeLink = chrome.match(/<a\s[^>]*href=\{HOME_URL\}[^>]*>/)?.[0];

@@ -4,18 +4,25 @@ import { categories, toggleCategory, type Category } from "./catalogFilter";
 import { frame } from "../motion/frameLoop";
 import styles from "./CatalogHeader.module.css";
 
-/** The grid's title, and the search beside it where the search is not docked. */
-export function CatalogHeader({ search }: { search?: ReactNode }) {
+/** The grid's title with the search beside it, or `mark` in its place on a phone, whose search is docked. */
+export function CatalogHeader({ mark, children }: { mark?: ReactNode; children?: ReactNode }) {
   return (
-    <header className={styles.header}>
-      <h1 className={styles.title} aria-label={SITE_TITLE}>
-        <span className={styles.name}>{SITE_TITLE}</span>
-        <span className={styles.initials} aria-hidden="true">TS</span>
-        <svg className={styles.rays} viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="4.4" strokeLinecap="round" aria-hidden="true">
-          <path d="m4 12 2-9M14 17l9-10M19 27l10-2" />
-        </svg>
-      </h1>
-      {search}
+    <header className={styles.header} data-marked={mark ? "" : undefined}>
+      {mark ? (
+        <>
+          <h1 className={styles.srOnly}>{SITE_TITLE}</h1>
+          {mark}
+        </>
+      ) : (
+        <h1 className={styles.title} aria-label={SITE_TITLE}>
+          <span className={styles.name}>{SITE_TITLE}</span>
+          <span className={styles.initials} aria-hidden="true">TS</span>
+          <svg className={styles.rays} viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="4.4" strokeLinecap="round" aria-hidden="true">
+            <path d="m4 12 2-9M14 17l9-10M19 27l10-2" />
+          </svg>
+        </h1>
+      )}
+      {children}
     </header>
   );
 }
@@ -149,6 +156,7 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
         aria-expanded={open}
         aria-controls={filterId}
         data-filtered={chosen.length > 0 || undefined}
+        data-searched={query ? "" : undefined}
         onClick={() => setOpen(!open)}
       >
         <span className={styles.sliders}>
@@ -164,6 +172,14 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
           </svg>
         </span>
         <span className={styles.badge} aria-hidden="true">{badge}</span>
+        {docked ? (
+          <span className={styles.magnifier}>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" aria-hidden="true">
+              <circle cx="9" cy="9" r="5.5" />
+              <path d="m13.2 13.2 3.8 3.8" />
+            </svg>
+          </span>
+        ) : null}
       </button>
       <div className={styles.panel} ref={panel} inert={!open} id={filterId} role="group" aria-label="Filter components">
         <div className={styles.frame}>

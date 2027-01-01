@@ -3,6 +3,7 @@
    the chrome itself, not :root, so a page that flips them restyles only the
    chrome and not every card on the page. */
 .bar,
+.corner,
 .pager {
   --chrome-surface: rgba(255, 255, 255, 0.78);
   --chrome-border: rgba(255, 255, 255, 0.6);
@@ -13,8 +14,8 @@
   --chrome-active-ink: #ffffff;
 }
 
-:global(:root[data-theme="dark"]:not(:has([data-chrome="light"]))) :is(.bar, .pager),
-:global(:root:has([data-chrome="dark"])) :is(.bar, .pager) {
+:global(:root[data-theme="dark"]:not(:has([data-chrome="light"]))) :is(.bar, .corner, .pager),
+:global(:root:has([data-chrome="dark"])) :is(.bar, .corner, .pager) {
   --chrome-surface: rgba(28, 30, 36, 0.62);
   --chrome-border: rgba(255, 255, 255, 0.1);
   --chrome-ink: #f5f7fa;
@@ -74,25 +75,20 @@
   height: var(--chrome-control);
   margin: 0;
   padding: 0;
-  border-radius: 50%;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.pager .iconButton {
-  margin: -1px;
-}
-
-.pager .iconButton,
-.backPill .iconButton,
-.glassCircle .iconButton {
   border: 0;
+  border-radius: 50%;
   background: transparent;
   color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   transition:
     background 160ms var(--ease-out),
     transform 140ms var(--ease-out),
     opacity 160ms ease;
+}
+
+.pager .iconButton {
+  margin: -1px;
 }
 
 .backPill {
@@ -166,12 +162,6 @@
 
 .iconButton:focus-visible {
   outline: 2px solid var(--chrome-ink);
-  outline-offset: 2px;
-}
-
-.pager .iconButton:focus-visible,
-.backPill .iconButton:focus-visible,
-.glassCircle .iconButton:focus-visible {
   outline-offset: -2px;
 }
 
@@ -264,9 +254,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .pager .iconButton:hover:not(:disabled),
-  .backPill .iconButton:hover,
-  .glassCircle .iconButton:hover {
+  .iconButton:hover:not(:disabled) {
     background: var(--chrome-hover);
   }
 }
@@ -289,12 +277,13 @@
 
 @media (prefers-reduced-transparency: reduce) {
   .bar,
+  .corner,
   .pager {
     --chrome-surface: #f4f5f7;
   }
 
-  :global(:root[data-theme="dark"]:not(:has([data-chrome="light"]))) :is(.bar, .pager),
-  :global(:root:has([data-chrome="dark"])) :is(.bar, .pager) {
+  :global(:root[data-theme="dark"]:not(:has([data-chrome="light"]))) :is(.bar, .corner, .pager),
+  :global(:root:has([data-chrome="dark"])) :is(.bar, .corner, .pager) {
     --chrome-surface: #1c1e24;
   }
 
@@ -317,9 +306,7 @@
   .backPill,
   .glassCircle,
   .glassCircle::before,
-  .pager .iconButton,
-  .backPill .iconButton,
-  .glassCircle .iconButton {
+  .iconButton {
     transition: opacity 160ms ease;
   }
 }
