@@ -51,6 +51,13 @@
   transform: scale(0.92);
 }
 
+/* Pressed, it still answers over its full size, or letting go by its edge would miss it. */
+.button:active::before {
+  content: "";
+  position: absolute;
+  inset: -5%;
+}
+
 .button:focus-visible {
   outline: 2px solid #1d3fbf;
   outline-offset: -2px;
@@ -64,36 +71,13 @@
 
 .value {
   display: grid;
+  justify-items: center;
   min-width: 2.5ch;
-  overflow: hidden;
   font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.digits {
-  animation: roll-up 360ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-
-.digits[data-direction="down"] {
-  animation-name: roll-down;
-}
-
-@keyframes roll-up {
-  from {
-    opacity: 0;
-    transform: translateY(60%);
-  }
-}
-
-@keyframes roll-down {
-  from {
-    opacity: 0;
-    transform: translateY(-60%);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .digits {
-    animation: none;
+  .button {
+    transition: none;
   }
 }

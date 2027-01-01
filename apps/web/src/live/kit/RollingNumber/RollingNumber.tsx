@@ -1,53 +1,39 @@
 import { useState } from "react";
-import { numberColumns } from "./numberColumns";
+import { RollingDigit } from "./RollingDigit";
+import type { Motion } from "./rollingPlace";
+import { useStagger } from "./useStagger";
 import styles from "./RollingNumber.module.css";
 
-/** A whole number whose changed digits roll over to the new ones. Sized and coloured by the text around it. */
-export function RollingNumber({ value }: { value: number }) {
-  const [roll, setRoll] = useState({ from: value, to: value });
-  if (roll.to !== value) setRoll({ from: roll.to, to: value });
-  const previousValue = roll.from;
-  const transitioning = previousValue !== value;
-  const valueText = String(value);
+type RollingNumberProps = {
+  value: number;
+  /** A loose drop, one digit after another, or a quick rigid flip, all together. */
+  motion?: Motion;
+};
+
+/** A whole number whose changed digits roll over to the new ones, down as it grows and up as it shrinks. Sized and coloured by the text around it. */
+export function RollingNumber({ value, motion = "drop" }: RollingNumberProps) {
+  const [roll, setRoll] = useState({ value, falls: true, places: String(value).length });
+  const text = String(value);
+  const [opened] = useState(text.length);
+  const delays = useStagger(text);
+  if (roll.value !== value) setRoll({ value, falls: value > roll.value, places: Math.max(roll.places, text.length) });
 
   return (
     <>
-      <span
-        className={styles.numberViewport}
-        style={{ width: `${Math.max(1, valueText.length)}ch` }}
-        aria-hidden="true"
-      >
-        {transitioning ? (
-          <span
-            className={styles.numberTransition}
-            key={`${previousValue}-${value}`}
-          >
-            {numberColumns(previousValue, value).map(
-              (column, index) => (
-                <span className={styles.digitColumn} key={index}>
-                  {column.changed ? (
-                    <>
-                      {column.from == null ? null : (
-                        <span className={styles.numberOutgoing}>
-                          {column.from}
-                        </span>
-                      )}
-                      {column.to == null ? null : (
-                        <span className={styles.numberIncoming}>{column.to}</span>
-                      )}
-                    </>
-                  ) : (
-                    <span className={styles.numberUnchanged}>{column.to}</span>
-                  )}
-                </span>
-              ),
-            )}
+      <span className={styles.number} data-motion={motion} style={{ width: `${text.length}ch` }} aria-hidden="true">
+        {Array.from({ length: roll.places }, (_, place) => (
+          <span key={place} className={styles.place} style={{ right: `${place}ch` }}>
+            <RollingDigit
+              digit={text.at(-1 - place) ?? ""}
+              motion={motion}
+              enters={place >= opened}
+              falls={roll.falls}
+              delay={motion === "flip" ? 0 : delays[place]}
+            />
           </span>
-        ) : (
-          <span className={styles.numberStatic}>{value}</span>
-        )}
+        ))}
       </span>
-      <span className={styles.srOnly} aria-live="polite">
+      <span className={styles.spoken} aria-live="polite">
         {value}
       </span>
     </>

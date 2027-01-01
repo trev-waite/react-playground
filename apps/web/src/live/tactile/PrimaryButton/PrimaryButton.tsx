@@ -25,7 +25,7 @@ export function PrimaryButton({
       disabled={disabled}
     >
       <span className={styles.label}>{children}</span>
-      {count == null ? null : <span className={styles.count}><RollingNumber value={count} /></span>}
+      {count == null ? null : <span className={styles.count}><RollingNumber value={count} motion="flip" /></span>}
       {suffix == null ? null : <span className={styles.suffix}>{suffix}</span>}
     </button>
   );
