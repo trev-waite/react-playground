@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import { canvasSize, renderScale, startGlCanvas, type CanvasSize } from "./glCanvas";
 import { createFlick } from "./flick";
 
@@ -190,6 +190,90 @@ describe("GL canvas on and off screen", () => {
     expect(approach).not.toBeNull();
     surface.dispose();
     expect(approach).toBeNull();
+  });
+
+  describe("linking its programs", () => {
+    let linked = false;
+    let links = true;
+    let live = 0;
+    let log: string[] = [];
+
+    const startLinking = () =>
+      startGlCanvas(canvas, {
+        maxDpr: 1,
+        programs: { paint: ["vertex", "fragment"] },
+        build: (_, { paint }) => log.push(paint ? "built" : "built with nothing") > 0,
+        resize: () => log.push("drawn"),
+        lost: () => log.push("lost"),
+      });
+    /** Longer than the wait between two looks at whether a program has linked. */
+    const later = () => jest.advanceTimersByTime(40);
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      linked = false;
+      links = true;
+      live = 0;
+      log = [];
+      const gl = {
+        LINK_STATUS: "link",
+        getExtension: () => ({ COMPLETION_STATUS_KHR: "complete" }),
+        createShader: () => ({}),
+        createProgram: () => ({ number: ++live }),
+        deleteProgram: (program: unknown) => program && live--,
+        getProgramParameter: (_: unknown, name: string) => {
+          if (name === "link" && !linked) log.push("waited");
+          return name === "link" ? links : linked;
+        },
+        getShaderParameter: () => true,
+        isContextLost: () => false,
+      };
+      const ignored = () => {};
+      Object.assign(canvas, { getContext: () => new Proxy(gl, { get: (own, name) => own[name as keyof typeof own] ?? ignored }) });
+    });
+
+    test("leaves the page alone until they have linked, then builds and draws once", () => {
+      const surface = startLinking()!;
+      take(TILE);
+      later();
+      expect(log).toEqual([]);
+      expect(surface.ready).toBe(false);
+      linked = true;
+      later();
+      expect(log).toEqual(["built", "drawn"]);
+      expect(surface.ready).toBe(true);
+    });
+
+    test("one that will not link shows what stands in for the canvas", () => {
+      const error = console.error;
+      console.error = () => {};
+      try {
+        links = false;
+        startLinking();
+        take(TILE);
+        linked = true;
+        later();
+      } finally {
+        console.error = error;
+      }
+      expect(log).toEqual(["lost"]);
+      expect(live).toBe(0);
+    });
+
+    test("disposed or lost while they link, it drops them and never builds", () => {
+      startLinking()!.dispose();
+      expect(live).toBe(0);
+      startLinking();
+      canvas.dispatchEvent(new Event("webglcontextlost"));
+      expect(live).toBe(0);
+      linked = true;
+      later();
+      expect(log).toEqual(["lost"]);
+    });
   });
 });
 

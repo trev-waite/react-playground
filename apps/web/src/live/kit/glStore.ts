@@ -1,36 +1,5 @@
-import { beginLink } from "./glCanvas";
-
 /** Something to draw into, and any buffers it has besides its picture. */
 export type Target = { frame: WebGLFramebuffer; width: number; height: number; texture: WebGLTexture; buffers?: readonly WebGLRenderbuffer[] };
-
-/**
- * Links shaders one at a time, yielding while each is still at it off the page's thread, where the browser can. Given
- * them all at once, Safari holds the page at the first question until every one is done. Null if any will not link.
- */
-export function* linkPrograms<Name extends string>(gl: WebGL2RenderingContext, sources: Readonly<Record<Name, readonly [vertex: string, fragment: string]>>): Generator<undefined, Record<Name, WebGLProgram> | null, undefined> {
-  const parallel = gl.getExtension("KHR_parallel_shader_compile");
-  const programs = {} as Record<Name, WebGLProgram>;
-  let link: ReturnType<typeof beginLink> = null;
-  let whole = false;
-  try {
-    for (const name of Object.keys(sources) as Name[]) {
-      const [vertex, fragment] = sources[name];
-      link = beginLink(gl, vertex, fragment);
-      while (link && parallel && !gl.getProgramParameter(link.program, parallel.COMPLETION_STATUS_KHR) && !gl.isContextLost()) yield;
-      const program = link?.finish();
-      link = null;
-      if (!program) return null;
-      programs[name] = program;
-    }
-    whole = true;
-    return programs;
-  } finally {
-    if (!whole) {
-      link?.dispose();
-      for (const program of Object.values<WebGLProgram>(programs)) gl.deleteProgram(program);
-    }
-  }
-}
 
 /** Whether a picture can hold light brighter than white. Older phones have only the half float extension; either will do. */
 export function canGlow(gl: WebGL2RenderingContext): boolean {

@@ -429,7 +429,7 @@
 }
 
 /* In the phone's dock the dock is the bar: the filter icon sits flat in it, and
-   the filters rise out of it as the same glass. SearchDock.module.css sets the
+   the filters rise out of it in the same paint. SearchDock.module.css sets the
    --dock-* colors.
    The sheet slides up inside a still frame that rounds it into the bar, so
    opening moves one GPU layer and repaints nothing. The frame has room above
@@ -475,23 +475,7 @@
   transition: opacity 60ms var(--ease-out);
 }
 
-/* The icons trade places with the bar's own quick ease-out. */
-.search[data-docked] .trigger > span:not(.badge) {
-  transition: opacity 160ms var(--ease-out), transform 220ms var(--ease-out);
-}
-
-/* Folded, the bar is a circle with a magnifier. The field's own label covers it, so a tap goes straight to typing. */
-.magnifier,
-:global([data-folded]) .search[data-docked] .trigger .sliders {
-  opacity: 0;
-  transform: scale(0.4) rotate(-30deg);
-}
-
-:global([data-folded]) .search[data-docked] .magnifier {
-  opacity: 1;
-  transform: none;
-}
-
+/* Folded, the bar is a circle with a magnifier (see FilterIcon). The field's own label covers it, so a tap goes straight to typing. */
 :global([data-folded]) .search[data-docked] label::after {
   content: "";
   position: absolute;
@@ -502,7 +486,7 @@
 }
 
 /* Words in the search are out of sight in the circle, so a dot says they are there. */
-.magnifier::after {
+.sliders::after {
   content: "";
   position: absolute;
   top: 0;
@@ -512,9 +496,10 @@
   border-radius: 50%;
   background: var(--shell-accent);
   opacity: 0;
+  transition: opacity 160ms var(--ease-out);
 }
 
-.trigger[data-searched]:not([data-filtered]) .magnifier::after {
+:global([data-folded]) .trigger[data-searched]:not([data-filtered]) .sliders::after {
   opacity: 1;
 }
 
@@ -538,9 +523,8 @@
   padding: var(--space-1) var(--space-1) calc(var(--bar) + var(--space-1) + var(--space-2));
   border: 1px solid var(--dock-edge);
   background: var(--dock-bar);
-  /* The dock's glass, as SearchDock.module.css sets it. */
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  backdrop-filter: blur(24px) saturate(160%);
+  /* Over the panel's shadow, which would otherwise take the rows' taps. */
+  position: relative;
   clip-path: none;
   opacity: 0;
   /* Closed, only its top shows, where the bar is. */
@@ -577,7 +561,7 @@
   .search button,
   .search .trigger,
   .trigger > span:not(.badge),
-  .search[data-docked] .trigger > span:not(.badge),
+  .sliders::after,
   .check::before,
   .check path,
   [aria-pressed="true"] > .check::before,
@@ -595,12 +579,5 @@
   .search[data-docked][data-open] .surface,
   .search[data-docked][data-open] .options {
     transition: none;
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .search[data-docked] .surface {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
   }
 }

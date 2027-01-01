@@ -17,9 +17,8 @@ export type PausableLoop = {
  * idles in hidden tabs; this also stops the loop when the idea is scrolled out of view, so a page
  * of GPU ideas costs only what is visible.
  *
- * The first frame always renders, even off screen. Drivers compile pipelines on first draw, which
- * can block the GPU process (and every animation on the page) for most of a second; doing it at
- * mount keeps that stall out of the moment the canvas scrolls or zooms into view.
+ * The first frame always renders, even off screen, so whatever it has to build (a mask, a blur) is
+ * ready before the canvas scrolls or zooms into view.
  */
 export function pausableLoop(
   gpu: Gpu,

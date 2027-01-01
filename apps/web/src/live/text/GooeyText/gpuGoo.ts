@@ -197,7 +197,7 @@ function blurTaps(sigma: number): { count: number; taps: Vec4[] } {
 
 export type GooRenderer = { paint(state: GooFrame): void; destroy(): void };
 
-export function createGooRenderer(gpu: Gpu, surface: Surface, lines: Lines): GooRenderer {
+export async function createGooRenderer(gpu: Gpu, surface: Surface, lines: Lines): Promise<GooRenderer> {
   if (lines.words.some(word => word.letters.length > MAX_LETTERS)) throw new Error("Gooey Text: word too long for the GPU goo");
   const { canvas, cells } = buildAtlas(lines);
   const glyphs = gpu.gpu.createTexture({
@@ -219,6 +219,7 @@ export function createGooRenderer(gpu: Gpu, surface: Surface, lines: Lines): Goo
   const across = effect(gpu, BLUR_SHADER, { label: "Gooey Text blur across", set: { src: field, srcSampler: linear } });
   const down = effect(gpu, BLUR_SHADER, { label: "Gooey Text blur down", set: { src: scratch, srcSampler: linear } });
   const composite = effect(gpu, COMPOSITE_SHADER, { label: "Gooey Text goo", set: { field, fieldSampler: linear } });
+  await Promise.all([scene.compile(field), across.compile(scratch), down.compile(field), composite.compile({ colors: [surface.format] })]);
   let fieldSize: [number, number] = [0, 0];
 
   function fit(width: number, height: number) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { createFlick } from "@/live/kit/flick";
-import { FULLSCREEN_VERTEX, linkProgram, showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
+import { FULLSCREEN_VERTEX, showLive, startGlCanvas, uniformsOf, type CanvasSize } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import {
@@ -127,9 +127,9 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
   const glCanvas = startGlCanvas(canvas, {
     depth: false,
     maxDpr: 3,
-    build: gl => {
-      program = linkProgram(gl, FULLSCREEN_VERTEX, ORBS_FRAGMENT);
-      if (!program) return false;
+    programs: { orbs: [FULLSCREEN_VERTEX, ORBS_FRAGMENT] },
+    build: (gl, { orbs }) => {
+      program = orbs;
       vertexArray = gl.createVertexArray();
       uniforms = uniformsOf(gl, program, UNIFORMS);
       gl.disable(gl.DEPTH_TEST);
@@ -158,7 +158,6 @@ function startOrbs(root: HTMLElement, surface: HTMLButtonElement, canvas: HTMLCa
     root.dataset.still = "";
     return () => delete root.dataset.still;
   }
-  showLive(root, surface, true);
 
   function pointIn(event: PointerEvent): Point {
     const box = canvas.getBoundingClientRect();

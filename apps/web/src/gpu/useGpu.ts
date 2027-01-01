@@ -86,6 +86,8 @@ async function initClient(
   }
 }
 
+type Stop = (() => void) | void;
+
 type UseGpuOptions = {
   label: string;
   alphaMode?: GPUCanvasAlphaMode;
@@ -96,7 +98,12 @@ type UseGpuOptions = {
   features?: readonly GPUFeatureName[];
   /** Limits to raise to the adapter's maximum, for large compute buffers. */
   maxLimits?: readonly LimitName[];
-  start: (session: GpuSession) => (() => void) | void;
+  /**
+   * Starts drawing and returns how to stop. Await every effect's `compile` before the first frame: a frame that needs a
+   * pipeline not yet compiled holds the GPU process, and every animation on the page with it. `compile` rejects once the
+   * session is over, so nothing after it runs for a canvas that is gone.
+   */
+  start: (session: GpuSession) => Stop | Promise<Stop>;
 };
 
 /** Starts WebGPU on `canvas` while its layer is active, and stops it when the layer hides or the returned cleanup runs. */
@@ -150,11 +157,12 @@ function runGpu(
         dpr: readOptions().dpr ?? GPU_DPR_RANGE,
         label: readOptions().label,
       });
-      session.cleanup = readOptions().start({ gpu, surface: gpuSurface, canvas }) ?? (() => {});
+      const stop = (await readOptions().start({ gpu, surface: gpuSurface, canvas })) ?? (() => {});
       if (mine !== session.epoch || abort.signal.aborted) {
-        disposeSession();
+        stop();
         return;
       }
+      session.cleanup = stop;
       setStatus("running");
       setError(null);
     } catch (caught) {

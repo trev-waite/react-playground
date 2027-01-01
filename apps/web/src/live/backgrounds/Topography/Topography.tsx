@@ -9,7 +9,7 @@ import styles from "./Topography.module.css";
 const FOLLOW_RATE = 6;
 const RISE_RATE = 3.2;
 
-function startRelief({ gpu, surface, canvas }: GpuSession) {
+async function startRelief({ gpu, surface, canvas }: GpuSession) {
   const time = clock(gpu);
   const heightMap = target(gpu, { size: [1, 1], format: "rgba16float", label: "Topography heightmap" });
   const smooth = sampler(gpu, {
@@ -24,6 +24,7 @@ function startRelief({ gpu, surface, canvas }: GpuSession) {
     label: "Topography relief",
     set: { heightMap, heightSampler: smooth, params },
   });
+  await Promise.all([height.compile(heightMap), relief.compile({ colors: [surface.format] })]);
 
   const pointer = { x: 0.5, y: 0.5, targetX: 0.5, targetY: 0.5, strength: 0, live: false };
   let pendingSize: [number, number] | null = null;

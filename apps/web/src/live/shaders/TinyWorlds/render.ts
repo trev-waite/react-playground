@@ -393,93 +393,114 @@ const SCENE_UNIFORMS = [
   "finishes",
 ] as const;
 
-function pipeline(gl: WebGL2RenderingContext, art?: ArtDirection) {
-  const links: ReturnType<typeof beginLink>[] = [];
-  const begin = (vertex: string, fragment: string) => links.push(beginLink(gl, vertex, fragment)) - 1;
-  const scene = (fragment: string) => begin(SCENE_VERTEX, fragment);
-  const shade = ({ fragment, families = [], mirrored = fragment }: Shading) => ({
-    families,
-    shaders: [fragment, ...families.map(family => family.fragment)].map(source => scene(painted(source))),
-    mirror: art?.reflection ? scene(painted(mirrored, true)) : undefined,
-  });
-  const world = art ? shade(art) : { families: [], shaders: [scene(SCENE_FRAGMENT)], mirror: undefined };
-  const street = art?.closeup && shade(art.closeup);
-  const sky = art?.sky === undefined ? undefined : scene(SKY(art.sky));
-  const shape = art?.prepass ? scene(DEPTH_ONLY) : undefined;
-  const lens = begin(
-    FULLSCREEN_VERTEX,
-    art
-      ? `${OUTPUT}
+type Sources = Record<string, readonly [vertex: string, fragment: string]>;
+
+/** The shaders that draw a world, and the lens it is seen through, by the names `withUniforms` looks for. */
+function sceneShaders(art?: ArtDirection): Sources {
+  const sources: Sources = {};
+  const add = (name: string, fragment: string) => (sources[name] = [SCENE_VERTEX, fragment]);
+  if (!art) add("world0", SCENE_FRAGMENT);
+  for (const [set, shading] of Object.entries({ world: art, street: art?.closeup })) {
+    if (!shading) continue;
+    const { fragment, families = [], mirrored = fragment }: Shading = shading;
+    for (const [i, source] of [fragment, ...families.map(family => family.fragment)].entries()) add(`${set}${i}`, painted(source));
+    if (art!.reflection) add(`${set}Mirror`, painted(mirrored, true));
+  }
+  if (art?.sky !== undefined) add("sky", SKY(art.sky));
+  if (art?.prepass) add("shape", DEPTH_ONLY);
+  if (art?.finishes) sources.finishes = [FULLSCREEN_VERTEX, art.finishes.fragment];
+  const finish = art
+    ? `${OUTPUT}
 ${art.post}
 void main() {
   vec2 uv = gl_FragCoord.xy / size;
   result = vec4(finish(uv,miniature(uv).rgb),1.);
 }`
-      : LENS,
-  );
+    : LENS;
+  return { ...sources, finish: [FULLSCREEN_VERTEX, finish] };
+}
+
+/** What `renderer` needs linked to open on a world. */
+export function openingShaders({ art }: Diorama) {
+  return { ...sceneShaders(art), shadow: [SUN_VERTEX, "#version 300 es\nvoid main() {}"] } satisfies Sources;
+}
+
+type Linked = Readonly<Record<string, WebGLProgram>>;
+
+function withUniforms(gl: WebGL2RenderingContext, art: ArtDirection | undefined, programs: Linked) {
+  const used = (name: string) => {
+    const program = programs[name];
+    return program && { program, at: uniformsOf(gl, program, SCENE_UNIFORMS) };
+  };
+  const kit = (set: string, families: NonNullable<Shading["families"]> = []) => ({
+    families,
+    shaders: Array.from({ length: families.length + 1 }, (_, i) => used(`${set}${i}`)!),
+    mirror: used(`${set}Mirror`),
+  });
+  const world = kit("world", art?.families), street = art?.closeup ? kit("street", art.closeup.families) : world;
+  const sky = used("sky"), shape = used("shape"), finish = programs.finish!;
+  const all = ({ shaders, mirror }: typeof world) => (mirror ? [...shaders, mirror] : shaders);
+  const far = [...all(world), ...[sky, shape].filter(shader => !!shader)];
+  const post = uniformsOf(gl, finish, [
+    "size",
+    "lens",
+    "action",
+    "picture",
+    "emissive",
+    "riding",
+    "sceneDepth",
+    "contact",
+    "reach",
+    "softness",
+  ] as const);
+  return {
+    programs,
+    world,
+    street,
+    sky,
+    shape,
+    /** Every program that draws the scene from afar, and up close. */
+    scene: { far, near: street === world ? far : [...far, ...all(street)] },
+    finish,
+    post,
+  };
+}
+type Kit = ReturnType<typeof withUniforms>["world"];
+
+/** Links the shaders of a world to come, while another shows. */
+function pipeline(gl: WebGL2RenderingContext, art?: ArtDirection) {
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  const sources = Object.entries(sceneShaders(art));
+  const links: ReturnType<typeof beginLink>[] = [];
+  const begin = () => links.push(beginLink(gl, ...sources[links.length]![1]));
+  const done = (link: ReturnType<typeof beginLink> | undefined) => !parallel || !link || gl.isContextLost() || gl.getProgramParameter(link.program, parallel.COMPLETION_STATUS_KHR);
+  begin();
   return {
     art,
+    /** Whether `finish` can answer without waiting for the browser. Links one after the other, as `linkPrograms` does for Safari. */
+    linked() {
+      while (done(links.at(-1))) {
+        if (links.length === sources.length) return true;
+        begin();
+      }
+      return false;
+    },
     dispose: () => links.forEach(link => link?.dispose()),
     finish() {
+      while (links.length < sources.length) begin();
       const programs = links.map(link => link?.finish() ?? null);
-      if (programs.includes(null)) {
-        for (const program of programs) gl.deleteProgram(program);
-        return null;
-      }
-      const used = <T extends number | undefined>(i: T) => {
-        const program = programs[i!]!;
-        return { program, at: uniformsOf(gl, program, SCENE_UNIFORMS) };
-      };
-      const kit = (set: typeof world) => ({
-        families: set.families,
-        shaders: set.shaders.map(used),
-        mirror: set.mirror === undefined ? undefined : used(set.mirror),
-      });
-      const finish = programs[lens]!;
-      const post = uniformsOf(gl, finish, [
-        "size",
-        "lens",
-        "action",
-        "picture",
-        "emissive",
-        "riding",
-        "sceneDepth",
-        "contact",
-        "reach",
-        "softness",
-      ] as const);
-      const all = ({ shaders, mirror }: ReturnType<typeof kit>) => (mirror ? [...shaders, mirror] : shaders);
-      const far = kit(world), near = street ? kit(street) : far;
-      const backdrop = sky === undefined ? undefined : used(sky), depth = shape === undefined ? undefined : used(shape);
-      const always = [...all(far), ...[backdrop, depth].filter(shader => !!shader)];
-      return {
-        programs,
-        world: far,
-        street: near,
-        sky: backdrop,
-        shape: depth,
-        /** Every program that draws the scene from afar, and up close. */
-        scene: { far: always, near: near === far ? always : [...always, ...all(near)] },
-        finish,
-        post,
-      };
+      if (!programs.includes(null)) return withUniforms(gl, art, Object.fromEntries(programs.map((program, i) => [sources[i]![0], program!])));
+      for (const program of programs) gl.deleteProgram(program);
+      return null;
     },
   };
 }
-type Active = NonNullable<ReturnType<ReturnType<typeof pipeline>["finish"]>>;
-type Kit = Active["world"];
 
-export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
-  const shadow = linkProgram(gl, SUN_VERTEX, "#version 300 es\nvoid main() {}");
-  if (!shadow) return null;
-  const first = pipeline(gl, initial.art).finish();
+/** Opens on `initial`, with its `openingShaders` linked. */
+export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow, ...opening }: Linked & Record<"shadow", WebGLProgram>) {
   let pending: ReturnType<typeof pipeline> | undefined;
-  if (!first) {
-    gl.deleteProgram(shadow);
-    return null;
-  }
-  const programs = new Map([[initial.art, first]]);
-  let active = first;
+  let active = withUniforms(gl, initial.art, opening);
+  const programs = new Map([[initial.art, active]]);
   const grain = gl.createTexture();
   const noise = new Uint8Array(128 * 128);
   let seed = 93;
@@ -688,6 +709,11 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     if (!programs.has(next.art)) pending ??= pipeline(gl, next.art);
   }
 
+  /** Whether a world given to `prepare` can load without holding the page. */
+  function prepared(next: Diorama) {
+    return !pending || pending.art !== next.art || pending.linked();
+  }
+
   let baked: WebGLTexture | null = null;
   let uploaded: ArtDirection["lightMap"];
   const volumes = [6, 8].map(unit => ({ unit, map: gl.createTexture(), light: undefined as BakedLight | undefined, filled: false }));
@@ -717,8 +743,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.deleteTexture(maps);
     maps = null;
     mapped = undefined;
-    const program = finishes && linkProgram(gl, FULLSCREEN_VERTEX, finishes.fragment);
-    if (!program) return;
+    const program = active.programs.finishes;
+    if (!finishes || !program) return;
     mapped = finishes;
     const { size, layers } = finishes;
     maps = gl.createTexture();
@@ -742,7 +768,6 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     gl.deleteFramebuffer(target);
-    gl.deleteProgram(program);
     gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     gl.activeTexture(gl.TEXTURE0);
   }
@@ -1140,7 +1165,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
   }
 
   function dispose() {
-    for (const pass of programs.values()) for (const program of pass.programs) gl.deleteProgram(program);
+    for (const pass of programs.values()) for (const program of Object.values(pass.programs)) gl.deleteProgram(program);
     pending?.dispose();
     programs.clear();
     if (dash) {
@@ -1167,5 +1192,5 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama) {
     gl.deleteTexture(compositeDepth);
     for (const buffer of [baseColor, baseDepth]) gl.deleteRenderbuffer(buffer);
   }
-  return { prepare, load, resize, paint, scaleFor, dispose };
+  return { prepare, prepared, load, resize, paint, scaleFor, dispose };
 }

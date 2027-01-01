@@ -9,7 +9,7 @@ import { createFlick } from "@/live/kit/flick";
 import { startGlCanvas, type GlCanvas } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { renderer } from "./render";
+import { openingShaders, renderer } from "./render";
 import { actionClock, openingView, viewScale, type Camera, type Diorama } from "./scene";
 import { openWorld, worlds, type World } from "./worlds";
 import styles from "./TinyWorlds.module.css";
@@ -59,7 +59,7 @@ function explore(
     }
   }
   const flick = createFlick();
-  let engine: ReturnType<typeof renderer> = null;
+  let engine: ReturnType<typeof renderer> | null = null;
   let surface: GlCanvas | null = null;
   let budget = PIXELS.full;
   let slowFrames = 0;
@@ -144,6 +144,7 @@ function explore(
   const loop = visibleLoop(
     root,
     (_, delta) => {
+      if (arrival) return arrival();
       if (!engine || staging) return;
       const dt = Math.min(delta / 1000, 0.1);
       if (driver) {
@@ -190,36 +191,45 @@ function explore(
     {
       initiallyVisible: false,
       onVisibleChange(visible) {
-        if (!visible || surface) return;
-        surface = startGlCanvas(canvas, {
-          depth: false,
-          maxDpr: 2,
-          build(gl) {
-            engine = renderer(gl, active);
-            return !!engine;
-          },
-          resize(size) {
-            if (!engine) return;
-            delete root.dataset.unavailable;
-            root.disabled = false;
-            view.footer = showing || !strip ? 0 : Math.min(0.14, 52 / size.height);
-            if (!showing) centerPicker(strip, false);
-            engine.resize(size, budget);
-            engine.paint(view, seconds, staging, driver, clock.value, paths);
-            if (!staging) loop.wake();
-          },
-          lost() {
-            engine = null;
-            root.disabled = true;
-            root.dataset.unavailable = "";
-            loop.sleep();
-          },
-        });
-        if (!surface) root.dataset.unavailable = "";
-        else if (staging) surface.holdAspect(FLIGHT_ASPECT_TOLERANCE);
+        if (visible && !surface) open();
       },
     },
   );
+
+  /** Starts the canvas on the world now chosen. */
+  function open() {
+    const first = active;
+    surface?.dispose();
+    surface = startGlCanvas(canvas, {
+      depth: false,
+      maxDpr: 2,
+      programs: openingShaders(first),
+      build(gl, programs) {
+        engine = renderer(gl, first, programs);
+        if (active !== first) engine.load(active);
+        return true;
+      },
+      resize(size) {
+        if (!engine) return;
+        delete root.dataset.unavailable;
+        root.disabled = false;
+        view.footer = showing || !strip ? 0 : Math.min(0.14, 52 / size.height);
+        if (!showing) centerPicker(strip, false);
+        engine.resize(size, budget);
+        engine.paint(view, seconds, staging, driver, clock.value, paths);
+        if (!staging) loop.wake();
+      },
+      lost() {
+        engine = null;
+        root.disabled = true;
+        root.dataset.unavailable = "";
+        arrival?.();
+        loop.sleep();
+      },
+    });
+    if (!surface) root.dataset.unavailable = "";
+    else if (staging) surface.holdAspect(FLIGHT_ASPECT_TOLERANCE);
+  }
 
   function boost(held: boolean) {
     boostHeld = held;
@@ -340,23 +350,34 @@ function explore(
   }
 
   let transition: Animation | undefined;
+  /** Set while a world waits for its shaders to link. Shows it once they have; until then, asks for another frame to look again. */
+  let arrival: (() => true | void) | undefined;
+  function stopTransition() {
+    arrival = undefined;
+    if (!transition) return;
+    transition.onfinish = null;
+    transition.cancel();
+  }
   function select(next: Diorama) {
     pendingWalk = false;
     pendingAction = false;
-    if (transition) {
-      transition.onfinish = null;
-      transition.cancel();
-    }
+    stopTransition();
     if (next === active) return;
-    view.activity = undefined;
-    report();
-    if (!walker) {
-      view.inside = undefined;
-      onMode({ kind: "overview" });
+    /** Ends what was being played or driven in the world on screen. */
+    function finish() {
+      view.activity = undefined;
+      report();
+      if (!walker) {
+        view.inside = undefined;
+        onMode({ kind: "overview" });
+      }
+      release();
+      dismount();
     }
-    release();
-    dismount();
+    finish();
     function enter() {
+      // That world can still be played while this one's shaders link.
+      finish();
       delete root.dataset.hit;
       paths.clear();
       active = next;
@@ -375,7 +396,9 @@ function explore(
         else root.focus({ preventScroll: true });
       }
       Object.assign(goal, view);
-      engine?.load(next);
+      if (engine) engine.load(next);
+        // Still linking the last world's shaders, which would leave this one's to hold the page.
+      else if (surface && root.dataset.unavailable === undefined) open();
       if (loop.visible) engine?.paint(view, seconds, false);
       if (pendingWalk) walk();
       if (pendingAction) {
@@ -384,17 +407,28 @@ function explore(
       }
       loop.wake();
     }
-    if (reduced.matches || !loop.visible || !engine) return enter();
+    if (!engine) return enter();
     engine.prepare(next);
     const away = { opacity: 0, transform: "scale(.97)" };
-    transition = root.animate([{ opacity: 1, transform: "scale(1)" }, away], { duration: 140, easing: "ease-in" });
-    transition.onfinish = () => {
+    const arrive = () => {
+      if (engine && !engine.prepared(next)) {
+        arrival = arrive;
+        return true;
+      }
       enter();
+      stopTransition();
+      if (reduced.matches || !loop.visible) return;
       transition = root.animate([away, { opacity: 1, transform: "scale(1)" }], {
         duration: 320,
         easing: "cubic-bezier(.18,.76,.22,1)",
       });
     };
+    const leave = () => {
+      if (arrive()) loop.wake();
+    };
+    if (reduced.matches || !loop.visible) return leave();
+    transition = root.animate([{ opacity: 1, transform: "scale(1)" }, away], { duration: 140, easing: "ease-in", fill: "forwards" });
+    transition.onfinish = leave;
   }
 
   function tilt(angle: number) {
@@ -702,7 +736,7 @@ function explore(
   });
   return {
     prepare(scene: Diorama) {
-      if (scene !== active && transition?.playState !== "running") engine?.prepare(scene);
+      if (scene !== active && transition?.playState !== "running" && !arrival) engine?.prepare(scene);
     },
     select,
     overview,
@@ -711,7 +745,7 @@ function explore(
     activate,
     boost,
     dispose() {
-      transition?.cancel();
+      stopTransition();
       unwatch();
       activation.disconnect();
       events.abort();

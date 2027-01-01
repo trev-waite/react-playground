@@ -12,9 +12,15 @@ export function adaptersDiffer(a: GpuIdentity, b: GpuIdentity): boolean {
  */
 const PULSE_MS = 3000;
 
+/** With no input for this long nobody is waiting on a card, so the GPU is let sleep rather than drain a battery. */
+const UNUSED_MS = 60_000;
+
 type WakerHost = {
   gpu: (powerPreference: GPUPowerPreference) => Promise<GpuIdentity | null | undefined>;
   hidden: () => boolean;
+  now: () => number;
+  /** Runs `used` whenever someone uses the page or comes back to it; returns the stop. */
+  onUse: (used: () => void) => () => void;
   /** Runs `pulse` every `ms`; returns the stop. */
   every: (ms: number, pulse: () => void) => () => void;
 };
@@ -36,10 +42,24 @@ export function gpuWaker(host: WakerHost): (device: Device) => () => void {
     return saving != null && fast != null && adaptersDiffer(saving, fast);
   };
 
-  const pulse = () => {
-    if (host.hidden()) return;
-    const [device] = devices;
-    device?.queue.submit([]);
+  const start = () => {
+    let lastUse = host.now();
+    const unused = () => host.now() - lastUse > UNUSED_MS;
+    const pulse = () => {
+      if (host.hidden() || unused()) return;
+      const [device] = devices;
+      device?.queue.submit([]);
+    };
+    const stopPulse = host.every(PULSE_MS, pulse);
+    const stopUse = host.onUse(() => {
+      const back = unused();
+      lastUse = host.now();
+      if (back) pulse();
+    });
+    return () => {
+      stopPulse();
+      stopUse();
+    };
   };
 
   const remove = (device: Device) => {
@@ -58,16 +78,24 @@ export function gpuWaker(host: WakerHost): (device: Device) => () => void {
       return false;
     });
     void separate.then(found => {
-      if (found && devices.size > 0) stop ??= host.every(PULSE_MS, pulse);
+      if (found && devices.size > 0) stop ??= start();
     });
     return () => remove(device);
   };
 }
 
-/** Keeps the fast GPU awake while `device` lives, so a paused loop resumes without a freeze. Returns the release. */
+/** Keeps the fast GPU awake while `device` lives and the page is in use, so a paused loop resumes without a freeze. Returns the release. */
 export const keepGpuAwake = gpuWaker({
   gpu: async powerPreference => (await navigator.gpu.requestAdapter({ powerPreference }))?.info,
   hidden: () => document.visibilityState === "hidden",
+  now: () => performance.now(),
+  onUse: used => {
+    const listeners = new AbortController();
+    for (const type of ["pointermove", "pointerdown", "wheel", "keydown", "visibilitychange"]) {
+      window.addEventListener(type, used, { capture: true, passive: true, signal: listeners.signal });
+    }
+    return () => listeners.abort();
+  },
   every: (ms, pulse) => {
     const timer = setInterval(pulse, ms);
     return () => clearInterval(timer);

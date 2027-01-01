@@ -37,8 +37,6 @@ export default defineConfig(({ mode }) => {
           codeSplitting: {
             // React changes less often than the app, so it keeps its cache across deploys.
             groups: [
-              // Keep preview styles together so the shell can paint on its own.
-              { name: "preview-styles", test: /\/src\/live\/.*\.css$/ },
               // The camera and geometry helpers load together in every Tiny World.
               { name: "worlds", test: /\/shaders\/TinyWorlds\/(camera|craft|mesh)\.ts$/ },
               {
