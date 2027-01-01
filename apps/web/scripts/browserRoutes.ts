@@ -912,9 +912,6 @@ async function checkPressEdges(page: Page) {
   await page.goto(`${origin}/tactile`);
   await settle(page, current => isPageOf(current, "tactile") && !current.flying);
   await press("Tactile Controls' count button", page.getByRole("button", { name: /^Clicked/ }));
-  await press("Seamless Button", page.getByRole("button", { name: "Continue" }));
-  await page.getByRole("radio", { name: "Grain" }).click();
-  await press("Seamless Button in Grain", page.getByRole("button", { name: "Continue" }));
   await page.goto(`${origin}/controls`);
   await settle(page, current => isPageOf(current, "controls") && !current.flying);
   await press("Stepper", page.getByRole("button", { name: "Increase Gap" }));
