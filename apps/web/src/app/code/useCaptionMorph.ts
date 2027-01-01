@@ -114,9 +114,11 @@ export function useCaptionMorph(
         draw();
         // Grown, the sheet is just itself, with no clip to keep while its code scrolls; a shrink clips it again.
         void animate(progress, 1, SPRING.morphToPage).finished.then(() => {
-          if (held.current) held.current.grown = true;
+          // A close after a stalled frame lands this growth first, with the shrink already begun.
+          if (!held.current || sheet.hasAttribute("data-shutting")) return;
+          held.current.grown = true;
           surface()?.rest();
-          sheetRef.current?.setAttribute("data-grown", "");
+          sheet.setAttribute("data-grown", "");
         });
       },
       hide() {
