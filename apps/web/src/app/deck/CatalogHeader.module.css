@@ -467,12 +467,17 @@
 
 /* Gone before the folding bar's end reaches the words, and back once it has passed them. */
 .search[data-docked] :is(label, .clear) {
-  transition: opacity 160ms ease 100ms;
+  transition: opacity 160ms var(--ease-out) 60ms;
 }
 
 :global([data-folded]) .search[data-docked] :is(label, .clear) {
   opacity: 0;
-  transition: opacity 80ms ease;
+  transition: opacity 60ms var(--ease-out);
+}
+
+/* The icons trade places with the bar's own quick ease-out. */
+.search[data-docked] .trigger > span:not(.badge) {
+  transition: opacity 160ms var(--ease-out), transform 220ms var(--ease-out);
 }
 
 /* Folded, the bar is a circle with a magnifier. The field's own label covers it, so a tap goes straight to typing. */
@@ -572,6 +577,7 @@
   .search button,
   .search .trigger,
   .trigger > span:not(.badge),
+  .search[data-docked] .trigger > span:not(.badge),
   .check::before,
   .check path,
   [aria-pressed="true"] > .check::before,

@@ -45,10 +45,11 @@ describe("Safari on phones", () => {
     expect(await rule(chrome, ".pager,\n.glass,\n.glassCircle::before")).toContain("backdrop-filter");
   });
 
-  test("the code sheet's backdrop stops short of the screen's edges, where Safari would turn its toolbars solid, and dims on past them", async () => {
+  test("the code sheet's backdrop is clear, and stops short of the screen's edges, where Safari would turn its toolbars solid", async () => {
     const backdrop = await rule("src/app/code/CodeSheet.module.css", ".sheet::backdrop");
     expect(backdrop).toContain("inset-block: var(--space-1)");
-    expect(backdrop).toMatch(/box-shadow: 0 0 0 128px var\(--dim\)/);
+    expect(backdrop).toContain("background: none");
+    expect(backdrop).not.toContain("box-shadow");
   });
 
   test("a jump to a page turns snapping off until Safari has painted the page there", async () => {
