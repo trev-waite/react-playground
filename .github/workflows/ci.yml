@@ -276,7 +276,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # GitHub pauses the schedule of a quiet repository, so a pass counts for nine days: a week, and two for a late start.
-          since="$(date -u -d '9 days ago' +%F)"
+          since="$(date -u -d '9 days ago' +%FT%TZ)"
           last="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/weekly.yml/runs?branch=main&status=completed&created=%3E%3D$since&per_page=1" \
             --jq '.workflow_runs[0] // empty | "\(.conclusion) \(.html_url)"')" || last=""
           echo "${last:-none since $since}"
