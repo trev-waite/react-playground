@@ -24,7 +24,7 @@ function fakeWindow(storage: () => Storage, { onLine = true, build = "/assets/in
       return storage();
     },
     navigator: { onLine },
-    location: { reload: () => void reloads++ },
+    location: { origin: "https://studio.test", reload: () => void reloads++ },
   } as unknown as Window;
   installStaleChunkReload(target, build);
   return {
@@ -33,6 +33,12 @@ function fakeWindow(storage: () => Storage, { onLine = true, build = "/assets/in
       events.dispatchEvent(event);
       return event.defaultPrevented;
     },
+    click(link: { origin: string; target?: string }, keys: { metaKey?: boolean } = {}) {
+      const event = Object.assign(new Event("click"), keys);
+      Object.defineProperty(event, "target", { value: { closest: () => link } });
+      events.dispatchEvent(event);
+    },
+    show: (persisted: boolean) => void events.dispatchEvent(Object.assign(new Event("pageshow"), { persisted })),
     get reloads() {
       return reloads;
     },
@@ -78,6 +84,30 @@ describe("stale chunk reload", () => {
     const page = fakeWindow(memoryStorage, { onLine: false });
     page.failChunk();
     expect(page.reloads).toBe(0);
+  });
+
+  test("on the way to another site, chunks Safari cancels don't reload the page back", () => {
+    const page = fakeWindow(memoryStorage);
+    page.click({ origin: "https://home.test" });
+    page.show(false);
+    page.failChunk();
+    expect(page.reloads).toBe(0);
+    page.show(true);
+    page.failChunk();
+    expect(page.reloads).toBe(1);
+  });
+
+  test("a link that keeps this page open leaves the reload on", () => {
+    for (const [link, keys] of [
+      [{ origin: "https://studio.test" }, {}],
+      [{ origin: "https://home.test", target: "_blank" }, {}],
+      [{ origin: "https://home.test" }, { metaKey: true }],
+    ] as const) {
+      const page = fakeWindow(memoryStorage);
+      page.click(link, keys);
+      page.failChunk();
+      expect(page.reloads).toBe(1);
+    }
   });
 
   test("without session storage it never reloads, so it can't loop", () => {

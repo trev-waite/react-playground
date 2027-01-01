@@ -74,29 +74,12 @@
   }
 }
 
-/* Safari turns a toolbar solid wherever a dialog's backdrop meets its edge of the screen. So the backdrop
-   stops short of both, and its shadow, which Safari takes no color from, dims on past them under the glass. */
+/* Clear, so the card stays as it is behind the sheet; it is there to take the tap outside that closes it.
+   Safari turns a toolbar solid, whatever the color, wherever a dialog's backdrop meets its edge of the
+   screen, so this stops short of both. */
 .sheet::backdrop {
-  --dim: rgba(15, 17, 21, 0.32);
-
   inset-block: var(--space-1);
-  background: var(--dim);
-  box-shadow: 0 0 0 128px var(--dim);
-  opacity: 0;
-  transition:
-    opacity 200ms var(--ease-out),
-    display 200ms allow-discrete,
-    overlay 200ms allow-discrete;
-}
-
-.sheet[open]::backdrop {
-  opacity: 1;
-}
-
-@starting-style {
-  .sheet[open]::backdrop {
-    opacity: 0;
-  }
+  background: none;
 }
 
 /* Phones, upright or on their side: a sheet from the bottom edge, clear of the home indicator and the notch,
@@ -122,7 +105,7 @@
 
 /* Growing out of the caption bar, the sheet is the bar: the bottom bar's morph from caption to code
    (see useCaptionMorph), drawn with the dock's frame (see ../bar/surface.ts). It has no slide or fade
-   of its own, no shadow for its clip to cut, and its paint turns from the bar's by --morph-paint. */
+   of its own, no shadow until it has grown, since its clip would cut it, and its paint turns from the bar's by --morph-paint. */
 .sheet[data-grows] {
   --morph-paint: 1;
 
@@ -141,8 +124,11 @@
   }
 }
 
-.sheet[data-shutting]::backdrop {
-  opacity: 0;
+.sheet[data-grown] {
+  box-shadow:
+    var(--card-shadow-contact),
+    0 8px 32px rgba(15, 15, 17, 0.16);
+  transition: box-shadow 200ms var(--ease-out);
 }
 
 /* Everything the sheet shows, as one: the arriving content, which rises into place as it comes in, as

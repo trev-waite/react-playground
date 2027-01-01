@@ -66,6 +66,7 @@ export function useCaptionMorph(
       if (!sheet) return;
       for (const property of ["bottom", "max-height", FROM_FILL, FROM_EDGE]) sheet.style.removeProperty(property);
       sheet.removeAttribute("data-shutting");
+      sheet.removeAttribute("data-grown");
     };
 
     /** The bar and the sheet were measured at this width: turned to another, the sheet stays open as itself, and a shrink under way closes it at once. */
@@ -74,6 +75,7 @@ export function useCaptionMorph(
       const shutting = sheetRef.current?.hasAttribute("data-shutting");
       release();
       if (shutting) sheetRef.current?.close();
+      else sheetRef.current?.setAttribute("data-grown", "");
     };
 
     const morph: SheetMorph = {
@@ -114,6 +116,7 @@ export function useCaptionMorph(
         void animate(progress, 1, SPRING.morphToPage).finished.then(() => {
           if (held.current) held.current.grown = true;
           surface()?.rest();
+          sheetRef.current?.setAttribute("data-grown", "");
         });
       },
       hide() {
@@ -124,6 +127,7 @@ export function useCaptionMorph(
           return;
         }
         sheet.setAttribute("data-shutting", "");
+        sheet.removeAttribute("data-grown");
         held.current.grown = false;
         void animate(progress, 0, SPRING.morphToPage).finished.then(() => {
           // The bar is back before the close event, which hands focus to its Code button.

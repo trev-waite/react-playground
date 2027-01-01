@@ -3,7 +3,6 @@ import { borrowCaption, captionBarOf, type CaptionLoan } from "../bar/captionLoa
 import type { MorphEnds, Shape } from "../bar/morph";
 import { clearMorph, drawMorph, framedOn, insetSurface, shapeOf, type MorphSurface } from "../bar/surface";
 import { px, useAnimatedValues, useMotionRender, useReducedMotion } from "../motion/hooks";
-import { SPRING } from "../motion/transitions";
 import { useTheme } from "../theme/theme";
 import type { DeckFocus } from "./CardDeck";
 import type { Rect } from "./deckLayout";
@@ -25,6 +24,8 @@ type Held = { loan: CaptionLoan; ends: MorphEnds };
 type Raised = { foot: number; page: number; dock: number | null };
 
 const INSTANT = { duration: 0 } as const;
+/** Off at once, as the finger that scrolls is, then easing out. CatalogHeader.module.css times the words and icons to it. */
+const FOLD = { duration: 0.3, ease: (progress: number) => 1 - (1 - progress) ** 3 } as const;
 
 /** From a caption bar's bottom edge up to the middle of its buttons, which the view button beside it lines up with. */
 const CAPTION_BUTTON_RISE = 30;
@@ -66,7 +67,7 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
   const [scrollFold] = useState(() => new ScrollFold());
   const [folded, setFolded] = useState(false);
   const reducedMotion = useReducedMotion();
-  const { fold } = useAnimatedValues({ fold: folded ? 1 : 0 }, reducedMotion ? INSTANT : SPRING.panel);
+  const { fold } = useAnimatedValues({ fold: folded ? 1 : 0 }, reducedMotion ? INSTANT : FOLD);
 
   const release = (surface: MorphSurface, caption: HTMLElement) => {
     held.current?.loan.giveBack();
