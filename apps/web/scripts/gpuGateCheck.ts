@@ -10,19 +10,24 @@ import { readLiveCards } from "../vite/liveCards.ts";
 
 /**
  * Checks the split `src/gpu/vgpuGate.ts` promises: the GPU library is fetched only where `navigator.gpu` exists, and
- * every card mounts either way. Then it opens each card that draws with WebGPU, on a GPU in software, and waits for it to
- * draw, so that none gets by holding the page for its shaders. It waits for what the page does and times nothing: a slow
- * runner takes longer and passes the same. Run it after `bun run build`.
+ * every card mounts either way. Then it waits for each card that starts WebGPU to draw, on a GPU in software, so that
+ * none gets by holding the page for its shaders. It waits for what the page does, so a slow runner takes longer and
+ * passes the same. Run it after `bun run build`.
  */
 
 /** Only a page that never gets there should meet this. */
 const TIMEOUT_MS = 60_000;
 /** Each page mounts the whole deck, so a runner's few cores take only so many at once. */
 const LANES = 2;
-const VIEWPORT = { width: 1280, height: 800 };
-const STILL = { viewport: VIEWPORT, reducedMotion: "reduce" } as const;
+const STILL = { viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" } as const;
+/** A card that draws nothing, to leave the GPU to the others. */
+const STILL_CARD = "controls";
 const DUSK_GLOBE = "shaders/DuskGlobe";
 const TINY_WORLDS = "shaders/TinyWorlds";
+/** These draw with WebGPU only once on screen, so they go straight to a page of their own. Leaving one out only costs time. */
+const ON_SCREEN = new Set(["shaders/AirLab", DUSK_GLOBE, "shaders/MeasuredBoxes"]);
+/** How long the others get to draw off screen before each gets a page of its own. */
+const OFF_SCREEN_MS = 20_000;
 
 const webRoot = path.resolve(import.meta.dirname, "..");
 const library = (await readdir(path.join(webRoot, "dist/assets"))).filter(file => /^vgpuLibrary-.+\.js$/.test(file));
@@ -107,32 +112,56 @@ async function checkWith() {
   if (!fetched) failures.push(`A browser with WebGPU never fetched ${library[0]}: GPU components have no library to draw with.`);
 }
 
+/** A page that notes which cards draw with WebGPU. */
+async function drawingPage() {
+  // In full motion: reduced, some show a picture instead. And small: the software GPU works out every pixel.
+  const page = await checkedPage(software, { viewport: { width: 480, height: 360 } });
+  await page.addInitScript(() => {
+    const drawn = new Set<string>();
+    Object.assign(window, { __drawn: drawn });
+    const { getCurrentTexture } = GPUCanvasContext.prototype;
+    // A card asks for its canvas's picture only to draw it.
+    GPUCanvasContext.prototype.getCurrentTexture = function () {
+      const card = this.canvas instanceof HTMLCanvasElement && this.canvas.closest("[data-deck-card]")?.getAttribute("data-deck-card");
+      if (card) drawn.add(card);
+      return getCurrentTexture.call(this);
+    };
+  });
+  return page;
+}
+
+/** Waits for each of `cards` to draw, and gives back those that have not in `timeout`. */
+async function undrawn(page: Page, cards: string[], timeout: number) {
+  await page
+    .waitForFunction(cards => cards.every(card => (window as unknown as { __drawn: Set<string> }).__drawn.has(card)), cards, { timeout })
+    .catch(error => {
+      if (!(error instanceof errors.TimeoutError)) throw error;
+    });
+  return page.evaluate(cards => cards.filter(card => !(window as unknown as { __drawn: Set<string> }).__drawn.has(card)), cards);
+}
+
 /** Opens a card that draws with WebGPU and waits until it has. */
 async function checkCard(slug: string) {
-  // In full motion: reduced, some show a picture instead.
-  const page = await checkedPage(software, { viewport: VIEWPORT });
+  const page = await drawingPage();
   await onPage(slug, page, async () => {
-    await page.addInitScript(() => {
-      const drawn = new Set<string>();
-      Object.assign(window, { __drawn: drawn });
-      const { getCurrentTexture } = GPUCanvasContext.prototype;
-      // A card asks for its canvas's picture only to draw it.
-      GPUCanvasContext.prototype.getCurrentTexture = function () {
-        const card = this.canvas instanceof HTMLCanvasElement && this.canvas.closest("[data-deck-card]")?.getAttribute("data-deck-card");
-        if (card) drawn.add(card);
-        return getCurrentTexture.call(this);
-      };
-    });
     await page.goto(new URL(slug, url).href);
     // The globe opens on its WebGL liquid. Its cloud is the one that draws with WebGPU.
     if (slug === DUSK_GLOBE) await deckCard(page, slug).getByRole("switch", { name: "Fill the globe with cloud" }).click({ timeout: TIMEOUT_MS });
-    await page
-      .waitForFunction(slug => (window as unknown as { __drawn: Set<string> }).__drawn.has(slug), slug, { timeout: TIMEOUT_MS })
-      .catch(error => {
-        if (!(error instanceof errors.TimeoutError)) throw error;
-        failures.push(`${slug}: it never drew with WebGPU, so nothing here could tell how it compiles its shaders.`);
-      });
+    if ((await undrawn(page, [slug], TIMEOUT_MS)).length > 0) {
+      failures.push(`${slug}: it never drew with WebGPU, so nothing here could tell how it compiles its shaders.`);
+    }
   });
+}
+
+/** Most cards draw a first frame wherever they are, so one page shows them all. Any that did not gets a page of its own. */
+async function checkOffScreen(cards: string[]) {
+  const page = await drawingPage();
+  let left: string[] = [];
+  await onPage("Cards off screen", page, async () => {
+    await page.goto(new URL(STILL_CARD, url).href);
+    left = await undrawn(page, cards, OFF_SCREEN_MS);
+  });
+  for (const slug of left) await checkCard(slug);
 }
 
 /** Each way to wait for a shader, and the one that does not: a watch that had stopped seeing them would pass every card. */
@@ -179,7 +208,8 @@ try {
     ["The watch for shader waits", checkWatch],
     ["Without WebGPU", checkWithout],
     ["With WebGPU", checkWith],
-    ...cards.map((slug): Part => [slug, () => checkCard(slug)]),
+    ...cards.filter(slug => ON_SCREEN.has(slug)).map((slug): Part => [slug, () => checkCard(slug)]),
+    ["Cards off screen", () => checkOffScreen(cards.filter(slug => !ON_SCREEN.has(slug)))],
   ];
   await runParts("gpu", parts, LANES);
 } finally {
