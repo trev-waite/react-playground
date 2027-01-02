@@ -7,14 +7,14 @@ const RUNGS = [
   { detail: 0.45, sitsOut: 1 },
   { detail: 0.45, sitsOut: 3 },
 ] as const;
+/** Frames come late or on time, with nothing between, where what was given up would never be tried again. */
 const LATE_MS = 18.5;
 /** How late frames must come at the least detail before any are sat out. */
 const CRAWL_MS = 40;
-/** How soon they must come again before fewer are sat out. */
-const MOVING_MS = 36;
 /** One frame this late is the page held up by something else. Only a second in a row says the drawing is slow. */
 const HELD_MS = 200;
-const STEADY_MS = 17;
+/** Frames this soon come at sixty a second. */
+const SIXTY_MS = 17;
 /** An average starts over at every change. Only after this long does a good one say something. */
 const SETTLED_SECONDS = 1;
 const ON_TIME_MS = 16;
@@ -38,7 +38,7 @@ export function createPace() {
   let rung = 0;
   /** How many times longer a frame takes here. */
   let beat = 1;
-  /** Seconds of late frames at the least detail. */
+  /** Seconds of late frames since it came to the least detail. */
   let stuck = 0;
   /** Seconds left before a longer beat is doubted, and how many it is given next. */
   let trusted = 0;
@@ -65,14 +65,14 @@ export function createPace() {
       if (alone) return;
       const seconds = elapsedMs / 1000;
       average += (elapsedMs - average) * 0.04;
-      if (average < STEADY_MS && steady > SETTLED_SECONDS) {
+      if (average < SIXTY_MS && steady > SETTLED_SECONDS) {
         beat = 1;
         trust = TRUSTED_SECONDS;
       } else if (beat > 1 && (trusted -= seconds) < 0) beat = 1;
-      steady = average < (RUNGS[rung]!.sitsOut ? MOVING_MS : STEADY_MS * beat) ? steady + seconds : 0;
       trying += seconds;
       const next = RUNGS[rung + 1];
-      stuck = next?.sitsOut === 1 && average > LATE_MS * beat ? stuck + seconds : 0;
+      steady = average < (RUNGS[rung]!.sitsOut ? CRAWL_MS : LATE_MS * beat) ? steady + seconds : 0;
+      if (next?.sitsOut === 1 && average > LATE_MS * beat) stuck += seconds;
       if (next && average > (next.sitsOut ? CRAWL_MS : LATE_MS * beat)) {
         if (trying < PROVEN_SECONDS) wait = Math.min(LONGEST_WAIT, wait * 2);
         rung++;
@@ -85,12 +85,11 @@ export function createPace() {
         beat = average / FRAME_MS;
         trusted = trust;
         trust = Math.min(LONGEST_TRUSTED, trust * 2);
-        stuck = 0;
         rung = 0;
         trying = Infinity;
       } else return;
       average = ON_TIME_MS * beat;
-      steady = 0;
+      steady = stuck = 0;
     },
   };
 }

@@ -74,12 +74,14 @@ describe("detail that follows the frame rate", () => {
   });
 
   test("draws every frame again, in full, once a crawl ends on a screen slower than sixty", () => {
-    const pace = createPace();
-    run(pace, 15, () => 50);
-    expect(Array.from({ length: 12 }, () => pace.due())).toContain(false);
-    run(pace, 30, () => 33.3);
-    expect(pace.detail).toBe(1);
-    expect(Array.from({ length: 12 }, () => pace.due())).not.toContain(false);
+    for (const screen of [33.3, 37, 39]) {
+      const pace = createPace();
+      run(pace, 15, () => 50);
+      expect(Array.from({ length: 12 }, () => pace.due())).toContain(false);
+      run(pace, 40, () => screen);
+      expect(pace.detail).toBe(1);
+      expect(Array.from({ length: 12 }, () => pace.due())).not.toContain(false);
+    }
   });
 
   test("stays at the least detail on a machine that crawls even there", () => {
@@ -91,6 +93,16 @@ describe("detail that follows the frame rate", () => {
       if (i > 1000 && pace.detail > 0.45) slow++;
     }
     expect(slow).toBe(0);
+  });
+
+  test("gets its detail back on a screen that misses a frame now and then", () => {
+    for (const [usual, every] of [[16.7, 20], [17, 12], [18, 30]] as const) {
+      const pace = createPace();
+      run(pace, 5, () => 30);
+      let frame = 0;
+      run(pace, 60, () => (frame++ % every ? usual : usual * 2));
+      expect(pace.detail).toBe(1);
+    }
   });
 
   test("does not take full detail for free where it costs frames", () => {
