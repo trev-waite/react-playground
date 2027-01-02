@@ -1,5 +1,5 @@
 import { canopy } from "./cockpit";
-import { rod, skin, turn } from "./craft";
+import { rod, skin, stroke, turn } from "./craft";
 import { gravity } from "./downpour";
 import type { Mesh, XYZ } from "./mesh";
 import { materials } from "./materials";
@@ -17,7 +17,7 @@ function section([z, middle, half, width, square]: Station, sides = 24): XYZ[] {
 }
 const loft = (m: Mesh, color: number, stations: readonly Station[]) => skin(m, color, stations.map(s => section(s)));
 
-const taxi = 0xd08a16, slate = 0x2a3038, trim = 0x17181a, white = 0xfff0d8, red = 0xff2418;
+const taxi = 0xb9791a, slate = 0x2a3038, trim = 0x17181a, white = 0xfff0d8, red = 0xff2418;
 
 /** What the windows show: seats, a dash with its screens lit, and whoever is driving. */
 function cabin(m: Mesh) {
@@ -51,15 +51,29 @@ function hull(m: Mesh, body: number) {
     [-1.16, 0.27, 0.115, 0.44, 4], [-1.2, 0.27, 0.01, 0.34, 3],
   ]);
   cabin(m);
-  m.material = materials.tint;
-  loft(m, 0x1b262b, [
+  const glasshouse: readonly Station[] = [
     [0.72, 0.34, 0.02, 0.24, 2.4], [0.48, 0.38, 0.1, 0.35, 2.8], [0.2, 0.42, 0.15, 0.37, 3], [-0.16, 0.43, 0.16, 0.37, 3],
     [-0.52, 0.41, 0.13, 0.35, 2.8], [-0.86, 0.38, 0.05, 0.28, 2.4],
-  ]);
-  // Pillars stand between the windows, and their frames are black.
+  ];
+  m.material = materials.tint;
+  loft(m, 0x1b262b, glasshouse);
+  // One frame holds the glass: a rail each side from the bonnet over the roof to the tail, and hoops between them.
   m.material = materials.lacquer;
-  for (const s of [-1, 1]) for (const [z0, z1] of [[0.3, 0.1], [-0.13, -0.15], [-0.52, -0.42]] as const) rod(m, [s * 0.372, 0.37, z0], [s * 0.285, 0.578, z1], 0.014, body, 0.012, 7);
-  loft(m, body, [[0.1, 0.57, 0.006, 0.2, 2.4], [0.02, 0.575, 0.018, 0.28, 3], [-0.34, 0.575, 0.018, 0.27, 3], [-0.44, 0.55, 0.006, 0.2, 2.4]]);
+  const on = ([z, middle, half, width, square]: Station, a: number): XYZ => {
+    const q = Math.sin(a), c = Math.cos(a), power = 2 / square;
+    return [1.01 * width * Math.sign(q) * Math.abs(q) ** power, middle + 1.02 * half * Math.sign(c) * Math.abs(c) ** power, z];
+  };
+  const between = (z: number): Station => {
+    const k = glasshouse.findIndex((station, i) => i > 0 && station[0] <= z), [a, b] = [glasshouse[k - 1]!, glasshouse[k]!], t = (a[0] - z) / (a[0] - b[0]);
+    return [z, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t, a[4] + (b[4] - a[4]) * t];
+  };
+  const lengths = Array.from({ length: 15 }, (_, i) => 0.7 - i * 0.11);
+  for (const s of [-1, 1]) {
+    stroke(m, lengths.map(z => on(between(z), s * 0.72)), 0.0135, body, 8);
+    stroke(m, lengths.map(z => on(between(z), s * 1.55)), 0.011, body, 8);
+  }
+  for (const [z, lean] of [[0.14, 0.05], [-0.16, 0], [-0.46, -0.05]] as const) for (const s of [-1, 1]) stroke(m, [0.72, 0.95, 1.2, 1.55].map(a => on(between(z + lean * (a - 0.72)), s * a)), 0.0125, body, 8);
+  loft(m, body, [[0.12, 0.568, 0.006, 0.22, 2.4], [0.04, 0.573, 0.019, 0.3, 3], [-0.36, 0.573, 0.019, 0.29, 3], [-0.46, 0.55, 0.006, 0.22, 2.4]]);
   for (const s of [-1, 1]) {
     m.material = materials.lamp;
     m.box(s * 0.27, 0.225, 1.085, 0.2, 0.022, 0.08, white);
@@ -130,8 +144,8 @@ function flying(m: Mesh) {
   m.box(0, 0.178, 1.1, 0.36, 0.08, 0.03, 0x0b0c0d);
   m.material = plating;
   for (let i = 0; i < 5; i++) m.box(0, 0.186 + i * 0.015, 1.118, 0.34, 0.005, 0.008, 0x9aa0a3);
-  m.box(0, 0.118, 1.09, 0.86, 0.042, 0.12, 0x6d7477);
-  m.box(0, 0.17, -1.17, 0.84, 0.045, 0.1, 0x6d7477);
+  m.box(0, 0.118, 1.085, 0.66, 0.042, 0.12, 0x6d7477);
+  m.box(0, 0.17, -1.155, 0.66, 0.045, 0.1, 0x6d7477);
   for (const s of [-1, 1]) rod(m, [s * 0.27, 0.6, 0.02], [s * 0.27, 0.6, -0.34], 0.007, 0x6d7477, 0.007, 6);
   m.material = materials.cloth;
   m.box(0, 0.23, -1.186, 0.19, 0.06, 0.01, 0xe2ddcc);

@@ -215,7 +215,7 @@ export function actionClock(scene: Diorama) {
 /** Which way the camera faces, where it stands in first person, how wide a pixel is at the model, whether the finer set is drawn, and which body is being flown. */
 export type Sight = { yaw: number; eye?: ArrayLike<number>; pixel?: number; close?: boolean; driver?: number };
 
-export type AnimationView = "pilot" | { zoom?: number; inside?: Pick<FixedCamera, "eye">; activity?: Pick<Activity, "draw"> };
+export type AnimationView = "pilot" | { zoom?: number; inside?: Pick<FixedCamera, "eye" | "basis">; activity?: Pick<Activity, "draw"> };
 export type Camera = {
   footer?: number;
   activity?: Activity;

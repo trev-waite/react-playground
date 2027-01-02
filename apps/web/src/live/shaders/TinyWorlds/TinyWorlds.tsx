@@ -6,6 +6,7 @@ import { hover, type Cockpit } from "./hover";
 import { pick, pilot, type Ride } from "./pilot";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { createFlick } from "@/live/kit/flick";
+import { keepGpuAwake } from "@/gpu";
 import { startGlCanvas, type GlCanvas } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
@@ -62,6 +63,7 @@ function explore(
   const flick = createFlick();
   let engine: ReturnType<typeof renderer> | null = null;
   let surface: GlCanvas | null = null;
+  let rest: (() => void) | undefined;
   let budget = PIXELS.full;
   let slowFrames = 0;
   let continuous = false;
@@ -198,12 +200,20 @@ function explore(
     },
   );
 
+  /** The least work that reaches the GPU: a fence. */
+  function pulse() {
+    const gl = surface?.gl;
+    gl?.deleteSync(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0));
+    gl?.flush();
+  }
+
   /** Starts the canvas on the world now chosen. */
   function open() {
     const first = active;
     surface?.dispose();
     surface = startGlCanvas(canvas, {
       depth: false,
+      fast: true,
       maxDpr: 2,
       programs: openingShaders(first),
       build(gl, programs) {
@@ -229,6 +239,7 @@ function explore(
         loop.sleep();
       },
     });
+    if (surface) rest ??= keepGpuAwake({ queue: { submit: pulse }, lost: new Promise(() => {}) });
     if (!surface) root.dataset.unavailable = "";
     else if (staging) surface.holdAspect(FLIGHT_ASPECT_TOLERANCE);
   }
@@ -753,6 +764,7 @@ function explore(
       events.abort();
       loop.stop();
       engine?.dispose();
+      rest?.();
       surface?.dispose();
     },
   };

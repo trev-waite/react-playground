@@ -144,7 +144,7 @@ export function stall(m: Mesh, fine: Mesh, x: number, z: number, heading: number
   m.material = plating;
   skin(m, 0x6a7073, span(-0.62, 0.66, 10).map(v => span(-0.95, 0.95, 44).map((u): XYZ => [u, roof + 0.16 - 0.34 * v * v + 0.008 * Math.cos(u * 72), v])), false);
   m.material = lamp;
-  m.intensity = 2;
+  m.intensity = 1.3;
   for (const v of [-0.16, 0.24]) m.box(0, roof - 0.005, v, wide - 0.3, 0.022, 0.05, 0xffcf92);
   m.intensity = 1;
   m.material = cloth;
@@ -154,7 +154,7 @@ export function stall(m: Mesh, fine: Mesh, x: number, z: number, heading: number
   }
   for (const u of [-0.84, 0.84]) {
     m.material = paper;
-    m.intensity = 1.6;
+    m.intensity = 1.05;
     turned(m, [u, roof - 0.22, 0.56], [[-0.13, 0.03], [-0.125, 0.05], [-0.09, 0.088], [0, 0.108], [0.09, 0.088], [0.125, 0.05], [0.13, 0.03]], 0xff6a28, 16);
     m.intensity = 1;
     m.material = rubber;

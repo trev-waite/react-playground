@@ -51,7 +51,6 @@ describe("First-person exploration", () => {
     ["The Reach", -2, -3.5, 10, -3.5],
     ["Halftone", -7, 8.1, 6, 8.1],
     ["Survey", -2.74, 4.05, -2.74, -2.8],
-    ["Onsen", 6, 6.3, -5, 6.3],
     ["Solstice", -4.7, 0, -4.7, 8.85],
     ["Noël Cay", 3.1, 4.25, 3.1, .81],
     ["Nightshift", 1, 9.2, 1, -9],
@@ -85,6 +84,17 @@ describe("First-person exploration", () => {
       for (let i = 0; i < 60; i++) p.advance(1 / 60, true, 0, 1);
       expect(p.eye[2]!).toBeGreaterThan(1);
       expect(p.eye[2]!).toBeLessThan(1.09);
+    }
+  });
+
+  test("a walker on Noël Cay goes round the picnic table, never through it", () => {
+    const walk = worlds.find(scene => scene.name === "Noël Cay")!.walk!;
+    for (const [x, z] of [[-5.3, 4.1], [-7.2, 2.5], [-3.2, 2.4]] as const) {
+      const p = person({ ...walk, start: [x, z], toward: [-5.3, 1, 2] });
+      for (let i = 0; i < 120; i++) {
+        p.advance(1 / 60, true, 0, 1);
+        expect(Math.hypot(p.eye[0]! + 5.3, p.eye[2]! - 2)).toBeGreaterThan(0.9);
+      }
     }
   });
 

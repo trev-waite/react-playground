@@ -73,16 +73,14 @@ vec3 concrete(vec2 uv){
   return vec3(height,.74+.24*(fine-.5)-.14*(broad-.5),tone);
 }
 vec3 asphalt(vec2 uv){
-  // Chippings a centimeter across in worn bitumen, patched, sealed along its cracks and polished where wheels run.
+  // Chippings a centimeter across in worn bitumen, cracked here and there.
   vec3 chip=stones(uv,150.);
   float stone=(1.-smoothstep(.2,.6,chip.x))*step(.35,chip.z),fine=fbm(uv,vec2(190.));
   float broad=fbm(uv,vec2(3.)),mid=fbm(uv+.5,vec2(14.));
-  vec2 lot=uv*vec2(2.,3.)+.17,cell=mod(floor(lot),vec2(2.,3.)),in_=fract(lot);
-  float mended=step(.60,hash(cell+3.3)),rim=min(min(in_.x,1.-in_.x)*1.5,min(in_.y,1.-in_.y)),seal=mended*(1.-smoothstep(.010,.022,abs(rim-.05))),inside=mended*step(.05,rim);
   float split=max(cracks(uv+.2,3.),.7*cracks(uv+.6,8.));
-  float height=.4+.10*stone+.10*fine+.16*broad-.34*split+.07*inside+.10*seal;
-  float tone=.34+.20*stone*chip.z+.16*(fine-.5)+.42*(broad-.5)+.22*(mid-.5)-.20*split-.10*inside-.24*seal;
-  return vec3(height,.86-.10*stone-.3*seal,tone);
+  float height=.4+.10*stone+.10*fine+.16*broad-.34*split;
+  float tone=.34+.20*stone*chip.z+.16*(fine-.5)+.42*(broad-.5)+.22*(mid-.5)-.20*split;
+  return vec3(height,.86-.10*stone,tone);
 }
 vec3 steel(vec2 uv){
   // Pressed ribs under old paint. A tone below a half is rust.

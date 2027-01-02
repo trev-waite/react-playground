@@ -358,10 +358,48 @@ function garden(m: Mesh) {
   m.place(0, 0);
 }
 
+// In the shade of the palm.
+const picnic = { x: -5.3, z: 2, turn: .07, long: 1.52, bench: .67 };
+/** A plank table with a bench fixed to either side, laid for lunch. */
+function lunch(m: Mesh) {
+  const { x, z, turn: angle, long, bench } = picnic;
+  m.place(x, z, angle, ground(x, z));
+  m.material = timber;
+  for (let i = -2; i <= 2; i++) slab(m, 0, .69, i * .146, long, .05, .136, .018, i % 2 ? honey : 0xc37842);
+  for (const s of [-1, 1]) {
+    for (const d of [-.067, .067]) slab(m, 0, .4, s * bench + d, long, .046, .124, .018, honey);
+    // Each end is two crossed legs that go down into the sand, with a rail under the top and a longer one that carries the benches.
+    const end = s * (long / 2 - .22);
+    for (const way of [-1, 1]) rod(m, [end + way * .025, -.55, way * 1.02], [end + way * .025, .68, -way * .2], .038, cedar, .038, 8);
+    m.box(end, .625, 0, .07, .065, .68, cedar);
+    m.box(end, .335, 0, .075, .065, 1.56, cedar);
+    rod(m, [end, .37, 0], [s * .08, .66, 0], .027, cedar, .027, 8);
+  }
+  // A woven basket of fruit with its handle up, two plates, and a coconut apiece to drink from.
+  m.material = straw;
+  const top = .74;
+  turned(m, [.02, top, -.02], [[0, .001], [0, .13], [.03, .142], [.06, .139], [.09, .153], [.12, .15], [.15, .165], [.165, .172], [.17, .158], [.13, .14], [.125, .001]], 0xc58943, 20);
+  stroke(m, Array.from({ length: 13 }, (_, i): XYZ => [.02 + .158 * Math.cos(Math.PI * i / 12), top + .16 + .17 * Math.sin(Math.PI * i / 12), -.02]), .012, 0x9a5b2d, 6);
+  m.material = 0;
+  for (const [u, v, r, color] of [[-.05, .03, .055, 0xf08a24], [.07, -.01, .05, 0xd8402c], [0, -.09, .052, 0xa9bf3c], [.02, .05, .045, 0xd8402c]] as const) m.oval(.02 + u, top + .15, -.02 + v, r, r * .94, r, color, 12, 8);
+  for (const s of [-1, 1]) {
+    const u = s * .43, v = s * .17;
+    m.material = 0;
+    turned(m, [u, top, v], [[0, .001], [.002, .075], [.018, .125], [.022, .122], [.008, .072], [.007, .001]], 0xf3ead6, 24);
+    for (const [a, h, color] of [[0, .01, 0xe6af61], [.02, .03, 0x6fa84a], [-.01, .038, 0xd8402c], [0, .046, 0xe6af61]] as const)
+      slab(m, u + a * .3, top + h, v, .125, h === .01 || h === .046 ? .022 : .01, .1, .016, color);
+    m.material = bark;
+    turned(m, [u - s * .2, top, v + s * .03], [[0, .03], [.02, .058], [.06, .075], [.1, .066], [.118, .05], [.112, .042], [.09, .001]], 0x7a4b2c, 18);
+    m.material = 0;
+    rod(m, [u - s * .2, top + .08, v + s * .03], [u - s * .2 + .035, top + .21, v + s * .05], .007, s > 0 ? 0xff4a3c : 0x2cc3b4, .007, 6);
+  }
+  m.place(0, 0);
+}
+
 export const cay: Diorama = {
   name: "Noël Cay",
   tint: "#ffbd68",
-  triangles: 130000,
+  triangles: 135000,
   camera: { yaw: .348, tilt: .357, centerY: 3.12, centerDepth: 0, focus: .016, frame: [28, 20.4] },
   art: moonlight, light: cayLight,
   action: {
@@ -374,6 +412,8 @@ export const cay: Diorama = {
     height: 1.47, speed: 1.86, start: [-2.54, 4.91], toward: [1.06, 3.58, -1.28],
     floor(x, z) {
       if (inland(x, z) < .31 || Math.hypot(x + 3.77, z) < .84) return;
+      const c = Math.cos(picnic.turn), s = Math.sin(picnic.turn), u = x - picnic.x, v = z - picnic.z;
+      if (Math.abs(c * u - s * v) < picnic.long / 2 + .25 && Math.abs(s * u + c * v) < picnic.bench + .38) return;
       const dx = Math.abs(x - 3.1);
       if (dx < 2.94 && z > -3.55 && z < 1.58) {
         if (z < .41 || dx > 2.39 || (z >= 1.29 && dx >= .92)) return;
@@ -388,6 +428,7 @@ export const cay: Diorama = {
     bungalow(m);
     palm(m);
     garden(m);
+    lunch(m);
     lights(m);
   },
   mist: halos,

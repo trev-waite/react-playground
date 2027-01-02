@@ -55,7 +55,7 @@ function rail(m: Mesh, points: readonly XYZ[], high: number) {
 /** A container ship 124 m long, drawn about its own middle with its bow along +z. */
 export function freighter(m: Mesh, tide: number) {
   const random = dice(31), length = 62, beam = 6.6, deck = tide + 5.4;
-  hull(m, length, beam, 5.4, tide, 0x22313a);
+  hull(m, length, beam, 5.4, tide, 0x3d505b);
   // Her name on both bows and across the stern, the marks that show how deep she sits, and portholes aft.
   const flank = (s: number, z: number, y: number, out: number): XYZ => {
     const k = 0.8 + 0.2 * Math.min(1, (y - tide + 0.3) / (5.4 * 0.5 + 0.3)) ** 0.8, t = Math.min(0.999, Math.max(-0.999, z > 0 ? z / (length * 0.52) : z / (length * 0.47)));
@@ -196,7 +196,7 @@ function house(m: Mesh, deck: number, random: () => number) {
   m.box(0, top + 7.4, front - 1.4, 0.35, 0.35, 0.35, red);
   m.box(0, top + 5.5, front - 1.1, 0.3, 0.3, 0.3, day);
   // The funnel wears a band of light in the line's color.
-  const funnel = rounded(0, -27, 2, 1.25, 0.9);
+  const funnel = rounded(0, -26.6, 1.25, 1.1, 0.8);
   m.material = plating;
   shaft(m, 0x22313a, [[deck, funnel], [deck + 10.6, grow(funnel, -0.15)]]);
   shaft(m, 0x0e1214, [[deck + 10.6, grow(funnel, -0.1)], [deck + 11.6, grow(funnel, -0.15)]]);

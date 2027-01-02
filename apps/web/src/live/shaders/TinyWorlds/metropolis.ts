@@ -547,7 +547,9 @@ function ground(m: Mesh) {
     m.material = plating;
     rod(m, [x, 0, sz - 1.6], [x, 3.9, sz - 1.6], 0.09, iron, 0.07, 5);
     m.material = lamp;
-    m.box(x, 3.9, sz - 1.4, 0.5, 0.2, 0.6, warm);
+    m.box(x, 3.93, sz - 1.4, 0.38, 0.03, 0.5, warm);
+    m.material = plating;
+    m.box(x, 3.96, sz - 1.4, 0.5, 0.09, 0.64, iron);
   }
   // Clipped hedges and benches between the lamps, so the quay is plainly a place to walk.
   const { hedge, bench } = beds;
@@ -562,9 +564,10 @@ function ground(m: Mesh) {
   }
   for (let z = sz + 6; z < EDGE; z += 11) {
     m.material = lamp;
-    m.box(sx - 1.6, 3.9, z, 0.6, 0.2, 0.5, warm);
+    m.box(sx - 1.6, 3.93, z, 0.5, 0.03, 0.38, warm);
     m.material = plating;
-    m.box(sx - 1.6, 0, z, 0.14, 3.9, 0.14, iron);
+    m.box(sx - 1.6, 0, z, 0.12, 3.94, 0.12, iron);
+    m.box(sx - 1.6, 3.96, z, 0.64, 0.09, 0.5, iron);
   }
   // Street lamps read from above as chains of light.
   m.intensity = 0.8;

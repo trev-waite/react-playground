@@ -10,9 +10,9 @@ const iron = 0x2b2f31, zinc = 0x9aa09f, board = 0x8a6a45;
 /** Glass with a shoulder and a neck, its cap, and a label pasted round it. */
 export function bottle(m: Mesh, [x, y, z]: XYZ, tall: number, r: number, color: number, label: number) {
   m.material = glass;
-  turned(m, [x, y, z], [[0, r * 0.9], [0.01, r], [tall * 0.55, r], [tall * 0.7, r * 0.55], [tall * 0.78, r * 0.34], [tall * 0.95, r * 0.34]], color, 8);
+  turned(m, [x, y, z], [[0, r * 0.9], [0.01, r], [tall * 0.55, r], [tall * 0.7, r * 0.55], [tall * 0.78, r * 0.34], [tall * 0.95, r * 0.34]], color, 10);
   m.material = cloth;
-  turned(m, [x, y, z], [[tall * 0.16, r * 1.03], [tall * 0.46, r * 1.03]], label, 8);
+  turned(m, [x, y, z], [[tall * 0.16, r * 1.03], [tall * 0.46, r * 1.03]], label, 10);
   m.material = plating;
   turned(m, [x, y, z], [[tall * 0.93, r * 0.42], [tall, r * 0.42], [tall + 0.001, 0.001]], 0xb89a48, 6);
 }

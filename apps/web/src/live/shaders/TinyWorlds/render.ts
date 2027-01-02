@@ -300,10 +300,11 @@ float occlusion(vec2 uv,float blur) {
 ${steady ? `
     // Blending frames softens the picture a little. Give back the contrast between neighbors, within what they span.
     vec2 texel=1./vec2(textureSize(picture,0));
-    vec3 n=textureLod(picture,uv+vec2(0.,texel.y),0.).rgb,s=textureLod(picture,uv-vec2(0.,texel.y),0.).rgb;
-    vec3 e=textureLod(picture,uv+vec2(texel.x,0.),0.).rgb,w=textureLod(picture,uv-vec2(texel.x,0.),0.).rgb;
-    vec3 low=min(color.rgb,min(min(n,s),min(e,w))),high=max(color.rgb,max(max(n,s),max(e,w)));
-    color.rgb=clamp(color.rgb+.34*(color.rgb-.25*(n+s+e+w)),low,high);
+    // Each pixel measured its shade, which its alpha holds, along its own directions, so that is averaged.
+    vec4 n=textureLod(picture,uv+vec2(.5,1.)*texel,0.),s=textureLod(picture,uv-vec2(.5,1.)*texel,0.);
+    vec4 e=textureLod(picture,uv+vec2(1.,-.5)*texel,0.),w=textureLod(picture,uv-vec2(1.,-.5)*texel,0.),sum=n+s+e+w;
+    vec3 low=min(color.rgb,min(min(n.rgb,s.rgb),min(e.rgb,w.rgb))),high=max(color.rgb,max(max(n.rgb,s.rgb),max(e.rgb,w.rgb)));
+    color=vec4(clamp(color.rgb+.34*(color.rgb-.25*sum.rgb),low,high),.25*sum.a);
 ` : `
     // At native resolution follow high-contrast edges. The 2x render already resolves its own coverage.
     vec2 texel=1./vec2(textureSize(picture,0));
@@ -321,9 +322,7 @@ ${steady ? `
     }
 `}
   }
-${steady ? `  // Each pixel measured its shade along its own directions, so neighbors are averaged.
-  vec2 by=1./vec2(textureSize(picture,0));
-  color.rgb*=.25*(textureLod(picture,uv+by*vec2(1.5,.5),0.).a+textureLod(picture,uv+by*vec2(-.5,1.5),0.).a+textureLod(picture,uv+by*vec2(-1.5,-.5),0.).a+textureLod(picture,uv+by*vec2(.5,-1.5),0.).a);` : "  color.rgb*=occlusion(uv,radius);"}
+  color.rgb*=${steady ? "color.a" : "occlusion(uv,radius)"};
   return color;
 }`;
 const LENS = `${output()}
@@ -600,8 +599,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       current.lighting === "emissive" ? 2 : 1,
     );
   }
-  /** Whether any of a box can be seen in the picture being drawn. Without it everything is drawn. */
-  /** How many of a patch's vertices can be seen. */
+  /** How many of a patch's vertices can be seen in the picture being drawn. Without it everything is drawn. */
   let inView: ((patch: Patch) => number) | undefined;
   /** Draws what of a section can be seen: all of it, or one family's share. Neighbors in the buffer go together. */
   function drawSeen({ first, size, patches }: Section, family?: number) {
@@ -1152,7 +1150,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         gl.viewport(0, 0, w, h);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        inView = sees(-1, least * current.art.reflection);
+        // A soft reflection blurs away more of what is fine.
+        inView = sees(-1, (current.art.softReflection ? 2 : 1) * least * current.art.reflection);
         for (const [kit, section] of [[world, model.set], [street, detail]] as const) {
           if (!section) continue;
           gl.useProgram(kit.mirror!.program);

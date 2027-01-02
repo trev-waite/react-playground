@@ -1,7 +1,6 @@
 """blender -b --factory-startup --python apps/web/scripts/carvings.py"""
 import base64
 import importlib
-from math import cos, pi, sin
 from pathlib import Path
 import struct
 import sys
@@ -51,7 +50,7 @@ def export(name, data, closed=False, smooth=False):
     points, indices = {}, []
     def axes(vector):
         x, y, z = vector
-        return (x, y, z) if name == "kumo" else (x, z, -y)
+        return (x, z, -y)
 
     # Index by corner, not vertex. The two sides of a crease can have different normals.
     for tri in mesh.loop_triangles:
@@ -70,25 +69,6 @@ def export(name, data, closed=False, smooth=False):
         f'export const {name} = "{encoded}";\n'
     )
 
-
-cloud = bpy.data.curves.new("Kumo", "CURVE")
-cloud.dimensions = "2D"
-cloud.resolution_u = 4
-cloud.extrude = .08
-cloud.bevel_depth = .027
-cloud.bevel_resolution = 1
-cloud.fill_mode = "BOTH"
-spline = cloud.splines.new("BEZIER")
-outline = [(-1.82,0),(-1.12,.13),(-.85,.33),(-.31,.34),(.04,.75),(.62,.79),(.94,.56),
-           (1.51,.47),(1.88,.09),(1.18,.16),(.85,.03),(.31,.10),(.17,.31),(.42,.45),
-           (.57,.35),(.39,.30),(.61,.20),(.75,.42),(.5,.59),(.02,.47),(-.15,.13),
-           (-.61,-.02),(-1.17,.02)]
-spline.bezier_points.add(len(outline)-1)
-for knot, (x,y) in zip(spline.bezier_points,outline):
-    knot.co = (x,y,0)
-    knot.handle_left_type = knot.handle_right_type = "AUTO"
-spline.use_cyclic_u = True
-export("kumo",cloud)
 
 seat = bpy.data.meshes.new("Bent plywood")
 verts, faces = [], []
@@ -158,17 +138,6 @@ skiff_shell("runner",[(-.43,0,.038,.027),(-.29,.0,.081,.04),(.031,.0,.073,.041),
 arch = [(-.92,-.86),(.92,-.86),(.947,-.62),(.947,.61),(.91,.77),(.77,.88),
         (.52,.947),(0,.98),(-.52,.947),(-.77,.88),(-.91,.77),(-.947,.61),(-.947,-.62)]
 loft("carriage", arch, [(-1.48,.89),(-1.43,.98),(-1.34,1),(1.34,1),(1.43,.98),(1.48,.89)])
-
-# One cupped leaf with seven incised lobes and a raised central vein.
-leaf = bpy.data.meshes.new("Autumn maple")
-verts = [(0,0,.08)]
-for i in range(28):
-    a = (i-14)*pi/17
-    r = [.37,.56,1,.58][i%4]*(.8+.2*cos(a))
-    x, z = sin(a)*r, cos(a)*r
-    verts.append((x, -z, .13*abs(x)-.35*r*r))
-leaf.from_pydata(verts, [], [(0,(i+1)%28+1,i+1) for i in range(28)])
-export("mapleLeaf",leaf)
 
 # Loft a control cage through asymmetric stations, then bake the subdivided surface.
 def coachwork(name, stations, transverse=False):

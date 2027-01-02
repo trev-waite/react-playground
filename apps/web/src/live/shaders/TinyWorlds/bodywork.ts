@@ -80,3 +80,19 @@ export function inlay(m: Mesh, color: number, skin: Skin, path: readonly (readon
 }
 
 export const span = (a: number, b: number, count: number) => Array.from({ length: count + 1 }, (_, i) => a + ((b - a) * i) / count);
+
+/** Pairs of bars from a hub to a rim, each with its edges cut back. `at` places a point by how far it stands out, its radius and its angle. */
+export function bars(m: Mesh, color: number, pairs: number, from: number, to: number, out: (k: number) => number, at: (out: number, radius: number, angle: number) => XYZ) {
+  const edge = [[-1.5, -0.022], [-1.35, -0.004], [-0.8, 0], [0.8, 0], [1.35, -0.004], [1.5, -0.022]] as const;
+  for (let i = 0; i < pairs * 2; i++) {
+    const middle = (Math.PI * 2 * Math.floor(i / 2)) / pairs, side = i % 2 ? 1 : -1;
+    const ring = (k: number) => {
+      const q = from + (to - from) * k, w = 0.0062 + 0.002 * (1 - k), a = middle + (side * (0.0135 + 0.021 * k)) / q;
+      return edge.map(([u, deep]) => at(out(k) + deep, q, a + (u * w) / q));
+    };
+    for (let k = 0; k < 4; k++) {
+      const p = ring(k / 4), q = ring((k + 1) / 4);
+      for (let j = 1; j < edge.length; j++) m.face(color, p[j - 1]!, q[j - 1]!, q[j]!, p[j]!);
+    }
+  }
+}

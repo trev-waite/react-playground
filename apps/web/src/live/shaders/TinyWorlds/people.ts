@@ -23,7 +23,7 @@ export interface Look {
 
 type Ring = readonly [y: number, wide: number, deep: number, z: number, fold: number];
 const trench: readonly Ring[] = [
-  [0.298, 0.13, 0.109, -0.006, 0.1], [0.325, 0.126, 0.105, -0.004, 0.085], [0.36, 0.12, 0.099, -0.002, 0.07], [0.4, 0.115, 0.093, 0, 0.05], [0.44, 0.11, 0.086, 0, 0.035],
+  [0.298, 0.136, 0.128, -0.006, 0.1], [0.325, 0.131, 0.121, -0.005, 0.085], [0.36, 0.124, 0.111, -0.003, 0.07], [0.4, 0.115, 0.093, 0, 0.05], [0.44, 0.11, 0.086, 0, 0.035],
   [0.474, 0.1, 0.077, 0, 0.022], [0.486, 0.094, 0.072, 0, 0.01], [0.51, 0.094, 0.072, 0, 0.01], [0.524, 0.101, 0.077, 0, 0.025], [0.57, 0.106, 0.081, 0, 0.03], [0.62, 0.113, 0.084, 0.002, 0.022],
   [0.665, 0.119, 0.082, 0, 0.014], [0.7, 0.116, 0.073, -0.003, 0.006], [0.722, 0.094, 0.061, -0.006, 0], [0.738, 0.062, 0.05, -0.006, 0],
 ];
@@ -42,8 +42,8 @@ function body(rings: readonly Ring[], seed: number): Field {
     const mix = (i: 1 | 2 | 3 | 4) => p[i] + (q[i] - p[i]) * t, wide = mix(1), deep = mix(2), w = z - mix(3), a = Math.atan2(x, w);
     const lean = y * 9 + seed, ridge = Math.sin(a * 5 + lean) * 0.6 + Math.sin(a * 9 - lean * 1.7) * 0.4;
     // Cloth gathered at the waist pulls short creases out of the belt, above and below it.
-    const gather = Math.exp(-(((y - 0.498) / 0.05) ** 2)) * Math.sin(a * 17 + seed * 3) * 0.0022;
-    const d = (Math.hypot(x / wide, w / deep) - 1) * Math.min(wide, deep) - mix(4) * 0.15 * ridge - gather;
+    const gather = Math.exp(-(((y - 0.498) / 0.05) ** 2)) * Math.sin(a * 17 + seed * 3) * 0.0042;
+    const d = (Math.hypot(x / wide, w / deep) - 1) * Math.min(wide, deep) - mix(4) * 0.21 * ridge - gather;
     return Math.max(d, hem[0] - y, y - top[0]);
   };
 }
@@ -88,11 +88,13 @@ function skull(h: number, a: number): XYZ {
 }
 
 function head(m: Mesh, look: Look) {
+  // Under a hood the mask is the front of a balaclava.
+  const face = look.hood && look.mask !== undefined ? look.mask : look.skin;
   m.material = cloth;
   // Neck.
   skin(m, look.skin, [[0.715, 0.03], [0.745, 0.027], [0.772, 0.028]].map(([y, r]) => around(12, a => [r! * Math.sin(a), y!, -0.006 + r! * Math.cos(a)])));
   const rows = [0, 0.03, 0.08, 0.14, 0.19, 0.235, 0.28, 0.33, 0.37, 0.41, 0.45, 0.49, 0.525, 0.56, 0.6, 0.65, 0.72, 0.8, 0.88, 0.95, 0.999];
-  skin(m, look.skin, rows.map(h => Array.from({ length: 26 }, (_, i) => {
+  skin(m, face, rows.map(h => Array.from({ length: 26 }, (_, i) => {
     // More of the points go to the face than to the back of the head.
     const k = (i / 26) * 2 - 1;
     return skull(h, Math.PI * k * (0.45 + 0.55 * k * k));
@@ -168,7 +170,7 @@ export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: X
       const crook = Math.exp(-(((x - elbow[0]) ** 2 + (y - elbow[1]) ** 2 + (z - elbow[2]) ** 2) / 0.0021)) * (0.35 + bent);
       const slant = Math.sin(along * 15 + z * 70 * s + seed) * (1 - along) * along * 4;
       const pile = Math.sin(down * 34 + x * 60 + seed * 2) * ease(0.35, 1, down);
-      d = meld(d, meld(a, b, 0.014) - 0.0036 * crook * Math.sin((along - down) * 30 + x * 50) - 0.0026 * slant - 0.0024 * pile, 0.026);
+      d = meld(d, meld(a, b, 0.014) - 0.0056 * crook * Math.sin((along - down) * 30 + x * 50) - 0.0038 * slant - 0.0036 * pile, 0.026);
     }
     if (!look.hood) return d;
     // A hood stands off the head, comes to a soft point behind the crown and spreads over the shoulders.
@@ -176,11 +178,11 @@ export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: X
     const shell = (Math.hypot(x / (0.0545 * slump), up / 0.0665, back / (back < 0 ? 0.066 : 0.088)) - 1) * 0.0545 - 0.0014 * Math.sin(y * 105 + Math.abs(x) * 40 + seed) * ease(0.02, -0.05, z);
     const spread = (y - 0.706) / 0.07, cape = Math.max((Math.hypot(x / (0.094 - 0.045 * ease(0, 1, spread)), (z + 0.008) / (0.078 - 0.024 * ease(0, 1, spread))) - 1) * 0.06 - 0.0016 * Math.sin(Math.atan2(x, z) * 9 + y * 60), 0.7 - y, y - 0.79);
     d = meld(d, meld(shell, cape, 0.022), 0.012);
-    const face = (Math.hypot(x / 0.0395, (y - 0.806) / 0.05, (z - 0.085) / 0.062) - 1) * 0.0395;
+    const face = (Math.hypot(x / 0.0435, (y - 0.806) / 0.054, (z - 0.088) / 0.066) - 1) * 0.0435;
     return -meld(-d, face, 0.007);
   };
   m.material = cloth;
-  drape(m, look.coat, coat, [-0.26, hem[0] - 0.02, -0.16], [0.26, 0.92, 0.26], 0.0115);
+  drape(m, look.coat, coat, [-0.26, hem[0] - 0.02, -0.16], [0.26, 0.92, 0.26], 0.0125);
   const dark = ((look.coat >> 1) & 0x7f7f7f) + 0x060606;
   /** On the coat at a height and an angle from the front, `out` off it. */
   const front = (y: number, a: number, out = 0.003): XYZ => {
@@ -216,10 +218,8 @@ export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: X
   // Collar or hood.
   m.material = cloth;
   if (look.hood) {
-    // The seam over the crown that gives it its shape, and the cord round the opening.
-    const crown = span(-2.2, 1.05, 14).map((a): XYZ => touch(coat, [0, 0.818 + 0.13 * Math.cos(a), 0.13 * Math.sin(a) - 0.01], [0, 0.818, -0.01]));
-    stroke(m, crown, 0.0018, dark, 5);
-    stroke(m, around(28, a => touch(coat, [0.045 * Math.sin(a), 0.81 + 0.059 * Math.cos(a), 0.13], [0.045 * Math.sin(a), 0.81 + 0.059 * Math.cos(a), -0.02])), 0.0024, dark, 5);
+    // The cord round the opening.
+    stroke(m, around(28, a => touch(coat, [0.045 * Math.sin(a), 0.81 + 0.059 * Math.cos(a), 0.13], [0.045 * Math.sin(a), 0.81 + 0.059 * Math.cos(a), -0.02])), 0.0013, dark, 5);
   } else {
     const flare = [[0.728, 0.052, 0.05], [0.752, 0.053, 0.053], [0.782, 0.058, 0.06], [0.779, 0.064, 0.066], [0.748, 0.073, 0.07]] as const;
     const rows = flare.map(([y, w, d]) => span(0.42, turn - 0.42, 20).map((a): XYZ => [w * Math.sin(a), y - 0.012 * Math.cos(a), -0.006 + d * Math.cos(a)]));
@@ -256,7 +256,7 @@ export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: X
 export function leg(m: Mesh, hip: XYZ, knee: XYZ, ankle: XYZ, toe: number, color: number, sole: number) {
   const on = between;
   m.material = cloth;
-  sleeve(m, color, [[hip, 0.056], [on(hip, knee, 0.55), 0.05], [on(hip, knee, 0.92), 0.042], [on(knee, ankle, 0.1), 0.044], [on(knee, ankle, 0.5), 0.04], [on(knee, ankle, 0.82), 0.037], [on(knee, ankle, 0.95), 0.041]], hip[0] * 40, 9);
+  sleeve(m, color, [[hip, 0.05], [on(hip, knee, 0.55), 0.045], [on(hip, knee, 0.92), 0.042], [on(knee, ankle, 0.1), 0.044], [on(knee, ankle, 0.5), 0.04], [on(knee, ankle, 0.82), 0.037], [on(knee, ankle, 0.95), 0.041]], hip[0] * 40, 9);
   const [x, y, z] = ankle, s = Math.sin(toe), c = Math.cos(toe), at = (u: number, h: number, w: number): XYZ => [x + u, y + h * c - w * s, z + h * s + w * c];
   m.material = rubber;
   const last = (h: number, k: number): XYZ[] => Array.from({ length: 12 }, (_, i) => {

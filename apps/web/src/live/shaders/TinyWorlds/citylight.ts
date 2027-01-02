@@ -45,7 +45,7 @@ vec3 city(vec3 ray){
     float id=pick(floor(lot)+41.),turn_=.28+.44*id,face=step(turn_,u_),edge=abs(u_-turn_);
     wall*=mix(1.10,.68,face);
     vec2 pane=vec2((u_+floor(lot.x))*(13.+8.*id),h*(128.-22.*j));
-    wall*=(.84+.16*step(.16,fract(pane.x*.5)))*(1.-.30*step(fract(pane.y/(9.+floor(id*6.))),.11));
+    wall*=(.93+.07*step(.16,fract(pane.x*.5)))*(1.-.30*step(fract(pane.y/(9.+floor(id*6.))),.11));
     wall+=vec3(.030,.040,.044)*(1.-smoothstep(0.,.02,edge))*(.4+.3*j);
     vec2 in2=abs(fract(pane)-.5);
     // Offices burn a whole floor at a time. Homes light one by one, in clusters.
@@ -66,6 +66,12 @@ vec3 city(vec3 ray){
   }
   return c;
 }
+// The same noise with its steps rounded off, for clouds so large that one texel spans a hand's width of sky.
+float billow(vec2 p){
+  p=p*128.-.5;
+  vec2 f=fract(p);
+  return texture(grain,(floor(p)+f*f*(3.-2.*f)+.5)/128.).r;
+}
 vec3 background(vec2 p){
   power=supply();
   if(riding){
@@ -83,11 +89,11 @@ vec3 background(vec2 p){
   }
   p/=reach;
   float h=(p.y+.4)*mix(.35,1.,view.z*view.z);
-  float drift=texture(grain,p*vec2(.0011,.0023)).r*.6+texture(grain,p*vec2(.0031,.0062)).r*.4;
+  float drift=billow(p*vec2(.0011,.0023))*.6+billow(p*vec2(.0031,.0062))*.4;
   vec3 c=mix(vec3(.030,.055,.066),vec3(.0065,.0115,.017),smoothstep(-2.,15.,h));
   c=mix(c,vec3(.006,.009,.0125),smoothstep(1.,9.,-h));
   // Low cloud, torn and uneven, lit from underneath by the city it hangs over.
-  float torn=smoothstep(.22,.82,texture(grain,p*vec2(.0024,.0066)+vec2(seconds*.0001,0.)).r*.66+texture(grain,p*vec2(.0061,.0150)-vec2(seconds*.0002,.3)).r*.24+texture(grain,p*vec2(.017,.034)).r*.10);
+  float torn=smoothstep(.22,.82,billow(p*vec2(.0024,.0066)+vec2(seconds*.0001,0.))*.66+billow(p*vec2(.0061,.0150)-vec2(seconds*.0002,.3))*.24+billow(p*vec2(.017,.034))*.10);
   c*=.70+.5*drift;
   vec2 from=p-vec2(0.,1.5);
   float halo=exp(-.0075*dot(from,from*vec2(.55,1.3)));
@@ -287,7 +293,9 @@ vec4 facade(vec3 p,vec3 v,vec3 n,int m){
   vec4 wall=texture(finishes,vec3(vec2(along.x*cell.x,p.y)/(glassy?4.8:3.),glassy?5.:0.));
   float run=texture(grain,vec2(along.x*.075,p.y*.0031+seed)).r;
   float ledge=1.-.45*smoothstep(.30,.34,inside.y)*(1.-smoothstep(0.,.5,fract(along.y)))*(1.-smoothstep(.3,.9,s));
-  vec3 skin=base*(.35+1.3*wall.a)*(1.-.55*smoothstep(.42,.8,run))*ledge;
+  // Streaks start at the sill of each window and fade before the next floor.
+  float below=(middle-half_.y-fract(along.y))*cell.y,drip=below>0.?exp(-2.*below)*smoothstep(.42,.75,texture(grain,vec2(along.x*.23,.11+floor(along.y)*.17)).r)*(1.-smoothstep(.3,.9,s)):0.;
+  vec3 skin=base*(.55+.9*wall.a)*(1.-.18*smoothstep(.42,.8,run)-.5*drip)*ledge;
   vec3 l=normalize(vec3(.8,1.,.25));
   float lit=max(0.,dot(n,l))*(riding?.5:skylight());
   vec3 c=skin*(near*1.3+ambient*1.6+lit*vec3(.42,.56,.64));
@@ -690,7 +698,7 @@ const plain = `  vec3 base=albedo*albedo;
         vec2 plate=vec2(q.z/3.1+.5*mod(floor(q.y/1.08),2.),q.y/1.08),cell=abs(fract(plate)-.5),w=fwidth(plate)+.004;
         float seam=max(1.-smoothstep(.006,.006+w.x,.5-cell.x),1.-smoothstep(.014,.014+w.y,.5-cell.y));
         float own=pick(floor(plate));
-        base*=(.78+.44*own)*(1.-.45*seam);
+        base*=(.66+.68*own)*(1.-.60*seam);
         vec3 fore=vec3(${f(Math.sin(berth.heading))},0.,${f(Math.cos(berth.heading))});
         n=normalize(n+(fore*sin(q.z*7.3)*.10+vec3(0.,1.,0.)*(.5-fract(plate.y))*.16)*smoothstep(1.,.2,w.x*6.));
         // Rust starts at a scupper and runs down, thinning as it goes, and the plates nearest the water wear a tide line.
@@ -722,7 +730,7 @@ const haze = `  if(m==${k.beam})return shaft(p);
   if(m==${k.rain}){
     float across=1.-pow(abs(albedo.g*2.-1.),2.);
     vec3 c=field(p).rgb*.9+dome*3.4+vec3(.035,.05,.06);
-    return vec4(film(c),albedo.r*across*.62);
+    return vec4(film(c),albedo.r*across*.36);
   }
   if(m==${k.steam}){
     vec2 q=albedo.gb*2.-1.;
@@ -766,8 +774,7 @@ vec3 finish(vec2 uv,vec3 c){
   float lod=log2(float(textureSize(picture,0).y));
   vec3 tight=max(vec3(0.),textureLod(picture,uv,lod-7.3).rgb-.36);
   vec3 wide=max(vec3(0.),textureLod(picture,uv,lod-5.3).rgb-.18);
-  vec3 broad=max(vec3(0.),textureLod(picture,uv,lod-4.).rgb-.12);
-  c=1.-(1.-c)*(1.-min(vec3(1.),.62*tight+.27*wide+.05*broad));
+  c=1.-(1.-c)*(1.-min(vec3(1.),.62*tight+.31*wide));
   // Graded like film: shadows lean to teal, lights to rose, with a little more contrast between them.
   float tone=dot(c,vec3(.3,.59,.11));
   c=mix(vec3(tone),c,1.02);

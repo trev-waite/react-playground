@@ -111,7 +111,7 @@ vec3 air(vec3 c,vec3 p,vec3 glow){
     float far=length(to),rise=to.y/32.;
     float low=exp(-eye.y/32.),sum=abs(rise)<.01?low:low*(1.-exp(-rise))/rise;
     float near=1.-exp(-far*.030*step(abs(p.x),11.6)*step(abs(p.z),10.6)*.4);
-    return mix(c,mist*1.55+vec3(.006,.008,.009)*power+.30*glow,max(near,1.-exp(-far*(.0105*sum+.0018))));
+    return mix(c,mist*1.55+(vec3(.006,.008,.009)+vec3(.020,.010,.003)*exp(-max(p.y,0.)/9.)*smoothstep(12.,70.,far))*power+.34*glow,max(near,1.-exp(-far*(.0100*sum+.0024))));
   }
   float thick=(.95*exp(-max(p.y,0.)/24.)*.36/max(view.w,.2)+max(0.,90.-shade.z)*.0014)*smoothstep(-6.,1.,p.y);
   vec3 v=directionToEye(p);
@@ -274,7 +274,9 @@ vec4 ${name}(vec3 p){
   vec4 near=vec4(0.),far=vec4(0.);
   if(inside>0.)near=texture(streetLight,q);
   if(inside<1.)far=texture(bakedLight,(p-bakedOrigin)/bakedSpan);
-  return mix(vec4(far.rgb*far.rgb${stored},far.a),vec4(near.rgb*near.rgb${stored},near.a),inside);
+  vec4 light=mix(vec4(far.rgb*far.rgb${stored},far.a),vec4(near.rgb*near.rgb${stored},near.a),inside);
+  // A tube's own color is never quite pure, so what it lights keeps some of its own.
+  return vec4(mix(vec3(dot(light.rgb,vec3(.3,.5,.2))),light.rgb,.84),light.a);
 }
 `;
 const field = lightAt("field");
@@ -389,7 +391,15 @@ vec4 street(vec3 p,vec3 v){
   float lit=skylight();
   vec3 c=base*(near.rgb+dome*(.3+.7*near.a)+vec3(.12,.155,.18)*lit);
   float unit=riding?.76/max(.5,away*away)+.3/max(1.,away):view.w/max(.0001,length(dFdy(q))*resolution.y);
-  float rough=mix(.42,riding?.05:.11,water);
+  // Crews have cut the road open and filled it again: each patch its own size and shade, with a bead of tar round it.
+  vec2 lot=q/vec2(4.6,2.3)+vec2(.3,.55),id_=floor(lot);
+  float dug=step(.52,pick(id_+5.));
+  vec2 half_=vec2(1.1+1.0*pick(id_+9.),.35+.6*pick(id_+13.)),to_=abs((fract(lot)-.5)*vec2(4.6,2.3)+.12*(texture(grain,q*.021).r-.5))-half_;
+  float rim_=max(to_.x,to_.y),fine_=fwidth(rim_)+.004;
+  base*=(1.-paint)*dug>0.?mix(1.,.62+.3*pick(id_+21.),1.-smoothstep(0.,fine_,rim_))*(1.-.55*(1.-smoothstep(.016,.016+fine_,abs(rim_)))):1.;
+  // Tires polish two dark tracks down each lane.
+  if(road)base*=1.-.34*exp(-7.*pow(abs(abs(abs(q.y-${f(avenue.middle)})-.75)-.38),2.)*6.)*(.6+.4*m.a);
+  float rough=mix(.34,riding?.07:.11,water);
   vec2 bend=vec2(dot(slope,vec2(view.x,-view.y)),-dot(slope,view.yx))*unit*mix(.55,.9,water);
   if(riding){
     // Straight down there is no sideways, and no bend to draw either.
@@ -402,7 +412,7 @@ vec4 street(vec3 p,vec3 v){
   c+=image*mix((.20+.7*mirrorLike)*(.55+.9*m.a),.42+.9*mirrorLike,water)*(alley?1.7:1.);
   c+=near.rgb*.03;
   // Chips of quartz in the tar catch the nearest light.
-  if(riding&&away<9.)c+=near.rgb*step(.955,pick(q*150.))*(1.-smoothstep(.15,.5,length(fract(q*150.)-.5)))*(1.-water)*(1.-smoothstep(2.,7.,away))*(1.-paint)*.14;
+  if(riding&&away<9.)c+=near.rgb*step(.984,pick(q*150.))*(1.-smoothstep(.15,.5,length(fract(q*150.)-.5)))*(1.-water)*(1.-smoothstep(2.,7.,away))*(1.-paint)*.07;
   // The car keeps the rain's light off the road beneath it, and lays its own around it.
   vec2 car=q-vec2(6.55,2.86);
   if(abs(car.x)<3.4&&abs(car.y)<2.2){
@@ -562,7 +572,7 @@ vec3 environs(vec3 p,vec3 r,float blur){
 vec4 beading(vec3 p,vec3 n,vec3 v){
   float away=riding?length(eye-p):4.;
   float seen=1.-smoothstep(1.6,5.,away);
-  if(seen<=0.||!riding)return vec4(n,0.);
+  if(seen<=0.||!riding||n.y<-.25)return vec4(n,0.);
   vec3 at=home(p),way=homeward(n);
   vec2 uv=abs(way.y)>.55?at.xz:abs(way.x)>.7?at.zy:at.xy;
   vec3 bent=n;
@@ -586,16 +596,14 @@ vec4 painted(vec3 p,vec3 v,vec3 n){
   vec4 around=field(p+n*.34);
   vec3 near=around.rgb;
   float nv=clamp(dot(n,v),.02,1.);
-  // A film thinner than a wavelength of light lies over the violet, so its color turns as the panel does.
   vec3 base=albedo*albedo;
   bool pearl=albedo.b>.9&&albedo.r<.7;
   if(pearl){
-    // Deep violet square on, blue as a panel turns away, and a breath of teal only at its very edge.
-    float turn_=1.-nv;
-    base=mix(mix(vec3(.060,.010,.190),vec3(.012,.050,.230),smoothstep(.10,.55,turn_)),vec3(.008,.170,.220),smoothstep(.55,.95,turn_));
+    // Midnight blue square on, and a breath of teal only where a panel turns away.
+    base=mix(vec3(.010,.022,.170),vec3(.008,.120,.220),smoothstep(.45,.95,1.-nv));
   }
   // Silver has next to no color of its own: what it does not reflect stays dark.
-  float silver=smoothstep(.55,.75,min(albedo.r,min(albedo.g,albedo.b)));
+  float silver=smoothstep(.42,.54,min(albedo.r,min(albedo.g,albedo.b)));
   if(mirror)return vec4(film(base*(near*.5+dome*(.3+.7*around.a))),1.);
   vec4 drop=beading(p,n,v);
   // Highlights narrower than a pixel are widened instead of left to sparkle as the view moves.
@@ -683,7 +691,7 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
   else if(m==${k.rubber}){rough=.52;porous=.2;}
   else if(m==${k.cloth}){
     // Twill: fine diagonal ridges, each with a lit side and a dark one, gone before they are narrower than a pixel.
-    float rib_=(uv.x+uv.y*.8)*620.,clear=1.-smoothstep(.5,1.8,fwidth(rib_));
+    float rib_=(uv.x+uv.y*.8)*1700.,clear=1.-smoothstep(.5,1.8,fwidth(rib_));
     base*=1.+.20*sin(rib_)*clear+.10*(texture(grain,uv*6.1).r-.5);
     // Rain soaks into whatever faces up.
     float damp=smoothstep(.15,.75,n.y)*.55;
@@ -694,17 +702,20 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
     float here=texture(grain,q).r+.5*texture(grain,w).r,e=.02;
     vec2 crease=vec2(texture(grain,q+vec2(e*.31,0.)).r+.5*texture(grain,w+vec2(e*.55,0.)).r,texture(grain,q+vec2(0.,e*.085)).r+.5*texture(grain,w+vec2(0.,e*.42)).r)-here;
     vec3 lean=abs(way.y)>.7?vec3(crease.x,0.,crease.y):abs(way.x)>.7?vec3(0.,crease.y,crease.x):vec3(crease,0.);
-    n=normalize(n-lean*(rigid?.08:.34));
+    n=normalize(n-lean*(rigid?.17:.34));
   }else if(m==${k.vinyl}){rough=.12;porous=0.;}
   else base*=.18+1.64*map.a*map.a+.55*map.a;
   // Soot collects under ledges and runs down the walls, and road spray climbs the first metre.
   if(!rigid&&!flatTop){
     float run=texture(grain,vec2(uv.x*.071,uv.y*.0046+.3)).r;
-    float soot=smoothstep(.40,.86,run);
+    // Only walls out in the rain carry its streaks: long faint ones, and short dark ones from the ends of each sill.
+    float out_=smoothstep(.06,.34,field(p+n*.5).a),below=.54-fract(p.y/1.6)*1.6,bay_=abs(fract((uv.x+.75)/1.5)-.5)*1.5;
+    float drip=p.y>3.2&&below>0.?exp(-2.2*below)*smoothstep(.46,.72,texture(grain,vec2(uv.x*.19,.37+floor(p.y/1.6)*.21)).r+.10*(1.-smoothstep(.04,.16,abs(bay_-.52)))):0.;
+    float soot=out_*max(.42*smoothstep(.45,.86,run),drip);
     base*=mix(vec3(1.),vec3(.34,.33,.31),soot*(metal>.5?.5:.82));
     if(metal<.5){
       float wide_=texture(grain,uv*.017+.31).r;
-      base*=mix(.52,1.22,smoothstep(.25,.75,wide_))*(1.-.45*(1.-smoothstep(0.,.10,abs(uv.y-.5-1.3*run)))*step(uv.y,3.));
+      base*=mix(mix(1.,.62,out_),1.18,smoothstep(.25,.75,wide_));
       base=mix(vec3(dot(base,vec3(.3,.59,.11))),base,.80);
     }
     rough=mix(rough,.9,soot*.3);
@@ -756,15 +767,16 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
     vec2 side=vec2(-v.z,v.x)/max(length(v.xz),.001);
     float film_=1.-smoothstep(.07,.34,rough);
     float steep=smoothstep(.25,.85,v.y);
-    vec3 image=mirrorOf(vec2(-dot(n.xz,side),dot(n.xz,v.xz))*unit*.4,mix(.34,.06,film_)+.30*steep,unit,3)*(1.-.55*steep);
+    vec3 image=mirrorOf(vec2(-dot(n.xz,side),dot(n.xz,v.xz))*unit*.4,mix(.34,.07,film_)+.55*steep,unit,3)*(1.-.68*steep);
     seen=mix(seen,image*3.2,soaked*.8);
     c+=image*(.05+.80*fifth(1.-clamp(v.y,.02,1.)))*mix(.18,.85,film_)*soaked;
   }
-  c+=seen*sheen(f0,rough,nv)*(soaked*.5+1.);
+  // Worn rubber and the inside of a gap give almost nothing back.
+  c+=seen*sheen(f0,rough,nv)*(soaked*.5+1.)*(m==${k.rubber}?.35:1.);
   // The nap at the edge of a coat catches whatever stands behind it.
   if(m==${k.cloth}){
     vec3 behind=field(p-v*.9+n*.5).rgb;
-    c+=(behind*2.2+dome*1.8)*pow(1.-nv,3.)*(.20+.8*base)*1.3;
+    c+=(behind*2.2+dome*1.8)*pow(1.-nv,3.)*(.14+.8*base)*.85;
     // A curtain or a shirt on a line is thin enough for the light behind it to come through, colored.
     if(!rigid&&abs(n.y)<.5)c+=base*sqrt(base)*field(p-n*.7).rgb*1.5;
   }

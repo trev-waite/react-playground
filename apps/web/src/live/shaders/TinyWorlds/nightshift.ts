@@ -28,14 +28,14 @@ function pipe(m: Mesh, points: XYZ[], r: number, color: number, finish: number =
   m.material = finish;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!;
-    rod(m, a, b, r, color, r, 10);
+    rod(m, a, b, r, color, r, 14);
     if (i > 1) m.oval(...a, r * 1.18, r * 1.18, r * 1.18, color, 10, 5);
     // A flanged joint every couple of metres.
     const length = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), count = Math.floor(length / 1.3);
     for (let j = 1; j <= count; j++) {
       const t = j / (count + 1), w = 0.022 / length;
       const on = (k: number): XYZ => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-      rod(m, on(t - w), on(t + w), r * 1.5, color, r * 1.5, 10);
+      rod(m, on(t - w), on(t + w), r * 1.5, color, r * 1.5, 14);
     }
   }
 }
@@ -455,13 +455,13 @@ function noodles(m: Mesh, fine: Mesh) {
   m.material = plating;
   m.box(8.2, curb, -2.72, 0.66, 1.5, 0.5, 0xc4c8c8);
   m.material = lamp;
-  m.intensity = 0.22;
+  m.intensity = 0.13;
   m.box(8.2, curb + 0.12, -2.462, 0.54, 1.18, 0.004, 0xbfe9ff);
   m.intensity = 1;
   for (let j = 0; j < 4; j++) {
     m.material = plating;
     m.box(8.2, curb + 0.13 + j * 0.3, -2.42, 0.54, 0.012, 0.07, 0x8f9699);
-    for (let i = 0; i < 7; i++) bottle(fine, [7.975 + i * 0.075, curb + 0.142 + j * 0.3, -2.42], 0.19 + 0.03 * (i % 2), 0.026, [0x1f5a33, 0x6a3a12, 0x9fb9bf, 0x7c1f1a][(i + j) % 4]!, [0xe6e0cf, 0xc2382a, 0x2f6d9c][(i * 2 + j) % 3]!);
+    for (let i = 0; i < 7; i++) bottle(fine, [7.975 + i * 0.075, curb + 0.142 + j * 0.3, -2.42], 0.19 + 0.03 * (i % 2), 0.026, [0x1f5a33, 0x6a3a12, 0x9fb9bf, 0x7c1f1a][(i + j) % 4]!, [0xc9c1a8, 0x8a2c22, 0x34586e][(i * 2 + j) % 3]!);
   }
   // A tap for beer.
   m.material = plating;
@@ -474,7 +474,7 @@ function noodles(m: Mesh, fine: Mesh) {
     for (let i = 0; i < 24; i++) {
       const h = 0.19 + 0.11 * random(), x = left + 0.3 + i * 0.15 + 0.02 * random();
       if (x > 7.75) continue;
-      bottle(fine, [x, y + 0.03, back + 0.14], h, 0.033 + 0.008 * random(), [0x1c4a2a, 0x4a1c10, 0x9a8a5a, 0x1b3346, 0x7a4a14][Math.floor(random() * 5)]!, [0xe6e0cf, 0xb3251c, 0x24506a, 0xd8b24a][Math.floor(random() * 4)]!);
+      bottle(fine, [x, y + 0.03, back + 0.14], h, 0.033 + 0.008 * random(), [0x1c4a2a, 0x4a1c10, 0x9a8a5a, 0x1b3346, 0x7a4a14][Math.floor(random() * 5)]!, [0xc9c1a8, 0x7e231c, 0x2b4656, 0xa08a52][Math.floor(random() * 4)]!);
     }
   }
   // Paper menus, warm tubes, and the curtain over the way in.
@@ -501,7 +501,7 @@ function noodles(m: Mesh, fine: Mesh) {
         const [p, q] = [at(u - 0.01, v), at(u + 0.01, v)], dx = q[0] - p[0], dz = q[2] - p[2], size = Math.hypot(dx, dz);
         return [-dz / size, -0.06, dx / size];
       };
-      m.face(i % 2 ? 0x9a241a : 0xa82a1f, at(a / 14, (b + 1) / 4), at((a + 1) / 14, (b + 1) / 4), at((a + 1) / 14, b / 4), at(a / 14, b / 4), [way(a / 14, (b + 1) / 4), way((a + 1) / 14, (b + 1) / 4), way((a + 1) / 14, b / 4), way(a / 14, b / 4)]);
+      m.face(i % 2 ? 0x74201a : 0x7f2620, at(a / 14, (b + 1) / 4), at((a + 1) / 14, (b + 1) / 4), at((a + 1) / 14, b / 4), at(a / 14, b / 4), [way(a / 14, (b + 1) / 4), way((a + 1) / 14, (b + 1) / 4), way((a + 1) / 14, b / 4), way(a / 14, b / 4)]);
     }
   }
   rod(m, [left, 2.31, -0.5], [right, 2.31, -0.5], 0.018, 0x6b4328, 0.018, 8);
@@ -782,10 +782,11 @@ turned(shell, [0, -0.25, 0], [[-0.15, 0.03], [-0.145, 0.055], [-0.11, 0.1], [0, 
 caps.material = rubber;
 turned(caps, [0, -0.06, 0], [[0, 0.02], [-0.02, 0.06], [-0.045, 0.06]], 0xffffff, 8);
 turned(caps, [0, -0.43, 0], [[0, 0.05], [0.03, 0.06]], 0xffffff, 8);
-function hang(m: Mesh, t: number) {
+function hang(m: Mesh, t: number, inView: (at: XYZ) => boolean) {
   const { x, z, altitude } = circuit(t);
   m.place(0, 0);
   for (const cable of wires(t, { x, z, y: altitude, speed: 16 })) {
+    if (!inView(cable.point(0)) && !inView(cable.point(cable.links))) continue;
     m.material = rubber;
     for (let i = 0; i < cable.links; i++) rod(m, cable.point(i), cable.point(i + 1), 0.014, 0x0c0d0e, 0.014, 3);
     for (const node of cable.lanterns) {
@@ -798,8 +799,11 @@ function hang(m: Mesh, t: number) {
 
 function animate(m: Mesh, t: number, _action?: number, view?: AnimationView) {
   if (view !== "pilot" && !view?.inside && (view?.zoom ?? CLOSE) < CLOSE) return;
-  hang(m, t);
-  strides(m, t);
+  const camera = view === "pilot" ? undefined : view?.inside;
+  // Whatever lies more than a few paces behind the eye is out of sight, whichever way it faces.
+  const inView = (at: XYZ) => !camera || at.reduce((sum, v, i) => sum + (v - camera.eye[i]!) * camera.basis[6 + i]!, 0) > -1.5;
+  hang(m, t, inView);
+  strides(m, t, inView);
 }
 /** The wet road, the big screen and the car's windows. */
 function live(m: Mesh) {

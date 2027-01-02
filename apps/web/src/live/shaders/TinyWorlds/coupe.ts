@@ -1,4 +1,4 @@
-import { bell, both, clamp, ease, inlay, off, panel, signed, type Skin, span, through } from "./bodywork";
+import { bars, bell, both, clamp, ease, inlay, off, panel, signed, type Skin, span, through } from "./bodywork";
 import { rod, skin, slab, stroke, turn } from "./craft";
 import { materials } from "./materials";
 import type { Mesh, XYZ } from "./mesh";
@@ -10,11 +10,11 @@ const ice = 0xdff3ff, cyan = 0x22dcff, tail = 0xff1a10;
 
 /** Half the car's width at the shoulder, the shoulder's height, and the height along the middle, from tail to nose. */
 const half = through([-1.13, 0.452], [-1.02, 0.49], [-0.86, 0.515], [-0.675, 0.52], [-0.42, 0.494], [-0.14, 0.462], [0.15, 0.458], [0.42, 0.482], [0.7, 0.502], [0.9, 0.482], [1.05, 0.438], [1.17, 0.392]);
-const shoulder = through([-1.13, 0.352], [-0.9, 0.384], [-0.675, 0.398], [-0.42, 0.362], [-0.15, 0.3], [0.15, 0.28], [0.42, 0.292], [0.56, 0.342], [0.7, 0.362], [0.82, 0.348], [0.93, 0.296], [1.05, 0.222], [1.17, 0.156]);
-const middle = through([-1.13, 0.372], [-0.9, 0.366], [-0.6, 0.352], [0.3, 0.3], [0.56, 0.288], [0.72, 0.268], [0.9, 0.232], [1.05, 0.188], [1.17, 0.162]);
+const shoulder = through([-1.13, 0.352], [-0.9, 0.384], [-0.675, 0.398], [-0.42, 0.362], [-0.15, 0.3], [0.15, 0.28], [0.42, 0.29], [0.56, 0.328], [0.7, 0.344], [0.82, 0.331], [0.93, 0.288], [1.05, 0.222], [1.17, 0.156]);
+const middle = through([-1.13, 0.372], [-0.9, 0.366], [-0.6, 0.352], [0.3, 0.3], [0.56, 0.29], [0.72, 0.274], [0.9, 0.238], [1.05, 0.188], [1.17, 0.162]);
 const sill = through([-1.13, 0.1], [-0.9, 0.072], [0.9, 0.066], [1.17, 0.07]);
 
-const axles = [{ z: 0.7, r: 0.168, wide: 0.132, steer: -0.3 }, { z: -0.675, r: 0.182, wide: 0.17, steer: 0 }] as const;
+const axles = [{ z: 0.7, r: 0.159, wide: 0.132, steer: -0.3 }, { z: -0.675, r: 0.182, wide: 0.17, steer: 0 }] as const;
 const gap = 0.015;
 /** Where the body ends above a wheel, or along the sill. */
 function hem(z: number) {
@@ -34,7 +34,7 @@ const roof = through([-1.02, 0.366], [-0.8, 0.43], [-0.55, 0.5], [-0.3, 0.548], 
 /** The body seen from above: a raised panel down the bonnet, a valley either side, and a crest over each wheel. */
 function deck(x: number, z: number) {
   const t = Math.abs(x) / half(z);
-  const crest = 0.02 * bell(z, 0.68, 0.2) + 0.022 * bell(z, -0.68, 0.28);
+  const crest = 0.014 * bell(z, 0.68, 0.2) + 0.022 * bell(z, -0.68, 0.28);
   const panel = 0.011 * ease(0.43, 0.38, t + 0.16 * ease(0.6, 1.17, z)) * ease(0.5, 0.62, z) * ease(1.17, 1.02, z);
   return middle(z) + (shoulder(z) - middle(z)) * t ** 2.4 + crest * bell(t, 0.78, 0.17) + panel;
 }
@@ -111,22 +111,9 @@ function trim(m: Mesh) {
   inlay(m, black, onDeck, [[0.37, 0.37], [0.45, 0.37]], shut);
   inlay(m, black, onDeck, [[0.37, -0.23], [0.455, -0.23]], shut);
   // The bonnet's edge, from the windscreen down to the nose.
-  inlay(m, black, onDeck, [[0.3, 0.52], [0.315, 0.62], [0.285, 0.86], [0.24, 1.03], [0, 1.06]], shut);
+  const bonnet = through([0.52, 0.3], [0.63, 0.313], [0.8, 0.298], [0.97, 0.256]);
+  inlay(m, black, onDeck, [...span(0.52, 0.97, 14).map(z => [bonnet(z), z] as const), ...span(0.1, 1, 12).map(k => [0.256 * Math.cos((k * turn) / 4) ** 0.5, 0.97 + 0.09 * Math.sin((k * turn) / 4)] as const)], shut);
   inlay(m, black, onDeck, [[0.26, -1], [0.4, -0.96], [0.44, -0.5]], shut);
-
-  // Two nostrils let air from under the nose out over the bonnet.
-  m.material = rubber;
-  for (let i = 0; i < 6; i++) panel(m, black, onDeck, [0.75 + i * 0.026, 0.772 + i * 0.026], z => span(0.055 + 0.08 * (0.9 - z), 0.17, 4), 0.0018);
-  m.material = carbon;
-  for (let i = 0; i < 6; i++) inlay(m, 0x1a1c1f, onDeck, [[0.06 + 0.08 * (0.888 - 0.75 - i * 0.026), 0.751 + i * 0.026], [0.17, 0.751 + i * 0.026]], 0.006, 0.005);
-  // Gills over the front wheels.
-  for (let i = 0; i < 6; i++) {
-    const z = 0.6 + i * 0.034;
-    m.material = rubber;
-    inlay(m, black, onDeck, [[0.335, z], [0.43, z - 0.014]], 0.017);
-    m.material = lacquer;
-    inlay(m, body, onDeck, [[0.337, z + 0.01], [0.428, z - 0.004]], 0.005, 0.006);
-  }
 
   // The intake ahead of each back wheel, with blades across it.
   m.material = rubber;
@@ -168,7 +155,7 @@ function trim(m: Mesh) {
   m.intensity = 0.62;
   both(side => {
     const zs = span(-0.44, 0.46, 10), at = (z: number, x: number): XYZ => [flank(sill(z) + 0.01, z) + x, 0.047, z];
-    for (let i = 1; i < zs.length; i++) m.face(cyan, side(at(zs[i - 1]!, -0.006)), side(at(zs[i]!, -0.006)), side(at(zs[i]!, 0.012)), side(at(zs[i - 1]!, 0.012)));
+    for (let i = 1; i < zs.length; i++) m.face(cyan, side(at(zs[i - 1]!, -0.022)), side(at(zs[i]!, -0.022)), side(at(zs[i]!, -0.006)), side(at(zs[i - 1]!, -0.006)));
   });
   m.intensity = 1;
 
@@ -231,7 +218,7 @@ function face(m: Mesh) {
       slab(m, cx, 0.088, z, 0.031, 0.032, 0.026, 0.006, 0x1d2023);
       m.material = lamp;
       m.box(cx, 0.1135, z + 0.0128, 0.0255, 0.0022, 0.002, ice);
-      m.oval(cx, 0.1015, z + 0.0125, 0.0088, 0.0082, 0.004, ice, 14, 6);
+      slab(m, cx, 0.0945, z + 0.0115, 0.02, 0.0115, 0.006, 0.003, ice);
     }
     // A canard at each corner.
     m.material = carbon;
@@ -305,7 +292,8 @@ function rump(m: Mesh) {
   m.material = lamp;
   const glow = (low: (x: number) => number, high: (x: number) => number, from: number, to: number) => band(tail, low, high, -0.006, -0.006, from, to);
   m.intensity = 0.85;
-  glow(x => lip(x) - 0.062, x => lip(x) - 0.055, 0, 12);
+  glow(x => lip(x) - 0.063, x => lip(x) - 0.054, 0, 12);
+  band(0xffa08a, x => lip(x) - 0.06, x => lip(x) - 0.057, -0.005, -0.005);
   m.intensity = 0.5;
   glow(x => lip(x) - 0.088, x => lip(x) - 0.0845, 2, 12);
   m.intensity = 0.85;
@@ -346,7 +334,7 @@ function rump(m: Mesh) {
   both(side => {
     const ramp = (x: number, k: number): XYZ => [x, 0.05 + 0.052 * k * k, -0.9 - 0.235 * k + 0.5 * x * x * k];
     for (let i = 0; i < 6; i++) for (let k = 0; k < 4; k++) m.face(black, side(ramp(i * 0.07, k / 4)), side(ramp((i + 1) * 0.07, k / 4)), side(ramp((i + 1) * 0.07, (k + 1) / 4)), side(ramp(i * 0.07, (k + 1) / 4)));
-    for (const x of [0.04, 0.215, 0.3, 0.385]) {
+    for (const x of [0.04, 0.235, 0.31, 0.385]) {
       const [, y, z] = ramp(x, 1);
       for (const w of [-0.003, 0.003]) m.face(0x24272b, side([x + w, 0.04, -0.92]), side([x + w, 0.036, z - 0.006]), side([x + w, y, z - 0.012]), side([x + w, y, -0.92]));
       m.face(0x3a3e43, side([x - 0.003, 0.036, z - 0.006]), side([x + 0.003, 0.036, z - 0.006]), side([x + 0.003, y, z - 0.012]), side([x - 0.003, y, z - 0.012]));
@@ -354,7 +342,7 @@ function rump(m: Mesh) {
   });
   // A pair of pipes either side of the middle, each a rolled lip round a dark bore.
   both(side => {
-    for (const x of [0.098, 0.152]) {
+    for (const x of [0.122, 0.176]) {
       const ring = (r: number, z: number): XYZ[] => Array.from({ length: 20 }, (_, i) => side([x + r * Math.cos((turn * i) / 20), 0.073 + r * Math.sin((turn * i) / 20), z]));
       m.material = plating;
       skin(m, 0x9a9fa3, [ring(0.0225, -1.08), ring(0.0225, -1.148), ring(0.021, -1.151), ring(0.0185, -1.149), ring(0.0175, -1.13)]);
@@ -417,24 +405,11 @@ function hood(m: Mesh) {
   inlay(m, black, onHouse, span(-0.24, 0.5, 12).map(z => [0.02, z] as const), 0.012, 0.002);
   m.material = carbon;
   panel(m, black, onHouse, span(-1.0, -0.4, 10), () => span(0, 0.5, 5), 0);
-  // Light from the drive shows between the slats.
-  m.material = lamp;
-  m.intensity = 0.2;
-  panel(m, accent, onHouse, span(-0.88, -0.44, 8), z => span(0.72, 0.72 + 0.16 * ease(-0.95, -0.5, z), 1), -0.016);
-  m.intensity = 1;
+  // One pane of smoked glass lies over the engine, with fine bars printed across it.
+  m.material = lacquer;
+  panel(m, 0x0a0d10, onHouse, span(-1, -0.4, 14), () => span(0.46, 1, 9), 0.004);
   m.material = rubber;
-  panel(m, 0x08090a, onHouse, span(-1, -0.4, 8), () => span(0.5, 1, 4), -0.02);
-  m.material = carbon;
-  for (let i = 0; i < 9; i++) {
-    const z = -0.43 - i * 0.062;
-    both(side => {
-      const at = (k: number, dz: number, lift: number) => side(off(onHouse, k, z + dz, lift));
-      for (const [a, b] of [[0.46, 0.64], [0.64, 0.82], [0.82, 0.999]] as const) {
-        m.face(0x17191c, at(a, 0, 0.006), at(b, 0, 0.006), at(b, -0.044, 0.001), at(a, -0.044, 0.001));
-        m.face(0x17191c, at(a, -0.044, 0.001), at(b, -0.044, 0.001), at(b, -0.044, -0.006), at(a, -0.044, -0.006));
-      }
-    });
-  }
+  for (let i = 0; i < 8; i++) inlay(m, black, onHouse, [[0.56, -0.48 - i * 0.056], [0.999, -0.48 - i * 0.056]], 0.006, 0.006);
   // Sails run back from the hoop to the haunches, clear of the engine cover.
   m.material = lacquer;
   both(side => {
@@ -510,19 +485,8 @@ function wheels(m: Mesh) {
         m.face(accent, grip(i, r * 0.62, e - 0.052), grip(i + 1, r * 0.62, e - 0.052), grip(i + 1, r * 0.62, e - 0.095), grip(i, r * 0.62, e - 0.095));
       }
       for (const i of [0, 5]) m.face(accent, grip(i, r * 0.37, e - 0.052), grip(i, r * 0.62, e - 0.052), grip(i, r * 0.62, e - 0.095), grip(i, r * 0.37, e - 0.095));
-      // Five pairs of spokes, each a bar with its edges cut back, splayed toward the rim.
       m.material = lacquer;
-      for (let i = 0; i < 10; i++) {
-        const middle = (turn * Math.floor(i / 2)) / 5, side = i % 2 ? 1 : -1;
-        const ring = (k: number): XYZ[] => {
-          const q = r * 0.12 + (rim - 0.012 - r * 0.12) * k, out = e - 0.03 + 0.022 * k ** 1.6, w = 0.0062 + 0.002 * (1 - k), a = middle + side * (0.0135 + 0.021 * k) / q;
-          return ([[-1.5, -0.022], [-1.35, -0.004], [-0.8, 0], [0.8, 0], [1.35, -0.004], [1.5, -0.022]] as const).map(([u, d]) => at(out + d, q, a + (u * w) / q));
-        };
-        for (let k = 0; k < 4; k++) {
-          const [p, q] = [ring(k / 4), ring((k + 1) / 4)];
-          for (let j = 1; j < 6; j++) m.face(alloy, p[j - 1]!, q[j - 1]!, q[j]!, p[j]!);
-        }
-      }
+      bars(m, alloy, 5, r * 0.12, rim - 0.012, k => e - 0.03 + 0.022 * k ** 1.6, at);
       lathe(0x2b2f33, [[e - 0.036, r * 0.19], [e - 0.016, r * 0.17], [e - 0.012, r * 0.13], [e - 0.012, r * 0.07]], 18);
       m.material = lacquer;
       lathe(accent, [[e - 0.012, r * 0.1], [e - 0.002, r * 0.085], [e - 0.001, 0.0005]], 6);

@@ -13,7 +13,6 @@ export const worlds: readonly [Diorama, ...World[]] = [
   { name: "The Reach", load: () => import("./reach").then(module => module.reach) },
   { name: "Halftone", load: () => import("./halftone").then(module => module.halftone) },
   { name: "Survey", load: () => import("./survey").then(module => module.survey) },
-  { name: "Onsen", load: () => import("./onsen").then(module => module.onsen) },
   { name: "Solstice", load: () => import("./solstice").then(module => module.solstice) },
   { name: "Noël Cay", load: () => import("./cay").then(module => module.cay) },
   { name: "Nightshift", load: () => import("./nightshift").then(module => module.nightshift) },
