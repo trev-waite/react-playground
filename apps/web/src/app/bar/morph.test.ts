@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { insetWithin, mixShape, MORPH_PHASES, morphFrame, type Edges } from "./morph";
+import { insetWithin, mixShape, MORPH_PHASES, morphFrame, shiftShape, type Edges } from "./morph";
 
 describe("morphFrame", () => {
   test("starts in the leaving form and ends in the arriving one", () => {
@@ -47,4 +47,11 @@ describe("insetWithin", () => {
     expect(insetWithin(box, box)).toEqual({ top: 0, right: 0, bottom: 0, left: 0 });
     expect(insetWithin({ top: 718, right: 416, bottom: 780, left: 24 }, box)).toEqual({ top: 648, right: 16, bottom: 0, left: 16 });
   });
+});
+
+test("two ends shifted alike shift every outline between them, so what is left of one morph rides on another", () => {
+  const from: Edges = { top: 700, right: 330, bottom: 748, left: 28 };
+  const to: Edges = { top: 600, right: 374, bottom: 728, left: 24 };
+  const by: Edges = { top: -90, right: 6, bottom: 0, left: -6 };
+  expect(mixShape(shiftShape(from, by), shiftShape(to, by), 0.5)).toEqual(shiftShape(mixShape(from, to, 0.5), by));
 });

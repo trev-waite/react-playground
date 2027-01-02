@@ -72,6 +72,11 @@ export function mixShape(from: Edges, to: Edges, progress: number): Edges {
   };
 }
 
+/** `shape` with each edge moved on by `by`. */
+export function shiftShape(shape: Edges, by: Edges): Edges {
+  return { top: shape.top + by.top, right: shape.right + by.right, bottom: shape.bottom + by.bottom, left: shape.left + by.left };
+}
+
 /** How far in from each edge of `box` the edges of `shape` lie. A negative value is outside the box. */
 export function insetWithin(shape: Edges, box: Edges): Edges {
   return {

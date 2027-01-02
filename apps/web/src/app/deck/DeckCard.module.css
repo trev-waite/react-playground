@@ -174,8 +174,13 @@
 }
 
 /* Lent to the search dock as the card flies, or to the code sheet as it grows (see ../bar/captionLoan.ts), which draws it meanwhile. */
-.footer[data-lent-to] {
+.footer[data-lent-to]:not([data-answers]) {
   visibility: hidden;
+}
+
+/* Its controls work again before it shows: the sheet is still drawing it. A filter, since the card's flight sets its opacity. */
+.footer[data-answers] {
+  filter: opacity(0);
 }
 
 .captionFrame {

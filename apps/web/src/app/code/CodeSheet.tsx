@@ -120,7 +120,9 @@ export function CodeSheet({ card, attempt, open, theme, onDismiss, onClose, from
         event.preventDefault();
         dismiss(false);
       }}
-      onClose={() => {
+      onClose={event => {
+        // Opened again before this came.
+        if (event.currentTarget.open) return;
         morph.closed();
         onClose(byTouch.current);
         byTouch.current = false;

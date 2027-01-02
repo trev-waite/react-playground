@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { borrowCaption, captionBarOf, captionViewOf, type CaptionLoan } from "../bar/captionLoan";
-import type { Edges, MorphEnds } from "../bar/morph";
+import { morphFrame, shiftShape, type Edges, type MorphEnds } from "../bar/morph";
 import { clearFrame, clearMorph, drawFrame, drawMorph, framedOn, insetSurface, shapeOf, type MorphSurface } from "../bar/surface";
 import { px, useMotionRender } from "../motion/hooks";
 import { useTheme } from "../theme/theme";
@@ -63,6 +63,9 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
     held.current?.loan.giveBack();
     held.current = null;
     dock.removeAttribute("data-morphs");
+    for (const element of [dock, besideRef.current]) {
+      for (const property of ["--caption-in", "--caption-reach", "--to-bar"]) element?.style.removeProperty(property);
+    }
     caption.replaceChildren();
     clearMorph(surface);
     if (besideRef.current) clearFrame(framedOn(besideRef.current));
@@ -103,6 +106,23 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
     button.style.visibility = docked || button.contains(document.activeElement) ? "" : "hidden";
   };
 
+  /**
+   * The morph's ends now. A code sheet still shrinking when the card left is drawn here to its end: the bar reaches
+   * past its own path by what the sheet has left, as opaque as the sheet, and its words and button come up as they did there.
+   */
+  const endsNow = ({ loan: { unfinished, paint }, ends }: Held, dock: HTMLElement): MorphEnds => {
+    if (!unfinished) return ends;
+    const left = unfinished.progress.get();
+    for (const element of [dock, besideRef.current]) {
+      element?.style.setProperty("--caption-in", String(1 - morphFrame(left).out));
+      element?.style.setProperty("--to-bar", paint.fill);
+      element?.style.setProperty("--caption-reach", px(unfinished.reach.left * left));
+    }
+    const { top, right, bottom, left: near } = unfinished.reach;
+    const by = { top: top * left, right: right * left, bottom: bottom * left, left: near * left };
+    return { from: shiftShape(ends.from, by), to: shiftShape(ends.to, by), within: ends.within };
+  };
+
   const draw = () => {
     const dock = dockRef.current;
     const element = surfaceRef.current;
@@ -120,7 +140,7 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
     const bar = docked ? own : null;
     if (held.current && held.current.loan.bar !== bar) release(dock, surface, caption);
     if (bar && page && !held.current) held.current = hold(dock, end, bar, caption, page);
-    if (held.current) drawMorph(surface, held.current.ends, progress);
+    if (held.current) drawMorph(surface, endsNow(held.current, dock), progress);
     const button = besideRef.current;
     if (!button) return;
     if (held.current) drawFrame(framedOn(button), progress);
