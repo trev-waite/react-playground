@@ -69,10 +69,16 @@ try {
       const size = { width, height, pixelWidth: width, pixelHeight: height, dpr: 1 };
       const pixels = () => new Uint8Array(width * height * 4);
       let engine: ReturnType<typeof renderer> | null = null;
+      /** Whether the world blends each frame into the last. A resize makes it forget them, or no two drawings would start alike. */
+      let blended = false;
 
       /** Draws in a frame of its own, as the card does: the page's limits are for one frame. */
       async function draw(view: Scene.Camera, into: Uint8Array) {
         await new Promise(requestAnimationFrame);
+        if (blended) {
+          engine!.resize({ ...size, pixelWidth: width / 2 }, budget);
+          engine!.resize(size, budget);
+        }
         engine!.paint(view, 0, true);
         gl!.readPixels(0, 0, width, height, gl!.RGBA, gl!.UNSIGNED_BYTE, into);
       }
@@ -109,6 +115,7 @@ try {
           engine = renderer(gl, scene, step.value);
         }
         engine.resize(size, budget);
+        blended = !!scene.art?.steady;
 
         const opening = openingView(scene);
         const candidates: [string, Scene.Camera, Scene.Camera][] = [];
