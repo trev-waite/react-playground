@@ -56,16 +56,19 @@ const origin = server.resolvedUrls?.local[0];
 if (!origin) throw new Error("vite did not report a local URL.");
 
 type View = { world: string; name: string; repeat: number; flicker: number; rest: number; png?: string };
+/** A turn of the steering wheel, which only a cabin shows, changes 0.8% of the frame. */
+const CABIN_SHARE = 0.003;
 
 const browser = await chromium.launch();
 const failures: string[] = [];
 let views: View[] = [];
+let cabins: { world: string; unsettled: number; turned: number }[] = [];
 try {
   const page = await checkedPage(browser, { viewport: { width: WIDTH, height: HEIGHT } });
   page.on("pageerror", error => failures.push(`page error: ${error.message}`));
   // Any same-origin document can import the source modules through Vite.
   await page.goto(new URL("/favicon.svg", origin).href);
-  views = await page.evaluate(
+  ({ views, cabins } = await page.evaluate(
     async ({ width, height, budget, nudge, headNudge, changed, spots, rests, save, only }) => {
       const load = (file: string) => import(/* @vite-ignore */ `/src/live/shaders/TinyWorlds/${file}.ts`);
       const { worlds, openWorld }: typeof Worlds = await load("worlds");
@@ -114,6 +117,7 @@ try {
         return count / (width * height);
       }
 
+      const cabins: { world: string; unsettled: number; turned: number }[] = [];
       const results: { world: string; name: string; repeat: number; flicker: number; rest: number; png?: string }[] = [];
       for (const entry of worlds) {
         if (only && entry.name !== only) continue;
@@ -180,9 +184,19 @@ try {
             const moved = { ...car, eye: car.eye.map(at => at + nudge), head: car.head.map(at => at + headNudge) };
             candidates.push([`drive ${name}`, [opening, car], [opening, moved]]);
           }
-          // The cabin is built once someone sits in it.
-          const driver = sit(pilot, index);
+          // The cabin is built once someone sits in it. With reduced motion the last picture asked for is the one that stays.
+          const driver = sit(pilot, index), last = pixels(), later = pixels();
           while (engine.paint(opening, 0, false, driver)) await new Promise(requestAnimationFrame);
+          read(last);
+          for (let i = 0; i < rests; i++) {
+            await new Promise(requestAnimationFrame);
+            engine.paint(opening, 0, false, driver);
+          }
+          read(later);
+          cabins.push({ world: scene.name, unsettled: difference(last, later), turned: 0 });
+          await draw([opening, driver], last);
+          await draw([opening, { ...driver, instruments: { ...driver.instruments, steer: 0.5 } }], later);
+          cabins.at(-1)!.turned = difference(last, later);
         }
 
         const first = pixels(),
@@ -214,10 +228,10 @@ try {
         }
       }
       engine?.dispose();
-      return results;
+      return { views: results, cabins };
     },
     { width: WIDTH, height: HEIGHT, budget: BUDGET, nudge: NUDGE, headNudge: HEAD_NUDGE, changed: CHANGED, spots: WALK_SPOTS, rests: REST_FRAMES, save: !!values.save, only: values.world },
-  );
+  ));
 } finally {
   await browser.close();
   await server.close();
@@ -233,6 +247,10 @@ for (const view of views) {
   }
   if (view.rest > REST_LIMIT) failures.push(`${where}: coming to rest changed ${(view.rest * 100).toFixed(2)}% of the frame.`);
 }
+for (const { world, unsettled, turned } of cabins) {
+  if (turned < CABIN_SHARE) failures.push(`${world}: turning the steering wheel changed ${(turned * 100).toFixed(2)}% of the frame. The car has no cabin.`);
+  if (unsettled > REST_LIMIT) failures.push(`${world}: the cabin stopped asking to be drawn ${(unsettled * 100).toFixed(2)}% of the frame too soon.`);
+}
 if (values.save) {
   const folder = path.resolve(values.save);
   await mkdir(folder, { recursive: true });
@@ -246,6 +264,8 @@ if (values.save) {
 if (values.report) {
   for (const view of views) console.log(`${view.world.padEnd(10)} ${view.name.padEnd(12)} repeat ${(view.repeat * 100).toFixed(3)}%  flicker ${(view.flicker * 100).toFixed(3)}%  rest ${(view.rest * 100).toFixed(3)}%`);
 }
+
+if (values.report) for (const { world, unsettled, turned } of cabins) console.log(`${world.padEnd(10)} cabin        unsettled ${(unsettled * 100).toFixed(3)}%  wheel ${(turned * 100).toFixed(3)}%`);
 
 if (views.length === 0) failures.push(`No Tiny World is named ${values.world}.`);
 if (failures.length > 0) {

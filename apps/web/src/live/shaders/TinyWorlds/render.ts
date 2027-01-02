@@ -732,8 +732,9 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         },
       );
   }
-  /** Where the cabin's points were on the screen in the last picture, and how many pictures the car has stood still for. */
+  /** Where the cabin's points were on the screen in the last picture, where its driver looked, and how many pictures both have stood still for. */
   let wasInside: Matrix | undefined, rested = 0;
+  const gaze = new Float32Array(9);
   const inside = new Float32Array(16);
 
   const shadowSlope = gl.getUniformLocation(shadow, "sunSlope");
@@ -790,7 +791,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.deleteTexture(map);
     }
     history = cover = past = undefined;
-    frames = 0;
+    frames = rested = 0;
     if (behind) behind.drawn = 0;
   }
 
@@ -1491,9 +1492,11 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       if (driver) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shown, 0);
     }
     // A car at rest is drawn until the blending has settled.
-    rested = driver?.kind === "car" && driver.instruments.kmh < 0.1 ? rested + 1 : 0;
+    const settling = driver?.kind === "car" && driver.instruments.kmh < 0.1 && driver.sight.every((v, i) => v === gaze[i]) && (seated || furnished === null || furnished?.ready() === false);
+    rested = settling ? rested + 1 : 0;
+    if (driver?.kind === "car") gaze.set(driver.sight);
     const unfinished = (driver && cockpit(driver)) || (!!blend && !moving && samples < SAMPLES)
-      || (driver?.kind === "car" && ((furnished !== null && furnished?.ready() === undefined) || rested < 2 * SAMPLES));
+      || (driver?.kind === "car" && rested < 2 * SAMPLES);
     if (driver && shown !== picture) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.disable(gl.DEPTH_TEST);

@@ -962,6 +962,7 @@ export function open(gl: WebGL2RenderingContext): Cabin {
     gl.useProgram(all.drops);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.deleteFramebuffer(loom);
+    gl.enable(gl.DEPTH_TEST);
 
     const city = ["grain", "bakedLight", "bakedOrigin", "bakedSpan", "streetLight", "streetOrigin", "streetSpan", "seconds", "eye", "car", "map"] as const;
     const common = ["sight", "head", "frame", "probe", "running", "still", "clear", "beams"] as const;

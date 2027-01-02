@@ -249,6 +249,8 @@ function explore(
         if (!staging) loop.wake();
       },
       lost() {
+        // What it is still waiting for must not be built on the context that comes back.
+        engine?.dispose();
         engine = null;
         root.disabled = true;
         root.dataset.unavailable = "";
