@@ -360,10 +360,13 @@
 
 /* On a narrow screen the footer spans the card. */
 @media (max-width: 719px) {
-  .footer,
-  .footer:has(> .view) {
+  .footer {
     gap: var(--space-1);
     width: calc(var(--page-width) - var(--space-5));
+  }
+
+  .footer,
+  .footer:has(> .view) {
     max-width: none;
   }
 

@@ -265,7 +265,8 @@ async function checkViewButtonFlight(viewport: { width: number; height: number }
   await showAllButton(page).tap();
   await at("grid");
   // Opened again, and turned back at the first frame it is on its way, which leaves a slow runner the most of the flight.
-  const turnedAt = await deckTile(page, slug).evaluate((link: HTMLElement) => new Promise<number>(resolve => {
+  const turnedAt = await deckTile(page, slug).evaluate((link: HTMLElement, timeout) => new Promise<number | null>(resolve => {
+    const start = performance.now();
     link.click();
     const turn = () => {
       const button = document.querySelector<HTMLElement>('button[aria-pressed][aria-label="Show all components"]');
@@ -273,10 +274,12 @@ async function checkViewButtonFlight(viewport: { width: number; height: number }
       if (button && progress > 0) {
         button.click();
         resolve(progress);
-      } else requestAnimationFrame(turn);
+      } else if (performance.now() - start > timeout) resolve(null);
+      else requestAnimationFrame(turn);
     };
     requestAnimationFrame(turn);
-  }));
+  }), SETTLE_TIMEOUT_MS);
+  if (turnedAt === null) throw new Error("The view button landed before the check saw it on its way, so there was no moment to turn back in.");
   await at("grid");
   if (turnedAt > 0.99) failures.push("The check should turn the view button back while it is still on its way.");
   const flight = await judge(landed);
@@ -792,6 +795,7 @@ async function checkCards(from: number, step: number) {
       return {
         sides: Math.max(Math.abs(bar.left - docked.left), Math.abs(bar.right - docked.right)),
         gap: button.left - last.right,
+        words: button.top - footer.firstElementChild!.getBoundingClientRect().bottom,
         // The bar's border is 1px.
         foot: bar.bottom - 1 - button.bottom,
         end: bar.right - 1 - button.right,
@@ -804,6 +808,7 @@ async function checkCards(from: number, step: number) {
     if ([placed.gap, placed.foot, placed.end].some(space => Math.abs(space - 8) > 0.5) || placed.level > 0.5 || placed.spill > 0) {
       failures.push(`On ${title}'s page the view button should end the caption bar's row of buttons, as tall as they are and 8px from the last one and the bar's edges: ${JSON.stringify(placed)}.`);
     }
+    if (Math.abs(placed.words - 16) > 0.5) failures.push(`${title}'s words should end 16px above the caption bar's buttons, not ${placed.words.toFixed(1)}px.`);
     const fills = placed.fills.slice(0, -1);
     if (new Set(fills).size !== 1 || fills.includes(placed.fills.at(-1)!)) failures.push(`${title}'s Code and Reset should share a color that the view button does not have: ${placed.fills.join(", ")}.`);
     const beside = await besideShown(page);
