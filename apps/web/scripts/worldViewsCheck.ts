@@ -38,11 +38,11 @@ const FLICKER_LIMIT = 0.0005;
 const WALK_SPOTS = 4;
 /**
  * Share of the frame that may look different once the camera rests. A blended world smooths its edges
- * then, which changes up to 0.07%; a road drawn over the wet one on top of it changed 0.8–9%.
+ * then, which changes up to 0.09%; a road drawn over the wet one on top of it changed 0.6–9%.
  */
 const REST_LIMIT = 0.0015;
-/** Enough for a blended world to meet the depth it kept from other parts of a pixel. */
-const REST_FRAMES = 4;
+/** A blended world averages its first eight frames at rest, then draws only what moves over them. */
+const REST_FRAMES = 10;
 
 const { values } = parseArgs({ options: { save: { type: "string" }, report: { type: "boolean" }, world: { type: "string" } } });
 const webRoot = path.resolve(import.meta.dirname, "..");
