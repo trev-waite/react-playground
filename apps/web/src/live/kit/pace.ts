@@ -10,6 +10,8 @@ const RUNGS = [
 const LATE_MS = 18.5;
 /** How late frames must come at the least detail before any are sat out. */
 const CRAWL_MS = 40;
+/** How soon they must come again before fewer are sat out. */
+const MOVING_MS = 36;
 /** One frame this late is the page held up by something else. Only a second in a row says the drawing is slow. */
 const HELD_MS = 200;
 const STEADY_MS = 17;
@@ -23,8 +25,9 @@ const SHORTEST_WAIT = 4;
 const LONGEST_WAIT = 32;
 /** More that holds for this long has worked. */
 const PROVEN_SECONDS = 6;
-/** How long a longer beat is kept before it is doubted. Twice as long each time it proves right. */
+/** How long a longer beat is kept before it is doubted. Twice as long each time it proves right, up to the longest. */
 const TRUSTED_SECONDS = 60;
+const LONGEST_TRUSTED = 240;
 
 /**
  * Sets how much to draw from how late frames come: less at once when they are late, more again once they keep time.
@@ -66,7 +69,7 @@ export function createPace() {
         beat = 1;
         trust = TRUSTED_SECONDS;
       } else if (beat > 1 && (trusted -= seconds) < 0) beat = 1;
-      steady = average < STEADY_MS * beat ? steady + seconds : 0;
+      steady = average < (RUNGS[rung]!.sitsOut ? MOVING_MS : STEADY_MS * beat) ? steady + seconds : 0;
       trying += seconds;
       const next = RUNGS[rung + 1];
       stuck = next?.sitsOut === 1 && average > LATE_MS * beat ? stuck + seconds : 0;
@@ -81,7 +84,7 @@ export function createPace() {
       } else if (stuck > PROVEN_SECONDS) {
         beat = average / FRAME_MS;
         trusted = trust;
-        trust *= 2;
+        trust = Math.min(LONGEST_TRUSTED, trust * 2);
         stuck = 0;
         rung = 0;
         trying = Infinity;

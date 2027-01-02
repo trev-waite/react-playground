@@ -73,6 +73,26 @@ describe("detail that follows the frame rate", () => {
     expect(pace.detail).toBe(1);
   });
 
+  test("draws every frame again, in full, once a crawl ends on a screen slower than sixty", () => {
+    const pace = createPace();
+    run(pace, 15, () => 50);
+    expect(Array.from({ length: 12 }, () => pace.due())).toContain(false);
+    run(pace, 30, () => 33.3);
+    expect(pace.detail).toBe(1);
+    expect(Array.from({ length: 12 }, () => pace.due())).not.toContain(false);
+  });
+
+  test("stays at the least detail on a machine that crawls even there", () => {
+    const pace = createPace();
+    let slow = 0;
+    for (let i = 0; i < 4000; i++) {
+      const drawn = pace.due();
+      pace.frame(drawn ? 55 : 16.7);
+      if (i > 1000 && pace.detail > 0.45) slow++;
+    }
+    expect(slow).toBe(0);
+  });
+
   test("does not take full detail for free where it costs frames", () => {
     const pace = createPace();
     const late = (detail: number) => 39 + (detail - 0.45) * 9.75;
@@ -90,9 +110,9 @@ describe("detail that follows the frame rate", () => {
   test("goes back to sixty frames a second once a phone stops saving its battery", () => {
     const pace = createPace();
     const late = (detail: number) => (detail > 0.8 ? 33.3 : 16.7);
-    run(pace, 30, () => 33.3);
+    run(pace, 1800, () => 33.3);
     expect(pace.detail).toBe(1);
-    run(pace, 90, late);
+    run(pace, 260, late);
     expect(late(pace.detail)).toBe(16.7);
   });
 
