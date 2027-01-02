@@ -80,6 +80,8 @@ export function useCaptionMorph(
         now.live = true;
         now.loan.answer(true);
         sheet.close();
+        // Still drawn, its own buttons would take the Tab key.
+        sheet.inert = true;
       }
       // The page may scroll again, and takes the bar with it.
       if (now.live && !now.taken) now.ends = endsOf(now.loan.bar, sheet);
@@ -98,6 +100,7 @@ export function useCaptionMorph(
       if (!sheet) return;
       for (const property of ["bottom", "max-height", FROM_FILL, FROM_EDGE]) sheet.style.removeProperty(property);
       sheet.removeAttribute("data-shutting");
+      sheet.inert = false;
     };
 
     const release = () => {
@@ -138,6 +141,7 @@ export function useCaptionMorph(
           held.current.live = false;
           held.current.loan.answer(false);
           sheet.removeAttribute("data-shutting");
+          sheet.inert = false;
           sheet.showModal();
           void animate(progress, 1, SPRING.morphToPage);
           return;
@@ -181,8 +185,10 @@ export function useCaptionMorph(
         // Safari's toolbars may have come or gone since the sheet opened, and moved the bar under it.
         held.current.ends = endsOf(held.current.loan.bar, sheet);
         const shrinking = held.current;
-        void animate(progress, 0, SPRING.morphToPage).finished.then(() => {
-          if (held.current !== shrinking) return;
+        // A card leaving midway can stall a frame as its flight starts, which must not skip the rest of the shrink.
+        void animate(progress, 0, { ...SPRING.morphToPage, maxStepMs: 40 }).finished.then(() => {
+          // Opened again in its last moments, or handed over: starting the next move lands this one.
+          if (held.current !== shrinking || !sheet.hasAttribute("data-shutting")) return;
           // The bar is back before the close event, which hands focus to its Code button.
           release();
           sheet.close();

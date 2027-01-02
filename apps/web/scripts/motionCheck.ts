@@ -354,6 +354,8 @@ try {
     const pressOnTheWay = (place: readonly [number, number], done: () => unknown) => record(page, async time => {
       await page.getByRole("button", { name: "Close code" }).click();
       await time.advance(250);
+      const closing = await page.evaluate(() => document.querySelector("dialog[data-shutting]:not([open])") !== null);
+      if (!closing) throw new Error("250ms after Close, the code sheet should still be shrinking over a page that takes presses again.");
       await page.mouse.click(...place);
       await time.until(done);
     }, { tracks, tailMs: 300 });
