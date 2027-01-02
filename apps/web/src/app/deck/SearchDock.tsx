@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { borrowCaption, captionBarOf, type CaptionLoan } from "../bar/captionLoan";
+import { borrowCaption, captionBarOf, captionViewOf, type CaptionLoan } from "../bar/captionLoan";
 import type { Edges, MorphEnds } from "../bar/morph";
-import { clearMorph, drawMorph, framedOn, insetSurface, shapeOf, type MorphSurface } from "../bar/surface";
+import { clearFrame, clearMorph, drawFrame, drawMorph, framedOn, insetSurface, shapeOf, type MorphSurface } from "../bar/surface";
 import { px, useMotionRender } from "../motion/hooks";
 import { useTheme } from "../theme/theme";
 import type { DeckFocus } from "./CardDeck";
@@ -13,19 +13,13 @@ import styles from "./SearchDock.module.css";
 type SearchDockProps = {
   focus: DeckFocus;
   shown: boolean;
-  /** The button at the end of the row, which pages keep. */
+  /** The button at the end of the row, which a page's caption bar takes in. */
   beside?: ReactNode;
   children: ReactNode;
 };
 
 /** The caption the dock is drawing, and the morph from the dock's own shape to it. */
 type Held = { loan: CaptionLoan; ends: MorphEnds };
-
-/** The button's top beside a caption on a page that ends at `foot`, and in the dock, once a flight between the two needs it. */
-type Raised = { foot: number; page: number; dock: number | null };
-
-/** From a caption bar's bottom edge up to the middle of its buttons, which the view button beside it lines up with. */
-const CAPTION_BUTTON_RISE = 30;
 
 /** Where a card's caption bar ends on its page, in the viewport. */
 function captionBottom(bar: HTMLElement, page: Rect): number {
@@ -46,12 +40,12 @@ function captionBottom(bar: HTMLElement, page: Rect): number {
  * Scrolling down the grid folds the search into a circle, as iOS minimizes its
  * own bars, and scrolling up opens it again. The stylesheet runs the fold, off
  * the page's own thread, by sliding the bar's far end. The button beside it
- * stays put, and rides up with the bar to sit beside the caption on a page.
+ * stays put. As a card opens, the bar grows out under it, and it moves to its
+ * place on the caption.
  */
 export function SearchDock({ focus, shown, beside, children }: SearchDockProps) {
   const rowRef = useRef<HTMLDivElement>(null);
   const besideRef = useRef<HTMLDivElement>(null);
-  const raised = useRef<Raised | null>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -71,6 +65,7 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
     dock.removeAttribute("data-morphs");
     caption.replaceChildren();
     clearMorph(surface);
+    if (besideRef.current) clearFrame(framedOn(besideRef.current));
   };
 
   /** Takes the card's caption bar, and works out the morph from where the dock rests to where the bar will. */
@@ -81,7 +76,7 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
     const within = shapeOf(dock);
     // The bar as it shows now, folded or on the way.
     const from: Edges = { ...within, right: shapeOf(end).right };
-    const middle = (within.left + within.right) / 2;
+    const middle = page.x + page.width / 2;
     const landed: Edges = {
       top: bottom - loan.size.height,
       right: middle + loan.size.width / 2,
@@ -89,37 +84,23 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
       left: middle - loan.size.width / 2,
     };
     dock.setAttribute("data-morphs", "");
+    dock.style.setProperty("--caption-shift", px(landed.left - from.left));
+    const view = captionViewOf(caption);
+    if (view && besideRef.current) {
+      const box = shapeOf(caption);
+      const place = shapeOf(view);
+      const rest = shapeOf(besideRef.current);
+      besideRef.current.style.setProperty("--travel-x", px(landed.left + (place.left + place.right) / 2 - box.left - (rest.left + rest.right) / 2));
+      besideRef.current.style.setProperty("--travel-y", px(landed.top + (place.top + place.bottom) / 2 - box.top - (rest.top + rest.bottom) / 2));
+    }
     return { loan, ends: { from, to: landed, within } };
   };
 
-  /** Puts the button beside the bar where the bar is, `progress` of the way from the dock to the open card's caption. */
-  const raise = (progress: number, bar: HTMLElement | null) => {
-    const button = besideRef.current;
-    if (!button) return;
-    const rest = () => {
-      for (const property of ["top", "bottom", "translate"]) button.style.removeProperty(property);
-    };
-    if (progress <= 0 || !page || !bar) {
-      raised.current = null;
-      rest();
-      return;
-    }
-    // Measured once, not at every frame of the flight. Every card's caption ends at the same height.
-    const foot = page.y + page.height;
-    if (raised.current?.foot !== foot) {
-      raised.current = { foot, page: captionBottom(bar, page) - CAPTION_BUTTON_RISE - button.offsetHeight / 2, dock: null };
-    }
-    const place = raised.current;
-    // At rest on a page the dock may move, as Safari's toolbars come and go, so it is found again for the flight back.
-    if (progress >= 1) place.dock = null;
-    else if (place.dock === null) {
-      rest();
-      place.dock = button.getBoundingClientRect().top;
-    }
-    const below = place.dock === null ? 0 : (place.dock - place.page) * (1 - progress);
-    button.style.top = px(place.page);
-    button.style.bottom = "auto";
-    button.style.translate = `0 ${px(below)}`;
+  /** Shows the button while the dock has the caption. At rest on a page the caption bar's own is there, just where this one came to. */
+  const showBeside = (button: HTMLElement, docked: boolean, bar: HTMLElement | null) => {
+    if (!docked && bar && button.contains(document.activeElement)) captionViewOf(bar)?.querySelector("button")?.focus({ preventScroll: true });
+    // The bar takes focus only once its page has landed. Hidden before then, this button would lose it.
+    button.style.visibility = docked || button.contains(document.activeElement) ? "" : "hidden";
   };
 
   const draw = () => {
@@ -136,11 +117,14 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
 
     const card = progress > 0 && slug ? document.querySelector(`article[data-deck-card=${JSON.stringify(slug)}]`) : null;
     const own = card && captionBarOf(card);
-    raise(progress, own);
     const bar = docked ? own : null;
     if (held.current && held.current.loan.bar !== bar) release(dock, surface, caption);
     if (bar && page && !held.current) held.current = hold(dock, end, bar, caption, page);
     if (held.current) drawMorph(surface, held.current.ends, progress);
+    const button = besideRef.current;
+    if (!button) return;
+    if (held.current) drawFrame(framedOn(button), progress);
+    showBeside(button, docked, own);
   };
 
   useMotionRender(useMemo(() => (motion ? [motion.chrome] : []), [motion]), draw);
@@ -226,7 +210,7 @@ export function SearchDock({ focus, shown, beside, children }: SearchDockProps) 
         </div>
       </div>
       {beside ? (
-        <div ref={besideRef} className={styles.beside} data-from={theme} data-to={shown ? undefined : to}>
+        <div ref={besideRef} className={styles.beside} data-from={theme} data-to={to}>
           {beside}
         </div>
       ) : null}

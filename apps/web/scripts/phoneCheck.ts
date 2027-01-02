@@ -8,7 +8,7 @@ import { codePath, HOME_URL, livePath } from "../src/lib/liveRoutes.ts";
 import type { SourceFile } from "../src/lib/types.ts";
 import { readLiveCards } from "../vite/liveCards.ts";
 import { FRONT_PITCH, FRONT_YAW, orbitRadiansPerPixel } from "../src/live/particles/GandalfHologram/orbit.ts";
-import { deckCard, deckTile } from "./deckCards.ts";
+import { deckCard, deckTile, showAllButton } from "./deckCards.ts";
 import { checkFlight } from "./checkFlight.ts";
 import { checkSea } from "./checkSea.ts";
 import { runParts, type Part } from "./shard.ts";
@@ -202,6 +202,95 @@ async function captionHandoffGap(page: Page, slug: string): Promise<number> {
     if (!last) return Infinity;
     return Math.max(...(["top", "bottom", "left", "right"] as const).map(side => Math.abs(bar[side] - last[side])));
   });
+}
+
+type ViewSample = { progress: number; x: number; y: number; shown: number };
+
+/**
+ * Records the view button at every frame: how far its flight has got, its middle, and how many of it show, here and on
+ * the open card's caption bar. Returns a function that says how far it strayed from the straight path between its place
+ * in the dock and its place on `slug`'s caption bar, and the most and fewest of it that showed at once.
+ */
+async function watchViewButton(page: Page, slug: string) {
+  await page.evaluate(slug => {
+    const samples: ViewSample[] = [];
+    const button = document.querySelector<HTMLElement>('button[aria-pressed][aria-label^="Back to"]')!;
+    const beside = button.parentElement!.parentElement!;
+    const view = Array.from(document.querySelectorAll("article[data-deck-card]")).find(card => card.getAttribute("data-deck-card") === slug)!.querySelector(":scope > footer > [data-caption-view]")!;
+    Object.assign(window, { viewButton: samples });
+    const log = () => {
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      const showing = [button, view].filter(each => each.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+      samples.push({
+        progress: Number.parseFloat(beside.style.getPropertyValue("--morph-progress") || "0"),
+        x: (left + right) / 2,
+        y: (top + bottom) / 2,
+        shown: showing.length,
+      });
+      requestAnimationFrame(log);
+    };
+    log();
+  }, slug);
+  return async (landed: { x: number; y: number }) => {
+    const samples = await page.evaluate(() => (window as unknown as { viewButton: ViewSample[] }).viewButton.slice());
+    const rest = samples[0]!;
+    // Hidden on the page, it waits at its place in the dock.
+    const strays = samples.map(({ progress, x, y }) =>
+      Math.max(Math.abs(x - rest.x - (landed.x - rest.x) * progress), Math.abs(y - rest.y - (landed.y - rest.y) * progress)));
+    return {
+      flown: samples.filter(({ progress }) => progress > 0.01 && progress < 0.99).length,
+      stray: Math.max(...strays),
+      most: Math.max(...samples.map(({ shown }) => shown)),
+      fewest: Math.min(...samples.map(({ shown }) => shown)),
+    };
+  };
+}
+
+/** The view button flies from the dock into the caption bar and back, turned round partway too, always on one path and never twice or not at all. */
+async function checkViewButtonFlight() {
+  const page = await checkedPage(browser, PHONE);
+  await page.goto(url!);
+  const tile = page.locator("article[data-deck-card]").first();
+  await tile.waitFor();
+  const slug = (await tile.getAttribute("data-deck-card"))!;
+  const at = (layout: "pages" | "grid") => page.locator(`[data-layout="${layout}"]:not([data-flying])`).waitFor({ timeout: SETTLE_TIMEOUT_MS });
+  const judge = await watchViewButton(page, slug);
+
+  await deckTile(page, slug).tap();
+  await at("pages");
+  const landed = await deckCard(page, slug).evaluate(article => {
+    const { left, right, top, bottom } = article.querySelector(":scope > footer > [data-caption-view]")!.getBoundingClientRect();
+    return { x: (left + right) / 2, y: (top + bottom) / 2 };
+  });
+  await showAllButton(page).tap();
+  await at("grid");
+  // The grid comes back with the card's tile in the middle, and another tap turns the camera round before it lands.
+  await deckTile(page, slug).evaluate((link: HTMLElement) => {
+    link.click();
+    const turn = () => {
+      const button = document.querySelector<HTMLElement>('button[aria-pressed][aria-label="Show all components"]');
+      const progress = Number.parseFloat(button?.parentElement!.parentElement!.style.getPropertyValue("--morph-progress") || "0");
+      if (button && progress > 0.3) button.click();
+      else requestAnimationFrame(turn);
+    };
+    requestAnimationFrame(turn);
+  });
+  await comesTrue(page, () => location.pathname !== "/", undefined);
+  await comesTrue(page, () => location.pathname === "/", undefined);
+  await at("grid");
+  const flight = await judge(landed);
+  if (!flight.flown) failures.push("The view button should fly between the dock and the caption bar, not jump.");
+  if (flight.stray > 0.5) failures.push(`The view button strayed ${flight.stray.toFixed(1)}px off the path between the dock and its place on the caption bar.`);
+  if (flight.most !== 1 || flight.fewest !== 1) failures.push(`As a card opens and closes there should always be one view button, not ${flight.fewest} to ${flight.most}.`);
+
+  // By keyboard, the button that opens the page hands focus to the one it becomes, so a second press goes back.
+  const view = page.locator('button[aria-pressed][aria-label^="Back to"]');
+  await view.focus();
+  await page.keyboard.press("Enter");
+  await at("pages");
+  const held = await comesTrue(page, () => document.activeElement?.closest("article[data-current] > footer > [data-caption-view]"), undefined);
+  if (!held) failures.push("Opened by keyboard with the view button, a page should have focus on its caption bar's view button.");
+  await page.close();
 }
 
 /** The pages beside the open one that show: none should while it rests, since they sit under Safari's toolbars. */
@@ -462,11 +551,7 @@ async function checkGallery() {
   }, keyboard);
   if (overKeyboard < 8) failures.push(`With the keyboard up, the search should rest above it, not ${-overKeyboard}px behind it.`);
   if (Math.abs(afterBlur - 16) > 0.5) failures.push(`Once the search lets go of the keyboard it should rest at the bottom again, not ${afterBlur.toFixed(1)}px up.`);
-  await search.fill("dots");
-  await page.getByRole("button", { name: "Clear search" }).tap();
-  if (await search.inputValue() || !(await search.evaluate(field => document.activeElement === field))) {
-    failures.push("Tapping Clear should empty the search while keeping the keyboard open.");
-  }
+  await checkClearSearch(page);
   // New results keep the reader's place: the card they had at the top may have moved or gone.
   await page.getByRole("button", { name: "Filter components, All" }).tap();
   await page.evaluate(() => scrollTo(0, 180));
@@ -558,6 +643,48 @@ async function checkGallery() {
   await page.close();
 }
 
+/** Clear only empties the search: it leaves the keyboard as it was, up or down, and the dock where it was. */
+async function checkClearSearch(page: Page) {
+  const search = page.getByRole("searchbox", { name: "Search components" });
+  const clear = page.getByRole("button", { name: "Clear search" });
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName);
+  const cards = page.locator("article[data-deck-card]");
+  const all = await cards.count();
+
+  await search.fill("dots");
+  await clear.tap();
+  if (await search.inputValue() || await focused() !== "Search components") {
+    failures.push("Tapping Clear while typing should empty the search and keep the keyboard open.");
+  }
+
+  for (const words of ["dots", "no-such-component"]) {
+    await search.fill(words);
+    await search.evaluate(field => field.blur());
+    await page.evaluate(() => scrollTo(0, 0));
+    const focuses = await search.evaluateHandle(field => {
+      const seen = { count: 0 };
+      field.addEventListener("focus", () => seen.count++);
+      return seen;
+    });
+    await clear.tap();
+    if (await search.inputValue() || await cards.count() !== all) failures.push(`Tapping Clear should empty the search of "${words}" and bring every card back.`);
+    if (await focused() !== "BODY" || await focuses.evaluate(seen => seen.count) > 0) failures.push(`Tapping Clear on "${words}" with the keyboard down should not focus the field, which raises it, or anything else.`);
+    // The results come back a frame or two later, and a fold would start with the scroll that brings.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    if (!await searchBarWidth(page, "open")) failures.push("Clearing the search should leave its bar open.");
+  }
+
+  await search.fill("dots");
+  await clear.focus();
+  await page.keyboard.press("Enter");
+  if (await search.inputValue() || await focused() !== "Filter components, All") {
+    failures.push("Clear pressed by key should empty the search and move focus to the filters, which raise no keyboard.");
+  }
+  await search.fill("dots");
+  await search.press("Escape");
+  if (await search.inputValue() || await focused() !== "Search components") failures.push("Escape should empty the search and stay in the field.");
+}
+
 /** The bar the search rests in, once it has stopped folding. */
 function searchBarWidth(page: Page, wanted: "folded" | "open") {
   return comesTrue(page, wanted => {
@@ -627,7 +754,7 @@ async function checkSearchFold(page: Page) {
     failures.push("Pressing the folded search's filter button should open the search with its filters.");
   }
 
-  // Folded, it still grows onto the caption bar of the card it opens, and the view button lands beside that.
+  // Folded, it still grows onto the caption bar of the card it opens, and that takes in the view button.
   // On the grid, above the open filters: a swipe on them is theirs.
   await swipe(400, 100);
   if (!await searchBarWidth(page, "folded")) failures.push("Scrolling on from the open filters should fold the search again.");
@@ -652,24 +779,29 @@ async function checkCards(from: number, step: number) {
     const card = await openPage(page, slug);
     await checkGlassToolbars(page, `${title}'s page`);
     if (await search.isVisible()) failures.push(`${title}'s page still shows the search over its caption.`);
-    // The search grows into this caption bar about their shared middle, rising straight up to it.
-    const apart = await card.evaluate(article => {
+    // The search grows into this caption bar, rising straight up to it and out under the view button, which the bar takes in.
+    const placed = await card.evaluate(article => {
       let dock = document.querySelector<HTMLElement>('[role="search"]');
       while (dock && getComputedStyle(dock).position !== "fixed") dock = dock.parentElement;
-      const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
-      const rest = dock!.getBoundingClientRect();
-      return Math.abs((bar.left + bar.right) / 2 - (rest.left + rest.right) / 2);
+      const footer = article.querySelector(":scope > footer")!;
+      const bar = footer.getBoundingClientRect();
+      const docked = { left: dock!.getBoundingClientRect().left, right: dock!.nextElementSibling!.getBoundingClientRect().right };
+      const button = footer.querySelector(":scope > [data-caption-view] > button")!.getBoundingClientRect();
+      const last = Array.from(footer.querySelectorAll(":scope > button")).at(-1)!.getBoundingClientRect();
+      return {
+        sides: Math.max(Math.abs(bar.left - docked.left), Math.abs(bar.right - docked.right)),
+        gap: button.left - last.right,
+        // The bar's border is 1px.
+        foot: bar.bottom - 1 - button.bottom,
+        end: bar.right - 1 - button.right,
+        level: Math.max(Math.abs(button.top - last.top), Math.abs(button.bottom - last.bottom), Math.abs(button.width - button.height)),
+        spill: footer.scrollWidth - footer.clientWidth,
+      };
     });
-    const gap = await card.evaluate(article => {
-      const bar = article.querySelector(":scope > footer")!.getBoundingClientRect();
-      const button = document.querySelector('button[aria-label="Show all components"]')!.getBoundingClientRect();
-      const last = article.querySelector(":scope > footer > button:last-child")!.getBoundingClientRect();
-      return { beside: button.left - bar.right, level: Math.abs((button.top + button.bottom) / 2 - (last.top + last.bottom) / 2) };
-    });
-    if (Math.abs(gap.beside - 8) > 0.5 || gap.level > 1.5) {
-      failures.push(`On ${title}'s page the view button should sit 8px after the caption bar, level with its buttons, not ${gap.beside.toFixed(1)}px after and ${gap.level.toFixed(1)}px off.`);
+    if (placed.sides > 0.5) failures.push(`${title}'s caption bar should be as wide as the search and the view button together; its sides are up to ${placed.sides.toFixed(1)}px off theirs.`);
+    if ([placed.gap, placed.foot, placed.end].some(space => Math.abs(space - 8) > 0.5) || placed.level > 0.5 || placed.spill > 0) {
+      failures.push(`On ${title}'s page the view button should end the caption bar's row of buttons, as tall as they are and 8px from the last one and the bar's edges: ${JSON.stringify(placed)}.`);
     }
-    if (apart > 0.5) failures.push(`${title}'s caption bar is centered ${apart.toFixed(1)}px off the search, so the search cannot grow straight into it.`);
     const beside = await besideShown(page);
     if (beside.length) failures.push(`On ${title}'s page at rest, ${beside.join(" and ")} show beside it, under where Safari's toolbars sit.`);
     const fit = card.locator("[data-deck-fit]");
@@ -1074,7 +1206,7 @@ async function checkAeroDismissal() {
   if ((await camera.textContent()) !== chosen) failures.push("Dragging F1 Aero's controls down by a camera should not press it.");
   await openControls();
   // Left open, they still give the tile in the grid to the car.
-  await page.getByRole("button", { name: "Show all components" }).tap();
+  await showAllButton(page).tap();
   const cleared = await comesTrue(page, slug => {
     const stage = document.querySelector(`[data-layout="grid"] article[data-deck-card="${slug}"] [data-showcase] [data-open]`);
     const opacity = (selector: string) => stage && getComputedStyle(stage.querySelector(selector)!).opacity;
@@ -1523,6 +1655,7 @@ const parts: Part[] = [
   ["folded menu on a phone", () => checkFoldedMenu({ width: 360, height: 740 })],
   cardShare(1),
   ["grid", checkGallery],
+  ["view button's flight", checkViewButtonFlight],
   cardShare(2),
   ["collapsed toolbars", checkCollapsedToolbars],
   ["TS mark", checkHomeMark],

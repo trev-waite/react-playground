@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { SITE_TITLE } from "../../lib/liveRoutes";
 import { categories, toggleCategory, type Category } from "./catalogFilter";
 import { frame } from "../motion/frameLoop";
@@ -131,9 +131,13 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
     if (choosing.current > 0) frame.update(settle);
   }
 
-  function clear() {
+  /** Empties the search. The press leaves focus where it is, so a phone's keyboard stays as it was. */
+  function clear(event: MouseEvent<HTMLButtonElement>) {
     onQuery("");
-    field.current?.focus();
+    // The button goes with the words. A key's or a screen reader's press counts no clicks, and would be left with no
+    // place, so it moves on: in the phone's dock to the filters, since the field would raise the keyboard.
+    const stranded = event.detail === 0 || document.activeElement === event.currentTarget;
+    if (stranded && document.activeElement !== field.current) (docked ? filterRef : field).current?.focus({ preventScroll: true });
   }
 
   return (
@@ -203,7 +207,7 @@ export function CatalogSearch({ active, docked = false, chosen, counts, query, f
             if (event.nativeEvent.isComposing) return;
             if (event.key === "Escape") {
               event.preventDefault();
-              if (query) clear();
+              if (query) onQuery("");
               else event.currentTarget.blur();
             }
             if (event.key === "Enter") {

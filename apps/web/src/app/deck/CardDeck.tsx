@@ -61,6 +61,8 @@ type CardDeckProps = {
   onShowCode?: (index: number, trigger: HTMLElement) => void;
   /** A page's code button is about to be pressed (hovered or focused): fetch what it opens. */
   onPrepareCode?: (index: number) => void;
+  /** Puts a button back to the grid on each page's caption bar. */
+  onShowAll?: () => void;
   /** The deck owns the page, so phones may scroll the document itself. */
   documentScroll?: boolean;
 };
@@ -227,6 +229,7 @@ export function CardDeck({
   onOpen,
   onShowCode,
   onPrepareCode,
+  onShowAll,
   documentScroll = false,
 }: CardDeckProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -835,6 +838,7 @@ export function CardDeck({
               onOpen={layout === "grid" ? () => onOpen(index) : undefined}
               onShowCode={onShowCode ? trigger => onShowCode(index, trigger) : undefined}
               onPrepareCode={onPrepareCode ? () => onPrepareCode(index) : undefined}
+              onShowAll={onShowAll}
             />
           ))}
         </div>

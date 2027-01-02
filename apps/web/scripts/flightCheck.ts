@@ -5,7 +5,7 @@ import { preview } from "vite";
 import { drawnTooSlowly, judgeFlight, judgeOffscreen, longestHold } from "./flight/judge.ts";
 import { installOffscreenWatch, type OffscreenWatch, type OffscreenWork } from "./flight/offscreen.ts";
 import { installFlightRecorder, type FlightRecorder, type Frame } from "./flight/recorder.ts";
-import { deckCard, deckTile } from "./deckCards.ts";
+import { deckCard, deckTile, showAllButton } from "./deckCards.ts";
 import { runParts, type Part } from "./shard.ts";
 
 /**
@@ -28,7 +28,6 @@ const STEPPED = "dither/MoonPhase";
 const KINDS = ["controls", STEPPED, "particles/GandalfHologram", "shaders/TinyWorlds", "text/GooeyText", "text/Letterpress", "navigation/PullSheet"];
 const SETTLE_TIMEOUT_MS = 15_000;
 const AFTER_RESIZE = ["controls", "tools/SpacingTidy"];
-const BACK = "Show all components";
 /** A page rests evenly inset from every edge of the window, by its gutter. */
 const PAGE_INSET_MAX = 24;
 
@@ -96,7 +95,7 @@ async function roundTrip(page: Page, title: string, note = "") {
   if (inset.some(edge => edge < 0 || edge > PAGE_INSET_MAX || Math.abs(edge - inset[0]!) > 1)) {
     failures.push(`Opening ${title}${note}: the page came to rest ${inset.map(Math.round).join(", ")}px in from the window's edges, not on its page.`);
   }
-  const back = page.getByRole("button", { name: BACK });
+  const back = showAllButton(page);
   const closed = await fly(page, `closing ${title}${note}`, title, () => back.click(), "grid");
   for (const [direction, frames] of [["Opening", opened], ["Closing", closed]] as const) {
     flights++;
@@ -121,16 +120,18 @@ async function roundTrip(page: Page, title: string, note = "") {
 
 /** Opens `title` and goes back to the grid the moment its landing hides the pages around it. */
 async function turnBackWhilePlacing(page: Page, title: string, where: string) {
-  await page.evaluate(back => {
+  await page.evaluate(() => {
     const scroller = document.querySelector("[data-layout]")!;
     const placing = new MutationObserver(() => {
       if (!scroller.hasAttribute("data-placing")) return;
       placing.disconnect();
-      document.querySelector<HTMLElement>(`button[aria-label="${back}"]`)?.click();
+      Array.from(document.querySelectorAll<HTMLElement>('button[aria-label="Show all components"]'))
+        .find(button => !button.closest("[inert]") && button.checkVisibility({ visibilityProperty: true }))
+        ?.click();
       (window as unknown as InPage).turnedBack = true;
     });
     placing.observe(scroller, { attributes: true, attributeFilter: ["data-placing"] });
-  }, BACK);
+  });
   await deckTile(page, title).click();
   await atRest(page, "grid").catch(() => {});
   if (!(await page.evaluate(() => (window as unknown as InPage).turnedBack === true))) {
