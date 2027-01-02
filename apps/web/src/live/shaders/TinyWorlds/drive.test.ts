@@ -45,6 +45,17 @@ test("looking about does not steer", () => {
   expect(car.instruments.heading).toBeCloseTo(before, 6);
 });
 
+test("a view turned with a mouse stays where it was left, and one turned by a finger comes back to the road", () => {
+  for (const returns of [false, true]) {
+    const car = start();
+    car.aim(1.2, 0.2);
+    run(car, 2, { watching: true, returns });
+    expect(car.target.yaw).toBeCloseTo(1.2, 6);
+    run(car, 3, { returns });
+    expect(car.target.yaw).toBeCloseTo(returns ? 0 : 1.2, 2);
+  }
+});
+
 test("the car never ends up inside a tower, however it is driven", () => {
   const car = start();
   let seed = 7;

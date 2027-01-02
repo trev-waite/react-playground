@@ -106,7 +106,7 @@ vec3 through(vec3 p,vec3 n,vec4 seen,inout vec4 lean){
     vec3 to=${v3(at)}-p;
     float d2=dot(to,to);vec3 d=to*inversesqrt(d2);
     float area=${f(4 * half[0] * half[1])};
-    vec3 c=around(d,3.2)*(seen[${i}]*area*(.15+abs(dot(d,${v3(cross(along, up))})))/(3.1416*d2+area))*${f(11)};
+    vec3 c=around(d,3.2)*(seen[${i}]*area*(.15+abs(dot(d,${v3(cross(along, up))})))/(3.1416*d2+area))*${f(16)};
     sum+=c*max(0.,dot(n,d)*.82+.18);
     lean+=vec4(d,1.)*dot(c,vec3(.3,.5,.2));
   }`).join("\n  ")}
@@ -199,14 +199,17 @@ void main(){
     bathed=vec4(around(n,4.)*(.55+.45*n.y)*.5,LAYER[m]);
     gleam=vec4(0.,0.,0.,1.);
     lean=vec4(0.,1.,0.,1.);
-    front=side=vec3(0.,1.,0.);
-    frontHue=sideHue=vec3(0.);
+    // The brightest sign ahead and the one on the near side lie along the coat.
+    ${["front", "side"].map((name, i) => `${name}=normalize(texelFetch(beams,ivec2(${i},0),0).xyz*2.-1.);
+    ${name}Hue=texelFetch(beams,ivec2(${i},1),0).rgb;
+    ${name}Hue*=${name}Hue*${f(LOOK)};
+    ${name}Hue/=1.+dot(${name}Hue,vec3(.3,.5,.2))*9.;`).join("\n    ")}
     return;
   }
   vec4 seen=views(place+n*.035);
   float sky_=dot(seen,vec4(.34,.22,.22,.22));
   seen_=seen;
-  vec3 fill=(ahead*.60+vec3(.036,.037,.041))*(.42+1.4*sky_);
+  vec3 fill=(ahead*.50+vec3(.027,.028,.032))*(.42+1.4*sky_);
   vec4 toward=vec4(0.);
   vec3 sum=through(place,n,seen,toward),glow_=own(place,n);
   toward.w+=dot(glow_+fill,vec3(.3,.5,.2));
@@ -221,11 +224,13 @@ void main(){
     float bright=dot(c,vec3(.3,.5,.2)),wrap_=max(0.,(dot(n,l)+.45)/1.45);
     // A sign right outside is as bright as it gets, however close.
     c/=1.+bright*9.;
-    sum+=c*wrap_*wrap_*40.;
+    sum+=c*wrap_*wrap_*54.;
     toward+=vec4(l,1.)*bright*30.;
     ${i % 3 ? "two" : "one"}+=vec4(l,1.)*(bright*bright+1.e-9);
     ${i % 3 ? "sideHue" : "frontHue"}+=c;
   }`).join("\n  ")}
+  // However many signs crowd round, nothing in here is as bright as they are.
+  sum/=1.+dot(sum,vec3(.3,.5,.2))*.55;
   front=one.xyz/one.w;
   side=two.xyz/two.w;
   lean=vec4(toward.xyz/max(toward.w,1.e-5),sky_);
@@ -274,6 +279,11 @@ vec3 glint(vec3 l,vec3 c,vec3 n,vec3 v,float a2,vec3 f0){
   float nh=dot(n,h),d=nh*nh*(a2-1.)+1.,lh=max(.1,dot(l,h));
   return c*(nl*min(2.2,a2/(3.1416*d*d))*.25/(lh*lh*(.5+.5*a2)+.05))*(f0+(1.-f0)*fifth(1.-lh));
 }
+// A sign in a lacquered curve: a hard core with a soft bloom round it.
+vec3 streak(vec3 l,vec3 c,vec3 n,vec3 v){
+  float nh=max(0.,dot(n,normalize(l+v))),wide=pow(nh,26.);
+  return c*(wide*.5+pow(nh,420.)*7.);
+}
 void main(){
   int m=int(albedo.w+.5);
   vec3 base=albedo.rgb*albedo.rgb;
@@ -316,9 +326,15 @@ void main(){
   vec3 r=reflect(-v,n);
   vec3 f0=${family === "bright" ? "metal?tint*1.1:vec3(shine)" : "vec3(shine)"};
   ${family === "paint" ? `// Flakes under a wet coat: what is dark keeps its color, and the city lies along the top of it.
-  vec3 c=tint*bathed.rgb*.42+tint*mirrored(r,.34)*(.55+.9*fifth(1.-nv));
-  vec3 image=mirrored(wetted.w>0.?reflect(-v,normalize(smooth_+wetted.xyz*.8)):r,.10);
-  c+=(wetted.w>0.?.16:.05+.95*fifth(1.-nv))*image*2.4+wetted.w*image*.25;` : `float a2=rough*rough+.05;
+  float flop=clamp(dot(smooth_,v),0.,1.);
+  vec3 c=tint*bathed.rgb*.10+tint*mirrored(r,.30)*(.10+1.1*flop*flop);
+  vec3 flat_=reflect(-v,smooth_),image=mirrored(wetted.w>0.?reflect(-v,normalize(smooth_+wetted.xyz*.8)):flat_,.05);
+  // Haze reflects as evenly as chalk, so only what stands out from it is given in full.
+  float edge=fifth(1.-flop);
+  image=max(image-around(flat_,5.)*.75,image*mix(.30,1.,edge));
+  c+=(wetted.w>0.?.14:.07+.93*edge)*image*3.4+wetted.w*image*.10;
+  vec3 coat=normalize(smooth_+wetted.xyz*.35);
+  c+=streak(front,frontHue,coat,v)+streak(side,sideHue,coat,v);` : `float a2=rough*rough+.05;
   a2*=a2;
   // Grain turns toward the light or away from it.
   float open=open_(place,normalize(smooth_+lean.xyz*.5));
@@ -327,7 +343,9 @@ void main(){
   // Grain breaks a strong light up into sparks, so it only gets so bright.
   hard/=1.+hard*${family === "bright" ? "0." : "4."};
   vec3 c=${family === "bright" ? "(metal?.12:1.)*" : ""}tint*in_+hard;
-  ${family === "dull" ? "c+=sheen(f0,rough,nv)*(around(r,rough*5.6)*gleam.w*5.+gleam.rgb)*(.25+.75*open);"
+  ${family === "dull" ? `c+=sheen(f0,rough,nv)*(around(r,rough*5.6)*gleam.w*5.+gleam.rgb)*(.25+.75*open);
+  // Hide is finished with a thin coat, which shows the brightest of the street as long soft streaks.
+  if(m==${stuff.hide})c+=(.030+.60*fifth(1.-nv))*around(reflect(-v,normalize(mix(smooth_,n,.45))),1.7)*gleam.w*3.2*open;`
     : `// Metal mirrors the city as roughly as it is brushed, and the rest wears a coat of lacquer.
   float coat=metal?rough:.12;
   vec3 image=mirrored(r,coat)*leaves(place,r,coat*coat*.9+.015,seen_);
@@ -380,7 +398,7 @@ void main(){
   // A window behind the driver lies across them as a faint arc.
   if(id<6){
     float lie=length(uv-vec2(.35,-1.1)-slide*.06),arc=smoothstep(1.50,1.58,lie)*smoothstep(1.98,1.90,lie)*(.35+.65*smoothstep(1.5,1.9,lie));
-    c.rgb+=(around(vec3(.75,.1,-.65),2.5)*.22+.0050)*arc*smoothstep(1.,.93,length(uv))*smoothstep(-.9,.3,uv.x+uv.y*.4);
+    c.rgb+=(around(vec3(.75,.1,-.65),2.5)*.42+.0085)*arc*smoothstep(1.,.93,length(uv))*smoothstep(-.9,.3,uv.x+uv.y*.4);
   }
   c.rgb+=f_*around(r,1.4)*leaves(place,r,.02,views(place+n*.05));
   result=vec4(film(c.rgb),.35);
@@ -661,7 +679,7 @@ void main(){
         float off=(a-phase*${f(SWING)})*reach,along=min(1.,reach/.40),arm=abs(off+.007*(1.-along))-mix(.0062,.0026,along),blade=abs(off)-.0028*smoothstep(.10,.13,reach);
         float in_=reach>.10?min(blade,reach<.40?arm:1.):arm,fine=max(fwidth(q.x),fwidth(q.y));
         if(in_<fine&&reach<long_){
-          result=vec4(vec3(.018,.020,.023)*(1.+1.5*smoothstep(.0012,0.,abs(off-.0012))),1.-smoothstep(-fine,fine,in_));
+          result=vec4(vec3(.022,.024,.028)*(1.+3.5*smoothstep(.0014,0.,abs(off-.0010))*step(reach,.40)),1.-smoothstep(-fine,fine,in_));
           return;
         }
         if(reach>.10&&reach<long_&&a<${f(SWING)}&&grown<.5){
@@ -672,7 +690,7 @@ void main(){
     }
   }else p=vec2(q.x*.5+q.y*.866,q.y*.5-q.x*.866*(pane<1.5?1.:-1.)).yx*vec2(1.,-1.);
   vec3 drop=runs(p,pane<.5?flow.x:flow.y,age);
-  if(drop.z==0.)drop=beads(q,.0090,.84,pane*13.,age);
+  if(drop.z==0.)drop=beads(q,.0090,.87,pane*13.,age);
   if(drop.z!=0.)lens=.30;
   if(drop.z==0.)drop=beads(q+.0031,.0052,.72,pane*13.+5.,age*1.4);
   if(drop.z==0.)drop=beads(q+.0017,.0026,.58,pane*13.+9.,age*2.);
@@ -686,9 +704,9 @@ void main(){
   c=mix(c,near_,.25);
   c=min(min(c*1.15,.9),near_*2.6+.05);
   float lit=dot(c,vec3(.3,.5,.2));
-  c=mix(vec3(lit),c,1.25)*mix(1.55,.70,smoothstep(-.75,.75,drop.y))+(.04+.45*lit)*smoothstep(.30,0.,length(drop.xy-vec2(-.25,.45)));
+  c=mix(vec3(lit),c,1.25)*mix(1.50,.80,smoothstep(-.75,.75,drop.y))+(.04+.45*lit)*smoothstep(.30,0.,length(drop.xy-vec2(-.25,.45)));
   // The smallest are barely there, so nothing dark turns to snow behind them.
-  float edge=1.-smoothstep(.62,1.,drop.z);
+  float edge=1.-smoothstep(.38,1.,drop.z);
   result=vec4(c,(lens>.1?.90:.20)*edge);
 }`;
 

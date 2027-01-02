@@ -1553,5 +1553,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.deleteTexture(compositeDepth);
     for (const buffer of [baseColor, baseDepth]) gl.deleteRenderbuffer(buffer);
   }
-  return { prepare, prepared, load, resize, paint, scaleFor, dispose };
+  /** Whether the last picture was drawn from inside a cabin. */
+  const indoors = () => !!wasInside;
+  return { prepare, prepared, load, resize, paint, scaleFor, indoors, dispose };
 }

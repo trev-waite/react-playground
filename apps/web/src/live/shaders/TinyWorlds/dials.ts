@@ -39,7 +39,11 @@ export function art() {
   c.globalCompositeOperation = "lighter";
   c.textAlign = "center";
   c.textBaseline = "middle";
-  const font = (size: number, weight = 600) => (c.font = `${weight} ${size}px "DIN Alternate", "Bahnschrift", "Helvetica Neue", Arial, sans-serif`);
+  const family = `"DIN Alternate", "Bahnschrift", "Helvetica Neue", Arial, sans-serif`;
+  c.font = `600 100px ${family}`;
+  // Every device has its own letters. Wide ones are set smaller, so numbers never run into each other.
+  const fit = Math.min(1, 520 / c.measureText("0123456789").width);
+  const font = (size: number, weight = 600) => (c.font = `${weight} ${size * fit}px ${family}`);
   const tick = (a: number, from: number, to: number, wide: number, color: string) => {
     c.strokeStyle = color;
     c.lineWidth = wide;

@@ -4,7 +4,7 @@ import { accentOf, compass } from "./pilot";
 import type { Car } from "./scene";
 
 /** What the driver asks for, each from -1 to 1. Right, forward and up are positive. */
-export type Controls = { side: number; forward: number; lift: number; fast: boolean; glance: number; watching: boolean };
+export type Controls = { side: number; forward: number; lift: number; fast: boolean; glance: number; watching: boolean; /** The view comes back to the road by itself. */ returns?: boolean };
 
 /** The fastest each gear goes, in km/h. */
 const GEARS = [58, 104, 156, 214, 282, 362, 480] as const;
@@ -60,15 +60,15 @@ export function sit({ kind, color, cruise, airspace, interior }: Car, index: num
     idle = 0;
   }
 
-  /** Whether a point on the screen, from its middle in lengths of the lens, is over the steering wheel. */
-  function reaches(right: number, up: number) {
+  /** Whether a point on the screen, from its middle in lengths of the lens, is over the steering wheel, or within `margin` times as far from its hub. */
+  function reaches(right: number, up: number, margin = 1.12) {
     const ray = [0, 1, 2].map(i => sight[i]! * right + sight[i + 3]! * up + sight[i + 6]!) as [number, number, number];
     const { at, facing, radius } = wheel, along = ray[0] * facing[0] + ray[1] * facing[1] + ray[2] * facing[2];
     const k = ((at[0] - head[0]!) * facing[0] + (at[1] - head[1]!) * facing[1] + (at[2] - head[2]!) * facing[2]) / along;
-    return k > 0 && Math.hypot(head[0]! + ray[0] * k - at[0], head[1]! + ray[1] * k - at[1], head[2]! + ray[2] * k - at[2]) < radius * 1.12;
+    return k > 0 && Math.hypot(head[0]! + ray[0] * k - at[0], head[1]! + ray[1] * k - at[1], head[2]! + ray[2] * k - at[2]) < radius * margin;
   }
 
-  function advance(dt: number, reduced: boolean, { side, forward, lift, fast, glance, watching }: Controls) {
+  function advance(dt: number, reduced: boolean, { side, forward, lift, fast, glance, watching, returns }: Controls) {
     const driven = !!(side || forward || lift);
     const s = Math.sin(heading), c = Math.cos(heading);
     // Speed along the nose, and off to its right.
@@ -122,7 +122,7 @@ export function sit({ kind, color, cruise, airspace, interior }: Car, index: num
 
     // The head turns into a corner ahead of the car. Looking about wears off once the driver has the road to mind.
     idle = watching ? 0 : idle + dt;
-    if (idle > 0.9 && driven && (target.yaw || target.pitch)) {
+    if (idle > 0.9 && (driven || returns) && (target.yaw || target.pitch)) {
       const back = Math.exp(-dt * 3.2);
       target.yaw = Math.abs(target.yaw) < 0.002 ? 0 : target.yaw * back;
       target.pitch = Math.abs(target.pitch) < 0.002 ? 0 : target.pitch * back;

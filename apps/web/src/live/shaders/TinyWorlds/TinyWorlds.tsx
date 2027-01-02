@@ -104,14 +104,19 @@ function explore(
   let looked = false;
   /** How far the wheel has been pulled over, and up, by whoever holds it on the screen. */
   let pulled: { side: number; lift: number } | undefined;
+  /** Where the wheel was taken hold of, and by which finger. Another can look about meanwhile. */
+  let grip: { id: number; x: number; y: number; width: number; height: number } | undefined;
+  /** Whether the view was last turned by a finger, which has no other way back to the wheel. */
+  let touched = false;
   /** A car steers with its wheel and looks about apart from it. */
   function steerCar(car: Extract<Cockpit, { kind: "car" }>, dt: number) {
     const side = limit(stickX + axis("d", "a") + axis("arrowright", "arrowleft") + (pulled?.side ?? 0), 1);
     const lift = limit(axis("arrowup", "arrowdown") + (pulled?.lift ?? 0), 1);
     const fast = boostHeld || keys.has("shift"), glance = axis("e", "q");
     let forward = limit(stickY + axis("w", "s") + Number(!!pulled), 1);
-    if (boostHeld && !forward) forward = 1;
-    const moving = car.advance(dt, reduced.matches, { side, forward, lift, fast, glance, watching: !!held?.moved && !pulled });
+    if (braking) forward = -1;
+    else if (boostHeld && !forward) forward = 1;
+    const moving = car.advance(dt, reduced.matches, { side, forward, lift, fast, glance, watching: !!held?.moved, returns: touched });
     const busy = !!(side || forward || lift || glance);
     if ((busy || looked) && !root.hasAttribute("data-moved")) root.dataset.moved = "";
     if (dt > 0) looked = false;
@@ -144,7 +149,7 @@ function explore(
   }
   const keys = new Set<string>();
   const axis = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
-  let boostHeld = false;
+  let boostHeld = false, braking = false;
   let stickX = 0,
     stickY = 0;
   let held: {
@@ -269,12 +274,17 @@ function explore(
     loop.wake();
   }
 
+  function brake(on: boolean) {
+    braking = on;
+    loop.wake();
+  }
+
   function release() {
-    boostHeld = false;
+    boostHeld = braking = touched = false;
     delete root.dataset.boost;
     keys.clear();
     held = null;
-    pulled = undefined;
+    grip = pulled = undefined;
     stickX = stickY = 0;
   }
 
@@ -331,6 +341,17 @@ function explore(
     if (!reduced.matches) canvas.animate([{ opacity: 0.36 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
     root.focus({ preventScroll: true });
     loop.wake();
+  }
+
+  let pendingSeat = false;
+  /** Takes the wheel of the world's car. */
+  function board(scene = active) {
+    if (scene !== active) {
+      pendingSeat = true;
+      return;
+    }
+    const car = active.bodies?.findIndex(body => body.pilot?.kind === "car") ?? -1;
+    if (car >= 0) drive(car);
   }
 
   function overview() {
@@ -393,8 +414,7 @@ function explore(
     transition.cancel();
   }
   function select(next: Diorama) {
-    pendingWalk = false;
-    pendingAction = false;
+    pendingWalk = pendingSeat = pendingAction = false;
     stopTransition();
     if (next === active) return;
     /** Ends what was being played or driven in the world on screen. */
@@ -441,6 +461,7 @@ function explore(
       else if (surface && root.dataset.unavailable === undefined) open();
       if (loop.visible) engine?.paint(view, seconds, false);
       if (pendingWalk) walk();
+      if (pendingSeat) board();
       if (pendingAction) {
         pendingAction = false;
         activate();
@@ -498,9 +519,11 @@ function explore(
 
   /** Whether a point is over the steering wheel of the car being driven. */
   function onWheel(event: PointerEvent, box: DOMRect) {
-    if (driver?.kind !== "car") return false;
+    // The marker on the screen shows a finger where the wheel is before there is a cabin to see it in.
+    const finger = event.pointerType === "touch";
+    if (driver?.kind !== "car" || (!finger && !engine?.indoors())) return false;
     const size = lens(driver, box.width, box.height);
-    return driver.reaches((event.clientX - box.left - box.width / 2) / size, (box.top + box.height / 2 - event.clientY) / size);
+    return driver.reaches((event.clientX - box.left - box.width / 2) / size, (box.top + box.height / 2 - event.clientY) / size, finger ? 1.4 : undefined);
   }
 
   function target(event: PointerEvent, box: DOMRect, scale: number) {
@@ -522,7 +545,7 @@ function explore(
   root.addEventListener(
     "pointerdown",
     event => {
-      if (event.button !== 0 || held || (!event.isPrimary && !((driver || walker) && event.pointerType === "touch")))
+      if (event.button !== 0 || (held && (grip || driver?.kind !== "car")) || (!event.isPrimary && !((driver || walker) && event.pointerType === "touch")))
         return;
       // WebKit blurs a focused button on mousedown, cancelling the captured drag.
       if (event.pointerType === "mouse") {
@@ -531,6 +554,16 @@ function explore(
       }
       spin = 0;
       const box = canvas.getBoundingClientRect();
+      if (!grip && onWheel(event, box)) {
+        grip = { id: event.pointerId, x: event.clientX, y: event.clientY, width: box.width, height: box.height };
+        pulled = { side: 0, lift: 0 };
+        root.toggleAttribute("data-hit", true);
+        root.setPointerCapture(event.pointerId);
+        loop.wake();
+        return;
+      }
+      if (held) return;
+      touched = event.pointerType === "touch";
       const scale = scaleFor(box);
       held = {
         hit: target(event, box, scale),
@@ -543,11 +576,6 @@ function explore(
         start: { ...view },
         moved: false,
       };
-      if (onWheel(event, box)) {
-        pulled = { side: 0, lift: 0 };
-        root.toggleAttribute("data-hit", true);
-        loop.wake();
-      }
       flick.reset({ x: event.clientX, y: event.clientY, at: event.timeStamp });
       root.setPointerCapture(event.pointerId);
     },
@@ -566,6 +594,16 @@ function explore(
         const box = canvas.getBoundingClientRect();
         root.toggleAttribute("data-hit", target(event, box, scaleFor(box)) !== -1);
       }
+      if (grip?.id === event.pointerId) {
+        // A little slack, so a hand that only means to go straight does. A thumb swings in an arc, so it takes more to climb.
+        const pull = (by: number, full: number, slack: number) => limit((Math.sign(by) * Math.max(0, Math.abs(by) / full - slack)) / (1 - slack), 1);
+        pulled = {
+          side: pull(event.clientX - grip.x, Math.min(150, grip.width * 0.3), 0.06),
+          lift: pull(grip.y - event.clientY, Math.min(130, grip.height * 0.26), 0.2),
+        };
+        loop.wake();
+        return;
+      }
       if (!held && driver?.kind === "car" && event.pointerType === "mouse") root.toggleAttribute("data-hit", onWheel(event, canvas.getBoundingClientRect()));
       if (!held || event.pointerId !== held.id) return;
       const dx = event.clientX - held.x;
@@ -576,13 +614,6 @@ function explore(
         view.activity.aim(dx / (held.width * 0.4), -dy / (held.height * 0.33));
         held.x = event.clientX;
         held.y = event.clientY;
-        loop.wake();
-        return;
-      }
-      if (pulled) {
-        // A little slack, so a hand that only means to go straight does.
-        const pull = (by: number, full: number) => limit(Math.sign(by) * Math.max(0, Math.abs(by) / full - 0.06) * 1.07, 1);
-        pulled = { side: pull(dx, Math.min(150, held.width * 0.3)), lift: pull(-dy, Math.min(130, held.height * 0.26)) };
         loop.wake();
         return;
       }
@@ -610,10 +641,14 @@ function explore(
   );
 
   function finish(event: PointerEvent) {
+    if (grip?.id === event.pointerId) {
+      grip = pulled = undefined;
+      loop.wake();
+      return;
+    }
     if (!held || held.id !== event.pointerId) return;
     const drag = held;
     held = null;
-    pulled = undefined;
     if (rider()) {
       loop.wake();
       return;
@@ -659,7 +694,7 @@ function explore(
     event => {
       if (!touch || !event.cancelable) return;
       // A second finger can turn the view while the first holds the stick or boost; two on the world pinch the page.
-      if (rider() && (stickX || stickY || boostHeld) && held) return event.preventDefault();
+      if (grip || braking || (rider() && (stickX || stickY || boostHeld) && held)) return event.preventDefault();
       if (event.touches.length > 1) return;
       const now = event.touches.item(0);
       // Lifting the first of two fingers leaves one that did not start this touch.
@@ -803,9 +838,11 @@ function explore(
     select,
     overview,
     walk,
+    board,
     stride,
     activate,
     boost,
+    brake,
     dispose() {
       stopTransition();
       unwatch();
@@ -844,6 +881,7 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
   const shown = useRef(first);
   const latest = useRef(first.name);
   const action = selected.action;
+  const hasCar = selected.bodies?.some(body => body.pilot?.kind === "car");
   const canFly = selected.bodies?.some(body => body.pilot?.kind === "plane");
   const label = toggled && action?.reverseLabel ? action.reverseLabel : (action?.label ?? "Take flight");
   const icon = (toggled && action?.reverseIcon) || action?.icon || "m2 10 16-8-6 16-2-7-8-1Zm8 1 8-9";
@@ -958,6 +996,13 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
         )}
         <div className={styles.right}>
           {back && !driver && !score && action && sceneAction}
+          {hasCar && !back && (
+            <CornerButton
+              label="Drive"
+              icon="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-5.3 0a1.7 1.7 0 1 1-3.4 0 1.7 1.7 0 1 1 3.4 0M3.2 9l5.1.6m8.5-.6-5.1.6M10 11.7V17"
+              onClick={() => controller.current?.board(selected)}
+            />
+          )}
           {selected.walk && !back && (
             <CornerButton
               label="Walk"
@@ -976,63 +1021,63 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
       {mode.kind === "activity" && <div className={styles.hint}>{mode.hint}</div>}
       {roaming && (
         <div className={styles.navigation}>
-          <button
-            type="button"
-            aria-label={`Drag to ${travel}`}
-            className={styles.stick}
-            onPointerDown={e => {
-              if (e.button !== 0) return;
-              e.preventDefault();
-              e.currentTarget.setPointerCapture(e.pointerId);
-              root.current?.focus({ preventScroll: true });
-              moveStick(e);
-            }}
-            onPointerMove={e => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) moveStick(e);
-            }}
-            onLostPointerCapture={e => {
-              e.currentTarget.style.removeProperty("--dx");
-              e.currentTarget.style.removeProperty("--dy");
-              controller.current?.stride(0, 0);
-            }}
-            onClick={() => root.current?.focus({ preventScroll: true })}
-          >
-            <svg
-              viewBox="0 0 80 80"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
+          {inCar ? (
+            <>
+              <svg className={styles.coach} viewBox="0 0 80 80" aria-hidden="true">
+                <path d={ARROWS} />
+              </svg>
+              <HoldButton className={styles.brake} label="Hold to brake or reverse" onHold={on => controller.current?.brake(on)}>
+                Brake
+              </HoldButton>
+            </>
+          ) : (
+            <button
+              type="button"
+              aria-label={`Drag to ${travel}`}
+              className={styles.stick}
+              onPointerDown={e => {
+                if (e.button !== 0) return;
+                e.preventDefault();
+                e.currentTarget.setPointerCapture(e.pointerId);
+                root.current?.focus({ preventScroll: true });
+                moveStick(e);
+              }}
+              onPointerMove={e => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) moveStick(e);
+              }}
+              onLostPointerCapture={e => {
+                e.currentTarget.style.removeProperty("--dx");
+                e.currentTarget.style.removeProperty("--dy");
+                controller.current?.stride(0, 0);
+              }}
+              onClick={() => root.current?.focus({ preventScroll: true })}
             >
-              <path d="m36 12 4-4 4 4M36 68l4 4 4-4M12 36l-4 4 4 4m56-8 4 4-4 4" />
-            </svg>
-          </button>
-          <CornerButton
-            className={styles.boost}
+              <svg
+                viewBox="0 0 80 80"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d={ARROWS} />
+              </svg>
+            </button>
+          )}
+          <HoldButton
+            className={inCar ? `${styles.boost} ${styles.pedal}` : styles.boost}
             label={`Hold to ${faster}`}
-            icon="M4 5l5 5-5 5M11 5l5 5-5 5"
+            icon={inCar ? undefined : "M4 5l5 5-5 5M11 5l5 5-5 5"}
             aria-keyshortcuts="Shift"
-            onPointerDown={event => {
-              if (event.button !== 0) return;
-              event.preventDefault();
-              event.currentTarget.setPointerCapture(event.pointerId);
-              controller.current?.boost(true);
-            }}
-            onPointerUp={() => controller.current?.boost(false)}
-            onPointerCancel={() => controller.current?.boost(false)}
-            onLostPointerCapture={() => controller.current?.boost(false)}
-            onKeyDown={event => {
-              if (event.key === " " || event.key === "Enter") controller.current?.boost(true);
-            }}
-            onKeyUp={() => controller.current?.boost(false)}
-            onBlur={() => controller.current?.boost(false)}
-          />
+            onHold={on => controller.current?.boost(on)}
+          >
+            Boost
+          </HoldButton>
           {inCar ? (
             <>
               <span>WASD to drive · ↑↓ to climb · Drag to look</span>
-              <span className={styles.touch}>Hold the wheel to drive · Drag to look</span>
+              <span className={styles.touch}>Hold the wheel and slide to steer</span>
             </>
           ) : (
             <span>
@@ -1045,9 +1090,34 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
   );
 }
 
-type CornerProps = Omit<React.ComponentPropsWithoutRef<"button">, "children"> & { label: string; icon: string };
+const ARROWS = "m36 12 4-4 4 4M36 68l4 4 4-4M12 36l-4 4 4 4m56-8 4 4-4 4";
 
-function CornerButton({ label, icon, className, ...props }: CornerProps) {
+function HoldButton({ onHold, ...props }: CornerProps & { onHold: (on: boolean) => void }) {
+  const letGo = () => onHold(false);
+  return (
+    <CornerButton
+      {...props}
+      onPointerDown={event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        onHold(true);
+      }}
+      onPointerUp={letGo}
+      onPointerCancel={letGo}
+      onLostPointerCapture={letGo}
+      onKeyDown={event => {
+        if (event.key === " " || event.key === "Enter") onHold(true);
+      }}
+      onKeyUp={letGo}
+      onBlur={letGo}
+    />
+  );
+}
+
+type CornerProps = React.ComponentPropsWithoutRef<"button"> & { label: string; icon?: string };
+
+function CornerButton({ label, icon, className, children, ...props }: CornerProps) {
   return (
     <button
       {...props}
@@ -1056,7 +1126,7 @@ function CornerButton({ label, icon, className, ...props }: CornerProps) {
       aria-label={label}
       title={label}
     >
-      <Glyph d={icon} />
+      {icon ? <Glyph d={icon} /> : children}
     </button>
   );
 }

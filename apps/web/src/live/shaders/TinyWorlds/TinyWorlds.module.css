@@ -257,6 +257,19 @@ button.action:active {
   bottom: 112px;
   translate: 0 50%;
 }
+.navigation .brake {
+  position: absolute;
+  left: 16px;
+  bottom: 112px;
+  translate: 0 50%;
+}
+.navigation :is(.brake, .pedal) {
+  width: 56px;
+  height: 56px;
+  font-size: 13px;
+  touch-action: pinch-zoom;
+}
+:is(.brake, .pedal):active,
 .stage:has([data-boost]) .boost {
   background: #fff;
   color: #16181f;
@@ -270,6 +283,9 @@ button.action:active {
   }
   .navigation .boost {
     right: 8px;
+  }
+  .navigation .brake {
+    left: 8px;
   }
   .action {
     height: 38px;
@@ -350,12 +366,47 @@ button.action:active {
   pointer-events: none;
 }
 
+/* Where a finger takes the wheel, which the lens in render.ts puts this far below the middle. */
+.coach {
+  position: absolute;
+  top: calc(50% + min(34.5cqh, 45cqw));
+  left: 50%;
+  width: 80px;
+  border: 1px solid #fff6;
+  border-radius: 50%;
+  background: #1011197d;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  translate: -50% -50%;
+  pointer-events: none;
+  transition: opacity 240ms;
+}
+.viewport[data-moved] ~ .navigation .coach {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .coach path {
+    animation: coach 1.6s ease-in-out infinite alternate;
+    transform-origin: center;
+  }
+}
+@keyframes coach {
+  from {
+    transform: scale(0.84);
+  }
+}
+
 @media (hover: none) {
-  .navigation span {
+  .navigation span:not(.touch) {
     display: none;
   }
 }
 @media (hover: hover) and (not (any-pointer: coarse)) {
+  .coach,
+  .navigation .brake,
   .stick {
     display: none;
   }
