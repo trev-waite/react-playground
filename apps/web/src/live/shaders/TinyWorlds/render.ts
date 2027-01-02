@@ -756,6 +756,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.deleteTexture(map);
     }
     history = cover = past = undefined;
+    frames = 0;
   }
 
   let reflection: { target: WebGLFramebuffer; map: WebGLTexture; depth: WebGLRenderbuffer } | undefined;

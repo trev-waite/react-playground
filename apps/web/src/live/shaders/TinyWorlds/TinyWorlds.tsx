@@ -8,6 +8,7 @@ import { Stage } from "@/live/kit/Stage/Stage";
 import { createFlick } from "@/live/kit/flick";
 import { keepGpuAwake } from "@/gpu";
 import { startGlCanvas, type GlCanvas } from "@/live/kit/glCanvas";
+import { createPace } from "@/live/kit/pace";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
 import { openingShaders, renderer } from "./render";
@@ -17,9 +18,8 @@ import styles from "./TinyWorlds.module.css";
 
 const limit = (n: number, max: number) => Math.max(-max, Math.min(max, n));
 const FLIGHT_ASPECT_TOLERANCE = 0.02;
-/** Most pixels the scene is drawn at before the canvas scales it, by how much of the GPU it may take. */
-/** `blended` stands in for `brisk` where each picture is blended into the last, which makes up for the pixels it lacks. */
-const PIXELS = { full: 2_100_000, brisk: 1_700_000, blended: 800_000, slow: 1_000_000, least: 600_000, flight: 180_000 };
+/** Most pixels the scene is drawn at before the canvas scales it: in full, in a tile, and while the card flies. In motion the device's own pace takes its share of them. */
+const PIXELS = { full: 2_100_000, tile: 600_000, flight: 180_000 };
 
 type Mode =
   | { kind: "overview" | "zoom" | "walk" }
@@ -65,27 +65,24 @@ function explore(
   let surface: GlCanvas | null = null;
   let rest: (() => void) | undefined;
   let budget = PIXELS.full;
-  let slowFrames = 0;
+  let pace = createPace();
   let continuous = false;
   let idleTime = 0;
+
+  const restingBudget = () => (staging ? PIXELS.flight : showing ? PIXELS.tile : PIXELS.full);
 
   function adjustResolution(busy: boolean, delta: number) {
     if (!surface?.size || !engine) return;
     let next = budget;
-    // Ignore the intentional wait between idle frames, including the first frame of a drag.
-    if (busy && continuous && !reduced.matches) {
-      // The first step holds 45 frames a second: at 60 Hz, that is one late frame in three. Later ones only catch a struggling GPU.
-      const sharp = budget === PIXELS.full, late = delta > (budget <= PIXELS.slow ? 42 : 25);
-      slowFrames = Math.max(0, slowFrames + (late ? (sharp ? 2 : 1) : sharp ? -1 : -2));
-      if (slowFrames >= 12) {
-        next = sharp ? (active.art?.steady ? PIXELS.blended : PIXELS.brisk) : budget === PIXELS.brisk ? PIXELS.slow : PIXELS.least;
-        slowFrames = 0;
-      }
-    } else slowFrames = 0;
+    if (busy && !reduced.matches) {
+      // Ignore the intentional wait between idle frames, including the first frame of a drag.
+      if (continuous) pace.frame(delta);
+      next = PIXELS.full * pace.detail ** 2;
+    }
     continuous = busy;
     idleTime = busy ? 0 : idleTime + delta;
     // A parked bike is about to set off again, so it keeps the resolution that kept up.
-    if ((idleTime > 480 && driver?.kind !== "bike") || reduced.matches) next = showing ? PIXELS.least : PIXELS.full;
+    if ((idleTime > 480 && driver?.kind !== "bike") || reduced.matches) next = restingBudget();
     if (next !== budget) {
       budget = next;
       engine.resize(surface.size, budget);
@@ -158,6 +155,7 @@ function explore(
         if (!reduced.matches || (!flyer && !waiting)) advanceTraffic(dt);
         const moving = !waiting && roam(driver, dt);
         adjustResolution(moving, delta);
+        if (moving && !pace.due()) return true;
         const unfinished = engine.paint(view, seconds, true, driver, 0, paths);
         return moving || unfinished || (!reduced.matches && 28);
       }
@@ -184,7 +182,9 @@ function explore(
         view[key] = direct || reduced.matches || Math.abs(diff) < 0.0001 ? goal[key] : view[key] + diff * ease;
       }
       clock.advance(dt, reduced.matches);
-      adjustResolution(!showing && (moving || !!held || clock.active), delta);
+      const busy = !showing && (moving || playing || !!held || clock.active);
+      adjustResolution(busy, delta);
+      if (busy && !pace.due()) return true;
       const unfinished = engine.paint(view, seconds, moving, undefined, clock.value, paths);
       if (playing || unfinished || (walker && moving)) return true;
       if (reduced.matches) return;
@@ -395,6 +395,9 @@ function explore(
       paths.clear();
       active = next;
       clock = actionClock(next);
+      pace = createPace();
+      continuous = false;
+      budget = restingBudget();
       onToggle(false);
       root.dataset.lighting = next.lighting ?? "daylight";
       delete root.dataset.moved;
@@ -409,7 +412,10 @@ function explore(
         else root.focus({ preventScroll: true });
       }
       Object.assign(goal, view);
-      if (engine) engine.load(next);
+      if (engine) {
+        if (surface?.size) engine.resize(surface.size, budget);
+        engine.load(next);
+      }
         // Still linking the last world's shaders, which would leave this one's to hold the page.
       else if (surface && root.dataset.unavailable === undefined) open();
       if (loop.visible) engine?.paint(view, seconds, false);
@@ -733,7 +739,7 @@ function explore(
     const host = root.closest("[data-flying]") ?? (showing ? null : root.closest("[inert]"));
     staging = !!host;
     if (host) activation.observe(host, { attributes: true, attributeFilter: ["data-flying", "inert"] });
-    budget = staging ? PIXELS.flight : showing ? PIXELS.least : PIXELS.full;
+    budget = restingBudget();
     surface?.holdAspect(staging ? FLIGHT_ASPECT_TOLERANCE : 0);
     if (staging) {
       loop.sleep();
