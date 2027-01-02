@@ -506,6 +506,8 @@ async function checkTinyWorlds(page: Page) {
   await scene("Halftone");
   await card.getByRole("button", { name: /^Walk in Halftone/ }).waitFor();
   await button("Shoot hoops").click();
+  // The button answers before Halftone's shaders have linked, and the game opens once they have.
+  await card.locator("[data-activity]").waitFor();
   await model.press("Space");
   await card.getByText("Short · 0 / 1").waitFor();
   for (let i = 0; i < 10; i++) await model.press("ArrowUp");
