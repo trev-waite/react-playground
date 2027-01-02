@@ -171,7 +171,7 @@ export function sit({ kind, color, cruise, airspace, interior }: Car, index: num
     for (const i of [0, 1] as const) instruments.swing[i] = swing[i].at;
     reduce = reduced;
     return (
-      driven || settling || instruments.kmh > 0 || Math.abs(instruments.rpm - spun) > 4
+      driven || settling || (returns && !watching && !!(target.yaw || target.pitch)) || instruments.kmh > 0 || Math.abs(instruments.rpm - spun) > 4
       || !!(turning || climb || instruments.steer || instruments.boost || glancing || lean.at || dip.at || sway.at || surge.at || heave.at || swing[0].at || swing[1].at)
     );
   }

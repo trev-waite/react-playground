@@ -282,7 +282,7 @@ vec3 glint(vec3 l,vec3 c,vec3 n,vec3 v,float a2,vec3 f0){
 // A sign in a lacquered curve: a hard core with a soft bloom round it.
 vec3 streak(vec3 l,vec3 c,vec3 n,vec3 v){
   float nh=max(0.,dot(n,normalize(l+v))),wide=pow(nh,26.);
-  return c*(wide*.5+pow(nh,420.)*7.);
+  return c*(wide*.5+pow(nh,420.)*4.);
 }
 void main(){
   int m=int(albedo.w+.5);
@@ -327,14 +327,17 @@ void main(){
   vec3 f0=${family === "bright" ? "metal?tint*1.1:vec3(shine)" : "vec3(shine)"};
   ${family === "paint" ? `// Flakes under a wet coat: what is dark keeps its color, and the city lies along the top of it.
   float flop=clamp(dot(smooth_,v),0.,1.);
-  vec3 c=tint*bathed.rgb*.10+tint*mirrored(r,.30)*(.10+1.1*flop*flop);
-  vec3 flat_=reflect(-v,smooth_),image=mirrored(wetted.w>0.?reflect(-v,normalize(smooth_+wetted.xyz*.8)):flat_,.05);
+  vec3 c=tint*bathed.rgb*.10+tint*mirrored(r,.30)*(.17+1.1*flop*flop);
+  vec3 flat_=reflect(-v,smooth_),image=mirrored(flat_,.05);
   // Haze reflects as evenly as chalk, so only what stands out from it is given in full.
   float edge=fifth(1.-flop);
   image=max(image-around(flat_,5.)*.75,image*mix(.30,1.,edge));
-  c+=max(wetted.w>0.?.14:0.,.07+.93*edge)*image*3.4+wetted.w*image*.10;
-  vec3 coat=normalize(smooth_+wetted.xyz*.35);
-  c+=streak(front,frontHue,coat,v)+streak(side,sideHue,coat,v);` : `float a2=rough*rough+.05;
+  c+=(.07+.93*edge)*image*3.4+streak(front,frontHue,smooth_,v)+streak(side,sideHue,smooth_,v);
+  // A bead adds its own small picture to the coat under it, and never takes from it.
+  if(wetted.w>0.){
+    vec3 bead=normalize(smooth_+wetted.xyz*.8);
+    c+=mirrored(reflect(-v,bead),.05)*.40+(streak(front,frontHue,bead,v)+streak(side,sideHue,bead,v))*.5;
+  }` : `float a2=rough*rough+.05;
   a2*=a2;
   // Grain turns toward the light or away from it.
   float open=open_(place,normalize(smooth_+lean.xyz*.5));

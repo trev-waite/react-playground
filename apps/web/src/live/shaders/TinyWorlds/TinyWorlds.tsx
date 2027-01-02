@@ -1095,7 +1095,16 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
 const ARROWS = "m36 12 4-4 4 4M36 68l4 4 4-4M12 36l-4 4 4 4m56-8 4 4-4 4";
 
 function HoldButton({ onHold, ...props }: CornerProps & { onHold: (on: boolean) => void }) {
-  const letGo = () => onHold(false);
+  /** The fingers and keys that hold it, which only the last of them lets go. */
+  const holding = useRef(new Set<number | string>());
+  function hold(by: number | string) {
+    holding.current.add(by);
+    onHold(true);
+  }
+  function letGo(...by: (number | string)[]) {
+    const held = by.filter(one => holding.current.delete(one)).length > 0;
+    if (held && holding.current.size === 0) onHold(false);
+  }
   return (
     <CornerButton
       {...props}
@@ -1103,16 +1112,16 @@ function HoldButton({ onHold, ...props }: CornerProps & { onHold: (on: boolean) 
         if (event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        onHold(true);
+        hold(event.pointerId);
       }}
-      onPointerUp={letGo}
-      onPointerCancel={letGo}
-      onLostPointerCapture={letGo}
+      onPointerUp={event => letGo(event.pointerId)}
+      onPointerCancel={event => letGo(event.pointerId)}
+      onLostPointerCapture={event => letGo(event.pointerId)}
       onKeyDown={event => {
-        if (event.key === " " || event.key === "Enter") onHold(true);
+        if (event.key === " " || event.key === "Enter") hold(event.key);
       }}
-      onKeyUp={letGo}
-      onBlur={letGo}
+      onKeyUp={event => letGo(event.key)}
+      onBlur={() => letGo(" ", "Enter")}
     />
   );
 }

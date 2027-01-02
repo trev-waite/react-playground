@@ -56,6 +56,15 @@ test("a view turned with a mouse stays where it was left, and one turned by a fi
   }
 });
 
+test("a view that is on its way back keeps the card drawing until it gets there, even at a standstill with motion reduced", () => {
+  const car = start();
+  car.aim(1.2, 0.2);
+  let frames = 0;
+  while (car.advance(1 / 60, true, { ...idle, returns: true }) && frames < 600) frames++;
+  expect(frames).toBeLessThan(600);
+  expect(car.target).toEqual({ yaw: 0, pitch: 0 });
+});
+
 test("the car never ends up inside a tower, however it is driven", () => {
   const car = start();
   let seed = 7;
