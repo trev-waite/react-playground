@@ -371,7 +371,8 @@ vec4 street(vec3 p,vec3 v){
   bool road=abs(p.x)<60.&&p.z>${f(avenue.near)}&&p.z<${f(avenue.far)},alley=p.x>-.5&&p.x<2.5&&p.z>-10.5&&p.z<${f(avenue.near)};
   if(p.y<.003&&(road||alley)&&(!riding||length(eye-p)<30.))return vec4(film(vec3(.008)),1.);
   vec4 m=texture(finishes,vec3(q/1.6,${f(LAYERS.asphalt)}));
-  float water=flood(q,m.a);
+  // Water finds its own level: the stones at its edge show only faintly through it.
+  float water=flood(q,mix(m.a,texture(finishes,vec3(q/1.6,${f(LAYERS.asphalt)}),3.).a,.75));
   float away=riding?length(eye-p):0.;
   // Rings are finer than a pixel past a few metres, and only standing water shows them.
   vec2 ripple=water>.02&&away<9.?rings(q,away)*(1.-smoothstep(5.,9.,away)*.8):vec2(0.);
@@ -401,7 +402,7 @@ vec4 street(vec3 p,vec3 v){
   c+=image*mix((.20+.7*mirrorLike)*(.55+.9*m.a),.42+.9*mirrorLike,water)*(alley?1.7:1.);
   c+=near.rgb*.03;
   // Chips of quartz in the tar catch the nearest light.
-  if(riding&&away<9.)c+=near.rgb*step(.955,pick(q*150.))*(1.-water)*(1.-smoothstep(3.,9.,away))*(1.-paint)*.08;
+  if(riding&&away<9.)c+=near.rgb*step(.955,pick(q*150.))*(1.-smoothstep(.15,.5,length(fract(q*150.)-.5)))*(1.-water)*(1.-smoothstep(2.,7.,away))*(1.-paint)*.14;
   // The car keeps the rain's light off the road beneath it, and lays its own around it.
   vec2 car=q-vec2(6.55,2.86);
   if(abs(car.x)<3.4&&abs(car.y)<2.2){
@@ -593,6 +594,8 @@ vec4 painted(vec3 p,vec3 v,vec3 n){
     float turn_=1.-nv;
     base=mix(mix(vec3(.060,.010,.190),vec3(.012,.050,.230),smoothstep(.10,.55,turn_)),vec3(.008,.170,.220),smoothstep(.55,.95,turn_));
   }
+  // Silver has next to no color of its own: what it does not reflect stays dark.
+  float silver=smoothstep(.55,.75,min(albedo.r,min(albedo.g,albedo.b)));
   if(mirror)return vec4(film(base*(near*.5+dome*(.3+.7*around.a))),1.);
   vec4 drop=beading(p,n,v);
   // Highlights narrower than a pixel are widened instead of left to sparkle as the view moves.
@@ -603,7 +606,7 @@ vec4 painted(vec3 p,vec3 v,vec3 n){
   vec3 m=normalize(n+speck*.13*fine);
   vec3 l=normalize(vec3(.8,1.,.25));
   vec3 ambient=dome*(.3+.7*around.a)*(.72+.28*n.y);
-  vec3 c=base*(near*.42+ambient*1.1);
+  vec3 c=base*(near*.42+ambient*1.1)*(1.-.62*silver);
   float lit=.5+.5*around.a;
   c+=lit*vec3(.27,.365,.425)*(base*max(dot(n,l),0.)*.7+glint(m,v,l,.34+.3*spread,base)*.9);
   // The flake throws back a broad, colored image of the street; the lacquer a sharp, colorless one.
@@ -611,7 +614,7 @@ vec4 painted(vec3 p,vec3 v,vec3 n){
   c*=mix(.55,1.,smoothstep(-.75,.35,n.y));
   vec3 broad=reflect(-v,m),sharp=reflect(-v,drop.xyz);
   vec3 wide=environs(p,broad,.42);
-  c+=(base*1.5+.008)*wide/(1.+.5*wide)*(.9+.3*fine*speck.x);
+  c+=(base*1.5+.008)*wide/(1.+.5*wide)*(.9+.3*fine*speck.x)*mix(1.,.30+1.2*smoothstep(.04,.50,max(wide.r,max(wide.g,wide.b))),silver);
   float coat=.045+.955*fifth(1.-clamp(dot(drop.xyz,v),.02,1.));
   float low=smoothstep(.02,.16,p.y);
   vec3 clear_=environs(p,sharp,.05+.35*spread);

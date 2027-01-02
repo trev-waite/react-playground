@@ -1,5 +1,5 @@
 import { bell, both, clamp, ease, inlay, off, panel, signed, type Skin, span, through } from "./bodywork";
-import { rod, slab, stroke, turn } from "./craft";
+import { rod, skin, slab, stroke, turn } from "./craft";
 import { materials } from "./materials";
 import type { Mesh, XYZ } from "./mesh";
 
@@ -292,11 +292,13 @@ function rump(m: Mesh) {
   m.material = rubber;
   band(black, x => lip(x) - 0.046, x => lip(x) - 0.042, -0.012, 0.014);
   band(black, () => 0.15, x => lip(x) - 0.045, -0.014, -0.014);
-  // The bumper: a bar in body color under the dark panel, then the diffuser.
+  // The bumper: one bar in body color from corner to corner, its top edge turned in under the dark panel, over the diffuser.
   m.material = lacquer;
-  const swoop = (x: number) => 0.122 + 0.085 * ease(0.14, 0.45, x) ** 1.2;
-  band(body, x => 0.13 - 0.03 * ease(0.2, 0.45, x), swoop, 0.006, 0.018, 4);
-  band(body, swoop, x => swoop(x) + 0.006, 0.018, -0.012, 4);
+  const ledge = (x: number) => 0.142 + 0.03 * ease(0.3, 0.46, x);
+  band(body, () => 0.1, () => 0.118, 0.006, 0.02);
+  band(body, () => 0.118, ledge, 0.02, 0.015);
+  band(body, ledge, x => ledge(x) + 0.006, 0.015, 0.004);
+  band(body, x => ledge(x) + 0.006, x => ledge(x) + 0.007, 0.004, -0.014);
   m.material = carbon;
   for (let i = 0; i < 7; i++) band(0x1c1f22, () => 0.186 + i * 0.0125, () => 0.1905 + i * 0.0125, -0.008, -0.004, 0, 10);
   // Two lines of red right across, closed at the ends like a bracket, over a row of cells.
@@ -320,7 +322,7 @@ function rump(m: Mesh) {
   both(side => {
     const slot = (x: number, y: number, out: number): XYZ => side(at(x, y, out));
     m.material = plating;
-    for (const [y0, y1] of [[0.148, 0.153], [0.177, 0.182]] as const) for (let i = 0; i < 6; i++) {
+    for (const [y0, y1] of [[0.152, 0.156], [0.177, 0.182]] as const) for (let i = 0; i < 6; i++) {
       const [p, q] = [0.1 + i * 0.03, 0.13 + i * 0.03];
       m.face(0x8d9397, slot(p, y0, 0.014), slot(q, y0, 0.014), slot(q, y1, 0.014), slot(p, y1, 0.014));
       m.face(0x3a3e41, slot(p, y1, 0.014), slot(q, y1, 0.014), slot(q, y1, -0.012), slot(p, y1, -0.012));
@@ -342,19 +344,30 @@ function rump(m: Mesh) {
   // The diffuser climbs from the floor, split by fins.
   m.material = carbon;
   both(side => {
-    const ramp = (x: number, k: number): XYZ => [x, 0.055 + 0.07 * k * k, -0.9 - 0.235 * k + 0.5 * x * x * k];
+    const ramp = (x: number, k: number): XYZ => [x, 0.05 + 0.052 * k * k, -0.9 - 0.235 * k + 0.5 * x * x * k];
     for (let i = 0; i < 6; i++) for (let k = 0; k < 4; k++) m.face(black, side(ramp(i * 0.07, k / 4)), side(ramp((i + 1) * 0.07, k / 4)), side(ramp((i + 1) * 0.07, (k + 1) / 4)), side(ramp(i * 0.07, (k + 1) / 4)));
-    for (const x of [0.035, 0.12, 0.205, 0.29, 0.37]) {
+    for (const x of [0.04, 0.215, 0.3, 0.385]) {
       const [, y, z] = ramp(x, 1);
-      for (const w of [-0.0025, 0.0025]) m.face(0x191b1e, side([x + w, 0.058, -0.92]), side([x + w, 0.066, z + 0.02]), side([x + w, y, z + 0.012]), side([x + w, y, z + 0.02]));
+      for (const w of [-0.003, 0.003]) m.face(0x24272b, side([x + w, 0.04, -0.92]), side([x + w, 0.036, z - 0.006]), side([x + w, y, z - 0.012]), side([x + w, y, -0.92]));
+      m.face(0x3a3e43, side([x - 0.003, 0.036, z - 0.006]), side([x + 0.003, 0.036, z - 0.006]), side([x + 0.003, y, z - 0.012]), side([x - 0.003, y, z - 0.012]));
+    }
+  });
+  // A pair of pipes either side of the middle, each a rolled lip round a dark bore.
+  both(side => {
+    for (const x of [0.098, 0.152]) {
+      const ring = (r: number, z: number): XYZ[] => Array.from({ length: 20 }, (_, i) => side([x + r * Math.cos((turn * i) / 20), 0.073 + r * Math.sin((turn * i) / 20), z]));
+      m.material = plating;
+      skin(m, 0x9a9fa3, [ring(0.0225, -1.08), ring(0.0225, -1.148), ring(0.021, -1.151), ring(0.0185, -1.149), ring(0.0175, -1.13)]);
+      m.material = rubber;
+      skin(m, black, [ring(0.0175, -1.13), ring(0.016, -1.09), ring(0.001, -1.09)]);
     }
   });
   // Its plate, lit from above.
   m.material = cloth;
   m.intensity = 1;
-  m.box(0, 0.12, -1.142, 0.17, 0.042, 0.006, 0xd9d6c8);
+  m.box(0, 0.1, -1.1535, 0.17, 0.042, 0.006, 0xd9d6c8);
   m.material = rubber;
-  for (const [i, tall] of [1, 0.6, 1, 0, 0.8, 1, 0.5, 1].entries()) if (tall) m.box(0.065 - i * 0.0185, 0.141 - 0.014 * tall, -1.1455, 0.011, 0.028 * tall, 0.002, 0x1f4a38);
+  for (const [i, tall] of [1, 0.6, 1, 0, 0.8, 1, 0.5, 1].entries()) if (tall) m.box(0.065 - i * 0.0185, 0.121 - 0.014 * tall, -1.157, 0.011, 0.028 * tall, 0.002, 0x1f4a38);
 
   wing(m);
 }
@@ -454,7 +467,7 @@ function wheels(m: Mesh) {
         const x = s * out, w = q * Math.cos(a);
         return [x0 + x * c + w * n, r + q * Math.sin(a), z - x * n + w * c];
       };
-      const lathe = (color: number, profile: readonly (readonly [out: number, q: number])[], sides = 40) => {
+      const lathe = (color: number, profile: readonly (readonly [out: number, q: number])[], sides = 56) => {
         for (let k = 1; k < profile.length; k++) {
           const [u, p] = profile[k - 1]!, [v, q] = profile[k]!;
           const way = (a: number): XYZ => {
@@ -473,7 +486,7 @@ function wheels(m: Mesh) {
       const ribs = 4, tread = (2 * (e - 0.03)) / ribs;
       for (let i = 0; i < ribs; i++) {
         const a = -e + 0.03 + i * tread;
-        lathe(tire, [[a, r], [a + tread - 0.008, r], [a + tread - 0.006, r - 0.006], [a + tread - 0.002, r - 0.006], [a + tread, r]], 32);
+        lathe(tire, [[a, r], [a + tread - 0.008, r], [a + tread - 0.006, r - 0.006], [a + tread - 0.002, r - 0.006], [a + tread, r]]);
       }
       lathe(tire, [[e - 0.03, r], [e - 0.014, r - 0.005], [e + 0.003, r * 0.88], [e + 0.001, r * 0.79], [e - 0.003, rim]]);
       // Maker's ring on the sidewall, then the rim: a bright lip and a deep barrel.
@@ -497,19 +510,17 @@ function wheels(m: Mesh) {
         m.face(accent, grip(i, r * 0.62, e - 0.052), grip(i + 1, r * 0.62, e - 0.052), grip(i + 1, r * 0.62, e - 0.095), grip(i, r * 0.62, e - 0.095));
       }
       for (const i of [0, 5]) m.face(accent, grip(i, r * 0.37, e - 0.052), grip(i, r * 0.62, e - 0.052), grip(i, r * 0.62, e - 0.095), grip(i, r * 0.37, e - 0.095));
-      // Ten blades sweep out from the hub like a turbine's, each twisted to draw air through the brake.
-      m.material = plating;
+      // Five pairs of spokes, each a bar with its edges cut back, splayed toward the rim.
+      m.material = lacquer;
       for (let i = 0; i < 10; i++) {
-        const from = (turn * i) / 10, way = s;
-        const blade = (k: number, edge: number, deep = 0) => {
-          const q = r * 0.1 + (rim - 0.012 - r * 0.1) * k, a = from + way * (0.62 * k * k + edge * (0.3 - 0.17 * k));
-          return at(e - 0.034 + 0.026 * k ** 1.5 - deep - 0.014 * edge, q, a);
+        const middle = (turn * Math.floor(i / 2)) / 5, side = i % 2 ? 1 : -1;
+        const ring = (k: number): XYZ[] => {
+          const q = r * 0.12 + (rim - 0.012 - r * 0.12) * k, out = e - 0.03 + 0.022 * k ** 1.6, w = 0.0062 + 0.002 * (1 - k), a = middle + side * (0.0135 + 0.021 * k) / q;
+          return ([[-1.5, -0.022], [-1.35, -0.004], [-0.8, 0], [0.8, 0], [1.35, -0.004], [1.5, -0.022]] as const).map(([u, d]) => at(out + d, q, a + (u * w) / q));
         };
-        for (let k = 0; k < 5; k++) {
-          const [p, q] = [k / 5, (k + 1) / 5];
-          m.face(i % 2 ? 0x1c1f22 : alloy, blade(p, 0), blade(q, 0), blade(q, 1), blade(p, 1));
-          m.face(0x1c1f22, blade(p, 0), blade(q, 0), blade(q, 0, 0.018), blade(p, 0, 0.018));
-          m.face(0x1c1f22, blade(p, 1), blade(q, 1), blade(q, 1, 0.014), blade(p, 1, 0.014));
+        for (let k = 0; k < 4; k++) {
+          const [p, q] = [ring(k / 4), ring((k + 1) / 4)];
+          for (let j = 1; j < 6; j++) m.face(alloy, p[j - 1]!, q[j - 1]!, q[j]!, p[j]!);
         }
       }
       lathe(0x2b2f33, [[e - 0.036, r * 0.19], [e - 0.016, r * 0.17], [e - 0.012, r * 0.13], [e - 0.012, r * 0.07]], 18);
@@ -518,7 +529,7 @@ function wheels(m: Mesh) {
       // A thread of light inside the lip.
       m.material = lamp;
       m.intensity = 0.42;
-      lathe(cyan, [[e - 0.0115, rim - 0.0135], [e - 0.0125, rim - 0.0175]], 40);
+      lathe(cyan, [[e - 0.0115, rim - 0.0135], [e - 0.0125, rim - 0.0175]]);
       m.intensity = 1;
     }
 }

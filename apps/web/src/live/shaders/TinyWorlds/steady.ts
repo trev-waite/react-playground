@@ -14,7 +14,7 @@ export function jitter(i: number): readonly [x: number, y: number] {
 /** A 4 × 4 matrix by rows. */
 export type Matrix = readonly number[];
 
-export function inverse(matrix: Matrix): Matrix {
+function inverse(matrix: Matrix): Matrix {
   const rows = [0, 1, 2, 3].map(r => [...matrix.slice(r * 4, r * 4 + 4), ...[0, 1, 2, 3].map(c => Number(r === c))]);
   for (let c = 0; c < 4; c++) {
     const best = rows.slice(c).reduce((a, b) => (Math.abs(b[c]!) > Math.abs(a[c]!) ? b : a));
@@ -77,7 +77,8 @@ float corner(vec2 uv,vec2 d,float z,float radius){
 void main(){
   ivec2 at=ivec2(gl_FragCoord.xy);
   vec2 size=vec2(textureSize(picture,0)),texel=1./size,uv=gl_FragCoord.xy*texel;
-  vec3 fresh=texelFetch(picture,at,0).rgb;
+  vec4 drawn=texelFetch(picture,at,0);
+  vec3 fresh=drawn.rgb;
   float raw=texelFetch(sceneDepth,at,0).x,z=away(raw);
   float shaded=1.;
   float reach=.30*pixels/(riding?z:1.);
@@ -85,25 +86,31 @@ void main(){
     float spin=6.2831853*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+turn);
     float wide=min(reach,.12*size.y),sum=0.;
     vec2 d=vec2(cos(spin),sin(spin));
-    for(int i=0;i<4;i++){
-      float r=max(1.5,wide*(.16+.28*float(i)));
-      sum+=corner(uv,d*r*texel,z,.30*r/reach);
-      d=mat2(.7071,.7071,-.7071,.7071)*d;
+    // Two directions each frame: over a few of them the turning covers the rest.
+    for(int i=0;i<2;i++){
+      float r=max(1.5,wide*(.18+.42*float(i)+.40*fract(spin)));
+      sum+=2.*corner(uv,d*r*texel,z,.30*r/reach);
+      d=vec2(-d.y,d.x);
     }
     // What glows is not dimmed by what stands around it.
     shaded=1.-min(.62,.44*sum)*(1.-smoothstep(.30,.75,max(fresh.r,max(fresh.g,fresh.b))));
   }
-  vec3 mean=vec3(0.),square=vec3(0.);
-  vec2 nearest=vec2(raw,0.);vec2 from=vec2(0.);
-  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-    vec3 c=toTone(texelFetch(picture,clamp(at+ivec2(x,y),ivec2(0),ivec2(size)-1),0).rgb);
-    mean+=c;square+=c*c;
+  vec3 here=toTone(fresh),mean=here,square=here*here;
+  float still=drawn.a,nearest=raw;vec2 from=vec2(0.);
+  ivec2 last=ivec2(size)-1;
+  for(int i=0;i<4;i++){
+    ivec2 to=i==0?ivec2(1,1):i==1?ivec2(-1,1):i==2?ivec2(1,-1):ivec2(-1),beside=clamp(at+to,ivec2(0),last);
+    vec4 other=texelFetch(picture,beside,0);
+    still=min(still,other.a);
+    vec3 c=toTone(other.rgb),e=toTone(texelFetch(picture,clamp(at+ivec2(to.x+to.y,to.y-to.x)/2,ivec2(0),last),0).rgb);
+    mean+=c+e;square+=c*c+e*e;
     // An edge moves with whatever is in front.
-    if(x*y!=0){float d=texelFetch(sceneDepth,clamp(at+ivec2(x,y),ivec2(0),ivec2(size)-1),0).x;if(d<nearest.x){nearest.x=d;from=vec2(x,y);}}
+    float d=texelFetch(sceneDepth,beside,0).x;
+    if(d<nearest){nearest=d;from=vec2(to);}
   }
   mean/=9.;
   vec3 spread=1.25*sqrt(max(vec3(0.),square/9.-mean*mean));
-  vec4 old=again*vec4(2.*(uv+from*texel)-1.,2.*nearest.x-1.,1.);
+  vec4 old=again*vec4(2.*(uv+from*texel)-1.,2.*nearest-1.,1.);
   vec2 was=.5*old.xy/old.w+.5-from*texel;
   if(keep==0.||old.w<=0.||was!=clamp(was,vec2(0.),vec2(1.))){result=vec4(fresh,shaded);return;}
   // Nothing may come out of the past that the picture around this point no longer shows.
@@ -111,5 +118,7 @@ void main(){
   float dark=clamp(textureLod(past,was,0.).a,shaded-.34,shaded+.34);
   // Eight bits would swallow the last small steps toward the new color, so each pixel rounds up or down by chance.
   float chance=(fract(52.982*fract(dot(gl_FragCoord.xy+47.*turn,vec2(.06711056,.00583715))))-.5)/255.;
-  result=vec4(mix(fresh,toColor(held),keep),mix(shaded,dark,keep))+chance;
+  // What moves by itself has left its past behind.
+  float lean=keep*mix(.55,1.,still);
+  result=vec4(mix(fresh,toColor(held),lean),mix(shaded,dark,keep))+chance;
 }`;

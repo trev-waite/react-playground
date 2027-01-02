@@ -23,7 +23,7 @@ export interface Look {
 
 type Ring = readonly [y: number, wide: number, deep: number, z: number, fold: number];
 const trench: readonly Ring[] = [
-  [0.262, 0.134, 0.112, -0.006, 0.1], [0.3, 0.128, 0.106, -0.004, 0.085], [0.345, 0.121, 0.1, -0.002, 0.07], [0.395, 0.115, 0.093, 0, 0.05], [0.44, 0.11, 0.086, 0, 0.035],
+  [0.298, 0.13, 0.109, -0.006, 0.1], [0.325, 0.126, 0.105, -0.004, 0.085], [0.36, 0.12, 0.099, -0.002, 0.07], [0.4, 0.115, 0.093, 0, 0.05], [0.44, 0.11, 0.086, 0, 0.035],
   [0.474, 0.1, 0.077, 0, 0.022], [0.486, 0.094, 0.072, 0, 0.01], [0.51, 0.094, 0.072, 0, 0.01], [0.524, 0.101, 0.077, 0, 0.025], [0.57, 0.106, 0.081, 0, 0.03], [0.62, 0.113, 0.084, 0.002, 0.022],
   [0.665, 0.119, 0.082, 0, 0.014], [0.7, 0.116, 0.073, -0.003, 0.006], [0.722, 0.094, 0.061, -0.006, 0], [0.738, 0.062, 0.05, -0.006, 0],
 ];
@@ -79,12 +79,12 @@ function hand(m: Mesh, [x, y, z]: XYZ, side: number, color: number) {
 /** How far the face stands out at a height (0 at the chin, 1 at the crown) and an angle round from the nose. */
 function skull(h: number, a: number): XYZ {
   const jaw = ease(0, 0.42, h), dome = Math.sqrt(Math.max(0, 1 - clamp((h - 0.56) / 0.44) ** 2));
-  const wide = (0.03 + 0.019 * jaw) * (h > 0.56 ? dome : 1), deep = (0.041 + 0.015 * ease(0, 0.6, h)) * (h > 0.56 ? dome : 1);
+  const wide = (0.027 + 0.0172 * jaw) * (h > 0.56 ? dome : 1), deep = (0.037 + 0.0136 * ease(0, 0.6, h)) * (h > 0.56 ? dome : 1);
   const c = Math.cos(a), s = Math.sin(a), front = Math.max(0, c);
   const nose = 0.0078 * Math.exp(-(((h - 0.385) / 0.05) ** 2)) * front ** 34 + 0.0052 * Math.exp(-(((h - 0.47) / 0.07) ** 2)) * front ** 60;
   const brow = 0.003 * Math.exp(-(((h - 0.6) / 0.045) ** 2)) * front ** 3, socket = -0.0045 * Math.exp(-(((h - 0.525) / 0.04) ** 2)) * (front ** 2.5 - front ** 22);
   const lips = 0.0032 * Math.exp(-(((h - 0.215) / 0.05) ** 2)) * front ** 9, chin = 0.004 * Math.exp(-(((h - 0.06) / 0.07) ** 2)) * front ** 6;
-  return [wide * s, 0.752 + 0.13 * h, 0.004 + deep * c * (c < 0 ? 1.08 : 1) + nose + brow + socket + lips + chin];
+  return [wide * s, 0.756 + 0.118 * h, 0.004 + deep * c * (c < 0 ? 1.08 : 1) + nose + brow + socket + lips + chin];
 }
 
 function head(m: Mesh, look: Look) {
@@ -97,7 +97,7 @@ function head(m: Mesh, look: Look) {
     const k = (i / 26) * 2 - 1;
     return skull(h, Math.PI * k * (0.45 + 0.55 * k * k));
   })));
-  if (!look.hood) for (const s of [-1, 1]) m.oval(s * 0.05, 0.812, -0.002, 0.005, 0.014, 0.009, look.skin, 8, 5);
+  if (!look.hood) for (const s of [-1, 1]) m.oval(s * 0.045, 0.81, -0.002, 0.005, 0.014, 0.009, look.skin, 8, 5);
   m.material = rubber;
   for (const s of [-1, 1]) {
     const eye = skull(0.522, s * 0.36), lid = skull(0.6, s * 0.38), inner = skull(0.592, s * 0.15);
@@ -152,7 +152,7 @@ function head(m: Mesh, look: Look) {
 export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: XYZ], seed = 0) {
   const rings = look.cut === "trench" ? trench : parka, hem = rings[0]!, trunk = body(rings, seed);
   const arms = ([[-1, hands[0]], [1, hands[1]]] as const).map(([s, at]) => {
-    const shoulder: XYZ = [s * 0.093, 0.69, -0.004], reach = [at[0] - shoulder[0], at[1] - shoulder[1], at[2] - shoulder[2]], far = Math.min(0.3, Math.hypot(...reach));
+    const shoulder: XYZ = [s * 0.1, 0.69, -0.004], reach = [at[0] - shoulder[0], at[1] - shoulder[1], at[2] - shoulder[2]], far = Math.min(0.3, Math.hypot(...reach));
     // The elbow drops back and out by as much as the arm is bent.
     const bend = Math.sqrt(Math.max(0.0004, 0.0236 - (far / 2) ** 2));
     const elbow: XYZ = [shoulder[0] + reach[0]! / 2 + s * bend * 0.42, shoulder[1] + reach[1]! / 2 - bend * 0.62, shoulder[2] + reach[2]! / 2 - bend * 0.66];
@@ -172,15 +172,15 @@ export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: X
     }
     if (!look.hood) return d;
     // A hood stands off the head, comes to a soft point behind the crown and spreads over the shoulders.
-    const back = z + 0.012, up = y - 0.818, slump = 1 - 0.13 * ease(0.01, 0.07, up);
-    const shell = (Math.hypot(x / (0.0615 * slump), up / 0.0745, back / (back < 0 ? 0.073 : 0.098)) - 1) * 0.0615 - 0.0014 * Math.sin(y * 105 + Math.abs(x) * 40 + seed) * ease(0.02, -0.05, z);
+    const back = z + 0.012, up = y - 0.816, slump = 1 - 0.13 * ease(0.01, 0.07, up);
+    const shell = (Math.hypot(x / (0.0545 * slump), up / 0.0665, back / (back < 0 ? 0.066 : 0.088)) - 1) * 0.0545 - 0.0014 * Math.sin(y * 105 + Math.abs(x) * 40 + seed) * ease(0.02, -0.05, z);
     const spread = (y - 0.706) / 0.07, cape = Math.max((Math.hypot(x / (0.094 - 0.045 * ease(0, 1, spread)), (z + 0.008) / (0.078 - 0.024 * ease(0, 1, spread))) - 1) * 0.06 - 0.0016 * Math.sin(Math.atan2(x, z) * 9 + y * 60), 0.7 - y, y - 0.79);
     d = meld(d, meld(shell, cape, 0.022), 0.012);
-    const face = (Math.hypot(x / 0.0445, (y - 0.807) / 0.056, (z - 0.094) / 0.068) - 1) * 0.0445;
+    const face = (Math.hypot(x / 0.0395, (y - 0.806) / 0.05, (z - 0.085) / 0.062) - 1) * 0.0395;
     return -meld(-d, face, 0.007);
   };
   m.material = cloth;
-  drape(m, look.coat, coat, [-0.26, hem[0] - 0.02, -0.16], [0.26, 0.92, 0.26], 0.0102);
+  drape(m, look.coat, coat, [-0.26, hem[0] - 0.02, -0.16], [0.26, 0.92, 0.26], 0.0115);
   const dark = ((look.coat >> 1) & 0x7f7f7f) + 0x060606;
   /** On the coat at a height and an angle from the front, `out` off it. */
   const front = (y: number, a: number, out = 0.003): XYZ => {
@@ -219,7 +219,7 @@ export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: X
     // The seam over the crown that gives it its shape, and the cord round the opening.
     const crown = span(-2.2, 1.05, 14).map((a): XYZ => touch(coat, [0, 0.818 + 0.13 * Math.cos(a), 0.13 * Math.sin(a) - 0.01], [0, 0.818, -0.01]));
     stroke(m, crown, 0.0018, dark, 5);
-    stroke(m, around(28, a => touch(coat, [0.051 * Math.sin(a), 0.812 + 0.066 * Math.cos(a), 0.13], [0.051 * Math.sin(a), 0.812 + 0.066 * Math.cos(a), -0.02])), 0.0024, dark, 5);
+    stroke(m, around(28, a => touch(coat, [0.045 * Math.sin(a), 0.81 + 0.059 * Math.cos(a), 0.13], [0.045 * Math.sin(a), 0.81 + 0.059 * Math.cos(a), -0.02])), 0.0024, dark, 5);
   } else {
     const flare = [[0.728, 0.052, 0.05], [0.752, 0.053, 0.053], [0.782, 0.058, 0.06], [0.779, 0.064, 0.066], [0.748, 0.073, 0.07]] as const;
     const rows = flare.map(([y, w, d]) => span(0.42, turn - 0.42, 20).map((a): XYZ => [w * Math.sin(a), y - 0.012 * Math.cos(a), -0.006 + d * Math.cos(a)]));

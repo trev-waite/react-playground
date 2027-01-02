@@ -18,7 +18,7 @@ const limit = (n: number, max: number) => Math.max(-max, Math.min(max, n));
 const FLIGHT_ASPECT_TOLERANCE = 0.02;
 /** Most pixels the scene is drawn at before the canvas scales it, by how much of the GPU it may take. */
 /** `blended` stands in for `brisk` where each picture is blended into the last, which makes up for the pixels it lacks. */
-const PIXELS = { full: 2_100_000, brisk: 1_700_000, blended: 1_300_000, slow: 1_000_000, least: 600_000, flight: 180_000 };
+const PIXELS = { full: 2_100_000, brisk: 1_700_000, blended: 800_000, slow: 1_000_000, least: 600_000, flight: 180_000 };
 
 type Mode =
   | { kind: "overview" | "zoom" | "walk" }
@@ -73,10 +73,10 @@ function explore(
     // Ignore the intentional wait between idle frames, including the first frame of a drag.
     if (busy && continuous && !reduced.matches) {
       // The first step holds 45 frames a second: at 60 Hz, that is one late frame in three. Later ones only catch a struggling GPU.
-      const sharp = budget === PIXELS.full, late = delta > (budget === PIXELS.slow ? 42 : 25);
+      const sharp = budget === PIXELS.full, late = delta > (budget <= PIXELS.slow ? 42 : 25);
       slowFrames = Math.max(0, slowFrames + (late ? (sharp ? 2 : 1) : sharp ? -1 : -2));
       if (slowFrames >= 12) {
-        next = sharp ? (active.art?.steady ? PIXELS.blended : PIXELS.brisk) : budget > PIXELS.slow ? PIXELS.slow : PIXELS.least;
+        next = sharp ? (active.art?.steady ? PIXELS.blended : PIXELS.brisk) : budget === PIXELS.brisk ? PIXELS.slow : PIXELS.least;
         slowFrames = 0;
       }
     } else slowFrames = 0;

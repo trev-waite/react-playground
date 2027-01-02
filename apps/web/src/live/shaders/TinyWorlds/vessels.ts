@@ -73,16 +73,16 @@ export function freighter(m: Mesh, tide: number) {
       const [x, y, z] = flank(s, -25.5 + i * 1.5, deck - 1.45, 0.03);
       m.material = lamp;
       m.intensity = 0.5;
-      m.oval(x, y, z, 0.05, 0.24, 0.24, 0xffcf8f, 10, 5);
+      m.oval(x, y, z, 0.05, 0.13, 0.13, 0xffcf8f, 10, 5);
       m.intensity = 1;
       m.material = plating;
-      stroke(m, Array.from({ length: 11 }, (_, k): XYZ => [x + s * 0.03, y + 0.28 * Math.sin((turn * k) / 10), z + 0.28 * Math.cos((turn * k) / 10)]), 0.045, 0x9aa09f, 4);
+      stroke(m, Array.from({ length: 11 }, (_, k): XYZ => [x + s * 0.03, y + 0.16 * Math.sin((turn * k) / 10), z + 0.16 * Math.cos((turn * k) / 10)]), 0.03, 0x9aa09f, 4);
     }
     // Floodlights on the rails wash down the side.
     m.material = lamp;
-    for (let i = 0; i < 5; i++) {
-      const [x, , z] = flank(s, -17 + i * 9, deck, 0.5);
-      m.box(x, deck - 0.3, z, 0.5, 0.12, 1.1, day);
+    for (let i = 0; i < 3; i++) {
+      const [x, , z] = flank(s, -17 + i * 18, deck, 0.5);
+      m.box(x, deck - 0.3, z, 0.4, 0.1, 0.6, day);
     }
   }
   // The forecastle: a raised bow with its windlass, foremast and anchors.
@@ -158,18 +158,18 @@ function house(m: Mesh, deck: number, random: () => number) {
     stand(m, -x + inset, x - inset, back + inset, front - inset, y, y + storey - 0.1, white);
     stand(m, -x + inset - 0.35, x - inset + 0.35, back + inset - 0.35, front - inset + 0.35, y + storey - 0.1, y + storey, 0x7f8683);
     const [l, r, b, f] = [-x + inset - 0.02, x - inset + 0.02, back + inset - 0.02, front - inset + 0.02];
-    panes(m, [l, f], [r, f], y + 0.55, 0.62, 9, lit);
-    panes(m, [r, b], [l, b], y + 0.55, 0.62, 9, lit);
-    panes(m, [r, f], [r, b], y + 0.55, 0.62, 4, lit);
-    panes(m, [l, b], [l, f], y + 0.55, 0.62, 4, lit);
+    panes(m, [l, f], [r, f], y + 0.65, 0.42, 15, lit);
+    panes(m, [r, b], [l, b], y + 0.65, 0.42, 15, lit);
+    panes(m, [r, f], [r, b], y + 0.65, 0.42, 7, lit);
+    panes(m, [l, b], [l, f], y + 0.65, 0.42, 7, lit);
   }
   const top = deck + 5 * storey;
   m.material = plating;
   stand(m, -7.4, 7.4, front - 2.9, front + 0.5, top, top + 1.9, white);
   stand(m, -7.6, 7.6, front - 3.1, front + 0.8, top + 1.9, top + 2.05, 0x7f8683);
-  panes(m, [-7.3, front + 0.52], [7.3, front + 0.52], top + 0.7, 0.9, 13, () => 0x9fe8e0);
+  panes(m, [-7.3, front + 0.52], [7.3, front + 0.52], top + 0.8, 0.7, 24, () => 0x9fe8e0);
   for (const s of [-1, 1]) {
-    panes(m, [s * 7.42, front + 0.4], [s * 7.42, front - 2.8], top + 0.7, 0.9, 3, () => 0x9fe8e0);
+    panes(m, [s * 7.42, front + 0.4], [s * 7.42, front - 2.8], top + 0.8, 0.7, 6, () => 0x9fe8e0);
     m.material = lamp;
     m.box(s * 7.3, top + 2.05, front, 0.4, 0.35, 0.5, s > 0 ? red : green);
     // Lifeboats hang from davits, out over the water.

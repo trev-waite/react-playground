@@ -875,7 +875,7 @@ function floor(x: number, z: number) {
 export const nightshift: Diorama = {
   name: "Nightshift",
   tint: "#ff3d7a",
-  triangles: 480000,
+  triangles: 560000,
   camera: {
     yaw: 0.62, tilt: 0.33, centerY: 116, centerDepth: 0, focus: 0, frame: [436, 412],
     reach: 12.5, closer: 9, softness: 0.12,

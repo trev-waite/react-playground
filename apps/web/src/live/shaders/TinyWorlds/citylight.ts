@@ -173,7 +173,7 @@ vec4 mirrored(vec3 p,vec3 v,bool sea){
       if(off>0.&&reach_>0.){
         float z_=hull.y+local.y*reach_+dot(slope,vec2(40.,-26.)),high=reach_*max(v.y,.01)/max(length(v.xz),.01);
         float inside_=step(abs(z_),29.),fade=exp(-reach_*.045)*(.35+.65*smoothstep(-.10,.16,b));
-        float lamp_=abs(mod(z_+19.1,4.6)-2.3),flood=abs(mod(z_+21.5,9.)-4.5),port=abs(mod(z_+26.25,1.5)-.75);
+        float lamp_=abs(mod(z_+19.1,4.6)-2.3),flood=abs(mod(z_+26.,18.)-9.),port=abs(mod(z_+26.25,1.5)-.75);
         vec3 glow_=vec3(1.,.56,.22)*1.5*exp(-lamp_*lamp_*9.)*exp(-pow((high-6.1)/2.6,2.))*step(-17.2,z_)*step(z_,22.4);
         glow_+=vec3(.60,.82,1.)*.9*exp(-flood*flood*2.2)*exp(-pow((high-4.6)/2.4,2.))*step(-21.,z_)*step(z_,23.);
         glow_+=vec3(1.,.66,.34)*.8*exp(-port*port*22.)*exp(-pow((high-3.9)/1.5,2.))*step(-26.3,z_)*step(z_,-14.2);
@@ -666,8 +666,8 @@ vec3 decklight(vec3 q,vec3 n){
   vec3 to=vec3(-rail,.8-q.y,-along);
   float far=dot(to,to),row=step(-17.2,q.z)*step(q.z,22.4);
   vec3 sum=vec3(1.,.60,.26)*1.35*row/(1.+.55*far)*(q.y>-.2?1.:.25);
-  float wash=mod(q.z+21.5,9.)-4.5,down=-.25-q.y;
-  if(down>0.)sum+=vec3(.62,.82,1.)*2.*step(-21.5,q.z)*step(q.z,23.5)*exp(-wash*wash/(.5+1.3*down))*exp(-down*.42)*smoothstep(0.,.5,down);
+  float wash=mod(q.z+26.,18.)-9.,down=-.25-q.y;
+  if(down>0.)sum+=vec3(.62,.82,1.)*1.3*step(-21.5,q.z)*step(q.z,23.5)*exp(-wash*wash/(.5+1.3*down))*exp(-down*.42)*smoothstep(0.,.5,down);
   return sum;
 }
 `;
@@ -767,10 +767,10 @@ vec3 finish(vec2 uv,vec3 c){
   vec3 tight=max(vec3(0.),textureLod(picture,uv,lod-7.3).rgb-.36);
   vec3 wide=max(vec3(0.),textureLod(picture,uv,lod-5.3).rgb-.18);
   vec3 broad=max(vec3(0.),textureLod(picture,uv,lod-4.).rgb-.12);
-  c=1.-(1.-c)*(1.-min(vec3(1.),.70*tight+.46*wide+.11*broad));
+  c=1.-(1.-c)*(1.-min(vec3(1.),.62*tight+.27*wide+.05*broad));
   // Graded like film: shadows lean to teal, lights to rose, with a little more contrast between them.
   float tone=dot(c,vec3(.3,.59,.11));
-  c=mix(vec3(tone),c,1.10);
+  c=mix(vec3(tone),c,1.02);
   c+=mix(vec3(-.016,-.002,.006),vec3(.016,-.004,.006),smoothstep(.10,.62,tone));
   c=max(vec3(0.),c-.028)/.972;
   c=mix(c,c*c*(3.-2.*c),.34);

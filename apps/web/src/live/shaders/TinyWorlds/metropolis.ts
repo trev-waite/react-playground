@@ -12,7 +12,7 @@ export const EDGE = 150;
 /** How far the ground is cut away below the street. */
 const ROOTS = -17;
 /** The harbour's surface, below the quay. */
-export const TIDE = -2.4;
+const TIDE = -2.4;
 /** The harbour's two dry sides. */
 export const SHORE = { x: -34.5, z: 17 } as const;
 const every = (from: number, step: number, to: number) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step);

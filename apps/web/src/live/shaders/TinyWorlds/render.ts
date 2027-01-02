@@ -321,7 +321,9 @@ ${steady ? `
     }
 `}
   }
-  color.rgb*=${steady ? "color.a" : "occlusion(uv,radius)"};
+${steady ? `  // Each pixel measured its shade along its own directions, so neighbors are averaged.
+  vec2 by=1./vec2(textureSize(picture,0));
+  color.rgb*=.25*(textureLod(picture,uv+by*vec2(1.5,.5),0.).a+textureLod(picture,uv+by*vec2(-.5,1.5),0.).a+textureLod(picture,uv+by*vec2(-1.5,-.5),0.).a+textureLod(picture,uv+by*vec2(.5,-1.5),0.).a);` : "  color.rgb*=occlusion(uv,radius);"}
   return color;
 }`;
 const LENS = `${output()}
@@ -1092,6 +1094,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     const fx = (2 * (perspective ? focal : scale * view.zoom)) / width, fy = (2 * (perspective ? focal : scale * view.zoom)) / height;
     const yawX = Math.cos(view.yaw), yawZ = Math.sin(view.yaw), rise = Math.cos(view.tilt), lean = Math.sin(view.tilt), panY = view.y - height * (view.footer ?? 0) * 0.5 * units;
     // `coarse` is how many of the picture's pixels one of the target's covers.
+    // Blending keeps what is finer from shimmering, so less of it is missed.
+    const least = blend ? 2.2 : 1.6;
     const sees = (flip: number, coarse: number) => (patch: Patch) => {
       const { low, high } = patch;
       let left = 0, right = 0, under = 0, over = 0, behind = 0;
@@ -1148,7 +1152,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         gl.viewport(0, 0, w, h);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        inView = sees(-1, 1.6 * current.art.reflection);
+        inView = sees(-1, least * current.art.reflection);
         for (const [kit, section] of [[world, model.set], [street, detail]] as const) {
           if (!section) continue;
           gl.useProgram(kit.mirror!.program);
@@ -1163,7 +1167,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         }
         gl.viewport(0, 0, width, height);
       }
-      inView = sees(1, 1.6);
+      inView = sees(1, least);
       gl.bindFramebuffer(gl.FRAMEBUFFER, moving || averaging ? composite : background);
       if (emissive) gl.clearColor(0, 0, 0, 0);
       else gl.clearColor(239 / 255, 236 / 255, 228 / 255, 1);
@@ -1237,13 +1241,20 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       // WebKit can silently skip color when color and depth share a blit.
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
-      inView = sees(1, 1.6);
+      inView = sees(1, least);
       // The depth kept is one sample's, a part of a pixel off this one's.
       if (blend) gl.enable(gl.POLYGON_OFFSET_FILL);
       refresh(world, model.set);
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }
+    // Whatever covers a pixel and moves by itself takes its alpha away, which tells the blending that the past is out of place there.
+    const overlay = (alpha: number) => {
+      gl.enable(gl.BLEND);
+      if (blend) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, alpha);
+      else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    };
     if (model.parts.length) {
+      if (blend) overlay(gl.ONE_MINUS_SRC_ALPHA);
       for (const [index, part] of model.parts.entries()) {
         const p = paths?.get(index)?.sample(seconds) ?? part.pose(seconds, action);
         actors.place(p.x, p.z, p.heading, p.altitude, p.bank, p.pitch);
@@ -1261,15 +1272,14 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         }
         gl.uniform1i(at.rigid, 0);
       }
+      gl.disable(gl.BLEND);
     }
     if (current.animate) {
       actors.clear();
       current.animate(actors, seconds, action, driver ? "pilot" : view);
-      if (current.art?.blendAnimation) {
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      }
+      if (current.art?.blendAnimation) overlay(gl.ONE_MINUS_SRC_ALPHA);
       shadeNow(street, actors.vertices());
+      if (blend) overlay(gl.ONE);
       if (near) shade(street, model.live);
       if (current.art?.blendAnimation) gl.disable(gl.BLEND);
     }
@@ -1278,8 +1288,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       const facing = perspective ? Math.atan2(-perspective.basis[6]!, -perspective.basis[8]!) : view.yaw;
       current.mist(actors, seconds, action, { yaw: facing, eye: perspective?.eye, pixel: units, close: !!near, driver: driver?.index });
       gl.depthMask(false);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      overlay(gl.ONE);
       if (near) shade(world, model.haze);
       shadeNow(world, actors.vertices());
       gl.disable(gl.BLEND);
@@ -1303,15 +1312,15 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     if (blend && history) {
       const now: Matrix = perspective
         ? [[0, fx, 0], [3, fy, 0], [6, 1, 0.08], [6, 1, 0]].flatMap(([i, by, off]) => {
-          const [x, y, z] = [0, 1, 2].map(n => perspective.basis[i! + n]! * by!) as [number, number, number], { eye } = perspective;
-          return [x, y, z, -(x * eye[0]! + y * eye[1]! + z * eye[2]!) - off!];
-        })
+            const [x, y, z] = [0, 1, 2].map(n => perspective.basis[i! + n]! * by!) as [number, number, number], { eye } = perspective;
+            return [x, y, z, -(x * eye[0]! + y * eye[1]! + z * eye[2]!) - off!];
+          })
         : [
-          ...[yawX * fx, 0, -yawZ * fx, -view.x * fx],
-          ...[-yawZ * lean * fy, rise * fy, -yawX * lean * fy, (current.camera.centerDepth * lean - current.camera.centerY * rise - panY) * fy],
-          ...[yawZ * rise, lean, yawX * rise, -4.55 * lean].map(v => -v / (120 * reach)),
-          ...[0, 0, 0, 1],
-        ];
+            [yawX * fx, 0, -yawZ * fx, -view.x * fx],
+            [-yawZ * lean * fy, rise * fy, -yawX * lean * fy, (current.camera.centerDepth * lean - current.camera.centerY * rise - panY) * fy],
+            [yawZ * rise, lean, yawX * rise, -4.55 * lean].map(v => -v / (120 * reach)),
+            [0, 0, 0, 1],
+          ].flat();
       const [next, last] = [history[frames & 1]!, history[1 - (frames & 1)]!], { at } = blend;
       gl.bindFramebuffer(gl.FRAMEBUFFER, next.target);
       gl.disable(gl.DEPTH_TEST);
