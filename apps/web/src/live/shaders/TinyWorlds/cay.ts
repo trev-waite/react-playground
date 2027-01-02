@@ -76,7 +76,7 @@ function surf(m: Mesh, t: number, _action?: number, view?: AnimationView) {
   }
   for (const { color, a, b, c, e } of breakers) m.face(color, a, b, c, e);
   // The static background is cached while standing still. Keep the distant ripples in the moving pass.
-  if (view && view !== "pilot" && view.inside) strip(m, 0xff0000, lip, horizon);
+  if (view?.inside) strip(m, 0xff0000, lip, horizon);
 }
 
 const colors = [0xff290c, 0xffb536, 0x0bef84, 0xffbf45, 0xff2121, 0x279bff, 0xffce6c];

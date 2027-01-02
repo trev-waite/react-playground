@@ -111,8 +111,9 @@ void main(){
   mean/=9.;
   vec3 spread=1.25*sqrt(max(vec3(0.),square/9.-mean*mean));
   vec4 old=again*vec4(2.*(uv+from*texel)-1.,2.*nearest-1.,1.);
+  if(keep==0.||old.w<=0.){result=vec4(fresh,shaded);return;}
   vec2 was=.5*old.xy/old.w+.5-from*texel;
-  if(keep==0.||old.w<=0.||was!=clamp(was,vec2(0.),vec2(1.))){result=vec4(fresh,shaded);return;}
+  if(was!=clamp(was,vec2(0.),vec2(1.))){result=vec4(fresh,shaded);return;}
   // Nothing may come out of the past that the picture around this point no longer shows.
   vec3 held=clamp(toTone(before(was,size)),mean-spread,mean+spread);
   float dark=clamp(textureLod(past,was,0.).a,shaded-.34,shaded+.34);

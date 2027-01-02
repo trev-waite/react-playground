@@ -798,8 +798,8 @@ function hang(m: Mesh, t: number, inView: (at: XYZ) => boolean) {
 }
 
 function animate(m: Mesh, t: number, _action?: number, view?: AnimationView) {
-  if (view !== "pilot" && !view?.inside && (view?.zoom ?? CLOSE) < CLOSE) return;
-  const camera = view === "pilot" ? undefined : view?.inside;
+  if (!view?.inside && (view?.zoom ?? CLOSE) < CLOSE) return;
+  const camera = view?.inside;
   // Whatever lies more than a few paces behind the eye is out of sight, whichever way it faces.
   const inView = (at: XYZ) => !camera || at.reduce((sum, v, i) => sum + (v - camera.eye[i]!) * camera.basis[6 + i]!, 0) > -1.5;
   hang(m, t, inView);

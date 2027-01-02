@@ -769,7 +769,7 @@ export const halftone: Diorama = {
   build: brooklyn,
   bodies: [train(0), train(1), train(2), train(3)],
   animate(m, t, a = 0, active) {
-    if (active !== "pilot" && active?.activity) active.activity.draw(m);
+    if (active?.activity) active.activity.draw(m);
     else {
       jumper(m, a);
       net(m, Math.max(0, 1 - Math.abs(a - 0.51) * 16));
@@ -795,7 +795,7 @@ export const halftone: Diorama = {
     m.oval(0, 0.928, -0.162, 0.171, 0.223, 0.094, pink);
     m.place(0, 0);
     m.material = 6;
-    const eye = active !== "pilot" ? active?.inside?.eye : undefined;
+    const eye = active?.pilot ? undefined : active?.inside?.eye;
     for (let i = 0; i < 41; i++) {
       const y = 5.7 - (((t + i * 0.88) * 0.73) % 5.68);
       const x = (i % 2 ? -9.44 : 0.04) + Math.sin(i * 14.1 + t) * 1.46;

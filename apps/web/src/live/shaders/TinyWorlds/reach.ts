@@ -378,7 +378,7 @@ function swallows(m: Mesh, gust: number, eye?: Float32Array) {
 }
 
 function breeze(m: Mesh, time: number, gust = 0, view?: AnimationView) {
-  const eye = view !== "pilot" ? view?.inside?.eye : undefined;
+  const eye = view?.pilot ? undefined : view?.inside?.eye;
   cascade(m, time);
   m.intensity = 1.25;
   for (let i = 0; i < 114; i++) {

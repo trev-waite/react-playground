@@ -744,16 +744,18 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   let cachedAction = 0;
 
   /** The last two finished pictures. Each frame reads one and writes the other. */
-  let history: { target: WebGLFramebuffer; map: WebGLTexture }[] | undefined;
+  let history: Layer[] | undefined;
+  /** A copy of the newest for a cockpit to be drawn over, which the next frame must not take for scenery. */
+  let cover: Layer | undefined;
   let frames = 0, samples = 0;
   let past: Matrix | undefined;
   const again = new Float32Array(16);
   function releaseHistory() {
-    for (const { target, map } of history ?? []) {
+    for (const { target, map } of [...(history ?? []), ...(cover ? [cover] : [])]) {
       gl.deleteFramebuffer(target);
       gl.deleteTexture(map);
     }
-    history = past = undefined;
+    history = cover = past = undefined;
   }
 
   let reflection: { target: WebGLFramebuffer; map: WebGLTexture; depth: WebGLRenderbuffer } | undefined;
@@ -969,6 +971,19 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     height = h;
     allocate();
   }
+  type Layer = { target: WebGLFramebuffer; map: WebGLTexture };
+  /** A finished picture with its softer copies. Leaves its framebuffer bound. */
+  function layer(): Layer {
+    const map = gl.createTexture(), target = gl.createFramebuffer();
+    gl.bindTexture(gl.TEXTURE_2D, map);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(width, height))) + 1, gl.RGBA8, width, height);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, map, 0);
+    return { target, map };
+  }
   function allocate() {
     releaseHistory();
     const { steady } = current.art ?? {}, format = steady ? gl.RGB10_A2 : gl.RGBA8, type = steady ? gl.UNSIGNED_INT_2_10_10_10_REV : gl.UNSIGNED_BYTE;
@@ -995,17 +1010,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, steady ? gl.NEAREST : gl.LINEAR_MIPMAP_LINEAR);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
     if (steady)
-      history = [0, 1].map(() => {
-        const map = gl.createTexture(), target = gl.createFramebuffer();
-        gl.bindTexture(gl.TEXTURE_2D, map);
-        gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(width, height))) + 1, gl.RGBA8, width, height);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, map, 0);
-        return { target, map };
-      });
+      history = [layer(), layer()];
     dirty = true;
   }
 
@@ -1275,7 +1280,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     }
     if (current.animate) {
       actors.clear();
-      current.animate(actors, seconds, action, driver ? "pilot" : view);
+      current.animate(actors, seconds, action, driver ? { pilot: true, inside: driver } : view);
       if (current.art?.blendAnimation) overlay(gl.ONE_MINUS_SRC_ALPHA);
       shadeNow(street, actors.vertices());
       if (blend) overlay(gl.ONE);
@@ -1340,6 +1345,13 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       past = now;
       shown = next.map;
+      if (driver) {
+        cover ??= layer();
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, next.target);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, cover.target);
+        gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        shown = cover.map;
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, composite);
       gl.enable(gl.DEPTH_TEST);
       if (driver) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shown, 0);

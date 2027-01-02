@@ -178,11 +178,12 @@ vec4 mirrored(vec3 p,vec3 v,bool sea){
       float reach_=(5.9*sign(hull.x)-hull.x)/(abs(local.x)>.02?local.x:.02);
       if(off>0.&&reach_>0.){
         float z_=hull.y+local.y*reach_+dot(slope,vec2(40.,-26.)),high=reach_*max(v.y,.01)/max(length(v.xz),.01);
+        vec3 rise_=(high-vec3(6.1,4.6,3.9))/vec3(2.6,2.4,1.5),tall=exp(-rise_*rise_);
         float inside_=step(abs(z_),29.),fade=exp(-reach_*.045)*(.35+.65*smoothstep(-.10,.16,b));
         float lamp_=abs(mod(z_+19.1,4.6)-2.3),flood=abs(mod(z_+26.,18.)-9.),port=abs(mod(z_+26.25,1.5)-.75);
-        vec3 glow_=vec3(1.,.56,.22)*1.5*exp(-lamp_*lamp_*9.)*exp(-pow((high-6.1)/2.6,2.))*step(-17.2,z_)*step(z_,22.4);
-        glow_+=vec3(.60,.82,1.)*.9*exp(-flood*flood*2.2)*exp(-pow((high-4.6)/2.4,2.))*step(-21.,z_)*step(z_,23.);
-        glow_+=vec3(1.,.66,.34)*.8*exp(-port*port*22.)*exp(-pow((high-3.9)/1.5,2.))*step(-26.3,z_)*step(z_,-14.2);
+        vec3 glow_=vec3(1.,.56,.22)*1.5*exp(-lamp_*lamp_*9.)*tall.x*step(-17.2,z_)*step(z_,22.4);
+        glow_+=vec3(.60,.82,1.)*.9*exp(-flood*flood*2.2)*tall.y*step(-21.,z_)*step(z_,23.);
+        glow_+=vec3(1.,.66,.34)*.8*exp(-port*port*22.)*tall.z*step(-26.3,z_)*step(z_,-14.2);
         c+=glow_*inside_*fade*power*(.25+.75*fifth(1.-nv)*2.);
       }
     }
