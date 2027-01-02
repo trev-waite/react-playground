@@ -1,6 +1,6 @@
 import { FULLSCREEN_VERTEX, uniformsOf, whenLinked } from "@/live/kit/glCanvas";
 import { art, FACES, faces, GLYPHS, plan, PLAN } from "./dials";
-import { packGeometry } from "./geometry";
+import { packGeometry, STATIC_BYTES } from "./geometry";
 import { cabinLight } from "./bakes/cabinLight";
 import { charm, hanging, openings, panes, parts, seat, steering, stuff, wheel } from "./interior";
 import { unpackLight } from "./light";
@@ -13,6 +13,8 @@ import { FINISHES, NORMAL_FRAGMENT, NORMAL_VERTEX } from "./surface";
 const f = (v: number) => v.toFixed(4);
 /** The nearest thing drawn, in metres. Depth runs from here to a half, where the city's own begins. */
 const NEAR = 0.05;
+/** How long the page may be held up at a time while the cabin is built, and how long it is left alone between. */
+const SLICE_MS = 6;
 const PROBE = [64, 32] as const, LOOK = 0.6;
 
 const project = `
@@ -792,15 +794,44 @@ export function open(gl: WebGL2RenderingContext): Cabin {
     programs = linked;
   });
 
-  /** Built a part at a time in moments the page has to spare, and sorted by program and by where it stands, so that a view draws only what it faces. */
-  const mesh = new Mesh(20000), bins = new Map<string, Bin>(), list: Part[] = [];
-  let building = 0, timer = 0;
-  const jobs = [["wheel", steering] as const, ["charm", hanging] as const, ...parts.map(part => [undefined, part] as const)];
-  function build() {
-    const [moves, part] = jobs[building++]!;
-    part(mesh);
-    const added = mesh.vertices();
+  const list: Part[] = [];
+  let packed: { bytes: Uint8ClampedArray; indices: Uint32Array }[] = [], timer = 0;
+  /** Builds the cabin, sorted by program and by where it stands, so that a view draws only what it faces. Stops often, for the page to draw between. */
+  function* build() {
+    const bins = new Map<string, Bin>();
+    for (const [moves, part] of [["wheel", steering] as const, ["charm", hanging] as const, ...parts.map(part => [undefined, part] as const)]) {
+      const mesh = new Mesh(20000);
+      part(mesh);
+      yield;
+      yield* sort(mesh.vertices(), moves, bins);
+    }
+    let first = 0, used = 0;
+    for (const { kind, moves, size, data } of bins.values()) {
+      const low = [9, 9, 9], high = [-9, -9, -9];
+      for (let i = 0; i < size; i += 8)
+        for (let axis = 0; axis < 3; axis++) {
+          low[axis] = Math.min(low[axis]!, data[i + axis]!);
+          high[axis] = Math.max(high[axis]!, data[i + axis]!);
+        }
+      if (moves) {
+        // However it turns, it stays within reach of its own middle.
+        const reach = Math.hypot(...low.map((v, axis) => Math.max(high[axis]!, -v))), { at } = { wheel, charm }[moves];
+        for (let axis = 0; axis < 3; axis++) [low[axis], high[axis]] = [at[axis]! - reach, at[axis]! + reach];
+      }
+      yield;
+      for (let from = 0; from < size; from += 24 * 2048) {
+        const { bytes, indices } = packGeometry(data.subarray(from, Math.min(size, from + 24 * 2048)));
+        packed.push({ bytes, indices: Uint32Array.from(indices, i => i + used) });
+        used += bytes.length / STATIC_BYTES;
+        yield;
+      }
+      list.push({ first, size: size / 8, low, high, kind, moves });
+      first += size / 8;
+    }
+  }
+  function* sort(added: Float32Array, moves: Bin["moves"], bins: Map<string, Bin>) {
     for (let i = 0; i < added.length; i += 24) {
+      yield;
       const corners = [0, 8, 16].map(at => Array.from(added.subarray(i + at, i + at + 8))) as Triangle, kind = familyOf(Math.floor(added[i + 6]! / 4 + 0.5));
       // Light is worked out at corners, so each of them needs to know which way it faces.
       if (corners.some(c => !c[7])) {
@@ -824,7 +855,6 @@ export function open(gl: WebGL2RenderingContext): Cabin {
         if (lit && !moves) fillCubes(piece);
       });
     }
-    mesh.clear();
   }
   const cubes = new Uint8Array(ROOM[0] * ROOM[1] * ROOM[2]);
   function fillCubes(corners: Triangle) {
@@ -836,47 +866,35 @@ export function open(gl: WebGL2RenderingContext): Cabin {
         if (x >= 0 && y >= 0 && z >= 0 && x < ROOM[0] && y < ROOM[1] && z < ROOM[2]) cubes[(z * ROOM[1] + y) * ROOM[0] + x] = 255;
       }
   }
-  const spare = (job: () => void) => (timer = window.setTimeout(job, 30));
-  spare(function next() {
-    if (building < jobs.length) build();
-    if (building < jobs.length) spare(next);
-  });
+  const steps = build();
+  let built = false;
+  (function next() {
+    const until = performance.now() + SLICE_MS;
+    while (!built && performance.now() < until) built = !!steps.next().done;
+    if (!built) timer = window.setTimeout(next, SLICE_MS);
+  })();
 
   let made: ReturnType<typeof make> | undefined;
   function make(all: Programs) {
-    while (building < jobs.length) build();
-    clearTimeout(timer);
-    const whole = new Float32Array([...bins.values()].reduce((sum, { size }) => sum + size, 0));
-    let filled = 0;
-    for (const { kind, moves, size, data } of bins.values()) {
-      const low = [9, 9, 9], high = [-9, -9, -9];
-      for (let i = 0; i < size; i += 8)
-        for (let axis = 0; axis < 3; axis++) {
-          low[axis] = Math.min(low[axis]!, data[i + axis]!);
-          high[axis] = Math.max(high[axis]!, data[i + axis]!);
-        }
-      if (moves) {
-        // However it turns, it stays within reach of its own middle.
-        const reach = Math.hypot(...low.map((v, axis) => Math.max(high[axis]!, -v))), { at } = { wheel, charm }[moves];
-        for (let axis = 0; axis < 3; axis++) [low[axis], high[axis]] = [at[axis]! - reach, at[axis]! + reach];
-      }
-      whole.set(data.subarray(0, size), filled);
-      list.push({ first: filled / 8, size: size / 8, low, high, kind, moves });
-      filled += size;
-    }
-    bins.clear();
-    const { bytes, indices } = packGeometry(whole);
     const vao = gl.createVertexArray(), buffer = gl.createBuffer(), elements = gl.createBuffer();
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, packed.reduce((sum, { bytes }) => sum + bytes.length, 0), gl.STATIC_DRAW);
     for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
     gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 24, 12);
     gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 24, 16);
     gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 24, 20);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, packed.reduce((sum, { indices }) => sum + indices.byteLength, 0), gl.STATIC_DRAW);
+    let corner = 0, element = 0;
+    for (const { bytes, indices } of packed) {
+      gl.bufferSubData(gl.ARRAY_BUFFER, corner, bytes);
+      gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, element, indices);
+      corner += bytes.length;
+      element += indices.byteLength;
+    }
+    packed = [];
 
     /** Flat things: where each corner is, where it is on its own face and which face that is, and the way the face runs. */
     const flat = (corners: readonly number[]) => {
@@ -967,7 +985,7 @@ export function open(gl: WebGL2RenderingContext): Cabin {
     const city = ["grain", "bakedLight", "bakedOrigin", "bakedSpan", "streetLight", "streetOrigin", "streetSpan", "seconds", "eye", "car", "map"] as const;
     const common = ["sight", "head", "frame", "probe", "running", "still", "clear", "beams"] as const;
     return {
-      vao, live, glazing, long: indices instanceof Uint32Array, print, map, probe, target, beams, seeking, weave, drops, clear, crowd, buffers: [buffer, elements, live.buffer, glazing.buffer], lit: false,
+      vao, live, glazing, print, map, probe, target, beams, seeking, weave, drops, clear, crowd, buffers: [buffer, elements, live.buffer, glazing.buffer], lit: false,
       ...(Object.fromEntries(families.map(family => [family, { program: all[family], at: uniformsOf(gl, all[family], [...common, "turned", "hub", "weave", "past", "seen", "eye", "car", "had", "drops", "cubes"] as const) }])) as Record<Family, { program: WebGLProgram; at: Record<(typeof common)[number] | "turned" | "hub" | "weave" | "past" | "seen" | "eye" | "car" | "had" | "drops" | "cubes", WebGLUniformLocation | null> }>),
       rear: { program: all.rear, at: uniformsOf(gl, all.rear, [...common, ...city, "turned", "hub", "weave", "rear", "behind", "had"] as const) },
       face: { program: all.face, at: uniformsOf(gl, all.face, [...common, "print", "map", "needles", "readout", "digits", "whereabouts", "attitude"] as const) },
@@ -1085,7 +1103,7 @@ export function open(gl: WebGL2RenderingContext): Cabin {
         gl.uniformMatrix3fv(kit.at.turned, false, moves ? { wheel: turned, charm: swung }[moves] : still);
         gl.uniform3fv(kit.at.hub, moves ? { wheel, charm }[moves].at : [0, 0, 0]);
         if (moving) gl.uniform1f(kit.at.still, 0.35);
-        gl.drawElements(gl.TRIANGLES, part.size, made.long ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, part.first * (made.long ? 4 : 2));
+        gl.drawElements(gl.TRIANGLES, part.size, gl.UNSIGNED_INT, part.first * 4);
         if (moving) gl.uniform1f(kit.at.still, 1);
       }
     }
@@ -1161,7 +1179,7 @@ export function open(gl: WebGL2RenderingContext): Cabin {
       paint(driver, view);
     },
     warm(view, hurry) {
-      if (!programs || warmed === warmth.length || performance.now() < rested) return;
+      if (!programs || !built || warmed === warmth.length || performance.now() < rested) return;
       if (!made) {
         made = make(programs);
         return;
