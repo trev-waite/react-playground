@@ -1161,7 +1161,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         const w = Math.ceil(width / current.art.reflection),
           h = Math.ceil(height / current.art.reflection);
         if (!reflection) {
-          const soft = current.art.softReflection;
+          const soft = !!current.art.softReflection;
           reflection = { sample: layer(w, h, soft), depth: gl.createRenderbuffer(), average: blend ? layer(w, h, soft) : undefined };
           gl.bindTexture(gl.TEXTURE_2D, depth.map);
           gl.bindFramebuffer(gl.FRAMEBUFFER, reflection.sample.target);
