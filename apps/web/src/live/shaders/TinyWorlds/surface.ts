@@ -4,8 +4,11 @@ layout(location=3) in float normalCode;
 out vec3 sculpt;
 vec3 unpackNormal(){
   if(normalCode==0.)return vec3(0.);
-  uint v=uint(normalCode);
-  return (vec3(v&255u,(v>>8u)&255u,v>>16u)-128.)/127.;
+  uint code=uint(normalCode);
+  vec2 at=(vec2(code&4095u,code>>12u)-2048.)/2047.;
+  vec3 n=vec3(at,1.-abs(at.x)-abs(at.y));
+  n.xy-=sign(n.xy)*max(0.,-n.z);
+  return normalize(n);
 }`;
 
 export const NORMAL_FRAGMENT = `

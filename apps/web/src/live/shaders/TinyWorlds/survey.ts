@@ -556,7 +556,7 @@ function outpost(m: Mesh) {
 }
 
 function wind(m: Mesh, time: number, a = 0, mode?: AnimationView) {
-  if (mode !== "pilot") wings(m, time, a);
+  if (!mode?.pilot) wings(m, time, a);
   m.material = 0;
   for (const side of [-1, 1]) {
     const edge = (i: number, k: number): XYZ => [
@@ -566,7 +566,7 @@ function wind(m: Mesh, time: number, a = 0, mode?: AnimationView) {
     ];
     for (let j = 0; j < 20; j++) m.face(flag, edge(j, 0), edge(j, 1), edge(j + 1, 1), edge(j + 1, 0));
   }
-  if (mode === "pilot") return;
+  if (mode?.pilot) return;
   const p = flight(time, a);
   const z = p.z - 0.256 * p.altitude,
     x = p.x + 0.462 * p.altitude;

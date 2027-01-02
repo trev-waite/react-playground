@@ -2,6 +2,23 @@ export type XYZ = [number, number, number];
 
 export const STRIDE = 8;
 
+/**
+ * A direction as a point on an unfolded octahedron, twelve bits each way. Both fit exactly in a float's mantissa, and
+ * steps this fine do not show as contour lines in a polished surface. A direction of no length packs to zero.
+ */
+function packNormal(x: number, y: number, z: number) {
+  const size = Math.abs(x) + Math.abs(y) + Math.abs(z);
+  if (!size) return 0;
+  let u = x / size, v = y / size;
+  if (z < 0) [u, v] = [(1 - Math.abs(v)) * (u < 0 ? -1 : 1), (1 - Math.abs(u)) * (v < 0 ? -1 : 1)];
+  return Math.round(u * 2047) + 2048 + 4096 * (Math.round(v * 2047) + 2048);
+}
+export function unpackNormal(code: number): XYZ {
+  const u = ((code % 4096) - 2048) / 2047, v = (Math.floor(code / 4096) - 2048) / 2047, z = 1 - Math.abs(u) - Math.abs(v), over = Math.max(0, -z);
+  const x = u - Math.sign(u) * over, y = v - Math.sign(v) * over, size = Math.hypot(x, y, z);
+  return [x / size, y / size, z / size];
+}
+
 // Position, pigment, exposure/material and an optional normal share one buffer.
 export class Mesh {
   private buffer: Float32Array;
@@ -44,6 +61,13 @@ export class Mesh {
     }
     this.cursor += count;
   }
+
+  // The same, in the colors it was drawn with.
+  copy(source: Mesh, x: number, y: number, z: number, scale: number) {
+    const start = this.cursor;
+    this.stamp(source, x, y, z, scale, 0, 0, 0);
+    for (let i = start, j = 0; i < this.cursor; i += STRIDE, j += STRIDE) this.buffer.set(source.buffer.subarray(j + 3, j + 6), i + 3);
+  }
   private x = 0;
   private y = 0;
   private z = 0;
@@ -80,6 +104,11 @@ export class Mesh {
     this.zx = -s * u + c * b * v;
     this.zy = s * v + c * b * u;
     this.zz = c * a;
+  }
+
+  /** Stands wherever `other` was last placed. */
+  follow(other: Mesh) {
+    for (const key of ["x", "y", "z", "xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"] as const) this[key] = other[key];
   }
 
   writeTransform(out: Float32Array) {
@@ -119,15 +148,11 @@ export class Mesh {
     out[i + 4] = ((color >> 8) & 255) * scale;
     out[i + 5] = (color & 255) * scale;
     out[i + 6] = light + this.material * 4;
-    // Three signed bytes fit exactly in the float mantissa. Zero selects a flat face.
+    // Zero selects a flat face.
     let packed = 0;
     if (normal) {
       const [u, v, w] = normal;
-      const scale = 127 / (Math.hypot(u, v, w) || 1);
-      const nx = Math.round((this.xx * u + this.xy * v + this.xz * w) * scale) + 128;
-      const ny = Math.round((this.yx * u + this.yy * v + this.yz * w) * scale) + 128;
-      const nz = Math.round((this.zx * u + this.zy * v + this.zz * w) * scale) + 128;
-      if (nx !== 128 || ny !== 128 || nz !== 128) packed = nx + 256 * ny + 65536 * nz;
+      packed = packNormal(this.xx * u + this.xy * v + this.xz * w, this.yx * u + this.yy * v + this.yz * w, this.zx * u + this.zy * v + this.zz * w);
     }
     out[i + 7] = packed;
     this.cursor += STRIDE;

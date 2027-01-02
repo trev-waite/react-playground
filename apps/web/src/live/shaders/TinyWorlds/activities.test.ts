@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { aerodyne } from "./aerodyne";
 import { halftone } from "./halftone";
 import { freeThrows } from "./hoops";
 import { Mesh } from "./mesh";
@@ -32,11 +33,19 @@ test("each selector identifies one scene and each shortcut addresses a real inte
       }
     }
     if (!art) continue;
-    expect(art.fragment).toMatch(/vec3\s+background\s*\(\s*vec2\s+\w+\s*\)/);
-    expect(art.fragment).toMatch(/vec4\s+surface\s*\(\s*vec3\s+\w+\s*,\s*int\s+\w+\s*\)/);
+    expect(art.sky ?? art.fragment).toMatch(/vec3\s+background\s*\(\s*vec2\s+\w+\s*\)/);
     expect(art.post).toMatch(/vec3\s+finish\s*\(\s*vec2\s+\w+\s*,\s*vec3\s+\w+\s*\)/);
-    if (art.prepass) expect(art.fragment).not.toMatch(/\bdiscard\b/);
-    if (art.reflection) expect(art.fragment).toMatch(/texture\s*\(\s*reflected\s*,/);
+    let reflects = false;
+    for (const { fragment, families = [], mirrored = fragment } of [art, ...(art.closeup ? [art.closeup] : [])]) {
+      for (const shader of [fragment, mirrored, ...families.map(family => family.fragment)]) {
+        expect(shader).toMatch(/vec4\s+surface\s*\(\s*vec3\s+\w+\s*,\s*int\s+\w+\s*\)/);
+        if (art.prepass) expect(shader).not.toMatch(/\bdiscard\b/);
+        reflects ||= /texture(?:Lod)?\s*\(\s*reflected\s*,/.test(shader);
+      }
+      const claimed = families.flatMap(family => family.materials);
+      expect(new Set(claimed).size).toBe(claimed.length);
+    }
+    if (art.reflection) expect(reflects).toBe(true);
   }
 });
 
@@ -64,21 +73,22 @@ test("the skiff stays put without input, flies where it looks and stops when let
   expect(at()).toEqual(rest);
 });
 
-test("a boosted skiff stays clear of the outpost and inside its airspace", () => {
-  const craft = hover(glider.pilot, 0);
-  const { floor, radius, ceiling } = glider.pilot.airspace;
-  let peak = 0;
-  for (let i = 0; i < 6000; i++) {
-    craft.aim(i * 0.004, Math.sin(i * 0.0021) * 1.1);
-    craft.advance(1 / 60, false, Math.sin(i * 0.013), 1, true);
-    const [x, y, z] = craft.eye;
-    peak = Math.max(peak, craft.instruments.kmh);
-    expect(Math.hypot(x!, z!)).toBeLessThanOrEqual(radius + 0.001);
-    expect(y! + 0.001).toBeGreaterThanOrEqual(floor(x!, z!));
-    expect(y!).toBeLessThanOrEqual(ceiling + 0.001);
-  }
-  expect(peak).toBeGreaterThan(glider.pilot.cruise * 7.2 * 1.5);
-});
+for (const [name, { pilot }] of Object.entries({ skiff: glider, taxi: aerodyne }))
+  test(`a boosted ${name} stays clear of the ground below and inside its airspace`, () => {
+    const craft = hover(pilot, 0);
+    const { floor, radius, ceiling } = pilot.airspace;
+    let peak = 0;
+    for (let i = 0; i < 6000; i++) {
+      craft.aim(i * 0.004, Math.sin(i * 0.0021) * 1.1);
+      craft.advance(1 / 60, false, Math.sin(i * 0.013), 1, true);
+      const [x, y, z] = craft.eye;
+      peak = Math.max(peak, craft.instruments.kmh);
+      expect(Math.hypot(x!, z!)).toBeLessThanOrEqual(radius + 0.001);
+      expect(y! + 0.001).toBeGreaterThanOrEqual(floor(x!, z!));
+      expect(y!).toBeLessThanOrEqual(ceiling + 0.001);
+    }
+    expect(peak).toBeGreaterThan(pilot.cruise * 7.2 * 1.5);
+  });
 
 test("a frame with no length leaves a skiff resting against its airspace where it is", () => {
   for (let turn = 0; turn < 60; turn++) {

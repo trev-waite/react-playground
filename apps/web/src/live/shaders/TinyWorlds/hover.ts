@@ -8,7 +8,7 @@ const limit = (v: number, max: number) => Math.max(-max, Math.min(max, v));
 
 /** Fly wherever you look. With no input the craft slows to a hover and stays there. */
 export function hover({ kind, color, cruise, airspace }: Flyer, index: number) {
-  const { start, toward, radius, floor, ceiling } = airspace;
+  const { start, toward, radius, floor, ceiling, solid } = airspace;
   const eye = new Float32Array(start);
   const basis = new Float32Array(9);
   const dx = toward[0] - start[0],
@@ -44,7 +44,12 @@ export function hover({ kind, color, cruise, airspace }: Flyer, index: number) {
     if (!driven && Math.hypot(...velocity) < 0.02) velocity.fill(0);
 
     const from = [...eye];
-    for (let i = 0; i < 3; i++) eye[i]! += velocity[i]! * dt;
+    for (let i = 0; i < 3; i++) {
+      eye[i]! += velocity[i]! * dt;
+      if (!solid?.(eye[0]!, eye[1]!, eye[2]!)) continue;
+      eye[i] = from[i]!;
+      velocity[i] = 0;
+    }
     const reach = Math.hypot(eye[0]!, eye[2]!);
     if (reach > radius) {
       eye[0]! *= radius / reach;

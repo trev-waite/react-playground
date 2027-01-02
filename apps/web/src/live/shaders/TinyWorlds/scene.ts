@@ -21,6 +21,8 @@ type Airspace = {
   radius: number;
   floor(x: number, z: number): number;
   ceiling: number;
+  /** Whether a craft here would be inside something. It slides along what it meets. */
+  solid?(x: number, y: number, z: number): boolean;
 };
 
 export type Activity = {
@@ -60,9 +62,36 @@ export type RigidBody = {
   pose(seconds: number, action?: number): Pose;
 };
 
-/** GLSL hooks share world coordinates, shadow samplers and the supersampled color buffer. */
-export interface ArtDirection {
+/** Square material maps drawn once by a fragment shader when a world loads, into the layers of one texture. */
+export interface Finishes {
+  readonly size: number;
+  readonly layers: number;
+  /** Reads `uniform int layer` and `uniform float size`. */
   readonly fragment: string;
+}
+
+/**
+ * Shaders for one set. A graphics chip runs a long shader slowly even where most of it is skipped, so materials
+ * with a lot of code of their own get a program of their own.
+ */
+export interface Shading {
+  /** Shades every material no family claims. */
+  readonly fragment: string;
+  /**
+   * Drawn after the rest, in this order. One that is `moving` is drawn again each frame while the camera rests. One that
+   * is `ground` is left out of the mirror pass, where it would hide all that it ought to reflect.
+   */
+  readonly families?: readonly { readonly materials: readonly number[]; readonly fragment: string; readonly moving?: boolean; readonly ground?: boolean }[];
+  /** Shades every material in the mirror pass, where `mirror` is true. Without it `fragment` does. */
+  readonly mirrored?: string;
+}
+
+/** GLSL hooks share world coordinates, shadow samplers and the supersampled color buffer. */
+export interface ArtDirection extends Shading {
+  /** Holds `background` when `fragment` does not. */
+  readonly sky?: string;
+  /** Shades the finer set and everything that moves in it, once it is drawn. */
+  readonly closeup?: Shading;
   readonly post: string;
   readonly shadows?: boolean;
   /** Horizontal offset toward the sun per unit of elevation. */
@@ -74,8 +103,14 @@ export interface ArtDirection {
   readonly blendAnimation?: boolean;
   /** RG8 visibility atlas. The world maps its own surface coordinates into it. */
   readonly lightMap?: { width: number; height: number; pixels: string };
-  /** Mirror the static set across y=0. */
-  readonly reflection?: boolean;
+  /** Bound to `uniform sampler2DArray finishes`, which the fragment declares. */
+  readonly finishes?: Finishes;
+  /** Mirror the static set across y=0, in an image this many times smaller than the picture. */
+  readonly reflection?: number;
+  /** Keep ever softer copies of that image too, for surfaces too rough to show it sharp. */
+  readonly softReflection?: boolean;
+  /** Blend every picture into the last one, for smooth edges and soft shade where surfaces meet. */
+  readonly steady?: boolean;
 }
 
 /** Y is up. The model sits at y=0, within a 40.5 × 37.5 view at the default scale. */
@@ -109,6 +144,23 @@ export interface Diorama {
     /** Vertical offset of the sharp band, as a fraction of frame height. */
     focus: number;
     frame?: readonly [width: number, height: number];
+    /** How many times wider the set is than a tabletop one. */
+    reach?: number;
+    /** How far a tap zooms in. */
+    closer?: number;
+    /** The tilt-shift blur's share of its usual strength. Less of it makes a set look larger. */
+    softness?: number;
+  };
+  /** Finer geometry inside the set, with its own light, drawn in first person and when zoomed in. */
+  readonly closeup?: {
+    build(mesh: Mesh): void;
+    readonly light: BakedLight;
+    /** What is too small to matter in a reflection or to hide much behind it, so it is drawn once and not three times. */
+    details?(mesh: Mesh): void;
+    /** Parts that stay put while their shader moves them, such as water and screens, then clear ones. */
+    live?(mesh: Mesh): void;
+    /** The part of `mist` that stays put. */
+    haze?(mesh: Mesh): void;
   };
   /** Baked into the static geometry and shadow maps once on entry. */
   build(mesh: Mesh): void;
@@ -117,7 +169,7 @@ export interface Diorama {
   /** Only moving parts go into this scratch buffer. Time pauses offscreen. */
   animate?(mesh: Mesh, seconds: number, action?: number, view?: AnimationView): void;
   /** Translucent particles test against the scene without occluding one another. */
-  mist?(mesh: Mesh, seconds: number, action: number): void;
+  mist?(mesh: Mesh, seconds: number, action: number, sight?: Sight): void;
   /** Additive light geometry, depth tested against the opaque pass. */
   trails?(mesh: Mesh, seconds: number, hidden?: number, action?: number, paths?: Motion): void;
 }
@@ -160,7 +212,11 @@ export function actionClock(scene: Diorama) {
   };
 }
 
-export type AnimationView = "pilot" | { inside?: Pick<FixedCamera, "eye">; activity?: Pick<Activity, "draw"> };
+/** Which way the camera faces, where it stands in first person, how wide a pixel is at the model, whether the finer set is drawn, and which body is being flown. */
+export type Sight = { yaw: number; eye?: ArrayLike<number>; pixel?: number; close?: boolean; driver?: number };
+
+/** What the picture is drawn from. A `pilot` looks out from a body, at `inside`. */
+export type AnimationView = { pilot?: boolean; zoom?: number; inside?: Pick<FixedCamera, "eye" | "basis">; activity?: Pick<Activity, "draw"> };
 export type Camera = {
   footer?: number;
   activity?: Activity;
@@ -171,6 +227,9 @@ export type Camera = {
   x: number;
   y: number;
 };
+
+/** Past this zoom, and in first person, a world's finer set is drawn. */
+export const CLOSE = 1.6;
 
 export function openingView(scene: Diorama): Camera {
   const { yaw, tilt } = scene.camera;

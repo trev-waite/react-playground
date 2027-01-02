@@ -25,7 +25,7 @@ type WakerHost = {
   every: (ms: number, pulse: () => void) => () => void;
 };
 
-type Device = Pick<GPUDevice, "queue" | "lost">;
+type Device = { readonly queue: { submit(work: []): void }; readonly lost: Promise<unknown> };
 
 /**
  * One timer shared by every live device, started only on a machine with a

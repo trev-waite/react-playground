@@ -6,6 +6,7 @@ import { hover, type Cockpit } from "./hover";
 import { pick, pilot, type Ride } from "./pilot";
 import { Stage } from "@/live/kit/Stage/Stage";
 import { createFlick } from "@/live/kit/flick";
+import { keepGpuAwake } from "@/gpu";
 import { startGlCanvas, type GlCanvas } from "@/live/kit/glCanvas";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
@@ -17,7 +18,8 @@ import styles from "./TinyWorlds.module.css";
 const limit = (n: number, max: number) => Math.max(-max, Math.min(max, n));
 const FLIGHT_ASPECT_TOLERANCE = 0.02;
 /** Most pixels the scene is drawn at before the canvas scales it, by how much of the GPU it may take. */
-const PIXELS = { full: 2_100_000, slow: 1_200_000, least: 600_000, flight: 180_000 };
+/** `blended` stands in for `brisk` where each picture is blended into the last, which makes up for the pixels it lacks. */
+const PIXELS = { full: 2_100_000, brisk: 1_700_000, blended: 800_000, slow: 1_000_000, least: 600_000, flight: 180_000 };
 
 type Mode =
   | { kind: "overview" | "zoom" | "walk" }
@@ -61,6 +63,7 @@ function explore(
   const flick = createFlick();
   let engine: ReturnType<typeof renderer> | null = null;
   let surface: GlCanvas | null = null;
+  let rest: (() => void) | undefined;
   let budget = PIXELS.full;
   let slowFrames = 0;
   let continuous = false;
@@ -71,10 +74,11 @@ function explore(
     let next = budget;
     // Ignore the intentional wait between idle frames, including the first frame of a drag.
     if (busy && continuous && !reduced.matches) {
-      const threshold = budget === PIXELS.full ? 25 : 42;
-      slowFrames = Math.max(0, slowFrames + (delta > threshold ? 1 : -2));
+      // The first step holds 45 frames a second: at 60 Hz, that is one late frame in three. Later ones only catch a struggling GPU.
+      const sharp = budget === PIXELS.full, late = delta > (budget <= PIXELS.slow ? 42 : 25);
+      slowFrames = Math.max(0, slowFrames + (late ? (sharp ? 2 : 1) : sharp ? -1 : -2));
       if (slowFrames >= 12) {
-        next = budget === PIXELS.full ? PIXELS.slow : PIXELS.least;
+        next = sharp ? (active.art?.steady ? PIXELS.blended : PIXELS.brisk) : budget === PIXELS.brisk ? PIXELS.slow : PIXELS.least;
         slowFrames = 0;
       }
     } else slowFrames = 0;
@@ -181,8 +185,8 @@ function explore(
       }
       clock.advance(dt, reduced.matches);
       adjustResolution(!showing && (moving || !!held || clock.active), delta);
-      engine.paint(view, seconds, moving, undefined, clock.value, paths);
-      if (playing || (walker && moving)) return true;
+      const unfinished = engine.paint(view, seconds, moving, undefined, clock.value, paths);
+      if (playing || unfinished || (walker && moving)) return true;
       if (reduced.matches) return;
       if (showing) return 28;
       if (moving || held || clock.active) return true;
@@ -196,12 +200,20 @@ function explore(
     },
   );
 
+  /** The least work that reaches the GPU: a fence. */
+  function pulse() {
+    const gl = surface?.gl;
+    gl?.deleteSync(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0));
+    gl?.flush();
+  }
+
   /** Starts the canvas on the world now chosen. */
   function open() {
     const first = active;
     surface?.dispose();
     surface = startGlCanvas(canvas, {
       depth: false,
+      fast: true,
       maxDpr: 2,
       programs: openingShaders(first),
       build(gl, programs) {
@@ -227,6 +239,7 @@ function explore(
         loop.sleep();
       },
     });
+    if (surface) rest ??= keepGpuAwake({ queue: { submit: pulse }, lost: new Promise(() => {}) });
     if (!surface) root.dataset.unavailable = "";
     else if (staging) surface.holdAspect(FLIGHT_ASPECT_TOLERANCE);
   }
@@ -444,13 +457,14 @@ function explore(
   function zoom(x: number, y: number) {
     spin = 0;
     const closer = goal.zoom === 1;
-    goal.zoom = closer ? 2.35 : 1;
+    goal.zoom = closer ? (active.camera.closer ?? 2.35) : 1;
     orbitMode();
     pan(closer ? x : 0, closer ? y : 0);
     root.setAttribute("aria-pressed", String(closer));
     loop.wake();
   }
 
+  const reach = () => active.camera.reach ?? 1;
   function scaleFor(box: DOMRect) {
     return engine?.scaleFor(box.width, box.height, view) ?? viewScale(box.width, box.height, active);
   }
@@ -528,7 +542,7 @@ function explore(
       const body = rider();
       if (body) {
         // Step from the last position, so the view answers at once after it has met its limit.
-        const distance = Math.max(142, held.scale * 12);
+        const distance = Math.max(142, held.scale * 12 * reach());
         body.aim(body.target.yaw - dx / distance, body.target.pitch - dy / distance);
         held.x = event.clientX;
         held.y = event.clientY;
@@ -539,8 +553,8 @@ function explore(
       if (goal.zoom > 1) {
         pan(held.start.x - dx / (held.scale * goal.zoom), held.start.y + dy / (held.scale * goal.zoom));
       } else {
-        goal.yaw = held.start.yaw - dx / (held.scale * 7.5);
-        goal.tilt = tilt(held.start.tilt + dy / (held.scale * 28));
+        goal.yaw = held.start.yaw - dx / (held.scale * 7.5 * reach());
+        goal.tilt = tilt(held.start.tilt + dy / (held.scale * 28 * reach()));
       }
       flick.add({ x: event.clientX, y: event.clientY, at: event.timeStamp });
       loop.wake();
@@ -571,7 +585,7 @@ function explore(
         (rect.top + (rect.height * (1 - (view.footer ?? 0))) / 2 - drag.y) / drag.scale,
       );
     } else if (goal.zoom === 1 && !reduced.matches) {
-      spin = limit(-flick.velocity(event.timeStamp).x / (drag.scale * 7.5), 3.5);
+      spin = limit(-flick.velocity(event.timeStamp).x / (drag.scale * 7.5 * reach()), 3.5);
     }
   }
 
@@ -750,6 +764,7 @@ function explore(
       events.abort();
       loop.stop();
       engine?.dispose();
+      rest?.();
       surface?.dispose();
     },
   };

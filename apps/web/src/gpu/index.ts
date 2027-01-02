@@ -4,6 +4,7 @@ export {
   maskFits,
   viewportMaskSize,
 } from "./textMask";
+export { keepGpuAwake } from "./keepAwake";
 export { createBlurChain } from "./blurChain";
 export { pausableLoop, type PausableLoop } from "./pausableLoop";
 export { bilinearGaussianTaps } from "./gaussian";
