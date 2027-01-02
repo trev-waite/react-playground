@@ -77,8 +77,11 @@ export interface Finishes {
 export interface Shading {
   /** Shades every material no family claims. */
   readonly fragment: string;
-  /** Drawn after the rest, in this order. One that is `moving` is drawn again each frame while the camera rests. */
-  readonly families?: readonly { readonly materials: readonly number[]; readonly fragment: string; readonly moving?: boolean }[];
+  /**
+   * Drawn after the rest, in this order. One that is `moving` is drawn again each frame while the camera rests. One that
+   * is `ground` is left out of the mirror pass, where it would hide all that it ought to reflect.
+   */
+  readonly families?: readonly { readonly materials: readonly number[]; readonly fragment: string; readonly moving?: boolean; readonly ground?: boolean }[];
   /** Shades every material in the mirror pass, where `mirror` is true. Without it `fragment` does. */
   readonly mirrored?: string;
 }
@@ -150,6 +153,8 @@ export interface Diorama {
   readonly closeup?: {
     build(mesh: Mesh): void;
     readonly light: BakedLight;
+    /** What is too small to matter in a reflection or to hide much behind it, so it is drawn once and not three times. */
+    details?(mesh: Mesh): void;
     /** Parts that stay put while their shader moves them, such as water and screens, then clear ones. */
     live?(mesh: Mesh): void;
     /** The part of `mist` that stays put. */

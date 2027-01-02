@@ -11,8 +11,8 @@ import { bay03, bay07, block, nightshift } from "./nightshift";
 import { pedestrians, shoe } from "./pedestrians";
 import { type Shaft, traffic } from "./skyway";
 
-const set = new Mesh(70000);
-block(set);
+const set = new Mesh(140000);
+block(set, new Mesh(140000));
 const roofs = new Rooftops(set.vertices());
 
 test("raindrops fall as fast as Gunn and Kinzer measured", () => {
@@ -77,8 +77,8 @@ test("the taxi banks into its turn just enough, and clears every roof on the way
 test("the coupe that cruises the avenue never jumps, banks as hard as it turns, and touches nothing on its way round", () => {
   const near: [number, number, number][] = [];
   for (const build of [block, metropolis]) {
-    const scenery = new Mesh(125000);
-    build(scenery);
+    const scenery = new Mesh(250000);
+    build(scenery, new Mesh(140000));
     const v = scenery.vertices();
     for (let i = 0; i < v.length; i += STRIDE) if (Math.abs(v[i]!) < 23 && v[i + 2]! > 2.5 && v[i + 2]! < 16 && v[i + 1]! > 0.6 && v[i + 1]! < 5.5) near.push([v[i]!, v[i + 1]!, v[i + 2]!]);
   }
@@ -182,7 +182,7 @@ test("the road off the bridge bends smoothly and clears every building beside it
 test("parked cars stand inside their bay, and traffic on the avenue keeps inside a lane of real width", () => {
   const metres = 2, { near, bay, middle, far } = avenue;
   for (const [build, at] of [[coupe, bay07], [parked, bay03]] as const) {
-    const car = new Mesh(70000);
+    const car = new Mesh(140000);
     car.place(at.x, at.z, at.heading);
     build(car);
     const z = car.vertices().filter((_, i) => i % STRIDE === 2);

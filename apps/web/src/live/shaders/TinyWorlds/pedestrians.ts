@@ -1,7 +1,7 @@
 import { curb } from "./avenue";
 import { turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
-import { canopy, figure, leg, type Look, spokes } from "./people";
+import { canopy, figure, leg, type Look, shade, spokes } from "./people";
 import type { RigidBody } from "./scene";
 
 /** Two paces, in model units, and the share of it each shoe spends on the ground. */
@@ -19,9 +19,9 @@ export function shoe(travel: number, side: number) {
 interface Walker { left: number; right: number; z: number; depth: number; speed: number; from: number; umbrella: number; clear: boolean; look: Look }
 const walkers: readonly Walker[] = [
   { left: -8.3, right: -1.1, z: 0.66, depth: 0.5, speed: 0.66, from: 9.4, umbrella: 0xdfeef2, clear: true, look: { coat: 0x2b3138, skin: 0xb98468, hair: 0x15110f, cut: "parka", hood: true, mask: 0x1b1e22, glow: 0x35e0ff, pack: 0x1d2024 } },
-  { left: 3.4, right: 9.3, z: 0.58, depth: 0.5, speed: 0.6, from: 2.6, umbrella: 0x15181c, clear: false, look: { coat: 0x7d6743, skin: 0xc8977a, hair: 0x17120f, cut: "trench" } },
-  { left: -3, right: 5.3, z: 7, depth: 0.34, speed: 0.72, from: 6, umbrella: 0xdfeef2, clear: true, look: { coat: 0x24414d, skin: 0xd0a184, hair: 0x6e2f5c, cut: "trench", long: true, mask: 0xc9ccc8 } },
-  { left: -7.6, right: -0.9, z: 0.5, depth: 0.84, speed: 0.7, from: 14.4, umbrella: 0x7c1d1f, clear: false, look: { coat: 0xa3741d, skin: 0x8a5a42, hair: 0x0f0d0c, cut: "parka", glow: 0xff4d8a, pack: 0x26282c } },
+  { left: 3.4, right: 9.3, z: 0.58, depth: 0.5, speed: 0.6, from: 2.6, umbrella: 0x15181c, clear: false, look: { coat: 0x4b4d45, skin: 0xc8977a, hair: 0x17120f, cut: "trench", hood: true, mask: 0x17191c, glow: 0xffb23a } },
+  { left: -3, right: 5.3, z: 7, depth: 0.34, speed: 0.72, from: 6, umbrella: 0xdfeef2, clear: true, look: { coat: 0x24414d, skin: 0xd0a184, hair: 0x6e2f5c, cut: "trench", hood: true, mask: 0x24272b, glow: 0xff4d8a, pack: 0x1f2226 } },
+  { left: -7.6, right: -0.9, z: 0.5, depth: 0.84, speed: 0.7, from: 14.4, umbrella: 0x7c1d1f, clear: false, look: { coat: 0xa3741d, skin: 0x8a5a42, hair: 0x0f0d0c, cut: "parka", hood: true, mask: 0x1a1c1f, glow: 0x35e0ff, pack: 0x26282c } },
 ];
 
 /** Round a long oval on the pavement. */
@@ -38,6 +38,13 @@ function lap({ left, right, z, depth, speed, from }: Walker, t: number) {
   const a = (s - 2 * length - Math.PI * r) / r;
   return at(left + r - r * Math.sin(a), z + r - r * Math.cos(a), -Math.PI / 2 + a);
 }
+
+/** What stands on the quay between the walkers: the cart, and each wheel of the motorbike. */
+const standing = [
+  [-5.6, 10.3, 1.1, 0.75, 0],
+  ...[-0.45, 0.52].map(ahead => [-8.9 + ahead * Math.sin(0.95), 8.75 + ahead * Math.cos(0.95), 0.11, 0.2, 0.95] as const),
+  [-8.9, 8.75, 0.3, 0.72, 0.95],
+] as const;
 
 const bob = (travel: number) => 0.009 * Math.cos((2 * turn * travel) / stride);
 
@@ -58,8 +65,16 @@ export const pedestrians: readonly RigidBody[] = walkers.map(walker => ({
 /** The legs, and the clear umbrellas, which have to blend over what is behind them. */
 export function strides(m: Mesh, t: number) {
   const people = walkers.map(walker => ({ walker, ...lap(walker, t) }));
+  m.place(0, 0);
+  for (const [x, z, wide, deep, angle] of standing) shade(m, [x, curb + 0.003, z], wide, deep, angle, 1);
   for (const { x, z, heading, travel } of people) {
     const up = bob(travel);
+    m.place(x, z, heading, curb);
+    shade(m, [0, 0.004, 0], 0.2, 0.26, 0, 0.55);
+    for (const s of [0, 1]) {
+      const { forward, lift } = shoe(travel, s);
+      shade(m, [s ? 0.05 : -0.05, 0.005, forward + 0.026], 0.06, 0.105, 0, 1 - 9 * lift);
+    }
     m.place(x, z, heading, curb + up);
     for (const s of [0, 1]) {
       const { forward, lift } = shoe(travel, s), u = s ? 0.05 : -0.05;

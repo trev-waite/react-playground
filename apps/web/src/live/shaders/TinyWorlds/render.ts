@@ -3,7 +3,7 @@ import { FULLSCREEN_VERTEX, beginLink, renderScale, uniformsOf, whenLinked, type
 import { COCKPIT_FRAGMENT, COCKPIT_VERTEX } from "./cockpit";
 import type { Cockpit } from "./hover";
 import { HORIZON, PLINTH, SKY_PANEL } from "./horizon";
-import { packGeometry, sortByFamily, STATIC_BYTES } from "./geometry";
+import { packGeometry, type Patch, sortByFamily, sortByPlace, STATIC_BYTES, worth } from "./geometry";
 import { unpackLight, type BakedLight } from "./light";
 import { Mesh, STRIDE } from "./mesh";
 import { CLOSE, framing, viewScale, type ArtDirection, type Camera, type Diorama, type Finishes, type Motion, type RigidBody, type Shading } from "./scene";
@@ -515,7 +515,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   gl.activeTexture(gl.TEXTURE0);
   type Span = { first: number; size: number };
   /** A span sorted by family, with how much of it each takes. */
-  type Section = Span & { sizes: readonly number[] };
+  type Section = Span & { sizes: readonly number[]; patches?: readonly Patch[] };
   type Part = Section & { pose: RigidBody["pose"]; transform: Float32Array };
   type Model = {
     geometry: ReturnType<typeof upload>;
@@ -525,6 +525,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     parts: Part[];
     beyond?: Section;
     closeup?: Section;
+    details?: Section;
     live?: Section;
     haze?: Section;
   };
@@ -580,6 +581,24 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       current.lighting === "emissive" ? 2 : 1,
     );
   }
+  /** Whether any of a box can be seen in the picture being drawn. Without it everything is drawn. */
+  /** How many of a patch's vertices can be seen. */
+  let inView: ((patch: Patch) => number) | undefined;
+  /** Draws what of a section can be seen: all of it, or one family's share. Neighbors in the buffer go together. */
+  function drawSeen({ first, size, patches }: Section, family?: number) {
+    if (!patches || !inView) return draw({ first, size });
+    let from = 0, to = 0;
+    for (const patch of patches) {
+      const seen = family === undefined || patch.family === family ? inView(patch) : 0;
+      if (!seen) continue;
+      if (patch.first !== to) {
+        if (to > from) draw({ first: first + from, size: to - from });
+        from = patch.first;
+      }
+      to = patch.first + seen;
+    }
+    if (to > from) draw({ first: first + from, size: to - from });
+  }
   /** Runs `paintIt` once for each of a kit's programs that has something to draw, on the share that is its own. */
   function byFamily({ shaders }: Kit, sizes: readonly number[], paintIt: (share: Span, shader: Kit["shaders"][number], family: number) => void) {
     let first = 0;
@@ -592,14 +611,18 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       first += size;
     }
   }
+  function drawShare(section: Section, { first, size }: Span, family: number) {
+    if (section.patches) drawSeen(section, family);
+    else draw({ first: section.first + first, size });
+  }
   function shade(kit: Kit, section: Section | undefined) {
-    if (section) byFamily(kit, section.sizes, ({ first, size }) => draw({ first: section.first + first, size }));
+    if (section) byFamily(kit, section.sizes, (share, _, family) => drawShare(section, share, family));
   }
   /** Shades what moves in the static set over the picture kept of it. */
-  function refresh(kit: Kit, { first, sizes }: Section) {
+  function refresh(kit: Kit, section: Section) {
     gl.depthFunc(gl.LEQUAL);
-    byFamily(kit, sizes, (share, _, family) => {
-      if (kit.families?.[family - 1]?.moving) draw({ first: first + share.first, size: share.size });
+    byFamily(kit, section.sizes, (share, _, family) => {
+      if (kit.families?.[family - 1]?.moving) drawShare(section, share, family);
     });
     gl.depthFunc(gl.LESS);
   }
@@ -784,29 +807,32 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   }
   function assemble(next: Diorama): Model {
     const mesh = new Mesh(next.triangles ?? 25000);
-    const section = (add: (mesh: Mesh) => void, kit?: Kit): Section => {
+    // A set far wider than the view is sorted into squares, so the ones out of sight can be left out.
+    const large = (next.camera.reach ?? 1) > 1;
+    const section = (add: (mesh: Mesh) => void, kit?: Kit, cell = 0): Section => {
       const first = mesh.vertices().length;
       mesh.place(0, 0);
       mesh.intensity = 1;
       mesh.material = 0;
       add(mesh);
       const added = mesh.vertices().subarray(first);
-      return { first: first / STRIDE, size: added.length / STRIDE, sizes: sortByFamily(added, kit?.families) };
+      const sizes = sortByFamily(added, kit?.families);
+      return { first: first / STRIDE, size: added.length / STRIDE, sizes, patches: large && cell ? sortByPlace(added, sizes, cell) : undefined };
     };
-    const maybe = (add: ((mesh: Mesh) => void) | undefined, kit?: Kit) => add && section(add, kit);
+    const maybe = (add: ((mesh: Mesh) => void) | undefined, kit?: Kit, cell?: number) => add && section(add, kit, cell);
     let table = 0;
     const set = section(m => {
       if ((!next.art || next.art.table) && next.lighting !== "emissive")
         m.face(0xefece4, [-24, -1.31, 20], [24, -1.31, 20], [24, -1.31, -20], [-24, -1.31, -20]);
       table = m.vertices().length;
       next.build(m);
-    }, active.world);
+    }, active.world, 38);
     const glazing = section(m => next.glass?.(m));
     const fit = framing(mesh.vertices().subarray(table));
     const parts = (next.bodies ?? []).map(body => ({ ...section(m => body.build(m), active.street), pose: body.pose, transform: new Float32Array(16) }));
     const beyond = maybe(next.walk?.beyond, active.world);
-    const closeup = maybe(next.closeup?.build, active.street), live = maybe(next.closeup?.live, active.street), haze = maybe(next.closeup?.haze, active.world);
-    return { geometry: upload(mesh.vertices()), set, glazing, fit, parts, beyond, closeup, live, haze };
+    const closeup = maybe(next.closeup?.build, active.street, 7), details = maybe(next.closeup?.details, active.street, 7), live = maybe(next.closeup?.live, active.street), haze = maybe(next.closeup?.haze, active.world);
+    return { geometry: upload(mesh.vertices()), set, glazing, fit, parts, beyond, closeup, details, live, haze };
   }
   function load(next: Diorama) {
     prepare(next);
@@ -1010,8 +1036,38 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.uniform2f(camera.center, current.camera.centerY, current.camera.centerDepth);
       gl.uniform4f(camera.view, Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.tilt), Math.sin(view.tilt));
     }
+    // The same projection as the vertex shader's, for the corners of a box. A box is out of sight when every corner lies past the same edge.
+    const fx = (2 * (perspective ? focal : scale * view.zoom)) / width, fy = (2 * (perspective ? focal : scale * view.zoom)) / height;
+    const yawX = Math.cos(view.yaw), yawZ = Math.sin(view.yaw), rise = Math.cos(view.tilt), lean = Math.sin(view.tilt), panY = view.y - height * (view.footer ?? 0) * 0.5 * units;
+    // `coarse` is how many of the picture's pixels one of the target's covers.
+    const sees = (flip: number, coarse: number) => (patch: Patch) => {
+      const { low, high } = patch;
+      let left = 0, right = 0, under = 0, over = 0, behind = 0;
+      for (let i = 0; i < 8; i++) {
+        const x = (i & 1 ? high : low)[0], y = (i & 2 ? high : low)[1] * flip, z = (i & 4 ? high : low)[2];
+        let u, v, w = 1;
+        if (perspective) {
+          const { basis, eye } = perspective, dx = x - eye[0]!, dy = y - eye[1]!, dz = z - eye[2]!;
+          u = (dx * basis[0]! + dy * basis[1]! + dz * basis[2]!) * fx;
+          v = (dx * basis[3]! + dy * basis[4]! + dz * basis[5]!) * fy;
+          w = dx * basis[6]! + dy * basis[7]! + dz * basis[8]!;
+          if (w < 0.08) behind++;
+        } else {
+          u = (x * yawX - z * yawZ - view.x) * fx;
+          v = ((y - current.camera.centerY) * rise - (x * yawZ + z * yawX - current.camera.centerDepth) * lean - panY) * fy;
+        }
+        if (u < -w) left++;
+        if (u > w) right++;
+        if (v < -w) under++;
+        if (v > w) over++;
+      }
+      if (left === 8 || right === 8 || under === 8 || over === 8 || behind === 8) return 0;
+      if (!perspective) return worth(patch, coarse / (scale * view.zoom));
+      const { eye } = perspective, past = (axis: 0 | 1 | 2, at: number) => Math.max(low[axis] - at, 0, at - high[axis]);
+      return worth(patch, (coarse * Math.hypot(past(0, eye[0]!), past(1, eye[1]! * flip), past(2, eye[2]!))) / focal);
+    };
     const base = world.shaders[0]!, camera = base.at;
-    const detail = near ? model.closeup : undefined;
+    const detail = near ? model.closeup : undefined, trifles = near ? model.details : undefined;
     // Reuse the static color and depth while the camera is still.
     if (dirty || moving) {
       if (current.art?.reflection) {
@@ -1037,10 +1093,13 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         gl.viewport(0, 0, w, h);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        inView = sees(-1, 1.6 * current.art.reflection);
         for (const [kit, section] of [[world, model.set], [street, detail]] as const) {
           if (!section) continue;
           gl.useProgram(kit.mirror!.program);
-          draw(section);
+          byFamily({ ...kit, shaders: kit.shaders.map(() => kit.mirror!) }, section.sizes, (share, _, family) => {
+            if (!kit.families[family - 1]?.ground) drawShare(section, share, family);
+          });
         }
         if (current.art.softReflection) {
           gl.activeTexture(gl.TEXTURE3);
@@ -1049,6 +1108,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         }
         gl.viewport(0, 0, width, height);
       }
+      inView = sees(1, 1.6);
       gl.bindFramebuffer(gl.FRAMEBUFFER, moving ? composite : background);
       if (emissive) gl.clearColor(0, 0, 0, 0);
       else gl.clearColor(239 / 255, 236 / 255, 228 / 255, 1);
@@ -1056,8 +1116,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       if (shape) {
         gl.colorMask(false, false, false, false);
         gl.useProgram(shape.program);
-        draw(model.set);
-        if (detail) draw(detail);
+        drawSeen(model.set);
+        if (detail) drawSeen(detail);
         gl.colorMask(true, true, true, true);
         gl.depthFunc(gl.LEQUAL);
       }
@@ -1066,6 +1126,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         shade(world, model.set);
         shade(world, model.beyond);
         shade(street, detail);
+        shade(street, trifles);
       }
       if (emissive || current.art || perspective) {
         if (perspective) gl.depthFunc(gl.LEQUAL);
@@ -1082,6 +1143,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       if (!perspective) {
         shade(world, model.set);
         shade(street, detail);
+        shade(street, trifles);
       }
       if (shape && !perspective) gl.depthFunc(gl.LESS);
       if (model.glazing.size) {
@@ -1101,6 +1163,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       // WebKit can silently skip color when color and depth share a blit.
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+      inView = sees(1, 1.6);
       refresh(world, model.set);
     }
     if (model.parts.length) {

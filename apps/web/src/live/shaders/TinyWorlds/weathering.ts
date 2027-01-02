@@ -73,13 +73,16 @@ vec3 concrete(vec2 uv){
   return vec3(height,.74+.24*(fine-.5)-.14*(broad-.5),tone);
 }
 vec3 asphalt(vec2 uv){
-  vec3 big=stones(uv,44.),small=stones(uv+.31,92.);
-  float chip=(1.-smoothstep(.2,.62,big.x))*step(.3,big.z);
-  float grit=1.-smoothstep(.1,.6,small.x);
-  float broad=fbm(uv,vec2(3.)),split=cracks(uv+.2,3.);
-  float height=.3+.34*chip+.2*grit+.12*broad-.5*split;
-  float tone=.3+.3*chip*big.z+.14*grit*small.z+.3*(broad-.5)-.16*split;
-  return vec3(height,.86-.16*chip,tone);
+  // Chippings a centimeter across in worn bitumen, patched, sealed along its cracks and polished where wheels run.
+  vec3 chip=stones(uv,150.);
+  float stone=(1.-smoothstep(.2,.6,chip.x))*step(.35,chip.z),fine=fbm(uv,vec2(190.));
+  float broad=fbm(uv,vec2(3.)),mid=fbm(uv+.5,vec2(14.));
+  vec2 lot=uv*vec2(2.,3.)+.17,cell=mod(floor(lot),vec2(2.,3.)),in_=fract(lot);
+  float mended=step(.60,hash(cell+3.3)),rim=min(min(in_.x,1.-in_.x)*1.5,min(in_.y,1.-in_.y)),seal=mended*(1.-smoothstep(.010,.022,abs(rim-.05))),inside=mended*step(.05,rim);
+  float split=max(cracks(uv+.2,3.),.7*cracks(uv+.6,8.));
+  float height=.4+.10*stone+.10*fine+.16*broad-.34*split+.07*inside+.10*seal;
+  float tone=.34+.20*stone*chip.z+.16*(fine-.5)+.42*(broad-.5)+.22*(mid-.5)-.20*split-.10*inside-.24*seal;
+  return vec3(height,.86-.10*stone-.3*seal,tone);
 }
 vec3 steel(vec2 uv){
   // Pressed ribs under old paint. A tone below a half is rust.
@@ -112,11 +115,11 @@ vec3 paving(vec2 uv){
   vec2 side=min(f,1.-f);
   float face=smoothstep(.008,.034,min(side.x,side.y));
   float fine=fbm(uv,vec2(64.)),broad=fbm(uv,vec2(4.)),own=hash(id+2.5);
-  float pit=(1.-smoothstep(.1,.3,stones(uv,58.).x))*.3;
-  float height=.16+face*(.6+.08*own)+.16*fine-pit*.3;
-  float gum=(1.-smoothstep(.16,.24,stones(uv+.13,17.).x))*step(.8,stones(uv+.13,17.).z);
-  float tone=mix(.16,.44+.26*(own-.5)+.72*(broad-.5)+.26*(fine-.5)-.14*pit-.16*gum,face);
-  return vec3(height,.74+.3*(fine-.5),tone);
+  // Dirt gathers toward each joint, old spills spread across several slabs, and a few have cracked.
+  float split=cracks(uv+.3,4.)*step(.62,hash(id+6.1)),edge=smoothstep(.0,.17,min(side.x,side.y)),spill=smoothstep(.50,.66,fbm(uv+.71,vec2(5.,6.)));
+  float height=.3+face*(.42+.07*own)+.14*fine-.3*split;
+  float tone=mix(.14,.46+.30*(own-.5)+.5*(broad-.5)+.24*(fine-.5)-.16*spill-.24*split,face)*mix(.72,1.,edge);
+  return vec3(height,.74+.3*(fine-.5)-.14*spill,tone);
 }
 vec3 plating(vec2 uv){
   // Split the sheet again and again into smaller panels, each a touch proud of or behind its neighbor.

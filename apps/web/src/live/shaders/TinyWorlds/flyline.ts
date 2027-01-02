@@ -10,7 +10,7 @@ import type { Shaft } from "./skyway";
 
 const { lacquer, carbon, plating, rubber, lamp } = materials;
 
-const body = 0xb4b8bc, black = 0x0d0e10, stripe = 0xe0301a, alloy = 0x9a9da0, smoke = 0x0a0f12;
+const body = 0xa4a9ae, black = 0x0d0e10, stripe = 0xe0301a, alloy = 0x9a9da0, smoke = 0x0a0f12;
 const ice = 0xe6f4ff, tail = 0xff1a10, lift = 0xff7a2e;
 
 const nose = 1.1, stern = -1.1;
@@ -192,7 +192,6 @@ function trim(m: Mesh) {
   panel(m, black, onNose, span(0.015, 0.075, 2), () => across, 0.014);
   inlay(m, black, onNose, across.map(f => [f, 0.6] as const), 0.0048, 0.002);
   inlay(m, black, onTail, across.map(f => [f, 0.47] as const), 0.0048, 0.002);
-  for (const z of [0.92, 0.955]) inlay(m, black, onDeck, [[0.05, z], [0.15, z - 0.004]], 0.009, 0.002);
   inlay(m, black, onDeck, [[0.07, 0.478], [0.25, 0.44]], 0.02, 0.002);
   inlay(m, black, onFlank, Array.from({ length: 17 }, (_, i) => [0.315 + 0.024 * Math.sin((turn * i) / 16), 0.5 + 0.024 * Math.cos((turn * i) / 16)] as const), 0.0032, 0.002);
   m.material = plating;
@@ -209,7 +208,7 @@ function trim(m: Mesh) {
   inlay(m, black, onFlank, up(0.39, 0.16, 1, -0.02), shut);
   inlay(m, black, onFlank, up(-0.17, 0.16, 1, -0.05), shut);
   inlay(m, black, onFlank, span(0.39, -0.17, 8).map(z => [up(z, 0.16, 1)[0]![0], z] as const), shut);
-  inlay(m, black, onDeck, [[0, 1.0], [0.08, 0.998], [0.14, 0.985], [0.18, 0.96], [0.206, 0.92], [0.222, 0.86], [0.24, 0.72], [0.255, 0.58], [0.27, 0.48]], shut);
+  inlay(m, black, onDeck, [[0, 0.985], [0.17, 0.985], [0.2, 0.965], [0.215, 0.86], [0.235, 0.72], [0.252, 0.58], [0.27, 0.48]], shut);
   inlay(m, black, onFlank, [[0.352, -0.06], [0.35, 0.03]], 0.014, 0.003);
   // Two stripes along the doors, the lower one wide, broken where a name would be.
   m.material = lacquer;
@@ -240,7 +239,7 @@ function trim(m: Mesh) {
   });
 }
 
-/** Two round lamps standing up at the ends of the wings, each with four points of light in a ring. */
+/** Two round lamps standing up at the ends of the wings. */
 function face(m: Mesh) {
   m.material = lacquer;
   panel(m, body, onNose, span(0, 1, 10), () => across);
@@ -253,7 +252,7 @@ function face(m: Mesh) {
   m.intensity = 0.7;
   inlay(m, ice, onNose, span(0.6, 0.9, 5).map(f => [f, 0.45] as const), 0.009, 0.005);
   m.intensity = 1;
-  const middleOf: XYZ = [0.315, 0.338, 0.93], aim: XYZ = [0.1, 0.4, 0.911];
+  const middleOf: XYZ = [0.313, 0.33, 0.918], aim: XYZ = [0.1, 0.4, 0.911];
   both(side => {
     const u: XYZ = [1, 0, -0.1097], v: XYZ = [-0.0437, 0.9153, -0.397];
     const at = (r: number, a: number, out: number): XYZ => side([0, 1, 2].map(k => middleOf[k]! + r * (Math.cos(a) * u[k]! + 1.06 * Math.sin(a) * v[k]!) + aim[k]! * out) as XYZ);
@@ -273,17 +272,19 @@ function face(m: Mesh) {
     m.material = plating;
     lathe(0xb9bdc0, [[0.057, 0.005], [0.053, 0.008], [0.05, 0.002]]);
     m.material = lacquer;
-    lathe(smoke, [[0.05, 0.002], [0.036, 0.01], [0.018, 0.015], [0.0005, 0.016]]);
+    lathe(smoke, [[0.05, 0.002], [0.047, -0.004]]);
+    // A bowl of bright metal behind a projector, in a ring that stays lit by day.
+    m.material = plating;
+    lathe(0xdfe4e6, [[0.0405, 0.001], [0.036, -0.012], [0.029, -0.02], [0.021, -0.024]]);
+    lathe(0x24282b, [[0.021, -0.026], [0.021, 0.002], [0.0185, 0.004], [0.0165, 0.002]]);
     m.material = lamp;
-    lathe(ice, [[0.0485, 0.0045], [0.044, 0.0085]]);
-    for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-      const a = Math.atan2(j * 0.7, i), r = 0.026;
-      const dot = Array.from({ length: 10 }, (_, k): XYZ => {
-        const b = (turn * k) / 10, x = r * Math.cos(a) + 0.0088 * Math.cos(b), y = r * Math.sin(a) + 0.0088 * Math.sin(b);
-        return at(Math.hypot(x, y), Math.atan2(y, x), 0.0175);
-      });
-      for (let k = 1; k < 9; k++) m.face(ice, dot[0]!, dot[k]!, dot[k + 1]!);
-    }
+    m.intensity = 0.85;
+    lathe(ice, [[0.047, 0.001], [0.0455, 0.005], [0.042, 0.005], [0.0405, 0.001]]);
+    m.intensity = 1;
+    lathe(ice, [[0.0165, 0.002], [0.011, 0.0065], [0.0005, 0.009]], 18);
+    m.intensity = 0.45;
+    lathe(ice, [[0.033, -0.0155], [0.027, -0.0205]]);
+    m.intensity = 1;
   });
 }
 
@@ -302,11 +303,11 @@ function rump(m: Mesh) {
   m.intensity = 1;
 }
 
-/** In the air the wheels fold flat, outer face down, and lift on a ring of light between five broad spokes. */
+/** Turbines fill the arches where wheels were, leaning out at the top, with five broad spokes over a ring of light. */
 function rings(m: Mesh) {
   for (const { z, r } of axles)
     both(side => {
-      const tip = 0.46, c = Math.cos(tip), s = Math.sin(tip), hub: XYZ = [half(z) - 0.075, 0.145, swept(half(z), z)];
+      const tip = 1.4, c = Math.cos(tip), s = Math.sin(tip), hub: XYZ = [half(z) - 0.072, 0.16, swept(half(z), z)];
       // `down` runs along the axle, which leans out so the face can be seen from the pavement.
       const at = (q: number, a: number, down: number): XYZ => {
         const x = q * Math.cos(a);
@@ -327,7 +328,7 @@ function rings(m: Mesh) {
       };
       const rim = r * 0.74;
       m.material = rubber;
-      lathe(black, [[rim, -0.05], [r * 0.93, -0.052], [r, -0.036], [r, 0.036], [r * 0.93, 0.052], [rim, 0.05]]);
+      lathe(black, [[rim, -0.05], [r * 0.9, -0.052], [r * 0.97, -0.03], [r * 0.97, 0.03], [r * 0.9, 0.05], [rim, 0.05]]);
       m.material = plating;
       lathe(0xc9cdd0, [[rim, 0.05], [rim - 0.005, 0.054], [rim - 0.012, 0.046], [rim - 0.014, -0.03]]);
       lathe(0x1c1f22, [[rim, -0.05], [0.001, -0.05]], 20);
@@ -426,7 +427,7 @@ export function beams(seconds: number): Shaft[] {
   const at = (side: number, y: number, ahead: number): XYZ => frame.point(side, y, ahead);
   return [
     ...[-0.316, 0.316].map((side): Shaft => [at(side, 0.34, 1), at(side * 1.6, -0.5, 5.4), 0.05, 0.6, 0.15, true]),
-    ...axles.flatMap(({ z: ahead }) => [-1, 1].map((side): Shaft => [at(side * 0.42, 0.1, ahead), at(side * 0.5, -0.75, ahead), 0.1, 0.2, 0.4, false])),
+    ...axles.flatMap(({ z: ahead }) => [-1, 1].map((side): Shaft => [at(side * 0.42, 0.1, ahead), at(side * 0.5, -0.95, ahead), 0.09, 0.24, 0.9, false])),
   ];
 }
 

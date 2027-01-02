@@ -106,6 +106,11 @@ export class Mesh {
     this.zz = c * a;
   }
 
+  /** Stands wherever `other` was last placed. */
+  follow(other: Mesh) {
+    for (const key of ["x", "y", "z", "xx", "xy", "xz", "yx", "yy", "yz", "zx", "zy", "zz"] as const) this[key] = other[key];
+  }
+
   writeTransform(out: Float32Array) {
     out[0] = this.xx;
     out[1] = this.yx;

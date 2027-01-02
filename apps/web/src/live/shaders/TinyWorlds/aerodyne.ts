@@ -160,8 +160,8 @@ export function parked(m: Mesh) {
 }
 
 const loop = { x: 6.9, z: 1.8, radius: 5.6 };
-/** Model units each second: 29 km/h, unhurried for something that flies. */
-const pace = 4;
+/** Model units each second: 22 km/h, unhurried for something that flies. */
+const pace = 3;
 /** Sideways pull in a level turn needs this much lean, whatever the craft weighs. */
 export const lean = (speed: number, radius: number) => Math.atan(speed ** 2 / (radius * gravity));
 
@@ -172,9 +172,9 @@ export function circuit(seconds: number): Pose {
     x: loop.x + loop.radius * s,
     z: loop.z + loop.radius * c,
     heading: a + Math.PI / 2,
-    altitude: 9.6 - 2.5 * c,
+    altitude: 13.4 - 1.5 * c,
     bank: -lean(pace, loop.radius),
-    pitch: -Math.atan((2.5 * s) / loop.radius),
+    pitch: -Math.atan((1.5 * s) / loop.radius),
   };
 }
 

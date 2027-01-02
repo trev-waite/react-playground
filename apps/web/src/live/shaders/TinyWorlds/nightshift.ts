@@ -2,7 +2,7 @@ import { aerodyne, circuit, parked } from "./aerodyne";
 import { avenue, crossings, curb } from "./avenue";
 import { metropolisLight } from "./bakes/metropolisLight";
 import { nightshiftLight } from "./bakes/nightshiftLight";
-import { dice, disc, rod, slab, stroke, strip, turn, turned } from "./craft";
+import { dice, rod, slab, stroke, turn, turned } from "./craft";
 import { Cable, drips, rain, rigging, Rooftops, steam } from "./downpour";
 import { amber, cyan, grow, iron, pink, red, round, shaft, soot, vault, violet, zinc } from "./highrise";
 import { Mesh, type XYZ } from "./mesh";
@@ -11,40 +11,18 @@ import { pedestrians, strides } from "./pedestrians";
 import { arrow, bottle, bulkhead, cabinet, caddy, carton, cook, litter, posters, pot, ramen, sack, sitter } from "./props";
 import { citylight } from "./citylight";
 import { coupe, glazing } from "./coupe";
+import { awning, bay, condenser, elevation, shades, storey, tubes } from "./facades";
 import { beams, flyline } from "./flyline";
+import { motorbike, stall } from "./quayside";
 import { materials } from "./materials";
 import { CLOSE, type AnimationView, type Diorama, type Sight } from "./scene";
+import { terrace } from "./terrace";
 import { chimneys, hologram, jellyfish, orchard, petals, type Shaft, shafts, tickers, traffic } from "./skyway";
 
 const { concrete, brick, street, pane, neon, steel, plating, paving, cloth, paper, screen, lamp, rubber } = materials;
 
 const green = 0x35ff8a, pale = 0xa7aaa4, grey = 0x85888a;
-const bay = 1.5, storey = 1.6, podium = 3.2;
-
-type Stroke = readonly (readonly [number, number])[];
-/** Katakana as single strokes in a unit square, the way a glass bender lays out a sign. */
-const kana: Record<string, readonly Stroke[]> = {
-  ラ: [[[0.2, 0.92], [0.8, 0.92]], [[0.12, 0.66], [0.88, 0.66], [0.82, 0.42], [0.66, 0.2], [0.38, 0.02]]],
-  "ー": [[[0.1, 0.5], [0.9, 0.5]]],
-  メ: [[[0.78, 0.95], [0.6, 0.55], [0.38, 0.25], [0.1, 0.03]], [[0.28, 0.66], [0.55, 0.42], [0.82, 0.15]]],
-  ン: [[[0.14, 0.86], [0.4, 0.68]], [[0.14, 0.1], [0.42, 0.2], [0.7, 0.45], [0.9, 0.82]]],
-  ホ: [[[0.1, 0.72], [0.9, 0.72]], [[0.5, 0.97], [0.5, 0.06], [0.36, 0.14]], [[0.28, 0.5], [0.2, 0.32], [0.08, 0.18]], [[0.72, 0.5], [0.8, 0.32], [0.92, 0.18]]],
-  テ: [[[0.22, 0.92], [0.78, 0.92]], [[0.08, 0.64], [0.92, 0.64]], [[0.54, 0.64], [0.5, 0.35], [0.28, 0.04]]],
-  ル: [[[0.3, 0.88], [0.29, 0.5], [0.2, 0.22], [0.06, 0.04]], [[0.58, 0.94], [0.58, 0.08], [0.78, 0.2], [0.95, 0.42]]],
-  カ: [[[0.1, 0.7], [0.86, 0.7], [0.82, 0.25], [0.7, 0.05], [0.56, 0.14]], [[0.46, 0.96], [0.42, 0.55], [0.3, 0.25], [0.08, 0.04]]],
-  オ: [[[0.08, 0.7], [0.92, 0.7]], [[0.62, 0.97], [0.62, 0.05], [0.46, 0.12]], [[0.6, 0.68], [0.4, 0.4], [0.08, 0.14]]],
-  ケ: [[[0.3, 0.96], [0.22, 0.74], [0.06, 0.5]], [[0.24, 0.72], [0.94, 0.72]], [[0.62, 0.72], [0.56, 0.35], [0.36, 0.04]]],
-  バ: [[[0.34, 0.7], [0.26, 0.35], [0.06, 0.08]], [[0.62, 0.72], [0.78, 0.4], [0.94, 0.08]], [[0.76, 0.98], [0.82, 0.86]], [[0.9, 0.98], [0.96, 0.86]]],
-};
-/** Bends one character into tube on the plane `at` maps to, with stand-offs holding it clear of the board. */
-function tubes(m: Mesh, glyph: string, color: number, r: number, at: (u: number, v: number, lift: number) => XYZ) {
-  for (const line of kana[glyph]!) {
-    m.material = neon;
-    for (let i = 1; i < line.length; i++) rod(m, at(...line[i - 1]!, 0.07), at(...line[i]!, 0.07), r, color, r, 10);
-    m.material = rubber;
-    for (const end of [line[0]!, line[line.length - 1]!]) rod(m, at(...end, 0), at(...end, 0.075), r * 1.25, soot, r * 1.25, 5);
-  }
-}
+const podium = 3.2;
 
 function pipe(m: Mesh, points: XYZ[], r: number, color: number, finish: number = plating) {
   m.material = finish;
@@ -58,143 +36,6 @@ function pipe(m: Mesh, points: XYZ[], r: number, color: number, finish: number =
       const t = j / (count + 1), w = 0.022 / length;
       const on = (k: number): XYZ => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
       rod(m, on(t - w), on(t + w), r * 1.5, color, r * 1.5, 10);
-    }
-  }
-}
-
-/** A sheet bent in a quarter circle from the wall, where it is highest, to its lip. */
-function awning(m: Mesh, color: number, x0: number, x1: number, y: number, rise: number, reach: number, z = 0) {
-  const at = (x: number, k: number): XYZ => [x, y + rise * Math.cos((turn * k) / 20), z + reach * Math.sin((turn * k) / 20)];
-  for (let k = 0; k < 5; k++) m.face(color, at(x0, k + 1), at(x1, k + 1), at(x1, k), at(x0, k));
-}
-
-/** A split air conditioner's outdoor half, hung on brackets with its back to the wall at z = 0. */
-function condenser(m: Mesh, x: number, y: number, z = 0, w = 0.44) {
-  const h = w * 0.72, d = w * 0.42;
-  m.material = steel;
-  m.box(x, y, z + 0.05 + d / 2, w, h, d, 0xb9bab2);
-  const cx = x - w * 0.14, cy = y + h / 2, cz = z + 0.055 + d;
-  m.material = rubber;
-  const rim = (r: number, lift: number) => Array.from({ length: 12 }, (_, i): XYZ => [cx + r * h * Math.sin((turn * i) / 12), cy + r * h * Math.cos((turn * i) / 12), cz + lift]);
-  disc(m, 0x0a0b0b, rim(0.41, 0), [cx, cy, cz]);
-  for (const r of [0.14, 0.26, 0.38]) strip(m, 0x4a4e4e, rim(r + 0.03, 0.01), rim(r, 0.01));
-  m.box(x + w * 0.36, y + h * 0.2, cz, w * 0.17, h * 0.5, 0.008, 0x3b3d3d);
-  m.material = plating;
-  for (const s of [-1, 1]) m.box(x + s * w * 0.36, y - 0.03, z + d / 2, 0.025, 0.03, d + 0.1, iron);
-  m.material = rubber;
-  stroke(m, [[x + w * 0.62, y + 0.05, z + 0.08], [x + w * 0.62, y - 0.34, z + 0.03]], 0.014, 0x9b988c, 3);
-}
-
-const shades = { dark: 0x0c1013, warm: 0xffb766, white: 0xffe6c2, cool: 0xa9d8f0, teal: 0x4fd6c6, rose: 0xff6f8d };
-
-/** What a landlord or a tenant has done to a window since it was built. `kind` decides, and most are left alone. */
-function glazed(m: Mesh, x: number, y: number, kind: number, color: number, tone: number) {
-  const low = y + 0.54, high = y + 1.44, left = x + 0.14, right = x + 1.36, z = -0.1;
-  const sheet = (x0: number, x1: number, y0: number, y1: number, lift = 0) => m.face(color, [x0, y0, z + lift], [x1, y0, z + lift], [x1, y1, z + lift], [x0, y1, z + lift]);
-  if (kind < 0.13) {
-    // Plated over, with two portholes cut through.
-    m.material = plating;
-    const r = 0.235, cy = (low + high) / 2, half = (right - left) / 4;
-    for (const cx of [left + half, right - half]) {
-      const rim = Array.from({ length: 24 }, (_, i): [number, number] => [Math.cos((turn * i) / 24), Math.sin((turn * i) / 24)]);
-      const edge = ([c, s]: [number, number]): XYZ => {
-        const k = Math.min(half / Math.max(1e-6, Math.abs(c)), (high - low) / 2 / Math.max(1e-6, Math.abs(s)));
-        return [cx + c * k, cy + s * k, z];
-      };
-      for (let i = 0; i < 24; i++) {
-        const p = rim[i]!, q = rim[(i + 1) % 24]!, at = ([c, s]: [number, number], k: number, lift: number): XYZ => [cx + c * k, cy + s * k, z + lift];
-        m.face(0x5f686b, edge(p), edge(q), at(q, r, 0), at(p, r, 0));
-        m.face(iron, at(p, r + 0.035, 0.002), at(q, r + 0.035, 0.002), at(q, r + 0.02, 0.035), at(p, r + 0.02, 0.035));
-        m.face(iron, at(p, r + 0.02, 0.035), at(q, r + 0.02, 0.035), at(q, r - 0.01, 0), at(p, r - 0.01, 0));
-      }
-    }
-  } else if (kind < 0.26) {
-    // Louvred shutters, one of them slid aside.
-    m.material = steel;
-    const from = kind < 0.2 ? left : (left + right) / 2, wide = (right - left) / 2;
-    for (let i = 0; i < 13; i++) m.box(from + wide / 2, low + 0.02 + i * 0.068, z + 0.03, wide, 0.05, 0.03, 0x4f6a63, 0);
-    m.material = plating;
-    for (const u of [from + 0.015, from + wide - 0.015]) m.box(u, low, z + 0.035, 0.035, high - low, 0.05, iron);
-  } else if (kind < 0.38) {
-    // Bricked down to three slots.
-    m.material = concrete;
-    const wide = (right - left) / 7;
-    for (const i of [0, 2, 4, 6]) sheet(left + i * wide, left + (i + 1) * wide, low, high, 0.03);
-    for (const i of [1, 3, 5]) for (const s of [0, 1]) m.face(color, [left + (i + s) * wide, low, -0.12], [left + (i + s) * wide, low, z + 0.03], [left + (i + s) * wide, high, z + 0.03], [left + (i + s) * wide, high, -0.12]);
-  } else if (kind < 0.47) {
-    // Pushed out over the street in a box of its own.
-    const out = 0.3;
-    m.material = pane;
-    m.intensity = tone === shades.dark ? 1 : 0.9;
-    m.face(tone, [left, low, out], [right, low, out], [right, high, out], [left, high, out]);
-    m.intensity = 1;
-    m.material = plating;
-    for (const s of [left, right]) m.box(s, low - 0.05, out / 2 - 0.06, 0.05, high - low + 0.1, out + 0.16, iron);
-    for (const h of [low - 0.06, high]) m.box((left + right) / 2, h, out / 2 - 0.06, right - left + 0.1, 0.07, out + 0.18, 0x5f686b);
-  }
-}
-
-interface Face { bays: number; from: number; floors: number; finish: number; color: number; seed: number; balconies?: boolean; units?: number; lit?: number; skip?: (i: number, j: number) => boolean }
-/** One side of a block, drawn looking at it: bays run along +x from the corner, and the wall plane is z = 0. */
-function elevation(m: Mesh, { bays, from, floors, finish, color, seed, balconies = false, units = 0.3, lit = 0.5, skip }: Face) {
-  const random = dice(seed);
-  for (let i = 0; i <= bays; i++) {
-    m.material = finish;
-    m.box(Math.min(bays * bay - 0.12, Math.max(0.12, i * bay)), from, -0.05, 0.24, floors * storey, 0.3, color);
-  }
-  for (let j = 0; j < floors; j++) {
-    const y = from + j * storey;
-    m.material = finish;
-    m.box((bays * bay) / 2, y - (j ? 0.16 : 0), -0.075, bays * bay - 0.02, j ? 0.66 : 0.5, 0.25, color);
-    m.material = concrete;
-    m.box((bays * bay) / 2, y + 0.5, 0.01, bays * bay, 0.045, 0.16, pale);
-    for (let i = 0; i < bays; i++) {
-      const x = i * bay, a = random(), b = random(), c = random(), d = random();
-      if (skip?.(i, j)) {
-        m.material = finish;
-        m.box(x + bay / 2, y + 0.5, -0.1, bay - 0.2, storey - 0.6, 0.2, color);
-        continue;
-      }
-      m.material = pane;
-      m.intensity = a < lit ? 0.5 + 0.6 * b : 1;
-      const tone = a < lit ? (c < 0.52 ? shades.warm : c < 0.72 ? shades.white : c < 0.87 ? shades.cool : c < 0.95 ? shades.teal : shades.rose) : shades.dark;
-      m.face(tone, [x + 0.14, y + 0.54, -0.12], [x + 1.36, y + 0.54, -0.12], [x + 1.36, y + 1.44, -0.12], [x + 0.14, y + 1.44, -0.12]);
-      m.intensity = 1;
-      if (!(balconies && d < 0.55)) glazed(m, x, y, (a * 91.7 + b * 13.1) % 1, color, tone);
-      if (balconies && d < 0.55) {
-        // Each one bows out over the street.
-        const rim = (k: number, h: number, back = 0): XYZ => [x + 0.05 + (1.4 * k) / 8, y + h, 0.27 + 0.27 * Math.sin((Math.PI * k) / 8) ** 0.6 - back];
-        const solid = b < 0.72, tint = [0x3f5c63, 0x7a4a33, 0x6d7270][Math.floor(c * 3)]!;
-        for (let k = 0; k < 8; k++) {
-          const n = k + 1, inner = (q: number, h: number): XYZ => [rim(q, h)[0], y + h, 0];
-          m.material = concrete;
-          m.face(pale, rim(k, 0.06), rim(n, 0.06), rim(n, 0.13), rim(k, 0.13));
-          m.face(pale, rim(k, 0.13), rim(n, 0.13), inner(n, 0.13), inner(k, 0.13));
-          m.face(pale, inner(k, 0.06), inner(n, 0.06), rim(n, 0.06), rim(k, 0.06));
-          m.material = b < 0.5 ? steel : concrete;
-          if (solid) {
-            m.face(tint, rim(k, 0.13, 0.01), rim(n, 0.13, 0.01), rim(n, 0.55, 0.01), rim(k, 0.55, 0.01));
-            m.face(tint, rim(n, 0.13, 0.04), rim(k, 0.13, 0.04), rim(k, 0.55, 0.04), rim(n, 0.55, 0.04));
-          } else rod(m, rim(k, 0.13, 0.02), rim(k, 0.56, 0.02), 0.009, iron, 0.009, 4);
-          m.material = plating;
-          rod(m, rim(k, 0.57, 0.025), rim(n, 0.57, 0.025), 0.018, iron, 0.018, 4);
-        }
-        for (const k of [0, 8]) rod(m, rim(k, 0.57, 0.025), [rim(k, 0)[0], y + 0.57, 0], 0.018, iron, 0.018, 4);
-        if (a > 0.4) {
-          // Washing left out in the rain.
-          m.material = cloth;
-          for (let s = 0; s < 3; s++) {
-            const u = x + 0.3 + s * 0.36, w = 0.11 + 0.05 * b;
-            m.face([0x8d8f92, 0x34506b, 0x8f3b34, 0xb6a47e][Math.floor((c * 7 + s) % 4)]!, [u - w, y + 0.78, 0.36], [u + w, y + 0.8, 0.37], [u + w * 0.9, y + 1.17, 0.36], [u - w * 0.9, y + 1.17, 0.36]);
-          }
-          m.material = rubber;
-          rod(m, [x + 0.05, y + 1.18, 0.36], [x + 1.45, y + 1.17, 0.36], 0.007, zinc, 0.007, 4);
-        }
-      } else if (d > 1 - units) condenser(m, x + 0.42 + 0.6 * b, y + 0.1, 0.06, 0.42);
-      if (c > 0.82) {
-        m.material = steel;
-        awning(m, 0x48646a, x + 0.08, x + 1.42, y + 1.3, 0.28, 0.44);
-      }
     }
   }
 }
@@ -227,20 +68,20 @@ function fan(m: Mesh, x: number, y: number, z: number, r: number) {
 
 const top = podium + 6 * storey;
 /** The housing block: a shopping podium, six floors of flats and a roof full of plant. */
-function megablock(m: Mesh) {
+function megablock(m: Mesh, fine: Mesh) {
   const x0 = -11, x1 = -0.5, z0 = -9.6, z1 = -0.6;
   m.place(0, 0);
   m.material = concrete;
   m.box((x0 + x1) / 2, curb, (z0 + z1) / 2, x1 - x0 - 0.5, top - curb, z1 - z0 - 0.5, 0x3a3c3c);
   const wall = { from: podium, floors: 6, finish: concrete, color: grey };
   m.place(x0, z1);
-  elevation(m, { ...wall, bays: 7, seed: 19, balconies: true, lit: 0.56, skip: (i, j) => i >= 1 && i <= 3 && j >= 2 && j <= 4 });
+  elevation(m, fine, { ...wall, bays: 7, seed: 19, balconies: true, lit: 0.56, skip: (i, j) => i >= 1 && i <= 3 && j >= 2 && j <= 4 });
   m.place(x1, z1, Math.PI / 2);
-  elevation(m, { ...wall, bays: 6, seed: 417, units: 0.55, lit: 0.5 });
+  elevation(m, fine, { ...wall, bays: 6, seed: 417, units: 0.55, lit: 0.5 });
   m.place(x1, z0, Math.PI);
-  elevation(m, { ...wall, bays: 7, seed: 83, units: 0.5, lit: 0.4 });
+  elevation(m, fine, { ...wall, bays: 7, seed: 83, units: 0.5, lit: 0.4 });
   m.place(x0, z0, -Math.PI / 2);
-  elevation(m, { ...wall, bays: 6, seed: 210, units: 0.4, lit: 0.5 });
+  elevation(m, fine, { ...wall, bays: 6, seed: 210, units: 0.4, lit: 0.5 });
   // Podium sides without shops.
   for (const [x, z, angle, bays] of [[x1, z1, Math.PI / 2, 6], [x1, z0, Math.PI, 7], [x0, z0, -Math.PI / 2, 6]] as const) {
     m.place(x, z, angle);
@@ -257,6 +98,7 @@ function megablock(m: Mesh) {
     m.box((bays * bay) / 2, podium - 0.16, 0, bays * bay + 0.1, 0.2, 0.36, pale);
   }
   m.place(0, 0);
+  fine.place(0, 0);
   parapet(m, (x0 + x1) / 2, top, (z0 + z1) / 2, x1 - x0, z1 - z0, 0x77797a);
   m.material = concrete;
   m.box((x0 + x1) / 2, top - 0.02, (z0 + z1) / 2, x1 - x0 - 0.3, 0.05, z1 - z0 - 0.3, 0x5e6161);
@@ -280,11 +122,11 @@ function megablock(m: Mesh) {
     slab(m, x, top + 0.12, z, 1.4, 0.72, 1.2, 0.04, 0x9a9c97);
     m.material = rubber;
     for (let i = 0; i < 9; i++) m.box(x, top + 0.24 + i * 0.055, z + 0.6, 1.2, 0.018, 0.03, 0x232627);
-    fan(m, x - 0.34, top + 0.84, z, 0.27);
-    fan(m, x + 0.34, top + 0.84, z, 0.27);
+    fan(fine, x - 0.34, top + 0.84, z, 0.27);
+    fan(fine, x + 0.34, top + 0.84, z, 0.27);
   }
-  pipe(m, [[-5.5, top + 0.3, -4.9], [-5.5, top + 0.3, -5.6], [-3, top + 0.3, -5.6], [-3, top + 0.3, -2.2], [-0.25, top + 0.3, -2.2]], 0.085, 0x747a7c);
-  pipe(m, [[-9.9, top + 0.22, -5.9], [-9.9, top + 0.22, -1.6], [-6, top + 0.22, -1.6], [-6, top + 0.22, -3.7]], 0.065, 0x6c4334, steel);
+  pipe(fine, [[-5.5, top + 0.3, -4.9], [-5.5, top + 0.3, -5.6], [-3, top + 0.3, -5.6], [-3, top + 0.3, -2.2], [-0.25, top + 0.3, -2.2]], 0.085, 0x747a7c);
+  pipe(fine, [[-9.9, top + 0.22, -5.9], [-9.9, top + 0.22, -1.6], [-6, top + 0.22, -1.6], [-6, top + 0.22, -3.7]], 0.065, 0x6c4334, steel);
   m.material = plating;
   for (const [x, z, h] of [[-9.4, -7.9, 2.1], [-7.6, -7.9, 1.5], [-1.2, -1.4, 1.5]] as const) {
     const y = x < -5 ? top + 1.6 : top;
@@ -312,12 +154,12 @@ function megablock(m: Mesh) {
   billboard(m);
   hotelSign(m);
   arcade(m);
-  fireEscape(m);
+  fireEscape(fine);
 
   // Risers up the alley wall and the corner.
   for (const [z, r, c] of [[-1.05, 0.1, 0x777d80], [-1.35, 0.06, 0x6c4334], [-8.9, 0.13, 0x70767a], [-5.1, 0.07, 0x59605f]] as const)
-    pipe(m, [[-0.24, curb, z], [-0.24, top + 0.3, z], [-0.8, top + 0.3, z]], r, c, c === 0x6c4334 ? steel : plating);
-  for (const [x, r] of [[-10.72, 0.085], [-10.48, 0.05]] as const) pipe(m, [[x, podium, -0.38], [x, top + 0.12, -0.38]], r, 0x6f7577);
+    pipe(fine, [[-0.24, curb, z], [-0.24, top + 0.3, z], [-0.8, top + 0.3, z]], r, c, c === 0x6c4334 ? steel : plating);
+  for (const [x, r] of [[-10.72, 0.085], [-10.48, 0.05]] as const) pipe(fine, [[x, podium, -0.38], [x, top + 0.12, -0.38]], r, 0x6f7577);
 }
 
 function billboard(m: Mesh) {
@@ -486,22 +328,22 @@ function turret(m: Mesh, x: number, z: number, from: number, floors: number, col
 const shop = { left: 3.9, right: 8.6, back: -3.1, counter: -1.15 };
 const pots: readonly [number, number, number, number][] = [[5, 1.16, -2.05, 0.5], [6.6, 1.16, -2.05, 0.62]];
 /** Three storeys of old brick with a noodle bar open to the street. */
-function tenement(m: Mesh) {
+function tenement(m: Mesh, fine: Mesh) {
   const x0 = 2.5, x1 = 10, z0 = -9.6, z1 = -0.6, high = 3, roof = podium + high * storey;
-  const wall = 0x8e4a38;
+  const wall = 0x74473b;
   m.place(0, 0);
   m.material = concrete;
   m.box((x0 + x1) / 2, 2.6, (z0 + z1) / 2, x1 - x0 - 0.5, roof - 2.6, z1 - z0 - 0.5, 0x3a3432);
   m.box((x0 + x1) / 2, curb, (z0 + shop.back) / 2 - 0.1, x1 - x0 - 0.5, 2.6, shop.back - z0 - 0.3, 0x3a3432);
   const side = { from: podium, floors: high, finish: brick, color: wall };
   m.place(x0, z1);
-  elevation(m, { ...side, bays: 5, seed: 33, units: 0.36, lit: 0.6 });
+  elevation(m, fine, { ...side, bays: 5, seed: 33, units: 0.36, lit: 0.6 });
   m.place(x1, z1, Math.PI / 2);
-  elevation(m, { ...side, bays: 6, seed: 71, units: 0.5, lit: 0.55, skip: i => i >= 1 && i <= 3 });
+  elevation(m, fine, { ...side, bays: 6, seed: 71, units: 0.5, lit: 0.55, skip: i => i >= 1 && i <= 3 });
   m.place(x1, z0, Math.PI);
-  elevation(m, { ...side, bays: 5, seed: 92, units: 0.5, lit: 0.45 });
+  elevation(m, fine, { ...side, bays: 5, seed: 92, units: 0.5, lit: 0.45 });
   m.place(x0, z0, -Math.PI / 2);
-  elevation(m, { ...side, bays: 6, seed: 12, units: 0.6, lit: 0.5 });
+  elevation(m, fine, { ...side, bays: 6, seed: 12, units: 0.6, lit: 0.5 });
   m.place(0, 0);
   m.material = brick;
   m.box(x1 - 0.14, 0, (z0 + z1) / 2, 0.28, podium, z1 - z0, wall);
@@ -520,10 +362,11 @@ function tenement(m: Mesh) {
   m.material = plating;
   for (const z of [-6.4, -6.95, -7.5]) m.box(x1 + 0.02, 1, z, 0.05, 1, 0.045, iron);
   for (const y of [0.98, 1.98]) m.box(x1 + 0.02, y, -6.95, 0.07, 0.045, 1.16, iron);
+  fine.place(0, 0);
   parapet(m, (x0 + x1) / 2, roof, (z0 + z1) / 2, x1 - x0, z1 - z0, 0x6f5046);
   m.material = concrete;
   m.box((x0 + x1) / 2, roof - 0.02, (z0 + z1) / 2, x1 - x0 - 0.3, 0.05, z1 - z0 - 0.3, 0x55585a);
-  noodles(m);
+  noodles(m, fine);
 
   // A shed of corrugated steel, a glowing skylight and ducts up on the roof.
   m.material = steel;
@@ -540,14 +383,15 @@ function tenement(m: Mesh) {
   rod(m, [5.2, roof, -2.5], [5.2, roof + 1.3, -2.5], 0.24, 0x7f8688, 0.24, 16);
   turned(m, [5.2, roof + 1.34, -2.5], [[0, 0.3], [0.14, 0.34], [0.3, 0.04]], 0x6c4334, 16);
   for (const [x, z] of [[3.6, -1.9], [3.6, -3.1]] as const) {
-    m.place(x, z, Math.PI / 2, roof + 0.2);
-    condenser(m, 0, 0, 0, 0.8);
+    fine.place(x, z, Math.PI / 2, roof + 0.2);
+    condenser(fine, 0, 0, 0, 0.8);
   }
   m.place(0, 0);
-  pipe(m, [[3.3, roof + 0.16, -3.6], [3.3, roof + 0.16, -8.8], [2.3, roof + 0.16, -8.8], [2.3, curb, -8.8]], 0.07, 0x6c4334, steel);
-  pipe(m, [[2.3, curb, -2.2], [2.3, 5, -2.2], [2.3, 5, -1], [2.3, roof + 0.3, -1]], 0.08, 0x757b7d);
-  pipe(m, [[10.18, curb, -0.95], [10.18, roof + 0.2, -0.95]], 0.07, 0x757b7d);
-  pipe(m, [[10.2, curb, -5.1], [10.2, 2.7, -5.1], [10.2, 2.7, -8.7], [10.2, roof, -8.7]], 0.1, 0x6d7375);
+  fine.place(0, 0);
+  pipe(fine, [[3.3, roof + 0.16, -3.6], [3.3, roof + 0.16, -8.8], [2.3, roof + 0.16, -8.8], [2.3, curb, -8.8]], 0.07, 0x6c4334, steel);
+  pipe(fine, [[2.3, curb, -2.2], [2.3, 5, -2.2], [2.3, 5, -1], [2.3, roof + 0.3, -1]], 0.08, 0x757b7d);
+  pipe(fine, [[10.18, curb, -0.95], [10.18, roof + 0.2, -0.95]], 0.07, 0x757b7d);
+  pipe(fine, [[10.2, curb, -5.1], [10.2, 2.7, -5.1], [10.2, 2.7, -8.7], [10.2, roof, -8.7]], 0.1, 0x6d7375);
   m.material = plating;
   rod(m, [8.9, roof + 1.5, -7.9], [8.9, roof + 3, -7.9], 0.03, iron, 0.015, 6);
   for (let i = 0; i < 6; i++) rod(m, [8.9, roof + 2.2 + i * 0.12, -8.2 + i * 0.03], [8.9, roof + 2.2 + i * 0.12, -7.6 - i * 0.03], 0.009, zinc, 0.009, 4);
@@ -565,7 +409,7 @@ function tenement(m: Mesh) {
   }
 }
 
-function noodles(m: Mesh) {
+function noodles(m: Mesh, fine: Mesh) {
   const random = dice(77), { left, right, back, counter } = shop, middle = (left + right) / 2, wide = right - left;
   m.material = paving;
   m.box(middle, curb - 0.06, (back - 0.6) / 2, wide, 0.07, -0.6 - back, 0x76706a);
@@ -589,16 +433,16 @@ function noodles(m: Mesh) {
     turned(m, [x, curb, -0.48], [[0, 0.13], [0.02, 0.13], [0.04, 0.025], [0.4, 0.025]], zinc, 12);
     m.material = cloth;
     turned(m, [x, curb + 0.4, -0.48], [[0, 0.11], [0.02, 0.135], [0.06, 0.13], [0.075, 0.02]], 0xa12c24, 16);
-    if (i !== 4) ramen(m, [x + 0.02, curb + 0.68, counter + 0.16], i * 1.3, i % 2 ? 0xd9d4c8 : 0x23262a);
-    if (i < 4) caddy(m, [x + 0.39, curb + 0.68, counter + 0.02]);
+    if (i !== 4) ramen(fine, [x + 0.02, curb + 0.68, counter + 0.16], i * 1.3, i % 2 ? 0xd9d4c8 : 0x23262a);
+    if (i < 4) caddy(fine, [x + 0.39, curb + 0.68, counter + 0.02]);
   }
-  sitter(m, [left + 0.66 + 0.78, -0.56], Math.PI, curb + 0.475, { coat: 0x31424f, skin: 0xc08c70, hair: 0x14100e, cut: "parka", pack: 0x23272b, glow: 0x35e0ff }, 2);
-  sitter(m, [left + 0.66 + 0.78 * 2, -0.56], Math.PI + 0.12, curb + 0.475, { coat: 0x7a2b33, skin: 0xd3a488, hair: 0x2c6c78, cut: "parka", long: true }, 5);
-  cook(m, [middle + 0.25, -1.6], 0.1, curb);
+  sitter(fine, [left + 0.66 + 0.78, -0.56], Math.PI, curb + 0.475, { coat: 0x31424f, skin: 0xc08c70, hair: 0x14100e, cut: "parka", pack: 0x23272b, glow: 0x35e0ff }, 2);
+  sitter(fine, [left + 0.66 + 0.78 * 2, -0.56], Math.PI + 0.12, curb + 0.475, { coat: 0x7a2b33, skin: 0xd3a488, hair: 0x2c6c78, cut: "parka", long: true }, 5);
+  cook(fine, [middle + 0.25, -1.6], 0.1, curb);
   m.material = plating;
   m.box(middle - 0.4, curb, -2.1, 3.2, 0.66, 0.6, 0x9da2a3);
-  for (const [x, y, z] of pots) pot(m, [x, y - 0.36, z], 0.2, 0.3, false);
-  pot(m, [5.75, curb + 0.66, -2.1], 0.14, 0.17, true);
+  for (const [x, y, z] of pots) pot(fine, [x, y - 0.36, z], 0.2, 0.3, false);
+  pot(fine, [5.75, curb + 0.66, -2.1], 0.14, 0.17, true);
   // A hood of pressed steel over the range, its filters and a strip light.
   m.material = plating;
   m.box(middle - 0.4, 1.9, -2.2, 3.1, 0.34, 0.7, 0x8f9596);
@@ -615,7 +459,7 @@ function noodles(m: Mesh) {
   for (let j = 0; j < 4; j++) {
     m.material = plating;
     m.box(8.2, curb + 0.13 + j * 0.3, -2.42, 0.54, 0.012, 0.07, 0x8f9699);
-    for (let i = 0; i < 7; i++) bottle(m, [7.975 + i * 0.075, curb + 0.142 + j * 0.3, -2.42], 0.19 + 0.03 * (i % 2), 0.026, [0x1f5a33, 0x6a3a12, 0x9fb9bf, 0x7c1f1a][(i + j) % 4]!, [0xe6e0cf, 0xc2382a, 0x2f6d9c][(i * 2 + j) % 3]!);
+    for (let i = 0; i < 7; i++) bottle(fine, [7.975 + i * 0.075, curb + 0.142 + j * 0.3, -2.42], 0.19 + 0.03 * (i % 2), 0.026, [0x1f5a33, 0x6a3a12, 0x9fb9bf, 0x7c1f1a][(i + j) % 4]!, [0xe6e0cf, 0xc2382a, 0x2f6d9c][(i * 2 + j) % 3]!);
   }
   // A tap for beer.
   m.material = plating;
@@ -628,7 +472,7 @@ function noodles(m: Mesh) {
     for (let i = 0; i < 24; i++) {
       const h = 0.19 + 0.11 * random(), x = left + 0.3 + i * 0.15 + 0.02 * random();
       if (x > 7.75) continue;
-      bottle(m, [x, y + 0.03, back + 0.14], h, 0.033 + 0.008 * random(), [0x1c4a2a, 0x4a1c10, 0x9a8a5a, 0x1b3346, 0x7a4a14][Math.floor(random() * 5)]!, [0xe6e0cf, 0xb3251c, 0x24506a, 0xd8b24a][Math.floor(random() * 4)]!);
+      bottle(fine, [x, y + 0.03, back + 0.14], h, 0.033 + 0.008 * random(), [0x1c4a2a, 0x4a1c10, 0x9a8a5a, 0x1b3346, 0x7a4a14][Math.floor(random() * 5)]!, [0xe6e0cf, 0xb3251c, 0x24506a, 0xd8b24a][Math.floor(random() * 4)]!);
     }
   }
   // Paper menus, warm tubes, and the curtain over the way in.
@@ -813,7 +657,8 @@ function pavement(m: Mesh) {
 export const bay07 = { x: 6.55, z: 2.86, heading: Math.PI / 2 } as const, bay03 = { x: -5.45, z: 2.86, heading: Math.PI / 2 } as const;
 
 /** Posts, wires, bins and the other things a street collects. */
-function clutter(m: Mesh) {
+function clutter(m: Mesh, fine: Mesh) {
+  fine.place(0, 0);
   const random = dice(1337), { near, far } = avenue;
   // Lamps and a sign light the alley, and its walls have been papered over for years.
   for (const [x, z, way, hue] of [[-0.24, -1.9, 1, 0xffb869], [2.44, -4.3, -1, 0xffb869], [-0.24, -6.4, 1, 0x9fe6d0], [2.44, -8.6, -1, 0xffb869]] as const) bulkhead(m, [x, 1.72, z], way, hue);
@@ -822,18 +667,18 @@ function clutter(m: Mesh) {
     m.material = plating;
     m.box(x + way * 0.05, 2.46, z, 0.1, 0.05, 1.3, 0x4a5053);
     m.material = lamp;
-    m.intensity = 1.5;
+    m.intensity = 2;
     m.box(x + way * 0.06, 2.425, z, 0.05, 0.034, 1.2, hue);
     m.intensity = 1;
   }
   arrow(m, (u, v) => [2.41, 2.15 + v, -2.45 + u], 0xff3d7a);
-  posters(m, (u, v, out) => [2.5 - out, 0.34 + v, -0.95 - u], 71, 13, 1.15, 0.62);
-  posters(m, (u, v, out) => [-0.5 + out, 0.3 + v, -3.9 + u], 29, 9, 0.9, 0.6);
-  posters(m, (u, v, out) => [-10.95 + u, 0.55 + v, -0.57 + out], 5, 5, 0.1, 0.9);
-  for (const [x, y, z, w, h, e, angle, open] of [[0.12, 0, -2.75, 0.36, 0.3, 0.3, 0.2, true], [0.1, 0, -3.14, 0.3, 0.24, 0.34, -0.1, false], [0.11, 0.24, -3.12, 0.24, 0.17, 0.24, 0.35, false], [2.2, 0, -2.9, 0.34, 0.22, 0.28, -0.3, true], [0.06, 0, -5.4, 0.3, 0.34, 0.3, 0.1, false]] as const) carton(m, [x, y, z], [w, h, e], angle, open);
+  posters(fine, (u, v, out) => [2.5 - out, 0.34 + v, -0.95 - u], 71, 13, 1.15, 0.62);
+  posters(fine, (u, v, out) => [-0.5 + out, 0.3 + v, -3.9 + u], 29, 9, 0.9, 0.6);
+  posters(fine, (u, v, out) => [-10.95 + u, 0.55 + v, -0.57 + out], 5, 5, 0.1, 0.9);
+  for (const [x, y, z, w, h, e, angle, open] of [[0.12, 0, -2.75, 0.36, 0.3, 0.3, 0.2, true], [0.1, 0, -3.14, 0.3, 0.24, 0.34, -0.1, false], [0.11, 0.24, -3.12, 0.24, 0.17, 0.24, 0.35, false], [2.2, 0, -2.9, 0.34, 0.22, 0.28, -0.3, true], [0.06, 0, -5.4, 0.3, 0.34, 0.3, 0.1, false]] as const) carton(fine, [x, y, z], [w, h, e], angle, open);
   cabinet(m, [2.78, curb, 7.95], [0.62, 0.66, 0.3], Math.PI, 0x5c2f2a);
   cabinet(m, [-6.5, curb, 7.95], [0.46, 0.78, 0.3], Math.PI, 0x37524a);
-  litter(m, [
+  litter(fine, [
     ...Array.from({ length: 34 }, () => [-11 + 22 * random(), random() < 0.5 ? near + 0.05 + 0.2 * random() ** 2 : far - 0.05 - 0.2 * random() ** 2, 0] as const).filter(([x, z]) => z > 4 || x < -0.7 || x > 2.7),
     ...Array.from({ length: 26 }, () => [-0.1 + 2.3 * random(), -0.8 - 7 * random(), 0] as const),
     ...Array.from({ length: 18 }, () => [-10.5 + 21 * random(), 7.6 + 2.6 * random(), curb] as const),
@@ -863,7 +708,7 @@ function clutter(m: Mesh) {
   m.material = rubber;
   for (const x of [-0.2, 0.2]) for (const z of [-0.38, 0.38]) rod(m, [x - 0.03, 0.07, z], [x + 0.03, 0.07, z], 0.07, soot, 0.07, 10);
   const sacks: [number, number, number][] = [[1.95, -3.95, 0.25], [1.6, -4.05, 0.2], [2.1, -3.6, 0.19], [10.75, -4.2, 0.27], [10.6, -4.75, 0.2]];
-  for (const [i, [x, z, r]] of sacks.entries()) sack(m, [x, x > 3 ? curb : 0, z], r, i + 1, i % 2 ? 0x15181b : 0x1b2420);
+  for (const [i, [x, z, r]] of sacks.entries()) sack(fine, [x, x > 3 ? curb : 0, z], r, i + 1, i % 2 ? 0x15181b : 0x1b2420);
   for (let i = 0; i < 7; i++) {
     m.place(10.85 + 0.05 * random(), -7.9 + (i % 3) * 0.56, (random() - 0.5) * 0.2, curb + Math.floor(i / 3) * 0.36);
     m.material = steel;
@@ -900,15 +745,20 @@ const windows = new Mesh(900);
 windows.place(bay07.x, bay07.z, bay07.heading);
 glazing(windows);
 
-/** The block on foot, at the size a walker sees it. */
-export function block(m: Mesh) {
+/** The block on foot, at the size a walker sees it. Food, goods, people sitting and what lies about go into `fine`, which only those close by are shown. */
+export function block(m: Mesh, fine: Mesh) {
   pavement(m);
-  megablock(m);
-  tenement(m);
+  megablock(m, fine);
+  tenement(m, fine);
+  terrace(m, fine, { x: 11.5, bays: 8, floors: 5, finish: concrete, color: 0x8b7f6c, seed: 20, signs: [[14.6, "カメラ", cyan], [19.1, "テル", amber]] });
+  terrace(m, fine, { x: -24.5, bays: 8, floors: 4, finish: brick, color: 0x5d4c48, seed: 37, signs: [[-14.3, "ケバブ", pink], [-19.2, "オケ", green]] });
   gable(m);
   neons(m);
   footbridge(m);
-  clutter(m);
+  clutter(m, fine);
+  stall(m, fine, -5.6, 10.3, Math.PI);
+  m.place(-8.9, 8.75, 0.95, curb, 0.09);
+  motorbike(m);
   m.place(bay07.x, bay07.z, bay07.heading);
   coupe(m);
   m.place(0, 0);
@@ -961,11 +811,18 @@ function live(m: Mesh) {
 }
 
 let roofs: Rooftops | undefined;
+const trifles = new Mesh(140000);
 /** Measures where rain lands while the set is being built, so the first look up close does not build it again. */
 function sheltered(m: Mesh) {
   const first = m.vertices().length;
-  block(m);
+  trifles.clear();
+  block(m, trifles);
   return (roofs ??= new Rooftops(m.vertices().subarray(first)));
+}
+/** Built along with the set, whose dice they share. */
+function details(m: Mesh) {
+  if (!trifles.vertices().length) sheltered(new Mesh(250000));
+  m.copy(trifles, 0, 0, 0, 1);
 }
 
 const edges = [
@@ -987,13 +844,13 @@ function mist(m: Mesh, t: number, action: number, sight: Sight = { yaw: nightshi
   petals(m, t, action);
   steam(m, t, vents, sight, materials.steam);
   drips(m, t, edges, sight, materials.rain);
-  rain(m, t, 460, roofs ?? sheltered(new Mesh(70000)), sight, materials.rain);
+  rain(m, t, 360, roofs ?? sheltered(new Mesh(250000)), sight, materials.rain);
 }
 
 const solid: readonly (readonly [x0: number, x1: number, z0: number, z1: number])[] = [
   [-11.1, -0.3, -9.7, -0.5], [2.1, 10.3, -9.7, -0.25], [-10.3, -8.6, -0.5, 0.15], [-6.8, -4.1, 2.25, 3.47], [5.25, 7.85, 2.25, 3.47],
   [1.45, 2.5, -5.85, -3.4], [10.3, 11.5, -8.4, -4], [-10.7, -10.1, 7.1, 7.7], [2.35, 3.3, 7.6, 8.2],
-  [-5.3, -3.5, 7.5, 8.3], [8.3, 10.1, 7.5, 8.3], [-0.9, -0.3, 7.7, 8.1],
+  [-5.3, -3.5, 7.5, 8.3], [8.3, 10.1, 7.5, 8.3], [-0.9, -0.3, 7.7, 8.1], [-6.6, -4.6, 9.6, 11.3], [-9.6, -8.2, 8.3, 9.2],
   ...bollards.map(x => [x - 0.12, x + 0.12, 1.9, 2.14] as const),
   ...lampposts.map(([x, z]) => [x - 0.14, x + 0.14, z - 0.14, z + 0.14] as const),
   ...pylons.map(([x, z]) => [x - 2.8, x + 2.8, z - 2.8, z + 2.8] as const),
@@ -1016,14 +873,14 @@ function floor(x: number, z: number) {
 export const nightshift: Diorama = {
   name: "Nightshift",
   tint: "#ff3d7a",
-  triangles: 340000,
+  triangles: 460000,
   camera: {
     yaw: 0.62, tilt: 0.33, centerY: 116, centerDepth: 0, focus: 0, frame: [436, 412],
     reach: 12.5, closer: 9, softness: 0.12,
   },
   art: citylight,
   light: metropolisLight,
-  closeup: { build: sheltered, light: nightshiftLight, live, haze: orchard },
+  closeup: { build: sheltered, details, light: nightshiftLight, live, haze: orchard },
   action: {
     label: "Cut the power",
     reverseLabel: "Restore power",

@@ -1,6 +1,6 @@
 import { person } from "./person";
 import { describe, expect, test } from "bun:test";
-import { packGeometry, sortByFamily, STATIC_BYTES } from "./geometry";
+import { packGeometry, sortByFamily, sortByPlace, STATIC_BYTES, worth } from "./geometry";
 import { Mesh, STRIDE } from "./mesh";
 import { PLINTH, SKY_PANEL } from "./horizon";
 import { openWorld, worlds as catalog } from "./worlds";
@@ -27,6 +27,21 @@ test("triangles are sorted by the program that shades them, and keep their order
   expect(v.filter((_, i) => i % STRIDE === 6).every((code, i) => Math.round(code / 4) === drawn[v[Math.floor(i / 3) * 3 * STRIDE]!])).toBe(true);
 });
 
+test("a patch of the set keeps every triangle, the largest first, and can be cut off at a size", () => {
+  const m = new Mesh(8), sizes = [0.02, 3, 0.3];
+  for (const size of sizes) m.face(0xffffff, [1, 0, 1], [1 + size, 0, 1], [1, 0, 1 + size]);
+  m.face(0xffffff, [40, 0, 1], [41, 0, 1], [40, 0, 2]);
+  const v = m.vertices(), patches = sortByPlace(v, [12], 20), [here, far] = patches;
+  expect(patches.map(({ first, size }) => [first, size])).toEqual([[0, 9], [9, 3]]);
+  expect([0, 1, 2].map(i => v[(i * 3 + 1) * STRIDE]! - 1).map(size => +size.toFixed(3))).toEqual([3, 0.3, 0.02]);
+  expect([0, 0.1, 1].map(least => worth(here!, least))).toEqual([9, 6, 3]);
+  expect(far!.low).toEqual([40, 0, 1]);
+  // A sliver goes by its width: this one is long, but too thin to see.
+  m.clear();
+  m.face(0xffffff, [0, 0, 0], [5, 0, 0], [5, 0, 0.001]);
+  expect(worth(sortByPlace(m.vertices(), [3], 20)[0]!, 0.1)).toBe(0);
+});
+
 describe("Diorama", () => {
   for (const scene of worlds) {
     test(`${scene.name} has finite, repeatable geometry and reuses its animation buffer`, () => {
@@ -50,7 +65,7 @@ describe("Diorama", () => {
         mesh.place(0, 0);
         body.build(mesh);
       }
-      for (const add of [scene.walk?.beyond, scene.closeup?.build, scene.closeup?.live, scene.closeup?.haze]) {
+      for (const add of [scene.walk?.beyond, scene.closeup?.build, scene.closeup?.details, scene.closeup?.live, scene.closeup?.haze]) {
         mesh.place(0, 0);
         mesh.material = 0;
         add?.(mesh);
