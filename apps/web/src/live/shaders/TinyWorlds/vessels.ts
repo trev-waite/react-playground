@@ -56,7 +56,7 @@ function rail(m: Mesh, points: readonly XYZ[], high: number) {
 export function freighter(m: Mesh, tide: number) {
   const random = dice(31), length = 62, beam = 6.6, deck = tide + 5.4;
   hull(m, length, beam, 5.4, tide, 0x22313a);
-  // Her name on both bows and across the stern, the marks that show how deep she sits, rust under every scupper, and portholes aft.
+  // Her name on both bows and across the stern, the marks that show how deep she sits, and portholes aft.
   const flank = (s: number, z: number, y: number, out: number): XYZ => {
     const k = 0.8 + 0.2 * Math.min(1, (y - tide + 0.3) / (5.4 * 0.5 + 0.3)) ** 0.8, t = Math.min(0.999, Math.max(-0.999, z > 0 ? z / (length * 0.52) : z / (length * 0.47)));
     const x = z > 0 ? beam * k * (1 - t * t) ** 0.31 : beam * k * (1 - t ** 4) ** 0.15;
@@ -69,10 +69,6 @@ export function freighter(m: Mesh, tide: number) {
   for (const s of [-1, 1]) {
     m.material = cloth;
     for (let i = 0; i < 9; i++) m.face(0xe8e4d8, flank(s, 27, tide + 0.2 + i * 0.42, 0.06), flank(s, 27.5, tide + 0.2 + i * 0.42, 0.06), flank(s, 27.5, tide + 0.34 + i * 0.42, 0.06), flank(s, 27, tide + 0.34 + i * 0.42, 0.06));
-    for (let i = 0; i < 26; i++) {
-      const z = -27 + i * 2.05 + random() * 0.7, w = 0.1 + 0.16 * random(), low = deck - 1.1 - 2.9 * random();
-      m.face([0x6a3016, 0x54260f, 0x7a3c1a][i % 3]!, flank(s, z - w * 0.4, low, 0.05), flank(s, z + w * 0.4, low, 0.05), flank(s, z + w, deck - 0.55, 0.05), flank(s, z - w, deck - 0.55, 0.05));
-    }
     for (let i = 0; i < 8; i++) {
       const [x, y, z] = flank(s, -25.5 + i * 1.5, deck - 1.45, 0.03);
       m.material = lamp;

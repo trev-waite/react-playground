@@ -29,7 +29,8 @@ vec3 homeward(vec3 n){return rigid?n*mat3(model):n;}
 vec3 lamplight(vec2 q){
   float x=mod(q.x+150.5,9.)-4.5,sum=0.;
   vec2 z=q.y-vec2(3.1,5.7);
-  if(abs(q.x)>12.){vec2 row=16./(16.+1.6*(x*x+z*z));sum+=dot(row,row);}
+  float out_=smoothstep(8.,20.,abs(q.x));
+  if(out_>0.){vec2 row=16./(16.+1.6*(x*x+z*z));sum+=dot(row,row)*out_;}
   float w=mod(q.x+33.,9.)-4.5,far=q.y-15.4;
   float quay=16./(16.+1.3*(w*w+far*far));
   if(q.x>-33.)sum+=1.2*quay*quay;
@@ -379,7 +380,7 @@ vec4 street(vec3 p,vec3 v){
   vec2 slope=mix((m.rg-.5)*.16,ripple*.22+breeze*.016,water);
   vec3 n=normalize(vec3(slope.x,1.,slope.y));
   float paint=p.z>${f(avenue.near)}&&p.z<${f(avenue.far)}?stripes(q,m.a,soft):0.;
-  vec3 base=mix(vec3(.046,.048,.051)*(.35+2.2*m.a)*(.72+.5*water),vec3(.44,.43,.39)*(.45+m.a),paint);
+  vec3 base=mix(vec3(.056,.058,.061)*(.35+2.2*m.a)*(.72+.5*water),vec3(.44,.43,.39)*(.45+m.a),paint);
   base*=mix(.52,.30,water);
   vec4 near=field(p+vec3(0.,.42,0.));
   near.rgb+=lamplight(q)*power*.11;
@@ -397,8 +398,10 @@ vec4 street(vec3 p,vec3 v){
   vec3 image=mirrorOf(bend,rough,unit,4);
   float nv=clamp(dot(n,v),.02,1.);
   float mirrorLike=.035+.965*fifth(1.-nv);
-  c+=image*mix((.20+.7*mirrorLike)*(.55+.9*m.a),.42+.9*mirrorLike,water);
+  c+=image*mix((.20+.7*mirrorLike)*(.55+.9*m.a),.42+.9*mirrorLike,water)*(alley?1.7:1.);
   c+=near.rgb*.03;
+  // Chips of quartz in the tar catch the nearest light.
+  if(riding&&away<9.)c+=near.rgb*step(.955,pick(q*150.))*(1.-water)*(1.-smoothstep(3.,9.,away))*(1.-paint)*.08;
   // The car keeps the rain's light off the road beneath it, and lays its own around it.
   vec2 car=q-vec2(6.55,2.86);
   if(abs(car.x)<3.4&&abs(car.y)<2.2){
@@ -497,9 +500,10 @@ vec3 environs(vec3 p,vec3 r,float blur){
     float t=(p.z+.6)/-r.z;
     vec3 q=p+r*t;
     float soft=.02+blur*t;
-    if(q.y<14.&&abs(q.x)<11.){
-      bool noodles=q.x>2.5;
-      c=noodles?vec3(.030,.012,.009):vec3(.018,.020,.021);
+    float wall=(1.-smoothstep(14.-3.*soft-1.,14.+3.*soft,q.y))*(1.-smoothstep(9.5-3.*soft,11.+3.*soft,abs(q.x)));
+    if(wall>0.){
+      vec3 open_=c;
+      c=mix(vec3(.018,.020,.021),vec3(.030,.012,.009),smoothstep(2.5-soft,2.5+soft,q.x));
       // The open shop, its counter and the tubes along its ceiling.
       vec2 a=abs(q.xy-vec2(6.25,1.5))-vec2(2.35,.92);
       float open=(1.-smoothstep(-soft,soft,max(a.x,a.y)));
@@ -513,22 +517,25 @@ vec3 environs(vec3 p,vec3 r,float blur){
       vec2 f=abs(q.xy-vec2(6.25,2.89));
       float frame=abs(max(f.x-2.41,f.y-.33));
       c+=vec3(1.,.36,.05)*.9*exp(-frame*frame/(.0016+soft*soft*.3))*.05/(.03+soft);
-      float glyph=step(fract((q.x-5.1)/.64),.74)*step(5.1,q.x)*step(q.x,7.66)*(1.-smoothstep(.20,.27,f.y));
-      c+=vec3(1.,.035,.012)*.85*glyph*(.5+.5*sin(q.x*21.)*sin(q.y*17.));
+      // Whatever is smaller than the blur runs together into its average.
+      float merged=smoothstep(.06,.35,soft);
+      float glyph=mix(step(fract((q.x-5.1)/.64),.74)*(.5+.5*sin(q.x*21.)*sin(q.y*17.)),.37,merged);
+      c+=vec3(1.,.035,.012)*.85*glyph*(1.-smoothstep(1.28-soft,1.28+soft,abs(q.x-6.38)))*(1.-smoothstep(.20,.27+soft,f.y));
       // Flats above, and the big screen.
-      if(q.y>3.2){
+      float flats=smoothstep(3.2-soft,3.2+soft,q.y);
+      if(flats>0.){
         vec2 id=floor(vec2(q.x/1.5,q.y/1.6)),at=abs(fract(vec2(q.x/1.5,q.y/1.6))-vec2(.5,.62));
-        float lit=step(.45,pick(id+3.))*(1.-smoothstep(-soft,soft,at.x-.4))*(1.-smoothstep(-soft,soft,at.y-.28));
-        c+=mix(vec3(1.,.55,.22),vec3(.45,.78,.9),step(.72,pick(id+9.)))*lit*.42;
+        float lit=mix(step(.45,pick(id+3.))*(1.-smoothstep(-soft,soft,at.x-.4))*(1.-smoothstep(-soft,soft,at.y-.28)),.25,merged);
+        c+=mix(vec3(1.,.55,.22),vec3(.45,.78,.9),mix(step(.72,pick(id+9.)),.28,merged))*lit*.42*flats;
       }
       vec2 k=abs(q.xy-vec2(-7.25,9.05))-2.15;
       c=mix(c,vec3(.04,.42,.46),(1.-smoothstep(-soft,soft,max(k.x,k.y))));
-      c*=mix(.03,1.,power);
+      c=mix(open_,c*mix(.03,1.,power),wall);
     }
   }else{
     // Across the water the city is a band of scattered windows.
     float a=atan(r.x,r.z),h=r.y;
-    float band=(1.-smoothstep(.02,.46,h))*smoothstep(-.04,.05,h);
+    float band=(1.-smoothstep(.02,.46,h))*smoothstep(-.04,.05,h)*smoothstep(-.02,.22+blur*.3,r.z);
     // Too far off to count its windows: towers of light run together into long soft strips.
     float strip=pow(.5+.5*sin(a*11.+2.3*sin(a*4.7)),5.)+.6*pow(.5+.5*sin(a*23.+1.),9.);
     c+=mix(vec3(1.,.56,.24),vec3(.30,.72,.86),.5+.5*sin(a*5.1+.8))*(strip*.30+.06)*band*power;
@@ -608,7 +615,7 @@ vec4 painted(vec3 p,vec3 v,vec3 n){
   float coat=.045+.955*fifth(1.-clamp(dot(drop.xyz,v),.02,1.));
   float low=smoothstep(.02,.16,p.y);
   vec3 clear_=environs(p,sharp,.05+.35*spread);
-  c=c*(1.-coat)+clear_/(1.+.9*max(clear_.r,max(clear_.g,clear_.b)))*coat*mix(.35,1.,low)*1.7;
+  c=c*(1.-coat)+clear_/(1.+.9*max(clear_.r,max(clear_.g,clear_.b)))*coat*mix(.35,1.,low)*1.35;
   c+=glint(drop.xyz,v,l,.10+.3*spread,vec3(.04))*vec3(.27,.365,.425)*lit;
   c*=1.-.16*drop.a;
   // Road spray dulls the lowest hand's width.
@@ -672,8 +679,9 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
   else if(m==${k.glass}){rough=.09;porous=0.;}
   else if(m==${k.rubber}){rough=.52;porous=.2;}
   else if(m==${k.cloth}){
-    vec2 weave=uv*vec2(210.,190.);
-    base*=.94+.10*sin(weave.x)*sin(weave.y)*max(0.,1.-fwidth(weave.x));
+    // Twill: fine diagonal ridges, each with a lit side and a dark one, gone before they are narrower than a pixel.
+    float rib_=(uv.x+uv.y*.8)*620.,clear=1.-smoothstep(.5,1.8,fwidth(rib_));
+    base*=1.+.20*sin(rib_)*clear+.10*(texture(grain,uv*6.1).r-.5);
     // Rain soaks into whatever faces up.
     float damp=smoothstep(.15,.75,n.y)*.55;
     base*=1.-.45*damp;
@@ -683,7 +691,7 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
     float here=texture(grain,q).r+.5*texture(grain,w).r,e=.02;
     vec2 crease=vec2(texture(grain,q+vec2(e*.31,0.)).r+.5*texture(grain,w+vec2(e*.55,0.)).r,texture(grain,q+vec2(0.,e*.085)).r+.5*texture(grain,w+vec2(0.,e*.42)).r)-here;
     vec3 lean=abs(way.y)>.7?vec3(crease.x,0.,crease.y):abs(way.x)>.7?vec3(0.,crease.y,crease.x):vec3(crease,0.);
-    n=normalize(n-lean*(rigid?.26:.40));
+    n=normalize(n-lean*(rigid?.08:.34));
   }else if(m==${k.vinyl}){rough=.12;porous=0.;}
   else base*=.18+1.64*map.a*map.a+.55*map.a;
   // Soot collects under ledges and runs down the walls, and road spray climbs the first metre.
@@ -754,6 +762,8 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
   if(m==${k.cloth}){
     vec3 behind=field(p-v*.9+n*.5).rgb;
     c+=(behind*2.2+dome*1.8)*pow(1.-nv,3.)*(.20+.8*base)*1.3;
+    // A curtain or a shirt on a line is thin enough for the light behind it to come through, colored.
+    if(!rigid&&abs(n.y)<.5)c+=base*sqrt(base)*field(p-n*.7).rgb*1.5;
   }
   if(m==${k.vinyl}){
     float rim=fifth(1.-nv);

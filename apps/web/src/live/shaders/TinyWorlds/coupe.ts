@@ -349,9 +349,6 @@ function rump(m: Mesh) {
       for (const w of [-0.0025, 0.0025]) m.face(0x191b1e, side([x + w, 0.058, -0.92]), side([x + w, 0.066, z + 0.02]), side([x + w, y, z + 0.012]), side([x + w, y, z + 0.02]));
     }
   });
-  m.material = lamp;
-  m.intensity = 0.7;
-  m.face(tail, [-0.026, 0.096, -1.149], [0.026, 0.096, -1.149], [0, 0.064, -1.149]);
   // Its plate, lit from above.
   m.material = cloth;
   m.intensity = 1;

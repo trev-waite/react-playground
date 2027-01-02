@@ -109,6 +109,8 @@ export interface ArtDirection extends Shading {
   readonly reflection?: number;
   /** Keep ever softer copies of that image too, for surfaces too rough to show it sharp. */
   readonly softReflection?: boolean;
+  /** Blend every picture into the last one, for smooth edges and soft shade where surfaces meet. */
+  readonly steady?: boolean;
 }
 
 /** Y is up. The model sits at y=0, within a 40.5 × 37.5 view at the default scale. */

@@ -17,7 +17,8 @@ import styles from "./TinyWorlds.module.css";
 const limit = (n: number, max: number) => Math.max(-max, Math.min(max, n));
 const FLIGHT_ASPECT_TOLERANCE = 0.02;
 /** Most pixels the scene is drawn at before the canvas scales it, by how much of the GPU it may take. */
-const PIXELS = { full: 2_100_000, brisk: 1_700_000, slow: 1_000_000, least: 600_000, flight: 180_000 };
+/** `blended` stands in for `brisk` where each picture is blended into the last, which makes up for the pixels it lacks. */
+const PIXELS = { full: 2_100_000, brisk: 1_700_000, blended: 1_300_000, slow: 1_000_000, least: 600_000, flight: 180_000 };
 
 type Mode =
   | { kind: "overview" | "zoom" | "walk" }
@@ -75,7 +76,7 @@ function explore(
       const sharp = budget === PIXELS.full, late = delta > (budget === PIXELS.slow ? 42 : 25);
       slowFrames = Math.max(0, slowFrames + (late ? (sharp ? 2 : 1) : sharp ? -1 : -2));
       if (slowFrames >= 12) {
-        next = sharp ? PIXELS.brisk : budget === PIXELS.brisk ? PIXELS.slow : PIXELS.least;
+        next = sharp ? (active.art?.steady ? PIXELS.blended : PIXELS.brisk) : budget > PIXELS.slow ? PIXELS.slow : PIXELS.least;
         slowFrames = 0;
       }
     } else slowFrames = 0;
@@ -182,8 +183,8 @@ function explore(
       }
       clock.advance(dt, reduced.matches);
       adjustResolution(!showing && (moving || !!held || clock.active), delta);
-      engine.paint(view, seconds, moving, undefined, clock.value, paths);
-      if (playing || (walker && moving)) return true;
+      const unfinished = engine.paint(view, seconds, moving, undefined, clock.value, paths);
+      if (playing || unfinished || (walker && moving)) return true;
       if (reduced.matches) return;
       if (showing) return 28;
       if (moving || held || clock.active) return true;

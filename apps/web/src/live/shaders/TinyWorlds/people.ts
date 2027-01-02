@@ -1,4 +1,5 @@
 import { clamp, ease, span } from "./bodywork";
+import { drape, type Field, limb, meld, touch } from "./draping";
 import { rod, skin, stroke, turn } from "./craft";
 import type { Mesh, XYZ } from "./mesh";
 import { materials } from "./materials";
@@ -31,13 +32,24 @@ const parka: readonly Ring[] = [
   [0.56, 0.13, 0.105, 0.002, 0.05], [0.6, 0.126, 0.101, 0.002, 0.03], [0.615, 0.12, 0.095, 0.002, 0.018], [0.632, 0.127, 0.099, 0.002, 0.035], [0.672, 0.126, 0.091, 0, 0.022], [0.704, 0.118, 0.078, -0.003, 0.01], [0.726, 0.094, 0.066, -0.006, 0], [0.742, 0.064, 0.055, -0.006, 0],
 ];
 
-/** A point round a body, from the front. Cloth gathers into folds that run down it and lean a little as they go. */
-function wrap([y, wide, deep, z, fold]: Ring, a: number, seed: number): XYZ {
-  const lean = y * 9 + seed, ridge = Math.sin(a * 5 + lean) * 0.6 + Math.sin(a * 9 - lean * 1.7) * 0.4;
-  const r = 1 + fold * 2.1 * ridge, c = Math.cos(a), s = Math.sin(a);
-  return [wide * r * Math.sign(s) * Math.abs(s) ** 0.86, y, z + deep * r * Math.sign(c) * Math.abs(c) ** 0.9];
+/** A coat from its hem to its collar, as thick at each height as the rings say, hanging in folds that deepen toward the hem. */
+function body(rings: readonly Ring[], seed: number): Field {
+  const hem = rings[0]!, top = rings.at(-1)!;
+  return (x, y, z) => {
+    let k = 1;
+    while (k < rings.length - 1 && rings[k]![0] < y) k++;
+    const p = rings[k - 1]!, q = rings[k]!, t = ease(0, 1, clamp((y - p[0]) / (q[0] - p[0])));
+    const mix = (i: 1 | 2 | 3 | 4) => p[i] + (q[i] - p[i]) * t, wide = mix(1), deep = mix(2), w = z - mix(3), a = Math.atan2(x, w);
+    const lean = y * 9 + seed, ridge = Math.sin(a * 5 + lean) * 0.6 + Math.sin(a * 9 - lean * 1.7) * 0.4;
+    // Cloth gathered at the waist pulls short creases out of the belt, above and below it.
+    const gather = Math.exp(-(((y - 0.498) / 0.05) ** 2)) * Math.sin(a * 17 + seed * 3) * 0.0022;
+    const d = (Math.hypot(x / wide, w / deep) - 1) * Math.min(wide, deep) - mix(4) * 0.15 * ridge - gather;
+    return Math.max(d, hem[0] - y, y - top[0]);
+  };
 }
 const around = (n: number, at: (a: number) => XYZ) => Array.from({ length: n }, (_, i) => at((turn * i) / n));
+
+const between = (a: XYZ, b: XYZ, k: number): XYZ => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
 /** Rings along a bent limb, square to it, with the cloth bunched where it bends. */
 function sleeve(m: Mesh, color: number, path: readonly (readonly [at: XYZ, r: number])[], seed: number, sides = 10) {
@@ -138,26 +150,47 @@ function head(m: Mesh, look: Look) {
 
 /** Head, arms and everything worn above the knee. They stand on y = 0, face +z, and hold \`hands\`. */
 export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: XYZ], seed = 0) {
-  const cut = look.cut === "trench" ? trench : parka;
+  const rings = look.cut === "trench" ? trench : parka, hem = rings[0]!, trunk = body(rings, seed);
+  const arms = ([[-1, hands[0]], [1, hands[1]]] as const).map(([s, at]) => {
+    const shoulder: XYZ = [s * 0.093, 0.69, -0.004], reach = [at[0] - shoulder[0], at[1] - shoulder[1], at[2] - shoulder[2]], far = Math.min(0.3, Math.hypot(...reach));
+    // The elbow drops back and out by as much as the arm is bent.
+    const bend = Math.sqrt(Math.max(0.0004, 0.0236 - (far / 2) ** 2));
+    const elbow: XYZ = [shoulder[0] + reach[0]! / 2 + s * bend * 0.42, shoulder[1] + reach[1]! / 2 - bend * 0.62, shoulder[2] + reach[2]! / 2 - bend * 0.66];
+    const cuff = between(elbow, at, 0.84);
+    return { s, at, elbow, cuff, bent: clamp(bend / 0.12), upper: limb(shoulder, elbow, 0.036, 0.0305), lower: limb(elbow, cuff, 0.0305, 0.0265) };
+  });
+  const coat: Field = (x, y, z) => {
+    let d = trunk(x, y, z);
+    for (const { s, upper, lower, bent, elbow } of arms) {
+      const [a, along] = upper(x, y, z), [b, down] = lower(x, y, z), near = Math.min(a, b);
+      if (near > 0.05) continue;
+      // Rings of cloth pile up in the crook of the elbow and above the cuff, and run slantwise down from the shoulder.
+      const crook = Math.exp(-(((x - elbow[0]) ** 2 + (y - elbow[1]) ** 2 + (z - elbow[2]) ** 2) / 0.0021)) * (0.35 + bent);
+      const slant = Math.sin(along * 15 + z * 70 * s + seed) * (1 - along) * along * 4;
+      const pile = Math.sin(down * 34 + x * 60 + seed * 2) * ease(0.35, 1, down);
+      d = meld(d, meld(a, b, 0.014) - 0.0036 * crook * Math.sin((along - down) * 30 + x * 50) - 0.0026 * slant - 0.0024 * pile, 0.026);
+    }
+    if (!look.hood) return d;
+    // A hood stands off the head, comes to a soft point behind the crown and spreads over the shoulders.
+    const back = z + 0.012, up = y - 0.818, slump = 1 - 0.13 * ease(0.01, 0.07, up);
+    const shell = (Math.hypot(x / (0.0615 * slump), up / 0.0745, back / (back < 0 ? 0.073 : 0.098)) - 1) * 0.0615 - 0.0014 * Math.sin(y * 105 + Math.abs(x) * 40 + seed) * ease(0.02, -0.05, z);
+    const spread = (y - 0.706) / 0.07, cape = Math.max((Math.hypot(x / (0.094 - 0.045 * ease(0, 1, spread)), (z + 0.008) / (0.078 - 0.024 * ease(0, 1, spread))) - 1) * 0.06 - 0.0016 * Math.sin(Math.atan2(x, z) * 9 + y * 60), 0.7 - y, y - 0.79);
+    d = meld(d, meld(shell, cape, 0.022), 0.012);
+    const face = (Math.hypot(x / 0.0445, (y - 0.807) / 0.056, (z - 0.094) / 0.068) - 1) * 0.0445;
+    return -meld(-d, face, 0.007);
+  };
   m.material = cloth;
-  skin(m, look.coat, cut.map(ring => around(36, a => wrap(ring, a, seed))));
-  // The lining closes the hem, so nobody is hollow from below.
-  const hem = cut[0]!, rim = around(36, a => wrap(hem, a, seed));
-  for (let i = 0; i < 36; i++) m.face(black, [0, hem[0] + 0.03, 0], rim[i]!, rim[(i + 1) % 36]!);
+  drape(m, look.coat, coat, [-0.26, hem[0] - 0.02, -0.16], [0.26, 0.92, 0.26], 0.0102);
   const dark = ((look.coat >> 1) & 0x7f7f7f) + 0x060606;
-  // The front overlaps, and is stitched down one edge.
+  /** On the coat at a height and an angle from the front, `out` off it. */
   const front = (y: number, a: number, out = 0.003): XYZ => {
-    let k = 1;
-    while (k < cut.length - 1 && cut[k]![0] < y) k++;
-    const [p, q] = [cut[k - 1]!, cut[k]!], t = clamp((y - p[0]) / (q[0] - p[0])), mix = p.map((v, i) => v + (q[i]! - v) * t) as unknown as Ring;
-    const [x, h, z] = wrap(mix, a, seed), size = Math.hypot(x, z) || 1;
-    return [x * (1 + out / size), h, z * (1 + out / size)];
+    const s = Math.sin(a), c = Math.cos(a), [x, h, z] = touch(trunk, [0.19 * s, y, 0.19 * c], [0, y, 0]);
+    return [x + s * out, h, z + c * out];
   };
   const heights = span(hem[0] + 0.004, 0.7, 12);
   skin(m, look.coat, heights.map(y => [0.02, 0.18, 0.34].map(a => front(y, a, 0.002 + a * 0.012))), false);
   // Flat-felled seams down the sides and the back, a yoke across the shoulders, and stitching along the hem.
   for (const a of [1.5, -1.5, Math.PI]) skin(m, look.coat, heights.map(y => [-0.045, 0, 0.045].map(w => front(y, a + w, w ? 0.0005 : 0.0026))), false);
-  skin(m, dark, [0.655, 0.661, 0.667].map((y, j) => around(36, a => front(y, a, j === 1 ? 0.003 : 0.0004))));
   skin(m, dark, [0.012, 0.015, 0.018].map((y, j) => around(36, a => front(hem[0] + y, a, j === 1 ? 0.0022 : 0.0004))));
   m.material = rubber;
   stroke(m, heights.map(y => front(y, 0.345, 0.0045)), 0.0016, dark, 4);
@@ -165,7 +198,7 @@ export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: X
     for (const y of [0.55, 0.6, 0.65]) for (const a of [0.1, -0.24]) m.oval(...front(y, a, 0.007), 0.0052, 0.0052, 0.003, dark, 8, 4);
     // A belt, its buckle, and the tail of it hanging.
     m.material = cloth;
-    skin(m, dark, [[0.486, 0.0985, 0.0765, 0, 0.01], [0.489, 0.101, 0.079, 0, 0.01], [0.507, 0.101, 0.079, 0, 0.01], [0.51, 0.0985, 0.0765, 0, 0.01]].map(ring => around(36, a => wrap(ring as unknown as Ring, a, seed))));
+    skin(m, dark, [[0.486, 0.001], [0.489, 0.005], [0.507, 0.005], [0.51, 0.001]].map(([y, out]) => around(36, a => front(y!, a, out))));
     m.material = plating;
     const [bx, , bz] = front(0.498, 0.1, 0.012);
     m.box(bx, 0.487, bz, 0.021, 0.023, 0.004, 0x8f9496);
@@ -183,34 +216,20 @@ export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: X
   // Collar or hood.
   m.material = cloth;
   if (look.hood) {
-    const shell = (h: number, a: number): XYZ => {
-      const [x, y, z] = skull(clamp(h, 0.02, 0.98), a), k = 1.42 - 0.1 * ease(0.5, 1, h) + 0.16 * ease(0.35, 0, h), behind = Math.max(0, -Math.cos(a));
-      // It stands off the back of the head, creases down the sides and runs up to a soft point.
-      const crease = 1 + 0.03 * Math.sin(a * 7 + h * 5 + seed) * (1 - h);
-      return [x * k * crease, y + 0.014 * ease(0.5, 1, h) - 0.024 * ease(0.2, 0, h) + 0.012 * behind * ease(0.6, 1, h), 0.004 + (z - 0.004) * k * crease - 0.006 - 0.016 * behind * ease(0, 0.5, h)];
-    };
-    const edge = (h: number) => 0.58 + 0.5 * Math.exp(-(((h - 0.45) / 0.3) ** 2)) * 0.25;
-    const rows = span(0, 0.98, 14).map(h => span(edge(h), turn - edge(h), 28).map(a => shell(h, a)));
-    skin(m, look.coat, rows, false);
-    // The seam over the crown that gives a hood its shape.
-    skin(m, dark, rows.map(row => [13, 14, 15].map((i): XYZ => i === 14 ? [row[14]![0], row[14]![1] + 0.0015, row[14]![2] - 0.0022] : [row[14]![0] + (i - 14) * 0.003, row[14]![1], row[14]![2]])), false);
-    const lip = [...rows.map(row => row[0]!), ...rows.map(row => row[28]!).reverse()];
-    stroke(m, lip, 0.0055, dark, 6);
+    // The seam over the crown that gives it its shape, and the cord round the opening.
+    const crown = span(-2.2, 1.05, 14).map((a): XYZ => touch(coat, [0, 0.818 + 0.13 * Math.cos(a), 0.13 * Math.sin(a) - 0.01], [0, 0.818, -0.01]));
+    stroke(m, crown, 0.0018, dark, 5);
+    stroke(m, around(28, a => touch(coat, [0.051 * Math.sin(a), 0.812 + 0.066 * Math.cos(a), 0.13], [0.051 * Math.sin(a), 0.812 + 0.066 * Math.cos(a), -0.02])), 0.0024, dark, 5);
   } else {
     const flare = [[0.728, 0.052, 0.05], [0.752, 0.053, 0.053], [0.782, 0.058, 0.06], [0.779, 0.064, 0.066], [0.748, 0.073, 0.07]] as const;
     const rows = flare.map(([y, w, d]) => span(0.42, turn - 0.42, 20).map((a): XYZ => [w * Math.sin(a), y - 0.012 * Math.cos(a), -0.006 + d * Math.cos(a)]));
     skin(m, look.coat, rows, false);
   }
-  for (const [s, at] of [[-1, hands[0]], [1, hands[1]]] as const) {
-    const shoulder: XYZ = [s * 0.1, 0.694, -0.004], reach = [at[0] - shoulder[0], at[1] - shoulder[1], at[2] - shoulder[2]], far = Math.min(0.3, Math.hypot(...reach));
-    // The elbow drops back and out by as much as the arm is bent.
-    const bend = Math.sqrt(Math.max(0.0004, 0.0236 - (far / 2) ** 2));
-    const elbow: XYZ = [shoulder[0] + reach[0]! / 2 + s * bend * 0.42, shoulder[1] + reach[1]! / 2 - bend * 0.62, shoulder[2] + reach[2]! / 2 - bend * 0.66];
-    const on = (a: XYZ, b: XYZ, k: number): XYZ => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  for (const { s, at, elbow, cuff } of arms) {
     m.material = cloth;
-    sleeve(m, look.coat, [[on(shoulder, elbow, -0.12), 0.02], [on(shoulder, elbow, 0.02), 0.04], [on(shoulder, elbow, 0.22), 0.0405], [on(shoulder, elbow, 0.55), 0.0355], [on(shoulder, elbow, 0.8), 0.0365], [on(shoulder, elbow, 0.94), 0.031], [on(elbow, at, 0.07), 0.0345], [on(elbow, at, 0.25), 0.032], [on(elbow, at, 0.5), 0.0275], [on(elbow, at, 0.72), 0.0285], [on(elbow, at, 0.86), 0.0255], [on(elbow, at, 0.88), 0.017]], seed + s);
-    // A band round the cuff, and a strip over the elbow that throws light back.
-    skin(m, dark, [0.8, 0.86].map(k => on(elbow, at, k)).map(c => around(10, a => [c[0] + 0.0295 * Math.cos(a), c[1] + 0.012 * Math.sin(a), c[2] + 0.0295 * Math.sin(a)])));
+    // A band round the cuff, and the end of the sleeve inside it.
+    sleeve(m, dark, [[between(elbow, at, 0.8), 0.0278], [between(elbow, at, 0.805), 0.0296], [between(elbow, at, 0.885), 0.0292], [between(elbow, at, 0.89), 0.024]], seed + s, 14);
+    sleeve(m, black, [[cuff, 0.019], [at, 0.0165]], seed, 10);
     m.material = look.mask === undefined ? cloth : rubber;
     hand(m, at, s, look.mask === undefined ? look.skin : black);
   }
@@ -235,7 +254,7 @@ export function figure(m: Mesh, look: Look, hands: readonly [left: XYZ, right: X
 
 /** Trousers and a boot, from the hip through the knee to the ankle. */
 export function leg(m: Mesh, hip: XYZ, knee: XYZ, ankle: XYZ, toe: number, color: number, sole: number) {
-  const on = (a: XYZ, b: XYZ, k: number): XYZ => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  const on = between;
   m.material = cloth;
   sleeve(m, color, [[hip, 0.056], [on(hip, knee, 0.55), 0.05], [on(hip, knee, 0.92), 0.042], [on(knee, ankle, 0.1), 0.044], [on(knee, ankle, 0.5), 0.04], [on(knee, ankle, 0.82), 0.037], [on(knee, ankle, 0.95), 0.041]], hip[0] * 40, 9);
   const [x, y, z] = ankle, s = Math.sin(toe), c = Math.cos(toe), at = (u: number, h: number, w: number): XYZ => [x + u, y + h * c - w * s, z + h * s + w * c];

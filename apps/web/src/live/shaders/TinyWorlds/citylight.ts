@@ -41,12 +41,25 @@ vec3 city(vec3 ray){
     float solid=1.-smoothstep(top-.003,top+.003,h);
     vec3 wall=mix(vec3(.030,.052,.062),vec3(.011,.018,.023),(j+1.)/3.5);
     wall+=vec3(.036,.031,.027)*power*exp(-5.*max(h,0.));
-    vec2 pane=vec2(lot.x*17.,h*(128.-22.*j));
+    // Two faces of each tower show, one turned to the glow of the center and one away from it, with piers and a few deep floors between.
+    float id=pick(floor(lot)+41.),turn_=.28+.44*id,face=step(turn_,u_),edge=abs(u_-turn_);
+    wall*=mix(1.10,.68,face);
+    vec2 pane=vec2((u_+floor(lot.x))*(13.+8.*id),h*(128.-22.*j));
+    wall*=(.84+.16*step(.16,fract(pane.x*.5)))*(1.-.30*step(fract(pane.y/(9.+floor(id*6.))),.11));
+    wall+=vec3(.030,.040,.044)*(1.-smoothstep(0.,.02,edge))*(.4+.3*j);
     vec2 in2=abs(fract(pane)-.5);
-    float crowd=pick(floor(pane*vec2(.25,.14))+j*13.),on=step(mix(.97,.52,smoothstep(.45,.8,crowd)),pick(pane+j*31.))*step(in2.x,.32)*step(in2.y,.22);
-    vec3 tint=mix(vec3(.9,.52,.22),vec3(.34,.62,.72),step(.6,pick(pane+9.)));
+    // Offices burn a whole floor at a time. Homes light one by one, in clusters.
+    float crowd=pick(floor(pane*vec2(.25,.14))+j*13.),story=pick(vec2(floor(pane.y)+id*50.,floor(lot.x)+j*9.));
+    float chance=mix(mix(.97,.60,smoothstep(.45,.8,crowd)),.22,step(.90,story)),on=step(chance,pick(pane+j*31.))*step(in2.x,mix(.30,.46,step(.90,story)))*step(in2.y,.24);
+    vec3 tint=mix(vec3(.9,.52,.22),vec3(.34,.62,.72),step(.6,mix(pick(pane+9.),id,.6)));
     float shine=pick(pane+63.);
-    wall+=tint*on*(.07+.10*j)*(.15+1.5*shine*shine*shine)*power;
+    wall+=tint*on*(.07+.10*j)*(.15+1.5*shine*shine*shine)*power*mix(1.,.6,face);
+    // Some wear a line of light down that corner, or a sign, and the tall ones a beacon.
+    vec3 hue=id<.33?vec3(.95,.08,.30):id<.66?vec3(.06,.62,.80):vec3(.95,.45,.10);
+    float worn=step(.66,pick(floor(lot)+71.));
+    wall+=hue*worn*power*(1.-smoothstep(.006,.016,edge))*step(top*.35,h)*(.16+.12*j);
+    float board=step(.78,pick(floor(lot)+83.))*step(abs(u_-turn_*.5),.10)*step(abs(h-top*.68),.045);
+    wall+=mix(hue,hue.zxy,step(.5,fract(h*90.)))*board*power*(.10+.10*j);
     // Haze lies thick at the foot of each row, and lights from the streets color it.
     wall=mix(wall,vec3(.050,.066,.074)+vec3(.050,.026,.020)*power,(.78-.2*j)*exp(-max(h,0.)*(7.+4.*j)));
     c=mix(c,wall,solid);
@@ -153,6 +166,20 @@ vec4 mirrored(vec3 p,vec3 v,bool sea){
     c*=mix(.35,1.,smoothstep(0.,4.5,off));
     float lap=(1.-smoothstep(.1,.75,off+.5*a))*smoothstep(.42,.60,texture(grain,q*.071+seconds*vec2(.002,.001)).r);
     c=mix(c,(near+dome*2.+mist)*.55,lap*.7);
+    if(riding){
+      // Her lamps and portholes, each drawn out by the waves into a long broken streak toward the eye.
+      vec2 way_=-v.xz/max(length(v.xz),.001),local=vec2(dot(way_,vec2(${f(Math.cos(berth.heading))},${f(-Math.sin(berth.heading))})),dot(way_,vec2(${f(Math.sin(berth.heading))},${f(Math.cos(berth.heading))})));
+      float reach_=(5.9*sign(hull.x)-hull.x)/(abs(local.x)>.02?local.x:.02);
+      if(off>0.&&reach_>0.){
+        float z_=hull.y+local.y*reach_+dot(slope,vec2(40.,-26.)),high=reach_*max(v.y,.01)/max(length(v.xz),.01);
+        float inside_=step(abs(z_),29.),fade=exp(-reach_*.045)*(.35+.65*smoothstep(-.10,.16,b));
+        float lamp_=abs(mod(z_+19.1,4.6)-2.3),flood=abs(mod(z_+21.5,9.)-4.5),port=abs(mod(z_+26.25,1.5)-.75);
+        vec3 glow_=vec3(1.,.56,.22)*1.5*exp(-lamp_*lamp_*9.)*exp(-pow((high-6.1)/2.6,2.))*step(-17.2,z_)*step(z_,22.4);
+        glow_+=vec3(.60,.82,1.)*.9*exp(-flood*flood*2.2)*exp(-pow((high-4.6)/2.4,2.))*step(-21.,z_)*step(z_,23.);
+        glow_+=vec3(1.,.66,.34)*.8*exp(-port*port*22.)*exp(-pow((high-3.9)/1.5,2.))*step(-26.3,z_)*step(z_,-14.2);
+        c+=glow_*inside_*fade*power*(.25+.75*fifth(1.-nv)*2.);
+      }
+    }
   }
   return vec4(film(air(c,p,near)),1.);
 }
@@ -627,6 +654,23 @@ const pavement = `${lightAt("ground")}vec4 slabs(vec3 p,vec3 v,vec3 n,vec3 base)
   return vec4(film(air(c,p,near)),1.);
 }
 `;
+/** How far along the ship a point is, how far off her middle, and how high over her deck. */
+const aboard = `
+vec3 aboard(vec3 p){
+  vec2 to=p.xz-vec2(${f(berth.x)},${f(berth.z)});
+  return vec3(dot(to,vec2(${f(Math.cos(berth.heading))},${f(-Math.sin(berth.heading))})),p.y-3.,dot(to,vec2(${f(Math.sin(berth.heading))},${f(Math.cos(berth.heading))})));
+}
+// The lamps along her rails, and the floods under them that wash her side.
+vec3 decklight(vec3 q,vec3 n){
+  float along=mod(q.z+19.1,4.6)-2.3,rail=abs(q.x)-6.3;
+  vec3 to=vec3(-rail,.8-q.y,-along);
+  float far=dot(to,to),row=step(-17.2,q.z)*step(q.z,22.4);
+  vec3 sum=vec3(1.,.60,.26)*1.35*row/(1.+.55*far)*(q.y>-.2?1.:.25);
+  float wash=mod(q.z+21.5,9.)-4.5,down=-.25-q.y;
+  if(down>0.)sum+=vec3(.62,.82,1.)*2.*step(-21.5,q.z)*step(q.z,23.5)*exp(-wash*wash/(.5+1.3*down))*exp(-down*.42)*smoothstep(0.,.5,down);
+  return sum;
+}
+`;
 const plain = `  vec3 base=albedo*albedo;
   if(m==${k.lamp}||m==${k.neon}||m==${k.paper}){
     vec3 c=base*mix(.06,2.6,power);
@@ -637,6 +681,28 @@ const plain = `  vec3 base=albedo*albedo;
   vec4 around=field(p+n*2.);
   vec3 near=around.rgb;
   vec2 uv=abs(n.y)>.7?p.xz:abs(n.x)>.7?p.zy:p.xy;
+  if(m!=${k.concrete}&&abs(p.x-${f(berth.x)})<34.&&abs(p.z-${f(berth.z)})<34.){
+    vec3 q=aboard(p);
+    if(abs(q.x)<7.6&&abs(q.z)<33.){
+      near+=decklight(q,n)*power;
+      if(q.y<0.&&!up&&riding){
+        // Plates in strakes, welded at staggered seams and dished a little between the frames behind them.
+        vec2 plate=vec2(q.z/3.1+.5*mod(floor(q.y/1.08),2.),q.y/1.08),cell=abs(fract(plate)-.5),w=fwidth(plate)+.004;
+        float seam=max(1.-smoothstep(.006,.006+w.x,.5-cell.x),1.-smoothstep(.014,.014+w.y,.5-cell.y));
+        float own=pick(floor(plate));
+        base*=(.78+.44*own)*(1.-.45*seam);
+        vec3 fore=vec3(${f(Math.sin(berth.heading))},0.,${f(Math.cos(berth.heading))});
+        n=normalize(n+(fore*sin(q.z*7.3)*.10+vec3(0.,1.,0.)*(.5-fract(plate.y))*.16)*smoothstep(1.,.2,w.x*6.));
+        // Rust starts at a scupper and runs down, thinning as it goes, and the plates nearest the water wear a tide line.
+        float lane=floor(q.z/1.9),at=abs(fract(q.z/1.9)-.3-.4*pick(vec2(lane,5.)))*1.9,reach_=1.+4.*pick(vec2(lane,11.));
+        float run_=texture(grain,vec2(q.z*.21,q.y*.011)).r*.6+texture(grain,vec2(q.z*.57,q.y*.023)).r*.4;
+        float streak=(1.-smoothstep(.04,.34+.3*run_,at))*(1.-smoothstep(0.,reach_,-q.y-.5))*step(q.y,-.5)*step(.35,pick(vec2(lane,3.)))*smoothstep(.28,.62,run_);
+        float blooms=smoothstep(.66,.80,texture(grain,q.zy*vec2(.031,.047)).r)*.6,tide_=1.-smoothstep(.1,1.5,q.y+5.4+.6*run_);
+        base=mix(base,mix(vec3(.16,.050,.016),vec3(.055,.020,.010),run_),clamp(streak*.85+blooms*.5,0.,.9));
+        base=mix(base,vec3(.030,.040,.026),tide_*.7);
+      }
+    }
+  }
   vec4 map=texture(finishes,vec3(uv/3.,m==${k.plating}?${f(LAYERS.plating)}:${f(LAYERS.concrete)}));
   float run=texture(grain,vec2(uv.x*.071,uv.y*(up?.071:.0046)+.3)).r;
   if(m==${k.steel}&&riding&&!up){
@@ -677,19 +743,20 @@ export const citylight: ArtDirection = {
   sun: [0.8, 0.25],
   reflection: 4,
   softReflection: true,
+  steady: true,
   prepass: true,
   blendAnimation: true,
   finishes: weathering,
-  fragment: base + surface(plain),
+  fragment: base + aboard + surface(plain),
   families: [
-    { materials: [k.paving], ground: true, fragment: base + gloss + polish + pavement + surface(`  if(n.y>.7)return slabs(p,v,n,albedo*albedo);
+    { materials: [k.paving], ground: true, fragment: base + gloss + polish + aboard + pavement + surface(`  if(n.y>.7)return slabs(p,v,n,albedo*albedo);
 ${plain}`) },
     { materials: [k.flats, k.offices], fragment: base + facade + surface("  return facade(p,v,n,m);\n") },
     { materials: [k.advert], moving: true, fragment: base + carp + signs + surface("  return hoarding(p,v,n);\n") },
     { materials: [k.street, k.water], moving: true, fragment: base + wet + surface(water) },
     { materials: [k.beam, k.rain, k.steam, k.spark, k.holo], fragment: base + lights + surface(haze) },
   ],
-  mirrored: base + facade + carp + signs + surface(`  if(m==${k.flats}||m==${k.offices})return facade(p,v,n,m);
+  mirrored: base + facade + carp + signs + aboard + surface(`  if(m==${k.flats}||m==${k.offices})return facade(p,v,n,m);
   if(m==${k.advert})return hoarding(p,v,n);
 ${plain}`),
   sky: supply + weather + horizon,

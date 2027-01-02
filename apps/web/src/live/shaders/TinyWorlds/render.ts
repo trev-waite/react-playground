@@ -6,6 +6,7 @@ import { HORIZON, PLINTH, SKY_PANEL } from "./horizon";
 import { packGeometry, type Patch, sortByFamily, sortByPlace, STATIC_BYTES, worth } from "./geometry";
 import { unpackLight, type BakedLight } from "./light";
 import { Mesh, STRIDE } from "./mesh";
+import { jitter, type Matrix, POUR, reprojection, SAMPLES, STEADY } from "./steady";
 import { CLOSE, framing, viewScale, type ArtDirection, type Camera, type Diorama, type Finishes, type Motion, type RigidBody, type Shading } from "./scene";
 
 const SHADOW_SIZE = 1536;
@@ -80,7 +81,7 @@ void main() {
   float depth = (position.y - 4.55)*view.w + distance*view.z;
   if (riding) {
     vec3 point = (position-eye)*basis;
-    gl_Position = vec4(point.xy*frame.xy,point.z-.08,point.z);
+    gl_Position = vec4((point.xy-frame.zw*point.z)*frame.xy,point.z-.08,point.z);
   } else {
     gl_Position = vec4((offset - frame.zw) * frame.xy, -depth / (120.*reach), 1.);
   }
@@ -237,7 +238,7 @@ void main() {
 }`;
 
 // Sample successively wider mip levels beyond the plane of focus.
-const OUTPUT = `#version 300 es
+const output = (steady = false) => `#version 300 es
 precision highp float;
 uniform sampler2D picture;
 uniform vec2 size;
@@ -250,7 +251,7 @@ uniform bool riding;
 out vec4 result;
 uniform highp sampler2D sceneDepth;
 uniform vec2 contact;
-float linearDepth(vec2 uv) {
+${steady ? "" : `float linearDepth(vec2 uv) {
   float z=textureLod(sceneDepth,uv,0.).x;
   return riding?.04/max(.00001,1.-z):240.*reach*z;
 }
@@ -280,7 +281,7 @@ float occlusion(vec2 uv,float blur) {
            +cavity(uv,diagonal*vec2(-1.,1.),z,radius*2.12);
   return 1.-min(.31,contact.y*sum)*(1.-smoothstep(.21,1.25,blur));
 }
-vec4 miniature(vec2 uv) {
+`}vec4 miniature(vec2 uv) {
   float height = (uv.y - 0.5) * size.y / lens.x;
   float focus = mix(lens.z, 0., lens.y);
   float amount = smoothstep(.102, .531, abs(height - focus));
@@ -296,6 +297,14 @@ vec4 miniature(vec2 uv) {
     }
     color /= 7.;
   } else if(level<.55) {
+${steady ? `
+    // Blending frames softens the picture a little. Give back the contrast between neighbors, within what they span.
+    vec2 texel=1./vec2(textureSize(picture,0));
+    vec3 n=textureLod(picture,uv+vec2(0.,texel.y),0.).rgb,s=textureLod(picture,uv-vec2(0.,texel.y),0.).rgb;
+    vec3 e=textureLod(picture,uv+vec2(texel.x,0.),0.).rgb,w=textureLod(picture,uv-vec2(texel.x,0.),0.).rgb;
+    vec3 low=min(color.rgb,min(min(n,s),min(e,w))),high=max(color.rgb,max(max(n,s),max(e,w)));
+    color.rgb=clamp(color.rgb+.34*(color.rgb-.25*(n+s+e+w)),low,high);
+` : `
     // At native resolution follow high-contrast edges. The 2x render already resolves its own coverage.
     vec2 texel=1./vec2(textureSize(picture,0));
     vec3 luma=vec3(.299,.587,.114);
@@ -310,11 +319,12 @@ vec4 miniature(vec2 uv) {
       vec3 pair=textureLod(picture,uv+d,0.).rgb+textureLod(picture,uv-d,0.).rgb;
       color.rgb=mix(color.rgb,.5*pair,.65*smoothstep(.105,.48,contrast));
     }
+`}
   }
-  color.rgb*=occlusion(uv,radius);
+  color.rgb*=${steady ? "color.a" : "occlusion(uv,radius)"};
   return color;
 }`;
-const LENS = `${OUTPUT}
+const LENS = `${output()}
 void main() {
   vec2 uv = gl_FragCoord.xy / size;
   vec4 color = miniature(uv);
@@ -408,9 +418,10 @@ function sceneShaders(art?: ArtDirection): Sources {
   }
   if (art?.sky !== undefined) add("sky", SKY(art.sky));
   if (art?.prepass) add("shape", DEPTH_ONLY);
+  if (art?.steady) Object.assign(sources, { steady: [FULLSCREEN_VERTEX, STEADY], pour: [FULLSCREEN_VERTEX, POUR] });
   if (art?.finishes) sources.finishes = [FULLSCREEN_VERTEX, art.finishes.fragment];
   const finish = art
-    ? `${OUTPUT}
+    ? `${output(art.steady)}
 ${art.post}
 void main() {
   vec2 uv = gl_FragCoord.xy / size;
@@ -453,8 +464,14 @@ function withUniforms(gl: WebGL2RenderingContext, art: ArtDirection | undefined,
     "reach",
     "softness",
   ] as const);
+  const blend = programs.steady && {
+    program: programs.steady,
+    pour: programs.pour!,
+    at: uniformsOf(gl, programs.steady, ["past", "sceneDepth", "again", "keep", "turn", "pixels", "depthRange", "riding"] as const),
+  };
   return {
     programs,
+    blend,
     world,
     street,
     sky,
@@ -706,6 +723,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.readBuffer(gl.NONE);
     return { map, target, side };
   }
+  gl.polygonOffset(-2, -2);
   const depth = shadowMap(SHADOW_SIZE);
   const canopy = shadowMap(512);
 
@@ -718,13 +736,25 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   gl.bindTexture(gl.TEXTURE_2D, picture);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   let width = 0,
     height = 0;
   let screenWidth = 0,
     screenHeight = 0;
   let dirty = true;
   let cachedAction = 0;
+
+  /** The last two finished pictures. Each frame reads one and writes the other. */
+  let history: { target: WebGLFramebuffer; map: WebGLTexture }[] | undefined;
+  let frames = 0, samples = 0;
+  let past: Matrix | undefined;
+  const again = new Float32Array(16);
+  function releaseHistory() {
+    for (const { target, map } of history ?? []) {
+      gl.deleteFramebuffer(target);
+      gl.deleteTexture(map);
+    }
+    history = past = undefined;
+  }
 
   let reflection: { target: WebGLFramebuffer; map: WebGLTexture; depth: WebGLRenderbuffer } | undefined;
   function releaseMirror() {
@@ -876,7 +906,10 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         dashProgram = programs?.dash ?? null;
       });
     if (next.art?.reflection !== current.art?.reflection) releaseMirror();
+    const swapped = next.art?.steady !== current.art?.steady;
     current = next;
+    past = undefined;
+    if (swapped && width) allocate();
     const known = cache.get(next);
     if (known) cache.delete(next);
       // Bound GPU residency when a host supplies a larger gallery.
@@ -934,13 +967,18 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     releaseMirror();
     width = w;
     height = h;
+    allocate();
+  }
+  function allocate() {
+    releaseHistory();
+    const { steady } = current.art ?? {}, format = steady ? gl.RGB10_A2 : gl.RGBA8, type = steady ? gl.UNSIGNED_INT_2_10_10_10_REV : gl.UNSIGNED_BYTE;
     function attach(buffer: WebGLRenderbuffer | null, target: number, format: number) {
       gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
       gl.renderbufferStorage(gl.RENDERBUFFER, format, width, height);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, target, gl.RENDERBUFFER, buffer);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, background);
-    attach(baseColor, gl.COLOR_ATTACHMENT0, gl.RGBA8);
+    attach(baseColor, gl.COLOR_ATTACHMENT0, format);
     attach(baseDepth, gl.DEPTH_ATTACHMENT, gl.DEPTH_COMPONENT24);
     gl.bindFramebuffer(gl.FRAMEBUFFER, composite);
     gl.activeTexture(gl.TEXTURE5);
@@ -953,8 +991,21 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, compositeDepth, 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, picture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, format, width, height, 0, gl.RGBA, type, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, steady ? gl.NEAREST : gl.LINEAR_MIPMAP_LINEAR);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
+    if (steady)
+      history = [0, 1].map(() => {
+        const map = gl.createTexture(), target = gl.createFramebuffer();
+        gl.bindTexture(gl.TEXTURE_2D, map);
+        gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(width, height))) + 1, gl.RGBA8, width, height);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, map, 0);
+        return { target, map };
+      });
     dirty = true;
   }
 
@@ -968,7 +1019,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   let wasNear: unknown;
   function paint(view: Camera, seconds: number, moving: boolean, driver?: Cockpit, action = 0, paths?: Motion) {
     if (!width || !height) return;
-    const { world, sky, shape, finish, post } = active;
+    const { world, sky, shape, blend, finish, post } = active;
     const scale = scaleFor(width, height, view);
     const perspective = driver ?? view.inside;
     const reach = current.camera.reach ?? 1;
@@ -989,6 +1040,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       : Math.min(height * 0.98, width * 0.66) * (view.inside?.focal ?? 1);
     const units = 1 / (perspective ? focal : scale * view.zoom);
     const street = near ? active.street : world;
+    const shift = blend ? jitter(frames++) : ([0, 0] as const);
     for (const shader of near ? active.scene.near : active.scene.far) {
       const { program, at: camera } = shader, mirror = shader === world.mirror || shader === street.mirror;
       gl.useProgram(program);
@@ -1021,7 +1073,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       if (perspective) {
         gl.uniformMatrix3fv(camera.basis, false, perspective.basis);
         gl.uniform3fv(camera.eye, perspective.eye);
-        gl.uniform4f(camera.frame, (2 * focal) / width, (2 * focal) / height, 0, 0);
+        gl.uniform4f(camera.frame, (2 * focal) / width, (2 * focal) / height, -shift[0] / focal, -shift[1] / focal);
       } else {
         const radius = 31 * Math.cos(view.tilt);
         gl.uniform3f(camera.eye, radius * Math.sin(view.yaw), 31 * Math.sin(view.tilt), radius * Math.cos(view.yaw));
@@ -1029,8 +1081,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
           camera.frame,
           (2 * scale * view.zoom) / width,
           (2 * scale * view.zoom) / height,
-          view.x,
-          view.y - height * (view.footer ?? 0) * 0.5 * units,
+          view.x - shift[0] * units,
+          view.y - height * (view.footer ?? 0) * 0.5 * units - shift[1] * units,
         );
       }
       gl.uniform2f(camera.center, current.camera.centerY, current.camera.centerDepth);
@@ -1069,7 +1121,10 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     const base = world.shaders[0]!, camera = base.at;
     const detail = near ? model.closeup : undefined, trifles = near ? model.details : undefined;
     // Reuse the static color and depth while the camera is still.
-    if (dirty || moving) {
+    if (dirty) samples = 0;
+    // A set that stays still is drawn a few times over and averaged.
+    const averaging = !!blend && !moving && samples < SAMPLES;
+    if (dirty || moving || averaging) {
       if (current.art?.reflection) {
         const w = Math.ceil(width / current.art.reflection),
           h = Math.ceil(height / current.art.reflection);
@@ -1109,7 +1164,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         gl.viewport(0, 0, width, height);
       }
       inView = sees(1, 1.6);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, moving ? composite : background);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, moving || averaging ? composite : background);
       if (emissive) gl.clearColor(0, 0, 0, 0);
       else gl.clearColor(239 / 255, 236 / 255, 228 / 255, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -1155,6 +1210,25 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         gl.depthMask(true);
         gl.disable(gl.BLEND);
       }
+      if (averaging) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, background);
+        gl.disable(gl.DEPTH_TEST);
+        gl.useProgram(blend.pour);
+        gl.bindTexture(gl.TEXTURE_2D, picture);
+        gl.enable(gl.BLEND);
+        gl.blendColor(0, 0, 0, 1 / ++samples);
+        gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+        gl.bindVertexArray(null);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.disable(gl.BLEND);
+        gl.enable(gl.DEPTH_TEST);
+        gl.bindTexture(gl.TEXTURE_2D, depth.map);
+        if (samples === 1) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, composite);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, background);
+          gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        }
+      }
       dirty = moving;
     }
     if (!moving) {
@@ -1164,7 +1238,10 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
       inView = sees(1, 1.6);
+      // The depth kept is one sample's, a part of a pixel off this one's.
+      if (blend) gl.enable(gl.POLYGON_OFFSET_FILL);
       refresh(world, model.set);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
     }
     if (model.parts.length) {
       for (const [index, part] of model.parts.entries()) {
@@ -1222,12 +1299,50 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.depthMask(true);
       gl.uniform1i(camera.additive, 0);
     }
-    const unfinished = driver && cockpit(driver);
+    let shown = picture;
+    if (blend && history) {
+      const now: Matrix = perspective
+        ? [[0, fx, 0], [3, fy, 0], [6, 1, 0.08], [6, 1, 0]].flatMap(([i, by, off]) => {
+          const [x, y, z] = [0, 1, 2].map(n => perspective.basis[i! + n]! * by!) as [number, number, number], { eye } = perspective;
+          return [x, y, z, -(x * eye[0]! + y * eye[1]! + z * eye[2]!) - off!];
+        })
+        : [
+          ...[yawX * fx, 0, -yawZ * fx, -view.x * fx],
+          ...[-yawZ * lean * fy, rise * fy, -yawX * lean * fy, (current.camera.centerDepth * lean - current.camera.centerY * rise - panY) * fy],
+          ...[yawZ * rise, lean, yawX * rise, -4.55 * lean].map(v => -v / (120 * reach)),
+          ...[0, 0, 0, 1],
+        ];
+      const [next, last] = [history[frames & 1]!, history[1 - (frames & 1)]!], { at } = blend;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, next.target);
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(blend.program);
+      gl.bindVertexArray(null);
+      gl.activeTexture(gl.TEXTURE9);
+      gl.bindTexture(gl.TEXTURE_2D, last.map);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, picture);
+      gl.uniform1i(at.past, 9);
+      gl.uniform1i(at.sceneDepth, 5);
+      gl.uniformMatrix4fv(at.again, false, reprojection(now, past ?? now, again));
+      gl.uniform1f(at.keep, past ? 0.9 : 0);
+      gl.uniform1f(at.turn, (frames * 0.618034) % 1);
+      gl.uniform1f(at.pixels, 1 / units);
+      gl.uniform1f(at.depthRange, 240 * reach);
+      gl.uniform1i(at.riding, Number(!!perspective));
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      past = now;
+      shown = next.map;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, composite);
+      gl.enable(gl.DEPTH_TEST);
+      if (driver) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shown, 0);
+    }
+    const unfinished = (driver && cockpit(driver)) || (!!blend && !moving && samples < SAMPLES);
+    if (driver && shown !== picture) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(finish);
     gl.bindVertexArray(null);
-    gl.bindTexture(gl.TEXTURE_2D, picture);
+    gl.bindTexture(gl.TEXTURE_2D, shown);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.viewport(0, 0, screenWidth, screenHeight);
     gl.uniform2f(post.size, screenWidth, screenHeight);
@@ -1241,7 +1356,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.uniform1f(post.softness, current.camera.softness ?? 1);
     gl.uniform1f(post.action, action);
     gl.uniform1i(post.sceneDepth, 5);
-    gl.uniform2f(post.contact, units, driver ? 0 : emissive ? 0.039 : 0.102);
+    gl.uniform2f(post.contact, units, driver || blend ? 0 : emissive ? 0.039 : 0.102);
     gl.uniform1i(post.picture, 0);
     gl.uniform1i(post.riding, Number(!!perspective));
     gl.uniform1i(post.emissive, Number(emissive));
@@ -1258,6 +1373,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.deleteProgram(dashProgram ?? null);
     gl.deleteProgram(shadow);
     releaseMirror();
+    releaseHistory();
     gl.deleteVertexArray(vao);
     for (const model of cache.values()) model.geometry.dispose();
     cache.clear();
