@@ -1,9 +1,9 @@
 import { look } from "./camera";
 import { accentOf, compass, dashboard, type Ride } from "./pilot";
-import { drive } from "./drive";
+import type { sit } from "./drive";
 import type { Airspace, Flyer } from "./scene";
 
-export type Cockpit = Ride | ReturnType<typeof hover> | ReturnType<typeof drive>;
+export type Cockpit = Ride | ReturnType<typeof hover> | ReturnType<typeof sit>;
 
 export const limit = (v: number, max: number) => Math.max(-max, Math.min(max, v));
 

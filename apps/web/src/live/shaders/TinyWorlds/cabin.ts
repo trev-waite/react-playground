@@ -2,7 +2,7 @@ import { FULLSCREEN_VERTEX, uniformsOf, whenLinked } from "@/live/kit/glCanvas";
 import { art, FACES, faces, GLYPHS, plan, PLAN } from "./dials";
 import { packGeometry } from "./geometry";
 import { cabinLight } from "./bakes/cabinLight";
-import { charm, hanging, openings, panes, parts, steering, stuff as k, wheel } from "./interior";
+import { charm, hanging, openings, panes, parts, seat, steering, stuff, wheel } from "./interior";
 import { unpackLight } from "./light";
 import { Mesh, packNormal, unpackNormal } from "./mesh";
 import { EDGE } from "./metropolis";
@@ -12,7 +12,7 @@ import { FINISHES, NORMAL_FRAGMENT, NORMAL_VERTEX } from "./surface";
 
 const f = (v: number) => v.toFixed(4);
 /** The nearest thing drawn, in metres. Depth runs from here to a half, where the city's own begins. */
-export const NEAR = 0.05;
+const NEAR = 0.05;
 const PROBE = [64, 32] as const, LOOK = 0.6;
 
 const project = `
@@ -48,7 +48,7 @@ uniform highp sampler3D cubes;
 // Looks out from a surface in steps that grow, each over cubes as wide as the step.
 float open_(vec3 p,vec3 d){
   float left=1.;
-  ${[[0.021, 0, 0.5], [0.045, 1, 0.5], [0.088, 2, 0.45], [0.17, 3, 0.3]].map(([far, lod, much]) => `left*=1.-${f(much!)}*min(1.,textureLod(cubes,(p+d*${f(far!)}-${`vec3(${CORNER.map(f).join(",")})`})/${`vec3(${ROOM.map(n => f(n * CUBE)).join(",")})`},${f(lod!)}).r*${f(2 ** lod! * 1.15)});`).join("\n  ")}
+  ${[[0.021, 0, 0.5], [0.048, 1, 0.55], [0.110, 2, 0.6]].map(([far, lod, much]) => `left*=1.-${f(much!)}*min(1.,textureLod(cubes,(p+d*${f(far!)}-${`vec3(${CORNER.map(f).join(",")})`})/${`vec3(${ROOM.map(n => f(n * CUBE)).join(",")})`},${f(lod!)}).r*${f(2 ** lod! * 1.15)});`).join("\n  ")}
   return .2+.8*left;
 }`;
 
@@ -66,21 +66,19 @@ const windows = `
 uniform highp sampler3D clear;
 // The share of each window that can be seen from a point: the screen, left, right, back.
 vec4 views(vec3 p){return texture(clear,(p-${v3(cabinLight.origin)})/${v3(cabinLight.size.map(n => n * cabinLight.cell))});}
-// How much of a soft cone about a ray leaves through the glass.
+${openings.slice(0, 2).concat(openings[3]).map(({ at, along, up, half }, i) => `float pane${i}(vec3 p,vec3 r,float soft){
+  const vec3 n=${v3(cross(along, up))};
+  vec3 to=${v3(at)}-p;
+  float t=dot(to,n)/dot(r,n),s=.012+soft*t;
+  vec3 q=r*t-to;
+  vec2 e=abs(vec2(dot(q,${v3(along)}),dot(q,${v3(up)})))-vec2(${half.map(f).join(",")}),in_=1.-smoothstep(vec2(-s),vec2(s),e);
+  return t>0.?in_.x*in_.y:0.;
+}`).join("\n")}
+// How much of a soft cone about a ray leaves through the glass: at one end of the cabin, or at the side it leans to.
 float leaves(vec3 p,vec3 r,float soft,vec4 seen){
-  float sum=0.;
-  ${openings.map(({ at, along, up, half }, i) => `{
-    vec3 n=${v3(cross(along, up))},to=${v3(at)}-p;
-    float t=dot(to,n)/dot(r,n);
-    if(t>0.){
-      vec3 q=r*t-to;
-      vec2 e=abs(vec2(dot(q,${v3(along)}),dot(q,${v3(up)})))-vec2(${half.map(f).join(",")});
-      float s=.012+soft*t;
-      vec2 in_=1.-smoothstep(vec2(-s),vec2(s),e);
-      sum+=in_.x*in_.y*min(1.,seen[${i}]*1.7);
-    }
-  }`).join("\n  ")}
-  return min(sum,1.);
+  seen=min(vec4(1.),seen*1.7);
+  vec3 side=vec3(r.x<0.?-1.:1.,1.,1.);
+  return min(1.,(r.z>0.?pane0(p,r,soft)*seen.x:pane2(p,r,soft)*seen.w)+pane1(p*side,r*side,soft)*(r.x<0.?seen.z:seen.y));
 }
 uniform sampler2DArray weave;
 // Water on the glass breaks the light that comes through it into soft patches that creep.
@@ -161,7 +159,7 @@ const GRADES = [
  * The cabin is made of small triangles, so light that changes slowly is worked out at their corners: what comes in by
  * the windows, what the lamps give, and the beams. What is left for each pixel is grain and the shine it breaks up.
  */
-const TRIM_VERTEX = `${VERTEX_HEAD}
+const trimVertex = (family: Family) => `${VERTEX_HEAD}
 precision highp sampler2DArray;
 precision highp sampler3D;
 uniform float running;
@@ -194,7 +192,7 @@ void main(){
   // Some sheets are open, and show their backs.
   if(dot(n,v)<-.3)n=-n;
   vec3 ahead=around(vec3(0.,0.,1.),6.);
-  if(m==${k.paint}||place.z>1.02||abs(place.x)>.76){
+  if(m==${stuff.paint}||place.z>1.02||abs(place.x)>.76){
     seen_=vec4(1.);
     bathed=vec4(around(n,4.)*(.55+.45*n.y)*.5,LAYER[m]);
     gleam=vec4(0.,0.,0.,1.);
@@ -232,11 +230,11 @@ void main(){
   bathed=vec4(sum+glow_+fill,LAYER[m]);
   // What a dull surface gives back along its shine.
   vec3 r=reflect(-v,n);
-  gleam=vec4(.55*own(place,r)+fill,leaves(place,r,grade.x*grade.x*.9+.02,seen));
+  gleam=vec4(${family === "bright" ? ".55*own(place,r)" : ".3*glow_"}+fill,leaves(place,r,grade.x*grade.x*.9+.02,seen));
 }`;
 
 /** What is dull, what is polished, and the paint outside have a program each. */
-const trim = (family: "dull" | "bright" | "paint") => `${SHARED}
+const trim = (family: Family) => `${SHARED}
 in vec3 local;
 in vec4 albedo;
 in vec4 grade;
@@ -264,8 +262,6 @@ vec3 mirrored(vec3 r,float rough){
   vec2 on=q.xy/q.w*.5+.5;
   vec2 in_=smoothstep(vec2(0.),vec2(.10),on)*(1.-smoothstep(vec2(.90),vec2(1.),on));
   float shown=q.w>0.?in_.x*in_.y:0.;
-  // The cabin itself is in that picture too, so only what the driver sees through the glass will do.
-  if(shown>0.)shown*=leaves(head,r,.02+rough*.5,vec4(1.));
   if(shown<=0.)return c;
   return mix(c,unfilm(textureLod(past,on,1.+rough*9.).rgb)*1.5,shown);
 }
@@ -279,7 +275,7 @@ vec3 glint(vec3 l,vec3 c,vec3 n,vec3 v,float a2,vec3 f0){
 void main(){
   int m=int(albedo.w+.5);
   vec3 base=albedo.rgb*albedo.rgb;
-  ${family === "dull" ? `if(m==${k.lamp}){
+  ${family === "dull" ? `if(m==${stuff.lamp}){
     result=vec4(film(base*1.5+.5*base*max(albedo.r,max(albedo.g,albedo.b))),still);
     return;
   }` : ""}
@@ -297,13 +293,13 @@ void main(){
   vec3 tint=base;
   ${{
     dull: `// Wear and folds on a larger scale keep a highlight from lying evenly.
-  rough+=(textureGrad(weave,vec3(uv*1.7+.2,1.),dx*1.7,dy*1.7).a-.715)*1.1;
-  tint*=m==${k.cloth}?mix(.05,1.,w.a):.72+.56*w.a;`,
-    bright: `bool metal=m==${k.satin};
+  rough+=(textureLod(weave,vec3(uv*1.7+.2,1.),1.).a-.715)*1.1;
+  tint*=m==${stuff.cloth}?mix(.05,1.,w.a):.72+.56*w.a;`,
+    bright: `bool metal=m==${stuff.satin};
   if(metal){
-    rough+=(textureGrad(weave,vec3(uv*1.7+.2,1.),dx*1.7,dy*1.7).a-.715)*.5;
+    rough+=(textureLod(weave,vec3(uv*1.7+.2,1.),1.).a-.715)*.5;
     tint*=.72+.56*w.a;
-  }else if(m==${k.carbon})tint*=.5+1.1*w.a;`,
+  }else if(m==${stuff.carbon})tint*=.5+1.1*w.a;`,
     paint: `// Rain stands on it in beads.
   vec4 wetted=vec4(0.);
   for(int i=0;i<2;i++){
@@ -337,9 +333,9 @@ void main(){
   if(!metal)c+=(.04+.9*fifth(1.-nv))*image*2.;`}
   // A cool rim keeps what is dark apart from what lies behind it.
   float rim=fifth(1.-nv);
-  c+=(around(vec3(0.,0.,1.),6.)*.10+.0016)*rim*(.3+.7*lean.w)${family === "bright" ? "*(metal?0.:1.)" : ""};
+  c+=(gleam.rgb*.10+.0010)*rim*(.3+.7*lean.w)${family === "bright" ? "*(metal?0.:1.)" : ""};
   ${family === "dull" ? `// Nap catches the light along its edge.
-  if(m==${k.suede}||m==${k.cloth})c+=(tint*.9+.02)*in_*rim;` : ""}`}
+  if(m==${stuff.suede}||m==${stuff.cloth})c+=(tint*.9+.02)*in_*rim;` : ""}`}
   result=vec4(film(c),still);
 }`;
 
@@ -633,12 +629,10 @@ vec3 beads(vec2 p,float cell,float fewer,float seed,float age){
   return l<1.?vec3(d,l):vec3(0.);
 }
 vec3 runs(vec2 p,float way,float age){
-  float lane=floor(p.x/.021),own=pick(vec2(lane,pane*9.));
-  float wander=.0042*sin(p.y*31.+own*50.)+.0022*sin(p.y*83.+own*20.);
-  float x=p.x-(lane+.5)*.021-wander,long_=.16+.14*own;
+  float lane=floor(p.x/.021),own=pick(vec2(lane,pane*9.)),long_=.16+.14*own;
   float y=p.y-way*(.55+.9*own)+own*7.,k=floor(y/long_),f_=fract(y/long_);
-  float there=step(.58,pick(vec2(lane+.5,k)))*step(.35,age);
-  if(there==0.)return vec3(0.);
+  if(age<.35||pick(vec2(lane+.5,k))<.58)return vec3(0.);
+  float x=p.x-(lane+.5)*.021-.0042*sin(p.y*31.+own*50.)-.0022*sin(p.y*83.+own*20.);
   // The head, drawn out behind, and the beads it leaves.
   vec2 d=vec2(x,(f_-.8)*long_)/vec2(.0036,.0052);
   if(d.y<0.)d.y*=.45;
@@ -769,12 +763,13 @@ void main(){
 
 const families = ["dull", "bright", "paint"] as const;
 type Family = (typeof families)[number];
-const familyOf = (material: number): Family | "mirror" => (material === k.mirror ? "mirror" : material === k.paint ? "paint" : material === k.satin || material === k.gloss || material === k.carbon ? "bright" : "dull");
+const familyOf = (material: number): Family | "mirror" => (material === stuff.mirror ? "mirror" : material === stuff.paint ? "paint" : material === stuff.satin || material === stuff.gloss || material === stuff.carbon ? "bright" : "dull");
 
+type Triangle = [number[], number[], number[]];
 /** Halves a triangle across its longest edge until none is longer than `most`. Neighbors share their edges, so they halve alike. */
-function split(corners: number[][], most: number, into: number[]) {
+function split(corners: Triangle, most: number, into: (corners: Triangle) => void) {
   const edges = [0, 1, 2].map(i => Math.hypot(...[0, 1, 2].map(axis => corners[(i + 1) % 3]![axis]! - corners[i]![axis]!))), long = Math.max(...edges);
-  if (long <= most) return void into.push(...corners.flat());
+  if (long <= most) return into(corners);
   const i = edges.indexOf(long), a = corners[i]!, b = corners[(i + 1) % 3]!, c = corners[(i + 2) % 3]!;
   const m = a.map((v, j) => (j < 6 ? (v + b[j]!) / 2 : v)), from = unpackNormal(a[7]!), to = unpackNormal(b[7]!);
   m[7] = packNormal(from[0] + to[0], from[1] + to[1], from[2] + to[2]);
@@ -782,68 +777,64 @@ function split(corners: number[][], most: number, into: number[]) {
   split([m, b, c], most, into);
 }
 
-/** Ready to be drawn by parts: each one's range of the buffer, and the ball it fits in. */
-type Part = { first: number; size: number; middle: readonly [number, number, number]; radius: number; kind: Family | "mirror"; moves: "wheel" | "charm" | undefined };
+/** Where the cabin is cut across from front to back, in metres. */
+const ZONES = [-0.7, -0.28, 0.2, 0.62, 1.05, Infinity];
+type Bin = { kind: Family | "mirror"; moves: "wheel" | "charm" | undefined; size: number; data: Float32Array };
+/** Ready to be drawn by parts: each one's range of the buffer, and the box it fits in. */
+type Part = { first: number; size: number; low: readonly number[]; high: readonly number[]; kind: Family | "mirror"; moves: "wheel" | "charm" | undefined };
 
 export function open(gl: WebGL2RenderingContext): Cabin {
   type Programs = Record<Family | "rear" | "face" | "gather" | "seek" | "weave" | "drops" | "glaze", WebGLProgram>;
   let programs: Programs | null | undefined;
   const stop = whenLinked(gl, {
-    dull: [TRIM_VERTEX, trim("dull")], bright: [TRIM_VERTEX, trim("bright")], paint: [TRIM_VERTEX, trim("paint")], rear: [VERTEX, REAR], face: [FACE_VERTEX, FACE], gather: [FULLSCREEN_VERTEX, GATHER], seek: [FULLSCREEN_VERTEX, SEEK], weave: [FULLSCREEN_VERTEX, WEAVE], drops: [FULLSCREEN_VERTEX, DROPS], glaze: [GLAZE_VERTEX, GLAZE],
+    dull: [trimVertex("dull"), trim("dull")], bright: [trimVertex("bright"), trim("bright")], paint: [trimVertex("paint"), trim("paint")], rear: [VERTEX, REAR], face: [FACE_VERTEX, FACE], gather: [FULLSCREEN_VERTEX, GATHER], seek: [FULLSCREEN_VERTEX, SEEK], weave: [FULLSCREEN_VERTEX, WEAVE], drops: [FULLSCREEN_VERTEX, DROPS], glaze: [GLAZE_VERTEX, GLAZE],
   }, linked => {
     programs = linked;
   });
 
-  /** Built a part at a time in moments the page has to spare. */
-  const mesh = new Mesh(20000), list: Part[] = [], ready: Float32Array[] = [];
-  let building = 0, filled = 0, timer = 0;
-  // Nearest the eyes first, so that what they hide is never shaded.
+  /** Built a part at a time in moments the page has to spare, and sorted by program and by where it stands, so that a view draws only what it faces. */
+  const mesh = new Mesh(20000), bins = new Map<string, Bin>(), list: Part[] = [];
+  let building = 0, timer = 0;
   const jobs = [["wheel", steering] as const, ["charm", hanging] as const, ...parts.map(part => [undefined, part] as const)];
   function build() {
-    const [moves, part] = jobs[building++]!, start = mesh.vertices().length;
+    const [moves, part] = jobs[building++]!;
     part(mesh);
-    const kinds = ["dull", "bright", "paint", "mirror"] as const, sorted = kinds.map((): number[] => []);
-    const added = mesh.vertices().subarray(start);
+    const added = mesh.vertices();
     for (let i = 0; i < added.length; i += 24) {
-      const corners = [0, 8, 16].map(at => Array.from(added.subarray(i + at, i + at + 8))), kind = familyOf(Math.floor(added[i + 6]! / 4 + 0.5));
+      const corners = [0, 8, 16].map(at => Array.from(added.subarray(i + at, i + at + 8))) as Triangle, kind = familyOf(Math.floor(added[i + 6]! / 4 + 0.5));
       // Light is worked out at corners, so each of them needs to know which way it faces.
       if (corners.some(c => !c[7])) {
-        const [a, b, c] = corners as [number[], number[], number[]], u = [0, 1, 2].map(axis => b[axis]! - a[axis]!), v = [0, 1, 2].map(axis => c[axis]! - a[axis]!);
-        const face = cross(u, v);
+        const [a, b, c] = corners, u = [0, 1, 2].map(axis => b[axis]! - a[axis]!), v = [0, 1, 2].map(axis => c[axis]! - a[axis]!), face = cross(u, v);
         for (const corner of corners) corner[7] ||= packNormal(face[0]!, face[1]!, face[2]!);
       }
-      split(corners, kind === "dull" || kind === "bright" ? 0.06 : 9, sorted[kinds.indexOf(kind)]!);
-    }
-    for (const [i, kind] of kinds.entries()) {
-      const own = sorted[i]!;
-      if (!own.length) continue;
-      const low = [9, 9, 9], high = [-9, -9, -9];
-      for (let at = 0; at < own.length; at += 8)
-        for (let axis = 0; axis < 3; axis++) {
-          low[axis] = Math.min(low[axis]!, own[at + axis]!);
-          high[axis] = Math.max(high[axis]!, own[at + axis]!);
+      const lit = kind === "dull" || kind === "bright";
+      split(corners, lit ? 0.06 : 9, piece => {
+        const middle = (axis: number) => (piece[0][axis]! + piece[1][axis]! + piece[2][axis]!) / 3;
+        const key = `${kind} ${moves ?? `${middle(0) > 0} ${ZONES.findIndex(z => middle(2) < z)}`}`, bin = bins.get(key) ?? { kind, moves, size: 0, data: new Float32Array(24 * 512) };
+        bins.set(key, bin);
+        if (bin.size === bin.data.length) {
+          const larger = new Float32Array(bin.size * 2);
+          larger.set(bin.data);
+          bin.data = larger;
         }
-      const middle = low.map((v, axis) => (v + high[axis]!) / 2) as [number, number, number];
-      list.push({ first: filled / 8, size: own.length / 8, middle: moves ? { wheel, charm }[moves].at : middle, radius: Math.hypot(...low.map((v, axis) => (moves ? Math.max(high[axis]!, -v) : (high[axis]! - v) / 2))), kind, moves });
-      ready.push(new Float32Array(own));
-      filled += own.length;
+        for (const corner of piece) {
+          bin.data.set(corner, bin.size);
+          bin.size += 8;
+        }
+        if (lit && !moves) fillCubes(piece);
+      });
     }
-    if (!moves)
-      for (const [i, kind] of kinds.entries())
-        if (kind === "dull" || kind === "bright") fillCubes(sorted[i]!);
     mesh.clear();
   }
   const cubes = new Uint8Array(ROOM[0] * ROOM[1] * ROOM[2]);
-  function fillCubes(corners: readonly number[]) {
-    for (let i = 0; i < corners.length; i += 24) {
-      const at = (corner: number, axis: number) => (corners[i + corner * 8 + axis]! - CORNER[axis]!) / CUBE, p = [0, 1, 2].map(axis => at(0, axis)), u = [0, 1, 2].map(axis => at(1, axis) - p[axis]!), v = [0, 1, 2].map(axis => at(2, axis) - p[axis]!);
-      const n = Math.ceil(Math.max(Math.hypot(...u), Math.hypot(...v), Math.hypot(...u.map((w, axis) => w - v[axis]!))) / 0.7) || 1;
-      for (let a = 0; a <= n; a++)
-        for (let b = 0; a + b <= n; b++) {
-          const [x, y, z] = [0, 1, 2].map(axis => Math.floor(p[axis]! + (u[axis]! * a + v[axis]! * b) / n)) as [number, number, number];
-          if (x >= 0 && y >= 0 && z >= 0 && x < ROOM[0] && y < ROOM[1] && z < ROOM[2]) cubes[(z * ROOM[1] + y) * ROOM[0] + x] = 255;
-        }
-    }
+  function fillCubes(corners: Triangle) {
+    const [p, a, b] = corners.map(corner => CORNER.map((low, axis) => (corner[axis]! - low) / CUBE)) as [number[], number[], number[]];
+    const u = a.map((v, axis) => v - p[axis]!), v = b.map((v, axis) => v - p[axis]!), n = Math.ceil(Math.max(Math.hypot(...u), Math.hypot(...v), Math.hypot(...u.map((w, axis) => w - v[axis]!))) / 0.7) || 1;
+    for (let i = 0; i <= n; i++)
+      for (let j = 0; i + j <= n; j++) {
+        const x = Math.floor(p[0]! + (u[0]! * i + v[0]! * j) / n), y = Math.floor(p[1]! + (u[1]! * i + v[1]! * j) / n), z = Math.floor(p[2]! + (u[2]! * i + v[2]! * j) / n);
+        if (x >= 0 && y >= 0 && z >= 0 && x < ROOM[0] && y < ROOM[1] && z < ROOM[2]) cubes[(z * ROOM[1] + y) * ROOM[0] + x] = 255;
+      }
   }
   const spare = (job: () => void) => (timer = window.setTimeout(job, 30));
   spare(function next() {
@@ -855,12 +846,25 @@ export function open(gl: WebGL2RenderingContext): Cabin {
   function make(all: Programs) {
     while (building < jobs.length) build();
     clearTimeout(timer);
-    const whole = new Float32Array(filled);
-    let to = 0;
-    for (const piece of ready.splice(0)) {
-      whole.set(piece, to);
-      to += piece.length;
+    const whole = new Float32Array([...bins.values()].reduce((sum, { size }) => sum + size, 0));
+    let filled = 0;
+    for (const { kind, moves, size, data } of bins.values()) {
+      const low = [9, 9, 9], high = [-9, -9, -9];
+      for (let i = 0; i < size; i += 8)
+        for (let axis = 0; axis < 3; axis++) {
+          low[axis] = Math.min(low[axis]!, data[i + axis]!);
+          high[axis] = Math.max(high[axis]!, data[i + axis]!);
+        }
+      if (moves) {
+        // However it turns, it stays within reach of its own middle.
+        const reach = Math.hypot(...low.map((v, axis) => Math.max(high[axis]!, -v))), { at } = { wheel, charm }[moves];
+        for (let axis = 0; axis < 3; axis++) [low[axis], high[axis]] = [at[axis]! - reach, at[axis]! + reach];
+      }
+      whole.set(data.subarray(0, size), filled);
+      list.push({ first: filled / 8, size: size / 8, low, high, kind, moves });
+      filled += size;
     }
+    bins.clear();
     const { bytes, indices } = packGeometry(whole);
     const vao = gl.createVertexArray(), buffer = gl.createBuffer(), elements = gl.createBuffer();
     gl.bindVertexArray(vao);
@@ -997,10 +1001,107 @@ export function open(gl: WebGL2RenderingContext): Cabin {
   const flow = [0, 0];
   let ran = 0;
 
-  return {
+  /** Draws the cabin, or only what one of its programs draws of it. */
+  function paint(driver: Seated, view: Outlook, only?: Family | "rear" | "face") {
+    if (!made) return;
+    const { frame } = view;
+    const { head, sight, instruments, running } = driver;
+    const set = ({ program, at }: { program: WebGLProgram; at: Record<"sight" | "head" | "frame" | "probe" | "running" | "still" | "clear" | "beams", WebGLUniformLocation | null> }) => {
+      gl.useProgram(program);
+      gl.uniformMatrix3fv(at.sight, false, sight);
+      gl.uniform3fv(at.head, head);
+      gl.uniform4f(at.frame, ...frame);
+      gl.uniform1i(at.probe, 10);
+      gl.uniform1i(at.clear, 14);
+      gl.uniform1i(at.beams, 16);
+      gl.uniform1f(at.running, running);
+      gl.uniform1f(at.still, 1);
+    };
+    gl.depthRange(0, 0.5);
+    const a = -instruments.steer * 2.1, c = Math.cos(a), s = Math.sin(a), ct = Math.cos(wheel.tilt), st = Math.sin(wheel.tilt);
+    // Left, up in the wheel's plane, and away from the driver down the column.
+    turned.set([c, s * ct, s * st, -s, c * ct, c * st, 0, -st, ct]);
+    const [out = 0, fore = 0] = instruments.swing, co = Math.cos(out), so = Math.sin(out), cf = Math.cos(fore), sf = Math.sin(fore);
+    swung.set([co, so * cf, so * sf, -so, co * cf, co * sf, 0, -sf, cf]);
+    const sees = ({ low, high }: Part) => {
+      // Out of view if all eight corners are past the same edge of it.
+      const past = [0, 0, 0, 0, 0];
+      for (let corner = 0; corner < 8; corner++) {
+        const d = low.map((v, i) => ((corner >> i) & 1 ? high[i]! : v) - head[i]!), along = (i: number) => d[0]! * sight[i]! + d[1]! * sight[i + 1]! + d[2]! * sight[i + 2]!;
+        const z = along(6), x = (along(0) - frame[2] * z) * frame[0], y = (along(3) - frame[3] * z) * frame[1];
+        for (const [i, out] of [x > z, x < -z, y > z, y < -z, z < NEAR].entries()) past[i]! += Number(out);
+      }
+      return past.every(n => n < 8);
+    };
+    bind(11, made.weave, gl.TEXTURE_2D_ARRAY);
+    bind(14, made.clear, gl.TEXTURE_3D);
+    bind(17, made.drops);
+    bind(18, made.crowd, gl.TEXTURE_3D);
+    if (!only || only === "face") {
+      // The faces first: what they lie on is never seen, so it is never shaded.
+      const { at: own } = made.face, { kmh, metres, rpm, boost, gear, throttle, heading, bank, pitch } = instruments;
+      set(made.face);
+      bind(12, made.print);
+      gl.uniform1i(own.print, 12);
+      gl.uniform1i(own.map, 13);
+      // How far round its scale each needle stands.
+      gl.uniform1fv(own.needles, [0.42 + 0.12 * throttle + 0.05 * boost, metres / 700, rpm / 10000, kmh / 500, 0.30 + 0.25 * throttle + 0.42 * boost]);
+      const digit = (v: number, n: number) => Math.floor(v / 10 ** n) % 10, fast = Math.round(kmh), blank = GLYPHS.indexOf(" ");
+      gl.uniform1iv(own.digits, [fast > 99 ? digit(fast, 2) : blank, fast > 9 ? digit(fast, 1) : blank, digit(fast, 0), gear < 0 ? GLYPHS.indexOf("R") : kmh < 1 ? GLYPHS.indexOf("N") : gear]);
+      const high = Math.round(metres), way = Math.round(heading) % 360;
+      gl.uniform1iv(own.readout, [high > 99 ? digit(high, 2) : blank, high > 9 ? digit(high, 1) : blank, digit(high, 0), digit(way, 2), digit(way, 1), digit(way, 0)]);
+      gl.uniform4f(own.whereabouts, driver.eye[0]!, driver.eye[1]!, driver.eye[2]!, Math.atan2(driver.frame[6]!, driver.frame[8]!));
+      gl.uniform4f(own.attitude, bank, pitch, throttle, boost);
+      gl.bindVertexArray(made.live.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, made.live.size);
+    }
+    for (const which of [...families, "rear"] as const) {
+      if (only && which !== only) continue;
+      const kit = made[which];
+      set(kit);
+      gl.uniform1i(kit.at.weave, 11);
+      if (which === "rear") {
+        const { at } = made.rear, { behind } = view;
+        outside(at, driver.eye, view);
+        gl.uniform1i(at.had, Number(!!behind));
+        gl.uniform1i(at.rear, 15);
+        if (behind) gl.uniformMatrix3fv(at.behind, false, behind.seen);
+      }
+      else {
+        const { at } = made[which];
+        gl.uniform1i(at.past, 9);
+        gl.uniform1i(at.drops, 17);
+        gl.uniform1i(at.cubes, 18);
+        gl.uniform1i(at.had, Number(!!(view.past && view.seen)));
+        gl.uniformMatrix4fv(at.seen, false, seen);
+        gl.uniform3fv(at.eye, driver.eye);
+        gl.uniformMatrix3fv(at.car, false, car);
+      }
+      gl.bindVertexArray(made.vao);
+      for (const part of list) {
+        if (part.kind !== (which === "rear" ? "mirror" : which) || !sees(part)) continue;
+        const { moves } = part, moving = moves && (moves === "wheel" ? instruments.steer : instruments.swing[0] || instruments.swing[1]);
+        gl.uniformMatrix3fv(kit.at.turned, false, moves ? { wheel: turned, charm: swung }[moves] : still);
+        gl.uniform3fv(kit.at.hub, moves ? { wheel, charm }[moves].at : [0, 0, 0]);
+        if (moving) gl.uniform1f(kit.at.still, 0.35);
+        gl.drawElements(gl.TRIANGLES, part.size, made.long ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, part.first * (made.long ? 4 : 2));
+        if (moving) gl.uniform1f(kit.at.still, 1);
+      }
+    }
+    gl.depthRange(0, 1);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  /** Someone who looks straight ahead through a lens that shows nothing. */
+  const nobody: Seated = {
+    head: new Float32Array(seat), sight: new Float32Array([-1, 0, 0, 0, 1, 0, 0, 0, 1]), frame: new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]), eye: new Float32Array([0, 30, 0]), running: 0,
+    instruments: { kmh: 0, metres: 0, heading: 0, bank: 0, pitch: 0, steer: 0, boost: 0, rpm: 0, gear: 1, throttle: 0, brake: 0, swing: [0, 0] },
+  };
+  const unseen = (view: Outlook): Outlook => ({ ...view, frame: [0, 0, 0, 0] });
+  let warmed = 0, rested = 0;
+
+  const cabin: Cabin = {
     ready() {
-      if (programs) made ??= make(programs);
-      return programs === undefined ? undefined : !!made;
+      return programs === null ? false : warmed === warmth.length || undefined;
     },
     gather({ frame, eye }, view) {
       if (!made) return;
@@ -1027,7 +1128,7 @@ export function open(gl: WebGL2RenderingContext): Cabin {
         gl.uniformMatrix4fv(at.seen, false, seen);
       }
       // Each picture of the light is laid over the last, so a lamp going by swells and fades.
-      if (made.lit) {
+      if (made.lit && past) {
         gl.enable(gl.BLEND);
         gl.blendColor(0, 0, 0, 0.3);
         gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
@@ -1055,85 +1156,19 @@ export function open(gl: WebGL2RenderingContext): Cabin {
       bind(16, made.beams);
       gl.activeTexture(gl.TEXTURE0);
     },
-    draw(driver: Seated, view: Outlook) {
-      if (!made) return;
-      const { frame } = view;
-      const { head, sight, instruments, running } = driver;
-      const set = ({ program, at }: { program: WebGLProgram; at: Record<"sight" | "head" | "frame" | "probe" | "running" | "still" | "clear" | "beams", WebGLUniformLocation | null> }) => {
-        gl.useProgram(program);
-        gl.uniformMatrix3fv(at.sight, false, sight);
-        gl.uniform3fv(at.head, head);
-        gl.uniform4f(at.frame, ...frame);
-        gl.uniform1i(at.probe, 10);
-        gl.uniform1i(at.clear, 14);
-        gl.uniform1i(at.beams, 16);
-        gl.uniform1f(at.running, running);
-        gl.uniform1f(at.still, 1);
-      };
-      gl.depthRange(0, 0.5);
-      const a = -instruments.steer * 2.1, c = Math.cos(a), s = Math.sin(a), ct = Math.cos(wheel.tilt), st = Math.sin(wheel.tilt);
-      // Left, up in the wheel's plane, and away from the driver down the column.
-      turned.set([c, s * ct, s * st, -s, c * ct, c * st, 0, -st, ct]);
-      const [out = 0, fore = 0] = instruments.swing, co = Math.cos(out), so = Math.sin(out), cf = Math.cos(fore), sf = Math.sin(fore);
-      swung.set([co, so * cf, so * sf, -so, co * cf, co * sf, 0, -sf, cf]);
-      const sees = ({ middle, radius }: Part) => {
-        const d = middle.map((v, i) => v - head[i]!), along = (i: number) => d[0]! * sight[i]! + d[1]! * sight[i + 1]! + d[2]! * sight[i + 2]!;
-        const x = Math.abs(along(0)), y = Math.abs(along(3)), z = along(6);
-        return z > -radius && x * frame[0] - z < radius * Math.hypot(frame[0], 1) && y * frame[1] - z < radius * Math.hypot(frame[1], 1);
-      };
-      bind(11, made.weave, gl.TEXTURE_2D_ARRAY);
-      bind(14, made.clear, gl.TEXTURE_3D);
-      bind(17, made.drops);
-      bind(18, made.crowd, gl.TEXTURE_3D);
-      for (const which of [...families, "rear"] as const) {
-        const kit = made[which];
-        set(kit);
-        gl.uniform1i(kit.at.weave, 11);
-        if (which === "rear") {
-          const { at } = made.rear, { behind } = view;
-          outside(at, driver.eye, view);
-          gl.uniform1i(at.had, Number(!!behind));
-          gl.uniform1i(at.rear, 15);
-          if (behind) gl.uniformMatrix3fv(at.behind, false, behind.seen);
-        }
-        else {
-          const { at } = made[which];
-          gl.uniform1i(at.past, 9);
-          gl.uniform1i(at.drops, 17);
-          gl.uniform1i(at.cubes, 18);
-          gl.uniform1i(at.had, Number(!!(view.past && view.seen)));
-          gl.uniformMatrix4fv(at.seen, false, seen);
-          gl.uniform3fv(at.eye, driver.eye);
-          gl.uniformMatrix3fv(at.car, false, car);
-        }
-        gl.bindVertexArray(made.vao);
-        for (const part of list) {
-          if (part.kind !== (which === "rear" ? "mirror" : which) || !sees(part)) continue;
-          const { moves } = part, moving = moves && (moves === "wheel" ? instruments.steer : instruments.swing[0] || instruments.swing[1]);
-          gl.uniformMatrix3fv(kit.at.turned, false, moves ? { wheel: turned, charm: swung }[moves] : still);
-          gl.uniform3fv(kit.at.hub, moves ? { wheel, charm }[moves].at : [0, 0, 0]);
-          if (moving) gl.uniform1f(kit.at.still, 0.35);
-          gl.drawElements(gl.TRIANGLES, part.size, made.long ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, part.first * (made.long ? 4 : 2));
-          if (moving) gl.uniform1f(kit.at.still, 1);
-        }
+    draw(driver, view) {
+      paint(driver, view);
+    },
+    warm(view, hurry) {
+      if (!programs || warmed === warmth.length || performance.now() < rested) return;
+      if (!made) {
+        made = make(programs);
+        return;
       }
-      const { at } = made.face, { kmh, metres, rpm, boost, gear, throttle, heading, bank, pitch } = instruments;
-      set(made.face);
-      bind(12, made.print);
-      gl.uniform1i(at.print, 12);
-      gl.uniform1i(at.map, 13);
-      // How far round its scale each needle stands.
-      gl.uniform1fv(at.needles, [0.42 + 0.12 * throttle + 0.05 * boost, metres / 700, rpm / 10000, kmh / 500, 0.30 + 0.25 * throttle + 0.42 * boost]);
-      const digit = (v: number, n: number) => Math.floor(v / 10 ** n) % 10, fast = Math.round(kmh), blank = GLYPHS.indexOf(" ");
-      gl.uniform1iv(at.digits, [fast > 99 ? digit(fast, 2) : blank, fast > 9 ? digit(fast, 1) : blank, digit(fast, 0), gear < 0 ? GLYPHS.indexOf("R") : kmh < 1 ? GLYPHS.indexOf("N") : gear]);
-      const high = Math.round(metres), way = Math.round(heading) % 360;
-      gl.uniform1iv(at.readout, [high > 99 ? digit(high, 2) : blank, high > 9 ? digit(high, 1) : blank, digit(high, 0), digit(way, 2), digit(way, 1), digit(way, 0)]);
-      gl.uniform4f(at.whereabouts, driver.eye[0]!, driver.eye[1]!, driver.eye[2]!, Math.atan2(driver.frame[6]!, driver.frame[8]!));
-      gl.uniform4f(at.attitude, bank, pitch, throttle, boost);
-      gl.bindVertexArray(made.live.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, made.live.size);
-      gl.depthRange(0, 1);
-      gl.activeTexture(gl.TEXTURE0);
+      warmth[warmed++]!(view);
+      // No one saw it, so the next to look starts afresh.
+      if (warmed > 1) made.lit = false;
+      rested = performance.now() + (hurry ? 50 : 400);
     },
     glaze({ head, sight, running, instruments: { kmh } }, { frame, past, width, height }) {
       if (!made || !past) return;
@@ -1177,4 +1212,10 @@ export function open(gl: WebGL2RenderingContext): Cabin {
       gl.deleteFramebuffer(made.seeking);
     },
   };
+  const warmth: ((view: Outlook) => void)[] = [
+    view => cabin.gather(nobody, view), view => cabin.gather(nobody, view),
+    ...([...families, "rear", "face"] as const).map(only => (view: Outlook) => paint(nobody, unseen(view), only)),
+    view => cabin.glaze(nobody, unseen(view)),
+  ];
+  return cabin;
 }

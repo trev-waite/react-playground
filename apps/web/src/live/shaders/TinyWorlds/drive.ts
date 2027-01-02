@@ -37,7 +37,7 @@ function spring(stiffness: number, damping: number) {
  * Steers like a car: the wheel turns the nose, the throttle pushes along it, and the driver looks about apart from both.
  * Let go of everything and it slows to a hover.
  */
-export function drive({ kind, color, cruise, airspace, interior }: Car, index: number) {
+export function sit({ kind, color, cruise, airspace, interior }: Car, index: number) {
   const { start, toward } = airspace, { seat, wheel } = interior;
   /** Where the driver's head would be if nothing moved it. */
   const place = new Float32Array(start), eye = new Float32Array(start);
@@ -155,8 +155,12 @@ export function drive({ kind, color, cruise, airspace, interior }: Car, index: n
     instruments.brake += (Math.max(0, -forward) - instruments.brake) * meter;
     shift = Math.max(0, shift - dt);
     const rev = (g: number) => (instruments.kmh / GEARS[g]!) * REDLINE;
-    if (!shift && gear < GEARS.length - 1 && rev(gear) > (boosting ? 8100 : forward > 0 ? 7300 : 5200)) gear++, (shift = 0.22);
-    else if (!shift && gear > 0 && rev(gear - 1) < (boosting ? 7000 : forward > 0 ? 5600 : 3600)) gear--, (shift = 0.18);
+    const up = gear < GEARS.length - 1 && rev(gear) > (boosting ? 8100 : forward > 0 ? 7300 : 5200);
+    const down = gear > 0 && rev(gear - 1) < (boosting ? 7000 : forward > 0 ? 5600 : 3600);
+    if (!shift && (up || down)) {
+      gear += up ? 1 : -1;
+      shift = up ? 0.22 : 0.18;
+    }
     const spun = Math.max(IDLE + 1900 * instruments.throttle * (1 - Math.min(1, swift / 6)), Math.min(REDLINE + 150, rev(gear))) - (shift ? 500 : 0);
     instruments.rpm += (spun - instruments.rpm) * (1 - Math.exp(-dt * (shift ? 16 : 11)));
     instruments.gear = along < -0.5 ? -1 : gear + 1;

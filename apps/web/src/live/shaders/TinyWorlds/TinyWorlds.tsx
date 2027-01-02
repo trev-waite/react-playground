@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SegmentedControl } from "@/live/controls/SegmentedControl/SegmentedControl";
 import { person } from "./person";
 import { Instruments } from "./Instruments";
-import { drive as sit } from "./drive";
+import { sit } from "./drive";
 import { hover, type Cockpit } from "./hover";
 import { pick, pilot, type Ride } from "./pilot";
 import { Stage } from "@/live/kit/Stage/Stage";
@@ -829,7 +829,8 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
   const driver = mode.kind === "drive" ? mode.driver : undefined;
   const roaming = walking || !!driver;
   const steers = driver?.kind === "bike" || driver?.kind === "plane";
-  const travel = walking ? "walk" : driver?.kind === "bike" ? "ride" : "fly";
+  const inCar = driver?.kind === "car";
+  const travel = walking ? "walk" : inCar ? "drive" : driver?.kind === "bike" ? "ride" : "fly";
   const faster = walking ? "run" : "boost";
   const score = mode.kind === "activity" ? mode.score : "";
   const back = mode.kind !== "overview";
@@ -912,19 +913,23 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
         aria-label={
           mode.kind === "activity"
             ? mode.instructions
-            : roaming
-              ? `${walking ? `Walk in ${selected.name}` : `${travel === "ride" ? "Ride" : "Fly"} the ${driver?.kind}`}. WASD to ${travel}. Drag or use arrow keys to ${steers ? "steer" : "look"}. Hold Shift to ${faster}. Escape to exit.`
-              : `Zoom into ${selected.name}`
+            : inCar
+              ? "Drive the flying car. W and S for speed, A and D to steer, up and down arrows to climb. Drag the steering wheel to drive, or anywhere else to look. Q and E to glance aside. Hold Shift to boost. Escape to exit."
+              : roaming
+                ? `${walking ? `Walk in ${selected.name}` : `${travel === "ride" ? "Ride" : "Fly"} the ${driver?.kind}`}. WASD to ${travel}. Drag or use arrow keys to ${steers ? "steer" : "look"}. Hold Shift to ${faster}. Escape to exit.`
+                : `Zoom into ${selected.name}`
         }
         aria-pressed={mode.kind === "zoom"}
         aria-keyshortcuts={
           score
             ? "ArrowLeft ArrowRight ArrowUp ArrowDown Space Enter Escape"
-            : roaming
-              ? "W A S D ArrowLeft ArrowRight ArrowUp ArrowDown Shift Escape"
-              : canFly
-                ? "ArrowLeft ArrowRight ArrowUp ArrowDown 1 2 3 Escape"
-                : "ArrowLeft ArrowRight ArrowUp ArrowDown Escape"
+            : inCar
+              ? "W A S D ArrowLeft ArrowRight ArrowUp ArrowDown Q E Shift Escape"
+              : roaming
+                ? "W A S D ArrowLeft ArrowRight ArrowUp ArrowDown Shift Escape"
+                : canFly
+                  ? "ArrowLeft ArrowRight ArrowUp ArrowDown 1 2 3 Escape"
+                  : "ArrowLeft ArrowRight ArrowUp ArrowDown Escape"
         }
       >
         <canvas ref={canvas} aria-hidden="true" />
@@ -1022,9 +1027,16 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
             onKeyUp={() => controller.current?.boost(false)}
             onBlur={() => controller.current?.boost(false)}
           />
-          <span>
-            WASD to {travel} · Drag to {steers ? "steer" : "look"} · Shift to {faster}
-          </span>
+          {inCar ? (
+            <>
+              <span>WASD to drive · ↑↓ to climb · Drag to look</span>
+              <span className={styles.touch}>Hold the wheel to drive · Drag to look</span>
+            </>
+          ) : (
+            <span>
+              WASD to {travel} · Drag to {steers ? "steer" : "look"} · Shift to {faster}
+            </span>
+          )}
         </div>
       )}
     </Stage>

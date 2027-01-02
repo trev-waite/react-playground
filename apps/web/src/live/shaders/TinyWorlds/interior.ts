@@ -125,12 +125,14 @@ const around = (at: XYZ, axes: readonly [XYZ, XYZ, XYZ], [w, d]: readonly [numbe
     return [0, 1, 2].map(n => at[n]! + axes[0][n]! * x + axes[1][n]! * h + axes[2][n]! * z) as XYZ;
   });
 function pad(m: Mesh, color: number, at: XYZ, axes: readonly [XYZ, XYZ, XYZ], [w, d]: readonly [number, number], thick: number) {
-  skin(m, color, span(-1, 1, 12).map(k => {
+  // A thin one shows less of its edge.
+  const fine = thick > 0.004, count = fine ? 56 : 28;
+  skin(m, color, span(-1, 1, fine ? 12 : 4).map(k => {
     const inset = thick * (1 - Math.cos((k * Math.PI) / 2)) * 1.1, h = thick * Math.sin((k * Math.PI) / 2);
-    return around(at, axes, [w - inset, d - inset], h);
+    return around(at, axes, [w - inset, d - inset], h, count);
   }), false);
   for (const s of [-1, 1]) {
-    skin(m, color, span(1, 0.001, 4).map(k => around(at, axes, [(w - thick * 1.1) * k, (d - thick * 1.1) * k], s * thick * (1.12 - 0.12 * k * k))), false);
+    skin(m, color, span(1, 0.001, 4).map(k => around(at, axes, [(w - thick * 1.1) * k, (d - thick * 1.1) * k], s * thick * (1.12 - 0.12 * k * k), count)), false);
   }
 }
 
@@ -234,7 +236,7 @@ function dash(m: Mesh) {
 /** The outline of the cowl over the dials, by the angle round it: a tall arch over a flatter foot. */
 function pill(a: number, w: number, high: number, low: number): readonly [number, number] {
   const s = Math.sin(a), c = Math.cos(a);
-  return [w * power(c, 0.62), s > 0 ? high * s ** 0.82 * (1 - 0.0 * Math.abs(c)) : -low * (-s) ** 0.5];
+  return [w * power(c, 0.62), s > 0 ? high * s ** 0.82 : -low * (-s) ** 0.5];
 }
 function binnacle(m: Mesh) {
   const n = 56, ring = (w: number, high: number, low: number, out: number, lean = 0) => Array.from({ length: n }, (_, i): XYZ => {
@@ -327,7 +329,7 @@ function middle(m: Mesh) {
 
 /** Between the seats: a spine that climbs to the dash, its top let in with black glass. */
 const spine = through([-0.5, 0.56], [-0.3, 0.565], [-0.12, 0.555], [-0.04, 0.515], [0.1, 0.505], [0.3, 0.53], [0.48, 0.592], [0.62, 0.655], [0.72, 0.70]);
-function console(m: Mesh) {
+function tunnel(m: Mesh) {
   const half = through([-0.5, 0.082], [0.1, 0.088], [0.45, 0.105], [0.72, 0.135]);
   const section = (z: number, lift = 0): XYZ[] => {
     const w = half(z), y = spine(z) + lift;
@@ -476,7 +478,7 @@ function frame(m: Mesh) {
 }
 
 /** The glass in the mirror, which the shader fills with what lies behind. */
-export const glass = facing([0.0, 1.168, 0.455], -0.056, [0.112, 0.026], 0.318);
+const glass = facing([0.0, 1.168, 0.455], -0.056, [0.112, 0.026], 0.318);
 function mirrors(m: Mesh) {
   const axes = axesOf(glass), out = axes[2];
   m.material = stuff.shell;
@@ -877,7 +879,7 @@ export const openings = [
 ] as const;
 
 /** One corner of a pane: where it is, and where that lies on the glass in metres, with the way both run. */
-export type Glazed = { p: XYZ; at: readonly [u: number, v: number]; right: XYZ; up: XYZ };
+type Glazed = { p: XYZ; at: readonly [u: number, v: number]; right: XYZ; up: XYZ };
 /** The panes rain lands on: the screen, then both doors, then the back. Each is a sheet of corners in rows. */
 export const panes: readonly Glazed[][][] = (() => {
   const lay = (rows: XYZ[][]) => {
@@ -903,4 +905,4 @@ export const panes: readonly Glazed[][][] = (() => {
 })();
 
 /** Each part adds itself to the mesh in turn, so a page can build it a little at a time. */
-export const parts: readonly ((m: Mesh) => void)[] = [dash, binnacle, middle, console, frame, mirrors, doors, m => chair(m, -0.36), m => chair(m, 0.36), rear, prow, column];
+export const parts: readonly ((m: Mesh) => void)[] = [dash, binnacle, middle, tunnel, frame, mirrors, doors, m => chair(m, -0.36), m => chair(m, 0.36), rear, prow, column];

@@ -74,8 +74,13 @@ export type Outlook = {
 
 /** An interior on the graphics chip. It lies in the nearer half of the depth range, so nothing behind it is ever shaded. */
 export type Cabin = {
-  /** Undefined while its shaders link, and false if they will not. */
+  /** Undefined until its shaders are linked and warm, and false if they will not link. */
   ready(): boolean | undefined;
+  /**
+   * Draws nothing with one more of its programs. A chip builds a program fully only when it first draws, which
+   * would hold the picture up for a second if all of them did at once. In a hurry it leaves less time between them.
+   */
+  warm(view: Outlook, hurry: boolean): void;
   /** Gathers the light around the car. Leaves another framebuffer bound. */
   gather(car: Seated, view: Outlook): void;
   draw(car: Seated, view: Outlook): void;
@@ -101,7 +106,6 @@ export interface Interior {
   readonly gaze: number;
   /** `facing` runs from the wheel toward the driver. */
   readonly wheel: { readonly at: XYZ; readonly facing: XYZ; readonly radius: number };
-  open(gl: WebGL2RenderingContext): Cabin;
 }
 
 export type RigidBody = {

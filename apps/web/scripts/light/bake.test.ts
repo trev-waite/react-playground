@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { unpackLight } from "../../src/live/shaders/TinyWorlds/light";
 import { openWorld, worlds } from "../../src/live/shaders/TinyWorlds/worlds";
+import { cabinLight } from "../../src/live/shaders/TinyWorlds/bakes/cabinLight";
+import { cabin } from "../bakeCabin";
 import { pack } from "./pack";
 import { fingerprint, soup } from "./soup";
 import { tracer } from "./trace";
@@ -41,4 +43,8 @@ test("every baked world's light was baked from the set it draws now", async () =
       );
     }
   }
+});
+
+test("the cabin's window light was baked from the cabin it lights now", () => {
+  expect(fingerprint(soup(cabin).points), "the cabin changed since its light was baked; run bun run worlds:light").toBe(cabinLight.fingerprint);
 });

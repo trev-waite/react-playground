@@ -79,6 +79,13 @@
   touch-action: pinch-zoom;
   cursor: crosshair;
 }
+/* The steering wheel of a car can be held. */
+.viewport[data-driving][data-hit] {
+  cursor: grab;
+}
+.viewport[data-driving][data-hit]:active {
+  cursor: grabbing;
+}
 
 .dash,
 .compass {
@@ -299,6 +306,14 @@ button.action:active {
 }
 .viewport[data-moved] ~ .navigation span {
   opacity: 0;
+}
+.navigation .touch {
+  display: none;
+}
+@media (hover: none) {
+  .navigation .touch {
+    display: block;
+  }
 }
 .stick {
   position: absolute;

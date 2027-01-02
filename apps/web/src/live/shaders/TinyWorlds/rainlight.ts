@@ -1,5 +1,5 @@
 import { avenue, crossings } from "./avenue";
-import { GLOW, materials as k } from "./materials";
+import { GLOW, materials } from "./materials";
 import type { Shading } from "./scene";
 import { LAYERS } from "./weathering";
 
@@ -475,14 +475,14 @@ const glows = `
 vec4 glowing(vec3 p,vec3 v,vec3 n,int m){
   vec3 c=albedo*albedo,near=field(p+n*.4).rgb;
   float on=power,nv=clamp(dot(n,v),0.,1.);
-  if(m==${k.neon}){
+  if(m==${materials.neon}){
     // Gas burns white in the middle of the bore and shows its own color at the wall.
     float lumen=dot(c,vec3(.3,.6,.1));
     vec3 hot=c*(1.5+1.3*nv)+(c*.55+.16+.30*lumen)*nv*nv*nv*nv*2.1;
     c=mix(c*.05+near*.05+.008,hot,on);
-  }else if(m==${k.lamp}){
+  }else if(m==${materials.lamp}){
     c=mix(c*.06,c*(1.1+1.9*nv*nv),on);
-  }else if(m==${k.paper}){
+  }else if(m==${materials.paper}){
     float ribs=.78+.22*cos(p.y*88.);
     c=c*mix(.05,(.45+1.1*nv*nv)*ribs,on)+c*near*.3;
   }else{
@@ -669,7 +669,7 @@ vec4 tinted(vec3 p,vec3 v,vec3 n){
 }
 `;
 
-const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albedo.r*2.6));
+const plain = `  if(m==${materials.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albedo.r*2.6));
   vec3 base=albedo*albedo;
   bool flatTop=abs(n.y)>.7,up=n.y>.7;
   vec3 at=home(p),way=homeward(n);
@@ -677,23 +677,23 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
   float rough=.72,metal=0.,porous=1.,bump=0.;
   vec4 map=vec4(.5,.5,.7,.5);
   if(!rigid){
-    if(m==${k.concrete}){map=texture(finishes,vec3(uv/3.,${f(LAYERS.concrete)}));bump=1.15;}
-    else if(m==${k.brick}){map=texture(finishes,vec3(uv/1.6,${f(LAYERS.brick)}));bump=1.3;}
-    else if(m==${k.steel}){map=texture(finishes,vec3(uv/1.6,${f(LAYERS.steel)}));bump=1.2;}
-    else if(m==${k.plating}){map=texture(finishes,vec3(uv/2.4,${f(LAYERS.plating)}));bump=.9;}
-    else if(m==${k.paving}){map=texture(finishes,vec3(uv/1.3,${f(LAYERS.paving)}));bump=1.1;base*=.62;}
+    if(m==${materials.concrete}){map=texture(finishes,vec3(uv/3.,${f(LAYERS.concrete)}));bump=1.15;}
+    else if(m==${materials.brick}){map=texture(finishes,vec3(uv/1.6,${f(LAYERS.brick)}));bump=1.3;}
+    else if(m==${materials.steel}){map=texture(finishes,vec3(uv/1.6,${f(LAYERS.steel)}));bump=1.2;}
+    else if(m==${materials.plating}){map=texture(finishes,vec3(uv/2.4,${f(LAYERS.plating)}));bump=.9;}
+    else if(m==${materials.paving}){map=texture(finishes,vec3(uv/1.3,${f(LAYERS.paving)}));bump=1.1;base*=.62;}
   }
   rough=map.b;
-  if(m==${k.steel}){
+  if(m==${materials.steel}){
     float sound=smoothstep(.46,.56,map.a);
     vec3 rust=mix(vec3(.070,.022,.008),vec3(.25,.085,.024),clamp(map.a*2.1,0.,1.));
     base=mix(rust,base*(.55+.6*map.a),sound);
     porous=1.-sound;
-  }else if(m==${k.plating}){base*=.35+1.25*map.a;metal=.72;porous=0.;}
-  else if(m==${k.paint}){rough=.24;porous=0.;}
-  else if(m==${k.glass}){rough=.09;porous=0.;}
-  else if(m==${k.rubber}){rough=.52;porous=.2;}
-  else if(m==${k.cloth}){
+  }else if(m==${materials.plating}){base*=.35+1.25*map.a;metal=.72;porous=0.;}
+  else if(m==${materials.paint}){rough=.24;porous=0.;}
+  else if(m==${materials.glass}){rough=.09;porous=0.;}
+  else if(m==${materials.rubber}){rough=.52;porous=.2;}
+  else if(m==${materials.cloth}){
     // Twill: fine diagonal ridges, each with a lit side and a dark one, gone before they are narrower than a pixel.
     float rib_=(uv.x+uv.y*.8)*1700.,clear=1.-smoothstep(.5,1.8,fwidth(rib_));
     base*=1.+.20*sin(rib_)*clear+.10*(texture(grain,uv*6.1).r-.5);
@@ -707,7 +707,7 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
     vec2 crease=vec2(texture(grain,q+vec2(e*.31,0.)).r+.5*texture(grain,w+vec2(e*.55,0.)).r,texture(grain,q+vec2(0.,e*.085)).r+.5*texture(grain,w+vec2(0.,e*.42)).r)-here;
     vec3 lean=abs(way.y)>.7?vec3(crease.x,0.,crease.y):abs(way.x)>.7?vec3(0.,crease.y,crease.x):vec3(crease,0.);
     n=normalize(n-lean*(rigid?.17:.34));
-  }else if(m==${k.vinyl}){rough=.12;porous=0.;}
+  }else if(m==${materials.vinyl}){rough=.12;porous=0.;}
   else base*=.18+1.64*map.a*map.a+.55*map.a;
   // Soot collects under ledges and runs down the walls, and road spray climbs the first metre.
   if(!rigid&&!flatTop){
@@ -733,13 +733,13 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
   // Water darkens what soaks it up and smooths what does not. Only what the sky reaches gets wet.
   float soaked=smoothstep(.10,.52,around.a)*(up?1.:flatTop?0.:.62);
   if(rigid)soaked=.5;
-  if(m!=${k.cloth}&&m!=${k.vinyl}){
+  if(m!=${materials.cloth}&&m!=${materials.vinyl}){
     float pores=clamp((rough-.5)/.4,0.,1.)*porous;
     base*=mix(1.,mix(1.,.34,pores),soaked);
     rough=mix(rough,rough*mix(.42,.62,pores),soaked);
     if(up&&bump>0.){
       float pool=smoothstep(.52,.70,texture(grain,p.xz*.0139+.6).r-.2*(map.a-.5))*soaked;
-      if(m==${k.paving}){
+      if(m==${materials.paving}){
         float level=texture(grain,p.xz*.0139+.6).r*.7+texture(grain,p.xz*.047+.2).r*.3-.34*(map.a-.4);
         pool=(.45*smoothstep(.22,.44,level)+.55*smoothstep(.47,.53,level))*soaked;
       }
@@ -766,7 +766,7 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
   vec3 r=reflect(-v,n);
   // Past a shop's width the light a wall returns is as good as the light it stands in.
   vec3 seen=(riding&&shade.z>16.?near:field(p+r*(1.15+.9*(1.-rough))).rgb)*(1.35-.5*rough)+mix(ambient*1.4,cloud(r),(1.-rough)*around.a);
-  if(m==${k.paving}&&up&&riding){
+  if(m==${materials.paving}&&up&&riding){
     float away=length(eye-p),unit=.76/max(.5,away*away)+.3/max(1.,away);
     vec2 side=vec2(-v.z,v.x)/max(length(v.xz),.001);
     float film_=1.-smoothstep(.07,.34,rough);
@@ -776,15 +776,15 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
     c+=image*(.05+.80*fifth(1.-clamp(v.y,.02,1.)))*mix(.18,.85,film_)*soaked;
   }
   // Worn rubber and the inside of a gap give almost nothing back.
-  c+=seen*sheen(f0,rough,nv)*(soaked*.5+1.)*(m==${k.rubber}?.35:1.);
+  c+=seen*sheen(f0,rough,nv)*(soaked*.5+1.)*(m==${materials.rubber}?.35:1.);
   // The nap at the edge of a coat catches whatever stands behind it.
-  if(m==${k.cloth}){
+  if(m==${materials.cloth}){
     vec3 behind=field(p-v*.9+n*.5).rgb;
     c+=(behind*2.2+dome*1.8)*pow(1.-nv,3.)*(.14+.8*base)*.85;
     // A curtain or a shirt on a line is thin enough for the light behind it to come through, colored.
     if(!rigid&&abs(n.y)<.5)c+=base*sqrt(base)*field(p-n*.7).rgb*1.5;
   }
-  if(m==${k.vinyl}){
+  if(m==${materials.vinyl}){
     float rim=fifth(1.-nv);
     return vec4(film(c+seen*.3+near*.12),.16+.6*rim);
   }
@@ -795,10 +795,10 @@ const plainly = `  vec3 base=albedo*albedo;
   vec4 around=min(field(p+n*.5),.8);
   return vec4(film(base*(around.rgb+dome*(.3+.7*around.a))),1.);
 `;
-const body = `  if(m==${k.lacquer})return painted(p,v,n);
-  if(m==${k.carbon})return woven(p,v,n);
-`, lit = `  if(m==${k.pane})return pane(p,v,n);
-`, glow = `  if(m==${k.neon}||m==${k.lamp}||m==${k.paper}||m==${k.screen})return glowing(p,v,n,m);
+const body = `  if(m==${materials.lacquer})return painted(p,v,n);
+  if(m==${materials.carbon})return woven(p,v,n);
+`, lit = `  if(m==${materials.pane})return pane(p,v,n);
+`, glow = `  if(m==${materials.neon}||m==${materials.lamp}||m==${materials.paper}||m==${materials.screen})return glowing(p,v,n,m);
 `;
 
 /** A family's `surface`, from the lines that pick among its materials. */
@@ -814,11 +814,11 @@ const base = supply + field + weather;
 export const rainlight: Shading = {
   fragment: base + gloss + polish + surface(plain),
   families: [
-    { materials: [k.paving], ground: true, fragment: base + gloss + polish + surface(plain) },
-    { materials: [k.street], fragment: base + gloss + wet + surface("  return street(p,v);\n") },
-    { materials: [k.pane, k.neon, k.lamp, k.paper, k.screen], fragment: base + chamber + windows + carp + glows + surface(`${lit}  return glowing(p,v,n,m);\n`) },
+    { materials: [materials.paving], ground: true, fragment: base + gloss + polish + surface(plain) },
+    { materials: [materials.street], fragment: base + gloss + wet + surface("  return street(p,v);\n") },
+    { materials: [materials.pane, materials.neon, materials.lamp, materials.paper, materials.screen], fragment: base + chamber + windows + carp + glows + surface(`${lit}  return glowing(p,v,n,m);\n`) },
     // Last, so the car's windows are drawn over whatever stands behind them.
-    { materials: [k.lacquer, k.carbon, k.tint], fragment: base + polish + bodywork + surface(`${body}  return tinted(p,v,n);\n`) },
+    { materials: [materials.lacquer, materials.carbon, materials.tint], fragment: base + polish + bodywork + surface(`${body}  return tinted(p,v,n);\n`) },
   ],
   mirrored: base + polish + chamber + windows + carp + glows + bodywork + surface(body + lit + glow + plainly),
 };

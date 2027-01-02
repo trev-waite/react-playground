@@ -714,13 +714,23 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.drawArraysInstanced(gl.TRIANGLES, 0, dash.size, 2);
   }
 
-  /** A cabin of its own for a car, made once its world loads and kept while that world is shown. */
-  let cabin: { interior: Interior; made: Cabin } | undefined;
+  /** A cabin of its own for a car, fetched once its world loads and kept while that world is shown. Null if it cannot be had. */
+  let cabin: { interior: Interior; made?: Cabin | null } | undefined;
   function furnish(interior: Interior | undefined) {
     if (cabin?.interior === interior) return;
-    cabin?.made.dispose();
+    cabin?.made?.dispose();
     releaseBehind();
-    cabin = interior && { interior, made: interior.open(gl) };
+    const next: typeof cabin = interior && { interior };
+    cabin = next;
+    if (next)
+      import("./cabin").then(
+        ({ open }) => {
+          if (cabin === next) next.made = open(gl);
+        },
+        () => {
+          next.made = null;
+        },
+      );
   }
   /** Where the cabin's points were on the screen in the last picture, and how many pictures the car has stood still for. */
   let wasInside: Matrix | undefined, rested = 0;
@@ -781,6 +791,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     }
     history = cover = past = undefined;
     frames = 0;
+    if (behind) behind.drawn = 0;
   }
 
   /** What the ground mirrors, and the average of it over the frames a still set is drawn for. */
@@ -1090,7 +1101,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     moving ||= !!driver;
     if (world.shaders[0]!.at.action && action !== cachedAction) moving = true;
     cachedAction = action;
-    const seated = driver?.kind === "car" && cabin?.made.ready() ? driver : undefined;
+    const furnished = cabin?.made, seated = driver?.kind === "car" && furnished?.ready() ? driver : undefined;
     gl.viewport(0, 0, width, height);
     gl.enable(gl.DEPTH_TEST);
     gl.bindTexture(gl.TEXTURE_2D, depth.map);
@@ -1158,6 +1169,12 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       frame: [fx, fy, -shift[0] * units, -shift[1] * units], width, height, seconds,
       past: past && history?.[1 - (frames & 1)]?.map, seen: past, light: current.light, street: current.closeup?.light,
     };
+    if (furnished && !seated) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, composite);
+      furnished.warm(outlook, !!driver);
+      gl.bindTexture(gl.TEXTURE_2D, depth.map);
+      gl.viewport(0, 0, width, height);
+    }
     const here: Seat | undefined = perspective && { eye: perspective.eye, basis: perspective.basis, fx, fy, focal };
     const sees = (flip: number, coarse: number, seat = here) => (patch: Patch) => {
       const { low, high } = patch;
@@ -1277,7 +1294,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       inView = sees(1, least);
       if (seated) {
         lookBack(seated);
-        cabin!.made.gather(seated, outlook);
+        furnished!.gather(seated, outlook);
         gl.bindTexture(gl.TEXTURE_2D, depth.map);
         gl.viewport(0, 0, width, height);
       }
@@ -1286,7 +1303,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       else gl.clearColor(239 / 255, 236 / 255, 228 / 255, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       // First, so that nothing it hides is ever shaded.
-      if (seated) cabin!.made.draw(seated, outlook);
+      if (seated) furnished!.draw(seated, outlook);
       if (shape) {
         gl.colorMask(false, false, false, false);
         gl.useProgram(shape.program);
@@ -1419,7 +1436,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.depthMask(true);
       gl.uniform1i(camera.additive, 0);
     }
-    if (seated) cabin!.made.glaze(seated, outlook);
+    if (seated) furnished!.glaze(seated, outlook);
     let shown = picture;
     if (blend && history) {
       const now: Matrix = perspective
@@ -1476,7 +1493,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     // A car at rest is drawn until the blending has settled.
     rested = driver?.kind === "car" && driver.instruments.kmh < 0.1 ? rested + 1 : 0;
     const unfinished = (driver && cockpit(driver)) || (!!blend && !moving && samples < SAMPLES)
-      || (driver?.kind === "car" && (cabin?.made.ready() === undefined || rested < 2 * SAMPLES));
+      || (driver?.kind === "car" && ((furnished !== null && furnished?.ready() === undefined) || rested < 2 * SAMPLES));
     if (driver && shown !== picture) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.disable(gl.DEPTH_TEST);
