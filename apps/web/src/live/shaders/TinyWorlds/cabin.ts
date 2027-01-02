@@ -209,7 +209,7 @@ void main(){
   vec4 seen=views(place+n*.035);
   float sky_=dot(seen,vec4(.34,.22,.22,.22));
   seen_=seen;
-  vec3 fill=(ahead*.50+vec3(.027,.028,.032))*(.42+1.4*sky_);
+  vec3 fill=(ahead*.50+vec3(.034,.035,.041))*(.42+1.4*sky_);
   vec4 toward=vec4(0.);
   vec3 sum=through(place,n,seen,toward),glow_=own(place,n);
   toward.w+=dot(glow_+fill,vec3(.3,.5,.2));
@@ -230,7 +230,7 @@ void main(){
     ${i % 3 ? "sideHue" : "frontHue"}+=c;
   }`).join("\n  ")}
   // However many signs crowd round, nothing in here is as bright as they are.
-  sum/=1.+dot(sum,vec3(.3,.5,.2))*.55;
+  sum/=1.+dot(sum,vec3(.3,.5,.2))*.45;
   front=one.xyz/one.w;
   side=two.xyz/two.w;
   lean=vec4(toward.xyz/max(toward.w,1.e-5),sky_);
@@ -332,7 +332,7 @@ void main(){
   // Haze reflects as evenly as chalk, so only what stands out from it is given in full.
   float edge=fifth(1.-flop);
   image=max(image-around(flat_,5.)*.75,image*mix(.30,1.,edge));
-  c+=(wetted.w>0.?.14:.07+.93*edge)*image*3.4+wetted.w*image*.10;
+  c+=max(wetted.w>0.?.14:0.,.07+.93*edge)*image*3.4+wetted.w*image*.10;
   vec3 coat=normalize(smooth_+wetted.xyz*.35);
   c+=streak(front,frontHue,coat,v)+streak(side,sideHue,coat,v);` : `float a2=rough*rough+.05;
   a2*=a2;
@@ -345,7 +345,7 @@ void main(){
   vec3 c=${family === "bright" ? "(metal?.12:1.)*" : ""}tint*in_+hard;
   ${family === "dull" ? `c+=sheen(f0,rough,nv)*(around(r,rough*5.6)*gleam.w*5.+gleam.rgb)*(.25+.75*open);
   // Hide is finished with a thin coat, which shows the brightest of the street as long soft streaks.
-  if(m==${stuff.hide})c+=(.030+.60*fifth(1.-nv))*around(reflect(-v,normalize(mix(smooth_,n,.45))),1.7)*gleam.w*3.2*open;`
+  if(m==${stuff.hide})c+=(.030+.36*fifth(1.-nv))*around(reflect(-v,normalize(mix(smooth_,n,.25))),1.7)*gleam.w*3.2*open;`
     : `// Metal mirrors the city as roughly as it is brushed, and the rest wears a coat of lacquer.
   float coat=metal?rough:.12;
   vec3 image=mirrored(r,coat)*leaves(place,r,coat*coat*.9+.015,seen_);
@@ -353,7 +353,7 @@ void main(){
   if(!metal)c+=(.04+.9*fifth(1.-nv))*image*2.;`}
   // A cool rim keeps what is dark apart from what lies behind it.
   float rim=fifth(1.-nv);
-  c+=(gleam.rgb*.10+.0010)*rim*(.3+.7*lean.w)${family === "bright" ? "*(metal?0.:1.)" : ""};
+  c+=(gleam.rgb*.34+.0030)*rim*(.3+.7*lean.w)${family === "bright" ? "*(metal?0.:1.)" : ""};
   ${family === "dull" ? `// Nap catches the light along its edge.
   if(m==${stuff.suede}||m==${stuff.cloth})c+=(tint*.9+.02)*in_*rim;` : ""}`}
   result=vec4(film(c),still);

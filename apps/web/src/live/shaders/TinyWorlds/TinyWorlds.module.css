@@ -269,7 +269,7 @@ button.action:active {
   font-size: 13px;
   touch-action: pinch-zoom;
 }
-:is(.brake, .pedal):active,
+.stage:has([data-brake]) .brake,
 .stage:has([data-boost]) .boost {
   background: #fff;
   color: #16181f;

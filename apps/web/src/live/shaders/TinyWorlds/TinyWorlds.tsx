@@ -276,12 +276,14 @@ function explore(
 
   function brake(on: boolean) {
     braking = on;
+    root.toggleAttribute("data-brake", on);
     loop.wake();
   }
 
   function release() {
     boostHeld = braking = touched = false;
     delete root.dataset.boost;
+    delete root.dataset.brake;
     keys.clear();
     held = null;
     grip = pulled = undefined;
@@ -1077,7 +1079,7 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
           {inCar ? (
             <>
               <span>WASD to drive · ↑↓ to climb · Drag to look</span>
-              <span className={styles.touch}>Hold the wheel and slide to steer</span>
+              <span className={styles.touch}>Hold the wheel and slide to fly</span>
             </>
           ) : (
             <span>
