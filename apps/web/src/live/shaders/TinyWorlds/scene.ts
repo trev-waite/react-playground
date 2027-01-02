@@ -15,7 +15,7 @@ export type Pose = {
 export type Motion = ReadonlyMap<number, { sample(seconds: number): Pose }>;
 
 /** Where a free flyer takes over, and how far, low and high its eye may go. */
-type Airspace = {
+export type Airspace = {
   start: XYZ;
   toward: XYZ;
   radius: number;
@@ -53,11 +53,61 @@ export type Route = Helm & {
 };
 /** Goes only where the pilot takes it. */
 export type Flyer = Helm & { kind: "skiff"; airspace: Airspace };
+/** The same, sat in an interior of its own. */
+export type Car = Omit<Helm, "cockpit"> & { kind: "car"; airspace: Airspace; interior: Interior };
+
+/** What of the picture being drawn an interior needs to know. */
+export type Outlook = {
+  /** Scale and offset from a slope to the screen, as in the scene's own shaders. */
+  readonly frame: readonly [fx: number, fy: number, x: number, y: number];
+  readonly width: number;
+  readonly height: number;
+  readonly seconds: number;
+  /** The last finished picture, and the matrix that places a point of the world in it. */
+  readonly past?: WebGLTexture;
+  readonly seen?: readonly number[];
+  readonly light?: BakedLight;
+  readonly street?: BakedLight;
+  /** What lies behind the car, for its mirrors, and the matrix that places a direction in it. */
+  readonly behind?: { readonly map: WebGLTexture; readonly seen: Float32Array };
+};
+
+/** An interior on the graphics chip. It lies in the nearer half of the depth range, so nothing behind it is ever shaded. */
+export type Cabin = {
+  /** Undefined while its shaders link, and false if they will not. */
+  ready(): boolean | undefined;
+  /** Gathers the light around the car. Leaves another framebuffer bound. */
+  gather(car: Seated, view: Outlook): void;
+  draw(car: Seated, view: Outlook): void;
+  /** Rain and figures on the windscreen, over what lies beyond it. */
+  glaze(car: Seated, view: Outlook): void;
+  dispose(): void;
+};
+
+/** How the driver sits in the car: the head in metres in the car's own left, up and forward, and both their directions. */
+export type Seated = {
+  readonly head: Float32Array;
+  readonly sight: Float32Array;
+  readonly frame: Float32Array;
+  readonly eye: Float32Array;
+  readonly running: number;
+  readonly instruments: Readonly<Record<"kmh" | "metres" | "heading" | "bank" | "pitch" | "steer" | "boost" | "rpm" | "gear" | "throttle" | "brake", number>> & { /** How far the charm on the mirror swings out to the side and forward. */ readonly swing: readonly number[] };
+};
+
+export interface Interior {
+  /** The driver's eyes, in metres left, up and forward of the ground under the middle of the car. */
+  readonly seat: XYZ;
+  /** How far up they look when they look ahead. */
+  readonly gaze: number;
+  /** `facing` runs from the wheel toward the driver. */
+  readonly wheel: { readonly at: XYZ; readonly facing: XYZ; readonly radius: number };
+  open(gl: WebGL2RenderingContext): Cabin;
+}
 
 export type RigidBody = {
   /** Stationary mount with small rotations. Bake its shadow once from pose(0). */
   shadowAtRest?: boolean;
-  pilot?: Route | Flyer;
+  pilot?: Route | Flyer | Car;
   build(mesh: Mesh): void;
   pose(seconds: number, action?: number): Pose;
 };

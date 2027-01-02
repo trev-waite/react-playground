@@ -69,8 +69,8 @@ export function tracer(points: Float32Array) {
     return near <= out && out >= 0;
   }
 
-  /** The nearest triangle along the ray within `far`, or undefined. */
-  function cast(o: readonly number[], d: readonly number[], far: number): Hit | undefined {
+  /** The nearest triangle along the ray within `far`, or undefined. The first one met will do when `any` is all that is asked. */
+  function cast(o: readonly number[], d: readonly number[], far: number, any = false): Hit | undefined {
     const [ox, oy, oz] = o as [number, number, number];
     const [dx, dy, dz] = d as [number, number, number];
     const ix = 1 / dx,
@@ -122,6 +122,7 @@ export function tracer(points: Float32Array) {
         if (distance <= 1e-4 || distance >= best) continue;
         best = distance;
         triangle = order[i]!;
+        if (any) return { distance: best, triangle };
       }
     }
     return triangle < 0 ? undefined : { distance: best, triangle };

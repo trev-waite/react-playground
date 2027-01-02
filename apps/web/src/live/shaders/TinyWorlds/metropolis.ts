@@ -127,6 +127,8 @@ export const expressway = (side = 0): XYZ[] =>
 const viaduct = expressway();
 
 const solids: readonly Lot[] = [...sites, ...warren, ...landmarks];
+/** Every box a craft can meet, for a map of them. */
+export const blueprint = solids;
 
 /** Whether a point is in a building or the bridge, or within `margin` of one. */
 export function occupied(x: number, y: number, z: number, margin: number) {

@@ -76,8 +76,8 @@ float supply(){
 /** The bake stores the square root of light over `GLOW`. */
 export const stored = `*${f(GLOW)}*power`;
 
-/** The film curve, the sky, and the air between a point and the eye. */
-export const weather = `
+/** The film curve and its inverse, and the sky. */
+export const filming = `
 // Narkowicz's fit to the ACES film curve, written for display with a square root.
 vec3 film(vec3 c){
   c*=1.9;
@@ -95,6 +95,10 @@ vec3 cloud(vec3 ray){
   vec3 c=mix(vec3(.052,.092,.108),vec3(.010,.017,.025),smoothstep(-.02,.62,h));
   return c+vec3(.075,.030,.040)*exp(-7.*abs(h-.02))*(.6+.4*ray.x);
 }
+`;
+
+/** The same, and the air between a point and the eye. */
+export const weather = `${filming}
 // A broken sheet of cloud at one height, met on the way from a point to the eye.
 float sheet(vec3 p,vec3 v,float high,float thick){
   float under=smoothstep(0.,thick,high-p.y);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SegmentedControl } from "@/live/controls/SegmentedControl/SegmentedControl";
 import { person } from "./person";
 import { Instruments } from "./Instruments";
+import { drive as sit } from "./drive";
 import { hover, type Cockpit } from "./hover";
 import { pick, pilot, type Ride } from "./pilot";
 import { Stage } from "@/live/kit/Stage/Stage";
@@ -11,7 +12,7 @@ import { startGlCanvas, type GlCanvas } from "@/live/kit/glCanvas";
 import { createPace } from "@/live/kit/pace";
 import { watchShowcase } from "@/live/kit/showcase";
 import { visibleLoop } from "@/live/kit/visibleLoop";
-import { openingShaders, renderer } from "./render";
+import { lens, openingShaders, renderer } from "./render";
 import { actionClock, openingView, viewScale, type Camera, type Diorama } from "./scene";
 import { openWorld, worlds, type World } from "./worlds";
 import styles from "./TinyWorlds.module.css";
@@ -101,7 +102,23 @@ function explore(
    */
   const rider = () => walker ?? driver;
   let looked = false;
-  function roam(body: NonNullable<ReturnType<typeof rider>>, dt: number) {
+  /** How far the wheel has been pulled over, and up, by whoever holds it on the screen. */
+  let pulled: { side: number; lift: number } | undefined;
+  /** A car steers with its wheel and looks about apart from it. */
+  function steerCar(car: Extract<Cockpit, { kind: "car" }>, dt: number) {
+    const side = limit(stickX + axis("d", "a") + axis("arrowright", "arrowleft") + (pulled?.side ?? 0), 1);
+    const lift = limit(axis("arrowup", "arrowdown") + (pulled?.lift ?? 0), 1);
+    const fast = boostHeld || keys.has("shift"), glance = axis("e", "q");
+    let forward = limit(stickY + axis("w", "s") + Number(!!pulled), 1);
+    if (boostHeld && !forward) forward = 1;
+    const moving = car.advance(dt, reduced.matches, { side, forward, lift, fast, glance, watching: !!held?.moved && !pulled });
+    const busy = !!(side || forward || lift || glance);
+    if ((busy || looked) && !root.hasAttribute("data-moved")) root.dataset.moved = "";
+    if (dt > 0) looked = false;
+    return moving || busy;
+  }
+  function roam(body: NonNullable<ReturnType<typeof rider>>, dt: number): boolean {
+    if ("reaches" in body) return steerCar(body, dt);
     const kind = walker ? "walk" : driver?.kind;
     const steers = kind === "bike" || kind === "plane";
     const turn = axis("arrowright", "arrowleft");
@@ -149,7 +166,7 @@ function explore(
       if (!engine || staging) return;
       const dt = Math.min(delta / 1000, 0.1);
       if (driver) {
-        const flyer = driver.kind === "skiff";
+        const flyer = driver.kind === "skiff" || driver.kind === "car";
         // With reduced motion a ride stands still until it is given something to do.
         const waiting = reduced.matches && !flyer && !(stickX || stickY || keys.size || boostHeld || looked);
         if (!reduced.matches || (!flyer && !waiting)) advanceTraffic(dt);
@@ -255,6 +272,7 @@ function explore(
     delete root.dataset.boost;
     keys.clear();
     held = null;
+    pulled = undefined;
     stickX = stickY = 0;
   }
 
@@ -279,7 +297,7 @@ function explore(
     loop.wake();
   }
   function dismount() {
-    if (driver && driver.kind !== "skiff") driver.letGo();
+    if (driver && "letGo" in driver) driver.letGo();
     driver = undefined;
   }
   function stride(x: number, y: number) {
@@ -299,6 +317,7 @@ function explore(
     dismount();
     delete root.dataset.moved;
     if (helm?.kind === "skiff") driver = hover(helm, index);
+    else if (helm?.kind === "car") driver = sit(helm, index);
     else if (helm) {
       const ride = paths.get(index) ?? pilot({ ...body, pilot: helm }, index, seconds);
       paths.set(index, ride);
@@ -475,6 +494,13 @@ function explore(
     return engine?.scaleFor(box.width, box.height, view) ?? viewScale(box.width, box.height, active);
   }
 
+  /** Whether a point is over the steering wheel of the car being driven. */
+  function onWheel(event: PointerEvent, box: DOMRect) {
+    if (driver?.kind !== "car") return false;
+    const size = lens(driver, box.width, box.height);
+    return driver.reaches((event.clientX - box.left - box.width / 2) / size, (box.top + box.height / 2 - event.clientY) / size);
+  }
+
   function target(event: PointerEvent, box: DOMRect, scale: number) {
     if (driver || view.inside || (!active.bodies && !active.action)) return -1;
     return pick(
@@ -515,6 +541,11 @@ function explore(
         start: { ...view },
         moved: false,
       };
+      if (onWheel(event, box)) {
+        pulled = { side: 0, lift: 0 };
+        root.toggleAttribute("data-hit", true);
+        loop.wake();
+      }
       flick.reset({ x: event.clientX, y: event.clientY, at: event.timeStamp });
       root.setPointerCapture(event.pointerId);
     },
@@ -533,6 +564,7 @@ function explore(
         const box = canvas.getBoundingClientRect();
         root.toggleAttribute("data-hit", target(event, box, scaleFor(box)) !== -1);
       }
+      if (!held && driver?.kind === "car" && event.pointerType === "mouse") root.toggleAttribute("data-hit", onWheel(event, canvas.getBoundingClientRect()));
       if (!held || event.pointerId !== held.id) return;
       const dx = event.clientX - held.x;
       const dy = event.clientY - held.y;
@@ -542,6 +574,13 @@ function explore(
         view.activity.aim(dx / (held.width * 0.4), -dy / (held.height * 0.33));
         held.x = event.clientX;
         held.y = event.clientY;
+        loop.wake();
+        return;
+      }
+      if (pulled) {
+        // A little slack, so a hand that only means to go straight does.
+        const pull = (by: number, full: number) => limit(Math.sign(by) * Math.max(0, Math.abs(by) / full - 0.06) * 1.07, 1);
+        pulled = { side: pull(dx, Math.min(150, held.width * 0.3)), lift: pull(-dy, Math.min(130, held.height * 0.26)) };
         loop.wake();
         return;
       }
@@ -572,6 +611,7 @@ function explore(
     if (!held || held.id !== event.pointerId) return;
     const drag = held;
     held = null;
+    pulled = undefined;
     if (rider()) {
       loop.wake();
       return;
@@ -659,6 +699,7 @@ function explore(
     options,
   );
   const steeringKeys = new Set(["arrowright", "arrowleft", "arrowup", "arrowdown", "w", "a", "s", "d", "shift"]);
+  const glances = new Set(["q", "e"]);
   root.addEventListener("blur", release, options);
   window.addEventListener("blur", release, options);
   root.addEventListener(
@@ -682,7 +723,7 @@ function explore(
       if (/^[123]$/.test(event.key) && !event.repeat) return drive(Number(event.key) - 1);
       if (rider()) {
         const key = event.key.toLowerCase();
-        if (key !== "escape" && !steeringKeys.has(key)) return;
+        if (key !== "escape" && !steeringKeys.has(key) && !(driver?.kind === "car" && glances.has(key))) return;
         event.preventDefault();
         event.stopPropagation();
         if (key === "escape") return overview();
@@ -887,7 +928,7 @@ export function TinyWorlds({ scenes = worlds }: TinyWorldsProps) {
         }
       >
         <canvas ref={canvas} aria-hidden="true" />
-        {driver && <Instruments driver={driver} />}
+        {driver && driver.kind !== "car" && <Instruments driver={driver} />}
         <span>WebGL 2 is needed to explore this miniature.</span>
       </button>
       {hasPicker && (
