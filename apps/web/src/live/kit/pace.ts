@@ -16,11 +16,15 @@ const STEADY_MS = 17;
 /** An average starts over at every change. Only after this long does a good one say something. */
 const SETTLED_SECONDS = 1;
 const ON_TIME_MS = 16;
+/** The frames those times are for. */
+const FRAME_MS = 1000 / 60;
 /** How long frames must keep time before more is tried, and the longest that grows to when trying keeps failing. */
 const SHORTEST_WAIT = 4;
 const LONGEST_WAIT = 32;
 /** More that holds for this long has worked. */
 const PROVEN_SECONDS = 6;
+/** How long a longer beat is kept before it is doubted. Twice as long each time it proves right. */
+const TRUSTED_SECONDS = 60;
 
 /**
  * Sets how much to draw from how late frames come: less at once when they are late, more again once they keep time.
@@ -29,10 +33,13 @@ const PROVEN_SECONDS = 6;
  */
 export function createPace() {
   let rung = 0;
-  /** What counts as on time here. */
-  let beat = ON_TIME_MS;
-  /** Seconds of late frames at the least detail; endless once full detail at their pace has been tried. */
+  /** How many times longer a frame takes here. */
+  let beat = 1;
+  /** Seconds of late frames at the least detail. */
   let stuck = 0;
+  /** Seconds left before a longer beat is doubted, and how many it is given next. */
+  let trusted = 0;
+  let trust = TRUSTED_SECONDS;
   let average = ON_TIME_MS;
   let steady = 0;
   let wait = SHORTEST_WAIT;
@@ -56,32 +63,30 @@ export function createPace() {
       const seconds = elapsedMs / 1000;
       average += (elapsedMs - average) * 0.04;
       if (average < STEADY_MS && steady > SETTLED_SECONDS) {
-        beat = ON_TIME_MS;
-        stuck = 0;
-      }
-      const slower = beat / ON_TIME_MS;
-      steady = average < STEADY_MS * slower ? steady + seconds : 0;
+        beat = 1;
+        trust = TRUSTED_SECONDS;
+      } else if (beat > 1 && (trusted -= seconds) < 0) beat = 1;
+      steady = average < STEADY_MS * beat ? steady + seconds : 0;
       trying += seconds;
       const next = RUNGS[rung + 1];
-      if (next?.sitsOut === 1 && average > LATE_MS * slower) stuck += seconds;
-      if (next && average > (next.sitsOut ? CRAWL_MS : LATE_MS * slower)) {
-        if (trying < PROVEN_SECONDS) {
-          wait = Math.min(LONGEST_WAIT, wait * 2);
-          beat = ON_TIME_MS;
-        }
+      stuck = next?.sitsOut === 1 && average > LATE_MS * beat ? stuck + seconds : 0;
+      if (next && average > (next.sitsOut ? CRAWL_MS : LATE_MS * beat)) {
+        if (trying < PROVEN_SECONDS) wait = Math.min(LONGEST_WAIT, wait * 2);
         rung++;
         trying = Infinity;
       } else if (steady > wait && rung > 0) {
         if (trying < Infinity) wait = SHORTEST_WAIT;
         rung--;
         trying = 0;
-      } else if (stuck > PROVEN_SECONDS && stuck < Infinity) {
-        beat = average;
-        stuck = Infinity;
+      } else if (stuck > PROVEN_SECONDS) {
+        beat = average / FRAME_MS;
+        trusted = trust;
+        trust *= 2;
+        stuck = 0;
         rung = 0;
-        trying = 0;
+        trying = Infinity;
       } else return;
-      average = beat;
+      average = ON_TIME_MS * beat;
       steady = 0;
     },
   };

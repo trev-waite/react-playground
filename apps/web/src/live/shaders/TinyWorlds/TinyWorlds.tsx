@@ -69,6 +69,8 @@ function explore(
   let continuous = false;
   let idleTime = 0;
 
+  const restingBudget = () => (staging ? PIXELS.flight : showing ? PIXELS.tile : PIXELS.full);
+
   function adjustResolution(busy: boolean, delta: number) {
     if (!surface?.size || !engine) return;
     let next = budget;
@@ -80,7 +82,7 @@ function explore(
     continuous = busy;
     idleTime = busy ? 0 : idleTime + delta;
     // A parked bike is about to set off again, so it keeps the resolution that kept up.
-    if ((idleTime > 480 && driver?.kind !== "bike") || reduced.matches) next = showing ? PIXELS.tile : PIXELS.full;
+    if ((idleTime > 480 && driver?.kind !== "bike") || reduced.matches) next = restingBudget();
     if (next !== budget) {
       budget = next;
       engine.resize(surface.size, budget);
@@ -394,6 +396,8 @@ function explore(
       active = next;
       clock = actionClock(next);
       pace = createPace();
+      continuous = false;
+      budget = restingBudget();
       onToggle(false);
       root.dataset.lighting = next.lighting ?? "daylight";
       delete root.dataset.moved;
@@ -408,7 +412,10 @@ function explore(
         else root.focus({ preventScroll: true });
       }
       Object.assign(goal, view);
-      if (engine) engine.load(next);
+      if (engine) {
+        if (surface?.size) engine.resize(surface.size, budget);
+        engine.load(next);
+      }
         // Still linking the last world's shaders, which would leave this one's to hold the page.
       else if (surface && root.dataset.unavailable === undefined) open();
       if (loop.visible) engine?.paint(view, seconds, false);
@@ -732,7 +739,7 @@ function explore(
     const host = root.closest("[data-flying]") ?? (showing ? null : root.closest("[inert]"));
     staging = !!host;
     if (host) activation.observe(host, { attributes: true, attributeFilter: ["data-flying", "inert"] });
-    budget = staging ? PIXELS.flight : showing ? PIXELS.tile : PIXELS.full;
+    budget = restingBudget();
     surface?.holdAspect(staging ? FLIGHT_ASPECT_TOLERANCE : 0);
     if (staging) {
       loop.sleep();

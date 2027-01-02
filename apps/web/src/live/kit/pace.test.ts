@@ -51,17 +51,49 @@ describe("detail that follows the frame rate", () => {
     }
   });
 
-  test("tries full detail only once on a machine that is late at any detail, but later at full", () => {
+  test("hardly ever tries full detail on a machine that is late at any detail, but later at full", () => {
     const pace = createPace();
     const slow = (detail: number) => 15 + 40 * detail * detail;
     run(pace, 20, slow);
     let full = 0;
+    let frames = 0;
     run(pace, 120, detail => {
+      frames++;
       if (detail === 1) full++;
       return slow(detail);
     });
-    expect(full).toBe(0);
-    expect(pace.detail).toBeLessThan(0.5);
+    expect(full / frames).toBeLessThan(0.01);
+    expect(pace.detail).toBeLessThan(0.7);
+  });
+
+  test("follows a move from one slow screen to a slower one", () => {
+    const pace = createPace();
+    run(pace, 15, () => 20);
+    run(pace, 15, () => 33.3);
+    expect(pace.detail).toBe(1);
+  });
+
+  test("does not take full detail for free where it costs frames", () => {
+    const pace = createPace();
+    const late = (detail: number) => 39 + (detail - 0.45) * 9.75;
+    run(pace, 30, late);
+    expect(pace.detail).toBeGreaterThan(0.45);
+    expect(pace.detail).toBeLessThan(1);
+  });
+
+  test("finds the most detail that keeps up with a slower screen", () => {
+    const pace = createPace();
+    run(pace, 60, detail => (detail > 0.9 ? 40 : 20));
+    expect(pace.detail).toBe(0.85);
+  });
+
+  test("goes back to sixty frames a second once a phone stops saving its battery", () => {
+    const pace = createPace();
+    const late = (detail: number) => (detail > 0.8 ? 33.3 : 16.7);
+    run(pace, 30, () => 33.3);
+    expect(pace.detail).toBe(1);
+    run(pace, 90, late);
+    expect(late(pace.detail)).toBe(16.7);
   });
 
   test("lets one long pause pass, but drops for a machine whose every frame is that late", () => {
