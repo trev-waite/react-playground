@@ -427,7 +427,7 @@ export function beams(seconds: number): Shaft[] {
   const at = (side: number, y: number, ahead: number): XYZ => frame.point(side, y, ahead);
   return [
     ...[-0.316, 0.316].map((side): Shaft => [at(side, 0.34, 1), at(side * 1.6, -0.5, 5.4), 0.05, 0.6, 0.15, true]),
-    ...axles.flatMap(({ z: ahead }) => [-1, 1].map((side): Shaft => [at(side * 0.42, 0.1, ahead), at(side * 0.5, -0.95, ahead), 0.09, 0.24, 0.9, false])),
+    ...axles.flatMap(({ z: ahead }) => [-1, 1].map((side): Shaft => [at(side * 0.42, 0.03, ahead), at(side * 0.5, -0.95, ahead), 0.06, 0.26, 0.7, false])),
   ];
 }
 

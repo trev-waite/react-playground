@@ -230,9 +230,8 @@ function face(m: Mesh) {
       const [cx] = side([x, 0, 0]);
       slab(m, cx, 0.088, z, 0.031, 0.032, 0.026, 0.006, 0x1d2023);
       m.material = lamp;
-      m.box(cx, 0.0955, z + 0.0128, 0.0235, 0.0042, 0.002, ice);
-      m.box(cx, 0.1095, z + 0.0128, 0.0235, 0.0026, 0.002, ice);
-      m.oval(cx, 0.1037, z + 0.0125, 0.0052, 0.0048, 0.003, ice, 10, 5);
+      m.box(cx, 0.1135, z + 0.0128, 0.0255, 0.0022, 0.002, ice);
+      m.oval(cx, 0.1015, z + 0.0125, 0.0088, 0.0082, 0.004, ice, 14, 6);
     }
     // A canard at each corner.
     m.material = carbon;

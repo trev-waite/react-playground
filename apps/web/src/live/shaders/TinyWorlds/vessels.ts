@@ -1,4 +1,4 @@
-import { dice, rod, stroke, turn, turned } from "./craft";
+import { dice, rod, skin, stroke, turn, turned } from "./craft";
 import { amber, cyan, grow, iron, type Plan, red, rounded, shaft, stand, warm } from "./highrise";
 import { materials } from "./materials";
 import type { Mesh, XYZ } from "./mesh";
@@ -131,6 +131,12 @@ export function freighter(m: Mesh, tide: number) {
       for (let k = 0; k < high; k++) {
         m.material = steel;
         m.box(x, deck + 0.15 + k * 1.3, z, 2.3, 1.26, 3.3, colors[Math.floor(random() * colors.length)]!);
+        // Doors with their locking bars at one end, and steel posts at the corners.
+        if (i === 0 || i === 4 || i === 8) {
+          m.material = plating;
+          for (const u of [-0.75, -0.3, 0.3, 0.75]) m.box(x + u, deck + 0.22 + k * 1.3, z + 1.67, 0.05, 1.1, 0.05, 0xa9ada8);
+          m.box(x, deck + 0.17 + k * 1.3, z + 1.655, 0.05, 1.2, 0.02, 0x1c2326);
+        }
         // Corner posts stand proud of the corrugated sides.
         if (j % 4 === 0) for (const e of [-1, 1]) m.box(x + Math.sign(x) * 1.16, deck + 0.15 + k * 1.3, z + e * 1.56, 0.06, 1.26, 0.16, 0x1c2326);
       }
@@ -172,7 +178,13 @@ function house(m: Mesh, deck: number, random: () => number) {
     m.box(s * 7.3, top + 2.05, front, 0.4, 0.35, 0.5, s > 0 ? red : green);
     // Lifeboats hang from davits, out over the water.
     m.material = steel;
-    m.oval(s * 6.1, deck + 4.6, -22.6, 0.75, 0.7, 1.7, orange, 12, 7);
+    const boat = (y: number, k: number, long: number): XYZ[] => Array.from({ length: 20 }, (_, i) => {
+      const a = (turn * i) / 20, c = Math.cos(a), q = Math.sin(a);
+      return [s * 6.1 + 0.78 * k * Math.sign(c) * Math.abs(c) ** 0.7, deck + y, -22.6 + 1.75 * long * Math.sign(q) * Math.abs(q) ** 0.9];
+    });
+    skin(m, 0xb9bdb6, [boat(3.95, 0.25, 0.7), boat(4.1, 0.7, 0.86), boat(4.55, 1, 1)]);
+    skin(m, orange, [boat(4.55, 1.04, 1.01), boat(4.62, 1.04, 1.01), boat(4.95, 0.86, 0.9), boat(5.15, 0.55, 0.7), boat(5.2, 0.05, 0.1)]);
+    panes(m, [s * 6.1 + s * 0.79, -21.6], [s * 6.1 + s * 0.79, -23.6], deck + 4.68, 0.14, 5, () => undefined);
     m.material = plating;
     for (const z of [-23.7, -21.5]) {
       rod(m, [s * 4.9, deck + 4.8, z], [s * 6.1, deck + 6, z], 0.09, white, 0.09, 4);
@@ -189,7 +201,7 @@ function house(m: Mesh, deck: number, random: () => number) {
   m.box(0, top + 5.5, front - 1.1, 0.3, 0.3, 0.3, day);
   // The funnel wears a band of light in the line's color.
   const funnel = rounded(0, -27, 2, 1.25, 0.9);
-  m.material = steel;
+  m.material = plating;
   shaft(m, 0x22313a, [[deck, funnel], [deck + 10.6, grow(funnel, -0.15)]]);
   shaft(m, 0x0e1214, [[deck + 10.6, grow(funnel, -0.1)], [deck + 11.6, grow(funnel, -0.15)]]);
   m.material = lamp;

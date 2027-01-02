@@ -1,5 +1,6 @@
 import { avenue, crossings } from "./avenue";
 import { materials as k } from "./materials";
+import { berth } from "./metropolis";
 import { carp, gloss, lightAt, polish, rainlight, stored, supply, surface, weather } from "./rainlight";
 import type { ArtDirection } from "./scene";
 import { LAYERS, weathering } from "./weathering";
@@ -130,10 +131,10 @@ vec4 mirrored(vec3 p,vec3 v,bool sea){
   vec2 uv=gl_FragCoord.xy/resolution;
   if(sea&&!riding)uv.y-=4.8*view.z*unit;
   vec3 image=vec3(0.);
-  float sum=0.,lod=log2(max(1.,(7.+16.*gust)*(sea?1.:1.3-pool)*unit*(riding&&sea?3.:1.)*(sea?.07:.25)*float(textureSize(reflected,0).y)));
+  float sum=0.,lod=log2(max(1.,(7.+16.*gust)*(sea?1.:1.3-pool)*unit*(riding&&sea?1.5:1.)*(sea?.07:.25)*float(textureSize(reflected,0).y)));
   for(int i=0;i<4;i++){
     float at=(float(i)+.5)/4.;
-    vec2 to=vec2(dot(slope,vec2(view.x,-view.y))*26.,-(at-.25)*(7.+16.*gust)*(sea?1.:1.3-pool)+b*(sea?22.:1.))*unit*(riding&&sea?3.:1.);
+    vec2 to=vec2(dot(slope,vec2(view.x,-view.y))*26.,-(at-.25)*(7.+16.*gust)*(sea?1.:1.3-pool)+b*(sea?22.:1.))*unit*(riding&&sea?1.1:1.);
     vec4 tap=textureLod(reflected,folded(uv+to*(resolution.y/resolution)),lod);
     float w=1.1-at;
     image+=w*mix(mist*(riding?1.4:2.2),unfilm(tap.rgb),tap.a);
@@ -143,7 +144,16 @@ vec4 mirrored(vec3 p,vec3 v,bool sea){
   // A wave leaning toward the eye shows its dark body, one leaning away shows the sky.
   float nv=clamp(v.y+dot(tilt,v.xz)*1.3,.02,1.);
   vec3 c=sea?vec3(.0035,.009,.011)+near*.02+mist*.5*gust:mix(vec3(.030,.031,.033)*(1.-.5*pool)*(.5+texture(grain,q*.09).r),vec3(.30),lanes(q))*(near*1.2+dome*1.4);
-  c+=image/sum*(.16+.84*fifth(1.-nv))*(sea?1.9:.45+.9*pool);
+  c+=image/sum*(.16+.84*fifth(1.-nv))*(sea?riding?2.6:1.9:.45+.9*pool);
+  if(sea&&abs(q.x-${f(berth.x)})<36.&&abs(q.y-${f(berth.z)})<36.){
+    // The ship at her berth: dark water under her side, and a thin broken line of foam where it laps the plates.
+    vec2 to=q-vec2(${f(berth.x)},${f(berth.z)}),hull=vec2(dot(to,vec2(${f(Math.cos(berth.heading))},${f(-Math.sin(berth.heading))})),dot(to,vec2(${f(Math.sin(berth.heading))},${f(Math.cos(berth.heading))})));
+    float ahead=hull.y/(hull.y>0.?28.:29.),off=abs(hull.x)-5.3*(hull.y>0.?pow(max(0.,1.-ahead*ahead),.31):pow(max(0.,1.-pow(abs(ahead),4.)),.15));
+    off=max(off,(abs(ahead)-1.)*28.)+.35*b;
+    c*=mix(.35,1.,smoothstep(0.,4.5,off));
+    float lap=(1.-smoothstep(.1,.75,off+.5*a))*smoothstep(.42,.60,texture(grain,q*.071+seconds*vec2(.002,.001)).r);
+    c=mix(c,(near+dome*2.+mist)*.55,lap*.7);
+  }
   return vec4(film(air(c,p,near)),1.);
 }
 vec4 depths(vec3 p,vec3 n){
@@ -602,14 +612,16 @@ const pavement = `${lightAt("ground")}vec4 slabs(vec3 p,vec3 v,vec3 n,vec3 base)
   base*=(.18+1.64*map.a*map.a+.55*map.a)*mix(1.,mix(1.,.34,pores),soaked)*(1.-.35*pool);
   float rough=max(.06,mix(map.b*mix(1.,mix(.42,.62,pores),soaked),.07,pool));
   n=normalize(mix(n,vec3(0.,1.,0.),pool));
-  vec3 near=around.rgb+(p.y<.4?lamplight(p.xz)*power*.26:vec3(0.)),ambient=dome*(.22+.78*around.a)*(.72+.28*n.y),l=normalize(vec3(.8,1.,.25)),r=reflect(-v,n);
+  vec3 near=around.rgb+(p.y<.4?lamplight(p.xz)*power*.42:vec3(0.)),ambient=dome*(.22+.78*around.a)*(.72+.28*n.y),l=normalize(vec3(.8,1.,.25)),r=reflect(-v,n);
   vec3 c=base*(near+ambient)+skylight()*vec3(.27,.365,.425)*(base*max(dot(n,l),0.)*.8+glint(n,v,l,max(rough,.22),vec3(.04))*.55);
   vec3 seen=ground(p+r*(1.15+.9*(1.-rough))).rgb*(1.35-.5*rough)+mix(ambient*1.4,cloud(r),(1.-rough)*around.a);
   if(riding){
     float away=length(eye-p),unit=.76/max(.5,away*away)+.3/max(1.,away);
     vec2 side=vec2(-v.z,v.x)/max(length(v.xz),.001);
-    seen=mix(seen,mirrorOf(vec2(-dot(n.xz,side),dot(n.xz,v.xz))*unit*.5,mix(.09,.46,smoothstep(.1,.45,rough)),unit,3)*3.2,soaked*.8);
-    c+=mirrorOf(vec2(-dot(n.xz,side),dot(n.xz,v.xz))*unit*.3,mix(.30,.05,pool),unit,3)*(.05+.80*fifth(1.-clamp(v.y,.02,1.)))*mix(.18,.85,pool)*soaked;
+    float film_=1.-smoothstep(.07,.34,rough),steep=smoothstep(.25,.85,v.y);
+    vec3 image=mirrorOf(vec2(-dot(n.xz,side),dot(n.xz,v.xz))*unit*.4,mix(.34,.06,film_)+.30*steep,unit,3)*(1.-.55*steep);
+    seen=mix(seen,image*3.2,soaked*.8);
+    c+=image*(.05+.80*fifth(1.-clamp(v.y,.02,1.)))*mix(.18,.85,film_)*soaked;
   }
   c+=seen*sheen(vec3(.04),rough,clamp(dot(n,v),.02,1.))*(soaked*.5+1.);
   return vec4(film(air(c,p,near)),1.);
@@ -627,6 +639,12 @@ const plain = `  vec3 base=albedo*albedo;
   vec2 uv=abs(n.y)>.7?p.xz:abs(n.x)>.7?p.zy:p.xy;
   vec4 map=texture(finishes,vec3(uv/3.,m==${k.plating}?${f(LAYERS.plating)}:${f(LAYERS.concrete)}));
   float run=texture(grain,vec2(uv.x*.071,uv.y*(up?.071:.0046)+.3)).r;
+  if(m==${k.steel}&&riding&&!up){
+    float rib=uv.x*26.,seen=1.-smoothstep(.6,2.2,fwidth(rib));
+    vec3 along=abs(n.x)>.7?vec3(0.,0.,1.):vec3(1.,0.,0.);
+    n=normalize(n+along*clamp(sin(rib)*2.,-1.,1.)*.55*seen);
+    base*=1.-.35*seen*smoothstep(.2,.9,-cos(rib));
+  }
   vec3 ambient=dome*(.25+.75*around.a)*(.72+.28*n.y);
   vec3 c=base*(up?.34:.52)*(.25+1.3*map.a)*(1.-.5*smoothstep(.4,.85,run));
   c*=near*1.3+ambient*1.6+max(0.,dot(n,vec3(.613,.766,.192)))*(riding?.5:skylight())*vec3(.42,.56,.64);

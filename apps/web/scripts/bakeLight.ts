@@ -37,7 +37,7 @@ const worlds: Record<string, World> = {
   cay: { file: "cay", name: "cay", sky: [0.18, 0.32, 0.58], sun: [0.38, 0.61, 0.92] },
   solstice: { file: "solstice", name: "solstice", sky: [0.74, 0.74, 0.76], sun: [1.2, 1.0, 0.78] },
   // Lit by its own signs and windows. The shader adds the sky, so nothing here counts it twice.
-  nightshift: { file: "nightshift", name: "nightshift", sky: [0, 0, 0], sun: [0, 0, 0], radiance, closeup: true },
+  nightshift: { file: "nightshift", name: "nightshift", sky: [0, 0, 0], sun: [0, 0, 0], radiance, closeup: true, grid: { ...tabletop, samples: 320 } },
   metropolis: { file: "nightshift", name: "nightshift", sky: [0, 0, 0], sun: [0, 0, 0], radiance, grid: { cell: 12, reach: 200, samples: 96 } },
 };
 

@@ -29,6 +29,8 @@ export function tubes(m: Mesh, glyph: string, color: number, r: number, at: (u: 
   for (const line of kana[glyph]!) {
     m.material = neon;
     for (let i = 1; i < line.length; i++) rod(m, at(...line[i - 1]!, 0.07), at(...line[i]!, 0.07), r, color, r, 10);
+    // Glass is blown round at the ends.
+    for (const end of [line[0]!, line[line.length - 1]!]) m.oval(...at(...end, 0.07), r, r, r, color, 8, 3);
     m.material = rubber;
     for (const end of [line[0]!, line[line.length - 1]!]) rod(m, at(...end, 0), at(...end, 0.075), r * 1.25, soot, r * 1.25, 5);
   }

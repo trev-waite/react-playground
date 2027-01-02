@@ -12,7 +12,7 @@ export const EDGE = 150;
 /** How far the ground is cut away below the street. */
 const ROOTS = -17;
 /** The harbour's surface, below the quay. */
-const TIDE = -2.4;
+export const TIDE = -2.4;
 /** The harbour's two dry sides. */
 export const SHORE = { x: -34.5, z: 17 } as const;
 const every = (from: number, step: number, to: number) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step);
@@ -72,7 +72,7 @@ const drums = [{ x: 98, z: -126, r: 11.5, top: 196 }, { x: 131, z: -116, r: 11.5
 const stacks = [[-132, 128, 74], [-120, 128, 74], [-108, 128, 74]] as const;
 const coolers = [[-88, 138], [-60, 138]] as const;
 /** Where the container ship lies at anchor. */
-const berth = { x: 66, z: 62, heading: 1.16 } as const;
+export const berth = { x: 66, z: 62, heading: 1.16 } as const;
 /** A box round a part of the ship, from its place along and across the deck. */
 const aboard = (across: number, along: number, reach: number, base: number, top: number): Lot => {
   const s = Math.sin(berth.heading), c = Math.cos(berth.heading), x = berth.x + across * c + along * s, z = berth.z - across * s + along * c;

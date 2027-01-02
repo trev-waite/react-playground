@@ -38,7 +38,7 @@ function hull(m: Mesh, body: number) {
   for (const s of [-1, 1]) {
     m.material = materials.lamp;
     m.box(s * 0.27, 0.225, 1.085, 0.2, 0.022, 0.08, white);
-    m.box(0.21 * s, 0.335, -1.172, 0.36, 0.026, 0.05, red);
+    m.box(0.21 * s, 0.335, -1.166, 0.36, 0.009, 0.05, red);
     m.material = materials.rubber;
     m.box(s * 0.492, 0.12, -0.05, 0.03, 0.05, 1.3, trim);
     m.box(s * 0.15, 0.15, 1.1, 0.16, 0.035, 0.06, trim);
@@ -88,7 +88,12 @@ function flying(m: Mesh) {
     m.material = lamp;
     for (const x of [0.235, 0.3, 0.365]) m.oval(s * x, 0.228, 1.104, 0.02, 0.02, 0.008, white, 12, 6);
     m.box(s * 0.3, 0.186, 1.1, 0.19, 0.008, 0.01, 0xff9a2a);
-    for (const [y, hue] of [[0.3, red], [0.272, red], [0.244, 0xff9a2a]] as const) m.box(s * 0.33, y, -1.178, 0.17, 0.018, 0.03, hue);
+    for (const [y, hue] of [[0.3, red], [0.272, red], [0.244, 0xff9a2a]] as const) {
+      m.material = rubber;
+      m.box(s * 0.33, y - 0.005, -1.176, 0.186, 0.026, 0.03, 0x0b0c0d);
+      m.material = lamp;
+      for (let i = 0; i < 6; i++) m.box(s * (0.262 + i * 0.0272), y, -1.1805, 0.0235, 0.015, 0.026, hue);
+    }
     // Mirrors on stalks.
     m.material = rubber;
     rod(m, [s * 0.4, 0.4, 0.36], [s * 0.5, 0.425, 0.35], 0.007, trim, 0.006, 5);
@@ -123,8 +128,24 @@ function flying(m: Mesh) {
       m.material = plating;
       skin(m, 0x8f9699, [rim(0.196, 0.072), rim(0.186, 0.084), rim(0.174, 0.074), rim(0.168, 0.03), rim(0.166, -0.092)]);
       skin(m, trim, [rim(0.215, -0.006), rim(0.2165, -0.004), rim(0.2165, 0.01), rim(0.215, 0.012)]);
+      // A pylon carries each fan: a faired arm in body color over the joint it tilts on.
       m.material = carbon;
-      m.box(s * 0.5, y - 0.025, z, 0.16, 0.06, 0.2, 0x1c1f21);
+      rod(m, [s * 0.4, y + 0.005, z], [s * 0.47, y + 0.005, z], 0.058, 0x1c1f21, 0.05, 16);
+      m.material = lacquer;
+      skin(m, taxi, [[0.34, 0.036, 0.15], [0.4, 0.03, 0.115], [0.44, 0.026, 0.1], [0.47, 0.028, 0.115]].map(([u, tall, long]) => Array.from({ length: 18 }, (_, i): XYZ => [s * u!, y + 0.012 + tall! * Math.cos((turn * i) / 18), z + long! * Math.sign(Math.sin((turn * i) / 18)) * Math.abs(Math.sin((turn * i) / 18)) ** 1.4])));
+      // The cowl is made in four pieces, riveted, with an air scoop on its outer face.
+      m.material = rubber;
+      for (const a of [0.5, 2.64, 3.64, 5.78]) for (let i = 1; i < 5; i++) {
+        const on = (h: number, r: number): XYZ => [x + r * Math.sin(a), y + h, z + r * Math.cos(a)];
+        rod(m, on(-0.1 + i * 0.03, 0.2135 - 0.006 * Math.abs(i - 2.6)), on(-0.07 + i * 0.03, 0.2135 - 0.006 * Math.abs(i - 1.6)), 0.0026, trim, 0.0026, 4);
+      }
+      m.box(x + s * 0.208, y + 0.012, z, 0.016, 0.03, 0.11, 0x0b0c0d);
+      m.material = plating;
+      for (let i = 0; i < 4; i++) m.box(x + s * 0.214, y + 0.016 + i * 0.0065, z, 0.01, 0.002, 0.1, 0x8f9699);
+      for (let i = 0; i < 20; i++) {
+        const a = (turn * (i + 0.5)) / 20;
+        m.oval(x + 0.2125 * Math.sin(a), y + 0.03, z + 0.2125 * Math.cos(a), 0.0035, 0.0035, 0.0035, 0x6d7477, 8, 3);
+      }
       m.material = rubber;
       for (let i = 0; i < 7; i++) {
         const a = (turn * i) / 7, on = (q: number, b: number, h: number): XYZ => [x + q * Math.sin(a + b), y + h, z + q * Math.cos(a + b)];

@@ -48,6 +48,21 @@ vec3 lamplight(vec2 q){
   return vec3(1.,.56,.24)*sum*1.5+cast_*1.5;
 }
 float power;
+// Each lamp in the alley, close up, where the baked light is too coarse to show the pool it throws on its own wall.
+vec3 backdoors(vec3 p,vec3 n){
+  vec3 sum=vec3(0.);
+  for(int i=0;i<7;i++){
+    bool tube=i>3;
+    vec4 at=i==0?vec4(-.06,1.68,-1.9,0.):i==1?vec4(2.26,1.68,-4.3,0.):i==2?vec4(-.06,1.68,-6.4,1.):i==3?vec4(2.26,1.68,-8.6,0.):i==4?vec4(-.10,2.38,-3.2,0.):i==5?vec4(2.30,2.38,-6.2,2.):vec4(-.10,2.38,-8.6,0.);
+    vec3 to=at.xyz-p;
+    if(tube)to.z=sign(to.z)*max(0.,abs(to.z)-.6);
+    float d=dot(to,to);
+    vec3 hue=at.w<.5?vec3(1.,.58,.24):at.w<1.5?vec3(.42,.95,.72):vec3(.50,.84,1.);
+    // Both throw their light down.
+    sum+=hue*max(0.,dot(n,to)/sqrt(d+.001)+.18)*smoothstep(-.35,.5,to.y)*(tube?.30:.20)/(d+.09);
+  }
+  return sum;
+}
 // A failing supply stutters before it drops out.
 float supply(){
   if(action<=0.)return 1.;
@@ -368,6 +383,7 @@ vec4 street(vec3 p,vec3 v){
   base*=mix(.52,.30,water);
   vec4 near=field(p+vec3(0.,.42,0.));
   near.rgb+=lamplight(q)*power*.11;
+  if(alley)near.rgb+=backdoors(p,vec3(0.,1.,0.))*power*1.6;
   float lit=skylight();
   vec3 c=base*(near.rgb+dome*(.3+.7*near.a)+vec3(.12,.155,.18)*lit);
   float unit=riding?.76/max(.5,away*away)+.3/max(1.,away):view.w/max(.0001,length(dFdy(q))*resolution.y);
@@ -444,10 +460,10 @@ vec4 glowing(vec3 p,vec3 v,vec3 n,int m){
   if(m==${k.neon}){
     // Gas burns white in the middle of the bore and shows its own color at the wall.
     float lumen=dot(c,vec3(.3,.6,.1));
-    vec3 hot=c*(1.9+1.5*nv)+(.07+.20*lumen)*pow(nv,6.)*3.;
+    vec3 hot=c*(1.5+1.3*nv)+(c*.55+.16+.30*lumen)*nv*nv*nv*nv*2.1;
     c=mix(c*.05+near*.05+.008,hot,on);
   }else if(m==${k.lamp}){
-    c=mix(c*.06,c*2.6,on);
+    c=mix(c*.06,c*(1.1+1.9*nv*nv),on);
   }else if(m==${k.paper}){
     float ribs=.78+.22*cos(p.y*88.);
     c=c*mix(.05,(.45+1.1*nv*nv)*ribs,on)+c*near*.3;
@@ -467,13 +483,16 @@ const bodywork = `
 // What a mirror on the street would show. The block is two walls, a road and a sky, so a ray is followed to
 // whichever it meets: box projection, with the signs and shopfronts painted where they stand.
 vec3 environs(vec3 p,vec3 r,float blur){
-  vec3 sky=cloud(r)*1.5;
-  if(r.y<-.02){
-    float t=p.y/-r.y;
-    vec3 q=p+r*min(t,9.);
-    return field(vec3(q.x,.5,q.z)).rgb*.17+dome*.10;
+  // The street and what stands over it run into each other across a panel, as they do in real paint.
+  float above=smoothstep(-.20-blur*.4,.05+blur*.2,r.y);
+  vec3 ground=vec3(0.);
+  if(above<1.){
+    vec3 q=p+r*min(p.y/max(.06,-r.y),5.);
+    ground=field(vec3(q.x,.5,q.z)).rgb*.17+dome*.10;
+    if(above<=0.)return ground;
   }
-  vec3 c=sky;
+  r=normalize(vec3(r.x,max(r.y,.02),r.z));
+  vec3 c=cloud(r)*1.5;
   if(r.z<-.02){
     float t=(p.z+.6)/-r.z;
     vec3 q=p+r*t;
@@ -529,7 +548,7 @@ vec3 environs(vec3 p,vec3 r,float blur){
     float e=max(d.x,d.y),soft=.03+blur*2.5;
     c+=vec3(1.,.44,.13)*3.2*power*(1.-smoothstep(-soft*.4,soft,e))*step(.05,r.y)/(1.+14.*blur);
   }
-  return c;
+  return mix(ground,c,above);
 }
 // Water standing on a panel in beads, and running down a flank in threads.
 vec4 beading(vec3 p,vec3 n,vec3 v){
@@ -584,10 +603,12 @@ vec4 painted(vec3 p,vec3 v,vec3 n){
   // Panels darken where they turn under, which is what gives a white car its shape.
   c*=mix(.55,1.,smoothstep(-.75,.35,n.y));
   vec3 broad=reflect(-v,m),sharp=reflect(-v,drop.xyz);
-  c+=(base*1.15+.012)*environs(p,broad,.42)*(.9+.3*fine*speck.x);
+  vec3 wide=environs(p,broad,.42);
+  c+=(base*1.5+.008)*wide/(1.+.5*wide)*(.9+.3*fine*speck.x);
   float coat=.045+.955*fifth(1.-clamp(dot(drop.xyz,v),.02,1.));
   float low=smoothstep(.02,.16,p.y);
-  c=c*(1.-coat)+environs(p,sharp,.03+.30*spread)*coat*mix(.35,1.,low)*1.9;
+  vec3 clear_=environs(p,sharp,.05+.35*spread);
+  c=c*(1.-coat)+clear_/(1.+.9*max(clear_.r,max(clear_.g,clear_.b)))*coat*mix(.35,1.,low)*1.7;
   c+=glint(drop.xyz,v,l,.10+.3*spread,vec3(.04))*vec3(.27,.365,.425)*lit;
   c*=1.-.16*drop.a;
   // Road spray dulls the lowest hand's width.
@@ -662,8 +683,7 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
     float here=texture(grain,q).r+.5*texture(grain,w).r,e=.02;
     vec2 crease=vec2(texture(grain,q+vec2(e*.31,0.)).r+.5*texture(grain,w+vec2(e*.55,0.)).r,texture(grain,q+vec2(0.,e*.085)).r+.5*texture(grain,w+vec2(0.,e*.42)).r)-here;
     vec3 lean=abs(way.y)>.7?vec3(crease.x,0.,crease.y):abs(way.x)>.7?vec3(0.,crease.y,crease.x):vec3(crease,0.);
-    n=normalize(n-lean*(rigid?.62:.45));
-    base*=.94+.08*here;
+    n=normalize(n-lean*(rigid?.26:.40));
   }else if(m==${k.vinyl}){rough=.12;porous=0.;}
   else base*=.18+1.64*map.a*map.a+.55*map.a;
   // Soot collects under ledges and runs down the walls, and road spray climbs the first metre.
@@ -707,6 +727,7 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
   float nv=clamp(dot(n,v),.02,1.);
   vec3 near=around.rgb;
   if(up&&p.y<.4)near+=lamplight(p.xz)*power*.42;
+  if(abs(p.x-1.)<1.7&&p.z<.3&&p.z>-10.&&p.y<4.)near+=backdoors(p,n)*power;
   vec3 ambient=dome*(.22+.78*around.a)*(.72+.28*n.y);
   vec3 c=base*(1.-metal)*(near+ambient);
   // Broad cloud glow off the skyline, strong enough to draw an edge.
@@ -723,7 +744,8 @@ const plain = `  if(m==${k.vinyl}&&albedo.r<.4)return vec4(0.,0.,0.,min(.86,albe
     float away=length(eye-p),unit=.76/max(.5,away*away)+.3/max(1.,away);
     vec2 side=vec2(-v.z,v.x)/max(length(v.xz),.001);
     float film_=1.-smoothstep(.07,.34,rough);
-    vec3 image=mirrorOf(vec2(-dot(n.xz,side),dot(n.xz,v.xz))*unit*.4,mix(.34,.06,film_),unit,3);
+    float steep=smoothstep(.25,.85,v.y);
+    vec3 image=mirrorOf(vec2(-dot(n.xz,side),dot(n.xz,v.xz))*unit*.4,mix(.34,.06,film_)+.30*steep,unit,3)*(1.-.55*steep);
     seen=mix(seen,image*3.2,soaked*.8);
     c+=image*(.05+.80*fifth(1.-clamp(v.y,.02,1.)))*mix(.18,.85,film_)*soaked;
   }
