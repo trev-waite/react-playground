@@ -36,7 +36,7 @@ vec4 surface(vec3 n,int k){
   float sun=exposure(1.28);
   vec4 field=baked(p,n);
   vec3 c=albedo;
-  float gloss=0.,wrap=0.;
+  float gloss=0.,wrap=0.,rough=.24;
   if(k==1){
     // Bark splits into long plates along the grain.
     vec2 q=vec2(atan(n.x,n.z)*.7+(p.x+p.z)*1.1,p.y*.42);
@@ -55,15 +55,13 @@ vec4 surface(vec3 n,int k){
   }else if(k==4){
     c*=.84+.34*grit(p.xz*2.3+p.y*1.7);
     wrap=.5;
-  }else if(k==5){
-    gloss=1.;
   }else if(k==6){
     float grainHeight=timber(p,n);
     float lane=abs(p.z+3.5+.053*sin(p.x*1.67));
     float wear=(1.-smoothstep(.22,.92,lane+.12*grainHeight))*smoothstep(.8,.98,n.y);
     c*=.91+.21*wear+(.98-.42*wear)*grainHeight;
     n=reliefNormal(p,n,.014*grainHeight*(1.-.66*wear));
-    gloss=.12+.22*wear;
+    rough=.84-.3*wear;
   }else if(k==7){
     // Strata: each bed keeps its own tone, parts on a dark seam and carries the odd pebble.
     float y=p.y*2.2+.35*grit((p.xz+p.y)*.23);
@@ -73,7 +71,7 @@ vec4 surface(vec3 n,int k){
     float pebble=smoothstep(.36,.44,grit((p.xz+p.zx)*3.1+p.y*4.3));
     c=mix(c,vec3(.66,.63,.57),.5*pebble);
     n=reliefNormal(p,n,.01*pebble);
-  }else if(k!=2){
+  }else if(k!=2&&k!=5){
     // Meadow and trail: sun-bleached swathes, clumps and grit at three scales.
     float wide=grit(p.xz*.052),mid=grit(p.xz*.23),fine=grit(p.xz*2.1);
     bool grass=c.g>max(c.r,c.b)*1.04;
@@ -88,12 +86,11 @@ vec4 surface(vec3 n,int k){
   vec3 h=normalize(L+v);
   float rim=fifth(1.-clamp(dot(n,v),0.,1.));
   vec3 lit;
-  if(k==5){
-    // Steel shows what it faces: bright sky above, the meadow below, and a hard sun glint.
-    vec3 r=reflect(-v,n);
-    vec3 env=mix(vec3(.34,.37,.27),vec3(.8,.87,.95),smoothstep(-.25,.45,r.y));
-    float glint=pow(max(0.,dot(n,h)),90.)*sun;
-    lit=c*env*(.55+.45*rim)*(.45+.55*field.a)+sunColor*glint*2.4;
+  if(k==5||k==6){
+    // Steel has no color of its own, so under the oak it dims with the sky it can see.
+    float metal=float(k==5);
+    vec3 fill=ambient*ambient*mix(vec3(1.06,1.,.84),vec3(.45+.45*field.a),metal);
+    lit=studioLight(c,n,v,L,sunColor*1.35*sun,fill,rough,metal);
   }else{
     lit=c*(ambient+sunColor*diffuse*.62);
     if(k==4)lit+=c*sunColor*pow(max(0.,dot(-v,L)),3.)*.6*sun;

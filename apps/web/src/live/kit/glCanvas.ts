@@ -154,6 +154,8 @@ type GlCanvasOptions<Name extends string> = {
   antialias?: boolean;
   /** Whether the canvas's own drawing buffer has a depth buffer; true by default. */
   depth?: boolean;
+  /** Asks for the faster of two GPUs, where a computer has two, at the cost of its battery. For a scene the slower one cannot keep smooth. */
+  fast?: boolean;
   /**
    * The programs `build` needs. They link off the page's thread where the browser can: on a first visit, before the
    * system has them cached, a big shader holds whoever waits for it for most of a second.
@@ -199,7 +201,7 @@ export function startGlCanvas<Name extends string = never>(canvas: HTMLCanvasEle
     antialias: options.antialias ?? false,
     depth: options.depth ?? true,
     stencil: false,
-    powerPreference: "default",
+    powerPreference: options.fast ? "high-performance" : "default",
   });
   if (!gl) return null;
   let ready = false;

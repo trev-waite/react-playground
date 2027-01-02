@@ -175,7 +175,7 @@ vec4 surface(vec3 n,int k){
 `;
 
 export const moonlight: ArtDirection = {
-  sun: [.82, -.87], reflection: true, prepass: true, blendAnimation: true, fragment: night,
+  sun: [.82, -.87], reflection: 2, prepass: true, blendAnimation: true, fragment: night,
   post: `${paperGrain}
 vec3 finish(vec2 uv,vec3 c){
   float lod=log2(float(textureSize(picture,0).y));

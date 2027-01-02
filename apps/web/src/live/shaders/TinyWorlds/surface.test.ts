@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { carving, rod, slab } from "./craft";
-import { Mesh, STRIDE, type XYZ } from "./mesh";
+import { Mesh, STRIDE, unpackNormal, type XYZ } from "./mesh";
 import { loungeLight } from "./loungeLight";
 
 const models = await Promise.all(
@@ -9,10 +9,6 @@ const models = await Promise.all(
     return Object.values(module)[0]!;
   }),
 );
-
-function normal(code: number): XYZ {
-  return [((code & 255) - 128) / 127, (((code >> 8) & 255) - 128) / 127, ((code >> 16) - 128) / 127];
-}
 
 test("placement rotates corner normals without translating them or rounding adjacent hard edges", () => {
   const m = new Mesh(2);
@@ -25,7 +21,7 @@ test("placement rotates corner normals without translating them or rounding adja
   m.place(14, 9, Math.PI / 2, 24);
   m.face(0, ...tri, undefined, [front, front, front]);
   m.face(0, ...tri);
-  expect(normal(m.vertices()[7]!)).toEqual([1, 0, 0]);
+  expect(unpackNormal(m.vertices()[7]!).map(v => Math.round(v * 1000) + 0)).toEqual([1000, 0, 0]);
   expect(m.vertices()[3 * STRIDE + 7]).toBe(0);
 });
 
@@ -39,7 +35,7 @@ test("every baked corner carries a unit normal through decoding and transformati
     expect(points.length).toBeGreaterThan(0);
     let worst = 0;
     for (let i = 7; i < points.length; i += STRIDE)
-      worst = Math.max(worst, Math.abs(1 - Math.hypot(...normal(points[i]!))));
+      worst = Math.max(worst, Math.abs(1 - Math.hypot(...unpackNormal(points[i]!))));
     expect(worst).toBeLessThan(0.008);
   }
 });
@@ -53,7 +49,7 @@ test("rolled edges retain a planar cap and intermediate slopes, including on thi
     expect(v[i + 1]!).toBeGreaterThanOrEqual(1);
     expect(v[i + 1]!).toBeLessThan(1.081);
     const packed = v[i + 7]!;
-    if (packed) slopes.add(normal(packed)[1]);
+    if (packed) slopes.add(unpackNormal(packed)[1]);
   }
   expect(slopes.size).toBeGreaterThanOrEqual(5);
   m.clear();

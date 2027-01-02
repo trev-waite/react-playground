@@ -98,6 +98,14 @@ describe("GL canvas on and off screen", () => {
     expect(drawn.at(-1)?.height).toBe(200.1);
   });
 
+  test("asks for the fast GPU only for a scene that needs it", () => {
+    const asked: unknown[] = [];
+    Object.assign(canvas, { getContext: (_: string, { powerPreference }: WebGLContextAttributes) => (asked.push(powerPreference), {}) });
+    start().dispose();
+    startGlCanvas(canvas, { maxDpr: 1, fast: true, build: () => true, resize: () => {}, lost: () => {} })!.dispose();
+    expect(asked).toEqual(["default", "high-performance"]);
+  });
+
   test("redraws at once on screen, and draws its first size wherever it is", () => {
     top = 3000;
     start();
