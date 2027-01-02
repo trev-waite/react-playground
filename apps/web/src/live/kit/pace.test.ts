@@ -39,6 +39,31 @@ describe("detail that follows the frame rate", () => {
     expect(pace.detail).toBe(1);
   });
 
+  test("draws in full where the screen itself is slower, and still drops when frames come later than that", () => {
+    for (const screen of [20, 33.3]) {
+      const pace = createPace();
+      run(pace, 15, () => screen);
+      expect(pace.detail).toBe(1);
+      run(pace, 120, () => screen);
+      expect(pace.detail).toBe(1);
+      run(pace, 3, () => screen * 1.5);
+      expect(pace.detail).toBeLessThan(0.7);
+    }
+  });
+
+  test("tries full detail only once on a machine that is late at any detail, but later at full", () => {
+    const pace = createPace();
+    const slow = (detail: number) => 15 + 40 * detail * detail;
+    run(pace, 20, slow);
+    let full = 0;
+    run(pace, 120, detail => {
+      if (detail === 1) full++;
+      return slow(detail);
+    });
+    expect(full).toBe(0);
+    expect(pace.detail).toBeLessThan(0.5);
+  });
+
   test("lets one long pause pass, but drops for a machine whose every frame is that late", () => {
     const pace = createPace();
     run(pace, 1, () => 16.7);
