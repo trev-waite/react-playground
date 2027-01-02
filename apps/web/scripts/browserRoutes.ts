@@ -503,10 +503,11 @@ async function checkTinyWorlds(page: Page) {
   // Each world downloads when picked. Wait for Solstice's own control before walking in it.
   await button("Watch sunset").waitFor();
   await button("Walk").click();
+  // A world's buttons answer before its shaders have linked, and do their work once they have.
+  await card.locator("[data-walking]").waitFor();
   await scene("Halftone");
   await card.getByRole("button", { name: /^Walk in Halftone/ }).waitFor();
   await button("Shoot hoops").click();
-  // The button answers before Halftone's shaders have linked, and the game opens once they have.
   await card.locator("[data-activity]").waitFor();
   await model.press("Space");
   await card.getByText("Short · 0 / 1").waitFor();
