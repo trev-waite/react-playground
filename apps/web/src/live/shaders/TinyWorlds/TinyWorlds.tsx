@@ -281,7 +281,7 @@ function explore(
   }
 
   function release() {
-    boostHeld = braking = touched = false;
+    boostHeld = braking = false;
     delete root.dataset.boost;
     delete root.dataset.brake;
     keys.clear();
@@ -329,6 +329,7 @@ function explore(
     spin = 0;
     if (driver && index < 0) clock.land(reduced.matches);
     dismount();
+    touched = false;
     delete root.dataset.moved;
     if (helm?.kind === "skiff") driver = hover(helm, index);
     else if (helm?.kind === "car") driver = sit(helm, index);
