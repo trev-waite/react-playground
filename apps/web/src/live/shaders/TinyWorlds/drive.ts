@@ -4,7 +4,17 @@ import { accentOf, compass } from "./pilot";
 import type { Car } from "./scene";
 
 /** What the driver asks for, each from -1 to 1. Right, forward and up are positive. */
-export type Controls = { side: number; forward: number; lift: number; fast: boolean; glance: number; watching: boolean; /** The view comes back to the road by itself. */ returns?: boolean };
+export type Controls = {
+  side: number;
+  forward: number;
+  lift: number;
+  fast: boolean;
+  glance: number;
+  /** Someone is turning the view now. */
+  watching: boolean;
+  /** The view comes back to the road by itself. */
+  returns?: boolean;
+};
 
 /** The fastest each gear goes, in km/h. */
 const GEARS = [58, 104, 156, 214, 282, 362, 480] as const;

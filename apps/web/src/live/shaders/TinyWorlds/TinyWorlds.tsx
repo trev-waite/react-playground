@@ -740,8 +740,16 @@ function explore(
   );
   const steeringKeys = new Set(["arrowright", "arrowleft", "arrowup", "arrowdown", "w", "a", "s", "d", "shift"]);
   const glances = new Set(["q", "e"]);
-  root.addEventListener("blur", release, options);
-  window.addEventListener("blur", release, options);
+  for (const place of [root, window])
+    place.addEventListener(
+      "blur",
+      () => {
+        release();
+        // A view that was held still can have stopped the drawing, and has yet to come back.
+        loop.wake();
+      },
+      options,
+    );
   root.addEventListener(
     "keyup",
     event => {

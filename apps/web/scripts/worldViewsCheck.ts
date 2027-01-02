@@ -263,9 +263,8 @@ if (values.save) {
 }
 if (values.report) {
   for (const view of views) console.log(`${view.world.padEnd(10)} ${view.name.padEnd(12)} repeat ${(view.repeat * 100).toFixed(3)}%  flicker ${(view.flicker * 100).toFixed(3)}%  rest ${(view.rest * 100).toFixed(3)}%`);
+  for (const { world, unsettled, turned } of cabins) console.log(`${world.padEnd(10)} cabin        unsettled ${(unsettled * 100).toFixed(3)}%  wheel ${(turned * 100).toFixed(3)}%`);
 }
-
-if (values.report) for (const { world, unsettled, turned } of cabins) console.log(`${world.padEnd(10)} cabin        unsettled ${(unsettled * 100).toFixed(3)}%  wheel ${(turned * 100).toFixed(3)}%`);
 
 if (views.length === 0) failures.push(`No Tiny World is named ${values.world}.`);
 if (failures.length > 0) {

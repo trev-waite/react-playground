@@ -45,9 +45,8 @@ const unit = (v: XYZ): XYZ => {
 };
 const cross = (a: XYZ, b: XYZ): XYZ => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const power = (v: number, k: number) => Math.sign(v) * Math.abs(v) ** k;
-const mirrored = (m: Mesh, draw: (side: (p: XYZ) => XYZ, s: number) => void) => {
+const mirrored = (draw: (side: (p: XYZ) => XYZ, s: number) => void) => {
   for (const s of [1, -1]) draw(([x, y, z]) => [s * x, y, z], s);
-  void m;
 };
 
 /** A box with its edges rolled over, on axes of its own. `r` is the radius of the roll. */
@@ -226,7 +225,7 @@ function dash(m: Mesh) {
   block(m, titanium, [-0.455, 0.712 - sag(-0.455), 0.7035], [0.075, 0.011, 0.008], 0.003);
   // Walls close it off beside the pedals.
   m.material = stuff.carpet;
-  mirrored(m, side => skin(m, 0x46484d, [1.1, 0.95, 0.8, 0.735].map(z => [0.2, 0.45, 0.65, 0.80, 0.862].map(y => side([0.738, y, z]))), false));
+  mirrored(side => skin(m, 0x46484d, [1.1, 0.95, 0.8, 0.735].map(z => [0.2, 0.45, 0.65, 0.80, 0.862].map(y => side([0.738, y, z]))), false));
   // Everything ahead of the pads is dark.
   m.material = stuff.shell;
   skin(m, dark, [[[1.07, 0.832], [1.1, 0.75], [1.1, 0.3]], [[0.83, 0.48], [1.02, 0.42], [1.1, 0.3]]].flatMap(run => run.map(([z, y]) => [-0.75, 0, 0.75].map((x): XYZ => [x, y!, z!]))).slice(0, 3), false);
@@ -283,7 +282,7 @@ function knob(m: Mesh, at: XYZ, axis: XYZ, r: number, h: number, color = titaniu
     m.face(color, p(ra, a, 0.001), p(rb, b, 0.001), p(rb, b, h * 0.86), p(ra, a, h * 0.86));
   }
   m.material = stuff.satin;
-  lathe(m, color, at, axis, [[r, h * 0.84], [r * 0.985, h * 0.93], [r * 0.93, h], [r * 0.93, h], [r * 0.3, h * 1.0], [0.0001, h]], 24);
+  lathe(m, color, at, axis, [[r, h * 0.84], [r * 0.985, h * 0.93], [r * 0.93, h], [r * 0.93, h], [r * 0.3, h], [0.0001, h]], 24);
 }
 
 function middle(m: Mesh) {
@@ -407,7 +406,7 @@ function tunnel(m: Mesh) {
 const rail = curve([[0.715, 0.842, 1.03], [0.682, 0.965, 0.84], [0.632, 1.09, 0.64], [0.585, 1.198, 0.435], [0.556, 1.243, 0.27], [0.547, 1.252, 0.02], [0.543, 1.232, -0.24], [0.525, 1.188, -0.52], [0.482, 1.105, -0.84], [0.42, 0.985, -1.18], [0.33, 0.84, -1.56]], 60);
 function frame(m: Mesh) {
   const thick = (k: number) => 0.024 + 0.008 * bell(k, 0.05, 0.12) + 0.012 * ease(0.62, 0.8, k);
-  mirrored(m, side => {
+  mirrored(side => {
     m.material = stuff.suede;
     sweep(m, 0x34363b, rail.map(p => side(p)), k => oval(thick(k), 0.017, 12, 0.7), k => side(unit([-0.75, 0.5 + 0.4 * k, -0.25])));
     m.material = stuff.rubber;
@@ -444,7 +443,7 @@ function frame(m: Mesh) {
     const [w, y] = edge(z);
     return [Math.min(w, 0.57) - by, Math.min(y, 1.250) + 0.010 * ease(0.495, 0.3, z), z];
   });
-  mirrored(m, side => {
+  mirrored(side => {
     m.material = stuff.lamp;
     m.intensity = 0.34;
     sweep(m, orange, border(0.030).map(side), () => oval(0.0014, 0.0014, 6));
@@ -494,7 +493,7 @@ function mirrors(m: Mesh) {
   rod(m, on(glass, 0, 0, -0.02), [0, 1.232, 0.478], 0.0065, 0x0f1012, 0.008, 12);
   lathe(m, 0x0f1012, on(glass, 0, 0, -0.022), [0, 0.6, 0.7], [[0.0001, -0.014], [0.011, -0.008], [0.014, 0.002], [0.010, 0.010]], 18);
   // One on either door, in the car's own color.
-  mirrored(m, (side, s) => {
+  mirrored((side, s) => {
     const at = side([1.03, 0.895, 0.66]), face = facing(at, s > 0 ? 0.135 : 0.112, [0.085, 0.055], s > 0 ? -0.285 : 0.495), ears = (w: number, h: number, back: number) => Array.from({ length: 32 }, (_, i) => {
       const a = (turn * i) / 32;
       return on(face, w * power(Math.cos(a), 0.66), h * power(Math.sin(a), 0.72), back);
@@ -520,12 +519,12 @@ function doors(m: Mesh) {
     return 0.728 - cap - arm - hollow - 0.018 * ease(0.56, 0.38, y) * b;
   };
   const sill = (z: number) => 0.852 - 0.010 * ease(0.2, -0.4, z), zs = span(front, rear, 44);
-  const card = (ys: readonly (readonly [number, number])[], color: number, material: number, lift = 0) => mirrored(m, side => {
+  const card = (ys: readonly (readonly [number, number])[], color: number, material: number, lift = 0) => mirrored(side => {
     m.material = material;
     skin(m, color, ys.map(([k, extra]) => zs.map(z => side([out(k, z) - extra - lift, k + (k > 0.84 ? sill(z) - 0.852 : 0), z]))), false);
   });
   // The cap along the glass, then hide, then a pocket.
-  mirrored(m, side => {
+  mirrored(side => {
     m.material = stuff.hide;
     skin(m, ink, ([[0.735, 0.853], [0.722, 0.857], [0.708, 0.8565], [0.700, 0.850], [0.6975, 0.838], [0.6995, 0.822], [0.706, 0.806], [0.7125, 0.797]] as const).map(([x, y]) => zs.map(z => side([x, y + sill(z) - 0.852, z]))), false);
     stitches(m, zs.map(z => side([0.6976, 0.8335 + sill(z) - 0.852, z])), () => side([-1, 0, 0]));
@@ -533,7 +532,7 @@ function doors(m: Mesh) {
     skin(m, dark, ([[0.728, 0.853], [0.733, 0.863], [0.740, 0.863], [0.745, 0.850]] as const).map(([x, y]) => zs.map(z => side([x, y + sill(z) - 0.852, z]))), false);
   });
   const tucks = span(0.60, -0.30, 9), ruled = [...new Set([...zs, ...tucks.flatMap(z => [-0.010, -0.005, -0.0015, 0.0015, 0.005, 0.010].map(d => z + d))])].sort((a, b) => b - a);
-  mirrored(m, side => {
+  mirrored(side => {
     m.material = stuff.hide;
     skin(m, rust, ([[0.8015, -0.002], [0.800, 0.003], [0.796, 0.0065], [0.788, 0.008], ...span(0.778, 0.690, 6).map(y => [y, 0.008] as const), [0.678, 0.008], [0.671, 0.0065], [0.667, 0.003], [0.6655, -0.002]] as const).map(([y, by]) => ruled.map(z => {
       const near = Math.min(...tucks.map(t => Math.abs(z - t)));
@@ -545,13 +544,13 @@ function doors(m: Mesh) {
   card(span(0.585, 0.16, 13).map(y => [y, 0] as const), 0x4a4c51, stuff.carpet);
   // A pocket along the foot of it, its mouth bound in the other hide.
   const mouth = (z: number) => 0.345 - 0.03 * ease(0.1, 0.55, z), deep = (z: number) => 0.040 * ease(0.66, 0.52, z) * ease(-0.36, -0.24, z);
-  mirrored(m, side => {
+  mirrored(side => {
     m.material = stuff.hide;
     skin(m, ink, [[1, 1], [0.8, 1.08], [0.5, 1.05], [0.2, 0.8], [0, 0.1]].map(([k, by]) => zs.map(z => side([out(0.3, z) - 0.002 - deep(z) * by!, 0.19 + (mouth(z) - 0.19) * k!, z]))), false);
     sweep(m, rust, zs.map(z => side([out(0.3, z) - 0.002 - deep(z), mouth(z), z])), () => oval(0.0055, 0.0055, 8), side([-1, 0, 0]));
     stitches(m, zs.filter(z => z < 0.6 && z > -0.3).map(z => side([out(0.3, z) - 0.0024 - deep(z) * 1.03, mouth(z) - 0.011, z])), () => side([-1, 0.1, 0]));
   });
-  mirrored(m, side => {
+  mirrored(side => {
     stitches(m, zs.filter(z => z < 0.66 && z > -0.36).map(z => side([out(0.659, z) - 0.0014, 0.659, z])), () => side([-1, 0.6, 0]));
     // Metal and light along the card, carrying on from the dash.
     m.material = stuff.satin;
@@ -691,7 +690,7 @@ function rear(m: Mesh) {
   m.material = stuff.carpet;
   skin(m, 0x2f3135, [[-0.92, 0.22], [-0.5, 0.20], [0.3, 0.20], [0.62, 0.23], [0.86, 0.34], [1.0, 0.5]].map(([z, y]) => [-0.72, -0.3, 0, 0.3, 0.72].map((x): XYZ => [x, y!, z!])), false);
   m.material = stuff.suede;
-  mirrored(m, side => skin(m, 0x3a3c41, [[-0.40, 0.735], [-0.7, 0.70], [-1.1, 0.60], [-1.55, 0.46]].map(([z, x]) => [0.19, 0.55, 0.72, 0.80, 0.84].map(y => side([x! - (y > 0.8 ? 0.01 : 0), y, z!]))), false));
+  mirrored(side => skin(m, 0x3a3c41, [[-0.40, 0.735], [-0.7, 0.70], [-1.1, 0.60], [-1.55, 0.46]].map(([z, x]) => [0.19, 0.55, 0.72, 0.80, 0.84].map(y => side([x! - (y > 0.8 ? 0.01 : 0), y, z!]))), false));
   // Pedals.
   m.material = stuff.satin;
   for (const [x, w, h] of [[0.27, 0.045, 0.14], [0.39, 0.06, 0.075]] as const) {

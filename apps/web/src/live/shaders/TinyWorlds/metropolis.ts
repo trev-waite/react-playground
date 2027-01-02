@@ -126,9 +126,8 @@ export const expressway = (side = 0): XYZ[] =>
   bend([[bridge.from, bridge.deck, bridge.z - side], [-75 + side, bridge.deck, bridge.z - side], [-75 + side, bridge.deck, -EDGE]], 34);
 const viaduct = expressway();
 
-const solids: readonly Lot[] = [...sites, ...warren, ...landmarks];
-/** Every box a craft can meet, for a map of them. */
-export const blueprint = solids;
+/** Every box a craft can meet. */
+export const blueprint: readonly Lot[] = [...sites, ...warren, ...landmarks];
 
 /** Whether a point is in a building or the bridge, or within `margin` of one. */
 export function occupied(x: number, y: number, z: number, margin: number) {
@@ -140,7 +139,7 @@ export function occupied(x: number, y: number, z: number, margin: number) {
     const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / run));
     return Math.hypot(x - ax - dx * t, z - az - dz * t) < 3.6 + margin;
   })) return true;
-  return solids.some(({ x0, x1, z0, z1, top, base = -1e3 }) => x > x0 - margin && x < x1 + margin && z > z0 - margin && z < z1 + margin && y < top + margin && y > base - margin);
+  return blueprint.some(({ x0, x1, z0, z1, top, base = -1e3 }) => x > x0 - margin && x < x1 + margin && z > z0 - margin && z < z1 + margin && y < top + margin && y > base - margin);
 }
 
 /** Red lamps on the tallest roofs, blinking so that nobody flies into them. */

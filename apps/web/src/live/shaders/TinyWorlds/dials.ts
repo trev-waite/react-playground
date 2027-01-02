@@ -10,6 +10,7 @@ const round = ([x, y, r]: readonly [number, number, number]): Panel => ({ ...boa
 export const FACES = {
   clock: 5,
   screen: 6,
+  strip: 7,
   list: [
     ...dials.map((dial, id) => ({ id, panel: round(dial) })),
     { id: 5, panel: { ...pod, at: on(pod, 0, 0, 0.0015), half: [0.0305, 0.0305] as const } },
@@ -18,7 +19,7 @@ export const FACES = {
   ],
 } as const;
 
-type Scale = { from: number; to: number; step: number; minor: number; label: (v: number) => string; name: string; unit: string; hot?: number; size?: number };
+type Scale = { from: number; to: number; step: number; minor: number; label: (v: number) => string; name: string; unit: string; hot?: number; size: number };
 const scales: readonly Scale[] = [
   { from: 40, to: 140, step: 20, minor: 4, label: String, name: "COIL", unit: "°C", hot: 118, size: 62 },
   { from: 0, to: 700, step: 100, minor: 5, label: v => String(v / 100), name: "ALT", unit: "m×100", size: 66 },
@@ -43,7 +44,7 @@ export function art() {
   c.font = `600 100px ${family}`;
   // Every device has its own letters. Wide ones are set smaller, so numbers never run into each other.
   const fit = Math.min(1, 520 / c.measureText("0123456789").width);
-  const font = (size: number, weight = 600) => (c.font = `${weight} ${size * fit}px ${family}`);
+  const font = (size: number) => (c.font = `600 ${size * fit}px ${family}`);
   const tick = (a: number, from: number, to: number, wide: number, color: string) => {
     c.strokeStyle = color;
     c.lineWidth = wide;
@@ -52,7 +53,7 @@ export function art() {
     c.lineTo(Math.cos(a) * to, Math.sin(a) * to);
     c.stroke();
   };
-  for (const [i, { from, to, step, minor, label, name, unit, hot = Infinity, size = 60 }] of scales.entries()) {
+  for (const [i, { from, to, step, minor, label, name, unit, hot = Infinity, size }] of scales.entries()) {
     c.save();
     c.translate(CELL * (i % 4) + CELL / 2, CELL * Math.floor(i / 4) + CELL / 2);
     const at = (v: number) => START + (SWEEP * (v - from)) / (to - from), count = Math.round(((to - from) / step) * minor);
@@ -77,14 +78,14 @@ export function art() {
       c.fillStyle = v >= hot ? "#0f0" : "#f00";
       c.fillText(label(v), Math.cos(at(v)) * R * 0.635, Math.sin(at(v)) * R * 0.635 + 3);
     }
-    font(32, 600);
+    font(32);
     c.fillStyle = "#c00";
     if (i === 2) c.fillText(unit, 0, -R * 0.33);
     else {
-      font(36, 600);
+      font(36);
       // In the gap under the hub, where no needle ever points.
       c.fillText(name || unit, 0, R * 0.46);
-      font(40, 600);
+      font(40);
       if (name) c.fillText(unit, 0, R * 0.65);
     }
     // Rings turned into the face catch the light.
@@ -106,11 +107,11 @@ export function art() {
   for (const n of [3, 6, 9, 12]) c.fillText(String(n), Math.cos((Math.PI * (n - 3)) / 6) * R * 0.56, Math.sin((Math.PI * (n - 3)) / 6) * R * 0.56);
   c.restore();
   // Figures for the displays, in a row.
-  font(118, 600);
+  font(118);
   c.fillStyle = "#f00";
   for (const [i, glyph] of [...GLYPHS].entries()) c.fillText(glyph, CELL * 2 + 72 * i + 36, CELL + 64);
-  font(36, 600);
-  for (const [i, word] of ["ALT", "HDG", "AHEAD", "DISTRICT 07", "HOVER", "CITY", "SPORT", "RAIN", "km/h", "m"].entries()) c.fillText(word, CELL * 2 + 200 * (i % 5) + 100, CELL + 170 + 64 * Math.floor(i / 5));
+  font(36);
+  for (const [i, word] of ["ALT", "HDG", "DISTRICT 07", "HOVER", "CITY", "SPORT", "RAIN"].entries()) c.fillText(word, CELL * 2 + 200 * (i % 5) + 100, CELL + 170 + 64 * Math.floor(i / 5));
   return canvas;
 }
 
@@ -136,7 +137,7 @@ uniform vec4 whereabouts;
 uniform vec4 attitude;
 const vec3 WHITE=vec3(1.,.90,.76),HOT=vec3(1.,.17,.03),ICE=vec3(.30,.86,1.);
 vec3 inked(vec2 cell,vec2 p){
-  return texture(print,(cell+.5+vec2(p.x,p.y)*${((R / CELL) * 1).toFixed(5)}*vec2(1.,-1.))/vec2(4.,2.)).rgb;
+  return texture(print,(cell+.5+vec2(p.x,p.y)*${(R / CELL).toFixed(5)}*vec2(1.,-1.))/vec2(4.,2.)).rgb;
 }
 float glyph(int which,vec2 p){
   float lod=log2(max(1.,fwidth(p.y)*118.));
@@ -223,7 +224,7 @@ vec3 display(vec2 uv){
     float r=length(q);
     c+=ICE*.10*(1.-smoothstep(.15,.15+line*60.,abs(mod(r+12.,24.)-12.)))*step(6.,r)*step(r,60.);
     // Where the car will be over the next second, then the car.
-    float ahead=step(0.,q.y)*step(q.y,2.+whereabouts.y*0.+34.*(.2+attitude.z+attitude.w));
+    float ahead=step(0.,q.y)*step(q.y,2.+34.*(.2+attitude.z+attitude.w));
     c+=HOT*1.1*ahead*(1.-smoothstep(.25,.25+line*40.,abs(q.x)))*step(.4,fract(q.y*.25));
     float arrow=max(abs(q.x)*1.8+q.y*.9-2.8,-q.y-2.4+abs(q.x)*.5);
     c=mix(c,vec3(1.,.95,.85),1.-smoothstep(0.,line*50.,arrow));
@@ -251,14 +252,14 @@ vec3 display(vec2 uv){
   // A plate under the name of the place keeps the map off it.
   float plate=max(abs(p.x+2.02)-.44,abs(p.y-.84)-.13);
   c=mix(c,vec3(.0016,.0035,.0045),1.-smoothstep(0.,line,plate));
-  c+=WHITE*.34*word(3,(p-vec2(-2.02,.84))/vec2(.74,.20));
+  c+=WHITE*.34*word(2,(p-vec2(-2.02,.84))/vec2(.74,.20));
   vec2 edge=vec2(2.5,1.)-abs(p);
   return c*smoothstep(0.,.03,min(edge.x,edge.y));
 }
 vec4 face_(int id,vec2 uv,vec2 slide){
   if(id<5)return dot(uv,uv)>1.?vec4(0.):vec4(dial(id,uv,slide,id==2?.0578:id==1||id==3?.0425:.0365),1.);
-  if(id==${5})return dot(uv,uv)>1.?vec4(0.):vec4(clock(uv,slide),1.);
-  if(id==7){
+  if(id==${FACES.clock})return dot(uv,uv)>1.?vec4(0.):vec4(clock(uv,slide),1.);
+  if(id==${FACES.strip}){
     // The modes, the one in use lit.
     vec2 p=vec2(uv.x*2.,(uv.y-.525)/.475),b=vec2(uv.x*2.,(uv.y+.475)/.475);
     vec3 c=vec3(.0012,.0016,.002);
@@ -267,7 +268,7 @@ vec4 face_(int id,vec2 uv,vec2 slide){
       bool on_=i==(attitude.w>.05?2:whereabouts.w>9.?0:1);
       float box=max(abs(q.x)-.43,abs(q.y)-.62),line=fwidth(q.y);
       c+=(on_?HOT*.5:ICE*.06)*(1.-smoothstep(line*.5,line*1.6,abs(box)));
-      c+=(on_?HOT*.9+WHITE*.3:ICE*.34)*word(4+i,(q)/vec2(.95,.56));
+      c+=(on_?HOT*.9+WHITE*.3:ICE*.34)*word(3+i,q/vec2(.95,.56));
     }
     // Warmth for either seat, and the fan between them.
     for(int i=0;i<4;i++)c+=WHITE*.42*glyph(i==0?2:i==1?1:i==2?1:9,(b-vec2(i<2?-1.52+.17*float(i):1.34+.17*float(i-2),.16))/vec2(.17,.78));

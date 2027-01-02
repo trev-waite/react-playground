@@ -43,6 +43,9 @@ void main(){
   gl_Position=project(place);
 }`;
 
+const v3 = (v: readonly number[]) => `vec3(${v.map(f).join(",")})`;
+const cross = (a: readonly number[], b: readonly number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+
 /** The cabin in small cubes, so that whatever stands close to a surface can shade it. */
 const CUBE = 0.014, ROOM = [112, 84, 192] as const, CORNER = [-0.784, 0.17, -1.75] as const;
 const shade = `
@@ -50,7 +53,7 @@ uniform highp sampler3D cubes;
 // Looks out from a surface in steps that grow, each over cubes as wide as the step.
 float open_(vec3 p,vec3 d){
   float left=1.;
-  ${[[0.021, 0, 0.5], [0.048, 1, 0.55], [0.110, 2, 0.6]].map(([far, lod, much]) => `left*=1.-${f(much!)}*min(1.,textureLod(cubes,(p+d*${f(far!)}-${`vec3(${CORNER.map(f).join(",")})`})/${`vec3(${ROOM.map(n => f(n * CUBE)).join(",")})`},${f(lod!)}).r*${f(2 ** lod! * 1.15)});`).join("\n  ")}
+  ${[[0.021, 0, 0.5], [0.048, 1, 0.55], [0.110, 2, 0.6]].map(([far, lod, much]) => `left*=1.-${f(much!)}*min(1.,textureLod(cubes,(p+d*${f(far!)}-${v3(CORNER)})/${v3(ROOM.map(n => n * CUBE))},${f(lod!)}).r*${f(2 ** lod! * 1.15)});`).join("\n  ")}
   return .2+.8*left;
 }`;
 
@@ -62,8 +65,6 @@ vec3 around(vec3 d,float soft){
   return c*c*${f(LOOK)};
 }`;
 
-const v3 = (v: readonly number[]) => `vec3(${v.map(f).join(",")})`;
-const cross = (a: readonly number[], b: readonly number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
 const windows = `
 uniform highp sampler3D clear;
 // The share of each window that can be seen from a point: the screen, left, right, back.
@@ -106,7 +107,7 @@ vec3 through(vec3 p,vec3 n,vec4 seen,inout vec4 lean){
     vec3 to=${v3(at)}-p;
     float d2=dot(to,to);vec3 d=to*inversesqrt(d2);
     float area=${f(4 * half[0] * half[1])};
-    vec3 c=around(d,3.2)*(seen[${i}]*area*(.15+abs(dot(d,${v3(cross(along, up))})))/(3.1416*d2+area))*${f(16)};
+    vec3 c=around(d,3.2)*(seen[${i}]*area*(.15+abs(dot(d,${v3(cross(along, up))})))/(3.1416*d2+area))*16.;
     sum+=c*max(0.,dot(n,d)*.82+.18);
     lean+=vec4(d,1.)*dot(c,vec3(.3,.5,.2));
   }`).join("\n  ")}
@@ -193,7 +194,6 @@ void main(){
   vec3 v=normalize(head-place),n=sculpt;
   // Some sheets are open, and show their backs.
   if(dot(n,v)<-.3)n=-n;
-  vec3 ahead=around(vec3(0.,0.,1.),6.);
   if(m==${stuff.paint}||place.z>1.02||abs(place.x)>.76){
     seen_=vec4(1.);
     bathed=vec4(around(n,4.)*(.55+.45*n.y)*.5,LAYER[m]);
@@ -209,7 +209,7 @@ void main(){
   vec4 seen=views(place+n*.035);
   float sky_=dot(seen,vec4(.34,.22,.22,.22));
   seen_=seen;
-  vec3 fill=(ahead*.50+vec3(.034,.035,.041))*(.42+1.4*sky_);
+  vec3 fill=(around(vec3(0.,0.,1.),6.)*.50+vec3(.034,.035,.041))*(.42+1.4*sky_);
   vec4 toward=vec4(0.);
   vec3 sum=through(place,n,seen,toward),glow_=own(place,n);
   toward.w+=dot(glow_+fill,vec3(.3,.5,.2));
@@ -343,8 +343,7 @@ void main(){
   float open=open_(place,normalize(smooth_+lean.xyz*.5));
   vec3 in_=bathed.rgb*clamp(1.+1.25*dot(n-smooth_,lean.xyz),.25,2.)*open;
   vec3 hard=(glint(front,frontHue,n,v,a2,f0)+glint(side,sideHue,n,v,a2,f0))*20.*open;
-  // Grain breaks a strong light up into sparks, so it only gets so bright.
-  hard/=1.+hard*${family === "bright" ? "0." : "4."};
+  ${family === "dull" ? "// Grain breaks a strong light up into sparks, so it only gets so bright.\n  hard/=1.+hard*4.;" : ""}
   vec3 c=${family === "bright" ? "(metal?.12:1.)*" : ""}tint*in_+hard;
   ${family === "dull" ? `c+=sheen(f0,rough,nv)*(around(r,rough*5.6)*gleam.w*5.+gleam.rgb)*(.25+.75*open);
   // Hide is finished with a thin coat, which shows the brightest of the street as long soft streaks.
@@ -756,7 +755,7 @@ vec2 height(vec2 u){
     return vec2(h,.35+.55*smoothstep(0.,.22,a.x)+.1*value(u*6.,6.));
   }
   if(layer==1){
-    float h=.5*value(u*vec2(120.,150.),0.+30.)+.3*value(u*240.,240.)+.35*value(u*60.,60.);
+    float h=.5*value(u*vec2(120.,150.),30.)+.3*value(u*240.,240.)+.35*value(u*60.,60.);
     return vec2(h*.6,.35+.45*value(u*8.,8.)*.6+.4*h);
   }
   if(layer==2){
