@@ -15,6 +15,8 @@ const PROPERTIES: { readonly [Part in keyof MorphFrame | "progress"]: `--morph-$
   progress: "--morph-progress",
 };
 
+const PARTS = ["out", "in", "paint", "progress"] as const;
+
 /** The element each part of the frame is set on: the one whose rule reads it. */
 type MorphParts = { readonly [Part in keyof typeof PROPERTIES]: HTMLElement };
 
@@ -32,17 +34,26 @@ export type MorphSurface = {
   rest(): void;
 };
 
+/** Sets the frame at `progress` on `parts`, for a stylesheet to read. */
+export function drawFrame(parts: MorphParts, progress: number): void {
+  const frame = { ...morphFrame(progress), progress };
+  for (const part of PARTS) parts[part].style.setProperty(PROPERTIES[part], String(frame[part]));
+}
+
+/** Takes the frame off `parts`, so their stylesheet's defaults hold. */
+export function clearFrame(parts: MorphParts): void {
+  for (const part of PARTS) parts[part].style.removeProperty(PROPERTIES[part]);
+}
+
 /** Draws `surface` at `progress` between `ends`: the frame for its stylesheet, and its shape. */
 export function drawMorph(surface: MorphSurface, ends: MorphEnds, progress: number): void {
-  const frame = morphFrame(progress);
-  for (const part of ["out", "in", "paint"] as const) surface.parts[part].style.setProperty(PROPERTIES[part], String(frame[part]));
-  surface.parts.progress.style.setProperty(PROPERTIES.progress, String(progress));
+  drawFrame(surface.parts, progress);
   surface.place(insetWithin(mixShape(ends.from, ends.to, progress), ends.within));
 }
 
-/** Takes `surface` out of any morph: its own shape, and none of the frame's properties, so its stylesheet's defaults hold. */
+/** Takes `surface` out of any morph: its own shape, and none of the frame's properties. */
 export function clearMorph(surface: MorphSurface): void {
-  for (const part of ["out", "in", "paint", "progress"] as const) surface.parts[part].style.removeProperty(PROPERTIES[part]);
+  clearFrame(surface.parts);
   surface.rest();
 }
 

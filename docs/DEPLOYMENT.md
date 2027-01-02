@@ -2,7 +2,7 @@
 
 `.github/workflows/ci.yml` checks every pull request and deploys `main` to [studio.trevorwaite.com](https://studio.trevorwaite.com), a Cloudflare Worker that serves only static assets.
 
-`.github/workflows/weekly.yml` runs the checks too slow for every pull request, on Mondays and when `main` changes what they cover. While its last run on `main` has not passed, every CI run repeats those checks itself, so pull requests fail until one fixes them.
+One check is too slow for every pull request: Tiny Worlds from every view. It runs only on those that change what it covers, listed in its job, so a broken world stops its own pull request and no other.
 
 Cloudflare adds two scripts to every page. `_headers` allows its Web Analytics, which has an address of its own. It blocks the bot detection one, which is inline and differs on each request: headers as fixed as these could allow it only along with every other inline script.
 

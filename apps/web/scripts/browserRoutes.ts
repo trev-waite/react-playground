@@ -5,7 +5,7 @@ import { chromium, webkit, type BrowserContextOptions, type Locator, type Page }
 import { preview } from "vite";
 import { livePath, routeTitle, SITE_TITLE } from "../src/lib/liveRoutes.ts";
 import { readLiveCards, type BuildCard } from "../vite/liveCards.ts";
-import { deckCard, deckTile } from "./deckCards.ts";
+import { deckCard, deckTile, showAllButton } from "./deckCards.ts";
 import { runParts, type Part } from "./shard.ts";
 
 /**
@@ -993,7 +993,7 @@ async function checkCatalog(catalog: Page) {
   expect(await catalog.getByRole("link", { name: /back to trevorwaite\.com/i }).isVisible(), "The back link should be visible in the grid.");
   await view.click();
   expect(isPageOf(await settle(catalog, current => current.layout === "pages"), first.slug), "The view button should open the current card.");
-  await catalog.getByRole("button", { name: "Show all components" }).click();
+  await showAllButton(catalog).click();
   await settle(catalog, current => current.layout === "grid");
   await catalog.keyboard.press("/");
   expect(await search.evaluate(input => input === document.activeElement), "Slash should focus catalog search.");

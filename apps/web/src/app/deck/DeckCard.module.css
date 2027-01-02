@@ -148,17 +148,14 @@
 }
 
 .footer {
-  /* Room at the end of the row for the view button, which SearchDock keeps beside the caption on phones. */
-  --beside-caption: 0px;
-
   position: absolute;
-  left: calc(50% - var(--beside-caption) / 2);
+  left: 50%;
   bottom: calc(var(--footer-bottom) + var(--safe-bottom));
   display: flex;
   align-items: center;
   gap: var(--space-2);
   width: max-content;
-  max-width: min(560px, calc(var(--page-width) - var(--space-6) - var(--beside-caption)));
+  max-width: min(560px, calc(var(--page-width) - var(--space-6)));
   min-height: 60px;
   max-height: max(62px, calc(var(--page-height) - var(--preview-top) - var(--footer-bottom) - var(--footer-gap) - var(--safe-top) - var(--safe-bottom) - var(--preview-min-height)));
   padding: clamp(3px, (100svh - 280px) / 8 + 3px, var(--space-1)) var(--space-1);
@@ -171,8 +168,9 @@
   translate: -50% 0;
 }
 
-:global(:root[data-scroll="document"]) .footer {
-  --beside-caption: calc(var(--dock-height) + var(--space-1));
+/* As wide as the bar and the view button it takes in. */
+.footer:has(> .view) {
+  max-width: min(calc(560px + var(--chrome-control) + var(--space-1)), calc(var(--page-width) - var(--space-6)));
 }
 
 /* Lent to the search dock as the card flies, or to the code sheet as it grows (see ../bar/captionLoan.ts), which draws it meanwhile. */
@@ -329,8 +327,34 @@
   transition: background-color 160ms ease;
 }
 
-/* The two buttons are one group: half the footer's gap between them. */
-.code + .reset {
+/* With the view button in the row, the card's own two buttons look alike, and apart from it. */
+.footer:has(> .view) > .code {
+  background: var(--card-ink);
+  color: var(--card-on-ink);
+}
+
+/* The way back to the grid, a circle of the same quiet tint, as the code sheet's close is. */
+.view {
+  --chrome-ink: var(--card-ink);
+  --chrome-hover: color-mix(in srgb, var(--card-ink) 6%, transparent);
+  --chrome-active: var(--card-ink);
+  --chrome-active-ink: var(--card-on-ink);
+
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--card-ink) 8%, transparent);
+  color: var(--card-ink);
+}
+
+/* Up and inward: below or centered, the hint would leave the page. */
+.view [role="tooltip"] {
+  inset: auto 0 calc(100% + var(--space-1)) auto;
+  translate: none;
+}
+
+/* The buttons are one group: half the footer's gap between them. */
+.code + .reset,
+.view {
   margin-left: calc(var(--space-1) - var(--space-2));
 }
 
@@ -338,11 +362,16 @@
 @media (max-width: 719px) {
   .footer {
     gap: var(--space-1);
-    width: calc(var(--page-width) - var(--space-5) - var(--beside-caption));
+    width: calc(var(--page-width) - var(--space-5));
+  }
+
+  .footer,
+  .footer:has(> .view) {
     max-width: none;
   }
 
-  .code + .reset {
+  .code + .reset,
+  .view {
     margin-left: 0;
   }
 }
@@ -377,11 +406,11 @@
 }
 
 /* Upright, the words take the whole width, as far in from the top as from the sides, and the buttons share
-   the row below, level with the view button. */
+   the row below. */
 @media (max-width: 480px) {
   .footer {
     display: grid;
-    grid-template: minmax(0, 1fr) auto / 1fr 1fr;
+    grid-template: minmax(0, 1fr) auto / repeat(2, minmax(0, 1fr));
     row-gap: var(--space-2);
     padding-top: var(--space-3);
   }
@@ -398,10 +427,22 @@
   .code {
     justify-content: center;
     margin: 0;
+    padding-inline: var(--space-1);
   }
 
-  .code:last-child {
-    grid-column: 1 / -1;
+  .footer:has(> .view) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  /* At large text a word too long for its button gives up its end, so the row stays on the bar. */
+  .buttonLabel {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .code:not(:has(~ .reset)) {
+    grid-column: span 2;
   }
 }
 
@@ -414,8 +455,13 @@
 
 /* At once, not over time: a scale that animates gets a layer only while it runs, and the word steps sideways as it ends. */
 .code:active,
-.reset:active {
+.reset:active,
+.view:active {
   transform: scale(0.97);
+}
+
+.view > button:active:not(:disabled) {
+  transform: none;
 }
 
 .open {
@@ -490,6 +536,10 @@
   .code:hover {
     background: color-mix(in srgb, var(--card-ink) 14%, transparent);
   }
+
+  .footer:has(> .view) > .code:hover {
+    opacity: 0.88;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -501,7 +551,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .reset:active,
-  .code:active {
+  .code:active,
+  .view:active {
     transform: none;
   }
 
