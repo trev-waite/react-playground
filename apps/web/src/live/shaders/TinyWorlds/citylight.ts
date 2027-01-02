@@ -632,8 +632,8 @@ vec4 shaft(vec3 p){
 }
 `;
 
-const water = `  if(m==${k.water}&&n.y<.5)return depths(p,n);
-  return mirrored(p,v,m==${k.water});
+const water = `  if(n.y<.5)return depths(p,n);
+  return mirrored(p,v,true);
 `;
 // The pavement is shaded just as the finer set shades its own, so nothing shows where one stops and the other starts.
 const pavement = `${lightAt("ground")}vec4 slabs(vec3 p,vec3 v,vec3 n,vec3 base){
@@ -762,7 +762,8 @@ export const citylight: ArtDirection = {
 ${plain}`) },
     { materials: [k.flats, k.offices], fragment: base + facade + surface("  return facade(p,v,n,m);\n") },
     { materials: [k.advert], moving: true, fragment: base + carp + signs + surface("  return hoarding(p,v,n);\n") },
-    { materials: [k.street, k.water], moving: true, fragment: base + wet + surface(water) },
+    { materials: [k.street], fragment: base + wet + surface("  return mirrored(p,v,false);\n") },
+    { materials: [k.water], moving: true, fragment: base + wet + surface(water) },
     { materials: [k.beam, k.rain, k.steam, k.spark, k.holo], fragment: base + lights + surface(haze) },
   ],
   mirrored: base + facade + carp + signs + aboard + surface(`  if(m==${k.flats}||m==${k.offices})return facade(p,v,n,m);

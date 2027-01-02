@@ -16,7 +16,9 @@ import type * as Worlds from "../src/live/shaders/TinyWorlds/worlds.ts";
  * Each view is drawn twice and must match exactly, then again with the camera
  * moved by a hundredth of a pixel. That move should change almost nothing; a
  * patch that does is two surfaces fighting over the same depth, such as a
- * model sunk into the ground or a decal laid on a wall. `--save <folder>`
+ * model sunk into the ground or a decal laid on a wall. Last, the camera rests,
+ * which draws only what moves over a picture kept of the rest: that should look
+ * as it did in motion. `--save <folder>`
  * writes every view as a PNG, to compare a model change before and after;
  * `--world <name>` draws only that world.
  */
@@ -34,6 +36,13 @@ const CHANGED = 40;
  */
 const FLICKER_LIMIT = 0.0005;
 const WALK_SPOTS = 4;
+/**
+ * Share of the frame that may look different once the camera rests. A blended world smooths its edges
+ * then, which changes up to 0.07%; a road drawn over the wet one on top of it changed 0.8–9%.
+ */
+const REST_LIMIT = 0.0015;
+/** Enough for a blended world to meet the depth it kept from other parts of a pixel. */
+const REST_FRAMES = 4;
 
 const { values } = parseArgs({ options: { save: { type: "string" }, report: { type: "boolean" }, world: { type: "string" } } });
 const webRoot = path.resolve(import.meta.dirname, "..");
@@ -42,7 +51,7 @@ await server.listen();
 const origin = server.resolvedUrls?.local[0];
 if (!origin) throw new Error("vite did not report a local URL.");
 
-type View = { world: string; name: string; repeat: number; flicker: number; png?: string };
+type View = { world: string; name: string; repeat: number; flicker: number; rest: number; png?: string };
 
 const browser = await chromium.launch();
 const failures: string[] = [];
@@ -53,7 +62,7 @@ try {
   // Any same-origin document can import the source modules through Vite.
   await page.goto(new URL("/favicon.svg", origin).href);
   views = await page.evaluate(
-    async ({ width, height, budget, nudge, changed, spots, save, only }) => {
+    async ({ width, height, budget, nudge, changed, spots, rests, save, only }) => {
       const load = (file: string) => import(/* @vite-ignore */ `/src/live/shaders/TinyWorlds/${file}.ts`);
       const { worlds, openWorld }: typeof Worlds = await load("worlds");
       const { openingShaders, renderer }: typeof Render = await load("render");
@@ -72,6 +81,7 @@ try {
       /** Whether the world blends each frame into the last. A resize makes it forget them, or no two drawings would start alike. */
       let blended = false;
 
+      const read = (into: Uint8Array) => gl!.readPixels(0, 0, width, height, gl!.RGBA, gl!.UNSIGNED_BYTE, into);
       /** Draws in a frame of its own, as the card does: the page's limits are for one frame. */
       async function draw(view: Scene.Camera, into: Uint8Array) {
         await new Promise(requestAnimationFrame);
@@ -80,7 +90,7 @@ try {
           engine!.resize(size, budget);
         }
         engine!.paint(view, 0, true);
-        gl!.readPixels(0, 0, width, height, gl!.RGBA, gl!.UNSIGNED_BYTE, into);
+        read(into);
       }
       /** Share of the frame where a pixel and its four neighbours all changed: a patch, not a shimmering edge. */
       function difference(a: Uint8Array, b: Uint8Array) {
@@ -98,7 +108,7 @@ try {
         return count / (width * height);
       }
 
-      const results: { world: string; name: string; repeat: number; flicker: number; png?: string }[] = [];
+      const results: { world: string; name: string; repeat: number; flicker: number; rest: number; png?: string }[] = [];
       for (const entry of worlds) {
         if (only && entry.name !== only) continue;
         const scene = await openWorld(entry);
@@ -157,21 +167,27 @@ try {
 
         const first = pixels(),
           again = pixels(),
-          nudged = pixels();
+          nudged = pixels(),
+          rested = pixels();
         // The first frame after a load can still be settling its textures.
         await draw(candidates[0]![1], first);
         for (const [name, view, moved] of candidates) {
           await draw(view, first);
           const png = save ? canvas.toDataURL("image/png") : undefined;
-          await draw(view, again);
           await draw(moved, nudged);
-          results.push({ world: scene.name, name, repeat: difference(first, again), flicker: difference(first, nudged), png });
+          await draw(view, again);
+          for (let i = 0; i < rests; i++) {
+            await new Promise(requestAnimationFrame);
+            engine.paint(view, 0, false);
+          }
+          read(rested);
+          results.push({ world: scene.name, name, repeat: difference(first, again), flicker: difference(first, nudged), rest: difference(again, rested), png });
         }
       }
       engine?.dispose();
       return results;
     },
-    { width: WIDTH, height: HEIGHT, budget: BUDGET, nudge: NUDGE, changed: CHANGED, spots: WALK_SPOTS, save: !!values.save, only: values.world },
+    { width: WIDTH, height: HEIGHT, budget: BUDGET, nudge: NUDGE, changed: CHANGED, spots: WALK_SPOTS, rests: REST_FRAMES, save: !!values.save, only: values.world },
   );
 } finally {
   await browser.close();
@@ -186,6 +202,7 @@ for (const view of views) {
       `${where}: moving the camera a hundredth of a pixel changed ${(view.flicker * 100).toFixed(2)}% of the frame. Two surfaces are fighting over the same depth.`,
     );
   }
+  if (view.rest > REST_LIMIT) failures.push(`${where}: coming to rest changed ${(view.rest * 100).toFixed(2)}% of the frame.`);
 }
 if (values.save) {
   const folder = path.resolve(values.save);
@@ -198,7 +215,7 @@ if (values.save) {
   console.log(`Saved ${views.length} views in ${folder}.`);
 }
 if (values.report) {
-  for (const view of views) console.log(`${view.world.padEnd(10)} ${view.name.padEnd(11)} repeat ${(view.repeat * 100).toFixed(3)}%  flicker ${(view.flicker * 100).toFixed(3)}%`);
+  for (const view of views) console.log(`${view.world.padEnd(10)} ${view.name.padEnd(11)} repeat ${(view.repeat * 100).toFixed(3)}%  flicker ${(view.flicker * 100).toFixed(3)}%  rest ${(view.rest * 100).toFixed(3)}%`);
 }
 
 if (views.length === 0) failures.push(`No Tiny World is named ${values.world}.`);
@@ -208,4 +225,4 @@ if (failures.length > 0) {
 }
 const worlds = [...new Set(views.map(view => view.world))];
 const across = worlds.length === 1 ? worlds[0] : `${worlds.length} Tiny Worlds`;
-console.log(`All ${views.length} fixed views of ${across} draw the same twice and hold still when the camera barely moves.`);
+console.log(`All ${views.length} fixed views of ${across} draw the same twice, hold still when the camera barely moves and look the same at rest.`);

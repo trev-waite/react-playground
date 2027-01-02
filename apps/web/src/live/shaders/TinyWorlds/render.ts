@@ -638,9 +638,11 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   /** Shades what moves in the static set over the picture kept of it. */
   function refresh(kit: Kit, section: Section) {
     gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(false);
     byFamily(kit, section.sizes, (share, _, family) => {
       if (kit.families?.[family - 1]?.moving) drawShare(section, share, family);
     });
+    gl.depthMask(true);
     gl.depthFunc(gl.LESS);
   }
   /** Shades a mesh built for this frame alone. */
@@ -748,6 +750,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
   /** A copy of the newest for a cockpit to be drawn over, which the next frame must not take for scenery. */
   let cover: Layer | undefined;
   let frames = 0, samples = 0;
+  /** The part of a pixel the depth kept of a still set was drawn shifted by. */
+  let kept: readonly [number, number] = [0, 0];
   let past: Matrix | undefined;
   const again = new Float32Array(16);
   function releaseHistory() {
@@ -759,13 +763,32 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     frames = 0;
   }
 
-  let reflection: { target: WebGLFramebuffer; map: WebGLTexture; depth: WebGLRenderbuffer } | undefined;
+  /** What the ground mirrors, and the average of it over the frames a still set is drawn for. */
+  let reflection: { sample: Layer; depth: WebGLRenderbuffer; average?: Layer } | undefined;
   function releaseMirror() {
     if (!reflection) return;
-    gl.deleteTexture(reflection.map);
+    for (const layer of [reflection.sample, reflection.average]) {
+      if (!layer) continue;
+      gl.deleteTexture(layer.map);
+      gl.deleteFramebuffer(layer.target);
+    }
     gl.deleteRenderbuffer(reflection.depth);
-    gl.deleteFramebuffer(reflection.target);
     reflection = undefined;
+  }
+  /** Takes a picture as the newest of `samples` into the average of them. */
+  function average(pour: WebGLProgram, map: WebGLTexture, into: WebGLFramebuffer) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, into);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(pour);
+    gl.bindTexture(gl.TEXTURE_2D, map);
+    gl.enable(gl.BLEND);
+    gl.blendColor(0, 0, 0, 1 / samples);
+    gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+    gl.bindVertexArray(null);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.bindTexture(gl.TEXTURE_2D, depth.map);
   }
 
   function prepare(next: Diorama) {
@@ -973,12 +996,12 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     allocate();
   }
   type Layer = { target: WebGLFramebuffer; map: WebGLTexture };
-  /** A finished picture with its softer copies. Leaves its framebuffer bound. */
-  function layer(): Layer {
+  /** A finished picture, with its softer copies if it is `soft`. Leaves its framebuffer bound. */
+  function layer(w = width, h = height, soft = true): Layer {
     const map = gl.createTexture(), target = gl.createFramebuffer();
     gl.bindTexture(gl.TEXTURE_2D, map);
-    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(width, height))) + 1, gl.RGBA8, width, height);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texStorage2D(gl.TEXTURE_2D, soft ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, soft ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target);
@@ -1079,17 +1102,9 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       if (perspective) {
         gl.uniformMatrix3fv(camera.basis, false, perspective.basis);
         gl.uniform3fv(camera.eye, perspective.eye);
-        gl.uniform4f(camera.frame, (2 * focal) / width, (2 * focal) / height, -shift[0] / focal, -shift[1] / focal);
       } else {
         const radius = 31 * Math.cos(view.tilt);
         gl.uniform3f(camera.eye, radius * Math.sin(view.yaw), 31 * Math.sin(view.tilt), radius * Math.cos(view.yaw));
-        gl.uniform4f(
-          camera.frame,
-          (2 * scale * view.zoom) / width,
-          (2 * scale * view.zoom) / height,
-          view.x - shift[0] * units,
-          view.y - height * (view.footer ?? 0) * 0.5 * units - shift[1] * units,
-        );
       }
       gl.uniform2f(camera.center, current.camera.centerY, current.camera.centerDepth);
       gl.uniform4f(camera.view, Math.cos(view.yaw), Math.sin(view.yaw), Math.cos(view.tilt), Math.sin(view.tilt));
@@ -1097,6 +1112,14 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     // The same projection as the vertex shader's, for the corners of a box. A box is out of sight when every corner lies past the same edge.
     const fx = (2 * (perspective ? focal : scale * view.zoom)) / width, fy = (2 * (perspective ? focal : scale * view.zoom)) / height;
     const yawX = Math.cos(view.yaw), yawZ = Math.sin(view.yaw), rise = Math.cos(view.tilt), lean = Math.sin(view.tilt), panY = view.y - height * (view.footer ?? 0) * 0.5 * units;
+    /** Aims every shader, shifted by a part of a pixel. */
+    function aim([x, y]: readonly [number, number]) {
+      for (const { program, at } of near ? active.scene.near : active.scene.far) {
+        gl.useProgram(program);
+        gl.uniform4f(at.frame, fx, fy, (perspective ? 0 : view.x) - x * units, (perspective ? 0 : panY) - y * units);
+      }
+    }
+    aim(shift);
     // `coarse` is how many of the picture's pixels one of the target's covers.
     // Blending keeps what is finer from shimmering, so less of it is missed.
     const least = blend ? 2.2 : 1.6;
@@ -1133,26 +1156,20 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     // A set that stays still is drawn a few times over and averaged.
     const averaging = !!blend && !moving && samples < SAMPLES;
     if (dirty || moving || averaging) {
+      if (averaging) samples++;
       if (current.art?.reflection) {
         const w = Math.ceil(width / current.art.reflection),
           h = Math.ceil(height / current.art.reflection);
         if (!reflection) {
-          reflection = { map: gl.createTexture(), depth: gl.createRenderbuffer(), target: gl.createFramebuffer() };
-          gl.bindFramebuffer(gl.FRAMEBUFFER, reflection.target);
-          gl.activeTexture(gl.TEXTURE3);
-          gl.bindTexture(gl.TEXTURE_2D, reflection.map);
           const soft = current.art.softReflection;
-          gl.texStorage2D(gl.TEXTURE_2D, soft ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA8, w, h);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, soft ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, reflection.map, 0);
+          reflection = { sample: layer(w, h, soft), depth: gl.createRenderbuffer(), average: blend ? layer(w, h, soft) : undefined };
+          gl.bindTexture(gl.TEXTURE_2D, depth.map);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, reflection.sample.target);
           gl.bindRenderbuffer(gl.RENDERBUFFER, reflection.depth);
           gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
           gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, reflection.depth);
-          gl.activeTexture(gl.TEXTURE0);
         }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, reflection.target);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, reflection.sample.target);
         gl.viewport(0, 0, w, h);
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -1165,11 +1182,15 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
             if (!kit.families[family - 1]?.ground) drawShare(section, share, family);
           });
         }
-        if (current.art.softReflection) {
-          gl.activeTexture(gl.TEXTURE3);
-          gl.generateMipmap(gl.TEXTURE_2D);
-          gl.activeTexture(gl.TEXTURE0);
+        let mirrored = reflection.sample;
+        if (averaging && reflection.average) {
+          average(blend.pour, mirrored.map, reflection.average.target);
+          mirrored = reflection.average;
         }
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, mirrored.map);
+        if (current.art.softReflection) gl.generateMipmap(gl.TEXTURE_2D);
+        gl.activeTexture(gl.TEXTURE0);
         gl.viewport(0, 0, width, height);
       }
       inView = sees(1, least);
@@ -1220,19 +1241,9 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         gl.disable(gl.BLEND);
       }
       if (averaging) {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, background);
-        gl.disable(gl.DEPTH_TEST);
-        gl.useProgram(blend.pour);
-        gl.bindTexture(gl.TEXTURE_2D, picture);
-        gl.enable(gl.BLEND);
-        gl.blendColor(0, 0, 0, 1 / ++samples);
-        gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
-        gl.bindVertexArray(null);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.disable(gl.BLEND);
-        gl.enable(gl.DEPTH_TEST);
-        gl.bindTexture(gl.TEXTURE_2D, depth.map);
+        average(blend.pour, picture, background);
         if (samples === 1) {
+          kept = shift;
           gl.bindFramebuffer(gl.READ_FRAMEBUFFER, composite);
           gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, background);
           gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
@@ -1285,7 +1296,13 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       if (current.art?.blendAnimation) overlay(gl.ONE_MINUS_SRC_ALPHA);
       shadeNow(street, actors.vertices());
       if (blend) overlay(gl.ONE);
-      if (near) shade(street, model.live);
+      if (near && model.live) {
+        // This lies too close over the set to allow for a depth a part of a pixel off, so it is shifted as that was.
+        const still = blend && !moving;
+        if (still) aim(kept);
+        shade(street, model.live);
+        if (still) aim(shift);
+      }
       if (current.art?.blendAnimation) gl.disable(gl.BLEND);
     }
     if (current.mist) {
