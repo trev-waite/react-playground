@@ -21,6 +21,7 @@ import type { PreviewModule } from "../../lib/types";
 import { useTheme } from "../theme/theme";
 import { CAPTION_BAR_MARK } from "../bar/captionLoan";
 import type { CardMotion } from "./cardMotion";
+import { ShowAllButton } from "./DeckChrome";
 import { footerOpacity, type Size } from "./deckLayout";
 import { familyLayoutWidth, observeFit, refitArea } from "./fitPreview";
 import styles from "./DeckCard.module.css";
@@ -58,6 +59,8 @@ type DeckCardProps = {
   onShowCode?: (trigger: HTMLElement) => void;
   /** The reader is reaching for the code button: fetch what it opens. */
   onPrepareCode?: () => void;
+  /** Back to the grid, from a button on the page's caption bar. Off where the chrome has one. */
+  onShowAll?: () => void;
   raised?: boolean;
 };
 
@@ -73,6 +76,7 @@ export function DeckCard({
   onOpen,
   onShowCode,
   onPrepareCode,
+  onShowAll,
   raised,
 }: DeckCardProps) {
   const [resetKey, setResetKey] = useState(0);
@@ -166,6 +170,7 @@ export function DeckCard({
             <span className={styles.buttonLabel}>{card.reset === "replay" ? "Replay" : "Reset"}</span>
           </button>
         ) : null}
+        {onShowAll ? <ShowAllButton className={styles.view} onPress={onShowAll} /> : null}
       </CardFooter>
 
       {onOpen ? (

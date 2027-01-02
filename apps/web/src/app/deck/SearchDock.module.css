@@ -16,16 +16,21 @@
    0 on the grid and 1 on the page. SearchDock draws it; this sheet reads its frame:
    --morph-out fades the search, --morph-in brings the caption up, and
    --morph-paint turns the bar's colors to the card's. They stop at the dock, which hands
-   them on to its few parts as --dock-out, --dock-in, and --dock-paint. */
-.dock {
+   them on to its few parts as --dock-out, --dock-in, --dock-paint, and --dock-progress.
+   The button beside it has the same frame. */
+.dock,
+.beside {
   --dock-out: var(--morph-out);
   --dock-in: var(--morph-in);
   --dock-paint: var(--morph-paint);
+  --dock-progress: var(--morph-progress);
   --dock-thin: 0;
   /* The bar as it is now, for what grows out of it, like the filters. */
   --dock-bar: color-mix(in oklab, color-mix(in oklab, var(--from-bar), var(--to-bar) calc(var(--morph-paint) * 100%)) calc(100% - var(--dock-thin) * 100%), transparent);
   --dock-edge: color-mix(in oklab, var(--from-edge), var(--to-edge) calc(var(--morph-paint) * 100%));
+}
 
+.dock {
   left: calc(var(--dock-side) + var(--safe-left));
   right: calc(var(--dock-side) + var(--safe-right));
   display: flex;
@@ -54,28 +59,32 @@
    rise out of it read as one sheet over the cards, and nothing under it needs blurring. */
 :is(.dock, .beside)[data-from="light"] {
   --from-bar: #fff;
+  --from-ink: #171b23;
   --from-edge: rgb(28 36 48 / 0.06);
 }
 
 :is(.dock, .beside)[data-from="dark"] {
   --from-bar: rgb(36 39 46);
+  --from-ink: #f5f7fa;
   --from-edge: rgb(255 255 255 / 0.08);
 }
 
 /* Between a light bar and a dark one the glass thins as it turns, rather than going grey. */
-.dock[data-from="light"][data-to="dark"],
-.dock[data-from="dark"][data-to="light"] {
+:is(.dock, .beside)[data-from="light"][data-to="dark"],
+:is(.dock, .beside)[data-from="dark"][data-to="light"] {
   --dock-thin: calc(0.5 * sin(var(--morph-paint) * 180deg));
 }
 
 /* The caption bar's colors, as each card theme sets them in DeckCard.module.css. */
 :is(.dock, .beside)[data-to="light"] {
   --to-bar: rgb(255 255 255 / 0.9);
+  --to-ink: #171b23;
   --to-edge: rgb(28 36 48 / 0.06);
 }
 
 :is(.dock, .beside)[data-to="dark"] {
   --to-bar: rgb(32 35 42 / 0.84);
+  --to-ink: #f5f7fa;
   --to-edge: rgb(255 255 255 / 0.08);
 }
 
@@ -167,14 +176,20 @@
 }
 
 /* The card's caption bar, standing in for it at its own size and resting on the
-   bar's bottom edge, so it lands exactly on the one it hands over to. Arriving
+   bar's bottom edge, so it lands exactly on the one it hands over to. SearchDock
+   gives how far the bar's near side moves, so the words never move sideways. Arriving
    content rises into place as it comes in, here and in the code sheet. */
 .caption {
   position: absolute;
   bottom: -1px;
-  left: 50%;
+  left: calc(var(--caption-shift, 0px) * (1 - var(--dock-progress)) - 1px);
   opacity: var(--dock-in);
-  translate: -50% calc((1 - var(--dock-in)) * var(--space-1));
+  translate: 0 calc((1 - var(--dock-in)) * var(--space-1));
+}
+
+/* The button beside the bar is on its way here, and is the only one shown. */
+.caption [data-caption-view] {
+  visibility: hidden;
 }
 
 .face {
@@ -193,19 +208,20 @@
   translate: -6px;
 }
 
-/* The button at the end of the row, a circle of the bar's own paint that turns to the
-   open card's caption colors with it. Painted on a pseudo-element, so Safari has no
+/* The button at the end of the row, a circle of the bar's own paint. As a card opens, the bar
+   grows out under it, and it turns to the caption's view button: a smaller circle, of a tint
+   of the ink. SearchDock sets the way there. Painted on pseudo-elements, so Safari has no
    fixed fill to sample. */
 .beside {
   --chrome-control: var(--dock-height);
-  --chrome-ink: light-dark(#171b23, #f5f7fa);
+  --chrome-ink: color-mix(in oklab, var(--from-ink), var(--to-ink) calc(var(--dock-paint) * 100%));
 
   right: calc(var(--dock-side) + var(--safe-right));
   display: flex;
   border-radius: 50%;
   isolation: isolate;
   color: var(--chrome-ink);
-  transition: color 240ms var(--ease-out);
+  translate: calc(var(--travel-x, 0px) * var(--dock-progress)) calc(var(--travel-y, 0px) * var(--dock-progress));
 }
 
 /* Up and inward: below or centered, the hint would leave the screen. */
@@ -214,48 +230,36 @@
   translate: none;
 }
 
-.beside[data-from="light"]:not([data-to]),
-.beside[data-to="light"] {
-  color-scheme: light;
-}
-
-.beside[data-from="dark"]:not([data-to]),
-.beside[data-to="dark"] {
-  color-scheme: dark;
+.beside::before,
+.beside::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  border-radius: inherit;
 }
 
 .beside::before {
-  content: "";
-  position: absolute;
   inset: 0;
-  z-index: -1;
-  border: 1px solid var(--to-edge, var(--from-edge));
-  border-radius: inherit;
-  background: var(--to-bar, var(--from-bar));
+  border: 1px solid var(--dock-edge);
+  background: var(--dock-bar);
   box-shadow: var(--chrome-shadow);
-  transition:
-    background-color 240ms var(--ease-out),
-    border-color 240ms var(--ease-out);
+  opacity: calc(1 - var(--dock-in));
 }
 
-/* Glass only on a page: on the grid it is as solid as the bar. */
-.beside[data-to]::before {
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  backdrop-filter: blur(24px) saturate(160%);
+.beside::after {
+  inset: 2px;
+  background: color-mix(in srgb, var(--chrome-ink) 8%, transparent);
+  opacity: var(--dock-in);
 }
 
 /* Opaque, in the site's colors, as the caption bar is here. */
 @media (prefers-reduced-transparency: reduce) {
-  .dock {
+  .dock,
+  .beside {
     --dock-bar: var(--card-surface);
   }
 
-  .beside::before {
-    background: var(--card-surface);
-  }
-
-  .surface,
-  .beside[data-to]::before {
+  .surface {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -263,9 +267,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .far .end,
-  .face,
-  .beside,
-  .beside::before {
+  .face {
     transition: none;
   }
 }

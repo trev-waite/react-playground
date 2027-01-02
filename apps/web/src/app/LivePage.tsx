@@ -59,7 +59,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
     setQuery("");
   }
   const slot = useContext(DeckChromeSlot);
-  /** Phones dock the search at the bottom, where a thumb reaches it, with the view button beside it unless a host has that. */
+  /** Phones dock the search at the bottom, where a thumb reaches it, with the view button beside it, and on a page's caption bar, unless a host has that. */
   const docked = useIsPhone();
   const handheld = docked && !slot;
   const theme = useTheme();
@@ -116,11 +116,13 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
     );
   }
 
+  const showAll = () => onNavigate(null, "push");
+
   const viewButton = (
     <DeckViewButton
       view={view}
       title={card?.title}
-      onToggle={() => (view === "grid" ? open(activeIndex) : onNavigate(null, "push"))}
+      onToggle={() => (view === "grid" ? open(activeIndex) : showAll())}
     />
   );
 
@@ -198,6 +200,7 @@ function LiveDeck({ slug, active, onNavigate, documentScroll }: Required<LivePag
           const shown = cards[index];
           if (shown) prepareCode(shown);
         }}
+        onShowAll={handheld ? showAll : undefined}
       />
       {code && codeCard ? (
         <CodeSheet

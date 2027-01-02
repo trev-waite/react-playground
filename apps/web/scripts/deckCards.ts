@@ -15,3 +15,8 @@ export function deckCard(page: Page, slug: string) {
 export function deckTile(page: Page, slug: string) {
   return deckCard(page, slug).locator(`a[href=${JSON.stringify(livePath(slug))}]`);
 }
+
+/** The button back to the grid. On a phone every page has one on its caption bar, all but the open page's inert. */
+export function showAllButton(page: Page) {
+  return page.getByRole("button", { name: "Show all components" }).and(page.locator(":not([inert] *)"));
+}

@@ -7,6 +7,10 @@ import styles from "./StandIn.module.css";
 const CAPTION_BAR = "data-caption-bar";
 /** Spread onto the element that is a card's caption bar. */
 export const CAPTION_BAR_MARK = { [CAPTION_BAR]: "" } as const;
+/** Marks the view button at the end of a caption bar, which the search dock brings there itself as a card flies. */
+const CAPTION_VIEW = "data-caption-view";
+/** Spread onto a caption bar's view button. */
+export const CAPTION_VIEW_MARK = { [CAPTION_VIEW]: "" } as const;
 /** Set on a caption bar while it is lent, naming its holder; the card's stylesheet hides the bar meanwhile. */
 const LENT_TO = "data-lent-to";
 
@@ -35,6 +39,11 @@ export type CaptionLoan = {
 /** The caption bar of `card`. */
 export function captionBarOf(card: Element): HTMLElement | null {
   return card.querySelector<HTMLElement>(`:scope > [${CAPTION_BAR}]`);
+}
+
+/** The view button on a caption bar, or on what stands in for one. */
+export function captionViewOf(bar: Element): HTMLElement | null {
+  return bar.querySelector<HTMLElement>(`[${CAPTION_VIEW}]`);
 }
 
 /** The caption bar `element` is in, as a control on it is. */

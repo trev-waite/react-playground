@@ -1,5 +1,6 @@
 import { createContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { HOME_URL } from "../../lib/liveRoutes";
+import { CAPTION_VIEW_MARK } from "../bar/captionLoan";
 import { useAnimatedValues, useMotionRender, useReducedMotion } from "../motion/hooks";
 import { REDUCED_MOTION, SPRING, type Transition } from "../motion/transitions";
 import { ThemeIcon } from "../theme/ThemeIcon";
@@ -173,6 +174,8 @@ function ThemeToggle() {
   );
 }
 
+const SHOW_ALL = "Show all components";
+
 type DeckViewButtonProps = {
   view: DeckView;
   title?: string;
@@ -181,7 +184,7 @@ type DeckViewButtonProps = {
 
 export function DeckViewButton({ view, title, onToggle }: DeckViewButtonProps) {
   const grid = view === "grid";
-  const hint = !grid ? "Show all components" : title ? `Back to ${title}` : "No matching components";
+  const hint = !grid ? SHOW_ALL : title ? `Back to ${title}` : "No matching components";
   const hintId = useId();
 
   return (
@@ -200,6 +203,24 @@ export function DeckViewButton({ view, title, onToggle }: DeckViewButtonProps) {
       <span id={hintId} role="tooltip" className={styles.hint}>
         {hint}
         {grid && title ? <kbd className={styles.key}>Esc</kbd> : null}
+      </span>
+    </span>
+  );
+}
+
+/** The same button at the end of a phone page's caption bar, where it only leads back to the grid. */
+export function ShowAllButton({ className, onPress }: { className?: string; onPress: () => void }) {
+  const hintId = useId();
+
+  return (
+    <span className={`${styles.hintHost} ${className ?? ""}`} {...CAPTION_VIEW_MARK}>
+      <button type="button" className={styles.iconButton} aria-label={SHOW_ALL} aria-describedby={hintId} onClick={onPress}>
+        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+          <rect {...PAGE} fill="currentColor" />
+        </svg>
+      </button>
+      <span id={hintId} role="tooltip" className={styles.hint}>
+        {SHOW_ALL}
       </span>
     </span>
   );
