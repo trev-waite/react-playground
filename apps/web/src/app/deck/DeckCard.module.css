@@ -327,6 +327,12 @@
   transition: background-color 160ms ease;
 }
 
+/* With the view button in the row, the card's own two buttons look alike, and apart from it. */
+.footer:has(> .view) > .code {
+  background: var(--card-ink);
+  color: var(--card-on-ink);
+}
+
 /* The way back to the grid, a circle of the same quiet tint, as the code sheet's close is. */
 .view {
   --chrome-ink: var(--card-ink);
@@ -526,6 +532,10 @@
 
   .code:hover {
     background: color-mix(in srgb, var(--card-ink) 14%, transparent);
+  }
+
+  .footer:has(> .view) > .code:hover {
+    opacity: 0.88;
   }
 }
 

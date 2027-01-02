@@ -247,8 +247,8 @@ async function watchViewButton(page: Page, slug: string) {
 }
 
 /** The view button flies from the dock into the caption bar and back, turned round partway too, always on one path and never twice or not at all. */
-async function checkViewButtonFlight() {
-  const page = await checkedPage(browser, PHONE);
+async function checkViewButtonFlight(viewport: { width: number; height: number }) {
+  const page = await checkedPage(browser, { ...PHONE, viewport });
   await page.goto(url!);
   const tile = page.locator("article[data-deck-card]").first();
   await tile.waitFor();
@@ -264,20 +264,21 @@ async function checkViewButtonFlight() {
   });
   await showAllButton(page).tap();
   await at("grid");
-  // The grid comes back with the card's tile in the middle, and another tap turns the camera round before it lands.
-  await deckTile(page, slug).evaluate((link: HTMLElement) => {
+  // Opened again, and turned back at the first frame it is on its way, which leaves a slow runner the most of the flight.
+  const turnedAt = await deckTile(page, slug).evaluate((link: HTMLElement) => new Promise<number>(resolve => {
     link.click();
     const turn = () => {
       const button = document.querySelector<HTMLElement>('button[aria-pressed][aria-label="Show all components"]');
       const progress = Number.parseFloat(button?.parentElement!.parentElement!.style.getPropertyValue("--morph-progress") || "0");
-      if (button && progress > 0.3) button.click();
-      else requestAnimationFrame(turn);
+      if (button && progress > 0) {
+        button.click();
+        resolve(progress);
+      } else requestAnimationFrame(turn);
     };
     requestAnimationFrame(turn);
-  });
-  await comesTrue(page, () => location.pathname !== "/", undefined);
-  await comesTrue(page, () => location.pathname === "/", undefined);
+  }));
   await at("grid");
+  if (turnedAt > 0.99) failures.push("The check should turn the view button back while it is still on its way.");
   const flight = await judge(landed);
   if (!flight.flown) failures.push("The view button should fly between the dock and the caption bar, not jump.");
   if (flight.stray > 0.5) failures.push(`The view button strayed ${flight.stray.toFixed(1)}px off the path between the dock and its place on the caption bar.`);
@@ -796,12 +797,15 @@ async function checkCards(from: number, step: number) {
         end: bar.right - 1 - button.right,
         level: Math.max(Math.abs(button.top - last.top), Math.abs(button.bottom - last.bottom), Math.abs(button.width - button.height)),
         spill: footer.scrollWidth - footer.clientWidth,
+        fills: Array.from(footer.querySelectorAll(":scope > button, :scope > [data-caption-view]"), each => getComputedStyle(each).backgroundColor),
       };
     });
     if (placed.sides > 0.5) failures.push(`${title}'s caption bar should be as wide as the search and the view button together; its sides are up to ${placed.sides.toFixed(1)}px off theirs.`);
     if ([placed.gap, placed.foot, placed.end].some(space => Math.abs(space - 8) > 0.5) || placed.level > 0.5 || placed.spill > 0) {
       failures.push(`On ${title}'s page the view button should end the caption bar's row of buttons, as tall as they are and 8px from the last one and the bar's edges: ${JSON.stringify(placed)}.`);
     }
+    const fills = placed.fills.slice(0, -1);
+    if (new Set(fills).size !== 1 || fills.includes(placed.fills.at(-1)!)) failures.push(`${title}'s Code and Reset should share a color that the view button does not have: ${placed.fills.join(", ")}.`);
     const beside = await besideShown(page);
     if (beside.length) failures.push(`On ${title}'s page at rest, ${beside.join(" and ")} show beside it, under where Safari's toolbars sit.`);
     const fit = card.locator("[data-deck-fit]");
@@ -1655,7 +1659,9 @@ const parts: Part[] = [
   ["folded menu on a phone", () => checkFoldedMenu({ width: 360, height: 740 })],
   cardShare(1),
   ["grid", checkGallery],
-  ["view button's flight", checkViewButtonFlight],
+  ["view button's flight", () => checkViewButtonFlight(PHONE.viewport)],
+  // Here the caption is narrower than the dock, so both of the bar's sides move.
+  ["view button's flight on a small tablet", () => checkViewButtonFlight({ width: 750, height: 900 })],
   cardShare(2),
   ["collapsed toolbars", checkCollapsedToolbars],
   ["TS mark", checkHomeMark],
