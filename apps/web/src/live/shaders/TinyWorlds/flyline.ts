@@ -1,11 +1,11 @@
 import { bars, bell, both, clamp, ease, inlay, off, panel, signed, type Skin, span, through } from "./bodywork";
-import { canopy } from "./cockpit";
 import { rod, turn } from "./craft";
 import { gravity } from "./downpour";
+import { seat, wheel } from "./interior";
 import { materials } from "./materials";
 import { Mesh, type XYZ } from "./mesh";
 import { occupied } from "./metropolis";
-import type { Flyer, Pose, RigidBody } from "./scene";
+import type { Car, Pose, RigidBody } from "./scene";
 import type { Shaft } from "./skyway";
 
 const { lacquer, carbon, plating, rubber, lamp } = materials;
@@ -409,13 +409,13 @@ export function beams(seconds: number): Shaft[] {
   ];
 }
 
-export const flyline: RigidBody & { pilot: Flyer } = {
+export const flyline: RigidBody & { pilot: Car } = {
   build,
   pose: cruise,
   pilot: {
-    kind: "skiff",
+    kind: "car",
     color: "#ff9a5c",
-    cockpit: canopy,
+    interior: { seat, gaze: -0.13, wheel },
     // 245 km/h, or 458 with the boost held.
     cruise: 34,
     airspace: { start: [-30, 7, 5], toward: [30, 9, 5], radius: 235, ceiling: 330, floor: () => 2.1, solid: (x, y, z) => occupied(x, y, z, 1.5) },

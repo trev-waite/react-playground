@@ -46,6 +46,9 @@ uniform sampler2D picture;
 uniform sampler2D past;
 uniform highp sampler2D sceneDepth;
 uniform mat4 again;
+// A cabin round the eye keeps to the nearer half of the depth range and moves with the eye, not with the scene.
+uniform mat4 inside;
+uniform bool seated;
 uniform float keep;
 uniform float turn;
 // Pixels across one unit of the world, at a distance of one unit when riding.
@@ -53,7 +56,7 @@ uniform float pixels;
 uniform float depthRange;
 uniform bool riding;
 out vec4 result;
-float away(float z){return riding?.04/max(.00001,1.-z):depthRange*z;}
+float away(float z){if(seated&&z<.5)return .025/(1.-2.*z);return riding?.04/max(.00001,1.-z):depthRange*z;}
 vec3 toTone(vec3 c){return vec3(dot(c,vec3(.25,.5,.25)),dot(c,vec3(.5,0.,-.5)),dot(c,vec3(-.25,.5,-.25)));}
 vec3 toColor(vec3 c){float t=c.x-c.z;return vec3(t+c.y,c.x+c.z,t-c.y);}
 // Catmull-Rom in five bilinear taps. Plain bilinear history would blur a little more with every frame.
@@ -81,7 +84,8 @@ void main(){
   vec3 fresh=drawn.rgb;
   float raw=texelFetch(sceneDepth,at,0).x,z=away(raw);
   float shaded=1.;
-  float reach=.30*pixels/(riding?z:1.);
+  bool cabin=seated&&raw<.5;
+  float wide_=cabin?.030:.30,reach=wide_*pixels/(riding?z:1.);
   if(raw<.99999&&reach>1.5){
     float spin=6.2831853*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+turn);
     float wide=min(reach,.12*size.y),sum=0.;
@@ -89,7 +93,7 @@ void main(){
     // Two directions each frame: over a few of them the turning covers the rest.
     for(int i=0;i<2;i++){
       float r=max(1.5,wide*(.18+.42*float(i)+.40*fract(spin)));
-      sum+=2.*corner(uv,d*r*texel,z,.30*r/reach);
+      sum+=2.*corner(uv,d*r*texel,z,wide_*r/reach);
       d=vec2(-d.y,d.x);
     }
     // What glows is not dimmed by what stands around it.
@@ -110,7 +114,8 @@ void main(){
   }
   mean/=9.;
   vec3 spread=1.25*sqrt(max(vec3(0.),square/9.-mean*mean));
-  vec4 old=again*vec4(2.*(uv+from*texel)-1.,2.*nearest-1.,1.);
+  vec2 edge=2.*(uv+from*texel)-1.;
+  vec4 old=seated&&nearest<.5?inside*vec4(edge,4.*nearest-1.,1.):again*vec4(edge,2.*nearest-1.,1.);
   if(keep==0.||old.w<=0.){result=vec4(fresh,shaded);return;}
   vec2 was=.5*old.xy/old.w+.5-from*texel;
   if(was!=clamp(was,vec2(0.),vec2(1.))){result=vec4(fresh,shaded);return;}

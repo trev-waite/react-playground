@@ -6,7 +6,7 @@ export const STRIDE = 8;
  * A direction as a point on an unfolded octahedron, twelve bits each way. Both fit exactly in a float's mantissa, and
  * steps this fine do not show as contour lines in a polished surface. A direction of no length packs to zero.
  */
-function packNormal(x: number, y: number, z: number) {
+export function packNormal(x: number, y: number, z: number) {
   const size = Math.abs(x) + Math.abs(y) + Math.abs(z);
   if (!size) return 0;
   let u = x / size, v = y / size;

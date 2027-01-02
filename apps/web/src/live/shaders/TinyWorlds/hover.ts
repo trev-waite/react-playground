@@ -1,14 +1,36 @@
 import { look } from "./camera";
 import { accentOf, compass, dashboard, type Ride } from "./pilot";
-import type { Flyer } from "./scene";
+import type { sit } from "./drive";
+import type { Airspace, Flyer } from "./scene";
 
-export type Cockpit = Ride | ReturnType<typeof hover>;
+export type Cockpit = Ride | ReturnType<typeof hover> | ReturnType<typeof sit>;
 
-const limit = (v: number, max: number) => Math.max(-max, Math.min(max, v));
+export const limit = (v: number, max: number) => Math.max(-max, Math.min(max, v));
+
+/** Moves a craft on by its velocity, which loses whatever it spends against a wall or the edge of its airspace. */
+export function glide({ radius, floor, ceiling, solid }: Airspace, at: Float32Array, velocity: number[], dt: number) {
+  const from = [...at];
+  for (let i = 0; i < 3; i++) {
+    at[i]! += velocity[i]! * dt;
+    if (!solid?.(at[0]!, at[1]!, at[2]!)) continue;
+    at[i] = from[i]!;
+    velocity[i] = 0;
+  }
+  const reach = Math.hypot(at[0]!, at[2]!);
+  if (reach > radius) {
+    at[0]! *= radius / reach;
+    at[2]! *= radius / reach;
+  }
+  const height = Math.max(floor(at[0]!, at[2]!), Math.min(ceiling, at[1]!));
+  // Forget speed spent pushing on a limit, so turning away from it answers at once.
+  if (reach > radius && dt > 0) for (const i of [0, 2]) velocity[i] = (at[i]! - from[i]!) / dt;
+  if (height !== at[1]) velocity[1] = 0;
+  at[1] = height;
+}
 
 /** Fly wherever you look. With no input the craft slows to a hover and stays there. */
 export function hover({ kind, color, cruise, airspace }: Flyer, index: number) {
-  const { start, toward, radius, floor, ceiling, solid } = airspace;
+  const { start, toward } = airspace;
   const eye = new Float32Array(start);
   const basis = new Float32Array(9);
   const dx = toward[0] - start[0],
@@ -43,23 +65,7 @@ export function hover({ kind, color, cruise, airspace }: Flyer, index: number) {
     for (let i = 0; i < 3; i++) velocity[i]! += (wish[i]! * pace - velocity[i]!) * thrust;
     if (!driven && Math.hypot(...velocity) < 0.02) velocity.fill(0);
 
-    const from = [...eye];
-    for (let i = 0; i < 3; i++) {
-      eye[i]! += velocity[i]! * dt;
-      if (!solid?.(eye[0]!, eye[1]!, eye[2]!)) continue;
-      eye[i] = from[i]!;
-      velocity[i] = 0;
-    }
-    const reach = Math.hypot(eye[0]!, eye[2]!);
-    if (reach > radius) {
-      eye[0]! *= radius / reach;
-      eye[2]! *= radius / reach;
-    }
-    const height = Math.max(floor(eye[0]!, eye[2]!), Math.min(ceiling, eye[1]!));
-    // Forget speed spent pushing on a limit, so turning away from it answers at once.
-    if (reach > radius && dt > 0) for (const i of [0, 2]) velocity[i] = (eye[i]! - from[i]!) / dt;
-    if (height !== eye[1]) velocity[1] = 0;
-    eye[1] = height;
+    glide(airspace, eye, velocity, dt);
 
     const ease = reduced ? 1 : 1 - Math.exp(-dt * 8);
     const rate = reduced || !dt ? 0 : (yawDiff * turn) / dt;

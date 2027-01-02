@@ -1,5 +1,5 @@
 import { avenue, crossings } from "./avenue";
-import { materials as k } from "./materials";
+import { materials } from "./materials";
 import { berth } from "./metropolis";
 import { carp, gloss, lightAt, polish, rainlight, stored, supply, surface, weather } from "./rainlight";
 import type { ArtDirection } from "./scene";
@@ -223,7 +223,7 @@ vec3 den(vec2 at,vec2 size,vec2 dir,float own,vec3 lamp){
 // grouped, so a distant wall keeps its scatter of lights instead of shimmering or going grey.
 vec4 facade(vec3 p,vec3 v,vec3 n,int m){
   vec3 base=albedo*albedo;
-  bool roof=n.y>.7,glassy=m==${k.offices};
+  bool roof=n.y>.7,glassy=m==${materials.offices};
   if(mirror&&roof)return vec4(film(base*.05),1.);
   vec4 around=field(p+n*3.);
   vec3 near=around.rgb;
@@ -681,7 +681,7 @@ vec3 decklight(vec3 q,vec3 n){
 }
 `;
 const plain = `  vec3 base=albedo*albedo;
-  if(m==${k.lamp}||m==${k.neon}||m==${k.paper}){
+  if(m==${materials.lamp}||m==${materials.neon}||m==${materials.paper}){
     vec3 c=base*mix(.06,2.6,power);
     return vec4(film(mirror?c:air(c,p,vec3(0.))),1.);
   }
@@ -690,7 +690,7 @@ const plain = `  vec3 base=albedo*albedo;
   vec4 around=field(p+n*2.);
   vec3 near=around.rgb;
   vec2 uv=abs(n.y)>.7?p.xz:abs(n.x)>.7?p.zy:p.xy;
-  if(m!=${k.concrete}&&abs(p.x-${f(berth.x)})<34.&&abs(p.z-${f(berth.z)})<34.){
+  if(m!=${materials.concrete}&&abs(p.x-${f(berth.x)})<34.&&abs(p.z-${f(berth.z)})<34.){
     vec3 q=aboard(p);
     if(abs(q.x)<7.6&&abs(q.z)<33.){
       near+=decklight(q,n)*power;
@@ -712,9 +712,9 @@ const plain = `  vec3 base=albedo*albedo;
       }
     }
   }
-  vec4 map=texture(finishes,vec3(uv/3.,m==${k.plating}?${f(LAYERS.plating)}:${f(LAYERS.concrete)}));
+  vec4 map=texture(finishes,vec3(uv/3.,m==${materials.plating}?${f(LAYERS.plating)}:${f(LAYERS.concrete)}));
   float run=texture(grain,vec2(uv.x*.071,uv.y*(up?.071:.0046)+.3)).r;
-  if(m==${k.steel}&&riding&&!up){
+  if(m==${materials.steel}&&riding&&!up){
     float rib=uv.x*26.,seen=1.-smoothstep(.6,2.2,fwidth(rib));
     vec3 along=abs(n.x)>.7?vec3(0.,0.,1.):vec3(1.,0.,0.);
     n=normalize(n+along*clamp(sin(rib)*2.,-1.,1.)*.55*seen);
@@ -724,16 +724,16 @@ const plain = `  vec3 base=albedo*albedo;
   vec3 c=base*(up?.34:.52)*(.25+1.3*map.a)*(1.-.5*smoothstep(.4,.85,run));
   c*=near*1.3+ambient*1.6+max(0.,dot(n,vec3(.613,.766,.192)))*(riding?.5:skylight())*vec3(.42,.56,.64);
   float nv=max(dot(n,v),.03),gloss=up?.35*smoothstep(.45,.62,run):.10;
-  c+=(near*.6+cloud(reflect(-v,n))*(.2+.8*around.a))*gloss*(.10+.90*fifth(1.-nv))*(m==${k.plating}?2.:1.);
+  c+=(near*.6+cloud(reflect(-v,n))*(.2+.8*around.a))*gloss*(.10+.90*fifth(1.-nv))*(m==${materials.plating}?2.:1.);
   return vec4(film(air(c,p,near)),1.);
 `;
-const haze = `  if(m==${k.beam})return shaft(p);
-  if(m==${k.rain}){
+const haze = `  if(m==${materials.beam})return shaft(p);
+  if(m==${materials.rain}){
     float across=1.-pow(abs(albedo.g*2.-1.),2.);
     vec3 c=field(p).rgb*.9+dome*3.4+vec3(.035,.05,.06);
     return vec4(film(c),albedo.r*across*.36);
   }
-  if(m==${k.steam}){
+  if(m==${materials.steam}){
     vec2 q=albedo.gb*2.-1.;
     float r=dot(q,q);
     vec2 flow=vec2(p.x-p.z*.8,p.y)+.06*q;
@@ -742,7 +742,7 @@ const haze = `  if(m==${k.beam})return shaft(p);
     vec3 c=lit.rgb*.62+dome*(1.2+1.6*lit.a);
     return vec4(film(c),albedo.r*pow(max(0.,1.-r),1.6)*smoothstep(.16,.84,curl)*.46);
   }
-  if(m==${k.spark})return spark();
+  if(m==${materials.spark})return spark();
   return hologram(p,v,n);
 `;
 const base = supply + field + weather;
@@ -758,16 +758,16 @@ export const citylight: ArtDirection = {
   finishes: weathering,
   fragment: base + aboard + surface(plain),
   families: [
-    { materials: [k.paving], ground: true, fragment: base + gloss + polish + aboard + pavement + surface(`  if(n.y>.7)return slabs(p,v,n,albedo*albedo);
+    { materials: [materials.paving], ground: true, fragment: base + gloss + polish + aboard + pavement + surface(`  if(n.y>.7)return slabs(p,v,n,albedo*albedo);
 ${plain}`) },
-    { materials: [k.flats, k.offices], fragment: base + facade + surface("  return facade(p,v,n,m);\n") },
-    { materials: [k.advert], moving: true, fragment: base + carp + signs + surface("  return hoarding(p,v,n);\n") },
-    { materials: [k.street], fragment: base + wet + surface("  return mirrored(p,v,false);\n") },
-    { materials: [k.water], moving: true, fragment: base + wet + surface(water) },
-    { materials: [k.beam, k.rain, k.steam, k.spark, k.holo], fragment: base + lights + surface(haze) },
+    { materials: [materials.flats, materials.offices], fragment: base + facade + surface("  return facade(p,v,n,m);\n") },
+    { materials: [materials.advert], moving: true, fragment: base + carp + signs + surface("  return hoarding(p,v,n);\n") },
+    { materials: [materials.street], fragment: base + wet + surface("  return mirrored(p,v,false);\n") },
+    { materials: [materials.water], moving: true, fragment: base + wet + surface(water) },
+    { materials: [materials.beam, materials.rain, materials.steam, materials.spark, materials.holo], fragment: base + lights + surface(haze) },
   ],
-  mirrored: base + facade + carp + signs + aboard + surface(`  if(m==${k.flats}||m==${k.offices})return facade(p,v,n,m);
-  if(m==${k.advert})return hoarding(p,v,n);
+  mirrored: base + facade + carp + signs + aboard + surface(`  if(m==${materials.flats}||m==${materials.offices})return facade(p,v,n,m);
+  if(m==${materials.advert})return hoarding(p,v,n);
 ${plain}`),
   sky: supply + weather + horizon,
   closeup: rainlight,

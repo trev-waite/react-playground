@@ -7,9 +7,12 @@ import { packGeometry, type Patch, sortByFamily, sortByPlace, STATIC_BYTES, wort
 import { unpackLight, type BakedLight } from "./light";
 import { Mesh, STRIDE } from "./mesh";
 import { jitter, type Matrix, POUR, reprojection, SAMPLES, STEADY } from "./steady";
-import { CLOSE, framing, viewScale, type ArtDirection, type Camera, type Diorama, type Finishes, type Motion, type RigidBody, type Shading } from "./scene";
+import { CLOSE, framing, viewScale, type ArtDirection, type Cabin, type Camera, type Diorama, type Finishes, type Interior, type Motion, type Outlook, type RigidBody, type Seated, type Shading } from "./scene";
 
 const SHADOW_SIZE = 1536;
+/** How many pixels a slope of one covers for a driver. A car shows more of its cabin than a craft does of its cockpit. */
+export const lens = ({ kind, instruments: { boost } }: Cockpit, width: number, height: number) =>
+  kind === "car" ? Math.min(0.95 * height, 1.24 * width) * (1 - 0.13 * boost) : Math.min(0.68 * height, 0.64 * width) * (1 - 0.14 * boost);
 const LIGHT = `
 uniform vec2 sunSlope;
 uniform float reach;
@@ -468,7 +471,7 @@ function withUniforms(gl: WebGL2RenderingContext, art: ArtDirection | undefined,
   const blend = programs.steady && {
     program: programs.steady,
     pour: programs.pour!,
-    at: uniformsOf(gl, programs.steady, ["past", "sceneDepth", "again", "keep", "turn", "pixels", "depthRange", "riding"] as const),
+    at: uniformsOf(gl, programs.steady, ["past", "sceneDepth", "again", "inside", "seated", "keep", "turn", "pixels", "depthRange", "riding"] as const),
   };
   return {
     programs,
@@ -483,6 +486,10 @@ function withUniforms(gl: WebGL2RenderingContext, art: ArtDirection | undefined,
     post,
   };
 }
+/** Where a picture is taken from, and the lens it is taken with. */
+type Seat = { eye: Float32List; basis: Float32List; fx: number; fy: number; focal: number };
+/** The picture in a car's mirrors: its size, and the scale of its lens from side to side. */
+const BEHIND = { size: [768, 192], wide: 1.3 } as const;
 type Kit = ReturnType<typeof withUniforms>["world"];
 
 /** Links the shaders of a world to come, while another shows. */
@@ -675,8 +682,9 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
 
   /** Draws the cockpit over the scene, and says whether it is still waiting for its shaders. */
   function cockpit(driver: Cockpit) {
-    const build = current.bodies?.[driver.index]?.pilot?.cockpit;
-    if (!build) return;
+    const pilot = current.bodies?.[driver.index]?.pilot;
+    if (!pilot || pilot.kind === "car") return;
+    const build = pilot.cockpit;
     if (!dash) {
       if (!dashProgram) return dashProgram === undefined;
       dash = {
@@ -705,6 +713,29 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     fill(dash.buffer);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, dash.size, 2);
   }
+
+  /** A cabin of its own for a car, fetched once its world loads and kept while that world is shown. Null if it cannot be had. */
+  let cabin: { interior: Interior; made?: Cabin | null } | undefined;
+  function furnish(interior: Interior | undefined) {
+    if (cabin?.interior === interior) return;
+    cabin?.made?.dispose();
+    releaseBehind();
+    const next: typeof cabin = interior && { interior };
+    cabin = next;
+    if (next)
+      import("./cabin").then(
+        ({ open }) => {
+          if (cabin === next) next.made = open(gl);
+        },
+        () => {
+          next.made = null;
+        },
+      );
+  }
+  /** Where the cabin's points were on the screen in the last picture, where its driver looked, and how many pictures both have stood still for. */
+  let wasInside: Matrix | undefined, rested = 0;
+  const gaze = new Float32Array(9);
+  const inside = new Float32Array(16);
 
   const shadowSlope = gl.getUniformLocation(shadow, "sunSlope");
   const shadowReach = gl.getUniformLocation(shadow, "reach");
@@ -760,7 +791,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.deleteTexture(map);
     }
     history = cover = past = undefined;
-    frames = 0;
+    frames = rested = 0;
+    if (behind) behind.drawn = 0;
   }
 
   /** What the ground mirrors, and the average of it over the frames a still set is drawn for. */
@@ -774,6 +806,15 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     }
     gl.deleteRenderbuffer(reflection.depth);
     reflection = undefined;
+  }
+  /** The city behind a car, for the mirrors in it. */
+  let behind: { picture: Layer; depth: WebGLRenderbuffer; seat: Seat; seen: Float32Array; drawn: number } | undefined;
+  function releaseBehind() {
+    if (!behind) return;
+    gl.deleteTexture(behind.picture.map);
+    gl.deleteFramebuffer(behind.picture.target);
+    gl.deleteRenderbuffer(behind.depth);
+    behind = undefined;
   }
   /** Takes a picture as the newest of `samples` into the average of them. */
   function average(pour: WebGLProgram, map: WebGLTexture, into: WebGLFramebuffer) {
@@ -927,7 +968,8 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     bake(volumes[0]!, next.light);
     bake(volumes[1]!, next.closeup?.light);
     drawFinishes(next.art?.finishes);
-    if (next.bodies?.some(body => body.pilot?.cockpit))
+    furnish(next.bodies?.flatMap(({ pilot }) => (pilot?.kind === "car" ? [pilot.interior] : []))[0]);
+    if (next.bodies?.some(({ pilot }) => pilot && pilot.kind !== "car"))
       stopDash ??= whenLinked(gl, { dash: [COCKPIT_VERTEX, COCKPIT_FRAGMENT] }, programs => {
         dashProgram = programs?.dash ?? null;
       });
@@ -1060,12 +1102,13 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     moving ||= !!driver;
     if (world.shaders[0]!.at.action && action !== cachedAction) moving = true;
     cachedAction = action;
+    const furnished = cabin?.made, seated = driver?.kind === "car" && furnished?.ready() ? driver : undefined;
     gl.viewport(0, 0, width, height);
     gl.enable(gl.DEPTH_TEST);
     gl.bindTexture(gl.TEXTURE_2D, depth.map);
     const emissive = current.lighting === "emissive";
     const focal = driver
-      ? Math.min(0.68 * height, 0.64 * width) * (1 - 0.14 * driver.instruments.boost)
+      ? lens(driver, width, height)
       : Math.min(height * 0.98, width * 0.66) * (view.inside?.focal ?? 1);
     const units = 1 / (perspective ? focal : scale * view.zoom);
     const street = near ? active.street : world;
@@ -1123,14 +1166,25 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     // `coarse` is how many of the picture's pixels one of the target's covers.
     // Blending keeps what is finer from shimmering, so less of it is missed.
     const least = blend ? 2.2 : 1.6;
-    const sees = (flip: number, coarse: number) => (patch: Patch) => {
+    const outlook: { -readonly [K in keyof Outlook]: Outlook[K] } = {
+      frame: [fx, fy, -shift[0] * units, -shift[1] * units], width, height, seconds,
+      past: past && history?.[1 - (frames & 1)]?.map, seen: past, light: current.light, street: current.closeup?.light,
+    };
+    if (furnished && !seated) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, composite);
+      furnished.warm(outlook, !!driver);
+      gl.bindTexture(gl.TEXTURE_2D, depth.map);
+      gl.viewport(0, 0, width, height);
+    }
+    const here: Seat | undefined = perspective && { eye: perspective.eye, basis: perspective.basis, fx, fy, focal };
+    const sees = (flip: number, coarse: number, seat = here) => (patch: Patch) => {
       const { low, high } = patch;
       let left = 0, right = 0, under = 0, over = 0, behind = 0;
       for (let i = 0; i < 8; i++) {
         const x = (i & 1 ? high : low)[0], y = (i & 2 ? high : low)[1] * flip, z = (i & 4 ? high : low)[2];
         let u, v, w = 1;
-        if (perspective) {
-          const { basis, eye } = perspective, dx = x - eye[0]!, dy = y - eye[1]!, dz = z - eye[2]!;
+        if (seat) {
+          const { basis, eye, fx, fy } = seat, dx = x - eye[0]!, dy = y - eye[1]!, dz = z - eye[2]!;
           u = (dx * basis[0]! + dy * basis[1]! + dz * basis[2]!) * fx;
           v = (dx * basis[3]! + dy * basis[4]! + dz * basis[5]!) * fy;
           w = dx * basis[6]! + dy * basis[7]! + dz * basis[8]!;
@@ -1145,10 +1199,55 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         if (v > w) over++;
       }
       if (left === 8 || right === 8 || under === 8 || over === 8 || behind === 8) return 0;
-      if (!perspective) return worth(patch, coarse / (scale * view.zoom));
-      const { eye } = perspective, past = (axis: 0 | 1 | 2, at: number) => Math.max(low[axis] - at, 0, at - high[axis]);
+      if (!seat) return worth(patch, coarse / (scale * view.zoom));
+      const { eye, focal } = seat, past = (axis: 0 | 1 | 2, at: number) => Math.max(low[axis] - at, 0, at - high[axis]);
       return worth(patch, (coarse * Math.hypot(past(0, eye[0]!), past(1, eye[1]! * flip), past(2, eye[2]!))) / focal);
     };
+    /** Draws the city behind the car as small as its mirrors show it, on every other picture. */
+    function lookBack({ frame, eye }: Seated) {
+      if (!behind) {
+        const [w, h] = BEHIND.size;
+        behind = { picture: layer(w, h), depth: gl.createRenderbuffer(), seat: { eye: new Float32Array(3), basis: new Float32Array(9), fx: BEHIND.wide, fy: (BEHIND.wide * w) / h, focal: (BEHIND.wide * w) / 2 }, seen: new Float32Array(9), drawn: 0 };
+        gl.bindRenderbuffer(gl.RENDERBUFFER, behind.depth);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, behind.depth);
+      }
+      const { picture, seat, seen } = behind;
+      outlook.behind = { map: picture.map, seen };
+      if (behind.drawn++ % 2) return;
+      for (let i = 0; i < 9; i++) (seat.basis as Float32Array)[i] = i < 3 || i > 5 ? -frame[i]! : frame[i]!;
+      (seat.eye as Float32Array).set(eye);
+      for (let i = 0; i < 3; i++) for (let r = 0; r < 3; r++) seen[i * 3 + r] = seat.basis[r * 3 + i]! * [seat.fx, seat.fy, 1][r]!;
+      const look = (from: Seat, [x, y]: readonly [number, number]) => {
+        for (const { program, at } of active.scene.near) {
+          gl.useProgram(program);
+          gl.uniform4f(at.frame, from.fx, from.fy, x, y);
+          gl.uniformMatrix3fv(at.basis, false, from.basis);
+          gl.uniform3fv(at.eye, from.eye);
+        }
+      };
+      look(seat, [0, 0]);
+      gl.bindTexture(gl.TEXTURE_2D, depth.map);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, picture.target);
+      gl.viewport(0, 0, ...BEHIND.size);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const before = inView;
+      inView = sees(1, least, seat);
+      shade(world, model.set);
+      shade(street, detail);
+      gl.depthFunc(gl.LEQUAL);
+      const { program, at } = sky ?? base;
+      gl.useProgram(program);
+      gl.uniform1i(at.backdrop, 1);
+      gl.bindVertexArray(null);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.uniform1i(at.backdrop, 0);
+      gl.depthFunc(gl.LESS);
+      inView = before;
+      look(here!, [-shift[0] * units, -shift[1] * units]);
+      gl.bindTexture(gl.TEXTURE_2D, picture.map);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
     const base = world.shaders[0]!, camera = base.at;
     const detail = near ? model.closeup : undefined, trifles = near ? model.details : undefined;
     // Reuse the static color and depth while the camera is still.
@@ -1194,10 +1293,18 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
         gl.viewport(0, 0, width, height);
       }
       inView = sees(1, least);
+      if (seated) {
+        lookBack(seated);
+        furnished!.gather(seated, outlook);
+        gl.bindTexture(gl.TEXTURE_2D, depth.map);
+        gl.viewport(0, 0, width, height);
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER, moving || averaging ? composite : background);
       if (emissive) gl.clearColor(0, 0, 0, 0);
       else gl.clearColor(239 / 255, 236 / 255, 228 / 255, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      // First, so that nothing it hides is ever shaded.
+      if (seated) furnished!.draw(seated, outlook);
       if (shape) {
         gl.colorMask(false, false, false, false);
         gl.useProgram(shape.program);
@@ -1330,6 +1437,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.depthMask(true);
       gl.uniform1i(camera.additive, 0);
     }
+    if (seated) furnished!.glaze(seated, outlook);
     let shown = picture;
     if (blend && history) {
       const now: Matrix = perspective
@@ -1355,6 +1463,15 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.uniform1i(at.past, 9);
       gl.uniform1i(at.sceneDepth, 5);
       gl.uniformMatrix4fv(at.again, false, reprojection(now, past ?? now, again));
+      gl.uniform1i(at.seated, Number(!!seated));
+      if (seated) {
+        const { head, sight } = seated, near = [[0, fx, 0], [3, fy, 0], [6, 1, 0.1], [6, 1, 0]].flatMap(([i, by, off]) => {
+          const [x, y, z] = [0, 1, 2].map(n => sight[i! + n]! * by!) as [number, number, number];
+          return [x, y, z, -(x * head[0]! + y * head[1]! + z * head[2]!) - off!];
+        });
+        gl.uniformMatrix4fv(at.inside, false, reprojection(near, wasInside ?? near, inside));
+        wasInside = near;
+      } else wasInside = undefined;
       gl.uniform1f(at.keep, past ? 0.9 : 0);
       gl.uniform1f(at.turn, (frames * 0.618034) % 1);
       gl.uniform1f(at.pixels, 1 / units);
@@ -1363,7 +1480,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       past = now;
       shown = next.map;
-      if (driver) {
+      if (driver && driver.kind !== "car") {
         cover ??= layer();
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, next.target);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, cover.target);
@@ -1374,7 +1491,12 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
       gl.enable(gl.DEPTH_TEST);
       if (driver) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, shown, 0);
     }
-    const unfinished = (driver && cockpit(driver)) || (!!blend && !moving && samples < SAMPLES);
+    // A car at rest is drawn until the blending has settled.
+    const settling = driver?.kind === "car" && driver.instruments.kmh < 0.1 && driver.sight.every((v, i) => v === gaze[i]) && (seated || furnished === null || furnished?.ready() === false);
+    rested = settling ? rested + 1 : 0;
+    if (driver?.kind === "car") gaze.set(driver.sight);
+    const unfinished = (driver && cockpit(driver)) || (!!blend && !moving && samples < SAMPLES)
+      || (driver?.kind === "car" && rested < 2 * SAMPLES);
     if (driver && shown !== picture) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, picture, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.disable(gl.DEPTH_TEST);
@@ -1406,6 +1528,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     for (const pass of programs.values()) for (const program of Object.values(pass.programs)) gl.deleteProgram(program);
     pending?.dispose();
     stopDash?.();
+    furnish(undefined);
     programs.clear();
     if (dash) gl.deleteBuffer(dash.buffer);
     gl.deleteProgram(dashProgram ?? null);
@@ -1430,5 +1553,7 @@ export function renderer(gl: WebGL2RenderingContext, initial: Diorama, { shadow,
     gl.deleteTexture(compositeDepth);
     for (const buffer of [baseColor, baseDepth]) gl.deleteRenderbuffer(buffer);
   }
-  return { prepare, prepared, load, resize, paint, scaleFor, dispose };
+  /** Whether the last picture was drawn from inside a cabin. */
+  const indoors = () => !!wasInside;
+  return { prepare, prepared, load, resize, paint, scaleFor, indoors, dispose };
 }

@@ -21,7 +21,7 @@ function write(node: SVGTextElement | null, text: string) {
   if (node && node.textContent !== text) node.textContent = text;
 }
 
-export function Instruments({ driver }: { driver: Cockpit }) {
+export function Instruments({ driver }: { driver: Exclude<Cockpit, { kind: "car" }> }) {
   const flying = driver.kind !== "bike";
   const velocity = useRef<SVGTextElement>(null);
   const bar = useRef<SVGPathElement>(null);
