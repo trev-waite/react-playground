@@ -1,3 +1,5 @@
+import type { MotionValue } from "../motion/motionValue";
+import type { Edges } from "./morph";
 import styles from "./StandIn.module.css";
 
 /**
@@ -13,12 +15,22 @@ const CAPTION_VIEW = "data-caption-view";
 export const CAPTION_VIEW_MARK = { [CAPTION_VIEW]: "" } as const;
 /** Set on a caption bar while it is lent, naming its holder; the card's stylesheet hides the bar meanwhile. */
 const LENT_TO = "data-lent-to";
+/** Set on a lent caption bar whose controls answer: it is still hidden, but takes presses and focus. */
+const ANSWERS = "data-answers";
 
 /** What a caption bar takes from its card: its colors, and the page size it lays itself out by. */
 const CARD_VARIABLES = ["--card-ink", "--card-on-ink", "--card-ink-muted", "--card-bar", "--card-bar-border", "--page-width", "--page-height"];
 
 /** The surfaces that draw a card's caption bar in its place: the search dock as a card flies, and the code sheet as it grows. */
 type CaptionHolder = "dock" | "sheet";
+
+/**
+ * A morph back into the caption that had not finished when another holder took
+ * the bar: the bar's outline is still `progress` of the way to the form it
+ * left, whose edges lie `reach` from the caption's. The new holder draws that
+ * on top of its own morph as `progress` runs on to 0, so the bar never jumps.
+ */
+export type Unfinished = { readonly progress: MotionValue; readonly reach: Edges };
 
 /**
  * A card's caption bar, lent to a surface that is drawing it. While it is
@@ -30,8 +42,12 @@ export type CaptionLoan = {
   readonly size: { width: number; height: number };
   /** The bar's fill made opaque, and its edge, for a surface that starts or ends as the bar. Opaque because a bar may let its card show through, but a surface growing out of it covers what it grows over. */
   readonly paint: { fill: string; edge: string };
+  /** What the last holder left for this one to finish, if it was still on its way back to the caption. */
+  readonly unfinished: Unfinished | null;
   /** Draws the bar's words into `into` at the bar's size, in its card's colors, to stand in for it. */
   drawInto(into: HTMLElement): void;
+  /** Whether the bar's own controls work while the holder draws it. They do not until told. */
+  answer(answers: boolean): void;
   /** Hands the bar back to its card, unless it has since been lent to someone else. */
   giveBack(): void;
 };
@@ -51,24 +67,31 @@ export function captionBarAround(element: Element): HTMLElement | null {
   return element.closest<HTMLElement>(`[${CAPTION_BAR}]`);
 }
 
-const loans = new WeakMap<HTMLElement, CaptionLoan>();
+/** Each lent bar's loan, and how its holder lets go if another takes the bar. */
+const loans = new WeakMap<HTMLElement, { loan: CaptionLoan; leave?: () => Unfinished | null }>();
 
 function opaque(color: string): string {
   const channels = /^rgba?\(([^)]*)\)$/.exec(color)?.[1]?.split(/[\s,/]+/);
   return channels && channels.length >= 3 ? `rgb(${channels.slice(0, 3).join(", ")})` : color;
 }
 
-/** Lends `bar` to `holder`, taking it over from any earlier holder. */
-export function borrowCaption(bar: HTMLElement, holder: CaptionHolder): CaptionLoan {
+/**
+ * Lends `bar` to `holder`, taking it over from any earlier holder. `leave` is
+ * called if another takes it in turn: a holder that can stop drawing the bar
+ * at once does, and returns what it had left to do.
+ */
+export function borrowCaption(bar: HTMLElement, holder: CaptionHolder, leave?: () => Unfinished | null): CaptionLoan {
+  const unfinished = loans.get(bar)?.leave?.() ?? null;
   const card = bar.parentElement!;
   const style = getComputedStyle(bar);
   const loan: CaptionLoan = {
     bar,
     size: { width: Number.parseFloat(style.width), height: Number.parseFloat(style.height) },
+    unfinished,
     paint: { fill: opaque(style.backgroundColor), edge: style.borderTopColor },
     drawInto(into) {
       const copy = bar.cloneNode(true) as HTMLElement;
-      for (const attribute of ["style", CAPTION_BAR, LENT_TO]) copy.removeAttribute(attribute);
+      for (const attribute of ["style", CAPTION_BAR, LENT_TO, ANSWERS]) copy.removeAttribute(attribute);
       // A stand-in is only ever looked at: its controls are the bar's, which is hidden.
       copy.inert = true;
       for (const element of Array.from(copy.querySelectorAll("[id]"))) element.removeAttribute("id");
@@ -79,13 +102,18 @@ export function borrowCaption(bar: HTMLElement, holder: CaptionHolder): CaptionL
       into.classList.add(styles.standIn!);
       into.replaceChildren(copy);
     },
+    answer(answers) {
+      if (loans.get(bar)?.loan === loan) bar.toggleAttribute(ANSWERS, answers);
+    },
     giveBack() {
-      if (loans.get(bar) !== loan) return;
+      if (loans.get(bar)?.loan !== loan) return;
       loans.delete(bar);
       bar.removeAttribute(LENT_TO);
+      bar.removeAttribute(ANSWERS);
     },
   };
-  loans.set(bar, loan);
+  loans.set(bar, { loan, leave });
   bar.setAttribute(LENT_TO, holder);
+  bar.removeAttribute(ANSWERS);
   return loan;
 }

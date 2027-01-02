@@ -184,6 +184,17 @@
   }
 }
 
+/* Closed, it takes no presses, though it still shows on its way out. */
+.sheet:not([open]) {
+  pointer-events: none;
+}
+
+/* It closes partway through its shrink (see useCaptionMorph), which leaves the top layer, and goes on over the page. */
+.sheet[data-shutting] {
+  z-index: 90;
+  display: block;
+}
+
 .close,
 .copy,
 .prompt {

@@ -108,11 +108,12 @@ export function useCodeSheet() {
     retry,
     /** The Code button last pressed. */
     trigger: () => origin.current,
-    /** The reader closed the sheet, dismissed the toast, or left the card: nothing pending may act now. Runs at once, before the dialog's queued close event. */
+    /** The reader closed the sheet, dismissed the toast, or left the card: nothing pending may act now. Runs at once, before the dialog's queued close event, so Code pressed again meanwhile opens it. */
     abandon: () => {
       attempt.current++;
       failing.current = false;
       setFailure(null);
+      setCode(current => (current?.open ? { ...current, open: false } : current));
     },
     dismiss: () => {
       attempt.current++;
@@ -122,7 +123,6 @@ export function useCodeSheet() {
     },
     /** The dialog has closed, by the reader or for a failure. Focus returns to Code unless the toast now holds it. */
     closed: (byTouch: boolean) => {
-      setCode(current => current && { ...current, open: false });
       if (!failing.current) returnFocus(byTouch);
     },
   };

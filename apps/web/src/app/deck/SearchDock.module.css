@@ -183,7 +183,7 @@
   position: absolute;
   bottom: -1px;
   left: calc(var(--caption-shift, 0px) * (1 - var(--dock-progress)) - 1px);
-  opacity: var(--dock-in);
+  opacity: calc(var(--dock-in) * var(--caption-in, 1));
   translate: 0 calc((1 - var(--dock-in)) * var(--space-1));
 }
 
@@ -210,8 +210,8 @@
 
 /* The button at the end of the row, a circle of the bar's own paint. As a card opens, the bar
    grows out under it, and it turns to the caption's view button: a smaller circle, of a tint
-   of the ink. SearchDock sets the way there. Painted on pseudo-elements, so Safari has no
-   fixed fill to sample. */
+   of the ink. SearchDock sets the way there, and brings it up if the code sheet was still closing
+   as the card left. Painted on pseudo-elements, so Safari has no fixed fill to sample. */
 .beside {
   --chrome-control: var(--dock-height);
   --chrome-ink: color-mix(in oklab, var(--from-ink), var(--to-ink) calc(var(--dock-paint) * 100%));
@@ -221,7 +221,8 @@
   border-radius: 50%;
   isolation: isolate;
   color: var(--chrome-ink);
-  translate: calc(var(--travel-x, 0px) * var(--dock-progress)) calc(var(--travel-y, 0px) * var(--dock-progress));
+  opacity: var(--caption-in, 1);
+  translate: calc(var(--travel-x, 0px) * var(--dock-progress) + var(--caption-reach, 0px)) calc(var(--travel-y, 0px) * var(--dock-progress));
 }
 
 /* Up and inward: below or centered, the hint would leave the screen. */

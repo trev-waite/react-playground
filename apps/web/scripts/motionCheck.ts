@@ -1,7 +1,7 @@
 import { checkedPage } from "./checkedPage.ts";
 import path from "node:path";
 import { analyze, installClock, parseTrace, record, type Check, type Time, type Trace } from "@react-playground/curve";
-import { chromium, type Page } from "playwright";
+import { chromium, type BrowserContextOptions, type Page } from "playwright";
 import { preview } from "vite";
 import { livePath } from "../src/lib/liveRoutes.ts";
 
@@ -14,6 +14,7 @@ import { livePath } from "../src/lib/liveRoutes.ts";
  */
 
 const VIEWPORT = { width: 1280, height: 800 };
+const PHONE = { viewport: { width: 402, height: 874 }, isMobile: true, hasTouch: true };
 const SETTLE_TIMEOUT_MS = 10_000;
 
 const webRoot = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, ".."));
@@ -50,8 +51,8 @@ function startsGently(name: string, trace: Trace, travel: number) {
   lines.push(`${(passed ? "PASS" : "FAIL").padEnd(12)} ${name}: first step was ${(share * 100).toFixed(1)}% of its travel; limit ${MAX_FIRST_STEP * 100}% (start)`);
 }
 
-async function open(slug: string): Promise<{ page: Page; card: string }> {
-  const page = await checkedPage(browser, { viewport: VIEWPORT });
+async function open(slug: string, screen: BrowserContextOptions = { viewport: VIEWPORT }): Promise<{ page: Page; card: string }> {
+  const page = await checkedPage(browser, screen);
   await installClock(page);
   await page.goto(`${origin}${livePath(slug)}`);
   const card = `article[data-deck-card=${JSON.stringify(slug)}]`;
@@ -332,6 +333,47 @@ try {
         { check: "jump", track: "last.y" },
         { check: "overshoot", track: "last.y", to, max: 2 },
         { check: "settle", track: "last.y", to, within: 0.1 },
+      ]],
+    ];
+  });
+
+  // A phone's code sheet shrinks back into the caption bar, whose buttons work as soon as they show: pressed then, each
+  // takes the bar on from where the sheet has got to.
+  await scenario("Code sheet", async () => {
+    const { page, card } = await open("inputs/CodeField", PHONE);
+    const middle = async (button: string) => {
+      const box = (await page.locator(`${card} > footer ${button}`).boundingBox())!;
+      return [box.x + box.width / 2, box.y + box.height / 2] as const;
+    };
+    const code = await middle('button[aria-haspopup="dialog"]');
+    const view = await middle("[data-caption-view] button");
+    const grown = () => document.querySelector<HTMLElement>("dialog[open] > div")?.style.getPropertyValue("--morph-progress") === "1";
+    // The bar, whichever of the sheet and the search dock is drawing it.
+    const tracks = [{ name: "bar.height", selector: "dialog[open] > div, dialog[data-shutting] > div, [data-morphs] > :first-child", property: "height" as const }];
+    /** Closes the sheet and presses the caption bar at `place` while the sheet is still on its way back. */
+    const pressOnTheWay = (place: readonly [number, number], done: () => unknown) => record(page, async time => {
+      await page.getByRole("button", { name: "Close code" }).click();
+      await time.advance(250);
+      const closing = await page.evaluate(() => document.querySelector("dialog[data-shutting]:not([open])") !== null);
+      if (!closing) throw new Error("250ms after Close, the code sheet should still be shrinking over a page that takes presses again.");
+      await page.mouse.click(...place);
+      await time.until(done);
+    }, { tracks, tailMs: 300 });
+
+    await page.mouse.click(...code);
+    await page.waitForFunction(grown, undefined, { timeout: SETTLE_TIMEOUT_MS });
+    const full = (await page.locator("dialog[open]").boundingBox())!.height;
+    const reopened = await pressOnTheWay(code, grown);
+    const left = await pressOnTheWay(view, () => document.querySelector('[data-layout="grid"]:not([data-flying])'));
+    await page.close();
+    return [
+      ["Code pressed as it closes", reopened, [
+        { check: "jump", track: "bar.height", allowedShare: 0.08 },
+        { check: "settle", track: "bar.height", to: full, within: 0.5 },
+      ]],
+      ["the view button pressed as it closes", left, [
+        { check: "stall", track: "bar.height" },
+        { check: "jump", track: "bar.height", allowedShare: 0.08 },
       ]],
     ];
   });
